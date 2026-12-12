@@ -2,7 +2,8 @@
 //! run cut short left running (TASKS item 302, T11).
 //!
 //! A start is put in a process group of its own (`system`), so a run of this tool that is cut
-//! short, stopped, killed or ended by an error, leaves that group running. A start in a window
+//! short, stopped or killed leaves that group running (an error while a start is watched ends
+//! that start first: `start`, T12). A start in a window
 //! holds its last page, and QEMU with it, until something ends it: on 2026-12-12 one such start
 //! had run for 14 hours while other sessions measured.
 //!
@@ -24,6 +25,13 @@
 //! removed only while it is still the folder the tool made: named as the tool names its folders,
 //! in the system's temporary folder, a folder and not a link, with the noted device and inode
 //! numbers, and this user's. Anything else is left alone, and the tool says so.
+//!
+//! A start in a terminal of its own has its QEMU outside the noted group, in a group that
+//! `script` made, which the tool never signals (T14). Ending the noted group ends `script`, and
+//! whether QEMU ends with it is not the tool's to make sure of. So once a noted group is gone, the
+//! noted QEMU is looked for in any group, by its number and the second it began. While it is still
+//! running, the note stays, with the start's folder and the monitor socket in it, and the tool
+//! says so at each next run.
 
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -110,6 +118,25 @@ impl Noted {
             qemu,
             temporary,
         })
+    }
+
+    /// The noted QEMU's number, if it is still running, in any group, after up to `wait`: the
+    /// same number, begun in the same second, and not ended. `None` if none was noted, or it has
+    /// ended.
+    fn qemu_running(&self, wait: Duration) -> Result<Option<u32>> {
+        let Some((pid, began)) = &self.qemu else {
+            return Ok(None);
+        };
+        let since = Instant::now();
+        loop {
+            if began_if_running(*pid)?.as_ref() != Some(began) {
+                return Ok(None);
+            }
+            if since.elapsed() >= wait {
+                return Ok(Some(*pid));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// What became of the start's temporary folder, now that its group is gone, as a clause to
@@ -371,30 +398,38 @@ pub fn end_left(out: &Path) -> Result<Vec<String>> {
             "process group {group} of a start in {}, noted by a run of this tool that did not end it,",
             noted.folder
         );
-        // Once the group is gone, its temporary folder is removed before its note.
         if members == 0 {
-            let removed = noted.temporary_removed();
-            std::fs::remove_file(&path)?;
-            said.push(format!("{start} had ended already{removed}"));
+            said.push(gone(
+                &path,
+                &noted,
+                format!("{start} had ended already"),
+                Duration::ZERO,
+            )?);
         } else if noted.ours(&table) {
             if end_group(group) {
-                let removed = noted.temporary_removed();
-                std::fs::remove_file(&path)?;
-                said.push(format!(
-                    "{start} was still running, {members} process{}: it was ended{removed}",
-                    if members == 1 { "" } else { "es" }
-                ));
+                said.push(gone(
+                    &path,
+                    &noted,
+                    format!(
+                        "{start} was still running, {members} process{}: it was ended",
+                        if members == 1 { "" } else { "es" }
+                    ),
+                    QEMU_GOES,
+                )?);
             } else {
                 said.push(format!(
                     "{start} was still running, and could not be ended: it is still there, and stays noted"
                 ));
             }
         } else if noted.number_taken(&table) {
-            let removed = noted.temporary_removed();
-            std::fs::remove_file(&path)?;
-            said.push(format!(
-                "{start} had ended: its number is another group's now, which is left alone{removed}"
-            ));
+            said.push(gone(
+                &path,
+                &noted,
+                format!(
+                    "{start} had ended: its number is another group's now, which is left alone"
+                ),
+                Duration::ZERO,
+            )?);
         } else {
             said.push(format!(
                 "{start} has {members} process{} in it, but neither its first process nor its QEMU, so it cannot be shown to be this tool's: it is left alone, and stays noted",
@@ -403,6 +438,33 @@ pub fn end_left(out: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(said)
+}
+
+/// How long the next run waits for the noted QEMU to end once it has ended the noted group: a
+/// QEMU whose start file, or whose terminal, has just gone takes a moment to end.
+const QEMU_GOES: Duration = Duration::from_secs(5);
+
+/// The line for a noted group that is gone, which begins with `line`, and what becomes of its
+/// note (T14). A start in a terminal of its own has its QEMU outside the noted group, in a group
+/// that `script` made, which this tool never signals. So the group being gone does not show that
+/// QEMU is: the noted QEMU is looked for, by its number and the second it began, in any group,
+/// for up to `wait`. While it is still running, the note stays, and the start's temporary folder
+/// with it, which holds QEMU's monitor socket; the line says so, and nothing more is ended.
+/// Otherwise the folder is removed, then the note.
+fn gone(path: &Path, noted: &Noted, line: String, wait: Duration) -> Result<String> {
+    match noted.qemu_running(wait) {
+        Ok(None) => {
+            let removed = noted.temporary_removed();
+            std::fs::remove_file(path)?;
+            Ok(format!("{line}{removed}"))
+        }
+        Ok(Some(pid)) => Ok(format!(
+            "{line}; its QEMU, process {pid}, is still running outside it, in a group this tool does not signal: it stays noted"
+        )),
+        Err(e) => Ok(format!(
+            "{line}; whether its QEMU is still running could not be checked ({e}): it stays noted"
+        )),
+    }
 }
 
 /// Ends a group this tool started: TERM, then KILL if it is still there after two seconds.
@@ -434,10 +496,18 @@ fn gone_within(group: u32, limit: Duration) -> bool {
 /// group and when it began. In UTC and the C locale, so that two readings of one process agree
 /// whatever the operator's settings.
 fn listing(selection: &[&str]) -> Result<Vec<Process>> {
+    Ok(ps(selection, "pid=,pgid=,lstart=")?
+        .lines()
+        .filter_map(parse_line)
+        .collect())
+}
+
+/// What `ps` lists with `selection` in the columns `columns`, in UTC and the C locale.
+fn ps(selection: &[&str], columns: &str) -> Result<String> {
     let said = system::run(
         Command::new("ps")
             .args(selection)
-            .args(["-o", "pid=,pgid=,lstart="])
+            .args(["-o", columns])
             .env("TZ", "UTC")
             .env("LC_ALL", "C"),
         Duration::from_secs(20),
@@ -449,7 +519,19 @@ fn listing(selection: &[&str]) -> Result<Vec<Process>> {
             said.err.trim()
         ));
     }
-    Ok(said.out.lines().filter_map(parse_line).collect())
+    Ok(said.out)
+}
+
+/// When process `pid` began, as [`listing`] gives it, if it is there and has not ended: `ps`
+/// still lists a process that has ended until its parent has read how it ended (`Z`).
+fn began_if_running(pid: u32) -> Result<Option<String>> {
+    let out = ps(&["-p", &pid.to_string()], "stat=,lstart=")?;
+    Ok(out.lines().next().and_then(|line| {
+        let mut words = line.split_whitespace();
+        let state = words.next()?;
+        let began = words.collect::<Vec<_>>().join(" ");
+        (!state.starts_with('Z') && !began.is_empty()).then_some(began)
+    }))
 }
 
 /// One line of `ps -o pid=,pgid=,lstart=`: two numbers, and the time it began in words.
@@ -503,6 +585,31 @@ mod tests {
             listing(&["-p", &gone.group.to_string()]).unwrap(),
             Vec::new()
         );
+    }
+
+    #[test]
+    fn a_process_that_has_ended_is_not_running() {
+        // This process: running, begun when the listing says.
+        let me = std::process::id();
+        let listed = listing(&["-p", &me.to_string()]).unwrap();
+        assert_eq!(began_if_running(me).unwrap(), Some(listed[0].began.clone()));
+        // A child that has ended and whose end this test has not read: `ps` lists it, as `Z`.
+        let mut ended = Started::spawn(Command::new("/bin/sh").args(["-c", "exit 0"])).unwrap();
+        let pid = ended.group;
+        let since = Instant::now();
+        while began_if_running(pid).unwrap().is_some() && since.elapsed() < Duration::from_secs(10)
+        {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let listed = !listing(&["-p", &pid.to_string()]).unwrap().is_empty();
+        let running = began_if_running(pid).unwrap();
+        ended.wait(Duration::from_secs(10)).unwrap().unwrap();
+        assert!(
+            listed,
+            "ps no longer lists the child before its end was read"
+        );
+        assert_eq!(running, None);
+        assert_eq!(began_if_running(pid).unwrap(), None);
     }
 
     #[test]
@@ -877,6 +984,60 @@ mod tests {
             qemu: None,
             temporary: Some(temporary),
         }
+    }
+
+    #[test]
+    fn a_qemu_outside_the_noted_group_keeps_the_note() {
+        let out = results_folder("outside");
+        // A start in a terminal of its own: the noted group is `script`'s, here a start file
+        // that waits, and its QEMU, here `sleep`, runs in a group of its own that the tool never
+        // signals, as the group `script` makes does.
+        let mut start =
+            Started::spawn(Command::new("/bin/sh").args(["-c", "sleep 30; true"])).unwrap();
+        let group = start.group;
+        let _planted = Planted(group);
+        let mut qemu = Started::spawn(Command::new("/bin/sleep").arg("30")).unwrap();
+        let _qemu_planted = Planted(qemu.group);
+        let folder = start_folder();
+        let mut note = Note::write(&out, group, Path::new("/t/h"), Some(&folder)).unwrap();
+        note.qemu(qemu.group).unwrap();
+        let reaper = thread::spawn(move || start.wait(Duration::from_secs(15)).unwrap());
+        // The next run ends the noted group; QEMU, outside it, runs on.
+        let said = end_left(&out).unwrap();
+        let _ = reaper.join();
+        let qemu_running = qemu.ended().unwrap().is_none();
+        let kept = [note.path.exists(), folder.exists()];
+        let line = line_about(&said, group);
+        // Once QEMU has ended, the run after it lets the note and the folder go.
+        let _ = qemu.end();
+        let after = end_left(&out).unwrap();
+        let let_go = [note.path.exists(), folder.exists()];
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            qemu_running,
+            "the QEMU outside the group was ended: {said:?}"
+        );
+        assert_eq!(
+            kept,
+            [true, true],
+            "the note and the folder of a start whose QEMU still runs were not kept: {said:?}"
+        );
+        assert!(
+            line.ends_with(&format!(
+                "it was ended; its QEMU, process {}, is still running outside it, in a group this tool does not signal: it stays noted",
+                qemu.group
+            )),
+            "{said:?}"
+        );
+        assert_eq!(let_go, [false, false], "{after:?}");
+        assert!(
+            line_about(&after, group).ends_with(&format!(
+                "had ended already; its temporary folder {} was removed",
+                folder.display()
+            )),
+            "{after:?}"
+        );
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]

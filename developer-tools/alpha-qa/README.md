@@ -142,8 +142,12 @@ folder and noting the start, and two smaller folders that no note names, B4's
 
 A start in a terminal of its own (`fullscreen`) is noted too, but its group is that of
 `script`. QEMU runs in a group that `script` makes, which this tool never signals. Ending the
-noted group ends `script`. Whether QEMU then ends with the terminal `script` made for it has
-not been checked.
+noted group ends `script`, and whether QEMU then ends with the terminal `script` made for it is
+not this tool's to make sure of. So once a noted group is gone, the next run looks for the noted
+QEMU in any group, by its number and the second it began, for up to 5 s after ending the group
+(a process that has ended, which `ps` lists as `Z` until its parent reads how it ended, does not
+count). While QEMU is still running, the note stays, with the start's folder and the monitor
+socket in it, and the line says so at each next run: nothing more is ended.
 
 ## The groups
 

@@ -18296,7 +18296,7 @@ Numbered by the coordinating session on 2026-12-12 at the Founder session's ruli
 - `start.cmd`'s starts that end early are proved only by the pull request's Windows job, from the run after the fix above. This Mac cannot run them.
 - A panic and an exception were tried only with records written by the tests, not with the kernel.
 - The 2-minute bound was measured only on this Mac (7 seconds) and on CI's macOS arm64 job (7 seconds). No one has measured it on every computer the package is for.
-- TASKS item 22's refusal of a processor by the loader is not yet a stop line. Whichever of items 22 and 338 lands second adds it, with the processor's rows (the Founder session's condition 3).
+- TASKS item 22's refusal of a processor by the loader was not a stop line when this item landed. Closed by TASKS item 22, which lands second: `550bf8a9` makes it one (`STOP_LOADER_BASELINE`), with the processor's rows in both start files (the Founder session's condition 3).
 
 **Review:** none. One AI session wrote this, and no person has reviewed it.
 
@@ -18387,7 +18387,7 @@ Given to lane A by the coordinating session on 2026-12-11. Its plan, `t22-plan.m
 | C22-3 | The loader's refusal never acted on | fail boot-alpha's refused boot, the kernel read | Failed, as it must: the refused boot's serial holds `intuence-boot: read \EFI\INTUENCE\KERNEL.VNBF`, and no line of the kernel's |
 | C22-4 | One unchecked `+` in `intuence-spcr`'s `parse` | fail `check`'s no-panic check, naming core's add-overflow panic | Failed, as it must: `check` refused `intuence-spcr`'s release object, which references core's `panic_const_add_overflow`, outside the no-panic allowlist |
 
-**The cost (ADR-0018 V7).** The pair, as the Founder session ruled it: `main` `3d469df1` against the final head's code, `66212fab` (the records after it change no code), built as each is, with the checks on and the rewrites in, on an Apple M1 Max under QEMU 11.1.3's software processor (TCG), 4 processors, on AC power. Five kernel boots of each, alternating, after one boot of each that follows its build and is not counted. Every boot passed, at 86 of 87 proofs: the speculation controls fail, as they do on TCG.
+**The cost (ADR-0018 V7).** The pair, as the Founder session ruled it: `main` `3d469df1` against `66212fab`, this task's code when the pair ran, built as each is, with the checks on and the rewrites in, on an Apple M1 Max under QEMU 11.1.3's software processor (TCG), 4 processors, on AC power. Five kernel boots of each, alternating, after one boot of each that follows its build and is not counted. Every boot passed, at 86 of 87 proofs: the speculation controls fail, as they do on TCG.
 
 | Figure | `3d469df1` | `66212fab` |
 |---|---|---|
@@ -18406,12 +18406,17 @@ Given to lane A by the coordinating session on 2026-12-11. Its plan, `t22-plan.m
 | Function | `3d469df1` | `66212fab` | The step that moved it, and why | Ruling |
 |---|---|---|---|---|
 | `AddressSpace::map_range::<TablePool>` | (165, 15) | (203, 27), +23% | The checks (`ada49de3`) alone, 161 to 203: twelve checked operations in its range arithmetic | Accepted |
-| `TablePool::allocate_table` | (68, 5) | (82, 9), +21% | The paging rewrite (`f4fcd47b`), 68 to 82: `Run::allocate_table`'s checked arithmetic, which returns `None`. It runs once for each new page table | Accepted |
+| `TablePool::allocate_table` | (68, 5) | (82, 9), +21%; at the final head (84, 8), +24% | The paging rewrite (`f4fcd47b`), 68 to 82: `Run::allocate_table`'s checked arithmetic, which returns `None`. It runs once for each new page table. Then F22-1 (`189dca0e`), 82 to 84 and 9 branches to 8, +2.4%: the count moves first (the recount below) | Accepted |
 | `intuence_paging::sizes_below::<TablePool>` | (211, 20) | (165, 22), −22% | Piece 3, to 200 (the integer instructions), then the checks, to 165. A census walk, not a path each switch takes | Accepted |
 | `AddressSpace::map_at::<TablePool>` | (219, 23) | (115, 9), −47% | Piece 3, to 204, then the checks, to 115. `next_table` and `slot` grew past the inlining limit and are called now, where they were inlined. **The work moved into those calls; it did not shrink** | Accepted |
 | `RunQueue<Placed>::switch` | (675, 41) | (370, 44), −45% | The checks alone. `lowest_pass` walked `(self.current + k) % CAPACITY`. Unchecked, the compiler unrolled that loop into straight-line selects; checked, it stays a loop. Its executed count is not known | Accepted as explained, after the second pair (below) |
 
 The merge with `main` moves none of them. `dispatch` (446 to 445 instructions) and `syscall::run` (725, unchanged) stand. `channel_write` gained two locked compare-exchanges at piece 2 (17 to 19, still 48 calls): a second inlined copy of a lock's acquisition, not a lock more on each write.
+
+**Recounted after F22-1,** by the coordinating session's ruling as role 23 (2026-12-12): no timed pair was run again, and the timed figures are read after landing.
+- **What changed after the pair.** After `66212fab`, the kernel's and the loader's source changed only through F22-1 (`189dca0e`, in `framekernel/paging`), which both build. The loader's stop line (`550bf8a9`) changed the build tool, the package's start files and the records, and no source of either.
+- **The recount.** By the pair's own count, every function of the final head's kernel (SHA-256 `0d658d380b0a2e5c…`) has the instructions and conditional branches it has in `66212fab`'s (`efa2fd5953da4f4c…`), but one: `TablePool::allocate_table`, (82, 9) to (84, 8), +2.4%. The table's other four rows, `dispatch`, `syscall::run` and both `channel_write`s are unchanged.
+- **The rest.** The kernel's size, 3,116,736 bytes, and its 1,509 calls to the overflow panics are unchanged. The loader is 238,592 bytes, as it was.
 
 **The second pair,** by the Founder session's ruling of 2026-12-12: `3d469df1`, the rewrite head `220b42e8` (pieces 2 and 3 and the rewrites, without the checks) and `66212fab`. Ten kernel boots of each, alternating, after one boot of each that follows its build and is not counted, on the same machine and settings. Every boot passed, at 86 of 87 proofs, and no boot of either pair printed a panic or an overflow.
 
@@ -18505,9 +18510,10 @@ It raised two points, both fixed. The comments said the arithmetic wraps rather 
 
 **The exposure** (recorded as the Founder session's ruling asked): at about 23:59 UTC on 2026-12-11, lane A ran `grep -n FREESTANDING_LIBS developer-tools/xtask/src/*.rs` without `--exclude=coverage.rs`. It printed three lines of `coverage.rs`: an import list that names `FREESTANDING_LIBS`, and two uses of that name. Nothing else of the file was read, and every search since has excluded it. No test or gate of this task points at `coverage.rs`: it places the new crate from `FREESTANDING_LIBS`, and `coverage-gate` passes.
 
-**Two more exposures,** recorded in the same form at the Founder session's ruling:
+**Three more exposures,** recorded in the same form, the first two at the Founder session's ruling and the third at the coordinating session's:
 - **The search.** At about 12:44 UTC on 2026-12-12, lane A searched the whole tree for a name the §59 lint uses, to find the lint, without leaving `developer-tools/xtask/src/main.rs` out. It printed six lines from the part of that file closed to lane A, all from the lint, and three from tests outside that part. Nothing else of the closed part was read, and nothing was written from what was shown. Since then every search leaves `main.rs` out by its path, and `main.rs` is read only by function boundaries outside the closed part.
 - **The notes.** Lane A's report of the §59 failure went to the coordinating session's notes folder, which another lane reads. It described those lines and named the signer's function, and two of lane A's memory notes did the same. The coordinating session moved the report to its own scratch space, leaving a pointer and its hash, and reworded the two notes. Since then lane A's notes on the signer stay in its own scratch space, with only a pointer and a hash in the folder.
+- **A filtered search.** At about 19:28 UTC on 2026-12-12, working on the loader's stop line, lane A searched `developer-tools/xtask/src/main.rs` alone for two words of the boots' failure lists. It filtered the hits after matching, to lines outside 8300–9000. The bodies closed to every session also lie outside that range, and one line printed came from inside `tamper_scenario`'s body. Lane A's four other such searches that day printed no line inside a closed body, checked by line number against each body's place at that head. Nothing was written from what was shown. Since then a search of `main.rs` is restricted by line number before it matches, outside every closed body.
 
 **Limits.**
 - **No person has reviewed this change.** The host signer's change had one AI review, by a fresh subagent (above); nothing else of this task has had one.
@@ -18519,7 +18525,7 @@ It raised two points, both fixed. The comments said the arithmetic wraps rather 
 - **The libraries' generic functions are checked where they are compiled, and neither the probe nor the no-panic check sees them there.** Both build each library alone, so a generic function appears only in the crate that instantiates it. In the kernel at `66212fab`, 15 functions of the libraries the no-panic check covers hold 49 calls to core's overflow panics, none of which `main` held. In `intuence-paging`, 8 functions and 30 calls: `AddressSpace::map_range` 12; `slot`, `AddressSpace::translate` for two table types and `AddressSpace::next_table` for two, 3 each; `sizes_below` 2; `AddressSpace::reserve_tables` 1. In `intuence-sync`, 7 functions and 19 calls: `Slots::give_back` 6, a closure of `Shootdown::shoot` 5, `Slots::take` 3, `Slots::abandon` 2, and `threads::search`, `balance::busiest` and `Port::reserve` 1 each. The loader's instances are not counted, since its image holds no symbols. TASKS item 337 extends the check to them.
 - **The host signer returns its signatures unchecked.** The self-check is the packer's, and the path that plants refused images has none, by design.
 - **One overflow check stays in the host signer,** on a public value: the inverse NTT's position counter, in key generation and in signing.
-- **The host signer's operations on secret values that the compiler proves in range stay in checked form,** and compile to no check today. A later compiler that failed to prove one would put a check, a branch, back on a secret value, and no gate catches that yet; `check`'s §59 lint would see it only in an Ed25519 function it lists, as a changed branch count.
+- **The host signer's operations on secret values that the compiler proves in range stay in checked form,** and compile to no check today. A later compiler that failed to prove one would put a check, a branch, back on a secret value, and no gate catches that yet (TASKS item 339 is to add one); `check`'s §59 lint would see it only in an Ed25519 function it lists, as a changed branch count.
 - **A debug build of the host signer branches on secret values,** through the overflow checks every debug build has and now through the debug assertions too. Its constant-time property holds for release builds only. `cargo xtask` runs in the dev profile, so its signing with development keys is such a build.
 - **F22-1's form spends a table whose address would pass 2^64,** rather than leave it for a later call. No caller gives such a run, and the host test is its only exercise.
 - **Nothing ran on a physical machine.**

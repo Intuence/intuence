@@ -50,6 +50,7 @@ const TOO_LITTLE: &str = "intuence-kernel: too little memory: ";
 const STOPS: Stops = Stops {
     refused: "intuence-kernel: boot refused",
     baseline: ": CPU baseline failed",
+    loader_baseline: "; the kernel is not started",
     panic: "intuence-kernel: panic:",
     exception: "intuence-kernel: rsp ",
     exception_named: "intuence-kernel: exception ",
@@ -1741,7 +1742,9 @@ fn in_each_shell_at_once(name: &str, test: impl Fn(&Tester) + Sync) {
 
 /// The system's line that refuses a processor below its baseline, as the kernel writes it.
 const BELOW: &str = "intuence-kernel: this CPU is below the x86-64-v3 baseline Intuence Operating System requires (CLAUDE.md \u{a7}14); missing: AVX2 FMA: CPU baseline failed";
-/// Its rows, before the ones for the processor it was given.
+/// The loader's line that refuses such a processor before it starts the system (TASKS item 22).
+const LOADER_BELOW: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing: AVX2 FMA; the kernel is not started";
+/// Their rows, the same for each, before the ones for the processor it was given.
 const BELOW_ROWS: &str = "\
 It ended before The System had finished. Its record, intuence-log.txt,
 says the processor it was given lacks what The System needs: AVX2 FMA.
@@ -1784,6 +1787,11 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         (
             "below",
             vec!["a: first", BELOW],
+            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+        ),
+        (
+            "loader-below",
+            vec!["intuence-boot: firmware", LOADER_BELOW, "BdsDxe: failed to start Boot0001"],
             format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
         ),
         (

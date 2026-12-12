@@ -52,8 +52,8 @@ use framekernel::raster::{
 use crate::settings::Settings;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, Look, Looks, NOT_CHECKED, NOT_MEASURED, Result,
-    Scenario, boot_scenario, check_kernel_log, disk, run_scenario, screen, stack_overflow,
-    toolchain, verdict_failed_beyond,
+    STOP_LOADER_BASELINE, Scenario, boot_scenario, check_kernel_log, disk, run_scenario, screen,
+    stack_overflow, toolchain, verdict_failed_beyond,
 };
 
 /// The text of every line about the picture, which this build alone has: no other image may hold it (F2).
@@ -286,9 +286,13 @@ const REFUSED_PROCESSORS: [(&str, &str); 2] = [("-avx2", "AVX2"), ("-bmi2", "BMI
 const LOADER_REFUSES: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing:";
 
 /// The boot on a processor below the baseline, without `named`: the loader refuses it before it reads the kernel,
-/// so no line of the kernel's comes. The screen holds the firmware's console, which is not checked.
+/// so no line of the kernel's comes. The screen holds the firmware's console, which is not checked. The end of the
+/// loader's line is a stop line that every other boot fails on (TASKS item 338), and this one alone takes it out.
 fn refused(settings: &Settings, named: &'static str) -> Scenario {
     let mut scenario = boot_scenario(settings);
+    scenario
+        .failures
+        .retain(|failure| *failure != STOP_LOADER_BASELINE);
     scenario.failures.extend([
         "intuence-boot: read ",
         "intuence-boot: exiting boot services",
@@ -299,7 +303,7 @@ fn refused(settings: &Settings, named: &'static str) -> Scenario {
         markers: vec![
             LOADER_REFUSES.into(),
             format!(" {named}"),
-            "; the kernel is not started".into(),
+            STOP_LOADER_BASELINE.into(),
         ],
         check: Some(|done, _| refused_before_the_kernel(&done.serial)),
         quiet: Some(std::time::Duration::from_secs(2)),
@@ -1173,8 +1177,15 @@ mod tests {
                 [
                     LOADER_REFUSES.to_string(),
                     format!(" {named}"),
-                    "; the kernel is not started".to_string()
+                    STOP_LOADER_BASELINE.to_string()
                 ]
+            );
+            // Every other boot fails on the loader's refusal; this one ends on it.
+            assert!(!refused.failures.contains(&STOP_LOADER_BASELINE));
+            assert!(
+                boot_scenario(&Settings::default())
+                    .failures
+                    .contains(&STOP_LOADER_BASELINE)
             );
             for failure in [
                 "intuence-boot: panic:",

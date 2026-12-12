@@ -49,9 +49,9 @@ use crate::process_tree::{self, Running};
 use crate::settings::Settings;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, IOAPIC_FAILED, LATE_TIMER, NOT_MEASURED,
-    RTC_BASE_MARKER, Result, STOP_BASELINE, STOP_REJECTED, Scenario, alpha, check_kernel_lines,
-    disk, first_program, is_pin_limit, package_lines, read_file, serial, serial_line,
-    slow_host_shown, stack_window_lines, swap_marker, system, target_dir, turns,
+    RTC_BASE_MARKER, Result, STOP_LOADER_BASELINE, STOP_REJECTED, Scenario, alpha,
+    check_kernel_lines, disk, first_program, is_pin_limit, package_lines, read_file, serial,
+    serial_line, slow_host_shown, stack_window_lines, swap_marker, system, target_dir, turns,
     verdict_failed_beyond, verdict_so_far,
 };
 
@@ -674,13 +674,14 @@ impl Tester<'_> {
     }
 
     /// A start whose processor lacks what the system needs (QA's E3): it ends by itself, and names what is missing
-    /// (TASKS item 338).
+    /// (TASKS item 338). The loader refuses the processor before it reads the kernel (TASKS item 22), so its line is
+    /// the one the record must have, and the kernel's never comes.
     fn ends_on_a_processor_below_the_baseline(&self) -> Result {
         self.with_start_file(&below_the_baseline(START_FILE), || {
             self.ends_early(
                 &format!("QEMU's processor {BELOW_THE_BASELINE}"),
                 &[],
-                &[STOP_BASELINE],
+                &[STOP_LOADER_BASELINE],
                 &["says the processor it was given lacks what "],
             )
         })

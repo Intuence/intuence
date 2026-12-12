@@ -82,6 +82,9 @@ pub struct Stops {
     pub refused: &'static str,
     /// How the line ends in which the processor lacks what the system needs, which it names after "missing:".
     pub baseline: &'static str,
+    /// How the loader's line ends in which it refuses that processor before it starts the system, which it names
+    /// after "missing:" too (TASKS item 22). Where the loader refuses it, the system's own line never comes.
+    pub loader_baseline: &'static str,
     /// A fault in the system's own code: Rust's place follows it, and its words are on the next line.
     pub panic: &'static str,
     /// The last line of the system's report of an exception, which has only registers.
@@ -104,7 +107,13 @@ impl Stops {
     /// Every line, in the order the start files look for them.
     #[must_use]
     pub fn all(&self) -> Vec<&'static str> {
-        let mut all = vec![self.refused, self.baseline, self.panic, self.exception];
+        let mut all = vec![
+            self.refused,
+            self.baseline,
+            self.loader_baseline,
+            self.panic,
+            self.exception,
+        ];
         all.extend_from_slice(self.unusable);
         all.extend([self.rejected, self.loader_panic]);
         all
@@ -222,6 +231,7 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@CMD_UNUSABLE@", findstr_words(texts.stops.unusable)),
         ("@REFUSED@", texts.stops.refused.into()),
         ("@BASELINE@", texts.stops.baseline.into()),
+        ("@LOADER_BASELINE@", texts.stops.loader_baseline.into()),
         ("@PANIC@", texts.stops.panic.into()),
         ("@EXCEPTION@", texts.stops.exception.into()),
         ("@EXCEPTION_NAMED@", texts.stops.exception_named.into()),
@@ -452,6 +462,7 @@ fn batch_echo(text: &str) -> String {
 pub(crate) const EXAMPLE_STOPS: Stops = Stops {
     refused: "intuence-kernel: boot refused",
     baseline: ": CPU baseline failed",
+    loader_baseline: "; the kernel is not started",
     panic: "intuence-kernel: panic:",
     exception: "intuence-kernel: rsp ",
     exception_named: "intuence-kernel: exception ",
@@ -857,6 +868,28 @@ goto stopped
         }
     }
 
+    /// TASKS item 22: where the loader refused the processor, before the system started, both start files give the
+    /// rows they give where the system refused it (QA's E3), with the names the loader's line has between "missing:"
+    /// and its own ending. `start.sh`'s rows are run by the start-file tests; `start.cmd`'s are held to its text here.
+    #[test]
+    fn a_processor_the_loader_refused_has_the_processor_s_rows_in_both_files() {
+        let windows = text("start.cmd").replace("\r\n", "\n");
+        let order = [
+            "\"%system%\\findstr.exe\" /l /c:\": CPU baseline failed\" intuence-log.txt >nul 2>nul && goto below\n\"%system%\\findstr.exe\" /l /c:\"; the kernel is not started\" intuence-log.txt >nul 2>nul && goto loader_below\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: boot refused\"",
+            "\n:loader_below\ncall :line \"; the kernel is not started\"\nset \"lacks=%line:*missing:=%\"\ncall :strip_end lacks \"; the kernel is not started\"\ngoto lacks\n:below\ncall :line \": CPU baseline failed\"\nset \"lacks=%line:*missing:=%\"\ncall :strip_end lacks \": CPU baseline failed\"\n:lacks\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\nsetlocal EnableDelayedExpansion\necho says the processor it was given lacks what The System needs:!lacks!.\n",
+        ];
+        let mut rest = windows.as_str();
+        for part in order {
+            rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
+        }
+        assert_eq!(windows.matches(":loader_below\n").count(), 1);
+        assert_eq!(windows.matches("goto lacks\n").count(), 1);
+        let script = text("start.sh");
+        assert!(script.contains(
+            "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' intuence-log.txt | head -n 1)\n        say \"$ended Its record, intuence-log.txt,\" \"says the processor it was given lacks what The System needs:$lacks.\"\n"
+        ), "{script}");
+    }
+
     #[test]
     fn a_line_means_itself_to_cmd() {
         assert_eq!(
@@ -882,7 +915,7 @@ goto stopped
         let script = text("start.sh");
         let batch = text("start.cmd").replace("\r\n", "\n");
         let all = EXAMPLE_STOPS.all();
-        assert_eq!(all.len(), 11);
+        assert_eq!(all.len(), 12);
         let grep: Vec<String> = all.iter().map(|line| format!("-e '{line}'")).collect();
         assert!(
             script.contains(&format!(

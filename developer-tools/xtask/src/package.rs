@@ -24,9 +24,10 @@ use alpha_package::zip::Entry;
 use crate::settings::Settings;
 use crate::{
     BOOT_VERDICT, EXCEPTION_NAMED, HALT_LINE, LATE_TIMER, LOADER_PREFIX, Loader, Result,
-    STOP_BASELINE, STOP_EXCEPTION, STOP_LOADER_PANIC, STOP_PANIC, STOP_REFUSED, STOP_REJECTED,
-    STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, disk, documents, lay_out_boot_partition,
-    read_file, repo_root, sign_kernel, system, target_dir, test_keys, toolchain, write_atomically,
+    STOP_BASELINE, STOP_EXCEPTION, STOP_LOADER_BASELINE, STOP_LOADER_PANIC, STOP_PANIC,
+    STOP_REFUSED, STOP_REJECTED, STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, disk,
+    documents, lay_out_boot_partition, read_file, repo_root, sign_kernel, system, target_dir,
+    test_keys, toolchain, write_atomically,
 };
 
 /// The name of the system in the package's file name and manifest.
@@ -132,6 +133,7 @@ pub(crate) fn texts() -> Texts {
 pub(crate) const STOPS: Stops = Stops {
     refused: STOP_REFUSED,
     baseline: STOP_BASELINE,
+    loader_baseline: STOP_LOADER_BASELINE,
     panic: STOP_PANIC,
     exception: STOP_EXCEPTION,
     exception_named: EXCEPTION_NAMED,
@@ -403,7 +405,7 @@ mod tests {
     /// [`every_refusal_of_the_frame_allocator_is_a_stop_line`].
     #[test]
     fn the_stop_lines_are_the_ones_written() {
-        let written_in: [(&str, &str, &[&str]); 11] = [
+        let written_in: [(&str, &str, &[&str]); 12] = [
             (
                 STOP_REFUSED,
                 "framekernel/src/bootproof.rs",
@@ -413,6 +415,13 @@ mod tests {
                 STOP_BASELINE,
                 "framekernel/src/kernel.rs",
                 &["\": CPU baseline failed\""],
+            ),
+            // TASKS item 22: the loader's refusal of the processor, which names what it lacks after "missing:", as the
+            // kernel's does, and which `main.rs` writes after "intuence-boot: " (`LOADER_PREFIX`).
+            (
+                STOP_LOADER_BASELINE,
+                "boot/uefi/src/baseline.rs",
+                &["missing:\"", "\"; the kernel is not started\""],
             ),
             (
                 STOP_PANIC,

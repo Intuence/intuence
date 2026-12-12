@@ -233,6 +233,7 @@ if defined interrupted echo Stopped.
 "%system%\findstr.exe" /b /l /c:"@TOO_LITTLE@" @LOG@ >nul 2>nul && goto too_little
 rem The other lines after which the system or its loader stops, each with rows of its own (TASKS item 338).
 "%system%\findstr.exe" /l /c:"@BASELINE@" @LOG@ >nul 2>nul && goto below
+"%system%\findstr.exe" /l /c:"@LOADER_BASELINE@" @LOG@ >nul 2>nul && goto loader_below
 "%system%\findstr.exe" /l /c:"@REFUSED@" @LOG@ >nul 2>nul && goto refused
 "%system%\findstr.exe" /l /c:"@PANIC@" @LOG@ >nul 2>nul && goto panicked
 "%system%\findstr.exe" /l /c:"@EXCEPTION@" @LOG@ >nul 2>nul && goto excepted
@@ -251,11 +252,18 @@ exit /b
 :stopped_early
 echo It had not finished. Its record, @LOG@, says how far it came.
 exit /b
-rem The processor lacks what the system needs: its names, from the record.
+rem The processor lacks what the system needs: its names, from the record. Where its loader refused it, before the
+rem system started, the rows are the same (TASKS item 22).
+:loader_below
+call :line "@LOADER_BASELINE@"
+set "lacks=%line:*missing:=%"
+call :strip_end lacks "@LOADER_BASELINE@"
+goto lacks
 :below
 call :line "@BASELINE@"
 set "lacks=%line:*missing:=%"
 call :strip_end lacks "@BASELINE@"
+:lacks
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
 setlocal EnableDelayedExpansion

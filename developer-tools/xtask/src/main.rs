@@ -4672,6 +4672,10 @@ const FRAMES_BITMAP_TOO_SMALL: &str = "intuence-kernel: frame allocator: BitmapT
 const STOP_REJECTED: &str = "intuence-boot: kernel rejected";
 /// A panic of the loader's.
 const STOP_LOADER_PANIC: &str = "intuence-boot: panic:";
+/// How the loader's line ends in which it refuses a processor below the x86-64-v3 baseline, which it names after
+/// "missing:" (TASKS item 22). The loader refuses before it reads the kernel, so on such a processor the kernel's
+/// [`STOP_BASELINE`] never comes.
+const STOP_LOADER_BASELINE: &str = "; the kernel is not started";
 /// How the loader's lines begin.
 const LOADER_PREFIX: &str = "intuence-boot: ";
 
@@ -4705,6 +4709,9 @@ fn boot_failures() -> Vec<&'static str> {
         STOP_LOADER_PANIC,
         STOP_PANIC,
         STOP_REJECTED,
+        // The loader refused the processor (TASKS item 22). Only the scenario that plants such a processor takes it
+        // out of its list.
+        STOP_LOADER_BASELINE,
         // The loader's generator: a failed self-test, no generator, or a stack that ran over.
         "intuence-boot: random: known-answer test FAILED",
         "intuence-boot: random: no seed for the kernel",

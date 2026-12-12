@@ -113,10 +113,12 @@ A real run belongs inside `cargo xtask exclusive`, with each step given a time l
 
 ### A run cut short
 
-Each start runs in a process group of its own, so a run that is stopped, killed or ended by an
-error leaves its start running. A start in a window stays on its last page, with QEMU, until
-something ends it. So each start's group is noted in the results' folder, in `noted-groups`, as
-soon as it starts. The note has when the group's first process began, and QEMU's process and
+Each start runs in a process group of its own, so a run that is stopped or killed leaves its
+start running. A start in a window stays on its last page, with QEMU, until something ends it.
+An error while a start is watched ends the whole run, but first it ends that start: QEMU is
+asked to quit through its monitor, the start's group is ended, and the error says whether it
+was. So each start's group is noted in the results' folder, in `noted-groups`, as soon as it
+starts. The note has when the group's first process began, and QEMU's process and
 when it began, by `ps`. The note is removed once the start is done and its group is gone.
 
 The next run with the same `--out`, before anything else, ends each noted group that is still

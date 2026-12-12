@@ -85,7 +85,8 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   Neither `results.txt` nor the pictures and records it keeps are ever committed.
 - It opens no network port and uses no network. It writes nothing outside `--out`,
   `--into` and the system's temporary folder, where its own folders begin with `alpha-qa-` and
-  are deleted.
+  are deleted. A run cut short leaves its start's folder to the next run with the same `--out`
+  (see [A run cut short](#a-run-cut-short)).
 
 ## Running it
 
@@ -127,6 +128,17 @@ only while its first process, or its QEMU, is still in it, each known by its num
 second it began. A group's number goes to no other group while one process of it lives, but
 once the group is gone its number can. A group that cannot be shown to be the tool's is left
 alone, and the line says so.
+
+The note also names the start's temporary folder (`alpha-qa-<process>-start-<n>`, which holds
+the stand-in and QEMU's monitor socket), by its path and its device and inode numbers. Once the
+group is gone, at the start's own end or at the next run, the folder is removed before the note.
+It is removed only while it is still the folder the tool made: named so, in the system's
+temporary folder (both resolved), a folder and not a link, with the noted device and inode
+numbers, and the user's own. Anything else is left alone, and the line says why. A group that
+stays noted keeps its folder. Not covered: a run cut short in the moment between making the
+folder and noting the start, and two smaller folders that no note names, B4's
+`alpha-qa-<process>-id-<n>` (the made-up `id`) and the faults group's `alpha-qa-<process>-plant-git-<n>`
+(an empty Git template).
 
 A start in a terminal of its own (`fullscreen`) is noted too, but its group is that of
 `script`. QEMU runs in a group that `script` makes, which this tool never signals. Ending the

@@ -17,9 +17,18 @@
 //! group is ended only while its first process, or the noted QEMU, is still in it, each known by
 //! its process number and the second it began, which `ps` gives. A group that cannot be shown to
 //! be the tool's own is left alone, and the tool says so.
+//!
+//! A start's temporary folder, which holds the stand-in and QEMU's monitor socket, is noted with
+//! its group, by its path and its device and inode numbers (T13). Once the group is gone, the
+//! folder is removed: at the start's own end, or at the next run if the run was cut short. It is
+//! removed only while it is still the folder the tool made: named as the tool names its folders,
+//! in the system's temporary folder, a folder and not a link, with the noted device and inode
+//! numbers, and this user's. Anything else is left alone, and the tool says so.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -48,6 +57,8 @@ struct Noted {
     folder: String,
     /// QEMU's process and when it began, once the stand-in has named it.
     qemu: Option<(u32, String)>,
+    /// The start's temporary folder, if it had one.
+    temporary: Option<Temporary>,
 }
 
 impl Noted {
@@ -60,11 +71,16 @@ impl Noted {
         if let Some((pid, began)) = &self.qemu {
             text += &format!("qemu {pid} {began}\n");
         }
+        if let Some(t) = &self.temporary {
+            // The path last, so that a space in it does no harm.
+            text += &format!("temporary {} {} {}\n", t.device, t.inode, t.path.display());
+        }
         text
     }
 
     fn parse(text: &str) -> Option<Self> {
         let (mut group, mut began, mut folder, mut qemu) = (None, None, None, None);
+        let mut temporary = None;
         for line in text.lines() {
             let (key, value) = line.split_once(' ')?;
             match key {
@@ -75,6 +91,15 @@ impl Noted {
                     let (pid, began) = value.split_once(' ')?;
                     qemu = Some((pid.parse().ok()?, began.to_owned()));
                 }
+                "temporary" => {
+                    let (device, rest) = value.split_once(' ')?;
+                    let (inode, path) = rest.split_once(' ')?;
+                    temporary = Some(Temporary {
+                        device: device.parse().ok()?,
+                        inode: inode.parse().ok()?,
+                        path: PathBuf::from(path),
+                    });
+                }
                 _ => return None,
             }
         }
@@ -83,7 +108,16 @@ impl Noted {
             began,
             folder: folder?,
             qemu,
+            temporary,
         })
+    }
+
+    /// What became of the start's temporary folder, now that its group is gone, as a clause to
+    /// add to the note's line: nothing if it had none.
+    fn temporary_removed(&self) -> String {
+        self.temporary
+            .as_ref()
+            .map_or_else(String::new, |t| format!("; {}", t.remove()))
     }
 
     /// Whether the group in `table` is still the one this tool started: its first process, or
@@ -111,6 +145,121 @@ impl Noted {
     }
 }
 
+/// A start's temporary folder, as noted: its path, and its device and inode numbers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Temporary {
+    device: u64,
+    inode: u64,
+    path: PathBuf,
+}
+
+/// Whether a noted temporary folder is still the one the tool made.
+#[derive(Debug, PartialEq, Eq)]
+enum Found {
+    /// It is: it may be removed.
+    Ours,
+    /// Nothing is at its path.
+    Gone,
+    /// Something else is, or it cannot be shown to be the tool's: why, in words.
+    Not(&'static str),
+}
+
+impl Temporary {
+    /// The folder at `path`, as it is now.
+    fn of(path: &Path) -> Result<Self> {
+        let meta = std::fs::symlink_metadata(path).map_err(|e| {
+            Error(format!(
+                "the start's temporary folder {} could not be read: {e}",
+                path.display()
+            ))
+        })?;
+        Ok(Self {
+            device: meta.dev(),
+            inode: meta.ino(),
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// Whether what is at the noted path is still the folder the tool made.
+    fn found(&self) -> Found {
+        let named = self
+            .path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(tools_name);
+        if !named {
+            return Found::Not("is not named as this tool names its folders");
+        }
+        // In the folder `system::temporary` makes it in, both resolved.
+        let in_temporary = self.path.is_absolute()
+            && self
+                .path
+                .parent()
+                .and_then(|p| p.canonicalize().ok())
+                .zip(std::env::temp_dir().canonicalize().ok())
+                .is_some_and(|(parent, temporary)| parent == temporary);
+        if !in_temporary {
+            return Found::Not("is not in the system's temporary folder");
+        }
+        let meta = match std::fs::symlink_metadata(&self.path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Found::Gone,
+            Err(_) => return Found::Not("could not be read"),
+        };
+        if !meta.file_type().is_dir() {
+            return Found::Not("is a link or a file, not a folder");
+        }
+        if (meta.dev(), meta.ino()) != (self.device, self.inode) {
+            return Found::Not("is another folder than the one noted");
+        }
+        match own_user() {
+            Some(me) if me == meta.uid() => Found::Ours,
+            Some(_) => Found::Not("belongs to another user"),
+            None => Found::Not("cannot be shown to be this user's"),
+        }
+    }
+
+    /// Removes the folder if it is still the one the tool made, and says what became of it.
+    fn remove(&self) -> String {
+        let shown = format!("its temporary folder {}", self.path.display());
+        match self.found() {
+            Found::Ours => {}
+            Found::Gone => return format!("{shown} was gone already"),
+            Found::Not(why) => return format!("{shown} {why}, so it is left alone"),
+        }
+        // On the pinned toolchain (Rust 1.100.0), `remove_dir_all` does not follow symbolic links,
+        // in the folder or at its path: it removes a link itself, never what the link points to.
+        // On macOS and Linux it also guards against a link put in a folder's place after the
+        // checks above (its documentation, "Time-of-check to time-of-use").
+        match std::fs::remove_dir_all(&self.path) {
+            Ok(()) => format!("{shown} was removed"),
+            Err(e) => format!("{shown} could not be removed: {e}"),
+        }
+    }
+}
+
+/// Whether `name` is as `system::temporary` names a start's folder: `alpha-qa-<pid>-start-<n>`.
+fn tools_name(name: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.strip_prefix("alpha-qa-")
+        .and_then(|rest| rest.split_once("-start-"))
+        .is_some_and(|(pid, n)| digits(pid) && digits(n))
+}
+
+/// This process's user number, from the system's `id`, read once.
+fn own_user() -> Option<u32> {
+    static USER: OnceLock<Option<u32>> = OnceLock::new();
+    *USER.get_or_init(|| {
+        system::run(
+            Command::new("/usr/bin/id").arg("-u"),
+            Duration::from_secs(10),
+        )
+        .ok()
+        .filter(system::Said::ok)
+        .and_then(|said| said.out.trim().parse().ok())
+    })
+}
+
 /// A start's group, noted in the results' folder while the start runs.
 #[derive(Debug)]
 pub struct Note {
@@ -120,8 +269,8 @@ pub struct Note {
 
 impl Note {
     /// Notes `group`, which a start has just made, in `out`, the results' folder, with when its
-    /// first process began.
-    pub fn write(out: &Path, group: u32, folder: &Path) -> Result<Self> {
+    /// first process began, and the start's temporary folder.
+    pub fn write(out: &Path, group: u32, folder: &Path, temporary: Option<&Path>) -> Result<Self> {
         let began = listing(&["-p", &group.to_string()])
             .ok()
             .and_then(|table| table.into_iter().find(|p| p.pid == group))
@@ -133,6 +282,7 @@ impl Note {
                 began,
                 folder: folder.display().to_string(),
                 qemu: None,
+                temporary: temporary.map(Temporary::of).transpose()?,
             },
         )
     }
@@ -160,11 +310,13 @@ impl Note {
     }
 
     /// Removes the note once the start is done, if its group is gone within two seconds: a group
-    /// just sent TERM takes a moment to go. Gives whether it is gone.
+    /// just sent TERM takes a moment to go. The start's temporary folder is removed first, so no
+    /// moment comes when the folder is there and no longer noted. Gives whether it is gone.
     pub fn done(&self) -> Result<bool> {
         if !gone_within(self.noted.group, Duration::from_secs(2)) {
             return Ok(false);
         }
+        let _ = self.noted.temporary_removed();
         std::fs::remove_file(&self.path)?;
         Ok(true)
     }
@@ -219,14 +371,17 @@ pub fn end_left(out: &Path) -> Result<Vec<String>> {
             "process group {group} of a start in {}, noted by a run of this tool that did not end it,",
             noted.folder
         );
+        // Once the group is gone, its temporary folder is removed before its note.
         if members == 0 {
+            let removed = noted.temporary_removed();
             std::fs::remove_file(&path)?;
-            said.push(format!("{start} had ended already"));
+            said.push(format!("{start} had ended already{removed}"));
         } else if noted.ours(&table) {
             if end_group(group) {
+                let removed = noted.temporary_removed();
                 std::fs::remove_file(&path)?;
                 said.push(format!(
-                    "{start} was still running, {members} process{}: it was ended",
+                    "{start} was still running, {members} process{}: it was ended{removed}",
                     if members == 1 { "" } else { "es" }
                 ));
             } else {
@@ -235,9 +390,10 @@ pub fn end_left(out: &Path) -> Result<Vec<String>> {
                 ));
             }
         } else if noted.number_taken(&table) {
+            let removed = noted.temporary_removed();
             std::fs::remove_file(&path)?;
             said.push(format!(
-                "{start} had ended: its number is another group's now, which is left alone"
+                "{start} had ended: its number is another group's now, which is left alone{removed}"
             ));
         } else {
             said.push(format!(
@@ -356,11 +512,17 @@ mod tests {
             began: Some("Sat Dec 12 16:47:15 2026".to_owned()),
             folder: "/t/start/intuence-alpha".to_owned(),
             qemu: Some((4321, "Sat Dec 12 16:47:16 2026".to_owned())),
+            temporary: Some(Temporary {
+                device: 16_777_234,
+                inode: 98_765,
+                path: PathBuf::from("/t/a folder/alpha-qa-4300-start-0"),
+            }),
         };
         assert_eq!(Noted::parse(&noted.text()), Some(noted.clone()));
         let without = Noted {
             began: None,
             qemu: None,
+            temporary: None,
             ..noted
         };
         assert_eq!(Noted::parse(&without.text()), Some(without));
@@ -377,7 +539,7 @@ mod tests {
             Started::spawn(Command::new("/bin/sh").args(["-c", "sleep 30; true"])).unwrap();
         let group = start.group;
         let planted = Planted(group);
-        let note = Note::write(&out, group, Path::new("/t/start/intuence-alpha")).unwrap();
+        let note = Note::write(&out, group, Path::new("/t/start/intuence-alpha"), None).unwrap();
         assert!(note.noted.began.is_some(), "{:?}", note.noted);
         // The run is cut short here, and nothing ends the start. Its start file is reaped by
         // the system once its group is ended, as the leftover's would be.
@@ -428,6 +590,7 @@ mod tests {
                 began: Some("Thu Jan  1 00:00:00 1970".to_owned()),
                 folder: "/t/start/intuence-alpha".to_owned(),
                 qemu: None,
+                temporary: None,
             },
         )
         .unwrap();
@@ -459,13 +622,14 @@ mod tests {
                 began: Some("Thu Jan  1 00:00:00 1970".to_owned()),
                 folder: "/t/start/a".to_owned(),
                 qemu: Some((reused.group, "Thu Jan  1 00:00:01 1970".to_owned())),
+                temporary: None,
             },
         )
         .unwrap();
         // Noted, and gone.
         let mut ended = Started::spawn(Command::new("/bin/sh").args(["-c", "exit 0"])).unwrap();
         ended.wait(Duration::from_secs(10)).unwrap().unwrap();
-        Note::write(&out, ended.group, Path::new("/t/start/b")).unwrap();
+        Note::write(&out, ended.group, Path::new("/t/start/b"), None).unwrap();
         let said = end_left(&out).unwrap();
         thread::sleep(Duration::from_millis(300));
         assert_eq!(unrelated.ended().unwrap(), None, "{said:?}");
@@ -501,6 +665,7 @@ mod tests {
                 began: None,
                 folder: "/t/start/c".to_owned(),
                 qemu: None,
+                temporary: None,
             },
         )
         .unwrap();
@@ -522,13 +687,206 @@ mod tests {
         let out = results_folder("done");
         let mut start = Started::spawn(Command::new("/bin/sleep").arg("30")).unwrap();
         let _planted = Planted(start.group);
-        let note = Note::write(&out, start.group, Path::new("/t/start/d")).unwrap();
-        // Still running: the note stays, for the next run.
+        let temporary = start_folder();
+        let note =
+            Note::write(&out, start.group, Path::new("/t/start/d"), Some(&temporary)).unwrap();
+        // Still running: the note stays, for the next run, and so does the start's folder.
         assert!(!note.done().unwrap());
         assert!(note.path.exists());
+        assert!(temporary.exists());
         start.end().unwrap();
         assert!(note.done().unwrap());
         assert!(!note.path.exists());
+        let left = temporary.exists();
+        let _ = std::fs::remove_dir_all(&temporary);
+        assert!(
+            !left,
+            "the start's temporary folder is still there once it is done"
+        );
         std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    /// A start's temporary folder, as `start::start` makes it, with a file in it.
+    fn start_folder() -> PathBuf {
+        let folder = system::temporary("start").unwrap();
+        std::fs::write(folder.join("command-line.txt"), "-display none\n").unwrap();
+        folder
+    }
+
+    /// The number of a group that has ended.
+    fn ended_group() -> u32 {
+        let mut ended = Started::spawn(Command::new("/bin/sh").args(["-c", "exit 0"])).unwrap();
+        ended.wait(Duration::from_secs(10)).unwrap().unwrap();
+        ended.group
+    }
+
+    fn line_about(said: &[String], group: u32) -> String {
+        said.iter()
+            .find(|s| s.contains(&format!("process group {group} ")))
+            .cloned()
+            .unwrap_or_else(|| panic!("no line about group {group}: {said:?}"))
+    }
+
+    #[test]
+    fn a_cut_short_runs_temporary_folder_is_removed_at_the_next_run() {
+        let out = results_folder("temporary");
+        // A start left running by a run cut short, with its temporary folder.
+        let mut start =
+            Started::spawn(Command::new("/bin/sh").args(["-c", "sleep 30; true"])).unwrap();
+        let running = start.group;
+        let _planted = Planted(running);
+        let running_folder = start_folder();
+        Note::write(&out, running, Path::new("/t/a"), Some(&running_folder)).unwrap();
+        // A start that ended, but whose run was cut short before it removed the folder.
+        let ended = ended_group();
+        let ended_folder = start_folder();
+        Note::write(&out, ended, Path::new("/t/b"), Some(&ended_folder)).unwrap();
+        let reaper = thread::spawn(move || start.wait(Duration::from_secs(15)).unwrap());
+        // The next run, before anything else.
+        let said = end_left(&out).unwrap();
+        let _ = reaper.join();
+        let left = [running_folder.exists(), ended_folder.exists()];
+        let _ = std::fs::remove_dir_all(&running_folder);
+        let _ = std::fs::remove_dir_all(&ended_folder);
+        assert_eq!(
+            left,
+            [false, false],
+            "a cut-short run's temporary folder is still there after the next run began: {said:?}"
+        );
+        assert!(
+            line_about(&said, running).ends_with(&format!(
+                "it was ended; its temporary folder {} was removed",
+                running_folder.display()
+            )),
+            "{said:?}"
+        );
+        assert!(
+            line_about(&said, ended).ends_with(&format!(
+                "had ended already; its temporary folder {} was removed",
+                ended_folder.display()
+            )),
+            "{said:?}"
+        );
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_temporary_folder_that_is_not_the_ones_noted_is_left_alone() {
+        let out = results_folder("not-ours");
+        let mut cases: Vec<(u32, PathBuf, &str)> = Vec::new();
+        // Noted with another inode than the folder at its path has, as when the folder was
+        // removed and another made at the same path.
+        let again = start_folder();
+        let mut noted = Temporary::of(&again).unwrap();
+        noted.inode += 1;
+        let group = ended_group();
+        Note::write_noted(&out, noted_with(group, noted)).unwrap();
+        cases.push((group, again, "is another folder than the one noted"));
+        // Not named as this tool names a start's folder.
+        let other_name = system::temporary("other").unwrap();
+        let group = ended_group();
+        Note::write(&out, group, Path::new("/t/c"), Some(&other_name)).unwrap();
+        cases.push((
+            group,
+            other_name,
+            "is not named as this tool names its folders",
+        ));
+        // Named so, with its own inode, but in another folder than the system's temporary one.
+        let elsewhere = results_folder("elsewhere");
+        let inside = elsewhere.join(format!("alpha-qa-{}-start-999", std::process::id()));
+        std::fs::create_dir(&inside).unwrap();
+        let group = ended_group();
+        Note::write(&out, group, Path::new("/t/d"), Some(&inside)).unwrap();
+        cases.push((group, inside, "is not in the system's temporary folder"));
+        // A link where the folder was, named as the tool names its folders, to a folder of
+        // another's: the link is noted as it is, and neither it nor that folder is touched.
+        let target = results_folder("target");
+        let link = std::env::temp_dir().join(format!("alpha-qa-{}-start-998", std::process::id()));
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let group = ended_group();
+        Note::write(&out, group, Path::new("/t/e"), Some(&link)).unwrap();
+        cases.push((group, link.clone(), "is a link or a file, not a folder"));
+        // A group that cannot be shown to be the tool's keeps its folder, and stays noted.
+        let mut unsure = Started::spawn(Command::new("/bin/sleep").arg("30")).unwrap();
+        let _planted = Planted(unsure.group);
+        let unsure_folder = start_folder();
+        let mut noted = noted_with(unsure.group, Temporary::of(&unsure_folder).unwrap());
+        noted.began = None;
+        Note::write_noted(&out, noted).unwrap();
+        // A folder that is gone already.
+        let gone = start_folder();
+        let group = ended_group();
+        Note::write(&out, group, Path::new("/t/f"), Some(&gone)).unwrap();
+        std::fs::remove_dir_all(&gone).unwrap();
+
+        let said = end_left(&out).unwrap();
+        thread::sleep(Duration::from_millis(300));
+        let mut wrong = Vec::new();
+        for (group, folder, why) in &cases {
+            let line = line_about(&said, *group);
+            if !folder.exists() {
+                wrong.push(format!("{} was removed", folder.display()));
+            }
+            if !line.ends_with(&format!(
+                "had ended already; its temporary folder {} {why}, so it is left alone",
+                folder.display()
+            )) {
+                wrong.push(format!("the line {line:?} does not say {why:?}"));
+            }
+        }
+        let target_there = target.exists();
+        let unsure_there = unsure_folder.exists();
+        let unsure_running = unsure.ended().unwrap().is_none();
+        let gone_line = line_about(&said, group);
+        // Everything the test made is removed before it judges, so nothing is left behind.
+        for (_, folder, _) in &cases {
+            if folder == &link {
+                let _ = std::fs::remove_file(folder);
+            } else {
+                let _ = std::fs::remove_dir_all(folder);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&elsewhere);
+        let _ = std::fs::remove_dir_all(&target);
+        let _ = std::fs::remove_dir_all(&unsure_folder);
+        let _ = unsure.end();
+        assert_eq!(wrong, Vec::<String>::new(), "{said:?}");
+        assert!(target_there, "the folder the link points to was removed");
+        assert!(unsure_there && unsure_running, "{said:?}");
+        assert!(
+            line_about(&said, unsure.group).ends_with("stays noted"),
+            "{said:?}"
+        );
+        assert!(
+            gone_line.ends_with(&format!(
+                "had ended already; its temporary folder {} was gone already",
+                gone.display()
+            )),
+            "{said:?}"
+        );
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    /// A note of `group`, begun at a time no process of today began at, with `temporary`.
+    fn noted_with(group: u32, temporary: Temporary) -> Noted {
+        Noted {
+            group,
+            began: Some("Thu Jan  1 00:00:00 1970".to_owned()),
+            folder: "/t/start/g".to_owned(),
+            qemu: None,
+            temporary: Some(temporary),
+        }
+    }
+
+    #[test]
+    fn a_start_folders_name_is_known() {
+        assert!(tools_name("alpha-qa-87520-start-0"));
+        assert!(tools_name("alpha-qa-1-start-12"));
+        assert!(!tools_name("alpha-qa-87520-start-"));
+        assert!(!tools_name("alpha-qa--start-0"));
+        assert!(!tools_name("alpha-qa-87520-id-0"));
+        assert!(!tools_name("alpha-qa-87520-start-0x"));
+        assert!(!tools_name("x-alpha-qa-87520-start-0"));
     }
 }

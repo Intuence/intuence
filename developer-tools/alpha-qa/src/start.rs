@@ -296,8 +296,8 @@ pub fn unpack(zip: &Path, top: &Path) -> Result<Unpacked> {
 
 /// Starts the package in `folder` as `plan` says, with the stand-in pointing at `real`, and
 /// watches it until it ends or is ended. What the start file writes to its terminal goes to
-/// `terminal`. The start's process group is noted in `out`, the results' folder, while it runs
-/// (`leftover`).
+/// `terminal`. The start's process group is noted in `out`, the results' folder, while it runs,
+/// with its temporary folder (`leftover`).
 pub fn start(
     folder: &Path,
     plan: &Plan,
@@ -395,8 +395,9 @@ fn watched(
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
     // Noted at once, so that a run cut short from here on leaves a note for the next run, which
-    // ends the start if it is still running. A start that cannot be noted does not run.
-    let mut note = match Note::write(results, started.group, folder) {
+    // ends the start if it is still running and removes its temporary folder. A start that cannot
+    // be noted does not run.
+    let mut note = match Note::write(results, started.group, folder, Some(temp)) {
         Ok(note) => note,
         Err(e) => {
             let _ = started.end();
@@ -571,14 +572,8 @@ fn watched(
             }
             let _ = started.end();
         }
-        match note.done() {
-            Ok(true) => {}
-            Ok(false) => seen.trouble.push(format!(
-                "its process group {} was still there once the start was done: it stays noted, and the next run with these results ends it",
-                started.group
-            )),
-            Err(e) => seen.trouble.push(format!("its note could not be removed: {e}")),
-        }
+        // Read before the note is done with: that removes the start's temporary folder, which
+        // holds the command line.
         seen.terminal = std::fs::read_to_string(terminal)
             .unwrap_or_default()
             .replace("\r\n", "\n");
@@ -587,6 +582,14 @@ fn watched(
         seen.command_line = std::fs::read_to_string(&settings.command_line)
             .map(|t| t.lines().map(str::to_owned).collect())
             .unwrap_or_default();
+        match note.done() {
+            Ok(true) => {}
+            Ok(false) => seen.trouble.push(format!(
+                "its process group {} was still there once the start was done: it stays noted, and the next run with these results ends it",
+                started.group
+            )),
+            Err(e) => seen.trouble.push(format!("its note could not be removed: {e}")),
+        }
         Ok(())
     })();
     if watching.is_err() {
@@ -1038,7 +1041,8 @@ mod tests {
     /// and its note. KILL goes to the group however the test ends, so nothing runs on.
     fn planted_start(out: &Path) -> (Started, Note) {
         let start = Started::spawn(Command::new("/bin/sh").args(["-c", "sleep 30; true"])).unwrap();
-        let note = Note::write(out, start.group, Path::new("/t/start/intuence-alpha")).unwrap();
+        let note =
+            Note::write(out, start.group, Path::new("/t/start/intuence-alpha"), None).unwrap();
         (start, note)
     }
 

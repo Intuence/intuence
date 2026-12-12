@@ -296,8 +296,8 @@ pub fn unpack(zip: &Path, top: &Path) -> Result<Unpacked> {
 
 /// Starts the package in `folder` as `plan` says, with the stand-in pointing at `real`, and
 /// watches it until it ends or is ended. What the start file writes to its terminal goes to
-/// `terminal`. The start's process group is noted in `out`, the results' folder, while it runs
-/// (`leftover`).
+/// `terminal`. The start's process group is noted in `out`, the results' folder, while it runs,
+/// with its temporary folder (`leftover`).
 pub fn start(
     folder: &Path,
     plan: &Plan,
@@ -395,8 +395,9 @@ fn watched(
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
     // Noted at once, so that a run cut short from here on leaves a note for the next run, which
-    // ends the start if it is still running. A start that cannot be noted does not run.
-    let mut note = match Note::write(results, started.group, folder) {
+    // ends the start if it is still running and removes its temporary folder. A start that cannot
+    // be noted does not run.
+    let mut note = match Note::write(results, started.group, folder, Some(temp)) {
         Ok(note) => note,
         Err(e) => {
             let _ = started.end();
@@ -407,7 +408,7 @@ fn watched(
         }
     };
     let done = Arc::new(AtomicBool::new(false));
-    let holder = plan.hold.map(|hold| {
+    let mut holder = plan.hold.map(|hold| {
         let (group, folder, pid, done) = (
             started.handle(),
             folder.to_path_buf(),
@@ -417,172 +418,227 @@ fn watched(
         let when = When { since, wall };
         thread::spawn(move || holder(group, &folder, &pid, hold, when, &done))
     });
-    let mut pending = plan.answer.clone();
-    let mut monitor: Option<Monitor> = None;
-    let mut watch = Watch::default();
-    let mut ending: Option<Ending> = None;
-    let mut last_reading: Option<Instant> = None;
-    let mut finished_at: Option<Instant> = None;
-    loop {
-        if started.ended()?.is_some() {
-            break;
-        }
-        let now = Instant::now();
-        if now - since > plan.limit {
-            seen.timed_out = true;
-            ending = plan.at_limit;
-            break;
-        }
-        // The answer, once the start file has asked for Enter in its terminal.
-        if let Some(answer) = pending.take() {
-            if std::fs::read_to_string(terminal).is_ok_and(|t| t.contains(QUESTION)) {
-                match answer {
-                    Answer::Enter => started.input(b"\n")?,
-                    Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
-                    Answer::End => started.close_input(),
-                    Answer::Interrupt => started.input(&[3])?,
+    // Every `?` from here on comes out at one place, below, where the start is ended before the
+    // error leaves this function (T12): such an error ends the whole run.
+    let watching = (|| -> Result<()> {
+        let mut pending = plan.answer.clone();
+        let mut monitor: Option<Monitor> = None;
+        let mut watch = Watch::default();
+        let mut ending: Option<Ending> = None;
+        let mut last_reading: Option<Instant> = None;
+        let mut finished_at: Option<Instant> = None;
+        loop {
+            if started.ended()?.is_some() {
+                break;
+            }
+            let now = Instant::now();
+            if now - since > plan.limit {
+                seen.timed_out = true;
+                ending = plan.at_limit;
+                break;
+            }
+            // The answer, once the start file has asked for Enter in its terminal.
+            if let Some(answer) = pending.take() {
+                if std::fs::read_to_string(terminal).is_ok_and(|t| t.contains(QUESTION)) {
+                    match answer {
+                        Answer::Enter => started.input(b"\n")?,
+                        Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
+                        Answer::End => started.close_input(),
+                        Answer::Interrupt => started.input(&[3])?,
+                    }
+                    seen.answered = Some(now - since);
+                } else {
+                    pending = Some(answer);
                 }
-                seen.answered = Some(now - since);
-            } else {
-                pending = Some(answer);
             }
-        }
-        // Only once QEMU runs: until then the record in the folder may be the start before's,
-        // which the start file moves aside just before it starts QEMU.
-        if seen.last_page.is_none() && seen.qemu.is_some() {
-            match finished_at {
-                None if record_has(folder, wall, crate::record::LAST) => finished_at = Some(now),
-                Some(at) if now - at > AFTER_LAST => {
-                    seen.trouble.push(format!(
-                        "the record had its last line, and no last page came within {} s: the start was ended",
-                        AFTER_LAST.as_secs()
-                    ));
-                    ending = Some(Ending::Quit);
-                    break;
+            // Only once QEMU runs: until then the record in the folder may be the start before's,
+            // which the start file moves aside just before it starts QEMU.
+            if seen.last_page.is_none() && seen.qemu.is_some() {
+                match finished_at {
+                    None if record_has(folder, wall, crate::record::LAST) => {
+                        finished_at = Some(now)
+                    }
+                    Some(at) if now - at > AFTER_LAST => {
+                        seen.trouble.push(format!(
+                            "the record had its last line, and no last page came within {} s: the start was ended",
+                            AFTER_LAST.as_secs()
+                        ));
+                        ending = Some(Ending::Quit);
+                        break;
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        if seen.qemu.is_none() {
-            seen.qemu = std::fs::read_to_string(&settings.pid)
-                .ok()
-                .and_then(|t| t.trim().parse().ok());
-            if let Some(pid) = seen.qemu
-                && let Err(e) = note.qemu(pid)
-            {
-                seen.trouble
-                    .push(format!("QEMU could not be added to the start's note: {e}"));
-            }
-        }
-        if monitor.is_none() && settings.socket.exists() {
-            monitor = Monitor::connect(&settings.socket).ok();
-        }
-        let Some(m) = monitor.as_mut() else {
-            std::thread::sleep(EVERY);
-            continue;
-        };
-        // Before the picture: a record that ends first means a screen that is drawn.
-        let after_record = !seen.last_settled
-            && seen.qemu.is_some()
-            && record_has(folder, wall, crate::record::LAST);
-        let image = match m.screen(&temp.join("screen.ppm")) {
-            Ok(image) => image,
-            Err(e) => {
-                monitor = None;
-                // QEMU that has just ended takes its monitor with it: that is no trouble.
-                if seen.qemu.is_some_and(system::alive) {
+            if seen.qemu.is_none() {
+                seen.qemu = std::fs::read_to_string(&settings.pid)
+                    .ok()
+                    .and_then(|t| t.trim().parse().ok());
+                if let Some(pid) = seen.qemu
+                    && let Err(e) = note.qemu(pid)
+                {
                     seen.trouble
-                        .push(format!("the screen could not be read: {e}"));
+                        .push(format!("QEMU could not be added to the start's note: {e}"));
                 }
+            }
+            if monitor.is_none() && settings.socket.exists() {
+                monitor = Monitor::connect(&settings.socket).ok();
+            }
+            let Some(m) = monitor.as_mut() else {
                 std::thread::sleep(EVERY);
                 continue;
-            }
-        };
-        if let Some(before) = last_reading.replace(now) {
-            seen.slowest = seen.slowest.max(now - before);
-        }
-        let reading = Reading {
-            image,
-            now,
-            at: now - since,
-            after_record,
-        };
-        if let Some(how) = look(&mut seen, &mut watch, plan, folder, letters, reading) {
-            ending = Some(how);
-            break;
-        }
-        let every = reading_every(
-            seen.screen_size,
-            seen.last_page.is_some() && !seen.last_settled,
-        );
-        std::thread::sleep(every.saturating_sub(now.elapsed()));
-    }
-    // QEMU is no longer held back from here, however the start ends: the holder sends its last
-    // CONT before the start is ended, so QEMU can answer its monitor.
-    done.store(true, Ordering::Relaxed);
-    if let Some(holder) = holder {
-        seen.held = Some(
-            holder
-                .join()
-                .unwrap_or_else(|_| "the holder of QEMU ended in a panic".to_owned()),
-        );
-    }
-    // Ending from outside, as asked, or else at the limit.
-    if started.ended()?.is_none() {
-        match ending {
-            Some(Ending::Quit) => {
-                if let Some(m) = monitor.as_mut() {
-                    let _ = m.ask("quit", Duration::from_secs(2));
+            };
+            // Before the picture: a record that ends first means a screen that is drawn.
+            let after_record = !seen.last_settled
+                && seen.qemu.is_some()
+                && record_has(folder, wall, crate::record::LAST);
+            let image = match m.screen(&temp.join("screen.ppm")) {
+                Ok(image) => image,
+                Err(e) => {
+                    monitor = None;
+                    // QEMU that has just ended takes its monitor with it: that is no trouble.
+                    if seen.qemu.is_some_and(system::alive) {
+                        seen.trouble
+                            .push(format!("the screen could not be read: {e}"));
+                    }
+                    std::thread::sleep(EVERY);
+                    continue;
                 }
+            };
+            if let Some(before) = last_reading.replace(now) {
+                seen.slowest = seen.slowest.max(now - before);
             }
-            // In a terminal of its own, Control+C is typed there, as a person does.
-            Some(Ending::Interrupt) if plan.answer.is_some() => {
-                let _ = started.input(&[3]);
+            let reading = Reading {
+                image,
+                now,
+                at: now - since,
+                after_record,
+            };
+            if let Some(how) = look(&mut seen, &mut watch, plan, folder, letters, reading) {
+                ending = Some(how);
+                break;
             }
-            Some(Ending::Interrupt) => {
-                let _ = started.signal("INT");
+            let every = reading_every(
+                seen.screen_size,
+                seen.last_page.is_some() && !seen.last_settled,
+            );
+            std::thread::sleep(every.saturating_sub(now.elapsed()));
+        }
+        // QEMU is no longer held back from here, however the start ends: the holder sends its last
+        // CONT before the start is ended, so QEMU can answer its monitor.
+        done.store(true, Ordering::Relaxed);
+        if let Some(holder) = holder.take() {
+            seen.held = Some(
+                holder
+                    .join()
+                    .unwrap_or_else(|_| "the holder of QEMU ended in a panic".to_owned()),
+            );
+        }
+        // Ending from outside, as asked, or else at the limit.
+        if started.ended()?.is_none() {
+            match ending {
+                Some(Ending::Quit) => {
+                    if let Some(m) = monitor.as_mut() {
+                        let _ = m.ask("quit", Duration::from_secs(2));
+                    }
+                }
+                // In a terminal of its own, Control+C is typed there, as a person does.
+                Some(Ending::Interrupt) if plan.answer.is_some() => {
+                    let _ = started.input(&[3]);
+                }
+                Some(Ending::Interrupt) => {
+                    let _ = started.signal("INT");
+                }
+                None => {}
             }
-            None => {}
+            seen.status = started.wait(Duration::from_secs(20))?;
+            if seen.status.is_none() {
+                seen.trouble
+                    .push("the start did not end when asked: its group was ended".to_owned());
+                seen.status = started.end()?;
+            }
+        } else {
+            seen.status = started.ended()?;
         }
-        seen.status = started.wait(Duration::from_secs(20))?;
-        if seen.status.is_none() {
-            seen.trouble
-                .push("the start did not end when asked: its group was ended".to_owned());
-            seen.status = started.end()?;
+        started.close_input();
+        // A moment for QEMU to be gone, then whether it is.
+        std::thread::sleep(Duration::from_millis(500));
+        seen.qemu_left = seen.qemu.is_some_and(system::alive);
+        if seen.qemu_left {
+            // Its group is this tool's: end what is left of it, so nothing runs on. A start in a
+            // terminal of its own has QEMU in that terminal's group, which `script` made: QEMU is
+            // then asked to quit through its own monitor, and no signal goes to that group.
+            if let Ok(mut m) = Monitor::connect(&settings.socket) {
+                let _ = m.ask("quit", Duration::from_secs(2));
+            }
+            let _ = started.end();
         }
-    } else {
-        seen.status = started.ended()?;
-    }
-    started.close_input();
-    // A moment for QEMU to be gone, then whether it is.
-    std::thread::sleep(Duration::from_millis(500));
-    seen.qemu_left = seen.qemu.is_some_and(system::alive);
-    if seen.qemu_left {
-        // Its group is this tool's: end what is left of it, so nothing runs on. A start in a
-        // terminal of its own has QEMU in that terminal's group, which `script` made: QEMU is
-        // then asked to quit through its own monitor, and no signal goes to that group.
-        if let Ok(mut m) = Monitor::connect(&settings.socket) {
-            let _ = m.ask("quit", Duration::from_secs(2));
+        // Read before the note is done with: that removes the start's temporary folder, which
+        // holds the command line.
+        seen.terminal = std::fs::read_to_string(terminal)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        seen.record =
+            Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default());
+        seen.command_line = std::fs::read_to_string(&settings.command_line)
+            .map(|t| t.lines().map(str::to_owned).collect())
+            .unwrap_or_default();
+        match note.done() {
+            Ok(true) => {}
+            Ok(false) => seen.trouble.push(format!(
+                "its process group {} was still there once the start was done: it stays noted, and the next run with these results ends it",
+                started.group
+            )),
+            Err(e) => seen.trouble.push(format!("its note could not be removed: {e}")),
         }
-        let _ = started.end();
+        Ok(())
+    })();
+    if watching.is_err() {
+        // The holder lets QEMU go before the start is ended, as on the way out above.
+        done.store(true, Ordering::Relaxed);
+        if let Some(holder) = holder.take() {
+            let _ = holder.join();
+        }
     }
-    match note.done() {
-        Ok(true) => {}
-        Ok(false) => seen.trouble.push(format!(
-            "its process group {} was still there once the start was done: it stays noted, and the next run with these results ends it",
-            started.group
-        )),
-        Err(e) => seen.trouble.push(format!("its note could not be removed: {e}")),
-    }
-    seen.terminal = std::fs::read_to_string(terminal)
-        .unwrap_or_default()
-        .replace("\r\n", "\n");
-    seen.record =
-        Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default());
-    seen.command_line = std::fs::read_to_string(&settings.command_line)
-        .map(|t| t.lines().map(str::to_owned).collect())
-        .unwrap_or_default();
+    after_error(&mut started, &note, seen.qemu, &settings.socket, watching)?;
     Ok(seen)
+}
+
+/// Gives `watching`, the watch's result, as it is if the watch went well: the watch has then ended
+/// the start itself. If it failed, ends the start first, before the error leaves `watched` (TASKS
+/// item 302, T12), and gives the error with what was done. Such an error ends the whole run, and
+/// the start would otherwise run on until a next run with the same results' folder, which may
+/// never come.
+///
+/// QEMU, if its number is known and it is still there, is first asked to quit through its own
+/// monitor, as at the end of a start in a terminal of its own, whose QEMU runs outside the start's
+/// group. Then the group is ended, and its note is removed once it is gone.
+fn after_error<T>(
+    started: &mut Started,
+    note: &Note,
+    qemu: Option<u32>,
+    socket: &Path,
+    watching: Result<T>,
+) -> Result<T> {
+    let e = match watching {
+        Ok(value) => return Ok(value),
+        Err(e) => e,
+    };
+    if qemu.is_some_and(system::alive)
+        && let Ok(mut m) = Monitor::connect(socket)
+    {
+        let _ = m.ask("quit", Duration::from_secs(2));
+    }
+    let _ = started.end();
+    let group = started.group;
+    error(match note.done() {
+        Ok(true) => format!("{e}. The start's process group {group} was ended"),
+        Ok(false) => format!(
+            "{e}. The start's process group {group} could not be ended: it stays noted, and the next run with these results ends it"
+        ),
+        Err(why) => format!(
+            "{e}. The start's process group {group} was ended, and its note could not be removed: {why}"
+        ),
+    })
 }
 
 /// How long to wait between two readings of a screen of `size`: quickly while a last page settles,
@@ -979,6 +1035,77 @@ mod tests {
             unknown: Vec::new(),
         };
         assert_eq!(count_marks(&screen), 20);
+    }
+
+    /// A start as the tool makes one, with `sleep` in QEMU's place, noted as a start is: its group
+    /// and its note. KILL goes to the group however the test ends, so nothing runs on.
+    fn planted_start(out: &Path) -> (Started, Note) {
+        let start = Started::spawn(Command::new("/bin/sh").args(["-c", "sleep 30; true"])).unwrap();
+        let note =
+            Note::write(out, start.group, Path::new("/t/start/intuence-alpha"), None).unwrap();
+        (start, note)
+    }
+
+    fn kill_if_alive(group: u32) -> bool {
+        let alive = system::group_alive(group);
+        if alive {
+            let _ = system::signal_group(group, "KILL");
+        }
+        alive
+    }
+
+    #[test]
+    fn a_watch_that_fails_ends_its_start() {
+        let out = system::temporary("after-error").unwrap();
+        let (mut start, note) = planted_start(&out);
+        let group = start.group;
+        let note_file = out
+            .join(crate::leftover::FOLDER)
+            .join(format!("{group}.txt"));
+        assert!(note_file.exists());
+        // Its watch fails before QEMU's number is known, so no monitor is asked.
+        let said = after_error::<()>(
+            &mut start,
+            &note,
+            None,
+            &out.join("m.sock"),
+            error("the watch failed"),
+        );
+        let alive = kill_if_alive(group);
+        assert!(
+            !alive,
+            "the start whose watch failed is still running: {said:?}"
+        );
+        assert_eq!(
+            said,
+            error(format!(
+                "the watch failed. The start's process group {group} was ended"
+            ))
+        );
+        assert!(!note_file.exists(), "its note is still there");
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[test]
+    fn a_watch_that_went_well_is_given_as_it_is() {
+        let out = system::temporary("after-well").unwrap();
+        let (mut start, note) = planted_start(&out);
+        let group = start.group;
+        // The watch that went well has ended its start itself; nothing more is done here.
+        let said = after_error(&mut start, &note, None, &out.join("m.sock"), Ok(7));
+        let alive = kill_if_alive(group);
+        assert_eq!(said, Ok(7));
+        assert!(
+            alive,
+            "a start whose watch went well was ended by after_error"
+        );
+        assert!(
+            out.join(crate::leftover::FOLDER)
+                .join(format!("{group}.txt"))
+                .exists()
+        );
+        let _ = start.end();
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]

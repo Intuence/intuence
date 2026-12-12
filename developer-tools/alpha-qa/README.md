@@ -85,7 +85,8 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   Neither `results.txt` nor the pictures and records it keeps are ever committed.
 - It opens no network port and uses no network. It writes nothing outside `--out`,
   `--into` and the system's temporary folder, where its own folders begin with `alpha-qa-` and
-  are deleted.
+  are deleted. A run cut short leaves its start's folder to the next run with the same `--out`
+  (see [A run cut short](#a-run-cut-short)).
 
 ## Running it
 
@@ -113,10 +114,12 @@ A real run belongs inside `cargo xtask exclusive`, with each step given a time l
 
 ### A run cut short
 
-Each start runs in a process group of its own, so a run that is stopped, killed or ended by an
-error leaves its start running. A start in a window stays on its last page, with QEMU, until
-something ends it. So each start's group is noted in the results' folder, in `noted-groups`, as
-soon as it starts. The note has when the group's first process began, and QEMU's process and
+Each start runs in a process group of its own, so a run that is stopped or killed leaves its
+start running. A start in a window stays on its last page, with QEMU, until something ends it.
+An error while a start is watched ends the whole run, but first it ends that start: QEMU is
+asked to quit through its monitor, the start's group is ended, and the error says whether it
+was. So each start's group is noted in the results' folder, in `noted-groups`, as soon as it
+starts. The note has when the group's first process began, and QEMU's process and
 when it began, by `ps`. The note is removed once the start is done and its group is gone.
 
 The next run with the same `--out`, before anything else, ends each noted group that is still
@@ -126,10 +129,25 @@ second it began. A group's number goes to no other group while one process of it
 once the group is gone its number can. A group that cannot be shown to be the tool's is left
 alone, and the line says so.
 
+The note also names the start's temporary folder (`alpha-qa-<process>-start-<n>`, which holds
+the stand-in and QEMU's monitor socket), by its path and its device and inode numbers. Once the
+group is gone, at the start's own end or at the next run, the folder is removed before the note.
+It is removed only while it is still the folder the tool made: named so, in the system's
+temporary folder (both resolved), a folder and not a link, with the noted device and inode
+numbers, and the user's own. Anything else is left alone, and the line says why. A group that
+stays noted keeps its folder. Not covered: a run cut short in the moment between making the
+folder and noting the start, and two smaller folders that no note names, B4's
+`alpha-qa-<process>-id-<n>` (the made-up `id`) and the faults group's `alpha-qa-<process>-plant-git-<n>`
+(an empty Git template).
+
 A start in a terminal of its own (`fullscreen`) is noted too, but its group is that of
 `script`. QEMU runs in a group that `script` makes, which this tool never signals. Ending the
-noted group ends `script`. Whether QEMU then ends with the terminal `script` made for it has
-not been checked.
+noted group ends `script`, and whether QEMU then ends with the terminal `script` made for it is
+not this tool's to make sure of. So once a noted group is gone, the next run looks for the noted
+QEMU in any group, by its number and the second it began, for up to 5 s after ending the group
+(a process that has ended, which `ps` lists as `Z` until its parent reads how it ended, does not
+count). While QEMU is still running, the note stays, with the start's folder and the monitor
+socket in it, and the line says so at each next run: nothing more is ended.
 
 ## The groups
 

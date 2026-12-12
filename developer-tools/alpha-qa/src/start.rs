@@ -265,6 +265,9 @@ pub struct Seen {
     pub held: Option<String>,
     /// From the start until the answer was typed, if one was.
     pub answered: Option<Duration>,
+    /// Whether the start was given Control+C: typed in its terminal, or its signal sent to its
+    /// group (T15).
+    pub interrupted: bool,
 }
 
 /// The package, unpacked once for the starts that share a folder.
@@ -444,7 +447,10 @@ fn watched(
                         Answer::Enter => started.input(b"\n")?,
                         Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
                         Answer::End => started.close_input(),
-                        Answer::Interrupt => started.input(&[3])?,
+                        Answer::Interrupt => {
+                            seen.interrupted = true;
+                            started.input(&[3])?;
+                        }
                     }
                     seen.answered = Some(now - since);
                 } else {
@@ -543,9 +549,11 @@ fn watched(
                 }
                 // In a terminal of its own, Control+C is typed there, as a person does.
                 Some(Ending::Interrupt) if plan.answer.is_some() => {
+                    seen.interrupted = true;
                     let _ = started.input(&[3]);
                 }
                 Some(Ending::Interrupt) => {
+                    seen.interrupted = true;
                     let _ = started.signal("INT");
                 }
                 None => {}

@@ -303,9 +303,79 @@ pub fn temporary(name: &str) -> Result<PathBuf> {
     error("no new temporary folder could be made")
 }
 
+/// Whether Control+C's signal, SIGINT, reaches the programs this tool starts (T15).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// It reaches them: a shell started as every start is could trap it.
+    Reaches,
+    /// It is ignored in this run: this tool was started with SIGINT ignored, as a script's
+    /// background job is, and everything it starts inherits that.
+    Ignored,
+    /// The check could not tell, for the reason given.
+    Unknown(String),
+}
+
+/// The check's shell: it ends with 7 if its INT trap runs, and with 0 if SIGINT was ignored when
+/// it started, since a shell that is not interactive cannot trap a signal ignored on its entry.
+const CONTROL_C_PROBE: &str = r#"trap "exit 7" INT; kill -INT $$; exit 0"#;
+
+/// Whether Control+C's signal reaches what this tool starts. A shell of this tool's own is
+/// started as every start is, in a process group of its own, and sends itself SIGINT. Nothing of
+/// the package is read, so no start file, whatever its traps, can make this say "ignored".
+#[must_use]
+pub fn control_c() -> Reach {
+    control_c_through(&[])
+}
+
+/// [`control_c`], with its shell started through `wrapper`: a program and its arguments, which
+/// then starts the shell. The tests set SIGINT's disposition so, as a parent does.
+pub(crate) fn control_c_through(wrapper: &[&str]) -> Reach {
+    let mut command = match wrapper.split_first() {
+        Some((program, args)) => {
+            let mut c = Command::new(program);
+            c.args(args).arg("/bin/sh");
+            c
+        }
+        None => Command::new("/bin/sh"),
+    };
+    command.args(["-c", CONTROL_C_PROBE]);
+    match run(&mut command, Duration::from_secs(10)) {
+        Err(e) => Reach::Unknown(format!("its shell could not be started: {e}")),
+        Ok(said) => match said.status.map(|s| s.code()) {
+            None => Reach::Unknown("its shell did not end within 10 s".to_owned()),
+            Some(Some(7)) => Reach::Reaches,
+            Some(Some(0)) => Reach::Ignored,
+            Some(Some(code)) => Reach::Unknown(format!("its shell ended with status {code}")),
+            Some(None) => Reach::Unknown("its shell was ended by a signal".to_owned()),
+        },
+    }
+}
+
+/// perl, which sets SIGINT's disposition to `disposition` ("IGNORE" or "DEFAULT") and then
+/// starts what follows it, as a parent does: for [`control_c_through`] in the tests.
+#[cfg(test)]
+pub(crate) fn with_sigint(disposition: &'static str) -> [&'static str; 5] {
+    [
+        "perl",
+        "-e",
+        "$SIG{INT} = shift; exec @ARGV",
+        "--",
+        disposition,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_check_tells_an_ignored_control_c_from_one_that_reaches() {
+        // The real run of TASKS item 302's T12 to T14: alpha-qa, started as a script's background
+        // job, had SIGINT ignored, so the start file's Control+C traps never ran, and two rows
+        // said FAILED for a cause in the tool's own surroundings.
+        assert_eq!(control_c_through(&with_sigint("IGNORE")), Reach::Ignored);
+        assert_eq!(control_c_through(&with_sigint("DEFAULT")), Reach::Reaches);
+    }
 
     #[test]
     fn a_program_past_its_limit_is_stopped_with_its_group() {

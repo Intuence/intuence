@@ -149,6 +149,43 @@ QEMU in any group, by its number and the second it began, for up to 5 s after en
 count). While QEMU is still running, the note stays, with the start's folder and the monitor
 socket in it, and the line says so at each next run: nothing more is ended.
 
+### Control+C
+
+Everything the tool starts inherits how it was started. A program started with Control+C's
+signal (SIGINT) ignored, as a script's background job (started with `&`) is, passes that on, and
+the start file's shell cannot then catch Control+C at all: a start made so never stops on it.
+
+So once in each run, before the first start, the tool checks. It starts a shell of its own as
+it starts every start, in a process group of its own, and that shell sends itself SIGINT:
+`trap "exit 7" INT; kill -INT $$; exit 0`. It reads nothing of the package. The results'
+heading then says one of these:
+
+- `Control+C: reaches the starts this tool makes`: the shell's trap ran. Every test is judged
+  as it comes, so a start file whose own trap is broken is FAILED.
+- `Control+C: ignored in this run, ...`: the trap could not be set. The tests whose result rests
+  on what Control+C does are "not run", with the reason, and a start that always gives
+  Control+C is not made. Start the tool in the foreground of a terminal to run them.
+- `Control+C: could not be checked (...)`: the shell did not answer 7 or 0. Every test is judged
+  as it comes.
+
+Which tests rest on Control+C is one list, `CONTROL_C_TESTS` in [`src/groups.rs`](src/groups.rs):
+the tests whose result rests on how their start answers Control+C's signal, typed in its
+terminal or sent to its group. They are:
+
+- "full screen, Control+C before Enter";
+- "full screen, Enter, then Control+C on page 1";
+- "full screen, Enter, to the last page, then Control+C";
+- "F2, Control+C";
+- "E11";
+- "E5, 64 MiB, with --headless" and "E5, 96 MiB, with --headless".
+
+A test of the list is "not run" only when the check says Control+C is ignored and its start was
+given Control+C: an E5 start that ends by itself before its limit is judged. "Not run" changes
+only the result: E11's and E5's starts are given Control+C's signal and ended as in any run. The
+two E3 tests, whose result reads only the record from before Control+C, are always judged. The
+check does not go through `script`, which the full-screen tests start under: on the Mac it has
+passed the disposition on unchanged.
+
 ## The groups
 
 | Group | Tests |

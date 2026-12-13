@@ -339,10 +339,12 @@ unfinished() {
         return
     fi
     # The other lines after which the system or its loader stops, each with rows of its own in place of the three below
-    # (TASKS item 338). The names, the words and the version are the record's and this computer's.
-    if recorded '@BASELINE@'; then
+    # (TASKS item 338). The names, the words and the version are the record's and this computer's. The processor's rows
+    # are the same where its loader refused it, before the system started (TASKS item 22).
+    if recorded '@BASELINE@' || recorded '@LOADER_BASELINE@'; then
         lead "$1"
-        lacks=$(LC_ALL=C sed -n 's/^.*missing:\(.*\)@BASELINE@.*$/\1/p' @LOG@ | head -n 1)
+        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\(.*\)@BASELINE@.*$/\1/p' \
+            -e 's/^.*missing:\(.*\)@LOADER_BASELINE@.*$/\1/p' @LOG@ | head -n 1)
         say "$ended Its record, @LOG@," "says the processor it was given lacks what @NAME@ needs:$lacks."
         if [ $processor = kvm ]; then
             say "That is your computer's own processor, through KVM. Start it again as before, with --software" \

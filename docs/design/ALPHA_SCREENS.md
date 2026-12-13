@@ -271,7 +271,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
 |---|---|
 | A check the system cannot go on without failed, its memory or its timer among them | `intuence-kernel: boot refused: ` |
 | The processor lacks what the system needs (E3) | `: CPU baseline failed` |
-| The processor, refused by the loader (TASKS item 22) | the loader's line, once item 22 has it |
+| The processor, refused by the loader before the system starts (TASKS item 22) | `; the kernel is not started`, the end of the loader's line, which names what is missing after `missing:` as the system's does |
 | A fault in the system's own code | `intuence-kernel: panic: `, and an exception's `intuence-kernel: rsp ` |
 | The memory map, or the start-up information, that the loader handed it could not be used | `intuence-kernel: the memory map needs more page tables than can be counted`, `intuence-kernel: no usable region can hold the `, `intuence-kernel: frame allocator: TooManyReserved`, `intuence-kernel: frame allocator: BitmapTooSmall`, `intuence-kernel: invalid boot info: ` |
 | The loader refused the kernel | `intuence-boot: kernel rejected` |
@@ -290,7 +290,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
 
-The processor (E3, and the loader's refusal of it once item 22 has one), under KVM:
+The processor (E3), with the same rows whether the system or its loader refused it, under KVM:
 
 ```
 It ended before Intuence Operating System had finished. Its record, intuence-log.txt,

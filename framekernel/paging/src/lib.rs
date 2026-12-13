@@ -250,12 +250,20 @@ impl<'a> Run<'a> {
 
     fn allocate_table(&mut self) -> Option<u64> {
         let table = self.tables.get(self.used)?;
+        let index = self.used as u64;
+        // The count moves past the table before its address is worked out, whatever that comes to
+        // (TASKS item 22, F22-1). A table whose address would pass 2^64 is never handed out, and
+        // `table` never finds it, since no address names it: it is spent, and the next call goes on
+        // past it. No run the framework sets up has one (`TablePool::new`). In this order the count
+        // never depends on `base`; only the answer does. Checked first, with the count left where it
+        // was on a refusal, the count depended on `base`, and the pool's proof (H2), over any
+        // `base`, then zeroed later tables through a pointer that could name any of them: it passed
+        // 12 GB, where this form takes main's 3.6 GB (TASKS item 22's entry).
+        self.used = self.used.checked_add(1)?;
         for entry in table {
             entry.store(0, Ordering::Relaxed);
         }
-        let addr = self.base + self.used as u64 * PAGE;
-        self.used += 1;
-        Some(addr)
+        self.base.checked_add(index.checked_mul(PAGE)?)
     }
 
     fn table(&self, addr: u64) -> Option<&'a Table> {
@@ -297,10 +305,10 @@ impl<'a> TablePool<'a> {
     /// `base` must be a frame's address, a multiple of [`PAGE`], or the pool breaks
     /// [`TableMemory`]'s promise of 4 KiB-aligned frames. `base + tables.len() * PAGE` must not
     /// pass 2^52 (`PHYSICAL_LIMIT`): a link holds bits 51:12 of its table's address, so a table
-    /// at or above 2^52 would be linked as another frame (TASKS item 196's review, R196-4), and
-    /// past 2^64 `allocate_table`, which adds to `base` unchecked, would overflow. Neither is
-    /// checked here. The callers pass frame addresses from the firmware's memory map, below
-    /// 2^52.
+    /// at or above 2^52 would be linked as another frame (TASKS item 196's review, R196-4). That
+    /// is not checked here; `allocate_table` only hands out no table whose address would pass
+    /// 2^64 (TASKS item 22). The callers pass frame addresses from the firmware's memory map,
+    /// below 2^52.
     pub const fn new(tables: &'a [Table], base: u64) -> Self {
         Self {
             first: Run::new(tables, base),
@@ -330,7 +338,8 @@ impl<'a> TablePool<'a> {
         true
     }
 
-    /// Tables handed out so far.
+    /// Tables handed out so far, with any `allocate_table` spent because its address would have
+    /// passed 2^64, which no run the callers give has (TASKS item 22).
     pub fn used(&self) -> usize {
         self.first.used + self.more.as_ref().map_or(0, |run| run.used)
     }
@@ -338,7 +347,11 @@ impl<'a> TablePool<'a> {
     /// Tables still free.
     pub fn remaining(&self) -> usize {
         let free = |run: &Run<'_>| run.tables.len().saturating_sub(run.used);
-        free(&self.first) + self.more.as_ref().map_or(0, free)
+        // Each run's free count is at most its slice's length of 4 KiB tables, so at most
+        // `isize::MAX / 4096`, and the sum of two is far below `usize::MAX`: the clamp never acts.
+        // A plain `+` would put an overflow check here, which the no-panic check refuses (TASKS
+        // item 22). The Founder session listed this saturation on 2026-12-12 (owner item 440).
+        free(&self.first).saturating_add(self.more.as_ref().map_or(0, free))
     }
 }
 
@@ -1008,6 +1021,32 @@ mod tests {
         assert_eq!(mem.allocate_table(), Some(ARENA_BASE + 2 * PAGE));
         assert_eq!(mem.allocate_table(), None);
         assert_eq!((mem.used(), mem.remaining()), (3, 0));
+    }
+
+    /// TASKS item 22: a run whose second table's address would pass 2^64 hands out its first, and
+    /// never the second: that one is spent, no address finds it, and the pool goes on past it.
+    /// No caller gives such a run (`TablePool::new`); the check holds without one.
+    #[test]
+    fn a_table_whose_address_would_pass_2_to_the_64_is_never_handed_out() {
+        let tables = arena(2);
+        let top = u64::MAX - PAGE + 1;
+        let mut mem = TablePool::new(&tables, top);
+        assert_eq!(mem.allocate_table(), Some(top));
+        assert_eq!(mem.allocate_table(), None, "its address would pass 2^64");
+        assert_eq!((mem.used(), mem.remaining()), (2, 0), "it is spent");
+        assert_eq!(mem.allocate_table(), None, "nothing is left");
+        assert!(mem.table(top).is_some(), "the first is found");
+        assert!(
+            (0..2).all(|i| mem.table(i * PAGE).is_none()),
+            "no wrapped address finds the second"
+        );
+        // With a second run, the pool goes on there.
+        let more = arena(1);
+        let mut mem = TablePool::new(&tables, top);
+        assert!(mem.extend(&more, ARENA_BASE));
+        assert_eq!(mem.allocate_table(), Some(top));
+        assert_eq!(mem.allocate_table(), Some(ARENA_BASE), "the second run's");
+        assert_eq!(mem.allocate_table(), None);
     }
 
     /// TASKS item 196: `extend` refuses a second run that would end past 2^52 (the review's

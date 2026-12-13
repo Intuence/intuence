@@ -171,6 +171,7 @@ fn files() -> Vec<Entry> {
             stops: alpha_package::launcher::Stops {
                 refused: "kernel: refused",
                 baseline: ": baseline failed",
+                loader_baseline: "; not started",
                 panic: "kernel: panic:",
                 exception: "kernel: rsp ",
                 exception_named: "kernel: exception ",

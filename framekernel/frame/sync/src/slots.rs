@@ -209,10 +209,10 @@ pub struct Slots<const N: usize, const IDLE: usize, K> {
     /// Whether a reclaim is under way ([`Role`]).
     reclaiming: prim::AtomicBool,
     /// Whether one of the counts went wrong (see the module docs): sticky, set once and never
-    /// cleared. Set only under the lock, with release, so that whoever reads it set with acquire,
-    /// without the lock ([`Slots::broken`]), also sees what was done to the table before. Read
-    /// under the lock too, first in every operation, where a relaxed load is enough: the lock's
-    /// release by whoever set it and its acquire by the reader order the two (TASKS item 337).
+    /// cleared. Set only under the lock, with release, in place of the change that would have
+    /// made the count go wrong. Read with acquire, first in every operation under the lock, and
+    /// without the lock by [`Slots::broken`]: whoever reads it set also sees what was done to the
+    /// table before it was set (TASKS item 337).
     broken: prim::AtomicBool,
     /// The compare-and-swaps tried on `reclaiming`, counted in this crate's host tests only: for
     /// the test that a reclaim that reads the role held tries none.
@@ -467,7 +467,7 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
 
     /// Whether the table is broken, read under the lock (`broken`'s doc).
     fn is_broken(&self) -> bool {
-        self.broken.load(Ordering::Relaxed)
+        self.broken.load(Ordering::Acquire)
     }
 
     /// `None`, the table marked broken, for [`Broke`]: what an operation that may not go on
@@ -705,16 +705,23 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
                     }
                     Err(stall) => {
                         let mut table = self.table.lock();
-                        if self.is_broken() {
+                        // Out of the tables, so no longer mapped, though still retired.
+                        let counted = !self.is_broken()
+                            && self
+                                .refuse(table.count(|c| {
+                                    Some(Counts {
+                                        pages: c.pages.checked_sub(u64::from(pages))?,
+                                        ..c
+                                    })
+                                }))
+                                .is_some();
+                        if !counted {
+                            // A processor that stalled may still reach what the unmap returned: on
+                            // a broken table it is kept for good, never released and never
+                            // dropped, as the slot is never freed (TASKS item 337).
+                            core::mem::forget(unmapped);
                             return None;
                         }
-                        // Out of the tables, so no longer mapped, though still retired.
-                        self.refuse(table.count(|c| {
-                            Some(Counts {
-                                pages: c.pages.checked_sub(u64::from(pages))?,
-                                ..c
-                            })
-                        }))?;
                         table.set(slot, State::Waiting);
                         table.waiting = Some(Waiting {
                             slot,

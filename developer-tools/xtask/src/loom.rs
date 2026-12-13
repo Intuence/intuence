@@ -1278,16 +1278,23 @@ const CONTROLS: &[Control] = &[
                     }
                     Err(stall) => {
                         let mut table = self.table.lock();
-                        if self.is_broken() {
+                        // Out of the tables, so no longer mapped, though still retired.
+                        let counted = !self.is_broken()
+                            && self
+                                .refuse(table.count(|c| {
+                                    Some(Counts {
+                                        pages: c.pages.checked_sub(u64::from(pages))?,
+                                        ..c
+                                    })
+                                }))
+                                .is_some();
+                        if !counted {
+                            // A processor that stalled may still reach what the unmap returned: on
+                            // a broken table it is kept for good, never released and never
+                            // dropped, as the slot is never freed (TASKS item 337).
+                            core::mem::forget(unmapped);
                             return None;
                         }
-                        // Out of the tables, so no longer mapped, though still retired.
-                        self.refuse(table.count(|c| {
-                            Some(Counts {
-                                pages: c.pages.checked_sub(u64::from(pages))?,
-                                ..c
-                            })
-                        }))?;
                         table.set(slot, State::Waiting);
                         table.waiting = Some(Waiting {
                             slot,

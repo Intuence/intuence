@@ -16,6 +16,11 @@
 //!   programs' whole list. The per-target variables add flags the repository does not hold.
 //!   Others put a program in the pinned compiler's place, or a linker in an image's.
 //!   [`refuse_environment_flags`] stops `xtask` before it builds anything.
+//! - **A profile's settings from the environment.** A profile's variable, or one that turns
+//!   incremental compilation on, changes how a profile compiles the host signer and
+//!   `intuence-crypto`, which `signer_profiles` holds to release's settings in every profile that
+//!   can build `xtask`; so do the host's own flags. [`refuse_environment_flags`] refuses those too,
+//!   before `xtask` builds or signs anything (SF-39; TASKS item 346).
 //!
 //! An image built by plain `cargo build` gets neither: it holds the toolchain's path.
 
@@ -63,10 +68,11 @@ const PINNED_COMMIT: &str = "developer-tools/toolchain/rustc-commit-hash";
 ///   (TASKS item 22).
 ///
 /// Not here, each for its reason. `CARGO_BUILD_RUSTFLAGS` reaches no build that has flags for
-/// its target, and every image has. `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER` does not
-/// reach a ring-3 build, whose flags name the linker themselves, and on a Linux host it is
-/// the host's own. A configuration file above the checkout or in Cargo's home can do most of
-/// this too, and is not looked for: see the ledger's §12.
+/// its target, and every image has; but it reaches the host build that signs, so [`refused_in`]
+/// refuses it with the other host flags (TASKS item 346). `CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER`
+/// does not reach a ring-3 build, whose flags name the linker themselves, and on a Linux host
+/// it is the host's own. A configuration file above the checkout or in Cargo's home can do
+/// most of this too, and is not looked for: see the ledger's §12.
 const REFUSED: &[(&str, &str)] = &[
     (
         "CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS",
@@ -125,6 +131,37 @@ const REFUSED: &[(&str, &str)] = &[
         "puts another linker in the place of the loader's",
     ),
 ];
+
+/// Variables `xtask` does not run with whatever their value, by the start of their name. A
+/// profile's variable (`CARGO_PROFILE_<name>_<setting>`, the Cargo Book for 1.100.0,
+/// "Configuration") changes how that profile compiles the host signer and `intuence-crypto`, which
+/// `signer_profiles` holds to release's settings (SF-39; TASKS item 346).
+const REFUSED_PREFIXES: &[(&str, &str)] = &[(
+    "CARGO_PROFILE_",
+    "changes a profile's settings, and so how the host signer is compiled for the build that signs",
+)];
+
+/// Variables refused unless they hold the one value that changes nothing: the two that override
+/// every profile's incremental compilation (the Cargo Book for 1.100.0, "Configuration",
+/// `build.incremental`), where the host signer's tables turn it off (TASKS item 346).
+const REFUSED_UNLESS: &[(&str, &str, &str)] = &[
+    (
+        "CARGO_INCREMENTAL",
+        "0",
+        "turns incremental compilation on in every profile, over the host signer's tables, unless it is 0",
+    ),
+    (
+        "CARGO_BUILD_INCREMENTAL",
+        "false",
+        "turns incremental compilation on in every profile, over the host signer's tables, unless it is false",
+    ),
+];
+
+/// What the host's flags would do: `CARGO_BUILD_RUSTFLAGS` and `CARGO_TARGET_<triple>_RUSTFLAGS`.
+/// Without `--target`, Cargo gives them to every compilation, `xtask`'s and the host signer's
+/// among them (the Cargo Book for 1.100.0, "Configuration", `build.rustflags`; TASKS item 346).
+const HOST_FLAGS: &str =
+    "adds compiler flags to the host build that signs, which the repository does not hold";
 
 /// Where the `rust-src` component keeps the standard library's source, under the sysroot.
 const SOURCE_DIRECTORY: &str = "lib/rustlib/src/rust";
@@ -464,14 +501,53 @@ fn toml_string(text: &str) -> String {
     out
 }
 
-/// Fails if the environment holds compiler flags (see [`REFUSED`]).
+/// Fails if the environment holds compiler flags, or a profile's settings (see [`refused_in`]).
 pub(crate) fn refuse_environment_flags() -> Result {
-    match refused(|name| env::var_os(name).is_some()) {
+    let mut environment: Vec<(String, Option<String>)> = env::vars_os()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.into_string().ok(),
+            )
+        })
+        .collect();
+    environment.sort();
+    match refused_in(&environment) {
         None => Ok(()),
         Some((name, what)) => Err(format!(
-            "{name} is set in the environment. It {what}, so an image built now would not be the one the repository describes (CLAUDE.md §14, §75). Unset it and run again"
+            "{name} is set in the environment. It {what}, so what xtask builds or signs now would not be what the repository describes (CLAUDE.md §14, §59, §75). Unset it and run again"
         )),
     }
+}
+
+/// The first variable of `environment`, given by name and by its value where that is UTF-8, that
+/// `xtask` does not run with, and what it would do: one of [`REFUSED`] by its name, one of
+/// [`REFUSED_PREFIXES`] by the start of its name, one of [`REFUSED_UNLESS`] by its value, or the
+/// host's flags ([`HOST_FLAGS`]). A value that is not UTF-8 is not the one allowed value.
+fn refused_in(environment: &[(String, Option<String>)]) -> Option<(String, &'static str)> {
+    if let Some((name, what)) = refused(|name| environment.iter().any(|(set, _)| set == name)) {
+        return Some((name.to_string(), what));
+    }
+    for (name, value) in environment {
+        if let Some((_, what)) = REFUSED_PREFIXES
+            .iter()
+            .find(|(prefix, _)| name.starts_with(prefix))
+        {
+            return Some((name.clone(), what));
+        }
+        if let Some((_, allowed, what)) =
+            REFUSED_UNLESS.iter().find(|(refused, ..)| name == refused)
+            && value.as_deref() != Some(*allowed)
+        {
+            return Some((name.clone(), what));
+        }
+        if name == "CARGO_BUILD_RUSTFLAGS"
+            || (name.starts_with("CARGO_TARGET_") && name.ends_with("_RUSTFLAGS"))
+        {
+            return Some((name.clone(), HOST_FLAGS));
+        }
+    }
+    None
 }
 
 /// The first refused variable that `is_set`, with what it would do.
@@ -876,18 +952,33 @@ mod tests {
             Some("RUSTFLAGS")
         );
         assert_eq!(refused(|_| false), None);
+        assert_eq!(refused_in(&[]), None);
         // Let through, each for the reason beside the list: the last is the host's own linker
-        // on a Linux machine, and reaches no ring-3 build.
-        for other in [
-            "CARGO_BUILD_RUSTFLAGS",
-            "PATH",
-            "CARGO",
-            "CARGO_HOME",
-            "CARGO_TARGET_DIR",
-            "RUSTUP_TOOLCHAIN",
-            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
+        // on a Linux machine, and reaches no ring-3 build. The two incremental variables pass
+        // with the one value that changes nothing, and a name that only begins like a profile's
+        // variable is not one.
+        for (other, value) in [
+            ("PATH", "/usr/bin"),
+            ("CARGO", "cargo"),
+            ("CARGO_HOME", "/home"),
+            ("CARGO_TARGET_DIR", "target"),
+            ("RUSTUP_TOOLCHAIN", "1.100.0"),
+            ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", "cc"),
+            ("CARGO_INCREMENTAL", "0"),
+            ("CARGO_BUILD_INCREMENTAL", "false"),
+            ("CARGO_PROFILER", "x"),
         ] {
             assert_eq!(refused(|asked| asked == other), None, "{other}");
+            assert_eq!(one(other, value), None, "{other}");
+        }
+        // Each named variable is refused through the whole environment's check too, with its
+        // own reason, even beside variables that are let through.
+        for (name, what) in REFUSED {
+            let environment = [
+                ("CARGO_HOME".to_string(), Some("/home".to_string())),
+                (name.to_string(), Some(String::new())),
+            ];
+            assert_eq!(refused_in(&environment), Some((name.to_string(), *what)));
         }
         // The names are the ones Cargo derives from the triples: flags for all three targets
         // an image is built for, linkers for the two whose flags do not name their own.
@@ -913,6 +1004,77 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// What [`refused_in`] makes of an environment that holds `name` alone, set to `value`.
+    fn one(name: &str, value: &str) -> Option<(String, &'static str)> {
+        refused_in(&[(name.to_string(), Some(value.to_string()))])
+    }
+
+    #[test]
+    fn profile_variables_are_refused_whatever_their_value() {
+        // TASKS item 346: any of them changes how a profile compiles the host signer.
+        for name in [
+            "CARGO_PROFILE_DEV_DEBUG_ASSERTIONS",
+            "CARGO_PROFILE_DEV_OVERFLOW_CHECKS",
+            "CARGO_PROFILE_DEBUG_OPT_LEVEL",
+            "CARGO_PROFILE_BENCH_DEBUG",
+            "CARGO_PROFILE_TEST_CODEGEN_UNITS",
+            "CARGO_PROFILE_DEV_BUILD_OVERRIDE_OPT_LEVEL",
+        ] {
+            for value in ["true", "false", "0", ""] {
+                assert_eq!(
+                    one(name, value),
+                    Some((name.to_string(), REFUSED_PREFIXES[0].1)),
+                    "{name}={value}"
+                );
+            }
+            assert!(refused_in(&[(name.to_string(), None)]).is_some(), "{name}");
+        }
+        // The release profile's overflow checks keep their own reason (TASKS item 22).
+        let (name, what) = one("CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS", "true").expect("refused");
+        assert_eq!(name, "CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS");
+        assert!(what.contains("overflow checks"), "{what}");
+    }
+
+    #[test]
+    fn incremental_compilation_is_refused_unless_off() {
+        for (name, allowed) in [
+            ("CARGO_INCREMENTAL", "0"),
+            ("CARGO_BUILD_INCREMENTAL", "false"),
+        ] {
+            for value in ["1", "true", "", "00", "False", " 0", "yes"] {
+                assert_eq!(
+                    one(name, value).map(|refusal| refusal.0),
+                    Some(name.to_string()),
+                    "{name}={value:?}"
+                );
+            }
+            assert_eq!(one(name, allowed), None, "{name}");
+            // A value that is not UTF-8 is not the allowed one.
+            assert!(refused_in(&[(name.to_string(), None)]).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn host_flags_are_refused() {
+        // Without `--target` these reach `xtask`'s own build and the host signer it links.
+        for name in [
+            "CARGO_BUILD_RUSTFLAGS",
+            "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS",
+            "CARGO_TARGET_X86_64_APPLE_DARWIN_RUSTFLAGS",
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS",
+            "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
+        ] {
+            assert_eq!(
+                one(name, ""),
+                Some((name.to_string(), HOST_FLAGS)),
+                "{name}"
+            );
+        }
+        // The images' own triples keep their named reasons.
+        let (_, what) = one("CARGO_TARGET_X86_64_UNKNOWN_NONE_RUSTFLAGS", "").expect("refused");
+        assert!(what.contains("kernel"), "{what}");
     }
 
     #[test]

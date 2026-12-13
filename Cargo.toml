@@ -188,17 +188,38 @@ codegen-units = 1
 # boot. `cargo xtask image-graph-gate` holds it (developer-tools/xtask/src/build_settings.rs).
 overflow-checks = true
 
-# Hashing is the hot path of tests and of developer-mode boot verification; optimize it even
-# in dev and test builds. The code uses explicit wrapping arithmetic, so release and debug
-# semantics are identical.
+# SF-39 and TASKS item 346: the host signer and the hashing it runs on its secrets are compiled
+# as the release build compiles them in every profile that can build `cargo xtask` or a dev build
+# of `vnbf-pack`'s command line, so the machine code that signs is the machine code the §59 lint
+# and TASKS item 339's check read. Overflow checks are on in `dev` by default and in
+# `[profile.release]` by its table, so these tables leave them alone. Only the test profile turns
+# debug assertions back on, for the tests that hold the arithmetic's bounds.
+# `cargo xtask image-graph-gate` holds this (developer-tools/xtask/src/signer_profiles.rs).
 [profile.dev.package.intuence-crypto]
 opt-level = 3
+debug-assertions = false
+codegen-units = 1
+incremental = false
+debug = false
 
+[profile.test.package.intuence-crypto]
+debug-assertions = true
+
+# The Merkle trees hash an image's public content, so this is speed alone: optimized even in dev
+# and test builds.
 [profile.dev.package.vnbf-merkle]
 opt-level = 3
 
+# The signer: as `intuence-crypto` above (SF-39, TASKS item 346).
 [profile.dev.package.vnbf-sign]
 opt-level = 3
+debug-assertions = false
+codegen-units = 1
+incremental = false
+debug = false
+
+[profile.test.package.vnbf-sign]
+debug-assertions = true
 
 # VNBF's second parser hashes every input it is given, and its comparison gives it tens of
 # thousands (TASKS item 164).

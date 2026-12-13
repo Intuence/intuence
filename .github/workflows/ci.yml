@@ -560,7 +560,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.documents != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 110
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -580,13 +580,12 @@ jobs:
         run: bash .github/ci/install-rust.sh
       # Its own limit, inside the job's, so that a run too long for the runner fails this step,
       # which `continue-on-error` keeps from failing the job, and the steps after it still run.
-      # 100 minutes while the step's real duration is measured (TASKS item 333): 16 of 31 runs
-      # from 2026-12-09 to 2026-12-11 stopped at the 50 it had, with no report. After 10 more
-      # runs it becomes 1.25 times the longest seen, rounded up to 5 minutes, and the job's limit
-      # 10 minutes more.
+      # 80 minutes, and the job's limit 90 (TASKS item 333): the step's is 1.25 times the longest
+      # of ten measured runs, 63 minutes 49 seconds, rounded up to 5 minutes, and the job's is the
+      # step's plus 10.
       - name: Measure what the host tests cover
         continue-on-error: true
-        timeout-minutes: 100
+        timeout-minutes: 80
         run: cargo --locked xtask coverage
       - name: The figures
         if: ${{ !cancelled() }}

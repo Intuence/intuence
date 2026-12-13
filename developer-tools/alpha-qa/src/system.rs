@@ -2,7 +2,8 @@
 //!
 //! Every program the tool starts is put in a process group of its own, and a signal goes only to
 //! such a group, by its number, never to a program found by its name (C4): another session's
-//! QEMU is never touched.
+//! QEMU is never touched. The one exception is `start_file`'s SIGINT to start.sh's own process
+//! alone (TASKS item 340).
 
 use std::io::Read;
 use std::os::unix::process::CommandExt;

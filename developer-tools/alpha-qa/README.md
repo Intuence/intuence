@@ -41,7 +41,8 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   stand-in gives QEMU `-display none` instead, whatever its group asked for. The `fullscreen`
   group runs the start file in a terminal of its own, made by the system's `script`, and
   types its answers and Control+C there, as a person does. It never sends a signal to the
-  group that `script` makes. A QEMU left there is asked to quit through its own monitor.
+  group that `script` makes. One test sends SIGINT to start.sh's own process alone (C4's one
+  exception, below). A QEMU left there is asked to quit through its own monitor.
 - **The timer group holds QEMU back** as a busy computer does. It sends STOP and then CONT,
   again and again, to the start's own process group, which QEMU is in (C4). It begins from
   QEMU's first moment, from the kernel's first line, or once the kernel has measured its
@@ -70,6 +71,14 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   for a process by its name, so another QEMU on the computer is never touched. That includes a
   start that an earlier run left running (see [A run cut short](#a-run-cut-short)): it is ended
   only while it can be shown to be the group that run started.
+
+  One exception: the test "then SIGINT to start.sh alone" sends SIGINT to one process, start.sh's
+  own. It is found only as the one child of this tool's own `script` whose command line is the
+  one the tool gave, which `run/process` names and whose child is the noted QEMU, and it is
+  checked again just before the signal. No other signal goes to a single process. It is SIGINT
+  alone, and `kill` sends it only to a process of the same user. Between that last check and the
+  signal, the process could end and its number pass to another of this user's processes: the
+  checks make that very unlikely, not impossible ([`src/start_file.rs`](src/start_file.rs)).
 - **C5.** A plant's anchor must stand exactly once in its file, or the plant is refused by its
   name. Plants go only into a `git archive` copy outside every worktree, from a clean tree. The
   copy's own repository, which `cargo xtask package` needs, holds nothing of the person's (see
@@ -170,11 +179,12 @@ heading then says one of these:
 
 Which tests rest on Control+C is one list, `CONTROL_C_TESTS` in [`src/groups.rs`](src/groups.rs):
 the tests whose result rests on how their start answers Control+C's signal, typed in its
-terminal or sent to its group. They are:
+terminal, sent to its group, or sent to start.sh's own process alone. They are:
 
 - "full screen, Control+C before Enter";
 - "full screen, Enter, then Control+C on page 1";
 - "full screen, Enter, to the last page, then Control+C";
+- "full screen, Enter, to the last page, then SIGINT to start.sh alone";
 - "F2, Control+C";
 - "E11";
 - "E5, 64 MiB, with --headless" and "E5, 96 MiB, with --headless".
@@ -186,6 +196,28 @@ two E3 tests, whose result reads only the record from before Control+C, are alwa
 check does not go through `script`, which the full-screen tests start under: on the Mac it has
 passed the disposition on unchanged.
 
+At the last page, Control+C typed in the terminal reaches start.sh and QEMU together, and QEMU
+ends on it by its own handling. So "to the last page, then Control+C" shows QEMU's ending on
+Control+C and the result line, not start.sh's own trap, which leaves no mark at the last page:
+a start.sh that ignores Control+C passes it too (TASKS item 340).
+
+"to the last page, then SIGINT to start.sh alone" is the test of that trap. Once the last page
+has been watched for 3 s, it sends SIGINT to start.sh's own process alone (C4's one exception).
+That stands in for a Control+C that QEMU does not act on, which is not what a person's keypress
+sends. It passes only if start.sh then ended QEMU itself and gave the result: the start ended by
+itself, with status 0, the terminal gave the result, and nothing runs on. A start.sh that
+ignores the signal does not end, and the tool ends its group after 20 s: FAILED. QEMU's last
+line of error output that is not empty, the one that says how it ended, is quoted in the result
+and not judged: the same line comes when start.sh ends QEMU only after the tool has ended its
+group. If start.sh's own process cannot
+be found for sure, no signal is sent, and the test is "not run", with the check that failed and
+what was seen. Where that check reads what the start file does (its word in `run/process`, or
+QEMU not being its child), the words say the cause may also be a change in the start file.
+A `kill` that refuses the signal (a status other than 0) sent nothing, and the test is "not run"
+in the same way. A `kill` that cannot be started, or does not end within 5 s, leaves it unknown
+whether the signal went: the run then ends with that error, as for any other error of the tool's
+own while it watches a start, and the test is neither "not run" nor judged.
+
 ## The groups
 
 | Group | Tests |
@@ -196,7 +228,7 @@ passed the disposition on unchanged.
 | `machine` | B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5. E3 and E5 never end by themselves: each is ended at its limit as a person ends it, and its terminal is read. E5 runs with `--headless`, ended by Control+C's signal, and in a window, closed through QEMU's monitor |
 | `long` | D6: the last page watched for ten minutes, with QEMU's window kept off the screen |
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise |
-| `fullscreen` | A start that fills a Mac's screen (item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page. On macOS only |
+| `fullscreen` | A start that fills a Mac's screen (item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 

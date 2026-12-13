@@ -238,6 +238,7 @@
     - **Two exposures of the clean room's closed material, 2026-12-12** (recorded as the Founder session ruled, under owner item 440; neither touched the second side's work):
       - **A search.** Lane A's repo-wide `grep -rn` for a name used by `check`'s §59 signing lint printed six lines from `developer-tools/xtask/src/main.rs` 8300–9000, which TASKS item 22 closes to lane A. No function body was read and nothing was written from them. Since then lane A leaves `main.rs` out of repo-wide searches by pathspec and reads it only by function boundaries outside that range.
       - **Notes and memory.** Lane A's report of the §59 stop, which named the host signer's field-element type and described the lint's lines, sat in the coordinating session's notes folder, which the lanes read, and some of the same names were in that folder's log and in the sessions' shared memory. The report was moved out of the folder with only a pointer and its hash left, and the lines in the log and in shared memory were reworded by the coordinating session and the Founder session. The signer's source file names were already public in the records; what was exposed was the type's name and the lint's lines. Notes on the signer's code stay in lane A's own scratch space.
+    - **Landed** on `main` on 2026-12-13: PR 407, merge `3502cf3b`, on the Founder session's word (owner item 441). Its run 49042140431 passed 44 of 44 jobs. The paging Kani harness took 155.95 s at 3.53 GB, and its control was caught in 171.50 s at 3.54 GB, both under F22-1's line of 281.7 s and 5.31 GB. Package run 49042140457 passed 5 of 5: a processor below the baseline was stopped by the loader's line on all four hosts. The coordinating session's compile check on `3502cf3b` passed. Its cost on real processors is read from `main`'s KVM jobs before and after this merge, by processor signature, once three runs stand on each side (the Founder session, 2026-12-12). **No person has reviewed it.**
 23. **What lives in the kernel (item 111):** the ADR (a user-mode service by default; a stated reason for kernel placement; the no-panic rule for every in-kernel path that reads outside data). Then the modules that are not the kernel's move out of `framekernel` to the crates §81 names. Twelve are named by nothing today: `base64`, `json`, `glob`, `editbuffer`, `semver`, `deflate`, `dns`, `route`, `hashmap`, `utf16`, `originfs`, `klog`.
 24. **64-bit handles (item 109; ADR-0005 Amendment 6, E1), after S3-5b and S3-6 land:** the kernel's table, `origin-abi`, `origin.kernel.oidl`, `docs/spec/OIDL.md` §10, every generated crate and the hostile corpus, in one `user-abi` minor. **Built as task S4-0, TASKS item 38 (contract below).**
 25. **The records (item 122):** a provenance table with one row for each crate and §6's ten fields, read by a gate; a task-contract template with §78's fields; `docs/ROADMAP.md` with exit tests for each milestone, and M0 to M2 marked against it. **Done 2026-11-12 on `claude/t25-records-roadmap-50bfb3`, not landed; its contract and result are under "Task contracts".** CLAUDE.md 7.6 §6 lists eleven fields, not ten: revision 7.3 added the open-source references consulted.
@@ -787,6 +788,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **For the second side** (lane D, and any session writing or reviewing the second parser): `runtime/vnbf/format`, `developer-tools/vnbf-pack`, `developer-tools/vnbf-sign` and the rest of `runtime/vnbf`; `tests/vnbf-nversion/first/`; the fuzz targets `vnbf_image`, `vnbf_image_built`, `vcbor` and `vcbor_built`; and three checks in xtask's `main.rs` that `cargo xtask check` runs, `check_signing_path`, `signing_has_no_secret_branches` and `signing_stays_off_the_os_lint`, since they read `vnbf-sign`'s assembly and may name its functions (the Founder session's note of 2026-12-11; the lead sentence above already covered them).
       - **For every session but the second side's own writer:** the compare and second-side hunks of `tests/vnbf-nversion`.
       - **For every session:** the bodies of xtask `main.rs`'s signing and tamper functions (`tamper_scenario`, `pack_kernel_to`, `tampered`, `sign_kernel`, `flipped`, `signature_fields`, `substituted`), found by listing the file's function boundaries before reading any range.
+      - **How `main.rs` is read and edited, by every session** (the Founder session, owner item 440, 2026-12-12 and 2026-12-13):
+        - A grep restricts by line number to outside every closed body before it matches, with the bodies found first from the top-level `fn` lines.
+        - A script locates a closed body only by its `fn` line and its closing brace, prints line numbers only, and tests no other pattern inside a closed body: even a yes or a no about a body's lines carries information about it.
+        - An edit replaces at a line number first checked to lie outside every closed body.
+        - A lane's reads of `main.rs` are checked by comparing the numbers it printed with the bodies' ranges, never by running its patterns over the file again.
+      - **Reads before and under these rules, recorded with no content** (accepted by the Founder session):
+        - Lane A, for TASKS item 22 (2026-12-12): numbering scripts over copies of `main.rs` placed the closed bodies, printing line numbers or a yes or a no only, never text. Item 22's hand-over addendum lists them.
+        - The coordinating session, about 23:30Z on 2026-12-12, before the script rule existed: 11 patterns over `main.rs` at `5341ea8e`, printing only line numbers. Three fell inside closed bodies (`tamper_scenario`, `pack_kernel_to` and `sign_kernel`), which revealed that a word occurs there. No content was printed, and nothing was written from it.
+        - Lane A's two reads for TASKS item 337 (2026-12-13) are recorded in that item's entry.
       - **For every lane and every cloud brief:** `developer-tools/xtask/src/coverage.rs` itself and anything under `coverage/`, with the coverage job's artifact and every lcov file `cargo xtask coverage` writes under `target/xtask/coverage/`. Only a coverage step's table of packages and counts may be read.
       - **Edits to `coverage.rs`** are the keeper's alone. A lane gives the exact change in words: the crate, its place and its setting. The keeper makes only that change, reads no coverage output, and copies nothing from the file beyond the line it added. The TASKS item that needed the edit records it. Merge conflicts in the file are the keeper's too, under the same rules. If any session's tooling refuses a read or an edit of the file, that session stops and the edit goes to the Founder session; no session works around a refusal, its own or another's. With no keeper, a crate's place waits.
       - **TASKS item 302's exposure** (accepted as recorded by the coordinating session, 2026-12-11): lane D read `coverage.rs` to add its crate's place and saw the names of three excluded packages, their coverage places, the coverage folder's and lcov's paths, and the name `vnbf-format`. It saw no code, API, function list or coverage data. Item 302's entry records it.
@@ -1652,6 +1662,11 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The third piece, T11** (2026-12-12, the coordinating session's word, agreed by the Founder session under owner item 440): a start left running by a run cut short is ended at the next run. Each start notes its process group in the run's out folder. The next run first ends a noted group only while its first process, or its noted QEMU, is still in it with the same number and the same starting second; every other group is left alone, and groups 0 and 1 are never signalled. Tested on macOS only.
       - **Landed** on `main` on 2026-12-12: PR 408, merge `829162b8`, on the Founder session's word (owner item 441). **No person has reviewed it.**
     - **The fourth piece, T12 to T14** (accepted by the Founder session on 2026-12-12, owner item 440; lane D, lowest priority, on a branch from `main` at `829162b8` or later), from T11's hand-over: T12, a run whose watch returns early on an error ends its own start before it returns; T13, the temporary folder a run cut short leaves (the stand-in and the monitor's socket); T14, a `fullscreen` start cut short, and whether QEMU then ends with its terminal. QA's first run against a package built after TASKS item 338 notes what 338 changed in what QA sees, and brings any difference to the coordinating session before a test's expectation changes.
+      - **Landed** on `main` on 2026-12-12: PR 410, merge `4ebd9f20`, on the Founder session's word (owner item 441). **No person has reviewed it.**
+      - **A correction to T11's hand-over** (lane D's hand-over of T12 to T14): T11's said that an error in a run's watch leaves its start running beside later starts. It does not: an error in the watch ends the whole run, which exits with status 2 and starts nothing more. T12 now also ends the start before the error leaves.
+    - **The fifth piece, T15** (2026-12-12, the coordinating session's word on its plan; the Founder session widened its first condition under owner item 440): a start that Control+C's signal cannot reach. A probe tells whether SIGINT reaches a start on this computer. Where it is ignored, the seven tests whose verdict rests on how a start answers Control+C, typed or sent to the group (three full-screen tests, F2, E11, and E5 at 64 and 96 MiB with `--headless`), are not run, say why, and are not started; E3's two are always judged. A broken INT trap that the signal does reach stays FAILED, with a control. Only a verdict changes, never a teardown.
+      - **"Not run" has exactly two paths** (the Founder session's amendment of 2026-12-13, owner item 440): Control+C ignored, where the test would give the signal (T15); and, for TASKS item 340's new test alone, a failed identification of start.sh's own process, with no signal sent.
+      - **Landed** on `main` on 2026-12-13: PR 411, merge `a428189d`, on the Founder session's word (owner item 441). Its four tests passed in run 49043238354. **No person has reviewed it.**
 303. **The issue mirror forgets its marker from before the rename (the Founder session's word of 2026-12-11; TASKS items 150, 263 and 300). Numbered by the coordinating session on 2026-12-11; lane C, once lane D hands over item 302 or the R&D Lead finishes its item 5.**
     - **Why.** Item 300 read the earlier marker so that the bot's issues could move to the new one. The last 9 moved on `046ee9d6`'s push, so nothing needs it now.
     - **What.** The earlier marker's constant in `issues.rs` goes, with its one entry in the product-name table. A bot's issue with a TASKS title and no marker still refuses the plan, as it did before item 300.
@@ -1808,6 +1823,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **Ruled by the Founder session on 2026-12-12 (owner item 440), at the tenth reading:** the step's limit becomes 80 minutes and the job's 90, by the rule set before the readings: 1.25 times the longest reading (63 min 49 s gives 79 min 46 s), rounded up to 5 minutes, and the job 10 minutes more. 80 is not over 80, so nothing needs cutting now. Lane C makes the second change as a commit of its own, cut from `main` after TASKS item 22 merges: the two numbers in `ci.yml` and the comment that states them, and a line in this entry. Its hand-over says how a step stopped at its limit shows in a run.
       - **How a stop shows** (the coordinating session's reading of `main`'s push run at `8804a3ec`, job 150003300915, whose step stopped at 50 minutes): the job, the merge rule and the run all read success, but GitHub writes a failure annotation on the run's page that names the step and its limit ("has timed out after 50 minutes"). So the Founder session ruled that the project adds no mark of its own and nothing reaches the merge rule: ruling Q5 in `ci.yml` has the coverage job fail nothing, and reopening Q5 would be an item of its own.
       - **After the second change** the coordinating session reads the next ten runs at 80 minutes in the same way. A step that reaches 80, or any reading over 70 minutes, goes to the Founder session with the ways to cut the time: the cryptography known-answer tests on one test thread under coverage, the step split in two, or less measured. The limit is not raised quietly.
+    - **2026-12-13: its second change built** by lane C on `claude/lane-c-t333-limits`, from `main` at `3502cf3b`, under the Founder session's word of 2026-12-12 (owner item 440), given through the coordinating session: the step's limit is 80 minutes and the job's 90, by the rule and the readings above, and the step's comment says so. The entry under "Task contracts" holds it. **No person has reviewed it.**
+    - **Its second change landed** on `main` on 2026-12-13: PR 412, merge `75d33fd0`, on the Founder session's word (owner item 441). Its run's coverage step took 61 min 33 s on a Xeon 6975P-C, under the new 80-minute limit. The coordinating session's ten readings at 80 start with `main`'s push run at that merge. **No person has reviewed it.**
 334. **The alpha's texts say "QEMU only" as an instruction, not a description (low; SF-19 and SF-31; `SECURITY_FINDINGS.md`, the Rulings, 2026-12-12). Numbered by the coordinating session on 2026-12-12, from the Chief Security Architect session's recommendation, which the Founder session accepted under owner item 440; lane D, plan first, documents only, before the alpha's release.**
     - **Why.** The project's own first boot on a real machine is SF-31's and SF-19's deadline, so neither finding holds the alpha. What protects a tester is that build 0 is never started on a computer, since it meets none of the roadmap's "Before a first boot on a machine in scope" list. Today the alpha's texts only describe that: `developer-tools/alpha-package/src/START-HERE.txt` (lines 8 and 9) and `docs/ALPHA_TEST_GUIDE.md` (line 26) say it "starts in QEMU only, and not on a computer itself".
     - **What.** Both say it as a plain instruction: do not start build 0 on a computer itself, only through the alpha's launcher in QEMU, with a one-line reason, that it has none of the protections a real machine needs.
@@ -1834,15 +1851,34 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Rules from role 16's row:** a call may become a wrap or a saturation only where a comment states the bound that makes it unreachable, and each such call is listed in the plan for the Founder session's word. Calls in the loader reached from an image's bytes refuse rather than stop, so the boot manager can fall back (CLAUDE.md §20), once the plan lists them.
     - **Deadline:** SF-31's: before any program not built from this repository runs.
     - **Added on 2026-12-12** (the Founder session, owner item 440): if this item changes `give_up`'s count arithmetic in `intuence-sync`'s `slots.rs`, the message that the Loom control `the_reclaim_role_never_refused` accepts from `slots_two_reclaimers_and_a_waiting_slot` changes in the same commit, since TASKS item 22 accepts that model's underflow there.
-    - **The plan and its word.**
-      - The plan is lane A's `t337-plan.md`, SHA-256 `1dea7a6f…d403a`.
-      - The Founder session accepted D1 to D8 as recommended on 2026-12-13 (owner item 440), with these additions:
-        - D2: the limit stated in plain words;
-        - D4: a sticky mark with its ordering stated, and a host test with a control;
-        - D5: the kernel's set-up handles the allocation failing;
-        - D6: the paging Kani harness and its control at or under F22-1's line;
-        - D7: the recount first, with the wait paths, the slots' operations and `map_range` among the hot paths.
-      - The coordinating session's conditions 1 to 6 apply: the check reads no VNBF image; CL75 is `check`'s wall time; the hand-over's runs; the check's commit last; the loader's refusals tested through `layout::build`; role 16 reads the two refusal designs.
+    - **Planned and ruled on 2026-12-13.** Lane A's plan counted, by panic location on `3502cf3b`, 122 calls in each kernel and 20 in each loader. The Founder session accepted all eight of its decisions as recommended, under owner item 440:
+      - the release kernel, the alpha's kernel and the three loaders are checked;
+      - a core-located or location-less call is attributed to the enclosing function's crate. The limit: library code that reaches core's panic code through an inline into a kernel function counts as the kernel's;
+      - `TablePool::used()` and `wait.rs`'s blocked counts become saturations, each with its bound stated;
+      - `slots.rs` gets a broken table, sticky, after which every operation refuses and the frame stops;
+      - the kernel allocates the balance hints' mask;
+      - the paging level becomes a table read through `Option`;
+      - the check lives in `developer-tools/xtask/src/instances.rs`, called at the end of the no-panic check.
+
+      Its conditions: no VNBF crate in the check; CL75 as `check`'s whole time, before and after; package-test, boot-test and item 31's gate at hand-over; the check's commit last; host tests through the loader's real entry, with controls; and role 16's reading of the two refusal designs at hand-over.
+    - **V7** (the Founder session, 2026-12-13): the static recount, `3502cf3b` against the branch, stopped on five functions that moved 10% or more.
+      - `map_at` grew because two helpers are inlined again, and the three held fewer instructions together.
+      - `GuardedStack::new`, `stack::trim`, `GuardablePage::drop` and `Slots::abandon` gained code on their refusal or failure branches only.
+      - The context switch, the dispatch, the system call and both channel writes are unchanged, and the wait paths moved by −9.4% to +2.8%.
+
+      The Founder session accepted the attributions for the record, and ruled that the timed pair runs, by TASKS item 22's method. A measured path past V7's line stops the item again. The pair does not measure a thread's creation, where `GuardedStack::new`'s move sits, on its refusal branch, once per thread.
+    - **The loader's own overflow checks** (lane A's reading for role 16): none takes the kernel image's bytes. Those reached from the firmware's memory map are dead after existing bounds, and the addresses and counters stay as SF-31 stops. The six calls that take the map size and descriptor size that the firmware reports, at five lines, move to TASKS item 341.
+    - **Two reads of `main.rs`, recorded with no content** (accepted by the Founder session, 2026-12-13):
+      - an exact-string replacement over the whole of a scratch copy at `3502cf3b`, which asserted that two xtask lines each occur once, and printed only "edited";
+      - one grep of a copy at `755b6bec`, run with `3502cf3b`'s closed ranges. It printed five top-level `fn` lines, all outside every closed body there, and tested its pattern against lines that may lie inside one.
+
+      Each is a yes or a no about closed lines. Lane A now edits `main.rs` only at line numbers checked first, and its script refuses any `main.rs` other than the blob its ranges were computed for. When the blob changes, the ranges are recomputed first.
+    - **The plan's additions,** beside the decisions above: the plan is lane A's `t337-plan.md`, SHA-256 `1dea7a6f…d403a`. The Founder session added:
+      - D2: the limit stated in plain words;
+      - D4: a sticky mark with its ordering stated, and a host test with a control;
+      - D5: the kernel's set-up handles the allocation failing;
+      - D6: the paging Kani harness and its control at or under F22-1's line;
+      - D7: the recount first, with the wait paths, the slots' operations and `map_range` among the hot paths.
     - **Done on `claude/lane-a-t337`,** cut from `a428189d`. **No person has reviewed this change.** The commits:
       - `7f516ac2`: `intuence-paging`;
       - `22ec8e90`: `intuence-sync`, the frame's stop, the kernel's hints, and the Loom models and controls;
@@ -1881,6 +1917,9 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **D4, `slots.rs`:**
         - A count that would go wrong breaks the table for good. Every operation after refuses: `take` and `give_back` `None`, `abandon` and `leak` `false`, `reclaim` `None`, `trim` 0 and `grow` `Grow::Broken`.
         - The mark is an atomic beside the lock: set under the lock with release, read with acquire under it and without it.
+        - A refusal changes nothing in the step that would have gone wrong, not in the whole operation: `give_up` sets the slot Lost before its count, and a refused `take` or `give_back` keeps the steps before it. That is safe only because the mark is sticky and every operation reads it first (role 16's reading, 2026-12-13).
+        - A `give_back` or `trim` that refuses after its `retire` succeeded leaves the slot Retired, not Live. It is never reclaimed, since `reclaim` reads the mark before it takes a job.
+        - `reclaim`'s second-try arm sets the slot Reclaiming before it reads the mark. On a broken table that slot stays Reclaiming, never freed.
         - On a broken table, a stalled reclaim forgets what its unmap returned, never releasing or dropping it.
         - `asked_again` stays a `u32`, checked into the mark, and `Reclaim`'s fields are unchanged.
         - `intuence_frame::stack` stops, `panic!("intuence-frame: the kernel stacks' slot table broke its own invariant")`, where an operation refused and the table is broken.
@@ -1931,28 +1970,21 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - `map_at::<TablePool>`, +77%: `slot` and `next_table`, which item 22 recorded as called out of line, are inlined again, and the three held 262 instructions where `map_at` now holds 204;
         - `GuardedStack::new`, +19%, `stack::trim`, +14%, and `GuardablePage::drop`, +48%: the frame's stop, asked on the refusal branch only;
         - `Slots::abandon`, +11%: its checked counts and the mark's reads.
-
-        The Founder session accepted these attributions for the record. `switch`, `dispatch`, `syscall::run` and both `channel_write`s are unchanged. The wait paths moved −9.4% to +2.8%.
       - **The timed pair, TASKS item 22's method,** on the Mac under QEMU 11.1.3's software processor, 4 processors, 02:50 to 03:08 UTC: one boot of each after its build, then ten of each, alternating.
         - No figure moved past the ruled stop (a median move larger than the larger spread plus 5% of the base).
         - Medians, tip against base: the IPC ping-pong −19.6%, the ports' bind, signal, take and clear −24.4%, a call through `system.core` −14.3%, a context switch −8.3%, the wait queues' round trip −4.3%, the boot +1.2%.
-        - These are on TCG, and not attributed.
+        - The pair found no slowdown past V7's line, on TCG. The faster medians at the head are unexplained: they are attributed to nothing in this item, and not claimed as a gain, since a change that only adds checks is not expected to speed anything up so much. No cost row or budget changes on them. The KVM reading, at a real processor's speed, remains the only reading of TASKS items 22 and 337 that counts toward a real processor (the Founder session, 2026-12-13).
         - Every boot passed, its verdict degraded only by the speculation-controls proof, which fails under TCG in both copies.
-      - **What the pair does not measure:** a thread's creation, where `GuardedStack::new`'s move sits. That move is on its refusal branch, once per thread.
     - **The loader's own code.**
       - At `3502cf3b` it holds 25 calls at 24 places, outside this item's plan: 6 firmware sizes, 7 addresses, 7 dead after an existing check (core's `rotate_right` assertion in `carve_within` among them), and 5 counters. The hand-over lists each by the source of its operands.
-      - The dead ones, the addresses and the counters stay as SF-31 stops.
       - The six calls that take the map size and descriptor size the firmware reports move to TASKS item 341 (the Founder session, 2026-12-13): `boot/uefi/src/main.rs` 457, 462 (the `capacity * size` add of `info_bytes`' sum), 465, 470 (two) and 643.
     - **The hand-over's runs** (2026-12-13, on this Mac, each in a turn of the machine's lock):
       - `cargo xtask check` at `de8435eb` passed in 1,402 s: Loom's 96 models passed and 148 controls were caught; the Kani gate counted 97 harnesses and 150 controls; the check's five lines are above.
       - The 31 quick gates passed, and the product-name gate.
       - `package-test`, `boot-test` (20 of 20 scenarios) and item 31's reproducible-build gate passed at `27dc2d95`. Its kernel is the head's, byte for byte: SHA-256 `23d9a4afead5d310…`, the V7 pair's tip. The two fixes after it change only the proofs, the host tests and xtask.
     - **CL75, the check's cost:** `check`'s whole wall time in one warm scratch worktree, in one turn, was 1,352 s at `a428189d` and 1,402 s at `de8435eb`, +50 s (+3.7%). In the two turns before, the base took 1,452 s and 1,363 s, so the run-to-run spread is about as large as the cost. No path of the running system pays it.
-    - **Exposures, recorded without content:**
-      - **The plan's scratch probe** (2026-12-13) edited a scratch copy of xtask's `main.rs` by an exact-string replacement over the whole file. It asserted two of its lines each occur once: a yes/no over every closed body's lines.
-      - **One grep** (2026-12-13, about 02:10 UTC) ran against another head's `main.rs`, so the closed ranges it skipped did not fit that file. It printed five top-level `fn` lines, all outside every closed body there, as the coordinating session placed them.
-      - Since then, `main.rs` is edited only at line numbers first checked to lie outside every closed body. The grep script refuses any `main.rs` but the blob its ranges were found on, and the ranges are found again, by `fn` line and closing brace, before that blob changes.
     - **Role 16** reads the two refusal designs at hand-over, as documents: the broken table with the frame's stop, and the loader's `LOAD_ERROR` path (condition 6). Its reading goes into SF-31's row as one AI review.
+    - **Merged:** `main` `89df98e9` merged in on 2026-12-13, with its bullets on this item kept above. Its changes since `a428189d` touch none of this item's files but this one.
 338. **The start file ends, by itself and with its reason rows, every `--headless` start that ends without the verdict (QA report 6, E5; CLAUDE.md §21, §69; TASKS item 258). Numbered by the coordinating session on 2026-12-12 at the Founder session's ruling (owner item 440) on QA report 6; lane C, plan first, before the alpha is given out.**
     - **What QA found.** `START-HERE.txt` offers `--headless`. A start that the kernel refuses (E5's 64 MiB, and E3's processor below the baseline) never ends by itself there, and Control+C prints only "Stopped.". In a window, closing it gives `start.sh`'s `unfinished` rows, which for 64 MiB name the record's figures. The record's last line holds the reason in both cases (TASKS item 264).
     - **What.** Every start that ends without the verdict, not only E5: the kernel's refusals (E3 today, and E5), a kernel panic, and the loader's refusal once TASKS item 22 lands. That one returns at once, so the plan checks what QEMU and OVMF show after the return, and whether `--headless` hangs there too. The plan names how `start.sh` learns that the start has ended and the reason rows it prints for each case, with a test for each and a control that fails without the change; a window start behaves as today.
@@ -1964,6 +1996,56 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Why.** `check`'s existing §59 check covers one of the two signers, and only on the architecture `check` runs on (the coordinating session's reading for the Founder session, 2026-12-12). An overflow check on the other signer's secret arithmetic would go unseen.
     - **What.** A check in `cargo xtask check` that the secret-handling functions of both signers, in release machine code, call no overflow-panic symbol, on aarch64 and x86-64 alike, with assembly emitted for each target and no link.
     - **Refined by the Founder session on 2026-12-12** (owner item 440): no overflow check on a secret-derived value in either signer's secret-handling functions. Each check on a public value there is pinned by its source location, with the reason the value is public, as TASKS item 337 does. The first is the ML-DSA signer's inverse-transform counter: 255 decrements from N = 256, which depend on N alone. A check at a location not listed fails the gate until the Founder session adds it, and public counters are not wrapped. The plan starts from this.
+    - **The plan's frame** (the Founder session, owner item 440, 2026-12-13), since `main.rs`'s §59 range is closed to lane A:
+      - the check lives in a new xtask file;
+      - its one call site in `main.rs` is found by a grep limited to outside every closed body;
+      - from the closed range, lane A is given only signatures, by the coordinating session, or writes its own helper instead;
+      - a planted control proves the check.
+
+      If item 339 cannot be written this way, the plan says so and stops for a ruling.
+340. **The last-page Control+C test cannot tell a broken trap from a working one (lowest; QA's tool, TASKS item 302's T15). Numbered by the coordinating session on 2026-12-13 at the Founder session's ruling (owner item 440); lane D.**
+    - **What T15 found.** At a full-screen start's last page, a start file whose INT trap is broken and one whose trap works give the same terminal, log, exit status and result, because QEMU, started with SIGINT at its default, ends by its own handling. So "full screen, Enter, to the last page, then Control+C" passing does not show that the start file's trap works.
+    - **The ruling** (the Founder session, owner item 440, 2026-12-13):
+      - the last-page test's words say what it shows and what it cannot;
+      - a new full-screen test sends SIGINT to start.sh's own process alone at the last page. It stands in for a Control+C that QEMU does not act on, and it passes only where start.sh ended QEMU itself and gave the result;
+      - no mark is added at the last page, by the HCI Architect session's and lane C's judgement. No usability test was run.
+    - **How the process is found and signalled:**
+      - `run/process` and `ps -ww` under `LC_ALL=C` and `TZ=UTC`, through six checks, re-checked just before the signal. This is the tool's one signal to a single process.
+      - "Not run" when the identification fails, with nothing sent. Where the failed check reads what the package's start file does, the words say to look at the start file too.
+      - A `kill` that cannot be started, or does not end within 5 s, ends the run with the tool's own error. One that exits non-zero sent nothing, and gives that "not run" (decision 1, the Founder session).
+      - QEMU's last non-empty line is quoted, not judged (the coordinating session's ruling).
+    - **Built** by lane D on `claude/lane-d-t340`, from `main` at `a428189d`: `102eafa9` and `11bc5001`, as PR 414. Report 7's package passed the new test; T15's broken-trap control copy failed it, through the signal path. Not on `main`. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 414, merge `eb57c92d`, on the Founder session's word (owner item 441). Its tests passed in run 49058083942. **No person has reviewed it.**
+    - **Limits:**
+      - between the final re-check and the signal there is a moment in which the process number could change hands. The signal is SIGINT only, to a process of the same user;
+      - the identification path and both `kill` cases are proven in the suite only;
+      - the full-screen group and one suite test are macOS only;
+      - the `ps` columns were checked on one Mac;
+      - the last-page test still cannot tell a broken trap. Only the new test does.
+341. **The loader's own firmware-size checks refuse (low; CLAUDE.md §20; SF-31; TASKS item 337). Numbered by the coordinating session on 2026-12-13 at the Founder session's ruling (owner item 440) on item 337's finding; lane A, after item 337, plan first.**
+    - **What.** `boot/uefi/src/main.rs` lines 457, 462, 465, 470 and 643 (at `3502cf3b`; six calls, two of them at 470) take the memory map's size and descriptor size that `GetMemoryMap` reports, unbounded, so a firmware that misreports them stops the loader. Line 462 is the boot information's size, whose sum takes the map's capacity times a region's size. Each refuses with `LOAD_ERROR` instead, as `layout::build` does after item 337, so the boot manager can fall back.
+    - **Tests.** A host test with a control for each, where the structure allows one. Where none can reach it, the entry says so as a limit.
+    - **When.** It needs a firmware that misreports its own map, and it does not hold the alpha.
+342. **A fast CI path for documentation-only pull requests (closed, not started; owner item 546, withdrawn). Numbered by the coordinating session on 2026-12-13 at the owner's choice of a fast check; closed the same day, when the owner kept the full check.**
+    - **The conditions it carried, kept as history** (the Founder session, owner item 440):
+      1. the classification fails closed, from an allowlist of paths;
+      2. every gate that reads a document runs, held by a test;
+      3. the fast path builds xtask only and runs no host tests, with its time measured;
+      4. the merge rule stays fail-closed;
+      5. `main`'s push runs stay full;
+      6. its own pull request is code;
+      7. every document that code reads at build or test time stays off the allowlist, or has its test on the fast path, held by a test.
+    - **Closed:** the owner answered "Full check, as today" (item 546). Lane C's plan was set aside, unbuilt. One of its findings became item 343.
+343. **Only the root's and `docs/`'s Markdown count as documents (low to medium; item 430; TASKS item 342). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from a finding in item 342's plan; lane C, after PR 412, plan first.**
+    - **What was seen.** The merge rule's `is_document` counts any path ending in `.md` as a document. So a change to Markdown in a code folder alone takes the documents path, on which every job but `check` is skipped, the cargo-vet audits among them. Ten such files exist, `supply-chain/NOTICE.md` and `.github/pull_request_template.md` among them. `check` already refuses a document compiled into a program, so the risk is what the skipped jobs read when they run.
+    - **What.** `is_document` is true only for a root `*.md`, any `docs/**/*.md` and the badge. Any other Markdown is code, and takes the full path. Host tests by path strings, each with a control, and a scratch control that restores the old rule.
+    - **Until it lands,** the Founder session treats Markdown outside the root and `docs/` as code in its merges under item 430.
+    - **Planned** by lane C on 2026-12-13. The coordinating session accepted the plan.
+    - **2026-12-13: built** by lane C on `claude/lane-c-t343`, from `main` at `75d33fd0`, under the Founder session's word (owner item 440), given through the coordinating session: `merge_rule::is_document` takes Markdown only at the root or under `docs/`, besides the badge, and a new test holds eight other places to code, each with its control. The entry under "Task contracts" holds it. Pull request 416. Not on `main`. **No person has reviewed it.**
+344. **The public index moves to the main domain (lowest; owner item 547). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), after the owner registered intuence.systems and asked for it on GitHub Pages; lane C, plan first.**
+    - **What.** The public index's address becomes `https://intuence.systems/`: in `developer-tools/public-index`, `build.py`'s base address, `files.json`'s, and `test_build.py`'s check of the host; the public index's README and the root README. Dated records that name the earlier address stay as written.
+    - **The plan says** every place found by a search of the tree, changed or kept with its reason; whether a `robots.txt` goes at the root; what the earlier address does afterwards; and a test with a control, in which a page built with the earlier address fails.
+    - **When.** It lands only after the custom domain serves over HTTPS, which follows the owner's verification of the domain and DNS records and the Founder session's Pages setting. Its pull request runs the full CI.
 
 ## Waiting on the owner
 
@@ -2138,6 +2220,27 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 280 | completed | PR 282 |
 | 281 | completed | PR 282 |
 | 286 | completed | the records pull request after PR 297 |
+| 290 | completed | PR 305, merge `e2de4f61` |
+| 291 | completed | PR 310, merge `bb01af54` |
+| 292 | completed | PR 312, merge `56eb1030` |
+| 293 | completed | PR 312, merge `56eb1030` |
+| 295 | completed | PRs 315 and 322, merges `2f0a55ab` and `41b619de` |
+| 296 | completed | PR 331, merge `c9d52a6c` |
+| 297 | completed | PR 329, merge `7a44578f` |
+| 298 | completed | PR 329, merge `7a44578f` |
+| 300 | completed | PR 337, merge `89dd6fe2` |
+| 302 | completed | PRs 396, 404, 408, 410 and 411, merges `85eac19d`, `c0a94438`, `829162b8`, `4ebd9f20` and `a428189d` |
+| 305 | completed | PR 393, merge `817f517a` |
+| 314 | completed | PR 385, merge `3d469df1` |
+| 315 | completed | PR 385, merge `3d469df1` |
+| 317 | completed | PR 385, merge `3d469df1` |
+| 330 | completed | PR 386, merge `e62fe8c1` |
+| 332 | completed | PR 386, merge `e62fe8c1` |
+| 334 | completed | PR 396, merge `85eac19d` |
+| 336 | completed | PR 400, merge `afb7dfbc` |
+| 338 | completed | PR 405, merge `3633c058` |
+| 340 | completed | PR 414, merge `eb57c92d` |
+| 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)
 
@@ -17734,6 +17837,13 @@ Numbered by the coordinating session on 2026-12-11; lane C, under that session's
 - The 16 runs at the limit say only "more than 50 minutes". The second change rests on the next 10 runs, and if none of them is slow, on fewer than the slowest runner gives.
 - GitHub chooses each job's processor. The processor line records which one ran, and requires none.
 
+**The second change** (lane C, 2026-12-13, on `main` at `3502cf3b`, under the Founder session's word of 2026-12-12 under owner item 440, given through the coordinating session):
+- **The limits:** the step's becomes 80 minutes, and the job's 90. The ten readings, the rule that gives these limits from them, and how a step stopped at its limit shows are in this item's entry in the list above, as the coordinating session recorded them.
+- **The step's comment** now says 80 and 90, the rule and the longest reading, and points to this item, in place of the 100 it had while the step was measured. The coordinating session read "only the two numbers" as covering the comment lines that state them, and the Founder session confirmed that reading on 2026-12-12 under item 440.
+- **Nothing else changed.** No step was added, moved or removed, and no mark was added.
+- **Acceptance of the second change,** as of the first: xtask's tests, of whose output only the summary and the names of any failing tests are read, and Clippy; the product-name gate both ways; the 31 quick gates on a clean tree; both scans; and CI on the pull request.
+- **Limits.** The limit rests on ten readings. GitHub chooses the processor, and one slower than any seen may need more than 80 minutes. No person has reviewed the second change.
+
 ### 330. A `vnbf-pack` test fails only when run as root (TASKS item 287, from the cloud Project's build-check thread, low)
 
 Numbered by the coordinating session on 2026-12-11; lane C, under that session's word of the same day. No person has reviewed this entry.
@@ -18648,3 +18758,14 @@ It raised two points, both fixed. The comments said the arithmetic wraps rather 
 - **A debug build of the host signer branches on secret values,** through the overflow checks every debug build has and now through the debug assertions too. Its constant-time property holds for release builds only. `cargo xtask` runs in the dev profile, so its signing with development keys is such a build.
 - **F22-1's form spends a table whose address would pass 2^64,** rather than leave it for a later call. No caller gives such a run, and the host test is its only exercise.
 - **Nothing ran on a physical machine.**
+
+### 343. Only the root's and docs/'s Markdown count as documents
+
+Numbered by the coordinating session on 2026-12-13, from TASKS item 342's finding 3, under the Founder session's word (owner item 440); lane C. No person has reviewed this entry.
+
+- **The rule.** `merge_rule::is_document` (`developer-tools/xtask/src/merge_rule.rs`) is true for a Markdown file at the root of the tree or under `docs/`, and for the progress page's badge. Any other file is code and takes the full path: Markdown in a code folder, which a job skipped for documents may read while it runs, as cargo-vet reads `supply-chain/NOTICE.md`, and `.github/`'s. The mode, status, rename, merge-base and branch checks are unchanged, and so is `documents_compiled_in`.
+- **Tests.** `markdown_outside_the_root_and_docs_is_code` holds eight paths to code, alone and beside a document, each with a control: the same name where a document stands. `item_430_s_files_are_documents` gains `README.md`, `CLAUDE.md` and `docs/a/b/c.md`. The tests use path strings only.
+- **The control.** With the new tests and the old rule, only the new test failed. With the new rule, every test passed.
+- **Judged from the tip.** The judge is built from `main`'s tip, so the rule judges the changes made after it lands. Its own pull request is code and runs every job.
+- **Acceptance:** the control above; xtask's tests (summary and failing names only) and Clippy; the merge-rule gate; the 31 quick gates and the product-name gate both ways; both scans; and CI on the pull request.
+- **Limits.** It narrows only what counts as a document. A job that reads, while it runs, a Markdown file at the root or under `docs/` is still not seen. No person has reviewed the change.

@@ -13,7 +13,9 @@
 //! state (no weighting), and for each line the four states' shares, which add up to 100.0%
 //! (owner item 357: no figure adds two states together; only done counts as complete, decision
 //! items 193 and 221). Done's share is the requirements gate's own figure, rounded as the gate
-//! rounds it. Nothing on it depends on the clock, the host, a path or a commit hash, so
+//! rounds it. Wherever the page gives done's share, it gives done's count first, the share
+//! following in brackets (TASKS item 268: the owner asked for the requirements done "also in
+//! number"). Nothing on it depends on the clock, the host, a path or a commit hash, so
 //! one tree gives one page (CLAUDE.md §75).
 //!
 //! **Its layout** (TASKS item 137): a title and one line; the overall table; what the states
@@ -33,8 +35,9 @@
 //! reader of each.
 //!
 //! **The badge** (TASKS item 183): `assets/badges/requirements-done.svg`, which the README shows
-//! beside its other badges, carries the page's first figure, done's share and the count of
-//! requirements, made by the one function that makes the page's first line ([`Figure::of`]). The
+//! beside its other badges, carries the page's first figure, the requirements done, the count of
+//! requirements and done's share, made by the one function that makes the page's first line
+//! ([`Figure::of`]). The
 //! gate refuses a badge that is not the one the tree generates, byte for byte, and a README that no
 //! longer shows it. The image is written here from SVG 1.1 (Second Edition, W3C, 16 August 2011,
 //! read on 2026-11-28): `text` with `textLength` and `lengthAdjust` (§10.4), `title` (§5.4) and
@@ -181,14 +184,19 @@ impl Tally {
         Some(shares)
     }
 
-    /// The table cells of a line of percentages: its requirements, then each state's share, or
-    /// "-" in each state's cell for a line with no requirement.
+    /// The table cells of a line of percentages: its requirements, then done's count with its
+    /// share in brackets, "41 (38.3%)" (TASKS item 268), then each other state's share; or "-" in
+    /// each state's cell for a line with no requirement.
     fn share_cells(self) -> String {
-        let shares = self.shares().map_or_else(
+        let cells = self.shares().map_or_else(
             || ["-".to_string(), "-".into(), "-".into(), "-".into()],
-            |shares| shares.map(tenths),
+            |shares| {
+                let mut cells = shares.map(tenths);
+                cells[0] = format!("{} ({})", count(self.done), cells[0]);
+                cells
+            },
         );
-        format!("{} | {}", count(self.rows()), shares.join(" | "))
+        format!("{} | {}", count(self.rows()), cells.join(" | "))
     }
 
     /// The table cells of a line of counts: its requirements, then each state's count.
@@ -229,36 +237,49 @@ fn requirements_of(n: usize) -> String {
     format!("{} requirement{}", count(n), if n == 1 { "" } else { "s" })
 }
 
-/// The page's first figure: done's share and the count of requirements (TASKS item 183). The page
-/// makes it, by [`Figure::of`], writes its first line from it and hands it to the badge
-/// ([`Written`]), so the two cannot disagree.
+/// The page's first figure: the requirements done, the count of requirements and done's share
+/// (TASKS items 183 and 268). The page makes it, by [`Figure::of`], writes its first line from it
+/// and hands it to the badge ([`Written`]), so the two cannot disagree.
 #[derive(Debug)]
 struct Figure {
-    /// Done's share as [`tenths`] writes it, or "-" when no requirement is counted.
-    share: String,
+    /// The requirements done.
+    done: usize,
     /// The requirements counted.
     rows: usize,
+    /// Done's share as [`tenths`] writes it, or "-" when no requirement is counted.
+    share: String,
 }
 
 impl Figure {
     fn of(all: Tally) -> Self {
         Self {
+            done: all.done,
+            rows: all.rows(),
             share: all
                 .shares()
                 .map_or_else(|| "-".to_string(), |shares| tenths(shares[0])),
-            rows: all.rows(),
         }
     }
 
-    /// "3.4% of 1,686 requirements are done": how the page's first line opens, and what the
-    /// badge's title and label say.
+    /// "58 of 1,716 requirements are done (3.4%)": how the page's first line opens, and what the
+    /// badge's title and label say. The count comes first and the share follows (TASKS item 268).
     fn sentence(&self) -> String {
-        format!("{} of {} are done", self.share, requirements_of(self.rows))
+        format!(
+            "{} of {} are done ({})",
+            count(self.done),
+            requirements_of(self.rows),
+            self.share
+        )
     }
 
-    /// "3.4% of 1,686": the figure on the badge.
+    /// "58 of 1,716 (3.4%)": the figure on the badge.
     fn short(&self) -> String {
-        format!("{} of {}", self.share, count(self.rows))
+        format!(
+            "{} of {} ({})",
+            count(self.done),
+            count(self.rows),
+            self.share
+        )
     }
 }
 
@@ -278,7 +299,9 @@ const PAD: usize = 60;
 /// and `i`, `l` and `j`, the thin `f`, `r` and `t`, the wide `%`, `m` and `w`, and every other
 /// character the average. Each text is given its estimate as its `textLength`, so it fills its
 /// estimate whatever font the viewer has. Against Verdana's own advance widths, today's two texts
-/// come within about 2% (the review of TASKS item 183, R183-4).
+/// come within about 2% (the review of TASKS item 183, R183-4). Measured again for TASKS item 268
+/// with the Mac's Verdana through Core Text: 106.9 pixels against 104.5 for the label, and 109.3
+/// against 107.9 for "58 of 1,716 (3.4%)", whose brackets are 5 pixels each.
 fn text_width(text: &str) -> usize {
     text.chars()
         .map(|c| match c {
@@ -1145,7 +1168,7 @@ mod tests {
         for want in [
             // The one line, and overall: eleven counted requirements; S8-07 informs and S8-08 is
             // removed. Plain rounding would give 18.2% three times and 45.5%, which is 100.1%.
-            "**18.2% of 11 requirements are done.** Done is the only state that counts as complete.",
+            "**2 of 11 requirements are done (18.2%).** Done is the only state that counts as complete.",
             "| Done | 2 | 18.2% |",
             "| Built | 2 | 18.2% |",
             "| In progress | 2 | 18.2% |",
@@ -1157,24 +1180,25 @@ mod tests {
             "| A virtual machine on a real processor | 1 |",
             "| Physical hardware | 0 |",
             "| No evidence yet | 6 |",
-            // Milestones, with their state words in both of the roadmap's forms.
-            "| M0. First | built | 3 | 33.3% | 33.3% | 33.4% | 0.0% |",
-            "| M1. Second | not started | 3 | 0.0% | 33.3% | 33.3% | 33.4% |",
+            // Milestones, with their state words in both of the roadmap's forms. Done's cell
+            // gives its count, then its share (TASKS item 268); the other three their shares.
+            "| M0. First | built | 3 | 1 (33.3%) | 33.3% | 33.4% | 0.0% |",
+            "| M1. Second | not started | 3 | 0 (0.0%) | 33.3% | 33.3% | 33.4% |",
             "In no milestone: 3 requirements that the roadmap lists as in none, with its reasons, and 2 standing rules, which belong to no milestone (decision item 256).",
             // Feature areas: §8's build requirements; the rule and the removed one are not among
             // them. An area with no requirement shows "-" in each state's cell.
-            "| Toolchain, build and CI | §8 to §15 | 5 | 20.0% | 20.0% | 40.0% | 20.0% |",
+            "| Toolchain, build and CI | §8 to §15 | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
             "| Kernel core | §24 to §30 | 0 | - | - | - | - |",
-            "| **All fourteen areas** | | 5 | 20.0% | 20.0% | 40.0% | 20.0% |",
+            "| **All fourteen areas** | | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
             // The directive's unnumbered parts by name, in its own order: the header first, the
             // final rules last (the review's R137-5 (b)).
             "Outside these areas: 3 more of `CLAUDE.md` that ask for something to be built, in the header (1), §1 (1), the final rules (1). They are counted in \"Overall\", and in a milestone where the roadmap places them.",
             // The details: sections, ADRs (every kind), rules (of every file), exact counts.
             "**Toolchain, build and CI (§8 to §15)**",
-            "| §8. Section 8 | 5 | 20.0% | 20.0% | 40.0% | 20.0% |",
+            "| §8. Section 8 | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
             "| §9. Section 9 | 0 | - | - | - | - |",
-            "| ADR-0017: Hardening | 2 | 0.0% | 50.0% | 0.0% | 50.0% |",
-            "| Standing rules | 2 | 50.0% | 0.0% | 0.0% | 50.0% |",
+            "| ADR-0017: Hardening | 2 | 0 (0.0%) | 50.0% | 0.0% | 50.0% |",
+            "| Standing rules | 2 | 1 (50.0%) | 0.0% | 0.0% | 50.0% |",
             "| M0. First | 3 | 1 | 1 | 1 | 0 |",
             "| M1. Second | 3 | 0 | 1 | 1 | 1 |",
             "| Toolchain, build and CI | §8 to §15 | 5 | 1 | 1 | 2 | 1 |",
@@ -1380,7 +1404,12 @@ mod tests {
                 ]
             );
             let lines: Vec<&str> = page.lines().collect();
-            assert!(lines[2].starts_with("**") && lines[2].contains(" are done.** "));
+            assert!(lines[2].starts_with("**") && lines[2].contains(" are done ("));
+            assert!(
+                lines[2].contains(").** Done is the only state"),
+                "{}",
+                lines[2]
+            );
             let mut open = false;
             let mut blocks = 0;
             for (i, line) in lines.iter().enumerate() {
@@ -1452,7 +1481,7 @@ mod tests {
                     assert_eq!(i, 2, "a percentage outside a table: {line}");
                     assert_eq!(line.matches('%').count(), 1, "{line}");
                     assert!(
-                        line.contains("% of ") && line.contains(" are done.**"),
+                        line.contains(" requirements are done (") && line.contains("%).**"),
                         "{line}"
                     );
                 }
@@ -1546,41 +1575,125 @@ mod tests {
         assert!(thousands >= 2, "{thousands}");
     }
 
-    /// The four cells after a line's count, if the line is one of a table of percentages.
-    fn percentages(line: &str) -> Option<Vec<usize>> {
+    /// A line of a table of percentages, read back from its last five cells: its requirements,
+    /// done's count, and the four states' shares in tenths. Done's cell is its count with its
+    /// share in brackets, "41 (38.3%)", and the other three are shares alone (TASKS item 268).
+    /// `None` if the line is not one of these.
+    fn percentages(line: &str) -> Option<(usize, usize, [usize; 4])> {
         let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
-        let last = cells.len().checked_sub(4).map(|at| &cells[at..])?;
-        last.iter()
-            .map(|cell| {
-                let (whole, tenth) = cell.strip_suffix('%')?.split_once('.')?;
-                Some(whole.parse::<usize>().ok()? * 10 + tenth.parse::<usize>().ok()?)
-            })
-            .collect()
+        let at = cells.len().checked_sub(5)?;
+        let number = |cell: &str| cell.replace(',', "").parse::<usize>().ok();
+        let share = |cell: &str| {
+            let (whole, tenth) = cell.strip_suffix('%')?.split_once('.')?;
+            Some(whole.parse::<usize>().ok()? * 10 + tenth.parse::<usize>().ok()?)
+        };
+        let (done, done_share) = cells[at + 1].strip_suffix(')')?.split_once(" (")?;
+        Some((
+            number(cells[at])?,
+            number(done)?,
+            [
+                share(done_share)?,
+                share(cells[at + 2])?,
+                share(cells[at + 3])?,
+                share(cells[at + 4])?,
+            ],
+        ))
     }
 
-    /// Every line of percentages on the page this tree generates adds up to exactly 100.0, the
-    /// line of the page's title gives the overall table's share of done, and the page has such
+    /// Every line of percentages on the page this tree generates adds up to exactly 100.0, its
+    /// done's share is the requirements gate's figure for its done's count, the line of the
+    /// page's title gives the overall table's count and share of done, and the page has such
     /// lines for the milestones, the areas, their sections, the ADRs and the rules.
     #[test]
     fn every_line_of_the_trees_page_adds_up() {
         let page = generate().expect("the page of this tree").page;
         let mut lines = 0;
         for line in page.lines().filter(|l| l.starts_with('|')) {
-            if let Some(shares) = percentages(line) {
+            if let Some((rows, done, shares)) = percentages(line) {
                 lines += 1;
                 assert_eq!(shares.iter().sum::<usize>(), 1000, "{line}");
+                assert_eq!(
+                    tenths(shares[0]),
+                    requirements::percent(done, rows),
+                    "{line}"
+                );
             }
         }
         // At least the milestones', the areas' and the rules' lines; the page has more.
         assert!(lines > 14 + 15 + 1, "{lines}");
-        let done = page
+        let (done, share) = page
             .lines()
             .find_map(|l| l.strip_prefix("| Done | "))
-            .and_then(|rest| rest.split(" | ").nth(1))
-            .map(|share| share.trim_end_matches(" |").to_string())
+            .and_then(|rest| rest.strip_suffix(" |"))
+            .and_then(|rest| rest.split_once(" | "))
             .expect("the overall table's line for done");
         let title = page.lines().nth(2).expect("the one line");
         assert!(title.starts_with(&format!("**{done} of ")), "{title}");
+        assert!(
+            title.contains(&format!(" are done ({share}).**")),
+            "{title}"
+        );
+    }
+
+    /// TASKS item 268: every table of shares gives done's count before its share, on every line
+    /// with a requirement, and a line with none gives "-" in each state's cell. The tables of
+    /// exact counts under "Details" give counts alone, as before. Every line of every table of
+    /// states is read, on the fixture's page and on the tree's, so one table left with done's
+    /// share alone, or with the count and the share the other way round, fails here.
+    #[test]
+    fn every_table_of_shares_gives_dones_count_first() {
+        let header = format!("| {STATES} |");
+        for page in [
+            generated(ROADMAP, &titles()).expect("the fixture's page"),
+            generate().expect("the page of this tree").page,
+        ] {
+            let (mut in_table, mut exact) = (false, false);
+            let (mut shares, mut empty, mut counts) = (0, 0, 0);
+            for line in page.lines() {
+                match line {
+                    "<summary>Exact counts</summary>" => exact = true,
+                    "</details>" => exact = false,
+                    _ => {}
+                }
+                if line.ends_with(&header) {
+                    in_table = true;
+                    continue;
+                }
+                if !line.starts_with('|') {
+                    in_table = false;
+                }
+                if !in_table || line.starts_with("|---") {
+                    continue;
+                }
+                let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+                let last = &cells[cells.len() - 5..];
+                if exact {
+                    let numbers: Vec<usize> = last
+                        .iter()
+                        .map(|cell| cell.replace(',', "").parse().expect("a count"))
+                        .collect();
+                    assert_eq!(numbers[1..].iter().sum::<usize>(), numbers[0], "{line}");
+                    counts += 1;
+                } else if last[0] == "0" {
+                    assert_eq!(last[1..], ["-"; 4], "{line}");
+                    empty += 1;
+                } else {
+                    let (rows, done, parts) = percentages(line).unwrap_or_else(|| {
+                        panic!("done's cell is not its count with its share: {line}")
+                    });
+                    assert_eq!(
+                        tenths(parts[0]),
+                        requirements::percent(done, rows),
+                        "{line}"
+                    );
+                    shares += 1;
+                }
+            }
+            assert!(
+                shares > 0 && empty > 0 && counts > 0,
+                "{shares} {empty} {counts}"
+            );
+        }
     }
 
     /// The contract's "no sentence longer than two lines", taken as 200 characters of the
@@ -1792,7 +1905,8 @@ mod tests {
         let title = page.lines().nth(2).expect("the one line");
         assert!(
             title.starts_with(&format!(
-                "**{gates} of {} are done.**",
+                "**{} of {} are done ({gates}).**",
+                count(figure.1),
                 requirements_of(figure.0)
             )),
             "{title}"
@@ -1803,21 +1917,21 @@ mod tests {
         );
     }
 
-    /// The page's first figure, read from its first line: "18.2%" and "11" from
-    /// "**18.2% of 11 requirements are done.** …".
-    fn first_figure(page: &str) -> (String, String) {
+    /// The page's first figure, read from its first line: "2", "11" and "18.2%" from
+    /// "**2 of 11 requirements are done (18.2%).** …".
+    fn first_figure(page: &str) -> (String, String, String) {
         let line = page.lines().nth(2).expect("the one line");
-        let figure = line
+        let (figure, share) = line
             .strip_prefix("**")
-            .and_then(|rest| rest.split_once(" are done.**"))
-            .map(|(figure, _)| figure)
+            .and_then(|rest| rest.split_once(").**"))
+            .and_then(|(figure, _)| figure.split_once(" are done ("))
             .expect("the page's first figure");
-        let (share, rest) = figure.split_once(" of ").expect("a share and a count");
+        let (done, rest) = figure.split_once(" of ").expect("a count done and a count");
         let count = rest
             .strip_suffix(" requirements")
             .or_else(|| rest.strip_suffix(" requirement"))
             .expect("a count of requirements");
-        (share.to_string(), count.to_string())
+        (done.to_string(), count.to_string(), share.to_string())
     }
 
     /// The texts between `<text …>` and `</text>`, in order.
@@ -1850,9 +1964,12 @@ mod tests {
     #[test]
     fn the_badge_carries_the_pages_first_figure() {
         let check = |page: &str, svg: &str| {
-            let (share, count) = first_figure(page);
-            assert_eq!(texts(svg), [BADGE_LABEL, &format!("{share} of {count}")]);
-            let said = format!("{share} of {count} requirements are done");
+            let (done, count, share) = first_figure(page);
+            assert_eq!(
+                texts(svg),
+                [BADGE_LABEL, &format!("{done} of {count} ({share})")]
+            );
+            let said = format!("{done} of {count} requirements are done ({share})");
             assert_eq!(attribute(svg, "aria-label"), Some(said.as_str()));
             assert!(svg.contains(&format!("<title>{said}</title>")), "{svg}");
         };
@@ -1860,15 +1977,23 @@ mod tests {
         check(&fixture.page, &badge_of(&fixture.figure));
         let tree = generate().expect("the page and badge of this tree");
         check(&tree.page, &tree.badge);
-        // Done 1 of 10, built 3: the figure must be done's, 10.0%.
+        // Done 1 of 10, built 3: the figure must be done's, 1 and 10.0%.
         let figure = Figure::of(Tally {
             done: 1,
             built: 3,
             in_progress: 2,
             not_started: 4,
         });
-        assert_eq!(texts(&badge_of(&figure))[1], "10.0% of 10");
-        assert_eq!(figure.sentence(), "10.0% of 10 requirements are done");
+        assert_eq!(texts(&badge_of(&figure))[1], "1 of 10 (10.0%)");
+        assert_eq!(figure.sentence(), "1 of 10 requirements are done (10.0%)");
+        // A thousand or more done is written with its comma, as every count is.
+        let figure = Figure::of(Tally {
+            done: 1241,
+            built: 1240,
+            in_progress: 203,
+            not_started: 384,
+        });
+        assert_eq!(figure.short(), "1,241 of 3,068 (40.4%)");
     }
 
     /// T2 (B3): the badge refers to nothing outside itself and runs nothing, its tags balance,
@@ -1921,11 +2046,11 @@ mod tests {
             assert!(attribute(tag, "textLength").is_some(), "{tag}");
             assert_eq!(attribute(tag, "lengthAdjust"), Some("spacingAndGlyphs"));
         }
-        let said = "18.2% of 11 requirements are done";
+        let said = "2 of 11 requirements are done (18.2%)";
         assert_eq!(attribute(&svg, "role"), Some("img"));
         assert_eq!(attribute(&svg, "aria-label"), Some(said));
         assert!(svg.contains(&format!("<title>{said}</title>")));
-        assert!(svg.contains(">18.2% of 11</text>"), "{svg}");
+        assert!(svg.contains(">2 of 11 (18.2%)</text>"), "{svg}");
     }
 
     /// T3: whatever the texts hold comes out as XML holds it.
@@ -1960,7 +2085,7 @@ mod tests {
             (whole_pixels(1131), whole_pixels(1130), whole_pixels(0)),
             (1140, 1130, 0)
         );
-        let (label, value) = (BADGE_LABEL, "18.2% of 11");
+        let (label, value) = (BADGE_LABEL, "2 of 11 (18.2%)");
         let svg = badge(label, value, "t");
         let left = whole_pixels(text_width(label)) + 2 * PAD;
         let whole = left + whole_pixels(text_width(value)) + 2 * PAD;
@@ -2002,13 +2127,19 @@ mod tests {
                 "{tag}"
             );
         }
-        let wider = badge(label, "18.2% of 1,111", "t");
+        let wider = badge(label, "2 of 1,111 (18.2%)", "t");
         let width = |svg: &str| -> usize {
             let w = attribute(tags(svg)[0], "width").expect("a width");
             let (whole, tenth) = w.split_once('.').unwrap_or((w, "0"));
             whole.parse::<usize>().expect("pixels") * 10 + tenth.parse::<usize>().expect("tenths")
         };
         assert!(width(&wider) > width(&svg), "{wider}");
+        // TASKS item 268: the figure with its count is longer than the share and total alone,
+        // and its part grows with it.
+        assert!(
+            width(&svg) > width(&badge(label, "18.2% of 11", "t")),
+            "{svg}"
+        );
     }
 
     /// T5 (B4): one figure gives one badge, these bytes, on any host (the review of TASKS item 183,
@@ -2016,23 +2147,24 @@ mod tests {
     #[test]
     fn one_figure_gives_one_badge() {
         let figure = Figure {
-            share: "18.2%".into(),
+            done: 2,
             rows: 11,
+            share: "18.2%".into(),
         };
         assert_eq!(
             badge_of(&figure),
             concat!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="199" height="20" viewBox="0 0 199 20" role="img" aria-label="18.2% of 11 requirements are done">"#,
-                "\n<title>18.2% of 11 requirements are done</title>\n",
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="223" height="20" viewBox="0 0 223 20" role="img" aria-label="2 of 11 requirements are done (18.2%)">"#,
+                "\n<title>2 of 11 requirements are done (18.2%)</title>\n",
                 r##"<path d="M3 0H119V20H3A3 3 0 0 1 0 17V3A3 3 0 0 1 3 0Z" fill="#555"/>"##,
                 "\n",
-                r##"<path d="M119 0H196A3 3 0 0 1 199 3V17A3 3 0 0 1 196 20H119Z" fill="#0079bf"/>"##,
+                r##"<path d="M119 0H220A3 3 0 0 1 223 3V17A3 3 0 0 1 220 20H119Z" fill="#0079bf"/>"##,
                 "\n",
                 r##"<g fill="#fff" font-family="Verdana, 'DejaVu Sans', sans-serif" font-size="11">"##,
                 "\n",
                 r#"<text x="6" y="14" textLength="106.9" lengthAdjust="spacingAndGlyphs">requirements done</text>"#,
                 "\n",
-                r#"<text x="125" y="14" textLength="67.7" lengthAdjust="spacingAndGlyphs">18.2% of 11</text>"#,
+                r#"<text x="125" y="14" textLength="91.9" lengthAdjust="spacingAndGlyphs">2 of 11 (18.2%)</text>"#,
                 "\n</g>\n</svg>\n"
             )
         );
@@ -2046,8 +2178,8 @@ mod tests {
             page: "# Progress\n".into(),
             badge: badge(
                 "requirements done",
-                "1.0% of 10",
-                "1.0% of 10 requirements are done",
+                "1 of 100 (1.0%)",
+                "1 of 100 requirements are done (1.0%)",
             ),
         };
         let page = Some(generated.page.as_str());

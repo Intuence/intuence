@@ -55,8 +55,11 @@ fn item_430_s_files_are_documents() {
             ("100644 100644", "M", "assets/badges/requirements-done.svg"),
             ("000000 100644", "A", "docs/a new name.md"),
             ("100644 000000", "D", "docs/old.md"),
+            ("100644 100644", "M", "README.md"),
+            ("100644 100644", "M", "CLAUDE.md"),
+            ("000000 100644", "A", "docs/a/b/c.md"),
         ]),
-        Kind::Documents(6)
+        Kind::Documents(9)
     );
 }
 
@@ -79,6 +82,42 @@ fn one_file_of_another_kind_is_code() {
                 ("100644 100644", "M", path),
             ]),
             code(&format!("{path} is not a document"))
+        );
+    }
+}
+
+#[test]
+fn markdown_outside_the_root_and_docs_is_code() {
+    // TASKS item 343: Markdown elsewhere lies among code that a job skipped for documents may read,
+    // or is the workflow's own. Each one's control is the same name where a document stands.
+    for (path, control) in [
+        ("supply-chain/NOTICE.md", "docs/supply-chain/NOTICE.md"),
+        (
+            ".github/pull_request_template.md",
+            "docs/pull_request_template.md",
+        ),
+        (".github/ISSUE_TEMPLATE/x.md", "docs/ISSUE_TEMPLATE/x.md"),
+        ("developer-tools/alpha-qa/README.md", "README.md"),
+        (
+            "boot/uefi/trust/README.md",
+            "docs/boot/uefi/trust/README.md",
+        ),
+        ("a/docs/x.md", "docs/x.md"),
+        ("docs2/x.md", "docs/x.md"),
+        ("xdocs/x.md", "docs/x.md"),
+    ] {
+        let refused = code(&format!("{path} is not a document"));
+        assert_eq!(files(&[("100644 100644", "M", path)]), refused);
+        assert_eq!(
+            files(&[
+                ("100644 100644", "M", "docs/engineering/TASKS.md"),
+                ("100644 100644", "M", path),
+            ]),
+            refused
+        );
+        assert_eq!(
+            files(&[("100644 100644", "M", control)]),
+            Kind::Documents(1)
         );
     }
 }

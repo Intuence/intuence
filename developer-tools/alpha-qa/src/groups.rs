@@ -16,6 +16,7 @@ use crate::report::{Outcome, Report};
 use crate::screens::{self, Last, Screens};
 use crate::shim::{self, Change};
 use crate::start::{self, Answer, Ending, Hold, HoldFrom, Plan, Seen, Unpacked};
+use crate::start_file::Unsure;
 use crate::system::{self, Reach};
 use crate::{Error, PRODUCT, Result, error};
 
@@ -2222,7 +2223,7 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
 }
 
 /// The tests of the full-screen group.
-const FULL_SCREEN_TESTS: [&str; 9] = [
+const FULL_SCREEN_TESTS: [&str; 10] = [
     "full screen, with --headless",
     "full screen, without a terminal",
     "full screen, \"no\" before Enter",
@@ -2230,19 +2231,28 @@ const FULL_SCREEN_TESTS: [&str; 9] = [
     "full screen, Control+C before Enter",
     "full screen, Enter, then Control+C on page 1",
     "full screen, Enter, to the last page, then Control+C",
+    START_FILE_TEST,
     "full screen, in another window than the Mac's",
     "full screen, as a person sees it",
 ];
 
+/// The test that sends SIGINT to start.sh's own process alone once the last page is up (TASKS
+/// item 340): it shows start.sh's own trap, which the last page's Control+C test cannot.
+const START_FILE_TEST: &str = "full screen, Enter, to the last page, then SIGINT to start.sh alone";
+
+/// What the last page's Control+C test shows, and what it does not (TASKS item 340, option (b)).
+const LAST_PAGE_SHOWS: &str = "This shows QEMU's ending on Control+C and the result line, not start.sh's own trap, which leaves no mark at the last page (TASKS item 340).";
+
 /// The tests whose result rests on how their start answers Control+C's signal, whether it is
-/// typed in its terminal (byte 3) or sent to its group: in a run where Control+C reaches no start,
-/// each is not run, with [`CONTROL_C_IGNORED`] (T15, as the Founder ruled). Which tests count is
-/// decided here alone. E3's two are not among them: their result reads only the record from
-/// before Control+C.
+/// typed in its terminal (byte 3), sent to its group, or sent to start.sh's own process alone
+/// (TASKS item 340): in a run where Control+C reaches no start, each is not run, with
+/// [`CONTROL_C_IGNORED`] (T15, as the Founder ruled). Which tests count is decided here alone.
+/// E3's two are not among them: their result reads only the record from before Control+C.
 const CONTROL_C_TESTS: &[&str] = &[
     FULL_SCREEN_TESTS[4],
     FULL_SCREEN_TESTS[5],
     FULL_SCREEN_TESTS[6],
+    START_FILE_TEST,
     "F2, Control+C",
     "E11",
     "E5, 64 MiB, with --headless",
@@ -2272,6 +2282,56 @@ fn control_c_row(
     } else {
         (Outcome::Failed, seen)
     }
+}
+
+/// What the start of [`START_FILE_TEST`] showed, for its verdict (TASKS item 340).
+#[derive(Debug, Clone, Copy)]
+struct StartFileEnd<'a> {
+    /// QEMU was asked for full-screen=on and zoom-to-fit=on.
+    asked: bool,
+    /// Page 1 read as the screens' page has it.
+    first_ok: bool,
+    /// The last page read as the screens' page has it.
+    last_ok: bool,
+    /// start.sh's own process, to which SIGINT went alone, or why no signal went; `None` if the
+    /// start never came to that ending.
+    signalled: Option<&'a std::result::Result<u32, Unsure>>,
+    /// The start did not end when asked, so the tool ended its group.
+    ended_by_tool: bool,
+    /// The start's exit status: start.sh's, which `script` passes on.
+    status: Option<i32>,
+    /// The terminal gave the record's result.
+    result: bool,
+    /// QEMU was still there once the start had ended.
+    qemu_left: bool,
+}
+
+/// The result of [`START_FILE_TEST`] (TASKS item 340). It is not run where start.sh's own process
+/// could not be found for sure, so no signal went: for this test alone, as the Founder ruled, with
+/// the check that failed and what was seen. Otherwise it passes only where start.sh, given the
+/// signal, ended QEMU itself and gave the result: the start ended by itself, with status 0, the
+/// terminal gave the result, and nothing runs on. A run where Control+C reaches no start never
+/// makes this start ([`Context::control_c_skips`]); its verdict is then [`control_c_row`]'s.
+fn start_file_row(reach: &Reach, end: &StartFileEnd<'_>, seen: String) -> (Outcome, String) {
+    if let Some(Err(unsure)) = end.signalled {
+        return (
+            Outcome::NotRun,
+            format!(
+                "start.sh's own process could not be identified for sure, so no signal was sent. {}. What was seen: {seen}",
+                unsure.words()
+            ),
+        );
+    }
+    let sent = matches!(end.signalled, Some(Ok(_)));
+    let passed = end.asked
+        && end.first_ok
+        && end.last_ok
+        && sent
+        && !end.ended_by_tool
+        && end.status == Some(0)
+        && end.result
+        && !end.qemu_left;
+    control_c_row(reach, START_FILE_TEST, sent, passed, seen)
 }
 
 /// The results' heading line on Control+C, after its check (T15).
@@ -2409,25 +2469,14 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let name = label(test);
         let seen = cx.start(&at, &plan, &name)?;
         cx.keep(&seen, &name)?;
-        let asked = shim::full_screen(&seen.command_line)
-            && seen
-                .command_line
-                .iter()
-                .any(|a| a.split(',').any(|p| p == "zoom-to-fit=on"));
-        let first_ok = seen
-            .first
-            .as_ref()
-            .is_some_and(|s| cx.screens.check_first(&s.rows).is_ok());
-        let asked_words = if asked {
-            "QEMU was asked for full-screen=on and zoom-to-fit=on, and the stand-in gave it no window"
-        } else {
-            "QEMU was not asked for full-screen=on and zoom-to-fit=on"
-        };
-        let left = if seen.qemu_left {
-            "QEMU was still there"
-        } else {
-            "nothing runs on"
-        };
+        let PastEnter {
+            asked,
+            first_ok,
+            last_ok,
+            result,
+        } = past_enter(&cx.screens, &seen);
+        let asked_words = asked_words(asked);
+        let left = left_words(&seen);
         if on_page_one {
             let stopped = seen.terminal.lines().any(|l| l.trim() == "Stopped.")
                 && seen.terminal.contains("Did it end by itself")
@@ -2448,20 +2497,12 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
                 ),
             )?;
         } else {
-            let last_ok = seen
-                .last
-                .as_ref()
-                .is_some_and(|s| cx.screens.check_last(&s.rows).is_ok());
-            let result = seen
-                .record
-                .result()
-                .is_some_and(|r| seen.terminal.contains(r));
             cx.check_control_c(
                 test,
                 seen.interrupted,
                 asked && first_ok && last_ok && result && !seen.qemu_left,
                 format!(
-                    "{asked_words}; page 1 {}; the last page after {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}",
+                    "{asked_words}; page 1 {}; the last page after {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}. {LAST_PAGE_SHOWS}",
                     if seen.first.is_some() { ok_words(first_ok) } else { "never came" },
                     secs(seen.last_page),
                     if seen.last.is_some() { ok_words(last_ok) } else { "never came" },
@@ -2470,17 +2511,152 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             )?;
         }
     }
+    // Enter, to the last page, then SIGINT to start.sh's own process alone (TASKS item 340).
+    if !cx.control_c_skips(START_FILE_TEST)? {
+        let mut plan = Plan::off_screen();
+        plan.options = vec!["--full-screen".to_owned()];
+        plan.answer = Some(Answer::Enter);
+        plan.leave = Ending::StartFileOnly;
+        plan.stay = Duration::from_secs(3);
+        let name = label(START_FILE_TEST);
+        let seen = cx.start(&at, &plan, &name)?;
+        cx.keep(&seen, &name)?;
+        let PastEnter {
+            asked,
+            first_ok,
+            last_ok,
+            result,
+        } = past_enter(&cx.screens, &seen);
+        let end = StartFileEnd {
+            asked,
+            first_ok,
+            last_ok,
+            signalled: seen.start_file.as_ref(),
+            ended_by_tool: seen.ended_by_tool,
+            status: seen.status.and_then(|s| s.code()),
+            result,
+            qemu_left: seen.qemu_left,
+        };
+        let words = format!(
+            "{}; page 1 {}; the last page after {}, {}; {}; the terminal {} the result; QEMU's own error output, quoted and not judged: {}; {}",
+            asked_words(asked),
+            if seen.first.is_some() {
+                ok_words(first_ok)
+            } else {
+                "never came"
+            },
+            secs(seen.last_page),
+            if seen.last.is_some() {
+                ok_words(last_ok)
+            } else {
+                "never came"
+            },
+            start_file_words(&seen),
+            if result { "gave" } else { "did not give" },
+            qemu_said(&seen.folder),
+            left_words(&seen)
+        );
+        let (outcome, words) = start_file_row(&cx.control_c, &end, words);
+        cx.add(START_FILE_TEST, outcome, words)?;
+    }
     cx.add(
-        FULL_SCREEN_TESTS[7],
+        FULL_SCREEN_TESTS[8],
         Outcome::NotRun,
         "on this Mac QEMU has its own window, which the start file takes; CI's package jobs on Linux and Windows refuse --full-screen (report 5)",
     )?;
     cx.add(
-        FULL_SCREEN_TESTS[8],
+        FULL_SCREEN_TESTS[9],
         Outcome::ForAPerson,
         "this tool never fills the screen. Whether the page fills a Mac's screen, and Command+Tab and then Control+C, are a person's to see",
     )?;
     Ok(())
+}
+
+/// What a full-screen start that went past Enter showed (item 473).
+#[derive(Debug, Clone, Copy)]
+struct PastEnter {
+    /// QEMU was asked for full-screen=on and zoom-to-fit=on.
+    asked: bool,
+    /// Page 1 read as the screens' page has it.
+    first_ok: bool,
+    /// The last page read as the screens' page has it.
+    last_ok: bool,
+    /// The terminal gave the record's result.
+    result: bool,
+}
+
+fn past_enter(screens: &Screens, seen: &Seen) -> PastEnter {
+    PastEnter {
+        asked: shim::full_screen(&seen.command_line)
+            && seen
+                .command_line
+                .iter()
+                .any(|a| a.split(',').any(|p| p == "zoom-to-fit=on")),
+        first_ok: seen
+            .first
+            .as_ref()
+            .is_some_and(|s| screens.check_first(&s.rows).is_ok()),
+        last_ok: seen
+            .last
+            .as_ref()
+            .is_some_and(|s| screens.check_last(&s.rows).is_ok()),
+        result: seen
+            .record
+            .result()
+            .is_some_and(|r| seen.terminal.contains(r)),
+    }
+}
+
+fn asked_words(asked: bool) -> &'static str {
+    if asked {
+        "QEMU was asked for full-screen=on and zoom-to-fit=on, and the stand-in gave it no window"
+    } else {
+        "QEMU was not asked for full-screen=on and zoom-to-fit=on"
+    }
+}
+
+fn left_words(seen: &Seen) -> &'static str {
+    if seen.qemu_left {
+        "QEMU was still there"
+    } else {
+        "nothing runs on"
+    }
+}
+
+/// What [`START_FILE_TEST`]'s start was given, and how it ended, in words (TASKS item 340).
+fn start_file_words(seen: &Seen) -> String {
+    let given = match &seen.start_file {
+        Some(Ok(pid)) => format!(
+            "SIGINT went to start.sh's own process {pid} alone. It stands in for a Control+C that QEMU does not act on, which is not what a person's keypress sends: a person's Control+C goes to start.sh and QEMU together"
+        ),
+        Some(Err(_)) => "no signal was sent".to_owned(),
+        None => "the start never came to the signal, so none was sent".to_owned(),
+    };
+    let ended = if seen.ended_by_tool {
+        "the start did not end within 20 s, so this tool ended its group".to_owned()
+    } else {
+        match seen.status.map(|s| s.code()) {
+            Some(Some(code)) => format!("the start then ended by itself, with status {code}"),
+            Some(None) => "the start then ended by a signal".to_owned(),
+            None => "the start gave no status".to_owned(),
+        }
+    };
+    format!("{given}; {ended}")
+}
+
+/// The last line of QEMU's error output that is not empty, which start.sh keeps in
+/// `run/qemu-said.txt`, cut to 100 characters: QEMU's own words, quoted and never judged (TASKS
+/// item 340). Its last line is the one that says how it ended, such as "terminating on signal 15
+/// from pid …"; its first can be anything it said while it ran. The same last line can come from
+/// a start file that ended QEMU only once this tool had ended its group, so it is never judged.
+fn qemu_said(folder: &Path) -> String {
+    match std::fs::read_to_string(folder.join("run").join("qemu-said.txt")) {
+        Ok(text) => match text.lines().rev().find(|l| !l.trim().is_empty()) {
+            Some(line) => format!("{:?}", line.trim().chars().take(100).collect::<String>()),
+            None => "none".to_owned(),
+        },
+        Err(e) => format!("not read ({e})"),
+    }
 }
 
 fn start_here_names(folder: &Path, name: &str) -> bool {
@@ -2676,13 +2852,15 @@ mod tests {
             );
         }
         // The seven of the Founder's ruling: the full-screen tests that type Control+C, and F2's,
-        // E11's and E5's headless starts, which are given its signal.
+        // E11's and E5's headless starts, which are given its signal. TASKS item 340 adds the
+        // eighth, whose start sends SIGINT to start.sh alone.
         assert_eq!(
             CONTROL_C_TESTS.to_vec(),
             [
                 FULL_SCREEN_TESTS[4],
                 FULL_SCREEN_TESTS[5],
                 FULL_SCREEN_TESTS[6],
+                "full screen, Enter, to the last page, then SIGINT to start.sh alone",
                 "F2, Control+C",
                 "E11",
                 "E5, 64 MiB, with --headless",
@@ -2804,6 +2982,144 @@ mod tests {
                 "{test}"
             );
         }
+    }
+
+    #[test]
+    fn the_start_file_test_passes_only_where_start_sh_ended_qemu_itself() {
+        // TASKS item 340: the last page's Control+C test passes whether start.sh's trap works or
+        // not. This test sends SIGINT to start.sh alone, and passes only where start.sh then
+        // ended QEMU itself and gave the result.
+        let signalled: std::result::Result<u32, Unsure> = Ok(412);
+        let all = StartFileEnd {
+            asked: true,
+            first_ok: true,
+            last_ok: true,
+            signalled: Some(&signalled),
+            ended_by_tool: false,
+            status: Some(0),
+            result: true,
+            qemu_left: false,
+        };
+        let seen = || "what was seen".to_owned();
+        let row = |reach: &Reach, end: StartFileEnd<'_>| start_file_row(reach, &end, seen());
+        assert_eq!(row(&Reach::Reaches, all), (Outcome::Passed, seen()));
+        // FAILED: T15's control copy, whose start.sh ignores the signal, so the tool ended its
+        // group; a status that is not 0; no result; QEMU left; a page that is wrong; no full
+        // screen asked for; the start never came to the signal.
+        let failures = [
+            StartFileEnd {
+                ended_by_tool: true,
+                ..all
+            },
+            StartFileEnd {
+                status: Some(130),
+                ..all
+            },
+            StartFileEnd {
+                status: None,
+                ..all
+            },
+            StartFileEnd {
+                result: false,
+                ..all
+            },
+            StartFileEnd {
+                qemu_left: true,
+                ..all
+            },
+            StartFileEnd {
+                last_ok: false,
+                ..all
+            },
+            StartFileEnd {
+                first_ok: false,
+                ..all
+            },
+            StartFileEnd {
+                asked: false,
+                ..all
+            },
+            StartFileEnd {
+                signalled: None,
+                ..all
+            },
+        ];
+        for end in failures {
+            assert_eq!(row(&Reach::Reaches, end).0, Outcome::Failed, "{end:?}");
+            assert_eq!(
+                row(&Reach::Unknown("x".to_owned()), end).0,
+                Outcome::Failed,
+                "{end:?}"
+            );
+        }
+        // Not run: in a run where Control+C reaches no start, as T15's seven.
+        assert_eq!(
+            row(&Reach::Ignored, all),
+            (Outcome::NotRun, CONTROL_C_IGNORED.to_owned())
+        );
+        // Not run, with no signal sent, where start.sh could not be found for sure (the
+        // Founder's choice 1): the words name the check and what was seen, and point at the
+        // start file where the check reads what it does.
+        let unsure = |check, package| -> std::result::Result<u32, Unsure> {
+            Err(Unsure {
+                check,
+                seen: "process 412 runs \"/bin/sh other.sh\"".to_owned(),
+                package,
+            })
+        };
+        for (check, package) in [
+            (crate::start_file::LINE, true),
+            (crate::start_file::UNCHANGED, false),
+        ] {
+            let not_found = unsure(check, package);
+            let end = StartFileEnd {
+                signalled: Some(&not_found),
+                // Whatever else the start showed: no signal went, so the test was not made.
+                ended_by_tool: true,
+                ..all
+            };
+            let (outcome, words) = row(&Reach::Reaches, end);
+            assert_eq!(outcome, Outcome::NotRun);
+            assert!(words.contains("no signal was sent"), "{words}");
+            assert!(words.contains(check), "{words}");
+            assert!(words.contains("other.sh"), "{words}");
+            assert_eq!(
+                words.contains("change in the start file"),
+                package,
+                "{words}"
+            );
+        }
+        // The last page's Control+C test says what it shows, and what it does not.
+        assert!(LAST_PAGE_SHOWS.contains("not start.sh's own trap"));
+    }
+
+    #[test]
+    fn qemu_said_quotes_its_last_line() {
+        // TASKS item 340's real run: QEMU's first line was a message it gave while it ran, and
+        // its last said how it ended, which the plan meant to quote. A trailing newline and an
+        // empty line after it do not make the quote empty.
+        let folder = system::temporary("qemu-said").unwrap();
+        std::fs::create_dir(folder.join("run")).unwrap();
+        let said = |text: &str| {
+            std::fs::write(folder.join("run").join("qemu-said.txt"), text).unwrap();
+            qemu_said(&folder)
+        };
+        let ending =
+            "qemu-system-x86_64: terminating on signal 15 from pid 412 (<unknown process>)";
+        let quoted = said(&format!(
+            "qemu-system-x86_64: a message while it ran\n{ending}\n\n"
+        ));
+        let empty = said("");
+        let blank = said("\n  \n");
+        let long = said(&"x".repeat(150));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            quoted,
+            format!("{:?}", ending.chars().take(100).collect::<String>())
+        );
+        assert_eq!(empty, "none");
+        assert_eq!(blank, "none");
+        assert_eq!(long, format!("{:?}", "x".repeat(100)));
     }
 
     #[test]

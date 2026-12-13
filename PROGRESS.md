@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**3.3% of 1,739 requirements are done.** Done is the only state that counts as complete.
+**58 of 1,739 requirements are done (3.3%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -39,20 +39,20 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | built | 107 | 38.3% | 34.6% | 11.2% | 15.9% |
-| M1. Bootable Framekernel | built | 55 | 1.8% | 92.7% | 3.7% | 1.8% |
-| M2. CPU and memory | built | 44 | 0.0% | 75.0% | 22.7% | 2.3% |
-| M3. SMP and scheduler | partial | 109 | 0.9% | 46.8% | 30.3% | 22.0% |
-| M4. Processes and IPC | partial | 141 | 0.7% | 69.5% | 17.0% | 12.8% |
-| M5. Storage | partial | 123 | 0.0% | 45.5% | 16.3% | 38.2% |
-| M6. Native runtime | partial | 143 | 0.0% | 14.0% | 29.4% | 56.6% |
-| M7. Native packaging | not started | 81 | 2.5% | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 105 | 0.0% | 14.3% | 1.9% | 83.8% |
-| M9. Installable operating system | not started | 85 | 0.0% | 0.0% | 1.2% | 98.8% |
-| M10. Connectivity and laptop support | partial | 131 | 0.8% | 0.0% | 8.4% | 90.8% |
-| M11. Graphics acceleration and compute | not started | 28 | 0.0% | 0.0% | 0.0% | 100.0% |
-| M12. System updates and recovery | not started | 75 | 0.0% | 8.0% | 1.3% | 90.7% |
-| M13. Production qualification | not started | 113 | 1.8% | 4.4% | 11.5% | 82.3% |
+| M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
+| M1. Bootable Framekernel | built | 55 | 1 (1.8%) | 92.7% | 3.7% | 1.8% |
+| M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
+| M3. SMP and scheduler | partial | 109 | 1 (0.9%) | 46.8% | 30.3% | 22.0% |
+| M4. Processes and IPC | partial | 141 | 1 (0.7%) | 69.5% | 17.0% | 12.8% |
+| M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
+| M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
+| M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
+| M8. Native graphics | not started | 105 | 0 (0.0%) | 14.3% | 1.9% | 83.8% |
+| M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
+| M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
+| M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| M12. System updates and recovery | not started | 75 | 0 (0.0%) | 8.0% | 1.3% | 90.7% |
+| M13. Production qualification | not started | 113 | 2 (1.8%) | 4.4% | 11.5% | 82.3% |
 
 In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 331 standing rules, which belong to no milestone (decision item 256).
 
@@ -62,21 +62,21 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| Toolchain, build and CI | §8 to §15 | 53 | 20.8% | 43.4% | 5.6% | 30.2% |
-| Boot, installer and first-run setup | §19 to §23 | 57 | 0.0% | 19.3% | 0.0% | 80.7% |
-| Kernel core | §24 to §30 | 92 | 0.0% | 53.2% | 28.3% | 18.5% |
-| Devices | §31 to §38 | 110 | 0.0% | 15.4% | 5.5% | 79.1% |
-| Storage and filesystem | §39 to §41 | 37 | 0.0% | 0.0% | 16.2% | 83.8% |
-| Native applications | §42 to §47 | 79 | 0.0% | 0.0% | 24.1% | 75.9% |
-| SDK and the SDK-only rule | §48 to §49 | 48 | 0.0% | 0.0% | 2.1% | 97.9% |
-| GUI | §50 to §53 | 67 | 0.0% | 0.0% | 4.5% | 95.5% |
-| Networking, audio and peripherals | §54 to §56 | 42 | 0.0% | 0.0% | 23.8% | 76.2% |
-| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 5.0% | 13.3% | 18.3% | 63.4% |
-| Versions, updates and recovery | §62 to §65 | 48 | 4.2% | 12.5% | 0.0% | 83.3% |
-| Performance, power, time and reliability | §66 to §69 | 45 | 0.0% | 8.9% | 6.7% | 84.4% |
-| Developer platform | §70 to §71 | 27 | 0.0% | 3.7% | 11.1% | 85.2% |
-| Testing, hardware qualification and release | §72 to §76 | 69 | 1.4% | 14.5% | 11.6% | 72.5% |
-| **All fourteen areas** | | 834 | 2.0% | 15.5% | 11.9% | 70.6% |
+| Toolchain, build and CI | §8 to §15 | 53 | 11 (20.8%) | 43.4% | 5.6% | 30.2% |
+| Boot, installer and first-run setup | §19 to §23 | 57 | 0 (0.0%) | 19.3% | 0.0% | 80.7% |
+| Kernel core | §24 to §30 | 92 | 0 (0.0%) | 53.2% | 28.3% | 18.5% |
+| Devices | §31 to §38 | 110 | 0 (0.0%) | 15.4% | 5.5% | 79.1% |
+| Storage and filesystem | §39 to §41 | 37 | 0 (0.0%) | 0.0% | 16.2% | 83.8% |
+| Native applications | §42 to §47 | 79 | 0 (0.0%) | 0.0% | 24.1% | 75.9% |
+| SDK and the SDK-only rule | §48 to §49 | 48 | 0 (0.0%) | 0.0% | 2.1% | 97.9% |
+| GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 4.5% | 95.5% |
+| Networking, audio and peripherals | §54 to §56 | 42 | 0 (0.0%) | 0.0% | 23.8% | 76.2% |
+| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 3 (5.0%) | 13.3% | 18.3% | 63.4% |
+| Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
+| Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
+| Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
+| Testing, hardware qualification and release | §72 to §76 | 69 | 1 (1.4%) | 14.5% | 11.6% | 72.5% |
+| **All fourteen areas** | | 834 | 17 (2.0%) | 15.5% | 11.9% | 70.6% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -86,68 +86,68 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 50 | 0.0% | 58.0% | 0.0% | 42.0% |
-| Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0.0% | 30.0% | 10.0% | 60.0% |
-| Rust language, compiler and Cargo 1.100.0 stable, edition 2024 | 88 | 17.0% | 42.1% | 9.1% | 31.8% |
-| Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1.3% | 77.5% | 13.7% | 7.5% |
-| AMD64 Architecture Programmer's Manual current | 80 | 1.3% | 77.5% | 13.7% | 7.5% |
-| PCI Express Base 6.4 and 7.0 | 11 | 0.0% | 45.4% | 9.1% | 45.5% |
-| PCI Firmware 3.3 | 2 | 0.0% | 100.0% | 0.0% | 0.0% |
-| NVM Express Base 2.4 | 16 | 0.0% | 50.0% | 12.5% | 37.5% |
-| NVM Express NVM Command Set 1.3 | 3 | 0.0% | 66.7% | 33.3% | 0.0% |
-| NVM Express over PCIe Transport 1.4 | 7 | 0.0% | 85.7% | 0.0% | 14.3% |
-| Intel Virtualization Technology for Directed I/O (VT-d) 5.20 | 40 | 0.0% | 92.5% | 0.0% | 7.5% |
-| AMD I/O Virtualization Technology (IOMMU), document 48882 3.11 | 40 | 0.0% | 92.5% | 0.0% | 7.5% |
-| USB4 v2.0, November 2025 edition | 11 | 0.0% | 0.0% | 0.0% | 100.0% |
-| USB Type-C and USB Power Delivery Power Delivery 3.3 version 1.0; Type-C: the relevant revisions | 3 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Thunderbolt 4 and 5 (not public; Intel licence required) | 3 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Universal Serial Bus 2.0 and 3.2, and the xHCI host controller interface not pinned yet | 11 | 0.0% | 0.0% | 0.0% | 100.0% |
-| USB device classes: HID, Mass Storage, Audio, communications and video not pinned yet | 14 | 0.0% | 0.0% | 7.1% | 92.9% |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 50 | 0 (0.0%) | 58.0% | 0.0% | 42.0% |
+| Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 (0.0%) | 30.0% | 10.0% | 60.0% |
+| Rust language, compiler and Cargo 1.100.0 stable, edition 2024 | 88 | 15 (17.0%) | 42.1% | 9.1% | 31.8% |
+| Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
+| AMD64 Architecture Programmer's Manual current | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
+| PCI Express Base 6.4 and 7.0 | 11 | 0 (0.0%) | 45.4% | 9.1% | 45.5% |
+| PCI Firmware 3.3 | 2 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| NVM Express Base 2.4 | 16 | 0 (0.0%) | 50.0% | 12.5% | 37.5% |
+| NVM Express NVM Command Set 1.3 | 3 | 0 (0.0%) | 66.7% | 33.3% | 0.0% |
+| NVM Express over PCIe Transport 1.4 | 7 | 0 (0.0%) | 85.7% | 0.0% | 14.3% |
+| Intel Virtualization Technology for Directed I/O (VT-d) 5.20 | 40 | 0 (0.0%) | 92.5% | 0.0% | 7.5% |
+| AMD I/O Virtualization Technology (IOMMU), document 48882 3.11 | 40 | 0 (0.0%) | 92.5% | 0.0% | 7.5% |
+| USB4 v2.0, November 2025 edition | 11 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| USB Type-C and USB Power Delivery Power Delivery 3.3 version 1.0; Type-C: the relevant revisions | 3 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Thunderbolt 4 and 5 (not public; Intel licence required) | 3 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Universal Serial Bus 2.0 and 3.2, and the xHCI host controller interface not pinned yet | 11 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| USB device classes: HID, Mass Storage, Audio, communications and video not pinned yet | 14 | 0 (0.0%) | 0.0% | 7.1% | 92.9% |
 | Vulkan 1.4 | 0 | - | - | - | - |
-| DisplayPort and HDMI HDMI 2.1; DisplayPort not pinned yet | 5 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Intel High Definition Audio not pinned yet | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Unicode 18.0 | 11 | 0.0% | 0.0% | 9.1% | 90.9% |
-| OpenType font format not pinned yet | 4 | 0.0% | 0.0% | 0.0% | 100.0% |
-| UTF-8 (RFC 3629) RFC 3629 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| TPM 2.0 Library and TCG PC Client Library version 185; PC Client: current | 2 | 0.0% | 0.0% | 0.0% | 100.0% |
-| The Update Framework (TUF) 1.0.37 | 10 | 0.0% | 0.0% | 0.0% | 100.0% |
-| System V x86-64 psABI 1.0, at commit e1ce0983 of 2025-03-12 | 6 | 0.0% | 16.6% | 66.7% | 16.7% |
-| ELF generic ABI not pinned yet | 2 | 0.0% | 0.0% | 50.0% | 50.0% |
-| Secure Hash Standard (FIPS 180-4) FIPS 180-4 | 17 | 0.0% | 82.4% | 17.6% | 0.0% |
-| SHA-3 and SHAKE (FIPS 202) FIPS 202 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| ML-DSA (FIPS 204) FIPS 204 with NIST's errata | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
+| DisplayPort and HDMI HDMI 2.1; DisplayPort not pinned yet | 5 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Intel High Definition Audio not pinned yet | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Unicode 18.0 | 11 | 0 (0.0%) | 0.0% | 9.1% | 90.9% |
+| OpenType font format not pinned yet | 4 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| UTF-8 (RFC 3629) RFC 3629 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| TPM 2.0 Library and TCG PC Client Library version 185; PC Client: current | 2 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| The Update Framework (TUF) 1.0.37 | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| System V x86-64 psABI 1.0, at commit e1ce0983 of 2025-03-12 | 6 | 0 (0.0%) | 16.6% | 66.7% | 16.7% |
+| ELF generic ABI not pinned yet | 2 | 0 (0.0%) | 0.0% | 50.0% | 50.0% |
+| Secure Hash Standard (FIPS 180-4) FIPS 180-4 | 17 | 0 (0.0%) | 82.4% | 17.6% | 0.0% |
+| SHA-3 and SHAKE (FIPS 202) FIPS 202 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| ML-DSA (FIPS 204) FIPS 204 with NIST's errata | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
 | SLH-DSA (FIPS 205) FIPS 205 | 0 | - | - | - | - |
 | Stateful hash-based signatures (NIST SP 800-208) SP 800-208 | 0 | - | - | - | - |
-| Ed25519 (RFC 8032) RFC 8032 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| CBOR (RFC 8949) RFC 8949 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| Zstandard (RFC 8878) RFC 8878 | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| IEEE 802.11 (Wi-Fi) 802.11-2024 with the 802.11be amendment | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Bluetooth Core 6.2 or later | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Deterministic random bit generators (NIST SP 800-90A) Rev. 1, June 2015 | 16 | 0.0% | 93.7% | 6.3% | 0.0% |
-| Entropy sources (NIST SP 800-90B) January 2018 | 15 | 0.0% | 93.3% | 6.7% | 0.0% |
-| Random bit generator constructions (NIST SP 800-90C) September 2025 | 15 | 0.0% | 93.3% | 6.7% | 0.0% |
-| HMAC (FIPS 198-1) July 2008 | 15 | 0.0% | 93.3% | 6.7% | 0.0% |
-| Ethernet (IEEE 802.3) not pinned yet | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| IPv4 (RFC 791) and ICMP (RFC 792) RFC 791, RFC 792 | 2 | 0.0% | 0.0% | 100.0% | 0.0% |
-| IPv6 (RFC 8200) and ICMPv6 (RFC 4443) RFC 8200, RFC 4443 | 2 | 0.0% | 0.0% | 50.0% | 50.0% |
-| ARP (RFC 826) and Neighbor Discovery (RFC 4861) RFC 826, RFC 4861 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| TCP (RFC 9293) RFC 9293 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| UDP (RFC 768) RFC 768 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| DHCP (RFC 2131) and DHCPv6 (RFC 8415) RFC 2131, RFC 8415 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| DNS (RFC 1034 and RFC 1035) RFC 1034, RFC 1035 | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| TLS 1.3 (RFC 8446) RFC 8446 | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| NTP (RFC 5905) RFC 5905 | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| IANA time zone database not pinned yet | 1 | 0.0% | 0.0% | 0.0% | 100.0% |
-| Serial Port Console Redirection (SPCR) and Debug Port 2 (DBG2) tables SPCR table revision 4; DBG2 table 3 | 11 | 0.0% | 100.0% | 0.0% | 0.0% |
-| 16550-compatible UART not pinned yet | 11 | 0.0% | 100.0% | 0.0% | 0.0% |
-| High Precision Event Timer (IA-PC HPET) not pinned yet | 2 | 0.0% | 50.0% | 50.0% | 0.0% |
-| 8254 programmable interval timer not pinned yet | 1 | 0.0% | 100.0% | 0.0% | 0.0% |
-| MC146818-compatible real-time clock not pinned yet | 1 | 0.0% | 0.0% | 100.0% | 0.0% |
-| 8042 keyboard and mouse controller not pinned yet | 2 | 0.0% | 0.0% | 50.0% | 50.0% |
-| Virtual I/O devices (virtio) 1.1 | 1 | 0.0% | 100.0% | 0.0% | 0.0% |
-| Semantic Versioning 2.0.0 | 5 | 40.0% | 40.0% | 0.0% | 20.0% |
-| Verified Native Binary Format (VNBF) docs/spec/VNBF.md | 86 | 0.0% | 1.2% | 22.1% | 76.7% |
-| Versioned Interface Definition Language (VIDL) docs/spec/VIDL.md | 39 | 0.0% | 25.6% | 18.0% | 56.4% |
+| Ed25519 (RFC 8032) RFC 8032 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| CBOR (RFC 8949) RFC 8949 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| Zstandard (RFC 8878) RFC 8878 | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| IEEE 802.11 (Wi-Fi) 802.11-2024 with the 802.11be amendment | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Bluetooth Core 6.2 or later | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Deterministic random bit generators (NIST SP 800-90A) Rev. 1, June 2015 | 16 | 0 (0.0%) | 93.7% | 6.3% | 0.0% |
+| Entropy sources (NIST SP 800-90B) January 2018 | 15 | 0 (0.0%) | 93.3% | 6.7% | 0.0% |
+| Random bit generator constructions (NIST SP 800-90C) September 2025 | 15 | 0 (0.0%) | 93.3% | 6.7% | 0.0% |
+| HMAC (FIPS 198-1) July 2008 | 15 | 0 (0.0%) | 93.3% | 6.7% | 0.0% |
+| Ethernet (IEEE 802.3) not pinned yet | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| IPv4 (RFC 791) and ICMP (RFC 792) RFC 791, RFC 792 | 2 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| IPv6 (RFC 8200) and ICMPv6 (RFC 4443) RFC 8200, RFC 4443 | 2 | 0 (0.0%) | 0.0% | 50.0% | 50.0% |
+| ARP (RFC 826) and Neighbor Discovery (RFC 4861) RFC 826, RFC 4861 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| TCP (RFC 9293) RFC 9293 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| UDP (RFC 768) RFC 768 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| DHCP (RFC 2131) and DHCPv6 (RFC 8415) RFC 2131, RFC 8415 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| DNS (RFC 1034 and RFC 1035) RFC 1034, RFC 1035 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| TLS 1.3 (RFC 8446) RFC 8446 | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| NTP (RFC 5905) RFC 5905 | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| IANA time zone database not pinned yet | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| Serial Port Console Redirection (SPCR) and Debug Port 2 (DBG2) tables SPCR table revision 4; DBG2 table 3 | 11 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| 16550-compatible UART not pinned yet | 11 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| High Precision Event Timer (IA-PC HPET) not pinned yet | 2 | 0 (0.0%) | 50.0% | 50.0% | 0.0% |
+| 8254 programmable interval timer not pinned yet | 1 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| MC146818-compatible real-time clock not pinned yet | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
+| 8042 keyboard and mouse controller not pinned yet | 2 | 0 (0.0%) | 0.0% | 50.0% | 50.0% |
+| Virtual I/O devices (virtio) 1.1 | 1 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| Semantic Versioning 2.0.0 | 5 | 2 (40.0%) | 40.0% | 0.0% | 20.0% |
+| Verified Native Binary Format (VNBF) docs/spec/VNBF.md | 86 | 0 (0.0%) | 1.2% | 22.1% | 76.7% |
+| Versioned Interface Definition Language (VIDL) docs/spec/VIDL.md | 39 | 0 (0.0%) | 25.6% | 18.0% | 56.4% |
 
 ## Details
 
@@ -158,137 +158,137 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §8. Compiler version | 10 | 50.0% | 50.0% | 0.0% | 0.0% |
-| §9. Compiler verification | 11 | 9.1% | 90.9% | 0.0% | 0.0% |
-| §10. Rust 1.99.1 regression coverage | 5 | 40.0% | 60.0% | 0.0% | 0.0% |
-| §11. Separate compilation targets | 5 | 40.0% | 0.0% | 20.0% | 40.0% |
+| §8. Compiler version | 10 | 5 (50.0%) | 50.0% | 0.0% | 0.0% |
+| §9. Compiler verification | 11 | 1 (9.1%) | 90.9% | 0.0% | 0.0% |
+| §10. Rust 1.99.1 regression coverage | 5 | 2 (40.0%) | 60.0% | 0.0% | 0.0% |
+| §11. Separate compilation targets | 5 | 2 (40.0%) | 0.0% | 20.0% | 40.0% |
 | §12. Stable-only baseline and nightly exception policy | 0 | - | - | - | - |
-| §13. Rust kernel coding policy | 8 | 12.5% | 50.0% | 0.0% | 37.5% |
-| §14. Compiler and linker security | 14 | 0.0% | 7.1% | 14.3% | 78.6% |
+| §13. Rust kernel coding policy | 8 | 1 (12.5%) | 50.0% | 0.0% | 37.5% |
+| §14. Compiler and linker security | 14 | 0 (0.0%) | 7.1% | 14.3% | 78.6% |
 | §15. Future Rust upgrades | 0 | - | - | - | - |
 
 **Boot, installer and first-run setup (§19 to §23)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §19. UEFI boot chain | 14 | 0.0% | 78.6% | 0.0% | 21.4% |
-| §20. Boot manager | 10 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §21. Real Intuence Operating System installer | 18 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §22. Native graphical installer | 3 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §23. First-run setup | 12 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §19. UEFI boot chain | 14 | 0 (0.0%) | 78.6% | 0.0% | 21.4% |
+| §20. Boot manager | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §21. Real Intuence Operating System installer | 18 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §22. Native graphical installer | 3 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §23. First-run setup | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Kernel core (§24 to §30)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §24. CPU and SMP | 19 | 0.0% | 73.7% | 21.0% | 5.3% |
-| §25. Kernel threading | 10 | 0.0% | 70.0% | 20.0% | 10.0% |
-| §26. Scheduling | 15 | 0.0% | 33.3% | 26.7% | 40.0% |
-| §27. Topology-aware scheduling | 9 | 0.0% | 0.0% | 66.7% | 33.3% |
-| §28. Memory management | 18 | 0.0% | 50.0% | 22.2% | 27.8% |
-| §29. Processes and isolation | 10 | 0.0% | 60.0% | 30.0% | 10.0% |
-| §30. IPC and capabilities | 11 | 0.0% | 72.7% | 27.3% | 0.0% |
+| §24. CPU and SMP | 19 | 0 (0.0%) | 73.7% | 21.0% | 5.3% |
+| §25. Kernel threading | 10 | 0 (0.0%) | 70.0% | 20.0% | 10.0% |
+| §26. Scheduling | 15 | 0 (0.0%) | 33.3% | 26.7% | 40.0% |
+| §27. Topology-aware scheduling | 9 | 0 (0.0%) | 0.0% | 66.7% | 33.3% |
+| §28. Memory management | 18 | 0 (0.0%) | 50.0% | 22.2% | 27.8% |
+| §29. Processes and isolation | 10 | 0 (0.0%) | 60.0% | 30.0% | 10.0% |
+| §30. IPC and capabilities | 11 | 0 (0.0%) | 72.7% | 27.3% | 0.0% |
 
 **Devices (§31 to §38)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §31. Native driver framework | 21 | 0.0% | 4.8% | 14.3% | 80.9% |
-| §32. PCIe and IOMMU | 13 | 0.0% | 61.5% | 7.7% | 30.8% |
-| §33. NVMe | 14 | 0.0% | 57.1% | 14.3% | 28.6% |
-| §34. USB 3.x | 16 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §35. USB4 and Thunderbolt | 14 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §36. GPU | 14 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §37. NPU and AI | 10 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §38. Firmware policy | 8 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §31. Native driver framework | 21 | 0 (0.0%) | 4.8% | 14.3% | 80.9% |
+| §32. PCIe and IOMMU | 13 | 0 (0.0%) | 61.5% | 7.7% | 30.8% |
+| §33. NVMe | 14 | 0 (0.0%) | 57.1% | 14.3% | 28.6% |
+| §34. USB 3.x | 16 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §35. USB4 and Thunderbolt | 14 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §36. GPU | 14 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §37. NPU and AI | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §38. Firmware policy | 8 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Storage and filesystem (§39 to §41)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §39. Storage architecture | 11 | 0.0% | 0.0% | 54.5% | 45.5% |
-| §40. Native filesystem requirements | 16 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §41. Filesystem correctness | 10 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §39. Storage architecture | 11 | 0 (0.0%) | 0.0% | 54.5% | 45.5% |
+| §40. Native filesystem requirements | 16 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §41. Filesystem correctness | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Native applications (§42 to §47)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §42. The system's executable ABI | 14 | 0.0% | 0.0% | 57.1% | 42.9% |
-| §43. `.program` | 14 | 0.0% | 0.0% | 78.6% | 21.4% |
-| §44. The system's standard library | 15 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §45. `.sealedapp` | 11 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §46. `.installer` | 13 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §47. `.drvpkg` | 12 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §42. The system's executable ABI | 14 | 0 (0.0%) | 0.0% | 57.1% | 42.9% |
+| §43. `.program` | 14 | 0 (0.0%) | 0.0% | 78.6% | 21.4% |
+| §44. The system's standard library | 15 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §45. `.sealedapp` | 11 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §46. `.installer` | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §47. `.drvpkg` | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **SDK and the SDK-only rule (§48 to §49)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §48. Absolute SDK-first requirement | 11 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §49. Intuence SDK | 37 | 0.0% | 0.0% | 2.7% | 97.3% |
+| §48. Absolute SDK-first requirement | 11 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §49. Intuence SDK | 37 | 0 (0.0%) | 0.0% | 2.7% | 97.3% |
 
 **GUI (§50 to §53)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §50. Intuence UI | 17 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §51. Native text engine | 18 | 0.0% | 0.0% | 11.1% | 88.9% |
-| §52. Intuence Compositor | 20 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §53. Smoothness qualification | 12 | 0.0% | 0.0% | 8.3% | 91.7% |
+| §50. Intuence UI | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §51. Native text engine | 18 | 0 (0.0%) | 0.0% | 11.1% | 88.9% |
+| §52. Intuence Compositor | 20 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §53. Smoothness qualification | 12 | 0 (0.0%) | 0.0% | 8.3% | 91.7% |
 
 **Networking, audio and peripherals (§54 to §56)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §54. Native network stack | 18 | 0.0% | 0.0% | 50.0% | 50.0% |
-| §55. Audio | 12 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §56. Peripherals | 12 | 0.0% | 0.0% | 8.3% | 91.7% |
+| §54. Native network stack | 18 | 0 (0.0%) | 0.0% | 50.0% | 50.0% |
+| §55. Audio | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §56. Peripherals | 12 | 0 (0.0%) | 0.0% | 8.3% | 91.7% |
 
 **Accounts, security, cryptography and privacy (§57 to §61)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §57. Authentication and identity | 12 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §58. Security architecture | 18 | 0.0% | 27.8% | 16.7% | 55.5% |
-| §59. Cryptographic implementation | 11 | 9.1% | 18.2% | 45.4% | 27.3% |
-| §60. Software supply-chain security | 11 | 18.2% | 9.1% | 18.2% | 54.5% |
-| §61. Privacy | 8 | 0.0% | 0.0% | 12.5% | 87.5% |
+| §57. Authentication and identity | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §58. Security architecture | 18 | 0 (0.0%) | 27.8% | 16.7% | 55.5% |
+| §59. Cryptographic implementation | 11 | 1 (9.1%) | 18.2% | 45.4% | 27.3% |
+| §60. Software supply-chain security | 11 | 2 (18.2%) | 9.1% | 18.2% | 54.5% |
+| §61. Privacy | 8 | 0 (0.0%) | 0.0% | 12.5% | 87.5% |
 
 **Versions, updates and recovery (§62 to §65)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §62. Canonical version identity | 16 | 12.5% | 18.7% | 0.0% | 68.8% |
-| §63. Separate release version from ABI compatibility | 6 | 0.0% | 50.0% | 0.0% | 50.0% |
-| §64. Secure updates | 13 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §65. Recovery | 13 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §62. Canonical version identity | 16 | 2 (12.5%) | 18.7% | 0.0% | 68.8% |
+| §63. Separate release version from ABI compatibility | 6 | 0 (0.0%) | 50.0% | 0.0% | 50.0% |
+| §64. Secure updates | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §65. Recovery | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Performance, power, time and reliability (§66 to §69)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §66. Multicore performance | 10 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §67. Power management | 13 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §68. Timekeeping | 11 | 0.0% | 27.3% | 18.2% | 54.5% |
-| §69. Reliability | 11 | 0.0% | 9.1% | 9.1% | 81.8% |
+| §66. Multicore performance | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §67. Power management | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §68. Timekeeping | 11 | 0 (0.0%) | 27.3% | 18.2% | 54.5% |
+| §69. Reliability | 11 | 0 (0.0%) | 9.1% | 9.1% | 81.8% |
 
 **Developer platform (§70 to §71)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §70. Intuence Operating System development tools | 16 | 0.0% | 6.2% | 18.8% | 75.0% |
-| §71. Native application development | 11 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §70. Intuence Operating System development tools | 16 | 0 (0.0%) | 6.2% | 18.8% | 75.0% |
+| §71. Native application development | 11 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Testing, hardware qualification and release (§72 to §76)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §72. Required testing methods | 16 | 6.3% | 25.0% | 25.0% | 43.7% |
-| §73. Formal methods | 11 | 0.0% | 36.3% | 27.3% | 36.4% |
-| §74. Hardware test matrix | 17 | 0.0% | 0.0% | 0.0% | 100.0% |
-| §75. Reproducibility | 9 | 0.0% | 22.2% | 11.1% | 66.7% |
-| §76. Release qualification | 16 | 0.0% | 0.0% | 0.0% | 100.0% |
+| §72. Required testing methods | 16 | 1 (6.3%) | 25.0% | 25.0% | 43.7% |
+| §73. Formal methods | 11 | 0 (0.0%) | 36.3% | 27.3% | 36.4% |
+| §74. Hardware test matrix | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §75. Reproducibility | 9 | 0 (0.0%) | 22.2% | 11.1% | 66.7% |
+| §76. Release qualification | 16 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 </details>
 
@@ -299,28 +299,28 @@ The requirements of each accepted ADR, one for each of its decisions.
 
 | ADR | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| ADR-0001: Verified Native Binary Format (VNBF) | 28 | 0.0% | 3.6% | 21.4% | 75.0% |
-| ADR-0002: Boot path from UEFI to the Framekernel (M1) | 20 | 0.0% | 90.0% | 0.0% | 10.0% |
-| ADR-0003: Framekernel memory, interrupts, SMP start-up, first scheduler and first user mode (M2, M3, M4 groundwork) | 7 | 0.0% | 100.0% | 0.0% | 0.0% |
-| ADR-0004: Virtual address-space layout, higher-half kernel and KASLR | 11 | 0.0% | 81.8% | 18.2% | 0.0% |
-| ADR-0005: Process ABI, capability handles and IPC | 89 | 0.0% | 67.4% | 10.1% | 22.5% |
-| ADR-0006: IntuenceFS v0, the native filesystem on-disk format | 7 | 0.0% | 0.0% | 71.4% | 28.6% |
-| ADR-0007: DMA isolation and interrupt remapping with the IOMMU (Intel VT-d and AMD-Vi) | 35 | 0.0% | 97.1% | 0.0% | 2.9% |
-| ADR-0008: Dense CPU indexes for per-CPU state; APIC IDs only as addresses | 14 | 7.1% | 92.9% | 0.0% | 0.0% |
-| ADR-0009: Hardware target scope and the first test machines | 9 | 0.0% | 11.1% | 11.1% | 77.8% |
-| ADR-0010: An early console that does not need a 16550 at 0x3F8 | 10 | 0.0% | 100.0% | 0.0% | 0.0% |
-| ADR-0011: The native SDK is the only way to the operating system | 39 | 0.0% | 25.6% | 18.0% | 56.4% |
-| ADR-0012: The monotonic clock never goes backwards, whatever the processors' TSCs say | 6 | 0.0% | 83.3% | 16.7% | 0.0% |
-| ADR-0013: What a failed boot proof means on a real machine | 11 | 0.0% | 100.0% | 0.0% | 0.0% |
-| ADR-0014: Intuence Server is an edition of the same release, with the same native desktop | 10 | 0.0% | 0.0% | 0.0% | 100.0% |
-| ADR-0015: Every device standard, completely, through the SDK | 9 | 11.1% | 0.0% | 0.0% | 88.9% |
-| ADR-0016: The kernel's random-number generator | 14 | 0.0% | 92.9% | 7.1% | 0.0% |
-| ADR-0017: Speculation and processor hardening | 14 | 0.0% | 64.3% | 0.0% | 35.7% |
-| ADR-0018: Performance cost policy | 9 | 44.4% | 0.0% | 11.1% | 44.5% |
-| ADR-0019: ACPI 6.6, everything it asks of the operating system on x86-64 | 9 | 0.0% | 44.4% | 11.1% | 44.5% |
-| ADR-0020: Scheduling across processors: moving threads, balancing, placement, classes, accounting and quotas (M3) | 24 | 0.0% | 16.7% | 58.3% | 25.0% |
-| ADR-0021: The graphics path to the first pixels | 7 | 0.0% | 85.7% | 0.0% | 14.3% |
-| ADR-0022: Typed input from the keyboard | 8 | 0.0% | 100.0% | 0.0% | 0.0% |
+| ADR-0001: Verified Native Binary Format (VNBF) | 28 | 0 (0.0%) | 3.6% | 21.4% | 75.0% |
+| ADR-0002: Boot path from UEFI to the Framekernel (M1) | 20 | 0 (0.0%) | 90.0% | 0.0% | 10.0% |
+| ADR-0003: Framekernel memory, interrupts, SMP start-up, first scheduler and first user mode (M2, M3, M4 groundwork) | 7 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| ADR-0004: Virtual address-space layout, higher-half kernel and KASLR | 11 | 0 (0.0%) | 81.8% | 18.2% | 0.0% |
+| ADR-0005: Process ABI, capability handles and IPC | 89 | 0 (0.0%) | 67.4% | 10.1% | 22.5% |
+| ADR-0006: IntuenceFS v0, the native filesystem on-disk format | 7 | 0 (0.0%) | 0.0% | 71.4% | 28.6% |
+| ADR-0007: DMA isolation and interrupt remapping with the IOMMU (Intel VT-d and AMD-Vi) | 35 | 0 (0.0%) | 97.1% | 0.0% | 2.9% |
+| ADR-0008: Dense CPU indexes for per-CPU state; APIC IDs only as addresses | 14 | 1 (7.1%) | 92.9% | 0.0% | 0.0% |
+| ADR-0009: Hardware target scope and the first test machines | 9 | 0 (0.0%) | 11.1% | 11.1% | 77.8% |
+| ADR-0010: An early console that does not need a 16550 at 0x3F8 | 10 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| ADR-0011: The native SDK is the only way to the operating system | 39 | 0 (0.0%) | 25.6% | 18.0% | 56.4% |
+| ADR-0012: The monotonic clock never goes backwards, whatever the processors' TSCs say | 6 | 0 (0.0%) | 83.3% | 16.7% | 0.0% |
+| ADR-0013: What a failed boot proof means on a real machine | 11 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
+| ADR-0014: Intuence Server is an edition of the same release, with the same native desktop | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| ADR-0015: Every device standard, completely, through the SDK | 9 | 1 (11.1%) | 0.0% | 0.0% | 88.9% |
+| ADR-0016: The kernel's random-number generator | 14 | 0 (0.0%) | 92.9% | 7.1% | 0.0% |
+| ADR-0017: Speculation and processor hardening | 14 | 0 (0.0%) | 64.3% | 0.0% | 35.7% |
+| ADR-0018: Performance cost policy | 9 | 4 (44.4%) | 0.0% | 11.1% | 44.5% |
+| ADR-0019: ACPI 6.6, everything it asks of the operating system on x86-64 | 9 | 0 (0.0%) | 44.4% | 11.1% | 44.5% |
+| ADR-0020: Scheduling across processors: moving threads, balancing, placement, classes, accounting and quotas (M3) | 24 | 0 (0.0%) | 16.7% | 58.3% | 25.0% |
+| ADR-0021: The graphics path to the first pixels | 7 | 0 (0.0%) | 85.7% | 0.0% | 14.3% |
+| ADR-0022: Typed input from the keyboard | 8 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
 
 </details>
 
@@ -331,7 +331,7 @@ Rules on how the work is done, of `CLAUDE.md` and of the ADRs. They hold at ever
 
 | | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Standing rules | 396 | 3.5% | 10.6% | 20.2% | 65.7% |
+| Standing rules | 396 | 14 (3.5%) | 10.6% | 20.2% | 65.7% |
 
 </details>
 

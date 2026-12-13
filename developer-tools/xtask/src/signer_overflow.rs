@@ -1652,6 +1652,13 @@ fn any_label(line: &str) -> Option<&str> {
     })
 }
 
+/// The function a COFF funclet belongs to: `?dtor$N@?0?<function>@4HA` and the like give
+/// `<function>`.
+fn funclet_parent(symbol: &str) -> Option<&str> {
+    let (_, function) = symbol.strip_prefix('?')?.split_once("@?0?")?;
+    function.strip_suffix("@4HA").filter(|f| !f.is_empty())
+}
+
 /// Reads an assembly's functions: a function is the label of a symbol in a text section, and its
 /// body runs to the next such label or the next change to a section that is not text. A funclet
 /// is a function of its own, named as its label is. An instruction outside every body fails the
@@ -1862,6 +1869,9 @@ struct Hashing {
     calls: BTreeMap<String, Option<String>>,
     /// References naming `intuence-crypto` whose names [`demangle`] cannot read.
     unread: BTreeSet<String>,
+    /// Functions of `intuence-crypto`'s assembly that a function read reaches, and whose names
+    /// are neither v0 paths nor a funclet's: their code would go unread.
+    unnamed: BTreeSet<String>,
     /// The functions read, by path.
     read: BTreeMap<String, Read>,
     /// What the functions read name that the assembly does not define: functions of other
@@ -1883,7 +1893,9 @@ struct Read {
 /// Reads one target's hashing from the signer's assembly and `intuence-crypto`'s: the calls,
 /// and every function read with what is in it. `calls` classifies the calls: a call it does not
 /// list is followed, as a secret-taking one is, so that its reading is shown while the check
-/// refuses it.
+/// refuses it. A funclet, the code unwinding runs for a function, is read with its function, as
+/// `<path>::{funclet#N}`. A function of the assembly whose name is neither a v0 path nor a
+/// funclet's fails the check only if a function read reaches it.
 fn hashing(
     signer: &str,
     crypto: &str,
@@ -1894,10 +1906,20 @@ fn hashing(
     let s = functions_of(signer, target).map_err(|e| format!("the signer's assembly: {e}"))?;
     let c = functions_of(crypto, target).map_err(|e| format!("{CRYPTO}'s assembly: {e}"))?;
     let mut bodies: BTreeMap<String, usize> = BTreeMap::new();
+    let mut funclets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut unnamed = BTreeSet::new();
     for (n, (symbol, _)) in c.functions.iter().enumerate() {
-        let path = demangle(symbol)
-            .ok_or_else(|| format!("{CRYPTO}'s assembly defines {symbol}, which is not read"))?
-            .path;
+        let path = if let Some(name) = demangle(symbol) {
+            name.path
+        } else if let Some(function) = funclet_parent(symbol).and_then(demangle) {
+            let list = funclets.entry(function.path.clone()).or_default();
+            let path = format!("{}::{{funclet#{}}}", function.path, list.len());
+            list.push(path.clone());
+            path
+        } else {
+            unnamed.insert(*symbol);
+            continue;
+        };
         if bodies.insert(path.clone(), n).is_some() {
             return Err(format!("{CRYPTO}'s assembly defines {path} twice"));
         }
@@ -2004,6 +2026,9 @@ fn hashing(
                         queue.push_back((to, format!("reached from {path}")));
                     }
                     Some(_) => {}
+                    None if unnamed.contains(name) => {
+                        out.unnamed.insert(name.to_string());
+                    }
                     // Data of the assembly's own: constants, not code.
                     None if c.labels.contains_key(name) => {}
                     None => {
@@ -2011,6 +2036,9 @@ fn hashing(
                     }
                 }
             }
+        }
+        for funclet in funclets.get(&path).into_iter().flatten() {
+            queue.push_back((funclet.clone(), format!("the unwinding funclet of {path}")));
         }
         let read = Read {
             why,
@@ -2056,6 +2084,12 @@ fn judge_hashing(
         for name in &h.unread {
             refuse(format!(
                 "a reference naming {CRYPTO} that is not read: {name}"
+            ));
+        }
+        for name in &h.unnamed {
+            refuse(format!(
+                "a function read reaches {name}, a function of {CRYPTO}'s code whose name is not \
+                 read, so its code would go unread"
             ));
         }
         let mut detail = Vec::new();
@@ -3070,9 +3104,49 @@ mod tests {
             code.functions.last().map(|(n, _)| *n),
             Some(funclet.as_str())
         );
-        assert!(
-            hashing(&with_funclet, &with_funclet, &WINDOWS, LIBRARY, CALLS)
-                .is_err_and(|e| e.contains("which is not read"))
+        assert_eq!(funclet_parent(&funclet), Some(a.as_str()));
+        assert_eq!(funclet_parent("?dtor$1@?0?@4HA"), None);
+        assert_eq!(funclet_parent(&a), None);
+        // Read with its function, and what it calls with it.
+        let h = hashing(
+            &signer_calling(&WINDOWS, &[format!("callq\t{a}")]),
+            &with_funclet,
+            &WINDOWS,
+            LIBRARY,
+            CALLS,
+        )
+        .expect("read");
+        let read: Vec<(&str, &str)> = h
+            .read
+            .iter()
+            .map(|(p, r)| (p.as_str(), r.why.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (
+                    "intuence_crypto::keccak::f1600",
+                    "reached from intuence_crypto::sha512::compress::{funclet#0}"
+                ),
+                ("intuence_crypto::sha512::compress", "called by the signer"),
+                (
+                    "intuence_crypto::sha512::compress::{funclet#0}",
+                    "the unwinding funclet of intuence_crypto::sha512::compress"
+                ),
+            ]
+        );
+        // The funclet of a function not read is not read, and is no error.
+        let h = hashing(
+            &signer_calling(&WINDOWS, &[format!("callq\t{b}")]),
+            &with_funclet,
+            &WINDOWS,
+            LIBRARY,
+            CALLS,
+        )
+        .expect("read");
+        assert_eq!(
+            h.read.keys().collect::<Vec<_>>(),
+            ["intuence_crypto::keccak::f1600"]
         );
         assert_eq!(
             branch_count(&code.lines, code.functions[1].1.clone(), Arch::X86_64),
@@ -3653,6 +3727,51 @@ mod tests {
                 .iter()
                 .any(|r| r.contains(&format!("a count is kept for {shared}, which is not read"))),
             "{apart:?}"
+        );
+    }
+
+    #[test]
+    fn a_function_whose_name_is_not_read_fails_the_check_only_if_reached() {
+        let digest = crypto("sha512", Some("Sha512"), "digest");
+        let compress = crypto("sha512", None, "compress");
+        let text = |calls_it: bool| {
+            let body = if calls_it {
+                "\tcallq\tlocal_helper\n\tretq\n".to_string()
+            } else {
+                "\tretq\n".to_string()
+            };
+            [
+                elf(&digest, &format!("\tcallq\t{compress}\n\tretq\n")),
+                elf(&compress, &body),
+                elf("local_helper", "\tje\t.LBB9_1\n.LBB9_1:\n\tretq\n"),
+            ]
+            .concat()
+        };
+        let signer_text = signer_calling(&LINUX, &[format!("callq\t{digest}")]);
+        let kept = [
+            Kept {
+                function: "<intuence_crypto::sha512::Sha512>::digest",
+                branches: [None, None, Some(0)],
+            },
+            Kept {
+                function: "intuence_crypto::sha512::compress",
+                branches: [None, None, Some(0)],
+            },
+        ];
+        let refusals = |calls_it: bool| {
+            let h =
+                hashing(&signer_text, &text(calls_it), &LINUX, LIBRARY, ONE_CALL).expect("read");
+            judge_hashing(&[(LINUX, h)], ONE_CALL, &kept, HASHING_PINNED).1
+        };
+        // Not reached: the reading passes, as with a funclet of a function not read.
+        assert_eq!(refusals(false), Vec::<String>::new());
+        // Reached: refused, by name.
+        let reached = refusals(true);
+        assert_eq!(reached.len(), 1, "{reached:?}");
+        assert!(
+            reached[0].contains("a function read reaches local_helper")
+                && reached[0].contains("whose name is not read"),
+            "{reached:?}"
         );
     }
 

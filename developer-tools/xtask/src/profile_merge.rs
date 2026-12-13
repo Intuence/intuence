@@ -22,15 +22,6 @@
 //!
 //! It names no crate, and reads no coverage figure.
 
-// Until coverage.rs calls it (the keeper's change, TASKS item 349), only its tests do.
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "coverage.rs calls it once the keeper's change of TASKS item 349 is in"
-    )
-)]
-
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};

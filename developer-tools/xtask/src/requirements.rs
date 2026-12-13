@@ -2165,10 +2165,10 @@ pub(crate) fn read() -> Result<Read> {
 }
 
 /// The figure of this checkout's matrix, for the progress page's test that its counts agree:
-/// counted rows, done, built, in progress (`partial` and `not-verified`), not started, and the
-/// rows whose evidence ran in each environment.
+/// counted rows, done, built, in progress (`partial` and `not-verified`), not started, the rows
+/// whose evidence ran in each environment, and the standing rules (TASKS item 345).
 #[cfg(test)]
-pub(crate) fn tree_counts() -> (usize, usize, usize, usize, usize, [usize; 4]) {
+pub(crate) fn tree_counts() -> (usize, usize, usize, usize, usize, [usize; 4], usize) {
     let read = read().expect("the matrix and its sources");
     let sources = Sources {
         directive: &read.directive,
@@ -2185,6 +2185,7 @@ pub(crate) fn tree_counts() -> (usize, usize, usize, usize, usize, [usize; 4]) {
         figure.partial + figure.not_verified,
         figure.not_started,
         figure.ran,
+        figure.rules,
     )
 }
 

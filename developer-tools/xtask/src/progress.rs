@@ -586,17 +586,46 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
     // What the roadmap does not place is its standing rules, and nothing else, whenever the
     // roadmap gate passes; if it ever were more, the page says how many are not rules.
     let others = unplaced.len() - unplaced_rules;
+    // The roadmap places some rules where a test checks them (docs/ROADMAP.md), so the rules in no
+    // milestone are fewer than every rule, which is the requirements gate's figure. The line gives
+    // both, and where the others are (TASKS item 345).
+    let rules = Tally::of(rows.iter().filter(|r| r.kind == Kind::Rule)).rows();
+    let placed_rules = |in_milestone: bool| {
+        Tally::of(
+            found
+                .placed_in
+                .keys()
+                .copied()
+                .filter(|i| in_milestones.contains(i) == in_milestone)
+                .map(|i| &rows[i])
+                .filter(|r| r.kind == Kind::Rule),
+        )
+        .rows()
+    };
+    let (rules_in_milestones, rules_in_none) = (placed_rules(true), placed_rules(false));
     let _ = writeln!(w);
     let _ = writeln!(
         w,
-        "In no milestone: {} that the roadmap lists as in none, with its reasons, and {} standing rule{}, which belong to no milestone (decision item 256){}.",
+        "In no milestone: {} that the roadmap lists as in none, with its reasons, and {} of the {} standing rule{}, which belong to no milestone (decision item 256){}.{}",
         requirements_of(listed.rows()),
         count(unplaced_rules),
-        if unplaced_rules == 1 { "" } else { "s" },
+        count(rules),
+        if rules == 1 { "" } else { "s" },
         if others == 0 {
             String::new()
         } else {
             format!("; and {} more that it does not place", count(others))
+        },
+        if rules_in_milestones + rules_in_none == 0 {
+            String::new()
+        } else {
+            format!(
+                " The roadmap places the other {} where a test checks them: {} in the milestones above and {} among the {}.",
+                count(rules_in_milestones + rules_in_none),
+                count(rules_in_milestones),
+                count(rules_in_none),
+                count(listed.rows())
+            )
         }
     );
 
@@ -1184,7 +1213,7 @@ mod tests {
             // gives its count, then its share (TASKS item 268); the other three their shares.
             "| M0. First | built | 3 | 1 (33.3%) | 33.3% | 33.4% | 0.0% |",
             "| M1. Second | not started | 3 | 0 (0.0%) | 33.3% | 33.3% | 33.4% |",
-            "In no milestone: 3 requirements that the roadmap lists as in none, with its reasons, and 2 standing rules, which belong to no milestone (decision item 256).",
+            "In no milestone: 3 requirements that the roadmap lists as in none, with its reasons, and 2 of the 2 standing rules, which belong to no milestone (decision item 256).",
             // Feature areas: §8's build requirements; the rule and the removed one are not among
             // them. An area with no requirement shows "-" in each state's cell.
             "| Toolchain, build and CI | §8 to §15 | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
@@ -1876,6 +1905,32 @@ mod tests {
         assert!(!repo_root().join(OLD_PAGE).exists());
     }
 
+    /// The page's line under the milestones' table.
+    fn no_milestone_line(page: &str) -> String {
+        page.lines()
+            .find(|line| line.starts_with("In no milestone: "))
+            .expect("the line under the milestones")
+            .to_string()
+    }
+
+    #[test]
+    fn the_line_under_the_milestones_says_where_the_placed_rules_are() {
+        // TASKS item 345: the roadmap may place a rule where a test checks it, so the rules in no
+        // milestone are fewer than every rule. The fixture's rules are S8-06 and A17-Z2.
+        let in_m0 = ROADMAP.replace("| S8-01 to S8-03 |", "| S8-01 to S8-03, S8-06 |");
+        let page = generated(&in_m0, &titles()).expect("the page with a rule in M0");
+        assert_eq!(
+            no_milestone_line(&page),
+            "In no milestone: 3 requirements that the roadmap lists as in none, with its reasons, and 1 of the 2 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 1 where a test checks them: 1 in the milestones above and 0 among the 3."
+        );
+        let in_none = in_m0.replace("| S1-01, H-01, F-01 |", "| S1-01, H-01, F-01, A17-Z2 |");
+        let page = generated(&in_none, &titles()).expect("the page with a rule in each place");
+        assert_eq!(
+            no_milestone_line(&page),
+            "In no milestone: 4 requirements that the roadmap lists as in none, with its reasons, and 0 of the 2 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 2 where a test checks them: 1 in the milestones above and 1 among the 4."
+        );
+    }
+
     #[test]
     fn the_page_agrees_with_the_requirements_gate() {
         let rows = roadmap::matrix().expect("the matrix of this tree");
@@ -1914,6 +1969,53 @@ mod tests {
         assert!(
             page.contains(&format!("| Done | {} | {gates} |", count(figure.1))),
             "{gates}"
+        );
+        // The line under the milestones (TASKS item 345): every rule is the gate's figure, and the
+        // rules in no milestone, those in a milestone and those listed in none add up to it.
+        let line = no_milestone_line(&page);
+        let before = |marker: &str| -> usize {
+            let (head, _) = line.split_once(marker).expect(marker);
+            let number = head.rsplit(' ').next().expect(marker);
+            number.replace(',', "").parse().expect(marker)
+        };
+        let (listed, unplaced, rules) = (
+            before(" requirement"),
+            before(" of the "),
+            before(" standing rule"),
+        );
+        let (in_milestones, in_none) = if line.contains(" The roadmap places the other ") {
+            (before(" in the milestones above"), before(" among the "))
+        } else {
+            (0, 0)
+        };
+        assert_eq!(rules, figure.6, "{line}");
+        assert_eq!(unplaced + in_milestones + in_none, rules, "{line}");
+        let found = roadmap::check(&roadmap::read().expect("the roadmap"), &rows);
+        let milestone = |i: &usize| {
+            found.placed_in.get(i).is_some_and(|sections| {
+                found
+                    .headings
+                    .iter()
+                    .any(|(name, _)| sections.contains(name))
+            })
+        };
+        let (mut want_unplaced, mut want_listed, mut want_in_none) = (0, 0, 0);
+        for (i, row) in rows.iter().enumerate() {
+            if counted(row).is_none() {
+                continue;
+            }
+            let rule = row.kind == Kind::Rule;
+            if !found.placed_in.contains_key(&i) {
+                want_unplaced += usize::from(rule);
+            } else if !milestone(&i) {
+                want_listed += 1;
+                want_in_none += usize::from(rule);
+            }
+        }
+        assert_eq!(
+            (unplaced, listed, in_none),
+            (want_unplaced, want_listed, want_in_none),
+            "{line}"
         );
     }
 

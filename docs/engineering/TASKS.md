@@ -2303,11 +2303,11 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The fifth search, and two additions** (the Founder session, owner item 440, 2026-12-13). Lane C's search, at about 21:40Z while starting TASKS item 353, was a `grep` over `*.rs` in xtask's `src`: a glob that took in `main.rs` without naming it. It printed three signature lines, 8268, 8276 and 9531, all outside the closed spans at blob `056c7224`, and was accepted as disclosed. So this item was built before item 353, with two additions:
       - **`src-grep`:** it runs `git grep` over xtask's `src`, with `main.rs`, `coverage.rs` and `coverage/` left out by pathspec (for lane D, also its six closed xtask files), and takes no path argument;
       - **the hook,** if the owner allows it, also refuses `grep` or `rg` run on a glob or on `.` from inside xtask's `src` or above it, unless `main.rs` is excluded.
-    - **The searches that led to it,** each disclosed and accepted on 2026-12-13:
-      - lane C's for TASKS item 346, printing 8266 and 9822;
-      - lane A's search for merge-conflict markers while merging `main` into TASKS item 339 (70, 72 and 74);
-      - lane A's while building TASKS item 347 (70 and 9124);
-      - lane C's above.
+    - **The searches that led to it,** each disclosed and accepted on 2026-12-13. Each search's numbers are given with the `main.rs` they were printed from, and the coordinating session mapped that file's spans with this guard, printing numbers only:
+      - **lane C's, for TASKS item 346,** at blob `0ad0481e` (`main` `d1db488a`): it printed 8266 and 9822. Both lie outside every span closed today, mapped at that blob. 9822 is two lines past the end of the span from `const TEST_KEY_TRUSTED` to the `OsRandom` impl, which runs 9795–9820 there. That span was not closed on the day, so the search breached nothing either way;
+      - **lane A's search for merge-conflict markers,** while merging `main` into TASKS item 339: it ran in the merge's conflicted working tree, which no commit numbers. Its parents were blobs `acca41b3` and `ca5e04e2`, and its result was `056c7224`. It printed 70, 72 and 74, near the file's head; at either parent, the first closed span begins at line 6373;
+      - **lane A's, while building TASKS item 347,** at blob `056c7224` (`main` `fea062f1`): it printed 70 and 9124, both outside every span, lane A's own included;
+      - **lane C's above,** at blob `056c7224`.
 
       Lane A's two reads for TASKS item 337, and every session's runs of the keeper's quick-gates script before its fix, are recorded in TASKS item 337's and TASKS item 164's entries.
     - **Built and released on 2026-12-13.** Lane C built it (hand-over `t354-lane-c-handover.md`, SHA-256 `c6853ab3…c9b653`), and its version 3 followed the Founder session's rulings on the table. It is `tools/main-rs-guard.sh` in the coordinating session's notes: 365 lines, mode 444, SHA-256 `50e11920b74f5a998b889050a3401e713bc75f1cc12fe7b3c180b56ce2965f09`. The coordinating session released it to lanes A, B, C and D and the keeper, and `g4.sh`, `g.sh` and `r.sh` are retired.

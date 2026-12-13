@@ -3797,3 +3797,36 @@ and later the same day, in the same chat:
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions") and §16; items 440, 532, 540 and 542. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### A short section in the README on why the system exists (item 544): your words, 2026-12-13
+
+On 2026-12-13 the Founder session studied which problems the system solves. Its main finding: on `main` at `3502cf3b`, the repository describes in detail what to build, but nowhere says who the system is for or which problem comes first. The funding review of 2026-11-26 found the same gap. The Founder session asked you in its chat:
+
+> "Shall the coordinator write a short 'Why Intuence' section for the README?"
+
+You typed:
+
+> "Yes, write it"
+
+| # | Question | Answer |
+|---|---|---|
+| 544, answered | Shall the coordinating session write a short section for the README on why the system exists? | **"Yes, write it"** |
+
+- **What it records:** the coordinating session writes the section in `README.md`, after "What it is" and before "Where it stands", to the Founder session's brief under item 440. It is a records change and merges under item 430 on the Founder session's word.
+- **What the section says:** three problems, each with its approach, where it stands today and the roadmap's exit test that will show it:
+  1. on a desktop, a computer that no app or driver can crash, or use to spy on you;
+  2. on both editions, updates that cannot leave the machine broken;
+  3. on both editions, running it never needs a terminal or a web page: a native desktop, the same in both editions, with every setting in the graphical interface, and on a server every administrative action there too, in typed, authenticated calls tied to the person who asked.
+  
+  After them come one line on the aim (all of these on by default, with nothing old to stay compatible with, in one system for desktops and servers), and one line on what it does not do (run programs written for Windows or Linux).
+- **The rules it follows:**
+  - every statement of where things stand matches `PROGRESS.md`, `docs/ROADMAP.md` or `docs/STATUS.md` on `main`;
+  - goals are written as goals;
+  - no figure that will go stale, no comparison of speed or smoothness with any other system (`CLAUDE.md` §53), and no competitor, company or incident is named;
+  - both editions stay: this changes how the product is explained, not its scope.
+- **Read for plain words** by the HCI Architect session, as a newcomer would read it, with no usability test: its judgement only. The coordinating session took its wording and kept every fact, status line and test name to the records.
+- **Its heading names the product in full,** "Why Intuence Operating System", by item 522, since the name never stands alone for the product.
+- **In the same change:** the README's note on names had been garbled by the rename, and claimed that the crates still carry earlier names, which they no longer do. It now says that some records keep the earlier working names as history, and that three image files in `assets/branding/` still carry them.
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"), §53 and the header's naming rule; items 430, 440 and 522. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; the section itself in `README.md`.

@@ -54,7 +54,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M12. System updates and recovery | not started | 75 | 0 (0.0%) | 8.0% | 1.3% | 90.7% |
 | M13. Production qualification | not started | 113 | 2 (1.8%) | 4.4% | 11.5% | 82.3% |
 
-In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 331 standing rules, which belong to no milestone (decision item 256).
+In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 331 of the 396 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 65 where a test checks them: 65 in the milestones above and 0 among the 68.
 
 ## By feature area
 

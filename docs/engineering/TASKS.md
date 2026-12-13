@@ -1834,6 +1834,116 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Rules from role 16's row:** a call may become a wrap or a saturation only where a comment states the bound that makes it unreachable, and each such call is listed in the plan for the Founder session's word. Calls in the loader reached from an image's bytes refuse rather than stop, so the boot manager can fall back (CLAUDE.md §20), once the plan lists them.
     - **Deadline:** SF-31's: before any program not built from this repository runs.
     - **Added on 2026-12-12** (the Founder session, owner item 440): if this item changes `give_up`'s count arithmetic in `intuence-sync`'s `slots.rs`, the message that the Loom control `the_reclaim_role_never_refused` accepts from `slots_two_reclaimers_and_a_waiting_slot` changes in the same commit, since TASKS item 22 accepts that model's underflow there.
+    - **The plan and its word.**
+      - The plan is lane A's `t337-plan.md`, SHA-256 `1dea7a6f…d403a`.
+      - The Founder session accepted D1 to D8 as recommended on 2026-12-13 (owner item 440), with these additions:
+        - D2: the limit stated in plain words;
+        - D4: a sticky mark with its ordering stated, and a host test with a control;
+        - D5: the kernel's set-up handles the allocation failing;
+        - D6: the paging Kani harness and its control at or under F22-1's line;
+        - D7: the recount first, with the wait paths, the slots' operations and `map_range` among the hot paths.
+      - The coordinating session's conditions 1 to 6 apply: the check reads no VNBF image; CL75 is `check`'s wall time; the hand-over's runs; the check's commit last; the loader's refusals tested through `layout::build`; role 16 reads the two refusal designs.
+    - **Done on `claude/lane-a-t337`,** cut from `a428189d`. **No person has reviewed this change.** The commits:
+      - `7f516ac2`: `intuence-paging`;
+      - `22ec8e90`: `intuence-sync`, the frame's stop, the kernel's hints, and the Loom models and controls;
+      - `231176a3`: `intuence-aml`;
+      - `ce69079c`: the broken mark read with acquire, and a stalled slot's holdings kept;
+      - `ef0e1c23`: one Kani control's text;
+      - `9d843844`: the check;
+      - `2829905c`: the check's map, one for each link.
+
+      The last four were reordered locally, before any push, so that the check's two commits come last (condition 4, as the Founder session approved).
+    - **What the check finds.**
+      - **On `3502cf3b`,** before the rewrite, by a prototype of the check:
+        - in each kernel, 122 calls of the libraries' code: 120 located in their source on 52 lines, one `Enumerate` count in `busiest`, and one `handle_error` in `Hints::new`;
+        - in each of the three loaders, 20, all in `intuence-paging`.
+      - **On `2829905c`, by the check itself:**
+        - in each kernel, the two calls `shootdown.rs:766` and `:786`, the listed places;
+        - in each loader, none.
+      - It counted 1,803 calls that pass a location in the kernel, 1,865 in the alpha's kernel and 25 in each loader.
+      - Item 22's figure of 49 counted by enclosing function, and so missed the libraries' code inlined into kernel functions (`wait.rs`'s 20 copies, `slots.rs` inside `intuence_frame::stack`).
+    - **The rewrite, by place:**
+      - **Refusals, through each function's existing error:**
+        - paging's level arithmetic, through a table of each level's shift and size;
+        - `sizes_below`, `reserve_upper_half`, `make_tables` and `map_range`;
+        - `layout::build`'s guard-page successor and its statistics;
+        - `intuence-aml`'s string copy, which gives `Truncated`;
+        - `busiest`'s count, `(0..len).zip(..)` in place of `.enumerate()`;
+        - every count of `slots.rs`.
+
+        In the loader, `layout::build`'s refusals are reached from the kernel image's segments and the firmware's memory map, and give `LOAD_ERROR` (`boot/uefi/src/main.rs:701`), so that a boot manager can fall back (CLAUDE.md §20).
+      - **Saturations, with their bounds stated** (accepted by the Founder session, 2026-12-13):
+        - W1: `TablePool::used()`;
+        - W2: `wait.rs`'s two counts of a wait's blocks.
+      - **D4, `slots.rs`:**
+        - A count that would go wrong breaks the table for good. Every operation after refuses: `take` and `give_back` `None`, `abandon` and `leak` `false`, `reclaim` `None`, `trim` 0 and `grow` `Grow::Broken`.
+        - The mark is an atomic beside the lock: set under the lock with release, read with acquire under it and without it.
+        - On a broken table, a stalled reclaim forgets what its unmap returned, never releasing or dropping it.
+        - `asked_again` stays a `u32`, checked into the mark, and `Reclaim`'s fields are unchanged.
+        - `intuence_frame::stack` stops, `panic!("intuence-frame: the kernel stacks' slot table broke its own invariant")`, where an operation refused and the table is broken.
+      - **D5:** the kernel allocates the hint masks' words in its balancing set-up, which says "no memory for its masks" if they cannot be had.
+      - **The Loom control** `the_reclaim_role_never_refused` now accepts the model's assertion that the table is not broken, in place of `give_up`'s underflow. Three Loom controls (`slot_released_before_the_shootdown`, `no_recheck_after_a_block`, `timed_no_recheck_after_a_block`) and one Kani control (`unmap-returns-the-entry-unmasked`) plant in the changed text; what each plants is unchanged.
+    - **The check** (`developer-tools/xtask/src/instances.rs`, at the end of `no_panic_check`):
+      - **The images:** the kernel, the alpha's kernel, and the loader with no feature, with `test-trust-store` and with `developer-mode`.
+      - **The loader's symbols:** it is built once more for the check alone, with lld-link's `/MAP:` at a path of its own each run. The check requires that build to be byte for byte the shipped loader.
+      - **Attribution, by panic location:**
+        - a location in a library's source is the library's call;
+        - a location in core or alloc counts as the call of the crate whose function holds it;
+        - the entries that take no location count as their function's.
+      - **The limit (D2), in plain words:** library code that reaches core's panic code through an inline into a kernel function counts as the kernel's. Control c3 shows the one such call today, `busiest`'s count, is found. A reader of DWARF would be a new item.
+      - **It fails closed:**
+        - no symbols;
+        - a mapped loader that differs from the shipped one;
+        - a panic entry named by anything but a call;
+        - a listed place holding another count.
+      - It reads the kernel's ELF and the loader's PE and map, and never a VNBF image.
+    - **Controls,** each a plant in a scratch worktree, never committed:
+      - **The check's six:**
+        - c1, a plain `+` in `map_range`;
+        - c2, a third overflow in `shootdown.rs`;
+        - c3, `.enumerate()` back in `busiest`;
+        - c4, no map;
+        - c5, the mapped loader built with `opt-level=1`;
+        - c6, `shootdown.rs:786`'s call removed.
+      - **D4's:** h1, `take` working on a broken table.
+      - **Condition 5's four:** h2 and h3, a segment's pages and address left unchecked; h4 and h5, a region's base plus size and its guard page.
+      - **The AML copy's:** h6.
+
+      Each was caught, failing with its expected words (turn of 2026-12-13, 03:14 to 03:20 UTC, at `2829905c`). c4 was caught with an error naming the missing map, and its line is run again with the map's new name in the hand-over's turn.
+    - **Each commit's Clippy and host tests,** in order, after the reorder (03:08 to 03:14 UTC):
+      - `cargo fmt --check`;
+      - Clippy with `-D warnings`: on the host for xtask, paging, sync, aml and frame, all targets; on `x86_64-unknown-none` for paging, sync, aml and frame; on `x86_64-unknown-uefi` for paging;
+      - host tests, at the head: paging 58, sync 183, aml 217, frame 487;
+      - `cargo xtask build`.
+
+      Every commit passed.
+    - **Kani (D6),** `proofs::the_pool_keeps_the_contract` and its control `pool-zeroes-all-but-the-last-entry`, at `a428189d` and at `2829905c` in one turn, F22-1's command and caps:
+      - the harness, 161.51 s and 3.61 GB at the base against 159.62 s and 3.60 GB at the head: 0.988× and 1.000×;
+      - the control, 157.83 s against 162.73 s, both caught: 1.031× and 0.999×.
+
+      Both are within F22-1's 1.25×.
+    - **V7 (D7): a static recount, then the timed pair, by the Founder session's ruling (a).**
+      - **The recount stopped.** By instructions and conditional branches, `3502cf3b` against the branch, five hot-path functions moved 10% or more:
+        - `map_at::<TablePool>`, +77%: `slot` and `next_table`, which item 22 recorded as called out of line, are inlined again, and the three held 262 instructions where `map_at` now holds 204;
+        - `GuardedStack::new`, +19%, `stack::trim`, +14%, and `GuardablePage::drop`, +48%: the frame's stop, asked on the refusal branch only;
+        - `Slots::abandon`, +11%: its checked counts and the mark's reads.
+
+        The Founder session accepted these attributions for the record. `switch`, `dispatch`, `syscall::run` and both `channel_write`s are unchanged. The wait paths moved −9.4% to +2.8%.
+      - **The timed pair, TASKS item 22's method,** on the Mac under QEMU 11.1.3's software processor, 4 processors, 02:50 to 03:08 UTC: one boot of each after its build, then ten of each, alternating.
+        - No figure moved past the ruled stop (a median move larger than the larger spread plus 5% of the base).
+        - Medians, tip against base: the IPC ping-pong −19.6%, the ports' bind, signal, take and clear −24.4%, a call through `system.core` −14.3%, a context switch −8.3%, the wait queues' round trip −4.3%, the boot +1.2%.
+        - These are on TCG, and not attributed.
+        - Every boot passed, its verdict degraded only by the speculation-controls proof, which fails under TCG in both copies.
+      - **What the pair does not measure:** a thread's creation, where `GuardedStack::new`'s move sits. That move is on its refusal branch, once per thread.
+    - **The loader's own code.**
+      - Its 24 overflow-checked calls at `3502cf3b` are outside this item's plan, and the hand-over lists each by the source of its operands.
+      - The bounded ones (dead after an existing check), the addresses and the counters stay as SF-31 stops.
+      - The four that take the firmware's reported map size, `boot/uefi/src/main.rs` 457, 465, 470 and 643, move to TASKS item 341 (the Founder session, 2026-12-13).
+    - **Exposures, recorded without content:**
+      - **The plan's scratch probe** (2026-12-13) edited a scratch copy of xtask's `main.rs` by an exact-string replacement over the whole file. It asserted two of its lines each occur once: a yes/no over every closed body's lines.
+      - **One grep** (2026-12-13, about 02:10 UTC) ran against another head's `main.rs`, so the closed ranges it skipped did not fit that file. It printed five top-level `fn` lines, all outside every closed body there, as the coordinating session placed them.
+      - Since then, `main.rs` is edited only at line numbers first checked to lie outside every closed body. The grep script refuses any `main.rs` but the blob its ranges were found on, and the ranges are found again, by `fn` line and closing brace, before that blob changes.
+    - **Role 16** reads the two refusal designs at hand-over, as documents: the broken table with the frame's stop, and the loader's `LOAD_ERROR` path (condition 6). Its reading goes into SF-31's row as one AI review.
 338. **The start file ends, by itself and with its reason rows, every `--headless` start that ends without the verdict (QA report 6, E5; CLAUDE.md §21, §69; TASKS item 258). Numbered by the coordinating session on 2026-12-12 at the Founder session's ruling (owner item 440) on QA report 6; lane C, plan first, before the alpha is given out.**
     - **What QA found.** `START-HERE.txt` offers `--headless`. A start that the kernel refuses (E5's 64 MiB, and E3's processor below the baseline) never ends by itself there, and Control+C prints only "Stopped.". In a window, closing it gives `start.sh`'s `unfinished` rows, which for 64 MiB name the record's figures. The record's last line holds the reason in both cases (TASKS item 264).
     - **What.** Every start that ends without the verdict, not only E5: the kernel's refusals (E3 today, and E5), a kernel panic, and the loader's refusal once TASKS item 22 lands. That one returns at once, so the plan checks what QEMU and OVMF show after the return, and whether `--headless` hangs there too. The plan names how `start.sh` learns that the start has ended and the reason rows it prints for each case, with a test for each and a control that fails without the change; a window start behaves as today.

@@ -632,29 +632,29 @@ fn profiles_in(directory: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// `llvm-profdata merge -sparse` of `profiles` into `output`, the list passed in a file.
-fn merge(profdata: &Path, profiles: &[PathBuf], output: &Path) -> Result {
+/// `llvm-profdata merge -sparse` of `profiles` into `output`, the list passed in a file, through
+/// [`crate::profile_merge::merge`], which gives the profiles it left out as unreadable
+/// (TASKS item 349).
+fn merge(
+    profdata: &Path,
+    profiles: &[PathBuf],
+    output: &Path,
+) -> Result<Vec<crate::profile_merge::LeftOut>> {
     let list = output.with_extension("list");
     let text: String = profiles
         .iter()
         .map(|p| format!("{}\n", p.display()))
         .collect();
     std::fs::write(&list, text).map_err(|e| format!("cannot write {}: {e}", list.display()))?;
-    let status = Command::new(profdata)
-        .args(["merge", "-sparse", "-f"])
-        .arg(&list)
-        .arg("-o")
-        .arg(output)
-        .status()
-        .map_err(|e| format!("cannot run llvm-profdata: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "llvm-profdata merge into {} failed ({status})",
-            output.display()
-        ))
-    }
+    let args: Vec<std::ffi::OsString> = vec![
+        "-sparse".into(),
+        "-f".into(),
+        list.into_os_string(),
+        "-o".into(),
+        output.as_os_str().to_owned(),
+    ];
+    crate::profile_merge::merge(profdata, &args)
+        .map_err(|e| format!("merging into {}: {e}", output.display()))
 }
 
 /// `llvm-cov export -format=lcov` of `programs` against `profile`, as text, and how many warnings
@@ -1531,10 +1531,20 @@ fn measure() -> Result<Vec<String>> {
         }
     }
 
-    // What one export gives: its records, normalized, with a note when `llvm-cov` warned.
-    let mut figures_of = |what: &str, data: &Path, programs: &[PathBuf], found: &[PathBuf]| {
+    // What one export gives: its records, normalized, with a note when `llvm-cov` warned, and one
+    // for `set` when the merge left a profile out.
+    let mut figures_of = |set: &str,
+                          what: &str,
+                          data: &Path,
+                          programs: &[PathBuf],
+                          found: &[PathBuf]| {
         merge(&profdata, found, data)
-            .and_then(|()| export(&llvm_cov, data, programs))
+            .and_then(|left_out| {
+                if let Some(note) = crate::profile_merge::summary_note(&left_out) {
+                    notes.push(format!("{set}: {note}"));
+                }
+                export(&llvm_cov, data, programs)
+            })
             .and_then(|(text, warnings)| {
                 if warnings > 0 {
                     notes.push(format!(
@@ -1567,7 +1577,13 @@ fn measure() -> Result<Vec<String>> {
             }
         };
         let data = build.join(format!("{package}.profdata"));
-        match figures_of(&format!("`{package}`'s own figures"), &data, &own, &found) {
+        match figures_of(
+            &format!("`{package}`, its own tests"),
+            &format!("`{package}`'s own figures"),
+            &data,
+            &own,
+            &found,
+        ) {
             Ok(records) => {
                 own_records.insert(package, records);
             }
@@ -1581,7 +1597,13 @@ fn measure() -> Result<Vec<String>> {
     let all_records = match profiles_in(&profiles_of(&profiles, None)) {
         Ok(found) if !every.is_empty() && !found.is_empty() => {
             let data = build.join("all.profdata");
-            match figures_of("the figures by all the host tests", &data, &every, &found) {
+            match figures_of(
+                "All host tests",
+                "the figures by all the host tests",
+                &data,
+                &every,
+                &found,
+            ) {
                 Ok(records) => records,
                 Err(e) => {
                     eprintln!("xtask: coverage: all: {e}");

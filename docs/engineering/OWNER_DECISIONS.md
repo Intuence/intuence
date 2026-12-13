@@ -3971,6 +3971,7 @@ The Founder session drafted the changes and showed them to you in full, asking "
 - **The short bio was not in the draft you saw.** The Founder session made the same change of name there and told you afterwards. Your "update it" covered the whole page; this line records which part you saw before it went out.
 - **What did not change:** the prices, the number of tiers, the "Where it stands" section, the alpha's promises, what sponsorship pays for, and the statement on AI authorship. Nothing was retired or published anew, and no payout, bank or tax page was opened.
 - **Checked signed out,** with a plain request: the last earlier name appears once, in the line on the names; "Intuence Operating System" appears 24 times; no shortened form of the name appears; the tiers and the goal are as before.
+- **Observed later, at about 09:35 UTC,** in the Founder session's check for item 550: the introduction's line on the project's names has gone from the page, so the last earlier name appears there 0 times, and the rest of the introduction is as published. No session made that change. It was made in your account, and this entry records it as observed, attributed to no one.
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1; items 440 (part 4: public statements are yours) and 466; item 522 on the name. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
@@ -3981,17 +3982,18 @@ You asked the Founder session:
 
 > "Monthly or one time, just it should be option to sponsor enter the amount, remove tiers what do you think?"
 
-The Founder session agreed, and proposed a suggested amount of $10. You answered:
+The Founder session agreed, and asked: "Retire all nine tiers and suggest $10 as the default amount?". You answered:
 
 > "Yes, no default"
 
 | # | Question | Answer |
 |---|---|---|
 | 550, your text | — (your question) | **"Monthly or one time, just it should be option to sponsor enter the amount, remove tiers what do you think?"** |
-| 550, answered | Remove the tiers, and suggest $10? | **"Yes, no default"** |
+| 550, answered | Retire all nine tiers and suggest $10 as the default amount? | **"Yes, no default"** |
 
 - **What it records:** the Sponsors page offers no tiers. A sponsor enters any amount, monthly or once, with no suggested amount and no minimum set by the project. The suggested and minimum custom amounts are already empty.
-- **Who does what:** you retire the nine tiers in your own browser, since the app's browser pane answers GitHub's confirmation with "Cancel" and cannot. The Founder session then checks the public page and records what it shows. At this entry's writing, the tiers are not yet retired.
+- **Who does what:** you retire the nine tiers in your own browser, since the app's browser pane answers GitHub's confirmation with "Cancel" and cannot. The Founder session then checks the public page and records what it shows.
+- **Carried out** on 2026-12-13. You wrote "Tiers retired" after three, then "All retired now". The Founder session's check of the public page, signed out with a plain request at about 09:35 UTC: no monthly or one-time tiers; the selector reads "Select a tier", then "Monthly" and "One-time", then "Choose a custom amount", so a sponsor enters any amount either way; the suggested and minimum amounts are empty; and the goal reads 0% towards 10 monthly sponsors.
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1; item 440 (part 4: money and public statements are yours); items 466 and 549. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

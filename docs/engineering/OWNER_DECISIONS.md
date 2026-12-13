@@ -3831,3 +3831,98 @@ You typed:
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"), §53 and the header's naming rule; items 430, 440 and 522. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; the section itself in `README.md`.
+- **Merged** on 2026-12-13: PR 413, merge `463c2210`, on the Founder session's word (item 430).
+
+### No POSIX library for now (item 545): your words, 2026-12-13
+
+On 2026-12-13, in a side chat of the Founder session, you asked why POSIX would be needed. The side chat explained ADR-0014 S6: after Rust `std` (§44), a POSIX library over the SDK would be the route for existing C and C++ software, and it pulls against the SDK-only rule. You typed:
+
+> "Don't build POSIX, will think about it later"
+
+| # | Question | Answer |
+|---|---|---|
+| 545, your text | — (your instruction, after the side chat's explanation) | **"Don't build POSIX, will think about it later"** |
+
+- **What it records:** the Founder session's reading under item 440:
+  1. No POSIX library and no POSIX ADR is started or proposed until you raise it.
+  2. Rust's standard library stays the route to existing software (§44).
+  3. `CLAUDE.md` §11's ban on Linux APIs is unchanged.
+  4. Sessions may explain POSIX when asked. They do not propose it.
+- **Where it shows:** a one-line note at ADR-0014 S6, and the same pointer at `docs/ROADMAP.md`'s row A14-S6 and its line on software written for other systems, so that a session reaching M6 does not start the ADR that S6 mentions. `CLAUDE.md` §44 is not changed: "would need its own ADR" stays true, and a directive change is yours.
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"), §11 and §44; ADR-0014 S6; item 440. The side chat is the Founder session's own (the app records it as a side chat of that session), and the Founder session read your typed turn there in its transcript. Relayed to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; ADR-0014 S6; `docs/ROADMAP.md`.
+
+### A fast CI check for documentation pull requests, then the full check kept (item 546): your words, 2026-12-13
+
+On 2026-12-13, in the Founder session's chat, you raised:
+
+> "docs/records or any documentation related PRs no need to wait for GHA CI what do you think?"
+
+The Founder session answered that a documentation-only pull request still runs the full `cargo xtask check` (run 49024717491's check job took 27 minutes, plus up to 10 in the queue), that only a few gates read documents, that `main` has no branch protection, so CI is the only automatic guard, and that item 430 requires `check` to be green at the exact head. It then asked: "For documentation pull requests: a fast CI check, or no CI wait at all?" You chose:
+
+> "Fast docs check"
+
+The coordinating session numbered the work as TASKS item 342. The Founder session then explained what a fast check gives up: the host tests re-check code a documentation pull request does not change, the conditions on item 342 cover the risks, and the one real cost is later warning of breakage from outside, such as a change to the runner's image. You asked:
+
+> "If checks are mandatory for docs/records checks, do we loose anything by fastening it?"
+
+and, after the answer, wrote:
+
+> "then keep those checks"
+
+To the Founder session's question "Fast documentation check keeping all document checks, or the full check as today?", you answered:
+
+> "Full check, as today"
+
+| # | Question | Answer |
+|---|---|---|
+| 546, answered | For documentation pull requests: a fast CI check, or no CI wait at all? | **"Fast docs check"** |
+| 546, withdrawn | Fast documentation check keeping all document checks, or the full check as today? | **"then keep those checks"**, then **"Full check, as today"** |
+
+- **What it records:** item 546 is withdrawn. Item 430 is unchanged: a documentation-only pull request merges only when `cargo xtask check` is green at its exact head. TASKS item 342 is closed, not started; its entry keeps its conditions as history, in case you raise it again.
+- **What came of it:** a finding in item 342's plan, that today's documents-only rule counts Markdown anywhere as a document, became TASKS item 343, which narrows it. That tightens the full checks you kept, in the same direction.
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"); items 430 and 440. The Founder session confirmed that "Fast docs check" was your whole message. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 342 and 343.
+
+### The main domain, intuence.systems (item 547): your words, 2026-12-13
+
+On 2026-12-13, in the Founder session's chat, you wrote:
+
+> "coming to domain, intuence.systems or intuence.computer or any other domain TLD do you suggest"
+
+The Founder session recommended intuence.org, with .dev beside it, on trust and cost. You answered:
+
+> "For domain we pay once a year, that is not the problem, consider very good domain"
+
+To the Founder session's question "Which should be the main domain?", with intuence.org and intuence.systems as the options, you answered:
+
+> "intuence.systems"
+
+Later that day, you wrote:
+
+> "github pages support custom domain can you setup intuence.systems"
+
+and, to the Founder session's question "Is the 03:23 UTC Spaceship registration yours?":
+
+> "Yes, it's mine"
+
+| # | Question | Answer |
+|---|---|---|
+| 547, answered | Which should be the main domain? | **"intuence.systems"** |
+| 547, registered | Is the 03:23 UTC Spaceship registration yours? | **"Yes, it's mine"** |
+| 547, asked | — (your request) | **"github pages support custom domain can you setup intuence.systems"** |
+
+- **What it records:** intuence.systems is the project's main domain. You registered it in your own account. The registry's RDAP shows it registered at 2026-12-13T03:23Z, with the registrar's nameservers, expiring on 2027-12-13. No forwarding domains were chosen.
+- **What was checked before the choice** (the Founder session, 2026-12-13, from the registries' RDAP and DNS): intuence.systems, .computer, .org, .dev, .net, .app, .software and .co were free; intuence.com, .ai and .tech were already registered by others.
+- **The settings the Founder session advised for the registration:** privacy for the registration details, the registrar lock, auto-renew, two-factor sign-in, and DNSSEC.
+- **The setup for GitHub Pages, in GitHub's order:**
+  1. you verify the domain at the GitHub profile level, with a TXT record at the registrar;
+  2. you add the A, AAAA and `www` CNAME records, with no wildcard record;
+  3. the Founder session sets the repository's Pages custom domain, on your word, once DNS resolves, and then checks HTTPS.
+- **What follows in the repository:** TASKS item 344 moves the public index's address to the main domain, after the domain serves over HTTPS. Until then, the index stays at `vighnesha-os.github.io/intuence`.
+- **Held until registered:** the coordinating session reserved this item on 2026-12-13 and kept it out of the public repository until you had registered the domain, so that recording the choice could not tell anyone which name to register first (the Founder session's ruling, item 440).
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"); items 440 and 522 (no domain spelled with the product name shortened). Domain registration and the account are yours, and GitHub's Pages settings are set on your word (item 440, part 4). Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 344.

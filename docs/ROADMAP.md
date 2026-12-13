@@ -356,7 +356,7 @@ Given elsewhere by item 262: networking in the runtime (S44-08) to M10, with the
 | A11-N3 to A11-N5, A11-N7, A11-N8, A11-N10 | The SDK's interfaces, its three promises, the kernel below it, one definition generated everywhere at three costs, versions |
 | A11-M1 to A11-M5 | The launch capability, the release gate over manifests, no command interpreter, an empty environment (ADR-0011 Amendment 1) |
 | A11-L1 to A11-L11 | Step 4: `system.core`, its stubs, the launch path, the diagnostics interface (ADR-0011 Amendment 2) |
-| A14-S6 | Software written for other systems: Rust `std` first, and a POSIX layer only under an ADR of its own here |
+| A14-S6 | Software written for other systems: Rust `std` first, and a POSIX layer only under an ADR of its own here. On hold by owner item 545 (2026-12-13): not built or proposed until the owner raises it |
 | S14-15 | Shadow stacks, guard pages, W^X, full RELRO and frame pointers in every image |
 | S18-10 | An ADR for the executable format |
 | S49-02 to S49-06, S49-31 | The SDK for processes, threads, parallel tasks, async I/O and files; stable versioned APIs with a C ABI |
@@ -681,7 +681,7 @@ Placed by point 5 of item 256's rule, from ADR-0014 S2 and ADR-0015 D9. Each row
 | M12 | Two editions of one release | A14-S1 |
 | M13 | Remote administration, remote desktop, service management and hardware health, and their SDK areas (M13-7); qualified for its own scope, a KVM guest first, then physical servers in scope through their BMC console (M13-1) | S82-16, A14-S3 to A14-S5, A14-S7, A14-A1 to A14-A3, S48-14 to S48-16, S49-26 to S49-29, S74-17 |
 
-Software written for other systems (A14-S6) waits for Rust `std` and, if ever, a POSIX layer under an ADR of its own at M6.
+Software written for other systems (A14-S6) waits for Rust `std` and, if ever, a POSIX layer under an ADR of its own at M6. That layer is on hold by owner item 545 (2026-12-13): not built or proposed until the owner raises it.
 
 ## Rows in no milestone
 

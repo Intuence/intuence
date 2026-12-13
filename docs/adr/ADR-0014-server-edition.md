@@ -66,6 +66,8 @@ The terminal stays an optional development tool (§48) and is never needed to ad
 
 Not now. Rust `std` comes first (§44). A POSIX library over the SDK would need its own ADR at M6. Linux APIs stay banned (§11). Until then the server edition runs only native programs, which is its largest limit as a server.
 
+On hold by owner item 545 (2026-12-13): not built or proposed until the owner raises it.
+
 ### S7. Server SDK areas (item 81)
 
 §49 gains four areas, each defined once in VIDL (ADR-0011 N7). Local and remote callers use the same interfaces.

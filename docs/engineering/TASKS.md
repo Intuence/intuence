@@ -1849,15 +1849,18 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - `231176a3`: `intuence-aml`;
       - `ce69079c`: the broken mark read with acquire, and a stalled slot's holdings kept;
       - `ef0e1c23`: one Kani control's text;
-      - `9d843844`: the check;
-      - `2829905c`: the check's map, one for each link.
+      - `91c7911b`: the proofs and the host tests' reference walk each keep the old table index of their own, since the Kani gate refuses `kani` in a crate's source outside a proof module's declaration;
+      - `7b3a8049`: H8 (`index_selects_its_levels_nine_bits`) proves `slot_index`, the library's index, and that a level above the PML4 gives none. Once the old `index` became the proofs' own copy, H8 had proved that copy and not the library's code. Its control `index-reads-a-bit-too-low` now plants the bit too low in the level table's shift for level 1;
+      - `4ff7819f`: the check;
+      - `02bed046`: the check's map, one for each link;
+      - then the records.
 
-      The last four were reordered locally, before any push, so that the check's two commits come last (condition 4, as the Founder session approved).
+      Commits were reordered locally, before any push, so that each fix comes before the check's two commits, which come before the records (condition 4, as the Founder session approved). Each reorder kept the tree it moved.
     - **What the check finds.**
       - **On `3502cf3b`,** before the rewrite, by a prototype of the check:
         - in each kernel, 122 calls of the libraries' code: 120 located in their source on 52 lines, one `Enumerate` count in `busiest`, and one `handle_error` in `Hints::new`;
         - in each of the three loaders, 20, all in `intuence-paging`.
-      - **On `2829905c`, by the check itself:**
+      - **At the head, by the check itself** (`cargo xtask check` at `de8435eb`, the code of this item's last records):
         - in each kernel, the two calls `shootdown.rs:766` and `:786`, the listed places;
         - in each loader, none.
       - It counted 1,803 calls that pass a location in the kernel, 1,865 in the alpha's kernel and 25 in each loader.
@@ -1909,19 +1912,20 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **Condition 5's four:** h2 and h3, a segment's pages and address left unchecked; h4 and h5, a region's base plus size and its guard page.
       - **The AML copy's:** h6.
 
-      Each was caught, failing with its expected words (turn of 2026-12-13, 03:14 to 03:20 UTC, at `2829905c`). c4 was caught with an error naming the missing map, and its line is run again with the map's new name in the hand-over's turn.
+      Each was caught, failing with its expected words (2026-12-13, 03:14 to 03:20 UTC, at `2829905c`, the check's code since). c4 failed with the error that names the missing map, then was caught again with that line expected (03:43 UTC).
     - **Each commit's Clippy and host tests,** in order, after the reorder (03:08 to 03:14 UTC):
       - `cargo fmt --check`;
       - Clippy with `-D warnings`: on the host for xtask, paging, sync, aml and frame, all targets; on `x86_64-unknown-none` for paging, sync, aml and frame; on `x86_64-unknown-uefi` for paging;
       - host tests, at the head: paging 58, sync 183, aml 217, frame 487;
-      - `cargo xtask build`.
+      - `cargo xtask build`;
+      - for the four commits from `7b3a8049` on, also `cargo xtask kani-gate` and xtask's tests, 1,113 passed (05:16 to 05:20 UTC).
 
-      Every commit passed.
+      Every commit passed. The Kani gate was missing from the first runs, and `check` found the two Kani faults fixed by `91c7911b` and `7b3a8049`.
     - **Kani (D6),** `proofs::the_pool_keeps_the_contract` and its control `pool-zeroes-all-but-the-last-entry`, at `a428189d` and at `2829905c` in one turn, F22-1's command and caps:
       - the harness, 161.51 s and 3.61 GB at the base against 159.62 s and 3.60 GB at the head: 0.988× and 1.000×;
       - the control, 157.83 s against 162.73 s, both caught: 1.031× and 0.999×.
 
-      Both are within F22-1's 1.25×.
+      Both are within F22-1's 1.25×. Run again at `631b5723`, the proofs' code of this item's head but H8 (04:32 to 04:43 UTC): the harness 162.83 s against 155.83 s (0.957×) and the control 158.09 s against 150.84 s (0.954×), memory within 0.5%. H8 and its control at the head: verified, 0 of 42 checks failed and both cover properties met; the control caught.
     - **V7 (D7): a static recount, then the timed pair, by the Founder session's ruling (a).**
       - **The recount stopped.** By instructions and conditional branches, `3502cf3b` against the branch, five hot-path functions moved 10% or more:
         - `map_at::<TablePool>`, +77%: `slot` and `next_table`, which item 22 recorded as called out of line, are inlined again, and the three held 262 instructions where `map_at` now holds 204;
@@ -1936,9 +1940,14 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - Every boot passed, its verdict degraded only by the speculation-controls proof, which fails under TCG in both copies.
       - **What the pair does not measure:** a thread's creation, where `GuardedStack::new`'s move sits. That move is on its refusal branch, once per thread.
     - **The loader's own code.**
-      - Its 24 overflow-checked calls at `3502cf3b` are outside this item's plan, and the hand-over lists each by the source of its operands.
-      - The bounded ones (dead after an existing check), the addresses and the counters stay as SF-31 stops.
-      - The four that take the firmware's reported map size, `boot/uefi/src/main.rs` 457, 465, 470 and 643, move to TASKS item 341 (the Founder session, 2026-12-13).
+      - At `3502cf3b` it holds 25 calls at 24 places, outside this item's plan: 6 firmware sizes, 7 addresses, 7 dead after an existing check (core's `rotate_right` assertion in `carve_within` among them), and 5 counters. The hand-over lists each by the source of its operands.
+      - The dead ones, the addresses and the counters stay as SF-31 stops.
+      - The six calls that take the map size and descriptor size the firmware reports move to TASKS item 341 (the Founder session, 2026-12-13): `boot/uefi/src/main.rs` 457, 462 (the `capacity * size` add of `info_bytes`' sum), 465, 470 (two) and 643.
+    - **The hand-over's runs** (2026-12-13, on this Mac, each in a turn of the machine's lock):
+      - `cargo xtask check` at `de8435eb` passed in 1,402 s: Loom's 96 models passed and 148 controls were caught; the Kani gate counted 97 harnesses and 150 controls; the check's five lines are above.
+      - The 31 quick gates passed, and the product-name gate.
+      - `package-test`, `boot-test` (20 of 20 scenarios) and item 31's reproducible-build gate passed at `27dc2d95`. Its kernel is the head's, byte for byte: SHA-256 `23d9a4afead5d310…`, the V7 pair's tip. The two fixes after it change only the proofs, the host tests and xtask.
+    - **CL75, the check's cost:** `check`'s whole wall time in one warm scratch worktree, in one turn, was 1,352 s at `a428189d` and 1,402 s at `de8435eb`, +50 s (+3.7%). In the two turns before, the base took 1,452 s and 1,363 s, so the run-to-run spread is about as large as the cost. No path of the running system pays it.
     - **Exposures, recorded without content:**
       - **The plan's scratch probe** (2026-12-13) edited a scratch copy of xtask's `main.rs` by an exact-string replacement over the whole file. It asserted two of its lines each occur once: a yes/no over every closed body's lines.
       - **One grep** (2026-12-13, about 02:10 UTC) ran against another head's `main.rs`, so the closed ranges it skipped did not fit that file. It printed five top-level `fn` lines, all outside every closed body there, as the coordinating session placed them.

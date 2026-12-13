@@ -54,7 +54,12 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   from its own signal, as report 5's driver did, so the cycle drifts a little: one kept
   exactly to the clock lines up with the kernel's 50 ms measuring window and spoils every
   one. Its moment counts only a record written since the start began, never the start
-  before's.
+  before's. Every start reads "since" by the clock that dates the record, which is not the
+  computer's own precise clock: it writes a file of its own in the start's folder for a moment,
+  and takes that file's date (TASKS item 352). If the start before's record is dated at or after
+  it, it writes the file again until it is dated later, and after 3 s it does not start, with
+  both times in its error. A limit: if the computer's clock steps back between that moment and
+  the record's writing, the record is dated before it and does not count as this start's.
 
 ## What it never does
 

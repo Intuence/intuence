@@ -16,7 +16,8 @@
 //! - It changes no setting of the computer (C2), and it signals only the process groups it
 //!   started (C4): its own starts, and those an earlier run of it left running, which it notes in
 //!   the results' folder and ends at its next run only while each is still the one it started
-//!   (`leftover`).
+//!   (`leftover`). Its one exception: one full-screen test sends SIGINT, and no other signal, to
+//!   start.sh's own process alone, found and checked as `start_file` says (TASKS item 340).
 //! - QEMU's monitor is a Unix socket in its temporary folder, never a TCP port (H1).
 //! - It wakes, unlocks, clicks and photographs nothing of the person's screen. A window's size is
 //!   read where macOS gives it without rights, only while the screen is on (C3; `window`).
@@ -49,6 +50,8 @@ pub mod monitor;
 pub mod shim;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod start;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod start_file;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod system;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

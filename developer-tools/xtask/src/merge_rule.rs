@@ -188,10 +188,14 @@ fn all_documents(raw: &[u8]) -> Result<usize> {
     Ok(files)
 }
 
-/// Item 430's list: Markdown, which the requirements matrix and `PROGRESS.md` are, and the
-/// progress page's badge.
+/// Item 430's list, narrowed by TASKS item 343: Markdown at the root of the tree or under `docs/`,
+/// which the requirements matrix and `PROGRESS.md` are, and the progress page's badge. Markdown
+/// anywhere else lies among code that a job skipped for documents may read while it runs, as
+/// cargo-vet reads `supply-chain/NOTICE.md`, or is the workflow's own, as `.github/`'s is. So it
+/// is code.
 fn is_document(path: &str) -> bool {
-    path.ends_with(".md") || path == BADGE
+    let markdown = path.ends_with(".md") && (!path.contains('/') || path.starts_with("docs/"));
+    markdown || path == BADGE
 }
 
 // ------------------------------------------------------------------ the verdict

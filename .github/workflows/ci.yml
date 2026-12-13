@@ -126,11 +126,11 @@ jobs:
           fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
-      # TASKS item 339: `check` reads the host signer's release machine code for aarch64 as well
-      # as x86-64, and the pinned toolchain installs no aarch64 target. This job alone adds the
-      # one `signer_overflow::TARGETS` names, at the version rust-toolchain.toml pins.
-      - name: Add the aarch64 target the signer check reads
-        run: rustup target add aarch64-apple-darwin
+      # TASKS item 339: `check` reads the host signer's release machine code for each host triple
+      # it signs on, and the pinned toolchain installs only this one. This job alone adds the
+      # others `signer_overflow::TARGETS` names, at the version rust-toolchain.toml pins.
+      - name: Add the targets the signer check reads
+        run: rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc
       - run: cargo --locked xtask check
       # A copy of every file the reproducible-build gate read, from each of its two builds:
       # the three loaders, each carried program's files and the kernel (TASKS item 32). A

@@ -566,7 +566,7 @@ pub(crate) fn exclusive(command: &[String]) -> Result<u8> {
 mod tests {
     use super::*;
     use std::hash::{BuildHasher, Hasher};
-    use std::process::{Child, Stdio};
+    use std::process::{Child, ExitStatus, Stdio};
     use std::sync::mpsc;
 
     /// A lock file of its own for one test, under the target directory, with no queue, counter
@@ -597,23 +597,163 @@ mod tests {
     /// session leaves between letting the lock go and asking for it again.
     const SESSION_RETAKE_MS: u64 = 260;
 
-    /// The processes a test started, each killed when the test ends, however it ends.
+    /// How a helper process is meant to end (TASKS item 349).
+    ///
+    /// A helper is this test binary, so under `cargo xtask coverage` it is instrumented, and it
+    /// writes its coverage profile as it exits. A kill that lands in that write leaves part of a
+    /// file, which `llvm-profdata` cannot read; a kill before it leaves none. So a helper is
+    /// killed only while it cannot be exiting, and one that ends by itself is waited for.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Ending {
+        /// A `new` or `old` waiter: it ends by itself once its turns are done.
+        ByItself,
+        /// A `hold` or `starts` helper: it never ends by itself (it sleeps, or waits on a
+        /// program it started), and is killed when the test ends.
+        Held,
+        /// Killed or signalled by the test on purpose, while it waited behind the test's own
+        /// turn or was stopped: it cannot have been exiting.
+        Stopped,
+    }
+
+    /// A helper process, its label and how it is meant to end.
+    #[derive(Debug)]
+    struct Helper {
+        child: Child,
+        label: String,
+        ending: Ending,
+    }
+
+    /// The processes a test started. When the test ends, held helpers are killed and those that
+    /// end by themselves are waited for, within [`ENDING_LIMIT`] in all; a helper meant to end by
+    /// itself that had to be killed, or that failed, fails the test, by name (TASKS item 349).
+    /// A test that is already failing kills them all at once, as before.
     #[derive(Debug, Default)]
-    struct Helpers(Vec<Child>);
+    struct Helpers(Vec<Helper>);
+
+    /// How long a test's helpers that end by themselves may take, in all, once the test is done:
+    /// the longest, the old waiter's 20 turns of 50 ms with 260 ms between them, takes about
+    /// 6.2 s from its start.
+    const ENDING_LIMIT: Duration = Duration::from_secs(30);
+
+    impl Helpers {
+        /// Starts a helper with `settings`, its output in `out`, and gives its index.
+        fn start(&mut self, settings: &[(&str, String)], out: &Path) -> usize {
+            let setting = |name: &str| {
+                settings
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_default()
+            };
+            let ending = match setting(MODE).as_str() {
+                "hold" | "starts" => Ending::Held,
+                _ => Ending::ByItself,
+            };
+            self.0.push(Helper {
+                child: start_helper_process(settings, out),
+                label: setting(LABEL),
+                ending,
+            });
+            self.0.len() - 1
+        }
+
+        /// The process ID of helper `i`.
+        fn id(&self, i: usize) -> u32 {
+            self.0[i].child.id()
+        }
+
+        /// Kills helper `i` outright and waits for it to end. Only while it cannot be exiting.
+        fn kill(&mut self, i: usize) {
+            self.0[i].ending = Ending::Stopped;
+            self.0[i].child.kill().unwrap();
+            wait_for_exit(&mut self.0[i].child);
+        }
+
+        /// Sends `name` to helper `i`. Only while it cannot be exiting.
+        fn signal(&mut self, i: usize, name: &str) {
+            self.0[i].ending = Ending::Stopped;
+            signal(self.id(i), name);
+        }
+
+        /// Waits up to [`TAKE_LIMIT`] for helper `i` to end.
+        fn wait_for_exit(&mut self, i: usize) {
+            wait_for_exit(&mut self.0[i].child);
+        }
+
+        /// Waits up to [`TAKE_LIMIT`] each for every helper to end.
+        fn wait_for_all(&mut self) {
+            for helper in &mut self.0 {
+                wait_for_exit(&mut helper.child);
+            }
+        }
+    }
 
     impl Drop for Helpers {
         fn drop(&mut self) {
-            for child in &mut self.0 {
-                let _ = child.kill();
-                let _ = child.wait();
+            if thread::panicking() {
+                for helper in &mut self.0 {
+                    let _ = helper.child.kill();
+                    let _ = helper.child.wait();
+                }
+                return;
             }
+            // Held helpers first: a waiter could be waiting behind one.
+            for helper in self.0.iter_mut().filter(|h| h.ending != Ending::ByItself) {
+                let _ = helper.child.kill();
+                let _ = helper.child.wait();
+            }
+            let until = Instant::now() + ENDING_LIMIT;
+            let mut wrong = Vec::new();
+            for helper in self.0.iter_mut().filter(|h| h.ending == Ending::ByItself) {
+                while matches!(helper.child.try_wait(), Ok(None)) && Instant::now() < until {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                if matches!(helper.child.try_wait(), Ok(None)) {
+                    let _ = helper.child.kill();
+                }
+                match helper.child.wait() {
+                    Ok(status) if status.success() => {}
+                    Ok(status) => wrong.push(format!(
+                        "helper {:?} (process {}) {}",
+                        helper.label,
+                        helper.child.id(),
+                        how_it_ended(status)
+                    )),
+                    Err(e) => wrong.push(format!(
+                        "helper {:?} (process {}): {e}",
+                        helper.label,
+                        helper.child.id()
+                    )),
+                }
+            }
+            assert!(
+                wrong.is_empty(),
+                "a helper meant to end by itself did not end by itself, with status 0 (TASKS item \
+                 349): {}",
+                wrong.join("; ")
+            );
+        }
+    }
+
+    /// How a process ended, in words: the signal that killed it, or its exit status.
+    fn how_it_ended(status: ExitStatus) -> String {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            if let Some(signal) = status.signal() {
+                return format!("was killed by signal {signal}");
+            }
+        }
+        match status.code() {
+            Some(code) => format!("exited with status {code}"),
+            None => format!("ended: {status}"),
         }
     }
 
     /// Starts this test binary again, running the ignored test [`helper`] with `settings` in its
     /// environment and its output in `out`. Every test that needs a process of its own starts it
-    /// here, the one place `xtask` names itself in a test (the host-tools gate's `SELF_RUNS`,
-    /// decision item 310).
+    /// here, through [`Helpers::start`], the one place `xtask` names itself in a test (the
+    /// host-tools gate's `SELF_RUNS`, decision item 310).
     fn start_helper_process(settings: &[(&str, String)], out: &Path) -> Child {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
@@ -648,7 +788,7 @@ mod tests {
             (LABEL, label.to_string()),
         ];
         settings.extend(extra.iter().cloned());
-        helpers.0.push(start_helper_process(&settings, &out));
+        helpers.start(&settings, &out);
         wait_for_line(
             &out,
             "xtask: waiting for the machine",
@@ -787,12 +927,6 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(20));
         }
-    }
-
-    /// Kills `child` outright and waits for it to end.
-    fn kill(child: &mut Child) {
-        child.kill().unwrap();
-        wait_for_exit(child);
     }
 
     /// The process every multi-process test below starts. `new` and `old` take `TURNS` turns (one
@@ -1046,7 +1180,7 @@ mod tests {
             })
             .collect();
         // The holder is this process; the first in the queue is a, a process of its own.
-        let (me, a) = (std::process::id(), helpers.0[0].id());
+        let (me, a) = (std::process::id(), helpers.id(0));
         let holder_said =
             format!("xtask: waiting for the machine: process {me}, `cargo xtask boot-matrix` in ");
         assert!(
@@ -1071,10 +1205,10 @@ mod tests {
         let holder = take_within(&path, "boot-matrix", None).0;
         let mut helpers = Helpers::default();
         start_waiter(&mut helpers, &path, "new", "a", &[]);
-        let a = helpers.0[0].id();
+        let a = helpers.id(0);
         // a stopped (Ctrl-Z) at the head of the queue, and the machine let go: the limit this
         // design accepts, which the report must not blame on some other run.
-        signal(a, "STOP");
+        helpers.signal(0, "STOP");
         drop(holder);
         let out = start_waiter(&mut helpers, &path, "new", "b", &[]);
         let line = wait_for_line(
@@ -1089,8 +1223,8 @@ mod tests {
             )),
             "{line}"
         );
-        // a killed, b goes on.
-        kill(&mut helpers.0[0]);
+        // a, still stopped, killed; b goes on.
+        helpers.kill(0);
         let order = turns_in_order(&path.with_extension("log"), 1, Duration::from_secs(5));
         assert_eq!(order, ["b"]);
     }
@@ -1225,13 +1359,13 @@ mod tests {
         let path = lock_file("goes-with-the-process.lock");
         let out = path.with_extension("hold.out");
         let mut helpers = Helpers::default();
-        helpers.0.push(start_helper_process(
+        helpers.start(
             &[
                 (LOCK, path.display().to_string()),
                 (MODE, "hold".to_string()),
             ],
             &out,
-        ));
+        );
         wait_for_line(&out, "holding", Duration::from_secs(10));
         let file = OpenOptions::new()
             .read(true)
@@ -1271,16 +1405,15 @@ mod tests {
             start_waiter(&mut helpers, &path, "new", label, &[]);
         }
         assert_eq!(live_tickets(&path), 4);
-        // b killed outright, c interrupted as Ctrl-C would.
-        kill(&mut helpers.0[1]);
-        signal(helpers.0[2].id(), "INT");
-        wait_for_exit(&mut helpers.0[2]);
+        // b killed outright, c interrupted as Ctrl-C would, each while it waits behind this
+        // test's turn.
+        helpers.kill(1);
+        helpers.signal(2, "INT");
+        helpers.wait_for_exit(2);
         drop(holder);
         let order = turns_in_order(&path.with_extension("log"), 2, Duration::from_secs(5));
         assert_eq!(order, ["a", "d"]);
-        for child in &mut helpers.0 {
-            wait_for_exit(child);
-        }
+        helpers.wait_for_all();
         assert!(
             numbered(&queue_dir(&path)).unwrap().is_empty(),
             "a dead ticket was left in the queue"
@@ -1295,8 +1428,9 @@ mod tests {
         for label in ["a", "b"] {
             start_waiter(&mut helpers, &path, "new", label, &[]);
         }
-        // a is first, so it is trying the lock every poll; b waits behind it.
-        kill(&mut helpers.0[0]);
+        // a is first, so it is trying the lock every poll, which this test holds; b waits behind
+        // it.
+        helpers.kill(0);
         drop(holder);
         let order = turns_in_order(&path.with_extension("log"), 1, Duration::from_secs(5));
         assert_eq!(order, ["b"]);
@@ -1308,13 +1442,13 @@ mod tests {
         let holder = take_within(&path, "boot-matrix", None).0;
         let out = path.with_extension("starts.out");
         let mut helpers = Helpers::default();
-        helpers.0.push(start_helper_process(
+        helpers.start(
             &[
                 (LOCK, path.display().to_string()),
                 (MODE, "starts".to_string()),
             ],
             &out,
-        ));
+        );
         let line = wait_for_line(&out, "started ", Duration::from_secs(10));
         let program: u32 = line.trim_start_matches("started ").parse().unwrap();
         let waiting = live_tickets(&path);

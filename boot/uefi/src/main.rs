@@ -75,8 +75,6 @@ const KERNEL_PATH: &str = "\\EFI\\INTUENCE\\KERNEL.VNBF";
 const MAX_KERNEL_FILE: u64 = 64 << 20;
 /// Kernel stack: 64 KiB.
 const STACK_PAGES: usize = 16;
-/// Extra memory-map descriptors to allow for allocations made after the size probe.
-const MAP_SLACK: usize = 32;
 const PAGE: usize = 4096;
 const DEVELOPER_MODE: bool = cfg!(feature = "developer-mode");
 /// The kernel stack's and the boot info's memory type in every loader: `EfiLoaderData`, not B3's
@@ -454,21 +452,28 @@ fn boot(
     let stack = stack + PAGE as u64;
     let (probe_size, descriptor_size) = probe_memory_map(&bs)
         .map_err(|s| fail(out, s, format_args!("cannot size the memory map: {s:?}")))?;
-    let capacity = probe_size / descriptor_size.max(1) + MAP_SLACK;
     let segments_bytes = MAX_KERNEL_SEGMENTS as usize * size_of::<KernelSegment>();
     let cit_bytes = MAX_CIT_ROOTS * size_of::<CitRoot>();
     // After the region array, the secret area the kernel is handed (boot info 0.6): the seed
     // for its generator, then the value its stacks' region is placed from.
-    let info_bytes = size_of::<BootInfo>()
-        + segments_bytes
-        + cit_bytes
-        + capacity * size_of::<MemoryRegion>()
-        + BOOT_SECRET_LEN as usize;
+    let around = size_of::<BootInfo>() + segments_bytes + cit_bytes + BOOT_SECRET_LEN as usize;
+    // TASKS item 341: the sizes the firmware's report gives are each computed checked, and a
+    // size past 2^64 refuses the boot, so the boot manager can fall back, rather than stopping.
+    let sizes = memmap::map_sizes(probe_size, descriptor_size, around).ok_or_else(|| {
+        fail(
+            out,
+            Status::LOAD_ERROR,
+            format_args!(
+                "the memory map the firmware reports is too large to hold: {probe_size} bytes in descriptors of {descriptor_size} bytes"
+            ),
+        )
+    })?;
+    let capacity = sizes.capacity;
+    let info_bytes = sizes.info_bytes;
     let info_pages = info_bytes.div_ceil(PAGE);
     let info_addr = allocate(&bs, BOOT_INFO_TYPE, info_pages)
         .map_err(|s| fail(out, s, format_args!("cannot allocate the boot info")))?;
-    let map_bytes = probe_size + MAP_SLACK * descriptor_size;
-    let map_pages = map_bytes.div_ceil(PAGE);
+    let map_pages = sizes.map_bytes.div_ceil(PAGE);
     let map_addr = allocate(&bs, memory_type::LOADER_DATA, map_pages).map_err(|s| {
         fail(
             out,
@@ -640,7 +645,15 @@ fn boot(
             format_args!("cannot allocate the page-table pool ({pool_pages} pages)"),
         )
     })?;
-    let seed_addr = regions_addr + (capacity * size_of::<MemoryRegion>()) as u64;
+    let seed_addr = sizes.after_regions(regions_addr).ok_or_else(|| {
+        fail(
+            out,
+            Status::LOAD_ERROR,
+            format_args!(
+                "the boot info's allocation at {info_addr:#x} ({info_pages} pages) passes 2^64"
+            ),
+        )
+    })?;
     // The bisection mode counts this map's OS-defined types: the last it translates before its
     // last line (Amendment 6, step 2; ruling Q6 of TASKS item 131).
     #[cfg(intuence_bench_bisect)]

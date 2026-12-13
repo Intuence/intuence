@@ -341,7 +341,14 @@ impl<'a> TablePool<'a> {
     /// Tables handed out so far, with any `allocate_table` spent because its address would have
     /// passed 2^64, which no run the callers give has (TASKS item 22).
     pub fn used(&self) -> usize {
-        self.first.used + self.more.as_ref().map_or(0, |run| run.used)
+        // Each run's count is at most its slice's length, so at most `isize::MAX / 4096` tables,
+        // and the sum of two is far below `usize::MAX`: the clamp never acts. A plain `+` would put
+        // an overflow check here, which the no-panic check refuses in this crate's code wherever it
+        // is compiled (TASKS item 337). The Founder session accepted this saturation, W1, on
+        // 2026-12-13 (owner item 440).
+        self.first
+            .used
+            .saturating_add(self.more.as_ref().map_or(0, |run| run.used))
     }
 
     /// Tables still free.
@@ -369,9 +376,39 @@ impl TableMemory for TablePool<'_> {
     }
 }
 
-/// Index of `virt` in the table at `level` (0: page table, 3: PML4).
+/// The shift of `level`'s index in a virtual address, and the bytes one of its entries maps: 12
+/// and 4 KiB at level 0 (a page table), 21 and 2 MiB at 1, 30 and 1 GiB at 2, and 39 and 512 GiB
+/// at 3 (the PML4). `None` above the PML4, where no walk goes: every walk counts down from 3, and
+/// [`AddressSpace::leaf`] gives at most 2. A table, in place of `12 + 9 * level` and
+/// `PAGE << (9 * level)`, whose overflow checks the no-panic check refuses in this crate's code
+/// wherever it is compiled, the kernel and the loader included (TASKS item 337).
+const fn geometry(level: u32) -> Option<(u32, u64)> {
+    match level {
+        0 => Some((12, PAGE)),
+        1 => Some((21, LARGE_PAGE)),
+        2 => Some((30, 1 << 30)),
+        3 => Some((39, 1 << 39)),
+        _ => None,
+    }
+}
+
+/// Index of `virt` in the table at `level` (0: page table, 3: PML4), as the tests' reference
+/// walk and the proofs write it, for levels 0 to 3 alone. The library itself uses
+/// [`slot_index`].
+#[cfg(any(test, kani))]
 const fn index(virt: u64, level: u32) -> usize {
     ((virt >> (12 + 9 * level)) & 0x1FF) as usize
+}
+
+/// Index of `virt` in the table at `level` (0: page table, 3: PML4); `None` above the PML4.
+const fn slot_index(virt: u64, level: u32) -> Option<usize> {
+    match geometry(level) {
+        Some((shift, _)) => match virt.checked_shr(shift) {
+            Some(above) => Some((above & 0x1FF) as usize),
+            None => None,
+        },
+        None => None,
+    }
 }
 
 /// True if bits 63:47 of `virt` are all equal (48-bit, 4-level paging).
@@ -394,7 +431,7 @@ pub fn kernel_half_is_complete(entries: &[u64; ENTRIES / 2]) -> bool {
 /// The entry for `virt` at `level` in the table at `table`.
 fn slot(mem: &impl TableMemory, table: u64, virt: u64, level: u32) -> Result<&AtomicU64, MapError> {
     mem.table(table)
-        .and_then(|t| t.get(index(virt, level)))
+        .and_then(|t| t.get(slot_index(virt, level)?))
         .ok_or(MapError::UnknownTable(table))
 }
 
@@ -441,15 +478,27 @@ fn sizes_below(
     let Some(entries) = mem.table(table) else {
         return;
     };
-    let span = PAGE << (9 * level);
+    let Some((_, span)) = geometry(level) else {
+        return;
+    };
     for (i, entry) in entries.iter().enumerate() {
-        let mut at = base + i as u64 * span;
+        // Entry `i` maps from `base + i * span`, and the table's last entry ends at 2^64 at most,
+        // so neither this sum nor the last byte's below can overflow. Each is checked all the same
+        // (TASKS item 337): one that could would end this table's census.
+        let Some(mut at) = (i as u64)
+            .checked_mul(span)
+            .and_then(|offset| base.checked_add(offset))
+        else {
+            return;
+        };
         if level == 3 && i >= ENTRIES / 2 {
             // The kernel half: bits 63:48 copy bit 47.
             at |= 0xFFFF_0000_0000_0000;
         }
-        // The entry's last byte: no overflow, since `at` is at most 2^64 - `span`.
-        if at + (span - 1) < first || at > last {
+        let Some(end) = span.checked_sub(1).and_then(|low| at.checked_add(low)) else {
+            return;
+        };
+        if end < first || at > last {
             continue;
         }
         let value = entry.load(Ordering::Relaxed);
@@ -525,7 +574,7 @@ impl AddressSpace {
     /// Only for the kernel's own address space, once, before any copy is taken. On
     /// [`MapError::OutOfMemory`] the entries already made stay, and a later call makes the rest.
     pub fn reserve_upper_half(&mut self, mem: &mut impl TableMemory) -> Result<u32, MapError> {
-        let mut made = 0;
+        let mut made = 0u32;
         for index in ENTRIES / 2..ENTRIES {
             let entry = mem
                 .table(self.root)
@@ -539,7 +588,8 @@ impl AddressSpace {
                 .and_then(|t| t.get(index))
                 .ok_or(MapError::UnknownTable(self.root))?
                 .store(table | PRESENT | WRITABLE, Ordering::Relaxed);
-            made += 1;
+            // At most 256, one for each entry of the PML4's upper half (TASKS item 337).
+            made = made.checked_add(1).ok_or(MapError::Overflow)?;
         }
         Ok(made)
     }
@@ -621,7 +671,11 @@ impl AddressSpace {
                     made = made.saturating_add(1);
                 }
             }
-            at += LARGE_PAGE;
+            // Past 2^64 there is no further 2 MiB to make tables for (TASKS item 337).
+            match at.checked_add(LARGE_PAGE) {
+                Some(next) => at = next,
+                None => break,
+            }
         }
         Ok(made)
     }
@@ -767,37 +821,66 @@ impl AddressSpace {
         if virt.checked_add(bytes).is_none() || phys.checked_add(bytes).is_none() {
             return Err(MapError::Overflow);
         }
+        // Every offset below stays under `bytes`, a multiple of 4 KiB, and a 2 MiB leaf is taken
+        // only where 2 MiB remain, so with the two sums just checked no sum, difference or count
+        // here can overflow. Each is checked all the same, into `Overflow`, since the no-panic
+        // check refuses an overflow check in this crate's code wherever it is compiled, the kernel
+        // and the loader included (TASKS item 337).
         // Whether the leaf at offset `at` is a 2 MiB one, for mapping it and for undoing it.
-        let is_large = |at: u64| {
-            (virt + at).is_multiple_of(LARGE_PAGE)
-                && (phys + at).is_multiple_of(LARGE_PAGE)
-                && bytes - at >= LARGE_PAGE
-        };
-        let (mut small, mut large) = (0, 0);
-        let mut done = 0;
-        while done < bytes {
-            let (v, p) = (virt + done, phys + done);
-            let mapped = if is_large(done) {
-                self.map_large(mem, v, p, attributes)
-            } else {
-                self.map(mem, v, p, attributes)
-            };
-            if let Err(error) = mapped {
-                let mut undone = 0;
-                while undone < done {
-                    // Each of these is a leaf this call just mapped: nothing else can have
-                    // removed it under the caller's lock.
-                    let _ = self.unmap(mem, virt + undone);
-                    undone += if is_large(undone) { LARGE_PAGE } else { PAGE };
-                }
-                return Err(error);
+        let is_large = |at: u64| match (
+            virt.checked_add(at),
+            phys.checked_add(at),
+            bytes.checked_sub(at),
+        ) {
+            (Some(v), Some(p), Some(left)) => {
+                v.is_multiple_of(LARGE_PAGE) && p.is_multiple_of(LARGE_PAGE) && left >= LARGE_PAGE
             }
-            if is_large(done) {
-                large += 1;
-                done += LARGE_PAGE;
-            } else {
-                small += 1;
-                done += PAGE;
+            _ => false,
+        };
+        let step = |at: u64| if is_large(at) { LARGE_PAGE } else { PAGE };
+        let (mut small, mut large) = (0u64, 0u64);
+        let mut done = 0u64;
+        while done < bytes {
+            let big = is_large(done);
+            let count = if big { large } else { small };
+            let mapped = match (
+                virt.checked_add(done),
+                phys.checked_add(done),
+                done.checked_add(step(done)),
+                count.checked_add(1),
+            ) {
+                (Some(v), Some(p), Some(next), Some(count)) => if big {
+                    self.map_large(mem, v, p, attributes)
+                } else {
+                    self.map(mem, v, p, attributes)
+                }
+                .map(|()| (next, count)),
+                _ => Err(MapError::Overflow),
+            };
+            match mapped {
+                Ok((next, count)) => {
+                    if big {
+                        large = count;
+                    } else {
+                        small = count;
+                    }
+                    done = next;
+                }
+                Err(error) => {
+                    let mut undone = 0u64;
+                    while undone < done {
+                        // Each of these is a leaf this call just mapped: nothing else can have
+                        // removed it under the caller's lock.
+                        let (Some(at), Some(next)) =
+                            (virt.checked_add(undone), undone.checked_add(step(undone)))
+                        else {
+                            break;
+                        };
+                        let _ = self.unmap(mem, at);
+                        undone = next;
+                    }
+                    return Err(error);
+                }
             }
         }
         Ok((small, large))
@@ -839,9 +922,10 @@ impl AddressSpace {
     pub fn translate(&self, mem: &impl TableMemory, virt: u64) -> Option<Translation> {
         let (entry, level) = self.leaf(mem, virt)?;
         let value = entry.load(Ordering::Relaxed);
-        let size = PAGE << (9 * level);
+        let (_, size) = geometry(level)?;
+        let low = size.checked_sub(1)?;
         Some(Translation {
-            phys: (value & ADDRESS & !(size - 1)) | (virt & (size - 1)),
+            phys: (value & ADDRESS & !low) | (virt & low),
             size,
             writable: value & WRITABLE != 0,
             executable: value & NO_EXECUTE == 0,
@@ -956,12 +1040,14 @@ impl AddressSpace {
     /// tables are live.
     pub fn unmap(&mut self, mem: &mut impl TableMemory, virt: u64) -> Result<u64, MapError> {
         let (entry, level) = self.leaf(mem, virt).ok_or(MapError::NotMapped(virt))?;
-        let size = PAGE << (9 * level);
+        // `leaf` gives a level of at most 2, so neither of these refuses (TASKS item 337).
+        let (_, size) = geometry(level).ok_or(MapError::NotMapped(virt))?;
+        let low = size.checked_sub(1).ok_or(MapError::NotMapped(virt))?;
         if !virt.is_multiple_of(size) {
             return Err(MapError::Misaligned(virt));
         }
         let value = entry.swap(0, Ordering::Relaxed);
-        Ok(value & ADDRESS & !(size - 1))
+        Ok(value & ADDRESS & !low)
     }
 }
 

@@ -502,8 +502,9 @@ fn listing(selection: &[&str]) -> Result<Vec<Process>> {
         .collect())
 }
 
-/// What `ps` lists with `selection` in the columns `columns`, in UTC and the C locale.
-fn ps(selection: &[&str], columns: &str) -> Result<String> {
+/// What `ps` lists with `selection` in the columns `columns`, in UTC and the C locale, which are
+/// set for that command alone. `start_file` reads start.sh's own process with it too.
+pub(crate) fn ps(selection: &[&str], columns: &str) -> Result<String> {
     let said = system::run(
         Command::new("ps")
             .args(selection)

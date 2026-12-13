@@ -194,6 +194,10 @@ pub enum Ending {
     Quit,
     /// The start's process group gets SIGINT, as Control+C in its terminal sends.
     Interrupt,
+    /// start.sh's own process alone gets SIGINT, once `start_file` has found it in the terminal
+    /// that `script` made and checked it (TASKS item 340). It stands in for a Control+C that QEMU
+    /// does not act on. If start.sh cannot be found for sure, no signal goes.
+    StartFileOnly,
 }
 
 /// What one start showed.
@@ -266,8 +270,13 @@ pub struct Seen {
     /// From the start until the answer was typed, if one was.
     pub answered: Option<Duration>,
     /// Whether the start was given Control+C: typed in its terminal, or its signal sent to its
-    /// group (T15).
+    /// group (T15), or to start.sh's own process alone (TASKS item 340).
     pub interrupted: bool,
+    /// For [`Ending::StartFileOnly`]: start.sh's own process number, to which SIGINT went alone,
+    /// or why no signal went. `None` if that ending never came (TASKS item 340).
+    pub start_file: Option<std::result::Result<u32, crate::start_file::Unsure>>,
+    /// Whether the start did not end when asked, so the tool ended its group (TASKS item 340).
+    pub ended_by_tool: bool,
 }
 
 /// The package, unpacked once for the starts that share a folder.
@@ -556,12 +565,24 @@ fn watched(
                     seen.interrupted = true;
                     let _ = started.signal("INT");
                 }
+                // To start.sh alone, only once it is found for sure; otherwise nothing is sent. If
+                // this tool cannot tell whether the signal went, the run ends with that error.
+                Some(Ending::StartFileOnly) => {
+                    let signalled = match crate::start_file::find(folder, started.group, seen.qemu)
+                    {
+                        Ok(found) => found.interrupt()?.map(|()| found.pid()),
+                        Err(unsure) => Err(unsure),
+                    };
+                    seen.interrupted = signalled.is_ok();
+                    seen.start_file = Some(signalled);
+                }
                 None => {}
             }
             seen.status = started.wait(Duration::from_secs(20))?;
             if seen.status.is_none() {
                 seen.trouble
                     .push("the start did not end when asked: its group was ended".to_owned());
+                seen.ended_by_tool = true;
                 seen.status = started.end()?;
             }
         } else {

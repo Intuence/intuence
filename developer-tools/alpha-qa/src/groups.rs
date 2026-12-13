@@ -16,7 +16,7 @@ use crate::report::{Outcome, Report};
 use crate::screens::{self, Last, Screens};
 use crate::shim::{self, Change};
 use crate::start::{self, Answer, Ending, Hold, HoldFrom, Plan, Seen, Unpacked};
-use crate::system;
+use crate::system::{self, Reach};
 use crate::{Error, PRODUCT, Result, error};
 
 /// The letters built in: the glyphs the pages use.
@@ -209,6 +209,8 @@ struct Context<'a> {
     hash: String,
     /// The result of an ordinary start without a window in this run, to hold others against.
     baseline: Option<String>,
+    /// Whether Control+C's signal reaches the starts of this run, checked once before them (T15).
+    control_c: Reach,
 }
 
 impl Context<'_> {
@@ -218,6 +220,31 @@ impl Context<'_> {
 
     fn check(&mut self, test: &str, passed: bool, seen: impl Into<String>) -> Result<()> {
         self.report.check(&mut self.out, test, passed, seen)
+    }
+
+    /// [`Context::check`] for a test whose start may have been given Control+C (`interrupted`),
+    /// decided by [`control_c_row`] (T15).
+    fn check_control_c(
+        &mut self,
+        test: &str,
+        interrupted: bool,
+        passed: bool,
+        seen: impl Into<String>,
+    ) -> Result<()> {
+        let (outcome, seen) =
+            control_c_row(&self.control_c, test, interrupted, passed, seen.into());
+        self.add(test, outcome, seen)
+    }
+
+    /// Whether the start of `test`, which always gives it Control+C, is not made, because its
+    /// result could not count in this run: it is then given as not run, with the reason (T15).
+    fn control_c_skips(&mut self, test: &str) -> Result<bool> {
+        let (outcome, why) = control_c_row(&self.control_c, test, true, false, String::new());
+        if outcome == Outcome::NotRun {
+            self.add(test, outcome, why)?;
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     fn note(&mut self, words: &str) -> Result<()> {
@@ -353,6 +380,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         out,
         hash: String::new(),
         baseline: None,
+        control_c: system::control_c(),
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -379,6 +407,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         cx.out,
         "One AI session wrote this tool and ran it; no person has reviewed these results."
     )?;
+    writeln!(cx.out, "Control+C: {}", control_c_words(&cx.control_c))?;
     let before = host_checks::snapshot(&host_checks::places());
     for &group in &run.groups {
         writeln!(cx.out, "== group {}", group.name())?;
@@ -697,6 +726,7 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     )?;
     pages(cx, &seen, ", in a window", false)?;
     // F2: ended while it starts, by its window and by Control+C.
+    let mut broken_off = 0;
     for (label, how, words) in [
         (
             "F2, its window closed",
@@ -709,6 +739,9 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             "SIGINT to the start's process group, as Control+C sends",
         ),
     ] {
+        if cx.control_c_skips(label)? {
+            continue;
+        }
         let mut plan = Plan::in_window();
         plan.end_on_page_one = Some((10, how));
         let seen = cx.start(
@@ -716,9 +749,11 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             &plan,
             &label.replace([' ', ',', '+'], "-").to_ascii_lowercase(),
         )?;
+        broken_off += 1;
         let readable = seen.record.kernel().count() > 0;
-        cx.check(
+        cx.check_control_c(
             label,
+            seen.interrupted,
             seen.first_page.is_some() && !seen.qemu_left && readable,
             format!(
                 "{words} while page 1 was up: {}; the record has {} lines and is readable up to there",
@@ -736,7 +771,16 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     cx.check(
         "G3",
         seen.record.finished() && seen.record.result().map(str::to_owned) == baseline,
-        format!("after two starts broken off: {}", ended_words(&seen)),
+        format!(
+            "after {} broken off: {}",
+            // F2's two starts, less one not made because Control+C reaches no start (T15).
+            match broken_off {
+                0 => "no start",
+                1 => "one start",
+                _ => "two starts",
+            },
+            ended_words(&seen)
+        ),
     )?;
     // G4: the folder moved, started, then deleted.
     let moved = cx.folder("moved")?;
@@ -1326,8 +1370,9 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             let record = says(&seen.record.text());
             let screen = seen.final_screen.as_ref().is_some_and(|s| says(&s.text()));
             let terminal = says(&seen.terminal);
-            cx.check(
+            cx.check_control_c(
                 &format!("E5, {mib} MiB, {way}"),
+                seen.interrupted,
                 record && terminal,
                 format!(
                     "with {mib} MiB: the record {}, the screen at the end {}, and the terminal {}{}; its last words {:?}",
@@ -1390,8 +1435,9 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
             s.text()
                 .contains("To leave at any time, close this window.")
         });
-        cx.check(
+        cx.check_control_c(
             "E11",
+            seen.interrupted,
             seen.first.is_some() && leave && !seen.qemu_left && seen.last_page.is_none(),
             format!(
                 "the dots stopped for 60 s; page 1 still says how to leave; Control+C ended it, and {}",
@@ -2188,6 +2234,59 @@ const FULL_SCREEN_TESTS: [&str; 9] = [
     "full screen, as a person sees it",
 ];
 
+/// The tests whose result rests on how their start answers Control+C's signal, whether it is
+/// typed in its terminal (byte 3) or sent to its group: in a run where Control+C reaches no start,
+/// each is not run, with [`CONTROL_C_IGNORED`] (T15, as the Founder ruled). Which tests count is
+/// decided here alone. E3's two are not among them: their result reads only the record from
+/// before Control+C.
+const CONTROL_C_TESTS: &[&str] = &[
+    FULL_SCREEN_TESTS[4],
+    FULL_SCREEN_TESTS[5],
+    FULL_SCREEN_TESTS[6],
+    "F2, Control+C",
+    "E11",
+    "E5, 64 MiB, with --headless",
+    "E5, 96 MiB, with --headless",
+];
+
+/// Why a test of [`CONTROL_C_TESTS`] is not run when Control+C reaches no start (T15).
+const CONTROL_C_IGNORED: &str = "Control+C's signal is ignored in this run. alpha-qa was started with it ignored, as a script's background job (started with &) is, and every start inherits that, so none could stop on Control+C. Start alpha-qa in the foreground of a terminal to run this test.";
+
+/// The result of `test`: as `passed` and `seen` say, unless its start was given Control+C
+/// (`interrupted`) in a run where Control+C reaches no start and `test` is one of
+/// [`CONTROL_C_TESTS`]. It is then not run, with [`CONTROL_C_IGNORED`], whether it passed or not.
+/// Only the check's own shell decides whether Control+C reaches a start, never what a start file
+/// does: a start file whose trap is broken is judged, and FAILED. A check that could not tell
+/// leaves every test judged.
+fn control_c_row(
+    reach: &Reach,
+    test: &str,
+    interrupted: bool,
+    passed: bool,
+    seen: String,
+) -> (Outcome, String) {
+    if *reach == Reach::Ignored && interrupted && CONTROL_C_TESTS.contains(&test) {
+        (Outcome::NotRun, CONTROL_C_IGNORED.to_owned())
+    } else if passed {
+        (Outcome::Passed, seen)
+    } else {
+        (Outcome::Failed, seen)
+    }
+}
+
+/// The results' heading line on Control+C, after its check (T15).
+fn control_c_words(reach: &Reach) -> String {
+    match reach {
+        Reach::Reaches => "reaches the starts this tool makes".to_owned(),
+        Reach::Ignored => {
+            "ignored in this run, so the tests whose result rests on it are not run".to_owned()
+        }
+        Reach::Unknown(why) => {
+            format!("could not be checked ({why}); the tests that use it are judged as they come")
+        }
+    }
+}
+
 /// A start that fills a Mac's screen (item 473; `ALPHA_SCREENS.md`, "A start that fills a
 /// Mac's screen"). This tool never fills the screen: the stand-in gives QEMU `-display none`
 /// whenever the start file asks for `full-screen=on`, so what is tested is the start file's
@@ -2255,6 +2354,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         (FULL_SCREEN_TESTS[3], Answer::End),
         (FULL_SCREEN_TESTS[4], Answer::Interrupt),
     ] {
+        if cx.control_c_skips(test)? {
+            continue;
+        }
         let mut plan = Plan::off_screen();
         plan.options = vec!["--full-screen".to_owned()];
         plan.answer = Some(answer);
@@ -2263,8 +2365,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             .iter()
             .all(|l| seen.terminal.contains(l));
         let stopped = seen.terminal.contains(&stopped_line);
-        cx.check(
+        cx.check_control_c(
             test,
+            seen.interrupted,
             seen.answered.is_some() && lines && stopped && seen.qemu.is_none(),
             format!(
                 "{}; the three lines before it {}; then {}; {}",
@@ -2292,6 +2395,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
     }
     // Enter, then Control+C while page 1 is up, and then on the last page.
     for (test, on_page_one) in [(FULL_SCREEN_TESTS[5], true), (FULL_SCREEN_TESTS[6], false)] {
+        if cx.control_c_skips(test)? {
+            continue;
+        }
         let mut plan = Plan::off_screen();
         plan.options = vec!["--full-screen".to_owned()];
         plan.answer = Some(Answer::Enter);
@@ -2326,8 +2432,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             let stopped = seen.terminal.lines().any(|l| l.trim() == "Stopped.")
                 && seen.terminal.contains("Did it end by itself")
                 && !seen.terminal.contains(&not_started);
-            cx.check(
+            cx.check_control_c(
                 test,
+                seen.interrupted,
                 asked && first_ok && stopped && !seen.qemu_left,
                 format!(
                     "{asked_words}; page 1 {}; Control+C typed in its terminal: {}; {left}",
@@ -2349,8 +2456,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
                 .record
                 .result()
                 .is_some_and(|r| seen.terminal.contains(r));
-            cx.check(
+            cx.check_control_c(
                 test,
+                seen.interrupted,
                 asked && first_ok && last_ok && result && !seen.qemu_left,
                 format!(
                     "{asked_words}; page 1 {}; the last page after {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}",
@@ -2522,6 +2630,181 @@ fn panicked_on_page_two(last_page_seen: bool, record: &Record) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_c_rows_are_not_run_only_where_it_cannot_reach() {
+        // The real run of TASKS item 302's T12 to T14: alpha-qa, started as a script's background
+        // job, had SIGINT ignored, and two full-screen rows said FAILED for that cause, not the
+        // package's.
+        let test = FULL_SCREEN_TESTS[4];
+        let seen = || "the start did not stop".to_owned();
+        let failed = (Outcome::Failed, seen());
+        let not_run = (Outcome::NotRun, CONTROL_C_IGNORED.to_owned());
+        // Control+C reaches the start: a start file whose trap is broken is FAILED.
+        assert_eq!(
+            control_c_row(&Reach::Reaches, test, true, false, seen()),
+            failed
+        );
+        // It is ignored in this run: not run, whether the start passed or not.
+        assert_eq!(
+            control_c_row(&Reach::Ignored, test, true, false, seen()),
+            not_run
+        );
+        assert_eq!(
+            control_c_row(&Reach::Ignored, test, true, true, seen()),
+            not_run
+        );
+        // A start that was never given Control+C, as an E5 start that ended by itself before its
+        // limit: judged, as the Founder's ruling on T15 says.
+        let e5 = "E5, 64 MiB, with --headless";
+        assert_eq!(
+            control_c_row(&Reach::Ignored, e5, false, false, seen()),
+            failed
+        );
+        assert_eq!(
+            control_c_row(&Reach::Ignored, e5, false, true, seen()),
+            (Outcome::Passed, seen())
+        );
+        // A check that could not tell leaves the test judged.
+        let unknown = Reach::Unknown("its shell could not be started".to_owned());
+        assert_eq!(control_c_row(&unknown, test, true, false, seen()), failed);
+        // E3's two, whose result reads only the record from before Control+C: judged.
+        for e3 in ["E3", "E3, an older processor"] {
+            assert_eq!(
+                control_c_row(&Reach::Ignored, e3, true, false, seen()),
+                failed
+            );
+        }
+        // The seven of the Founder's ruling: the full-screen tests that type Control+C, and F2's,
+        // E11's and E5's headless starts, which are given its signal.
+        assert_eq!(
+            CONTROL_C_TESTS.to_vec(),
+            [
+                FULL_SCREEN_TESTS[4],
+                FULL_SCREEN_TESTS[5],
+                FULL_SCREEN_TESTS[6],
+                "F2, Control+C",
+                "E11",
+                "E5, 64 MiB, with --headless",
+                "E5, 96 MiB, with --headless",
+            ]
+        );
+        // E5's names in the list are those its starts are given: the headless ones, ended at
+        // their limit by Control+C's signal, and not those in a window, closed through QEMU's
+        // monitor.
+        for mib in [64, 96] {
+            for (way, plan) in e5_plans(mib) {
+                assert_eq!(
+                    CONTROL_C_TESTS.contains(&format!("E5, {mib} MiB, {way}").as_str()),
+                    plan.at_limit == Some(Ending::Interrupt),
+                    "{way}"
+                );
+            }
+        }
+    }
+
+    /// A start file planted as the tool starts one: `commands` run by `/bin/sh` through
+    /// `wrapper`, which first sets SIGINT's disposition as a parent does, in a process group of
+    /// its own. The commands make the file given to them as `$1` once their trap is set, which
+    /// this waits for up to 5 s. Gives the start, whether its trap was set, and its folder.
+    fn planted_start_file(wrapper: &[&str], commands: &str) -> (system::Started, bool, PathBuf) {
+        let folder = system::temporary("control-c").unwrap();
+        let ready = folder.join("ready");
+        let start = system::Started::spawn(
+            std::process::Command::new(wrapper[0])
+                .args(&wrapper[1..])
+                .args(["/bin/sh", "-c", commands, "start"])
+                .arg(&ready),
+        )
+        .unwrap();
+        let since = std::time::Instant::now();
+        while !ready.exists() && since.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (start, ready.exists(), folder)
+    }
+
+    /// Control+C's signal to `start`'s group, as F2's, E11's and E5's starts are given it; then
+    /// the start ended as `start.rs` ends one that did not end when asked (`Started::end`).
+    /// Gives whether the signal was sent, whether the start stopped on it within 2 s, and whether
+    /// its group was gone within 5 s of being ended.
+    fn given_control_c(start: &mut system::Started) -> (Result<()>, bool, bool) {
+        let sent = start.signal("INT");
+        let stopped = start
+            .wait(Duration::from_secs(2))
+            .is_ok_and(|s| s.is_some());
+        let _ = start.end();
+        let since = std::time::Instant::now();
+        while system::group_alive(start.group) && since.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (sent, stopped, !system::group_alive(start.group))
+    }
+
+    #[test]
+    fn a_start_file_that_ignores_control_c_itself_stays_failed() {
+        // The Founder's control (TASKS item 302, T15): Control+C's signal reaches what the tool
+        // starts, and a start file ignores it itself, as one whose trap is broken does. From
+        // inside, that looks as a run with SIGINT ignored does. The check reads no start file and
+        // says that Control+C reaches, so the row is judged, and FAILED.
+        let wrapper = system::with_sigint("DEFAULT");
+        let reach = system::control_c_through(&wrapper);
+        assert_eq!(reach, Reach::Reaches);
+        let (mut start, trapped, folder) =
+            planted_start_file(&wrapper, r#"trap '' INT; : > "$1"; sleep 30"#);
+        let (sent, stopped, gone) = given_control_c(&mut start);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(trapped, "the start file never set its trap");
+        assert_eq!(sent, Ok(()));
+        assert!(
+            !stopped,
+            "the start file that ignores Control+C stopped on it"
+        );
+        assert!(gone, "its group was not ended");
+        let (outcome, _) = control_c_row(
+            &reach,
+            FULL_SCREEN_TESTS[5],
+            true,
+            stopped,
+            "it did not stop on Control+C".to_owned(),
+        );
+        assert_eq!(outcome, Outcome::Failed);
+    }
+
+    #[test]
+    fn an_ignored_control_c_changes_the_verdict_and_not_the_ending() {
+        // The Founder's ruling on T15: in a run where Control+C reaches no start, E11's and E5's
+        // starts are still given its signal and ended as before, and only their verdict is "not
+        // run". A start file whose trap is right, which stops on Control+C where it reaches it:
+        let commands = r#"trap "exit 130" INT; : > "$1"; sleep 30"#;
+        let reaching = system::with_sigint("DEFAULT");
+        let (mut start, trapped, folder) = planted_start_file(&reaching, commands);
+        let (_, stopped_where_it_reaches, _) = given_control_c(&mut start);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(trapped, "the start file never made its file");
+        assert!(
+            stopped_where_it_reaches,
+            "the start file did not stop on Control+C where it reaches it"
+        );
+        // Under a run that ignores it, the same start file never stops, and is ended as before.
+        let ignoring = system::with_sigint("IGNORE");
+        let reach = system::control_c_through(&ignoring);
+        let (mut start, trapped, folder) = planted_start_file(&ignoring, commands);
+        let (sent, stopped, gone) = given_control_c(&mut start);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(reach, Reach::Ignored);
+        assert!(trapped, "the start file never made its file");
+        assert_eq!(sent, Ok(()));
+        assert!(!stopped, "the start stopped on an ignored Control+C");
+        assert!(gone, "its group was not ended: the ending changed");
+        for test in ["E11", "E5, 64 MiB, with --headless"] {
+            assert_eq!(
+                control_c_row(&reach, test, true, false, "did not stop".to_owned()).0,
+                Outcome::NotRun,
+                "{test}"
+            );
+        }
+    }
 
     #[test]
     fn d9_is_not_run_where_the_firmware_gives_nothing() {

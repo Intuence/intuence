@@ -1903,6 +1903,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - A `kill` that cannot be started, or does not end within 5 s, ends the run with the tool's own error. One that exits non-zero sent nothing, and gives that "not run" (decision 1, the Founder session).
       - QEMU's last non-empty line is quoted, not judged (the coordinating session's ruling).
     - **Built** by lane D on `claude/lane-d-t340`, from `main` at `a428189d`: `102eafa9` and `11bc5001`, as PR 414. Report 7's package passed the new test; T15's broken-trap control copy failed it, through the signal path. Not on `main`. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 414, merge `eb57c92d`, on the Founder session's word (owner item 441). Its tests passed in run 49058083942. **No person has reviewed it.**
     - **Limits:**
       - between the final re-check and the signal there is a moment in which the process number could change hands. The signal is SIGINT only, to a process of the same user;
       - the identification path and both `kill` cases are proven in the suite only;
@@ -2116,6 +2117,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 297 | completed | PR 329, merge `7a44578f` |
 | 298 | completed | PR 329, merge `7a44578f` |
 | 300 | completed | PR 337, merge `89dd6fe2` |
+| 302 | completed | PRs 396, 404, 408, 410 and 411, merges `85eac19d`, `c0a94438`, `829162b8`, `4ebd9f20` and `a428189d` |
 | 305 | completed | PR 393, merge `817f517a` |
 | 314 | completed | PR 385, merge `3d469df1` |
 | 315 | completed | PR 385, merge `3d469df1` |
@@ -2125,6 +2127,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 334 | completed | PR 396, merge `85eac19d` |
 | 336 | completed | PR 400, merge `afb7dfbc` |
 | 338 | completed | PR 405, merge `3633c058` |
+| 340 | completed | PR 414, merge `eb57c92d` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

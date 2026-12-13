@@ -1895,7 +1895,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - `7b3a8049`: H8 (`index_selects_its_levels_nine_bits`) proves `slot_index`, the library's index, and that a level above the PML4 gives none. Once the old `index` became the proofs' own copy, H8 had proved that copy and not the library's code. Its control `index-reads-a-bit-too-low` now plants the bit too low in the level table's shift for level 1;
       - `4ff7819f`: the check;
       - `02bed046`: the check's map, one for each link;
-      - then the records.
+      - then the records;
+      - `ef6b4c07`, after CI's run 49076845878 stopped the paging Kani job at a control whose plant no longer compiled: three Kani controls take the root's index from `slot_index`.
 
       Commits were reordered locally, before any push, so that each fix comes before the check's two commits, which come before the records (condition 4, as the Founder session approved). Each reorder kept the tree it moved.
     - **What the check finds.**
@@ -1930,7 +1931,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - `asked_again` stays a `u32`, checked into the mark, and `Reclaim`'s fields are unchanged.
         - `intuence_frame::stack` stops, `panic!("intuence-frame: the kernel stacks' slot table broke its own invariant")`, where an operation refused and the table is broken.
       - **D5:** the kernel allocates the hint masks' words in its balancing set-up, which says "no memory for its masks" if they cannot be had.
-      - **The Loom control** `the_reclaim_role_never_refused` now accepts the model's assertion that the table is not broken, in place of `give_up`'s underflow. Three Loom controls (`slot_released_before_the_shootdown`, `no_recheck_after_a_block`, `timed_no_recheck_after_a_block`) and one Kani control (`unmap-returns-the-entry-unmasked`) plant in the changed text; what each plants is unchanged.
+      - **The Loom control** `the_reclaim_role_never_refused` now accepts the model's assertion that the table is not broken, in place of `give_up`'s underflow. Three Loom controls (`slot_released_before_the_shootdown`, `no_recheck_after_a_block`, `timed_no_recheck_after_a_block`) and four Kani controls (`unmap-returns-the-entry-unmasked`, and `unmap-clears-the-root-link`, `protect-writes-the-next-pml4-entry` and `protect-clears-the-root-link`, which `ef6b4c07` rewrote to take the root's index from `slot_index` once `index` left the library) plant in the changed text; what each plants is unchanged.
     - **The check** (`developer-tools/xtask/src/instances.rs`, at the end of `no_panic_check`):
       - **The images:** the kernel, the alpha's kernel, and the loader with no feature, with `test-trust-store` and with `developer-mode`.
       - **The loader's symbols:** it is built once more for the check alone, with lld-link's `/MAP:` at a path of its own each run. The check requires that build to be byte for byte the shipped loader.
@@ -1991,6 +1992,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **CL75, the check's cost:** `check`'s whole wall time in one warm scratch worktree, in one turn, was 1,352 s at `a428189d` and 1,402 s at `de8435eb`, +50 s (+3.7%). In the two turns before, the base took 1,452 s and 1,363 s, so the run-to-run spread is about as large as the cost. No path of the running system pays it.
     - **Role 16 read the two refusal designs on 2026-12-13** (SF-31's row): both fail closed, the broken table with the frame's stop and the loader's `LOAD_ERROR` path, and need no code change. It is one AI review; no person has reviewed them.
     - **Merged:** `main` `89df98e9` merged in on 2026-12-13, with its bullets on this item kept above. Its changes since `a428189d` touch none of this item's files but this one.
+    - **Landed** on `main` on 2026-12-13: PR 425, merge `b54390b7`, on the Founder session's word (owner item 441), after its CI run 49092108788 verified the paging Kani job's 9 harnesses and caught each of its 27 controls, the pool harness and its control within F22-1's line. **No person has reviewed it.**
 338. **The start file ends, by itself and with its reason rows, every `--headless` start that ends without the verdict (QA report 6, E5; CLAUDE.md §21, §69; TASKS item 258). Numbered by the coordinating session on 2026-12-12 at the Founder session's ruling (owner item 440) on QA report 6; lane C, plan first, before the alpha is given out.**
     - **What QA found.** `START-HERE.txt` offers `--headless`. A start that the kernel refuses (E5's 64 MiB, and E3's processor below the baseline) never ends by itself there, and Control+C prints only "Stopped.". In a window, closing it gives `start.sh`'s `unfinished` rows, which for 64 MiB name the record's figures. The record's last line holds the reason in both cases (TASKS item 264).
     - **What.** Every start that ends without the verdict, not only E5: the kernel's refusals (E3 today, and E5), a kernel panic, and the loader's refusal once TASKS item 22 lands. That one returns at once, so the plan checks what QEMU and OVMF show after the return, and whether `--headless` hangs there too. The plan names how `start.sh` learns that the start has ended and the reason rows it prints for each case, with a test for each and a control that fails without the change; a window start behaves as today.
@@ -2009,11 +2011,17 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - a planted control proves the check.
 
       If item 339 cannot be written this way, the plan says so and stops for a ruling.
-    - **The plan** was accepted by the Founder session on 2026-12-13 (owner item 440), in the frame's order, with five conditions. It is kept in lane A's scratchpad because it names the signer's source places (SHA-256 `0a9b2730…1ca70`).
-      - **Q1:** (b), one step in CI's `check` job; `rust-toolchain.toml` and CLAUDE.md §8 stay as they are.
-      - **Q2:** the dev-profile signer is TASKS item 346.
-      - **From the closed range:** signatures only, of `Result` and `run_step`. The check came to use neither the runner nor `read_file`, so that it prints no host path.
-    - **The Windows signing triple, added the same day.** `cargo xtask package-test` signs on CI's Windows runner. The owner allowed the download of the target's library, and the Founder session added it to this Mac's toolchain (owner item 440).
+    - **Planned and ruled on 2026-12-13.** Lane A's plan (SHA-256 `0a9b2730…1ca70`, kept in lane A's scratchpad, since it names the host signer's source places) was accepted by the Founder session (owner item 440). The check is a new file, `developer-tools/xtask/src/signer_overflow.rs`, called once at the end of `no_panic_check`. It emits the signer crate's release assembly for each target, with no link, decodes each overflow-panic reference's location, and fails closed on a place not pinned, a pin not seen on a target, a place it cannot read, or a build that fails. Its conditions:
+      1. one pin only, the ML-DSA signer's inverse-transform counter: any other place on any target, inlined core code included, stops the lane, and its pin waits for the Founder session's word;
+      2. from `main.rs`'s closed range, only two signatures, given by the coordinating session;
+      3. its three planted controls are shown caught on every target, by the check's own error lines;
+      4. `xtask` installs nothing: on a host without a target, the check fails closed and names the `rustup target add` command;
+      5. its `mod` line and its call go at line numbers first checked against every closed body, and the scratch arm and the plants are never committed.
+    - **The targets.** CI's `check` runs on x86-64 Linux, whose pinned toolchain had no aarch64 standard library. The Founder session chose one `rustup target add` step in `ci.yml`'s check job, with no `--toolchain`, so `rust-toolchain.toml` and CLAUDE.md §8 stay as they are. The targets are one constant in the new file, and a host test with a control holds the step against it. A first failure on CI comes back to the Founder session. `package.yml`'s Windows job signs too, since its package test builds and signs the alpha's package, so on the owner's word (2026-12-13) the constant also takes `x86_64-pc-windows-msvc`, and the Founder session added that target to this Mac's pinned toolchain. Hosts outside CI, such as `x86_64-apple-darwin`, are a named limit. The cost row is CL76.
+    - **Found while planning.** `cargo xtask` signs with the signer's dev build, which this check does not read: TASKS item 346. This item stays at the release profile, since item 346 compiles the signer's dev build as release does. The hashing the signer runs on its secrets, compiled in `intuence-crypto`, is TASKS item 347, and this item names it as a limit.
+    - **When it lands,** `signer_overflow.rs` joins lane D's closed list, since it pins the signer's source places.
+    - **From the closed range,** the check uses `Result` by its signature. It runs its own build and reads its own files, so it uses neither `run_step` nor `read_file`, and prints no host path.
+    - **The Windows stop and the pins' form.**
       - **A stop before its commit (condition 1).** Emitting the Windows assembly found one more overflow-panic place, so lane A stopped and reported it. The Founder session pinned it, on Windows only: core's `Enumerate` position count (`core/src/iter/adapters/enumerate.rs:82:9`, an addition), inlined into ML-DSA's key derivation from a seed. Its loops walk fixed-size arrays of at most 8 polynomials, so the count depends on constant lengths alone and is never an element's value.
       - **With it came the pins' form:**
         - each pin lists the targets it must be seen on, and fails if it is missing on one of them or seen on another;
@@ -2024,7 +2032,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Done on `claude/lane-a-t339`,** cut from `b54390b7`. **No person has reviewed this change.** The commits:
       - `fbe4cece`: `developer-tools/xtask/src/signer_overflow.rs`, its `mod` line (`main.rs` line 70) and its call in `no_panic_check` after the instances check (lines 9122 and 9123), and CI's step;
       - `771530e6`: the Windows triple, and the pins' form;
-      - then the records.
+      - then the records, and a merge of `main` at `c2827f4d`.
 
       An earlier records commit, `809704e6`, was never pushed. It was set aside so that the records come last.
     - **What it holds.** For its one constant of targets, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`, it emits the host signer's release assembly into a target directory of its own, with the flags `check` prints for the §59 lint's host build, and links nothing.
@@ -2064,7 +2072,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **It reads rustc's assembly of the signer crate, with one codegen unit,** not a linked binary.
       - **A reference whose place cannot be read fails the gate,** so if the compiler merged two panic blocks, the gate would fail until the reader follows that block's predecessors.
       - **Nothing measures time.**
-    - **CL76:** CI's `check` job time before and after, and the new step's own time. They come from CI's first run on the pull request. If that first run on CI's Linux host cannot emit the aarch64 or Windows assembly, it goes back to the Founder session.
+    - **CL76:** CI's `check` job time before and after, and the new step's own time, from CI's first run on the pull request.
 340. **The last-page Control+C test cannot tell a broken trap from a working one (lowest; QA's tool, TASKS item 302's T15). Numbered by the coordinating session on 2026-12-13 at the Founder session's ruling (owner item 440); lane D.**
     - **What T15 found.** At a full-screen start's last page, a start file whose INT trap is broken and one whose trap works give the same terminal, log, exit status and result, because QEMU, started with SIGINT at its default, ends by its own handling. So "full screen, Enter, to the last page, then Control+C" passing does not show that the start file's trap works.
     - **The ruling** (the Founder session, owner item 440, 2026-12-13):
@@ -2088,6 +2096,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What.** `boot/uefi/src/main.rs` lines 457, 462, 465, 470 and 643 (at `3502cf3b`; six calls, two of them at 470) take the memory map's size and descriptor size that `GetMemoryMap` reports, unbounded, so a firmware that misreports them stops the loader. Line 462 is the boot information's size, whose sum takes the map's capacity times a region's size. Each refuses with `LOAD_ERROR` instead, as `layout::build` does after item 337, so the boot manager can fall back.
     - **Tests.** A host test with a control for each, where the structure allows one. Where none can reach it, the entry says so as a limit.
     - **When.** It needs a firmware that misreports its own map, and it does not hold the alpha.
+    - **Planned and ruled on 2026-12-13.** Lane A's plan (SHA-256 `a292d7a1…68838`) was accepted by the Founder session (owner item 440), with its option (a): all six calls move to checked arithmetic, in a host-testable function of the loader's `memmap.rs`, and refuse with `LOAD_ERROR` and a line naming the reported values. The plan found that the loader's minimum descriptor size (line 1323) makes three of the six (457, 462 and 465) unreachable. They are checked all the same, so the refusal does not rest on reading that minimum together with the arithmetic, and survives a later change to it. That corrects item 337's reading of all six as reachable; the correction is recorded here, not in item 337's entry. Its conditions:
+      1. the entry says the allocations' order is unchanged, not the code's;
+      2. its seven controls each fail their own test by name and are undone, and two scratch boots each show their serial line and the `LOAD_ERROR` return, with what the firmware does after the return recorded as seen;
+      3. each loader's count of located calls in `check`'s instances line goes from 25 to 19, or each other count is explained place by place;
+      4. no boot marker or success-path line changes, line 1323's minimum stays, and lines 498, 510 and 527 stay SF-31 stops, as ruled on item 337;
+      5. the records: this entry, SF-31's loader count from 25 to 19, and the loader's provenance row;
+      6. its cost row, CL77, gives the loader's three sizes and `check`'s time.
+
+      It is built after item 339's hand-over, from `main` as it then stands.
 342. **A fast CI path for documentation-only pull requests (closed, not started; owner item 546, withdrawn). Numbered by the coordinating session on 2026-12-13 at the owner's choice of a fast check; closed the same day, when the owner kept the full check.**
     - **The conditions it carried, kept as history** (the Founder session, owner item 440):
       1. the classification fails closed, from an allowlist of paths;
@@ -2115,6 +2132,22 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **2026-12-13: built** by lane C on `claude/lane-c-t345`, from `main` at `89df98e9`, under the Founder session's word (owner item 440) on the accepted plan's option (b), given through the coordinating session: the page's line under the milestones gives "331 of the 396 standing rules", the gate's figure, and where the roadmap places the other 65, held by a test against the gate's own count. The entry under "Task contracts" holds it. **No person has reviewed it.**
     - **A coverage flake on its pull request:** the coverage job's first attempt, on an AMD EPYC 7763, reported "no profile can be merged" twice, meaning one profile could not be read, while all 46 test results were ok; the second attempt, on an Intel Xeon 6975P-C, was clean. Lane C found that this item's tests set no environment variable or working directory, start no process, and write or remove no file. If it recurs, it becomes an item.
     - **Landed** on `main` on 2026-12-13: PR 424, merge `b3078feb`, on the Founder session's word (owner item 441). **No person has reviewed it.**
+346. **`cargo xtask` signs with the dev-profile signer, whose debug assertions branch on secret-derived values (low; CLAUDE.md §59; SF-39; TASKS item 339). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane A's finding while planning item 339; lane C, plan first.**
+    - **What was seen.** The alias runs `xtask` in the dev profile (`.cargo/config.toml`), and `xtask` signs in its own process, through the packer's library. So every image `cargo xtask` signs, on a developer's machine and on CI, is signed by the host signer's dev build: optimised, but with debug assertions on. Lane A read that build's library, by names and counts only. Beside the two overflow checks the release build holds too, it holds 17 calls of the plain panic entry, from the debug assertions in the host signer's field-element and coefficient arithmetic, each a branch on a secret-derived value. The §59 lint and item 339's check read the release build only. S59-06's text and `Cargo.toml`'s comment both assumed that the dev build serves only the tests.
+    - **Role 16's reading** (SF-39, documents only, 2026-12-13): only test keys, whose private halves are public, pass through that build, and no release key exists, so no protection is missing: Low. It becomes Medium the day a key whose private half is not public would be signed through a build the checks do not read. Its premise, that `xtask` takes no signing key from a file, an argument or the environment, was confirmed in code by the coordinating session at `b54390b7`: every key `xtask` signs with is derived from a test seed compiled into it. That reading left out `main.rs`'s closed bodies; the signing function takes its key from its caller.
+    - **Role 17's reading** (the Chief Researcher, documents and configuration only, `docs/research/2026-12-13-signer-build-profiles.md`): none of the three fixes put to it makes the build that signs the build that is checked. They were the signer's dev build without debug assertions, signing through a release build, and assertions only under test. It recommended a fourth, which the Founder session chose.
+    - **The fix** (the Founder session, owner item 440): the root manifest compiles `vnbf-sign` and `intuence-crypto` as the release build does, in every profile but test, and the test profile turns their debug assertions back on. Role 16 ruled `intuence-crypto`'s hashing of the signer's secrets in scope (its Rulings, 2026-12-13). A gate in a new xtask file holds the settings, and `xtask` refuses the environment variables that would change them. Overflow checks stay at dev's default, on, with no line naming them outside `[profile.release]`, so item 22's rule in `build_settings.rs` stands as written, and the gate checks the effective value.
+    - **Planned and ruled on 2026-12-13.** Lane C's plan (SHA-256 `9ba8b64d…a733d92`) was accepted, with three additions the Founder session agreed to:
+      - `xtask` also refuses `CARGO_BUILD_RUSTFLAGS`, every `CARGO_TARGET_<triple>_RUSTFLAGS`, and `CARGO_BUILD_INCREMENTAL` unless it is false;
+      - the gate compares `lto` and `panic` at the profile's level, and holds the test profile's debug assertions on;
+      - the checkout's configuration may set no incremental key, and `rustflags` only in the two image tables.
+
+      Its evidence is on the project: both crates' compiler command lines equal in dev and release apart from the metadata hash; the test profile's `-C debug-assertions=on`; the three crates' tests passing; and their dev and release machine code compared once, on `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`. Any difference stops the lane for the Founder session. Configuration outside the checkout, `--config` and builds that bypass the alias are a named limit, which role 16 accepted while only test keys pass. `vnbf-merkle` hashes only public content and stays out. The cost row is CL78.
+    - **When it lands,** S59-06's text and `Cargo.toml`'s comment are corrected, and SF-39 closes on role 16's word, with its five items shown. Item 339's planned switch to the profile that signs is withdrawn: the checks keep reading release.
+347. **`intuence-crypto`'s hashing of the signer's secrets is read by no check (low, Medium under SF-39's condition; CLAUDE.md §59; SF-40; TASKS items 339 and 346). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from role 16's SF-40; lane A, after items 339 and 341, plan first.**
+    - **What was seen.** The host signer hashes its secrets through `intuence-crypto`: SHA-512 over the Ed25519 seed (RFC 8032), and SHAKE256 over ML-DSA's seed and its secret K (FIPS 204). Those functions compile in that crate, with its settings. Item 339's check reads only the signer crate's own code, and the §59 lint only the Ed25519 signer's, so a branch or an overflow check on a secret value there, from a later compiler or a later edit, would go unseen. No leak is shown, but the property is unproven.
+    - **What.** The checks read the functions of `intuence-crypto` to which the signer passes a secret, in release machine code for each architecture that signs, as item 339 reads the signer's own: no overflow check on a secret-derived value, each check on a public value pinned by its location, and the branch count the §59 lint keeps. Its control is a planted overflow check on a hash state word (role 16, SF-40). Hashing of public material stays out: the verifier, the Merkle trees and the image digests.
+    - **Pins.** Every pin comes to the Founder session for its word, as for item 339.
 
 ## Waiting on the owner
 
@@ -2310,6 +2343,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 332 | completed | PR 386, merge `e62fe8c1` |
 | 334 | completed | PR 396, merge `85eac19d` |
 | 336 | completed | PR 400, merge `afb7dfbc` |
+| 337 | completed | PR 425, merge `b54390b7` |
 | 338 | completed | PR 405, merge `3633c058` |
 | 340 | completed | PR 414, merge `eb57c92d` |
 | 343 | completed | PR 416, merge `157009c5` |

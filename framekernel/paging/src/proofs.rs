@@ -732,17 +732,22 @@ fn map_user_refuses_the_kernel_half() {
     kani::assert(mem.used == 0, "no table taken");
 }
 
-/// H8: `index` names an entry and selects exactly the nine bits of its level, for any address,
-/// level and bit.
+/// H8: `slot_index`, the library's index (TASKS item 337), names an entry and selects exactly the
+/// nine bits of its level, for any address, level and bit, and gives none above the PML4.
 #[kani::proof]
 fn index_selects_its_levels_nine_bits() {
     let virt: u64 = kani::any();
+    let above = kani::any_where(|&l: &u32| l > 3);
+    kani::assert(slot_index(virt, above).is_none(), "no index above the PML4");
     let level = kani::any_where(|&l: &u32| l <= 3);
     let bit = kani::any_where(|&b: &u32| b < 64);
-    let i = index(virt, level);
+    let Some(i) = slot_index(virt, level) else {
+        kani::assert(false, "an index names an entry");
+        return;
+    };
     kani::assert(i < ENTRIES, "an index names an entry");
     let low = 12 + 9 * level;
-    let flipped = index(virt ^ (1 << bit), level);
+    let flipped = slot_index(virt ^ (1 << bit), level).unwrap_or(ENTRIES);
     kani::assert(
         (flipped != i) == (bit >= low && bit < low + 9),
         "an index changes with its level's nine bits and with no others",

@@ -1117,8 +1117,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "index-reads-a-bit-too-low",
         file: PAGING,
-        from: "    ((virt >> (12 + 9 * level)) & 0x1FF) as usize",
-        to: "    ((virt >> (11 + 9 * level)) & 0x1FF) as usize",
+        from: "        1 => Some((21, LARGE_PAGE)),",
+        to: "        1 => Some((20, LARGE_PAGE)),",
         harnesses: &["proofs::index_selects_its_levels_nine_bits"],
         expect: &["an index changes with its level's nine bits and with no others"],
     },

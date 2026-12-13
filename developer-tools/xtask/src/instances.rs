@@ -17,8 +17,9 @@
 //!     `stack_depth`'s measurement build uses, without that build's `cfg`). The map gives every
 //!     function's address and mangled name, and leaves the image as it was: the check requires
 //!     the mapped image to be the shipped one, byte for byte, on every run, so the map always
-//!     describes what ships. The shipped builds, `.cargo/config.toml` and item 31's gate are
-//!     untouched.
+//!     describes what ships. Each run's map has a path of its own, so each run links again and
+//!     reads only the map its own link wrote. The shipped builds, `.cargo/config.toml` and item
+//!     31's gate are untouched.
 //! - **What is read:** only the linker's kernel ELF, the loader's PE and its map, never a VNBF
 //!   image (the coordinating session's condition 1).
 //!
@@ -174,22 +175,26 @@ fn loader(name: &str, feature: Option<&str>) -> Result<Image> {
     let directory = crate::target_dir()
         .join("xtask")
         .join("no-panic")
-        .join(format!("loader-{name}"));
+        .join(format!("loader-{}", feature.unwrap_or("release")));
     std::fs::create_dir_all(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
-    let map = directory.join("intuence-boot.map");
-    // The map and the image go first, so that this build links again and writes both: a map left
-    // by an earlier link could describe another image.
-    let image = directory
-        .join(UEFI_TARGET)
-        .join("release")
-        .join(format!("{}.efi", crate::LOADER_BIN));
-    for stale in [&map, &image] {
-        match std::fs::remove_file(stale) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{}: {e}", stale.display())),
+    // A map of its own for each run: its path is in the flags, so they differ from the last
+    // run's, Cargo builds the loader again (a few seconds) and the linker writes this map. Neither
+    // removing the image nor keeping an earlier map would do: Cargo puts back an image it still
+    // holds without linking it again, and a map an earlier link left could describe another image.
+    for entry in
+        std::fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?
+    {
+        let stale = entry
+            .map_err(|e| format!("{}: {e}", directory.display()))?
+            .path();
+        if stale.extension().is_some_and(|x| x == "map") {
+            std::fs::remove_file(&stale).map_err(|e| format!("{}: {e}", stale.display()))?;
         }
     }
+    let run = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let map = directory.join(format!("intuence-boot-{run}.map"));
     let mut config = crate::toolchain::image_config()?;
     config.extend(map_entries(&map));
     let mapped_path = crate::build_loader_with(feature, Some(&directory), &config)?;

@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
 REPOSITORY = "vighnesha-os/intuence"
-BASE_URL = "https://vighnesha-os.github.io/intuence/"
+BASE_URL = "https://intuence.systems/"
 MANIFEST = "developer-tools/public-index/files.json"
 GITHUB = "https://github.com/" + REPOSITORY
 SPONSORS = "https://github.com/sponsors/vighnesha-os"
@@ -228,6 +228,12 @@ def web_path(path):
     return "/".join("dot-" + part[1:] if part.startswith(".") else part for part in path.split("/"))
 
 
+def robots_txt():
+    """The host's robots.txt (TASKS item 344): every path may be crawled, and the sitemap is here. A
+    robots.txt applies only at the root of the host that serves it (RFC 9309), which the site has."""
+    return f"User-agent: *\nAllow: /\n\nSitemap: {BASE_URL}sitemap.xml\n"
+
+
 def file_url(path):
     return BASE_URL + "files/" + quote(web_path(path), safe="/") + ".html"
 
@@ -415,6 +421,7 @@ def build(root, output):
         node = ET.SubElement(sitemap, "{http://www.sitemaps.org/schemas/sitemap/0.9}url")
         ET.SubElement(node, "{http://www.sitemaps.org/schemas/sitemap/0.9}loc").text = url
     ET.ElementTree(sitemap).write(output / "sitemap.xml", encoding="utf-8", xml_declaration=True)
+    (output / "robots.txt").write_text(robots_txt(), encoding="utf-8")
     (output / ".nojekyll").touch()
     print(f"Built {len(texts)} file pages, {len(directories)} folder pages and {len(urls)} sitemap URLs; {removed} removed allowlist entries skipped.")
 

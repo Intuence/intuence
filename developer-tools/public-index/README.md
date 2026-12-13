@@ -14,7 +14,8 @@ to take part. Below that, and on the other pages, is the index of files.
 
 Task `PUBLIC-INDEX-2026-11-24`: make the public repository's appropriate files
 available as linked static HTML with an XML sitemap, at
-<https://vighnesha-os.github.io/intuence/>. The repository owner requested this
+<https://intuence.systems/>, the owner's domain since TASKS item 344 (it was
+<https://vighnesha-os.github.io/intuence/> before). The repository owner requested this
 implementation and Pages/Search Console configuration on 2026-11-24.
 This host-only publishing tool changes no OS format, runtime dependency, release
 version or requirement-completion claim.
@@ -49,7 +50,7 @@ version or requirement-completion claim.
   missing/duplicate/mismatched metadata and failed checks refuse publication.
   Before making this repository private, disable or
   unpublish Pages separately: skipping a workflow does not remove an older site.
-- The artifact contains only generated HTML, the two images, a sitemap and `.nojekyll`. It never
+- The artifact contains only generated HTML, the two images, a sitemap, `robots.txt` and `.nojekyll`. It never
   uploads the checkout. Pull requests test/build without Pages write permission;
   deployment runs only from `main`. Actions are pinned by commit. The deploy job
   alone receives `pages: write` and `id-token: write`; no account secret is used.
@@ -86,7 +87,7 @@ Protect the `github-pages` environment so only `main` can deploy.
 
 ## Search Console and crawling
 
-Use a URL-prefix property for <https://vighnesha-os.github.io/intuence/>, verify
+Use a property for <https://intuence.systems/>, which is the owner's to set up, verify
 the homepage's `google-site-verification` tag, and submit `sitemap.xml` there.
 The token in `files.json` is a public verification tag, not a login credential.
 Keep it in deployed HTML to retain verification. Do not try to verify ownership
@@ -98,12 +99,10 @@ visible text and ordinary HTML links. There is no JavaScript requirement,
 `noindex` and is omitted from the sitemap. No artificial modification dates,
 ranking claims, AI-specific markup or sitemap-ping requests are generated.
 
-This project cannot set the hostname's root `/robots.txt` through a project
-subdirectory. A file at `/intuence/robots.txt` would not control crawling, so
-none is generated. Check <https://vighnesha-os.github.io/robots.txt> after
-deployment. A genuine 404 there normally permits crawling; a disallow rule or
-server failure must be investigated. Submit the project sitemap directly in
-Search Console instead of claiming a project-local robots file advertises it.
+The site has its host's root since TASKS item 344, so the build writes `/robots.txt`: every path
+may be crawled, and it names `sitemap.xml`. Under the project path it had before, a robots file could
+not apply, since one applies only at the root of the host that serves it (RFC 9309). The sitemap is
+still submitted in Search Console too.
 
 Google decides which URLs to crawl, index, canonicalize and show. A sitemap and
 an indexing request are hints. GitHub's own file URLs remain under GitHub's
@@ -138,3 +137,13 @@ Official documentation consulted on 2026-11-24:
 - [Google sitemap construction/submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
 - [Google robots.txt scope](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec)
 - [Google AI features and websites](https://developers.google.com/search/docs/appearance/ai-features)
+
+Consulted on 2026-12-13, for the move to the owner's domain (TASKS item 344):
+
+- [Managing a custom domain for GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site):
+  with a custom Actions workflow, no CNAME file is needed or used.
+- [Verifying a custom domain for GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages)
+  and [HTTPS for GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/securing-your-github-pages-site-with-https).
+  Neither these nor GitHub's other Pages pages read that day say what the earlier address answers afterwards.
+- [Google's robots.txt specification](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec):
+  a robots.txt applies only to the host, protocol and port that serve it, and may name a sitemap.

@@ -14,7 +14,7 @@
   <a href="PROGRESS.md"><img src="assets/badges/requirements-done.svg" alt="Requirements done: the share and count are on the progress page"></a>
 </p>
 
-[Browse the public source and documentation index](https://vighnesha-os.github.io/intuence/).
+[Browse the public source and documentation index](https://intuence.systems/).
 
 > **A note on names.** The project had earlier working names. Some records keep them as history, and three image files in `assets/branding/` still carry them.
 

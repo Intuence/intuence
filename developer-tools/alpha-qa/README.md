@@ -206,11 +206,17 @@ has been watched for 3 s, it sends SIGINT to start.sh's own process alone (C4's 
 That stands in for a Control+C that QEMU does not act on, which is not what a person's keypress
 sends. It passes only if start.sh then ended QEMU itself and gave the result: the start ended by
 itself, with status 0, the terminal gave the result, and nothing runs on. A start.sh that
-ignores the signal does not end, and the tool ends its group after 20 s: FAILED. QEMU's first
-line of error output is quoted in the result and not judged. If start.sh's own process cannot
+ignores the signal does not end, and the tool ends its group after 20 s: FAILED. QEMU's last
+line of error output that is not empty, the one that says how it ended, is quoted in the result
+and not judged: the same line comes when start.sh ends QEMU only after the tool has ended its
+group. If start.sh's own process cannot
 be found for sure, no signal is sent, and the test is "not run", with the check that failed and
 what was seen. Where that check reads what the start file does (its word in `run/process`, or
 QEMU not being its child), the words say the cause may also be a change in the start file.
+A `kill` that refuses the signal (a status other than 0) sent nothing, and the test is "not run"
+in the same way. A `kill` that cannot be started, or does not end within 5 s, leaves it unknown
+whether the signal went: the run then ends with that error, as for any other error of the tool's
+own while it watches a start, and the test is neither "not run" nor judged.
 
 ## The groups
 

@@ -180,23 +180,33 @@ impl StartFile {
         }
         // A number without a minus: one process, never a group.
         let pid = self.row.pid;
-        let said = system::run(
+        sent(
             Command::new("/bin/kill").arg("-INT").arg(pid.to_string()),
-            Duration::from_secs(5),
-        )?;
-        match said.status {
-            Some(_) if said.ok() => Ok(Ok(())),
-            Some(_) => Ok(Err(Unsure::tool(
-                UNCHANGED,
-                format!(
-                    "kill -INT {pid} refused it, so no signal went: {}",
-                    said.err.trim()
-                ),
-            ))),
-            None => crate::error(format!(
-                "kill -INT {pid} did not end within 5 s and was ended, so whether start.sh was sent SIGINT is not known"
-            )),
-        }
+            pid,
+        )
+    }
+}
+
+/// Runs `command`, which is [`StartFile::interrupt`]'s `kill -INT` of process `pid` and, in the
+/// tests alone, a stand-in for it, with a 5 s limit, and reads how it ended. Status 0: the signal
+/// went. Another status: `kill` refused it, so nothing went, which is check 7's "not run". Not
+/// started, or not ended within 5 s (then ended by `system::run`): whether the signal went is not
+/// known, which is an error of the tool's own and ends the run (the Founder's decision under item
+/// 440 on TASKS item 340).
+fn sent(command: &mut Command, pid: u32) -> crate::Result<Result<(), Unsure>> {
+    let said = system::run(command, Duration::from_secs(5))?;
+    match said.status {
+        Some(_) if said.ok() => Ok(Ok(())),
+        Some(_) => Ok(Err(Unsure::tool(
+            UNCHANGED,
+            format!(
+                "kill -INT {pid} refused it, so no signal went: {}",
+                said.err.trim()
+            ),
+        ))),
+        None => crate::error(format!(
+            "kill -INT {pid} did not end within 5 s and was ended, so whether start.sh was sent SIGINT is not known"
+        )),
     }
 }
 
@@ -535,6 +545,46 @@ mod tests {
         );
         assert_eq!(parse_row("412 400"), None);
         assert_eq!(parse_row("412 x Ss Sun Dec 13 02:06:28 2026 /bin/sh"), None);
+    }
+
+    #[test]
+    fn a_kill_that_hangs_ends_the_run_and_one_that_refuses_sent_nothing() {
+        // The Founder's decision under item 440 on TASKS item 340, through the same path as the
+        // real `kill -INT`, with stand-ins for it: one that does not end, one that exits 1 as
+        // `kill` does for a number that names no process, and one that exits 0.
+        let since = std::time::Instant::now();
+        let hung = sent(Command::new("/bin/sh").args(["-c", "exec sleep 30"]), 412);
+        let waited = since.elapsed();
+        let refused = sent(
+            Command::new("/bin/sh").args(["-c", "echo 'kill: 412: No such process' >&2; exit 1"]),
+            412,
+        );
+        let went = sent(Command::new("/bin/sh").args(["-c", "exit 0"]), 412);
+        // It did not end: whether the signal went is not known. That is an error of the tool's
+        // own, which ends the run, so the test is neither "not run" nor judged.
+        let error = hung.unwrap_err();
+        assert!(
+            error
+                .0
+                .contains("whether start.sh was sent SIGINT is not known"),
+            "{error}"
+        );
+        assert!(
+            waited >= Duration::from_secs(5) && waited < Duration::from_secs(15),
+            "{waited:?}"
+        );
+        // It exited 1: nothing went. That is check 7's "not run", which `groups`' verdict gives
+        // whatever else the start showed (the_start_file_test_passes_only_where_start_sh_ended_
+        // qemu_itself).
+        let unsure = refused.unwrap().unwrap_err();
+        assert_eq!((unsure.check, unsure.package), (UNCHANGED, false));
+        assert!(
+            unsure.seen.contains("no signal went") && unsure.seen.contains("No such process"),
+            "{}",
+            unsure.seen
+        );
+        // It exited 0: the signal went.
+        assert_eq!(went, Ok(Ok(())));
     }
 
     /// A start file planted in a new folder and run as the tool runs one that fills the screen:

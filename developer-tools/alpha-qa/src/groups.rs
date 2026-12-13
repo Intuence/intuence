@@ -2644,11 +2644,14 @@ fn start_file_words(seen: &Seen) -> String {
     format!("{given}; {ended}")
 }
 
-/// The first line of QEMU's error output, which start.sh keeps in `run/qemu-said.txt`, cut to 100
-/// characters: QEMU's own words, quoted and never judged (TASKS item 340).
+/// The last line of QEMU's error output that is not empty, which start.sh keeps in
+/// `run/qemu-said.txt`, cut to 100 characters: QEMU's own words, quoted and never judged (TASKS
+/// item 340). Its last line is the one that says how it ended, such as "terminating on signal 15
+/// from pid …"; its first can be anything it said while it ran. The same last line can come from
+/// a start file that ended QEMU only once this tool had ended its group, so it is never judged.
 fn qemu_said(folder: &Path) -> String {
     match std::fs::read_to_string(folder.join("run").join("qemu-said.txt")) {
-        Ok(text) => match text.lines().find(|l| !l.trim().is_empty()) {
+        Ok(text) => match text.lines().rev().find(|l| !l.trim().is_empty()) {
             Some(line) => format!("{:?}", line.trim().chars().take(100).collect::<String>()),
             None => "none".to_owned(),
         },
@@ -3088,6 +3091,35 @@ mod tests {
         }
         // The last page's Control+C test says what it shows, and what it does not.
         assert!(LAST_PAGE_SHOWS.contains("not start.sh's own trap"));
+    }
+
+    #[test]
+    fn qemu_said_quotes_its_last_line() {
+        // TASKS item 340's real run: QEMU's first line was a message it gave while it ran, and
+        // its last said how it ended, which the plan meant to quote. A trailing newline and an
+        // empty line after it do not make the quote empty.
+        let folder = system::temporary("qemu-said").unwrap();
+        std::fs::create_dir(folder.join("run")).unwrap();
+        let said = |text: &str| {
+            std::fs::write(folder.join("run").join("qemu-said.txt"), text).unwrap();
+            qemu_said(&folder)
+        };
+        let ending =
+            "qemu-system-x86_64: terminating on signal 15 from pid 412 (<unknown process>)";
+        let quoted = said(&format!(
+            "qemu-system-x86_64: a message while it ran\n{ending}\n\n"
+        ));
+        let empty = said("");
+        let blank = said("\n  \n");
+        let long = said(&"x".repeat(150));
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(
+            quoted,
+            format!("{:?}", ending.chars().take(100).collect::<String>())
+        );
+        assert_eq!(empty, "none");
+        assert_eq!(blank, "none");
+        assert_eq!(long, format!("{:?}", "x".repeat(100)));
     }
 
     #[test]

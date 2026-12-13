@@ -182,7 +182,24 @@ pub(crate) fn grow(processors: usize) -> Growth {
             }
         }
         Err(intuence_sync::slots::Grow::NoMemory) => short(true),
+        Err(intuence_sync::slots::Grow::Broken) => broken(),
         _ => short(false),
+    }
+}
+
+/// The stop for a broken slot table (`intuence_sync::slots`, "A broken table"): one of its
+/// counts went wrong, which only a break of its own invariant can make happen. That crate may not
+/// stop, so it refuses every operation from then on, and the stop is here, in the framework, as
+/// SF-31's fail-closed rule wants (TASKS item 337).
+fn broken() -> ! {
+    panic!("intuence-frame: the kernel stacks' slot table broke its own invariant");
+}
+
+/// Stops if the slot table is broken; called where one of its operations refused, so that the
+/// way that succeeds asks nothing. Reads the mark without the table's lock.
+fn stop_if_broken() {
+    if REGION.broken() {
+        broken();
     }
 }
 
@@ -355,7 +372,10 @@ impl GuardedStack {
         }
         let bytes = bytes.next_multiple_of(PAGE as usize);
         let pages = u32::try_from(bytes / PAGE as usize).ok()?;
-        let Taken { slot, mapped } = without_interrupts(|| REGION.take(pages))?;
+        let Some(Taken { slot, mapped }) = without_interrupts(|| REGION.take(pages)) else {
+            stop_if_broken();
+            return None;
+        };
         if !mapped && !map_fresh(slot, pages) {
             return None;
         }
@@ -498,11 +518,15 @@ impl Drop for GuardedStack {
         // `slot_in_use` (TASKS items 68 and 70), and the kernel stacks proof's W3 shows that this
         // drop gives back a stack the records no longer hold.
         if in_use(top - self.bytes as u64, top) {
-            without_interrupts(|| REGION.leak(self.slot));
+            if !without_interrupts(|| REGION.leak(self.slot)) {
+                stop_if_broken();
+            }
             return;
         }
         // Kept mapped or retired: either way nothing is unmapped here, so this waits for nobody.
-        without_interrupts(|| REGION.give_back(self.slot, true));
+        if without_interrupts(|| REGION.give_back(self.slot, true)).is_none() {
+            stop_if_broken();
+        }
     }
 }
 
@@ -527,13 +551,16 @@ fn map_fresh(slot: usize, pages: u32) -> bool {
     for frame in frames.into_iter().flatten() {
         let _ = memory::free_frame(frame);
     }
-    without_interrupts(|| {
+    let refused = without_interrupts(|| {
         if mapped == 0 {
-            REGION.abandon(slot);
+            !REGION.abandon(slot)
         } else {
-            REGION.give_back(slot, false);
+            REGION.give_back(slot, false).is_none()
         }
     });
+    if refused {
+        stop_if_broken();
+    }
     false
 }
 
@@ -609,7 +636,11 @@ pub fn reclaim() -> Reclaimed {
             )
         });
         match outcome {
-            None | Some(Reclaim::Busy | Reclaim::Unanswered(_)) => return done,
+            None => {
+                stop_if_broken();
+                return done;
+            }
+            Some(Reclaim::Busy | Reclaim::Unanswered(_)) => return done,
             Some(Reclaim::Freed {
                 completed,
                 asked_again,
@@ -639,7 +670,11 @@ pub fn waiting() -> Option<Stalled> {
 /// Retires every freed stack that is kept mapped for reuse, so that the next [`reclaim`] gives
 /// back what they hold; returns how many. For a check that nothing is left over.
 pub fn trim() -> usize {
-    without_interrupts(|| REGION.trim())
+    let trimmed = without_interrupts(|| REGION.trim());
+    if trimmed == 0 {
+        stop_if_broken();
+    }
+    trimmed
 }
 
 /// How many stacks are held, kept for reuse, retired (a stack waiting after a stall among them)
@@ -878,7 +913,10 @@ pub struct GuardablePage {
 impl GuardablePage {
     /// A new mapped page, or `None`. What it holds is never read: only probes touch it.
     pub fn new() -> Option<Self> {
-        let Taken { slot, mapped } = without_interrupts(|| REGION.take(1))?;
+        let Some(Taken { slot, mapped }) = without_interrupts(|| REGION.take(1)) else {
+            stop_if_broken();
+            return None;
+        };
         if !mapped && !map_fresh(slot, 1) {
             return None;
         }
@@ -940,14 +978,17 @@ impl GuardablePage {
 
 impl Drop for GuardablePage {
     fn drop(&mut self) {
-        without_interrupts(|| {
+        let refused = without_interrupts(|| {
             if self.unmapped {
                 // Nothing is mapped in the slot, and no processor holds a translation of it.
-                REGION.abandon(self.slot);
+                !REGION.abandon(self.slot)
             } else {
-                REGION.give_back(self.slot, false);
+                REGION.give_back(self.slot, false).is_none()
             }
         });
+        if refused {
+            stop_if_broken();
+        }
     }
 }
 

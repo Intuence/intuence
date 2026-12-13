@@ -126,16 +126,16 @@ const WAITING_REUSED: &[&str] = &[
     "what an unmap returned was not released exactly once",
 ];
 /// What `slots_two_reclaimers_and_a_waiting_slot` reports under `the_reclaim_role_never_refused`,
-/// its one control: a stalled slot never given back, or released twice; or, since Loom's models
-/// are built in release with overflow checks (TASKS item 22), the count of retired slots
-/// underflowing in `give_up`, before the model's own messages, as the planted double reclaim
-/// retires a slot twice. That is the protocol's own count catching the bug, SF-31's fail-safe.
-/// It is pinned to that place, so an overflow anywhere else is still a failure. The plant is below
-/// that line, so its line is the same in the planted copy.
-const NEVER_GIVEN_BACK_OR_RETIRED_UNDERFLOWS: &[&str] = &[
+/// its one control: a stalled slot never given back, or released twice; or the slot table broken,
+/// as the planted double reclaim retires a slot twice and the count of retired slots would go
+/// below zero in `give_up`. That is the protocol's own count catching the bug, SF-31's fail-safe.
+/// Until TASKS item 337 the count underflowed there with an overflow check's panic (TASKS item 22);
+/// it is now checked, and marks the table broken, which the model asserts it is not, since
+/// `intuence-sync` may not stop (the Founder session's rule on item 337, owner item 440).
+const NEVER_GIVEN_BACK_OR_BROKEN: &[&str] = &[
     "a stalled slot was never given back",
     "what an unmap returned was not released exactly once",
-    "framekernel/frame/sync/src/slots.rs:319:9:\nattempt to subtract with overflow",
+    "the slot table broke: one of its counts went wrong",
 ];
 const TWO_OUT: &[&str] = &["a second slot was unmapped while one waited"];
 /// What a waiting slot held, released on a stall of a fresh shootdown (T73-5).
@@ -797,12 +797,17 @@ const CONTROLS: &[Control] = &[
         file: WAIT,
         from: "                Some(true) => {
                     scheduler.block();
-                    blocked += 1;
+                    // One for each block of the calling thread, at most one a nanosecond, so 2^64
+                    // would take about 584 years: the clamp never acts. A plain `+=` would put an
+                    // overflow check here, which the no-panic check refuses in this crate's code
+                    // wherever it is compiled (TASKS item 337). The Founder session accepted this
+                    // saturation, W2, on 2026-12-13 (owner item 440).
+                    blocked = blocked.saturating_add(1);
                 }
 ",
         to: "                Some(true) => {
                     scheduler.block();
-                    return blocked + 1;
+                    return blocked.saturating_add(1);
                 }
 ",
         models: &[(
@@ -816,12 +821,13 @@ const CONTROLS: &[Control] = &[
         file: WAIT,
         from: "                Step::Block => {
                     scheduler.block_until(deadline);
-                    blocked += 1;
+                    // As in `wait_until`: W2.
+                    blocked = blocked.saturating_add(1);
                 }
 ",
         to: "                Step::Block => {
                     scheduler.block_until(deadline);
-                    return Ok(blocked + 1);
+                    return Ok(blocked.saturating_add(1));
                 }
 ",
         models: &[(
@@ -1254,8 +1260,16 @@ const CONTROLS: &[Control] = &[
                     Ok(completed) => {
                         release(unmapped);
                         let mut table = self.table.lock();
-                        table.counts.retired -= 1;
-                        table.counts.pages -= u64::from(pages);
+                        if self.is_broken() {
+                            return None;
+                        }
+                        self.refuse(table.count(|c| {
+                            Some(Counts {
+                                retired: c.retired.checked_sub(1)?,
+                                pages: c.pages.checked_sub(u64::from(pages))?,
+                                ..c
+                            })
+                        }))?;
                         table.free(slot);
                         Some(Reclaim::Freed {
                             completed,
@@ -1264,8 +1278,16 @@ const CONTROLS: &[Control] = &[
                     }
                     Err(stall) => {
                         let mut table = self.table.lock();
+                        if self.is_broken() {
+                            return None;
+                        }
                         // Out of the tables, so no longer mapped, though still retired.
-                        table.counts.pages -= u64::from(pages);
+                        self.refuse(table.count(|c| {
+                            Some(Counts {
+                                pages: c.pages.checked_sub(u64::from(pages))?,
+                                ..c
+                            })
+                        }))?;
                         table.set(slot, State::Waiting);
                         table.waiting = Some(Waiting {
                             slot,
@@ -1275,6 +1297,9 @@ const CONTROLS: &[Control] = &[
                             asked_again: 0,
                         });
                         self.publish(&table);
+                        if self.is_broken() {
+                            return None;
+                        }
                         Some(Reclaim::Stalled {
                             stall,
                             asked_again: 0,
@@ -1288,8 +1313,16 @@ const CONTROLS: &[Control] = &[
                 match outcome {
                     Ok(completed) => {
                         let mut table = self.table.lock();
-                        table.counts.retired -= 1;
-                        table.counts.pages -= u64::from(pages);
+                        if self.is_broken() {
+                            return None;
+                        }
+                        self.refuse(table.count(|c| {
+                            Some(Counts {
+                                retired: c.retired.checked_sub(1)?,
+                                pages: c.pages.checked_sub(u64::from(pages))?,
+                                ..c
+                            })
+                        }))?;
                         table.free(slot);
                         Some(Reclaim::Freed {
                             completed,
@@ -1374,7 +1407,7 @@ const CONTROLS: &[Control] = &[
         models: &[
             (
                 "slots_two_reclaimers_and_a_waiting_slot",
-                NEVER_GIVEN_BACK_OR_RETIRED_UNDERFLOWS,
+                NEVER_GIVEN_BACK_OR_BROKEN,
             ),
             ("slots_at_most_one_slot_out_of_the_tables", TWO_OUT),
         ],

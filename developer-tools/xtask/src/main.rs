@@ -67,6 +67,7 @@ mod second_monitor;
 mod serial;
 mod settings;
 mod settle;
+mod signer_overflow;
 mod specifications;
 mod stack_depth;
 // The kernel's stack overflowed on purpose (TASKS item 163).
@@ -9118,6 +9119,8 @@ fn no_panic_check() -> Result {
     );
     // The libraries' code as it is compiled inside the kernel and the loader (TASKS item 337).
     instances::check()?;
+    // The host signer's release machine code on both architectures (TASKS item 339).
+    signer_overflow::check()?;
     Ok(())
 }
 

@@ -3981,14 +3981,14 @@ You asked the Founder session:
 
 > "Monthly or one time, just it should be option to sponsor enter the amount, remove tiers what do you think?"
 
-The Founder session agreed, and proposed a suggested amount of $10. You answered:
+The Founder session agreed, and asked: "Retire all nine tiers and suggest $10 as the default amount?". You answered:
 
 > "Yes, no default"
 
 | # | Question | Answer |
 |---|---|---|
 | 550, your text | — (your question) | **"Monthly or one time, just it should be option to sponsor enter the amount, remove tiers what do you think?"** |
-| 550, answered | Remove the tiers, and suggest $10? | **"Yes, no default"** |
+| 550, answered | Retire all nine tiers and suggest $10 as the default amount? | **"Yes, no default"** |
 
 - **What it records:** the Sponsors page offers no tiers. A sponsor enters any amount, monthly or once, with no suggested amount and no minimum set by the project. The suggested and minimum custom amounts are already empty.
 - **Who does what:** you retire the nine tiers in your own browser, since the app's browser pane answers GitHub's confirmation with "Cancel" and cannot. The Founder session then checks the public page and records what it shows. At this entry's writing, the tiers are not yet retired.

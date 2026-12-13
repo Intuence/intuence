@@ -1497,6 +1497,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - **Why no window is clean is not measured.** Probably one access to the PIT already takes longer than 20 us there: with the package's split interrupt controller it goes out of the virtual machine to QEMU, and GitHub's computers are virtual machines themselves. A tester's own Linux computer may be faster, and nobody has tried one.
     - **Open, for whoever gets the repair:** a budget that ends when more windows cannot help, for example because the least disturbed ones are all equally wide, with the RTC second still the judge of the rate. The 1,024 windows are there for machines of 65 processors on the software processor, where one in fifty is clean (item 66), so that case must stay as it is. The repair would save each KVM boot in CI 10 s too.
 
+268. **PROGRESS.md gives the requirements done as a number, as well as a share (the owner's request of 2026-12-05). Numbered by the coordinating session on 2026-12-05; lane C.**
+    - **Why:** the owner asked the Founder session on 2026-12-05 at 03:15 UTC: "in PROGRESS.md expecting requirements completed field also in number". The Founder session decided it under item 440. On 2026-12-13 the owner asked again what had happened to it, since it never landed (owner item 548).
+    - **What to do:** wherever the page and its badge give done's share, give done's count first, with the share following in brackets. The overall table, the rounding and the page's title stay as they are.
+    - **Built on 2026-12-05** from `main` at `59f9224d` (`23b86e7d`, records `777f0571`), and never landed.
+    - **2026-12-13: brought onto `main`** by lane C on `claude/lane-c-t268b`, from `main` at `75d33fd0`, under the coordinating session's word of that day: one commit, the 2026-12-05 code with the page and badge written again. The entry under "Task contracts" holds it. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 421, merge `89df98e9`, on the Founder session's word (owner item 441). The progress gate on `main`'s push run at that merge found the page to be the one the tree generates. **No person has reviewed it.**
 273. **The IOMMU's event names in the project's own words (owner item 474; CLAUDE.md §3). Numbered by the coordinating session on 2026-12-05 and decided by the Founder session the same day; lane B, when the pace allows.**
     - **What:** `event_name` in `framekernel/frame/src/amdvi.rs` prints each event type of AMD's IOMMU under the specification's own name. Each becomes a plain description of what the code does with it, printed with the event's type code, for example "event 0x2: a device's page fault", so a reader can still find it in AMD's document by its code.
     - **How:** every proof, test, verdict, document or matcher that reads those words changes in the same commit. Field and table names written as identifiers stay. The new words are written from the code, not from AMD's document, which is quoted nowhere (owner item 474).
@@ -1930,10 +1936,17 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Until it lands,** the Founder session treats Markdown outside the root and `docs/` as code in its merges under item 430.
     - **Planned** by lane C on 2026-12-13. The coordinating session accepted the plan.
     - **2026-12-13: built** by lane C on `claude/lane-c-t343`, from `main` at `75d33fd0`, under the Founder session's word (owner item 440), given through the coordinating session: `merge_rule::is_document` takes Markdown only at the root or under `docs/`, besides the badge, and a new test holds eight other places to code, each with its control. The entry under "Task contracts" holds it. Pull request 416. Not on `main`. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 416, merge `157009c5`, on the Founder session's word (owner item 441). From that merge, the merge rule classes Markdown outside the root and `docs/` as code, and the Founder session's interim practice under item 430 ended. **No person has reviewed it.**
 344. **The public index moves to the main domain (lowest; owner item 547). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), after the owner registered intuence.systems and asked for it on GitHub Pages; lane C, plan first.**
     - **What.** The public index's address becomes `https://intuence.systems/`: in `developer-tools/public-index`, `build.py`'s base address, `files.json`'s, and `test_build.py`'s check of the host; the public index's README and the root README. Dated records that name the earlier address stay as written.
     - **The plan says** every place found by a search of the tree, changed or kept with its reason; whether a `robots.txt` goes at the root; what the earlier address does afterwards; and a test with a control, in which a page built with the earlier address fails.
     - **When.** It lands only after the custom domain serves over HTTPS, which follows the owner's verification of the domain and DNS records and the Founder session's Pages setting. Its pull request runs the full CI.
+345. **The progress page and the requirements gate count standing rules differently (low; TASKS item 268). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane C's finding in item 268's hand-over; lane C, after 268, plan first.**
+    - **What was seen.** The page's line under "By milestone" said 331 standing rules, and the requirements gate counts 396. A public page and a gate should not give two figures for one thing without saying why.
+    - **What.** The plan says what each figure counts, from the code, and which reader each serves. Then either both give the same figure, held by a test that compares them, or the page says in one line why its figure differs, held by a test. No requirement's state changes.
+    - **2026-12-13: built** by lane C on `claude/lane-c-t345`, from `main` at `89df98e9`, under the Founder session's word (owner item 440) on the accepted plan's option (b), given through the coordinating session: the page's line under the milestones gives "331 of the 396 standing rules", the gate's figure, and where the roadmap places the other 65, held by a test against the gate's own count. The entry under "Task contracts" holds it. **No person has reviewed it.**
+    - **A coverage flake on its pull request:** the coverage job's first attempt, on an AMD EPYC 7763, reported "no profile can be merged" twice, meaning one profile could not be read, while all 46 test results were ok; the second attempt, on an Intel Xeon 6975P-C, was clean. Lane C found that this item's tests set no environment variable or working directory, start no process, and write or remove no file. If it recurs, it becomes an item.
+    - **Landed** on `main` on 2026-12-13: PR 424, merge `b3078feb`, on the Founder session's word (owner item 441). **No person has reviewed it.**
 
 ## Waiting on the owner
 
@@ -2099,6 +2112,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 256 | completed | PR 126 |
 | 266 | completed | PR 135 |
 | 267 | completed | batch 18, part 2 |
+| 268 | completed | PR 421, merge `89df98e9` |
 | 272 | completed | PR 282 |
 | 274 | completed | PR 274, and its CI figures in the records pull request after batch 19 |
 | 276 | completed | PR 274 |
@@ -2117,7 +2131,9 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 297 | completed | PR 329, merge `7a44578f` |
 | 298 | completed | PR 329, merge `7a44578f` |
 | 300 | completed | PR 337, merge `89dd6fe2` |
+| 301 | completed | the records PR 341, merge `2d89ec5a`, which put its report and its CL3, CL66 and CL68 figures on `main`; prototype PR 338 not merged, by design |
 | 302 | completed | PRs 396, 404, 408, 410 and 411, merges `85eac19d`, `c0a94438`, `829162b8`, `4ebd9f20` and `a428189d` |
+| 304 | completed | the records PR 347, merge `b1f53402`, which put its report on `main`; prototype PR 343 not merged, by design |
 | 305 | completed | PR 393, merge `817f517a` |
 | 314 | completed | PR 385, merge `3d469df1` |
 | 315 | completed | PR 385, merge `3d469df1` |
@@ -2128,6 +2144,8 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 336 | completed | PR 400, merge `afb7dfbc` |
 | 338 | completed | PR 405, merge `3633c058` |
 | 340 | completed | PR 414, merge `eb57c92d` |
+| 343 | completed | PR 416, merge `157009c5` |
+| 345 | completed | PR 424, merge `b3078feb` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)
@@ -14996,6 +15014,49 @@ Numbered by the coordinating session on 2026-12-06, from lane A's note in TASKS 
 | Required tests | A run in a fresh target folder inside `exclusive`, with a control at `main`; the 29 quick gates |
 | Acceptance | The control fails at the signed image and the fixed run passes; the gates pass |
 
+### 268. The requirements done as a number, as well as a share (the owner's request of 2026-12-05; decision item 440; TASKS items 43, 137 and 183)
+
+Built by lane C on `claude/b18-lane-c-t268` on 2026-12-05, from `main` at `59f9224d`, and never landed. Brought onto `main` at `75d33fd0` on 2026-12-13, on `claude/lane-c-t268b`, after the owner asked what had happened to it (owner item 548). **No person has reviewed it**, and no AI reviewer other than its author has read it.
+
+**The request.** The owner wrote to the Founder session on 2026-12-05 at 03:15 UTC: "in PROGRESS.md expecting requirements completed field also in number". The Founder session decided it under item 440, and the coordinating session set the form below.
+
+**What changed** in `developer-tools/xtask/src/progress.rs`. `cargo xtask progress` then wrote the page and the badge again.
+- **The first line** opens "**58 of 1,739 requirements are done (3.3%).**": the count first, and the share in brackets. `Figure::sentence` makes it, and also the badge's title and `aria-label`, so the three stay one text.
+- **The badge's figure** is "58 of 1,739 (3.3%)". Its width still comes from `text_width` and `px`, so the badge grew from 210 to 241 pixels. On 2026-12-05, against the Mac's Verdana read through Core Text, the estimate of that day's figure was 109.3 pixels and Verdana's own width 107.9.
+- **Done's cell in every table of shares** gives its count before its share, as in "41 (38.3%)". These are the tables of milestones, feature areas and specifications, and the tables of sections, ADRs and standing rules under "Details". The other three columns keep their shares, and a line with no requirement keeps "-".
+- **What did not change:** the overall table, line for line, which the public site's `build.py` reads; the rounding; the tables of exact counts under "Details"; and the page's title.
+
+**Bringing it onto main (2026-12-13).** `23b86e7d` was cherry-picked onto `75d33fd0`. `progress.rs` merged with no conflict: `main` had changed it once since, by the rename (`cee2ee59`), in three strings this change does not touch. `PROGRESS.md` and the badge are `cargo xtask progress`'s output on that tree, not a merge.
+
+**What was shown,** on the development Mac with rustc 1.100.0:
+- **2026-12-05:** the progress tests, 28 passed; the public site's `test_build.py`, 15 passed; the overall table unchanged by a byte; and the four planted faults below.
+- **2026-12-13,** at `eeeb5bb8`: the progress gate; xtask's tests, 1,107 passed and none failed; Clippy; the product-name gate both ways; and the 31 quick gates, with the public site's tests among them. The 14 milestone rows were compared with `main`'s cell by cell: only done's cell changed, by the count put before the same share.
+- **A new test,** `every_table_of_shares_gives_dones_count_first`, reads every line of every table of states, on the fixture's page and on the tree's. A line of shares must give done's count, then a share that is the requirements gate's figure for that count. A line of exact counts must add up to its total, and a line with no requirement must give "-" four times.
+
+**Planted faults,** on 2026-12-05, each written into `progress.rs` at `23b86e7d`, run once with the progress tests under the turn lock, and taken out again. Each was caught by every test named here:
+- **P1, a Done cell with its share first and its count in brackets:** `the_figures_of_a_small_matrix`, `every_table_of_shares_gives_dones_count_first` and `every_line_of_the_trees_page_adds_up`.
+- **P2, the first line and the badge with the share first and the count in brackets:** `the_figures_of_a_small_matrix`, `the_page_agrees_with_the_requirements_gate`, `every_line_of_the_trees_page_adds_up` and `the_badge_carries_the_pages_first_figure`, with four more.
+- **P3, the specifications' table alone left with done's share and no count:** `every_table_of_shares_gives_dones_count_first`.
+- **P4, the badge's figure as wide as its text without the bracket:** `each_text_fits_its_part` and `one_figure_gives_one_badge`.
+- `the_tree_passes` failed in all four as well. No plant counts on it alone.
+
+**Limits.**
+- **Nothing checks the page against the owner's words,** only against this entry's form.
+- **The badge's estimate counts a bracket as an average character,** 6.8 pixels where Verdana's is 5. `textLength` makes the text fill its part, so the brackets are drawn a little wider than the font's own.
+- **The planted faults were not run again on 2026-12-13.**
+
+| Field | |
+|---|---|
+| Task ID | TASKS item 268 |
+| Objective | The progress page and its badge give the requirements done as a number, with the share following |
+| Source ownership | `developer-tools/xtask/src/progress.rs`; `PROGRESS.md` and `assets/badges/requirements-done.svg`, which it writes |
+| Architecture contract | TASKS items 43, 137 and 183; decision items 193, 221 and 357: only done counts as complete, and no figure adds two states together |
+| Relevant specifications | None new. The badge is still written from SVG 1.1 (Second Edition) |
+| Security invariants | No new `unsafe`, and no new dependency. The badge still refers to nothing outside itself and runs nothing |
+| Performance constraints | None. A host tool |
+| Required tests | The progress tests, the progress gate, `test_build.py` unchanged, the planted faults above, and `check` on the pull request |
+| Acceptance | The page and the badge give the count before the share in every place named above; the overall table and the public site read as before; the gates pass |
+
 ### 269. Three changes of words for the alpha's next file (QA's fourth report; the Founder session under owner item 440; CLAUDE.md §51, §72)
 
 Built by lane B on `claude/b18-lane-b-t269` on 2026-12-05, on `136db4c2` (`main` after pull request 138). Point 2, the first page's layout (A) and the last page's fit rule were built on 2026-12-07, after `main` at `2643bb5a` was merged in. The Founder session decided the three under item 440 on 2026-12-05 at 03:45 UTC, after QA's fourth report (`docs/engineering/QA_REPORT_ALPHA_4.md`, on lane D's branch, pull request 139), "What a stranger would stumble over", points 2, 5 and 7. Pull request 138's file is not to be published. The next file comes with TASKS item 267, and this lands with it in batch 18's second part. The HCI Architect's session read the words of points 1 and 2. **No person has reviewed it.** The other stumbling points (Control+C in the normal window's terminal, the loader's refusal prompt) stay in item 253's entry.
@@ -18657,3 +18718,12 @@ Numbered by the coordinating session on 2026-12-13, from TASKS item 342's findin
 - **Judged from the tip.** The judge is built from `main`'s tip, so the rule judges the changes made after it lands. Its own pull request is code and runs every job.
 - **Acceptance:** the control above; xtask's tests (summary and failing names only) and Clippy; the merge-rule gate; the 31 quick gates and the product-name gate both ways; both scans; and CI on the pull request.
 - **Limits.** It narrows only what counts as a document. A job that reads, while it runs, a Markdown file at the root or under `docs/` is still not seen. No person has reviewed the change.
+
+### 345. The progress page and the requirements gate count standing rules differently
+
+Numbered by the coordinating session on 2026-12-13, from lane C's finding in TASKS item 268's hand-over, under the Founder session's word (owner item 440); lane C. No person has reviewed this entry.
+
+- **What each counts.** The requirements gate counts every counted row of kind `rule` (396 on 2026-12-13), for the reader of its coverage line. The page's line under "By milestone" counted only the rules the roadmap places in no section (331), for the reader of the milestones' table, whose lines with that line and the rows listed in none add up to every requirement. The roadmap places the other 65 where a test checks them (`docs/ROADMAP.md`: "Some are placed, where a test checks them"). Both figures are right for their readers, so both stay (option (b)).
+- **The change.** The line gives the rules in no milestone as part of every rule, and says how many of the others are in a milestone and how many among the rows listed in none, as "…331 of the 396 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 65 where a test checks them: 65 in the milestones above and 0 among the 68." With no rule placed, the second sentence is left out. `requirements.rs` changes only in its `#[cfg(test)]` helper `tree_counts`, which also returns the gate's count of rules; the gate's code and output do not change, and no requirement's state changes.
+- **Tests.** The test of the page against the gate holds the line's total to the gate's count, its three parts to that total, and each part to the roadmap's placements. A fixture test reads both forms. Three planted faults (the total from the unplaced rules, the two parts swapped, the second sentence dropped) each failed two tests besides `the_tree_passes`.
+- **Limits.** No person has reviewed the change.

@@ -2251,6 +2251,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - A backward step of the computer's clock between that moment and the record's writing is a named limit, in the code and the README.
 
       CI's `check` stood in for its quick gates, on the Founder session's word. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 436, merge `8907936b`, on the Founder session's word (owner item 441), after its CI run 49150254746 (44 of 44 jobs; the package workflow does not run for its paths). The run tested a merge onto `8bc11fd6`. The final merge differs from it by exactly TASKS item 339's lines, which share no file with this item, so no rerun was asked. Linux is shown only by CI's runs after the merge, a named limit. Its provenance entry follows in a later records pull request, from lane D's text. **No person has reviewed it.**
 
 ## Waiting on the owner
 
@@ -2454,6 +2455,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 343 | completed | PR 416, merge `157009c5` |
 | 345 | completed | PR 424, merge `b3078feb` |
 | 346 | completed | PR 431, merge `861a6be2` |
+| 352 | completed | PR 436, merge `8907936b` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

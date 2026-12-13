@@ -43,6 +43,13 @@
 
 use super::*;
 
+/// The entry of the table at `level` that a walk of `virt` reads: bits 12 + 9 * `level` to
+/// 20 + 9 * `level` of the address, `level` 0 (a page table) to 3 (the PML4) (Intel SDM 325384-093
+/// Vol. 3A §5.5.4).
+const fn index(virt: u64, level: u32) -> usize {
+    ((virt >> (12 + 9 * level)) & 0x1FF) as usize
+}
+
 /// The stand-in for core's `try_update` that the proofs of `protect` run, built here so that a
 /// host test can hold it against core's.
 #[path = "proofs/try_update_once.rs"]

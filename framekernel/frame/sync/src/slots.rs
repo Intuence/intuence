@@ -41,6 +41,15 @@
 //! mapped, with what they hold, until it is free. Once every slot is taken or retired, a taker
 //! gets `None`: the caller refuses what needed the slot.
 //!
+//! # A broken table
+//!
+//! Every count here is bounded by the table's own invariant alone: the slots, at most `N` and those
+//! [`Slots::grow`] added, each in one state, and each holding at most a `u32` of pages. Each change
+//! to a count is checked, and one that would go wrong marks the table broken instead, for good:
+//! every operation after refuses ([`Slots::broken`]). This crate may not stop (the no-panic check
+//! refuses its overflow checks wherever its code is compiled, the kernel included; TASKS item 337),
+//! so the stop is the caller's, which asks [`Slots::broken`] where an operation refused.
+//!
 //! # Locks and shootdowns
 //!
 //! Every change of state is made under one lock, and nothing else is done under it: no mapping,
@@ -150,6 +159,8 @@ pub enum Grow {
     Already,
     /// The storage for the new slots could not be had.
     NoMemory,
+    /// The table is broken ([`Slots::broken`]).
+    Broken,
 }
 
 /// The slot whose shootdown stalled, and what its unmap returned.
@@ -197,6 +208,12 @@ pub struct Slots<const N: usize, const IDLE: usize, K> {
     pending: prim::AtomicUsize,
     /// Whether a reclaim is under way ([`Role`]).
     reclaiming: prim::AtomicBool,
+    /// Whether one of the counts went wrong (see the module docs): sticky, set once and never
+    /// cleared. Set only under the lock, with release, in place of the change that would have
+    /// made the count go wrong. Read with acquire, first in every operation under the lock, and
+    /// without the lock by [`Slots::broken`]: whoever reads it set also sees what was done to the
+    /// table before it was set (TASKS item 337).
+    broken: prim::AtomicBool,
     /// The compare-and-swaps tried on `reclaiming`, counted in this crate's host tests only: for
     /// the test that a reclaim that reads the role held tries none.
     #[cfg(all(test, not(loom)))]
@@ -219,6 +236,9 @@ impl Drop for Role<'_> {
         self.0.store(false, Ordering::Release);
     }
 }
+
+/// A count that would have gone wrong: the table is to be marked broken (see the module docs).
+struct Broke;
 
 /// What a reclaim found to do, under the lock.
 enum Job {
@@ -252,6 +272,13 @@ impl<const N: usize, const IDLE: usize, K> Table<N, IDLE, K> {
                 pages: 0,
             },
         }
+    }
+
+    /// Makes `change` to the counts, or, if it cannot be made without a count going wrong,
+    /// changes nothing and gives [`Broke`].
+    fn count(&mut self, change: impl FnOnce(Counts) -> Option<Counts>) -> Result<(), Broke> {
+        self.counts = change(self.counts).ok_or(Broke)?;
+        Ok(())
     }
 
     /// How many slots there are: the first `N` and those [`Slots::grow`] added.
@@ -314,10 +341,15 @@ impl<const N: usize, const IDLE: usize, K> Table<N, IDLE, K> {
     /// Gives up `slot`, whose reclaim found the waiting slot's record gone, as Lost: what it held
     /// is no longer known, so it is never reused, and the count of lost slots shows it (T73-6).
     /// Its pages left the count at its first stall.
-    fn give_up(&mut self, slot: usize) {
+    fn give_up(&mut self, slot: usize) -> Result<(), Broke> {
         self.set(slot, State::Lost);
-        self.counts.retired -= 1;
-        self.counts.lost += 1;
+        self.count(|c| {
+            Some(Counts {
+                retired: c.retired.checked_sub(1)?,
+                lost: c.lost.checked_add(1)?,
+                ..c
+            })
+        })
     }
 
     /// Makes `slot` Free again, after a reclaim.
@@ -330,35 +362,47 @@ impl<const N: usize, const IDLE: usize, K> Table<N, IDLE, K> {
     }
 
     /// Makes `slot` Retired, findable by a reclaim.
-    fn retire(&mut self, slot: usize) {
+    fn retire(&mut self, slot: usize) -> Result<(), Broke> {
+        let findable = self.findable.checked_add(1).ok_or(Broke)?;
+        self.count(|c| {
+            Some(Counts {
+                retired: c.retired.checked_add(1)?,
+                ..c
+            })
+        })?;
         self.set(slot, State::Retired);
-        self.counts.retired += 1;
-        self.findable += 1;
+        self.findable = findable;
+        Ok(())
     }
 
     /// What a reclaim has to do, for [`Slots::pending`].
-    fn pending(&self) -> usize {
-        self.findable + usize::from(self.waiting.is_some())
+    fn pending(&self) -> Result<usize, Broke> {
+        self.findable
+            .checked_add(usize::from(self.waiting.is_some()))
+            .ok_or(Broke)
     }
 
     /// The next job, the waiting slot's before any other: while a slot waits no other is
     /// unmapped. A Retired slot it hands out is Reclaiming from now on.
-    fn job(&mut self) -> Option<Job> {
+    fn job(&mut self) -> Result<Option<Job>, Broke> {
         if let Some(w) = &self.waiting {
-            return Some(Job::Again {
+            return Ok(Some(Job::Again {
                 slot: w.slot,
                 pages: w.pages,
                 stall: w.stall,
-            });
+            }));
         }
-        let slot = (0..self.len()).find(|&s| self.state(s) == Some(State::Retired))?;
+        let Some(slot) = (0..self.len()).find(|&s| self.state(s) == Some(State::Retired)) else {
+            return Ok(None);
+        };
+        let findable = self.findable.checked_sub(1).ok_or(Broke)?;
         self.set(slot, State::Reclaiming);
         // Still counted as retired until it is Free, but no longer findable.
-        self.findable -= 1;
-        Some(Job::First {
+        self.findable = findable;
+        Ok(Some(Job::First {
             slot,
             pages: self.pages_of(slot),
-        })
+        }))
     }
 }
 
@@ -371,6 +415,7 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
             table: SpinLock::new(Table::new()),
             pending: prim::AtomicUsize::new(0),
             reclaiming: prim::AtomicBool::new(false),
+            broken: prim::AtomicBool::new(false),
             #[cfg(all(test, not(loom)))]
             role_tries: core::sync::atomic::AtomicUsize::new(0),
         }
@@ -383,6 +428,7 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
             table: SpinLock::new(Table::new()),
             pending: prim::AtomicUsize::new(0),
             reclaiming: prim::AtomicBool::new(false),
+            broken: prim::AtomicBool::new(false),
         }
     }
 
@@ -404,58 +450,113 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
             .map(|_| Role(&self.reclaiming))
     }
 
-    /// Publishes what a reclaim has to do. Called under the lock, after each change to it.
+    /// Publishes what a reclaim has to do. Called under the lock, after each change to it. A sum
+    /// that went wrong breaks the table, and nothing is then left to do.
     fn publish(&self, table: &Table<N, IDLE, K>) {
-        self.pending.store(table.pending(), Ordering::Relaxed);
+        let pending = table.pending().unwrap_or_else(|Broke| {
+            self.mark_broken();
+            0
+        });
+        self.pending.store(pending, Ordering::Relaxed);
+    }
+
+    /// Marks the table broken, for good (`broken`'s doc). Called under the lock.
+    fn mark_broken(&self) {
+        self.broken.store(true, Ordering::Release);
+    }
+
+    /// Whether the table is broken, read under the lock (`broken`'s doc).
+    fn is_broken(&self) -> bool {
+        self.broken.load(Ordering::Acquire)
+    }
+
+    /// `None`, the table marked broken, for [`Broke`]: what an operation that may not go on
+    /// returns.
+    fn refuse<T>(&self, outcome: Result<T, Broke>) -> Option<T> {
+        outcome.map_err(|Broke| self.mark_broken()).ok()
     }
 
     /// A slot for `pages` pages: an Idle one that holds that many, mapped as it was left, else
     /// the lowest Free one, so that the slots in use stay together and few page tables are
-    /// touched. `None` if every slot is taken, retired or waiting.
+    /// touched. `None` if every slot is taken, retired or waiting, or the table is broken.
     pub fn take(&self, pages: u32) -> Option<Taken> {
         let mut table = self.table.lock();
+        if self.is_broken() {
+            return None;
+        }
         let (slot, mapped) = match table.take_idle(pages) {
             Some(slot) => {
-                table.counts.idle -= 1;
+                self.refuse(table.count(|c| {
+                    Some(Counts {
+                        idle: c.idle.checked_sub(1)?,
+                        ..c
+                    })
+                }))?;
                 (slot, true)
             }
             None => {
                 let from = table.first_free;
                 let slot = (from..table.len()).find(|&s| table.state(s) == Some(State::Free))?;
+                self.refuse(table.count(|c| {
+                    Some(Counts {
+                        pages: c.pages.checked_add(u64::from(pages))?,
+                        ..c
+                    })
+                }))?;
                 table.first_free = slot + 1;
                 if let Some(p) = table.page_mut(slot) {
                     *p = pages;
                 }
-                table.counts.pages += u64::from(pages);
                 (slot, false)
             }
         };
+        self.refuse(table.count(|c| {
+            Some(Counts {
+                live: c.live.checked_add(1)?,
+                ..c
+            })
+        }))?;
         table.set(slot, State::Live);
-        table.counts.live += 1;
         Some(Taken { slot, mapped })
     }
 
     /// Gives back a Live slot: kept Idle, with its mapping, if `keep` and there is room for
-    /// another, otherwise Retired. `None`, and nothing done, if the slot is not Live. Waits for
-    /// nobody, so it may be called under any lock.
+    /// another, otherwise Retired. `None`, and nothing done, if the slot is not Live; `None` too
+    /// if the table is broken. Waits for nobody, so it may be called under any lock.
     pub fn give_back(&self, slot: usize, keep: bool) -> Option<Given> {
         let mut table = self.table.lock();
-        if table.state(slot) != Some(State::Live) {
+        if self.is_broken() || table.state(slot) != Some(State::Live) {
             return None;
         }
-        table.counts.live -= 1;
+        self.refuse(table.count(|c| {
+            Some(Counts {
+                live: c.live.checked_sub(1)?,
+                ..c
+            })
+        }))?;
         if keep && table.idle_count < IDLE {
             let at = table.idle_count;
-            if let Some(entry) = table.idle.get_mut(at) {
-                *entry = slot;
-                table.idle_count += 1;
-                table.counts.idle += 1;
+            if table.idle.get(at).is_some() {
+                let next = self.refuse(at.checked_add(1).ok_or(Broke))?;
+                self.refuse(table.count(|c| {
+                    Some(Counts {
+                        idle: c.idle.checked_add(1)?,
+                        ..c
+                    })
+                }))?;
+                if let Some(entry) = table.idle.get_mut(at) {
+                    *entry = slot;
+                }
+                table.idle_count = next;
                 table.set(slot, State::Idle);
                 return Some(Given::Idle);
             }
         }
-        table.retire(slot);
+        self.refuse(table.retire(slot))?;
         self.publish(&table);
+        if self.is_broken() {
+            return None;
+        }
         Some(Given::Retired)
     }
 
@@ -464,43 +565,70 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
     /// failed before the first page), or took out what it mapped and has completed a shootdown
     /// of it. A slot with anything else in it must go through [`Slots::give_back`] and
     /// [`Slots::reclaim`] instead: some processor may have cached what was mapped. Returns
-    /// whether the slot was Live.
+    /// whether the slot was Live; `false`, and nothing done, if the table is broken.
     pub fn abandon(&self, slot: usize) -> bool {
         let mut table = self.table.lock();
-        if table.state(slot) != Some(State::Live) {
+        if self.is_broken() || table.state(slot) != Some(State::Live) {
             return false;
         }
-        table.counts.live -= 1;
-        table.counts.pages -= u64::from(table.pages_of(slot));
+        let pages = u64::from(table.pages_of(slot));
+        let counted = table.count(|c| {
+            Some(Counts {
+                live: c.live.checked_sub(1)?,
+                pages: c.pages.checked_sub(pages)?,
+                ..c
+            })
+        });
+        if self.refuse(counted).is_none() {
+            return false;
+        }
         table.free(slot);
         true
     }
 
     /// Gives up a Live slot for good: its holder could not give it back safely (a processor
-    /// may still be running on what is mapped there). Returns whether the slot was Live.
+    /// may still be running on what is mapped there). Returns whether the slot was Live; `false`,
+    /// and nothing done, if the table is broken.
     pub fn leak(&self, slot: usize) -> bool {
         let mut table = self.table.lock();
-        if table.state(slot) != Some(State::Live) {
+        if self.is_broken() || table.state(slot) != Some(State::Live) {
             return false;
         }
-        table.counts.live -= 1;
-        table.counts.lost += 1;
+        let counted = table.count(|c| {
+            Some(Counts {
+                live: c.live.checked_sub(1)?,
+                lost: c.lost.checked_add(1)?,
+                ..c
+            })
+        });
+        if self.refuse(counted).is_none() {
+            return false;
+        }
         table.set(slot, State::Lost);
         true
     }
 
-    /// Retires every Idle slot, so that a reclaim gives back what they hold. Returns how many.
+    /// Retires every Idle slot, so that a reclaim gives back what they hold. Returns how many: 0,
+    /// and nothing more done, if the table is or becomes broken.
     pub fn trim(&self) -> usize {
         let mut table = self.table.lock();
+        if self.is_broken() {
+            return 0;
+        }
         let trimmed = table.idle_count;
         for at in 0..trimmed {
-            if let Some(&slot) = table.idle.get(at) {
-                table.retire(slot);
+            if let Some(&slot) = table.idle.get(at)
+                && self.refuse(table.retire(slot)).is_none()
+            {
+                return 0;
             }
         }
         table.idle_count = 0;
         table.counts.idle = 0;
         self.publish(&table);
+        if self.is_broken() {
+            return 0;
+        }
         trimmed
     }
 
@@ -520,7 +648,8 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
     ///
     /// `release` runs before the slot is Free, and never for a shootdown that stalled.
     ///
-    /// Returns `None` if no slot was Retired or waiting, or what was done.
+    /// Returns `None` if no slot was Retired or waiting, or what was done; `None` too if the table
+    /// is or becomes broken, whatever was done before.
     ///
     /// No lock is held while `unmap`, `shoot`, `answered` and `release` run, so the caller may
     /// hold none that another processor waits for with interrupts off: the shootdown waits for
@@ -540,8 +669,14 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
         };
         let job = {
             let mut table = self.table.lock();
-            let job = table.job();
+            if self.is_broken() {
+                return None;
+            }
+            let job = self.refuse(table.job())?;
             self.publish(&table);
+            if self.is_broken() {
+                return None;
+            }
             job?
         };
         match job {
@@ -552,8 +687,16 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
                     Ok(completed) => {
                         release(unmapped);
                         let mut table = self.table.lock();
-                        table.counts.retired -= 1;
-                        table.counts.pages -= u64::from(pages);
+                        if self.is_broken() {
+                            return None;
+                        }
+                        self.refuse(table.count(|c| {
+                            Some(Counts {
+                                retired: c.retired.checked_sub(1)?,
+                                pages: c.pages.checked_sub(u64::from(pages))?,
+                                ..c
+                            })
+                        }))?;
                         table.free(slot);
                         Some(Reclaim::Freed {
                             completed,
@@ -563,7 +706,22 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
                     Err(stall) => {
                         let mut table = self.table.lock();
                         // Out of the tables, so no longer mapped, though still retired.
-                        table.counts.pages -= u64::from(pages);
+                        let counted = !self.is_broken()
+                            && self
+                                .refuse(table.count(|c| {
+                                    Some(Counts {
+                                        pages: c.pages.checked_sub(u64::from(pages))?,
+                                        ..c
+                                    })
+                                }))
+                                .is_some();
+                        if !counted {
+                            // A processor that stalled may still reach what the unmap returned: on
+                            // a broken table it is kept for good, never released and never
+                            // dropped, as the slot is never freed (TASKS item 337).
+                            core::mem::forget(unmapped);
+                            return None;
+                        }
                         table.set(slot, State::Waiting);
                         table.waiting = Some(Waiting {
                             slot,
@@ -573,6 +731,9 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
                             asked_again: 0,
                         });
                         self.publish(&table);
+                        if self.is_broken() {
+                            return None;
+                        }
                         Some(Reclaim::Stalled {
                             stall,
                             asked_again: 0,
@@ -587,13 +748,16 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
                 self.table.lock().set(slot, State::Reclaiming);
                 let outcome = shoot(slot, pages);
                 let mut table = self.table.lock();
+                if self.is_broken() {
+                    return None;
+                }
                 match outcome {
                     Ok(completed) => {
                         // The role's holder took this job from `waiting`, and only it writes
                         // `waiting`, so the record is there; were it gone, the slot is given up
                         // where the count of lost slots shows it, not left Reclaiming (T73-6).
                         let Some(waiting) = table.waiting.take() else {
-                            table.give_up(slot);
+                            self.refuse(table.give_up(slot));
                             self.publish(&table);
                             return None;
                         };
@@ -601,25 +765,38 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
                         drop(table);
                         release(waiting.kept);
                         let mut table = self.table.lock();
-                        table.counts.retired -= 1;
+                        if self.is_broken() {
+                            return None;
+                        }
+                        let asked_again =
+                            self.refuse(waiting.asked_again.checked_add(1).ok_or(Broke))?;
+                        self.refuse(table.count(|c| {
+                            Some(Counts {
+                                retired: c.retired.checked_sub(1)?,
+                                ..c
+                            })
+                        }))?;
                         table.free(slot);
                         Some(Reclaim::Freed {
                             completed,
-                            asked_again: waiting.asked_again + 1,
+                            asked_again,
                         })
                     }
                     Err(again) => {
                         table.set(slot, State::Waiting);
                         if let Some(waiting) = table.waiting.as_mut() {
                             waiting.stall = again;
-                            waiting.asked_again += 1;
+                            let asked_again = waiting.asked_again.checked_add(1).ok_or(Broke);
+                            if let Ok(asked_again) = asked_again {
+                                waiting.asked_again = asked_again;
+                            }
                             Some(Reclaim::Stalled {
                                 stall: again,
-                                asked_again: waiting.asked_again,
+                                asked_again: self.refuse(asked_again)?,
                             })
                         } else {
                             // As in the arm above (T73-6).
-                            table.give_up(slot);
+                            self.refuse(table.give_up(slot));
                             self.publish(&table);
                             None
                         }
@@ -640,8 +817,8 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
     ///
     /// # Errors
     ///
-    /// [`Grow::Already`] if slots were added before, and [`Grow::NoMemory`] if the storage could
-    /// not be had. Nothing changes either way.
+    /// [`Grow::Already`] if slots were added before, [`Grow::NoMemory`] if the storage could not
+    /// be had, and [`Grow::Broken`] if the table is broken. Nothing changes in any case.
     pub fn grow(&self, total: usize) -> Result<usize, Grow> {
         let Some(extra) = total.checked_sub(N).filter(|&e| e > 0) else {
             return Ok(N);
@@ -655,6 +832,10 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
         states.resize(extra, State::Free);
         pages.resize(extra, 0);
         let mut table = self.table.lock();
+        if self.is_broken() {
+            drop(table);
+            return Err(Grow::Broken);
+        }
         if !table.more_states.is_empty() {
             drop(table);
             return Err(Grow::Already);
@@ -677,6 +858,14 @@ impl<const N: usize, const IDLE: usize, K> Slots<N, IDLE, K> {
     /// How many slots are in each state.
     pub fn counts(&self) -> Counts {
         self.table.lock().counts
+    }
+
+    /// Whether one of the table's counts went wrong, which only a break of its own invariant can
+    /// make happen: every operation then refuses, for good, and the caller should stop, since this
+    /// crate may not (see the module docs; TASKS item 337). Takes no lock, so that a caller may ask
+    /// wherever an operation refused, on its fast path too.
+    pub fn broken(&self) -> bool {
+        self.broken.load(Ordering::Acquire)
     }
 }
 
@@ -720,6 +909,138 @@ mod tests {
     /// A processor that stalled has not answered since.
     fn unanswered(_: Stalled) -> bool {
         false
+    }
+
+    /// The table of the broken-table test: four slots, two kept idle at most.
+    type Four = Slots<4, 2, ()>;
+
+    /// Every operation refuses on a broken table, `live` a slot that was Live when it broke, and
+    /// the table stays broken: what TASKS item 337 (D4) requires.
+    fn refuses_everything(slots: &Four, live: usize, case: &str) {
+        assert!(slots.broken(), "{case}: the table is not broken");
+        assert_eq!(slots.take(1), None, "{case}: take");
+        assert_eq!(slots.give_back(live, true), None, "{case}: give_back, kept");
+        assert_eq!(slots.give_back(live, false), None, "{case}: give_back");
+        assert!(!slots.abandon(live), "{case}: abandon");
+        assert!(!slots.leak(live), "{case}: leak");
+        assert_eq!(
+            slots.reclaim(|_, _| (), |_, _| done(), answered, |()| ()),
+            None,
+            "{case}: reclaim"
+        );
+        assert_eq!(slots.grow(8), Err(Grow::Broken), "{case}: grow");
+        assert_eq!(slots.trim(), 0, "{case}: trim");
+        assert_eq!(
+            slots.state(live),
+            Some(State::Live),
+            "{case}: nothing changed"
+        );
+        assert!(slots.broken(), "{case}: the mark is sticky");
+    }
+
+    /// TASKS item 337 (D4): each count, set at the limit an operation would pass, breaks the
+    /// table instead of going wrong, and every operation then refuses, for good. Its control,
+    /// planted in a scratch copy only, lets one operation still work on a broken table, and this
+    /// test then fails.
+    #[test]
+    fn a_count_at_its_limit_breaks_the_table_and_every_operation_then_refuses() {
+        type Setup = fn(&Four) -> bool;
+        let cases: [(&str, Setup); 13] = [
+            ("live past usize::MAX, by take", |s| {
+                s.table.lock().counts.live = usize::MAX;
+                s.take(1).is_none()
+            }),
+            ("pages past u64::MAX, by take", |s| {
+                s.table.lock().counts.pages = u64::MAX;
+                s.take(1).is_none()
+            }),
+            ("idle below 0, by take of an idle slot", |s| {
+                let slot = s.take(2).unwrap().slot;
+                assert_eq!(s.give_back(slot, true), Some(Given::Idle));
+                s.table.lock().counts.idle = 0;
+                s.take(2).is_none()
+            }),
+            ("live below 0, by give_back", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.table.lock().counts.live = 0;
+                s.give_back(slot, false).is_none()
+            }),
+            ("idle past usize::MAX, by give_back kept", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.table.lock().counts.idle = usize::MAX;
+                s.give_back(slot, true).is_none()
+            }),
+            ("retired past usize::MAX, by give_back", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.table.lock().counts.retired = usize::MAX;
+                s.give_back(slot, false).is_none()
+            }),
+            ("findable past usize::MAX, by give_back", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.table.lock().findable = usize::MAX;
+                s.give_back(slot, false).is_none()
+            }),
+            ("pages below 0, by abandon", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.table.lock().counts.pages = 0;
+                !s.abandon(slot)
+            }),
+            ("lost past usize::MAX, by leak", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.table.lock().counts.lost = usize::MAX;
+                !s.leak(slot)
+            }),
+            ("findable below 0, by reclaim", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.give_back(slot, false);
+                s.table.lock().findable = 0;
+                s.reclaim(|_, _| (), |_, _| done(), answered, |()| ())
+                    .is_none()
+            }),
+            ("retired below 0, by reclaim", |s| {
+                let slot = s.take(1).unwrap().slot;
+                s.give_back(slot, false);
+                s.table.lock().counts.retired = 0;
+                s.reclaim(|_, _| (), |_, _| done(), answered, |()| ())
+                    .is_none()
+            }),
+            (
+                "asked_again past u32::MAX, by reclaim of the waiting slot",
+                |s| {
+                    let slot = s.take(1).unwrap().slot;
+                    s.give_back(slot, false);
+                    let first = s.reclaim(|_, _| (), |_, _| stalled(), answered, |()| ());
+                    assert!(matches!(first, Some(Reclaim::Stalled { .. })));
+                    if let Some(w) = s.table.lock().waiting.as_mut() {
+                        w.asked_again = u32::MAX;
+                    }
+                    s.reclaim(|_, _| (), |_, _| stalled(), answered, |()| ())
+                        .is_none()
+                },
+            ),
+            (
+                "findable past usize::MAX in what is published, by trim",
+                |s| {
+                    let slot = s.take(1).unwrap().slot;
+                    s.give_back(slot, false);
+                    let first = s.reclaim(|_, _| (), |_, _| stalled(), answered, |()| ());
+                    assert!(matches!(first, Some(Reclaim::Stalled { .. })));
+                    s.table.lock().findable = usize::MAX;
+                    s.trim() == 0
+                },
+            ),
+        ];
+        for (case, set_up) in cases {
+            let slots = Four::new();
+            // A slot Live before the table breaks, which every operation after must leave alone.
+            let live = slots.take(1).unwrap().slot;
+            assert!(!slots.broken(), "{case}: broken before");
+            assert!(
+                set_up(&slots),
+                "{case}: the operation that passed the limit did not refuse"
+            );
+            refuses_everything(&slots, live, case);
+        }
     }
 
     /// Reclaims every slot it can with shootdowns that complete; returns how many were freed.

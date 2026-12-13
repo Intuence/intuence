@@ -34,6 +34,7 @@ mod host_tools;
 mod icr;
 mod image;
 mod image_inputs;
+mod instances;
 mod interfaces;
 mod issues;
 mod json;
@@ -9115,6 +9116,8 @@ fn no_panic_check() -> Result {
         own.len(),
         undefined.len()
     );
+    // The libraries' code as it is compiled inside the kernel and the loader (TASKS item 337).
+    instances::check()?;
     Ok(())
 }
 

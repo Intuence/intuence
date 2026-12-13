@@ -612,3 +612,20 @@ pub(crate) fn int(i: &mut Interp, path: &str) -> u64 {
         other => panic!("{path}: expected an integer, got {other:?}"),
     }
 }
+
+/// TASKS item 337, condition 5: the string copy's length check gives `Truncated`, not a stop. Its
+/// control, planted in a scratch copy only, takes the check away, and this test then stops.
+#[test]
+fn a_string_copy_of_another_length_is_truncated_not_a_stop() {
+    let mut bytes = [0u8; 3];
+    assert_eq!(
+        crate::engine::copy_string(&mut bytes, b"ab").map_err(|e| e.kind),
+        Err(crate::ErrorKind::Truncated)
+    );
+    assert_eq!(bytes, [0; 3], "nothing is copied");
+    assert_eq!(
+        crate::engine::copy_string(&mut bytes, b"abc").map_err(|e| e.kind),
+        Ok(())
+    );
+    assert_eq!(&bytes, b"abc");
+}

@@ -2847,6 +2847,7 @@ fn slots_reclaimed_slot_is_taken_only_after_its_shootdown() {
                 matches!(outcome, Some(Reclaim::Freed { .. })),
                 "{NO_ANSWER}"
             );
+            assert!(!slots.broken(), "{BROKEN}");
             world.finish(vec![holding, taking]);
         },
     );
@@ -2860,6 +2861,10 @@ const NEVER_GIVEN_BACK: &str = "a stalled slot was never given back";
 const NOT_ONCE: &str = "what an unmap returned was not released exactly once";
 /// What a model says when two slots were out of the tables and not yet free at once.
 const TWO_OUT: &str = "a second slot was unmapped while one waited";
+/// What a model says when the slot table broke: one of its counts would have gone wrong, which
+/// only a break of the table's own invariant can make happen, and every operation after refuses
+/// (TASKS item 337).
+const BROKEN: &str = "the slot table broke: one of its counts went wrong";
 
 /// The one-slot region of the model above, reclaimed by a processor that gives up on a shootdown
 /// after [`IMPATIENCE`] polls, while another holds the page's translation and touches the frame,
@@ -2960,6 +2965,7 @@ fn slots_stalled_reclaim_is_given_back_only_after_a_fresh_shootdown() {
             assert_eq!(released.get(), 1, "{NOT_ONCE}");
             assert!(!holder.holds(), "{STALE}");
             assert_eq!(slots.state(0), Some(SlotState::Free));
+            assert!(!slots.broken(), "{BROKEN}");
             world.finish(vec![holding]);
         },
     );
@@ -3059,6 +3065,7 @@ fn slots_a_reask_that_stalls_keeps_the_slot() {
             assert_eq!(released.get(), 1, "{NOT_ONCE}");
             assert!(!holder.holds(), "{STALE}");
             assert_eq!(slots.state(0), Some(SlotState::Free));
+            assert!(!slots.broken(), "{BROKEN}");
             world.finish(vec![holding]);
         },
     );
@@ -3111,6 +3118,7 @@ fn slots_two_reclaimers_and_a_waiting_slot() {
             };
             let (a, b) = (reclaimer(Arc::clone(&slots)), reclaimer(Arc::clone(&slots)));
             let outcomes = [a.join().unwrap(), b.join().unwrap()];
+            assert!(!slots.broken(), "{BROKEN}: {outcomes:?}");
             let freed = outcomes
                 .iter()
                 .filter(|o| matches!(o, Some(Reclaim::Freed { asked_again: 1, .. })))
@@ -3124,6 +3132,7 @@ fn slots_two_reclaimers_and_a_waiting_slot() {
             );
             assert_eq!(released.load(Relaxed), 1, "{NOT_ONCE}");
             assert_eq!(slots.state(0), Some(SlotState::Free), "{NEVER_GIVEN_BACK}");
+            assert!(!slots.broken(), "{BROKEN}");
             assert_eq!(slots.counts(), crate::slots::Counts::default());
         },
     );
@@ -3216,6 +3225,7 @@ fn slots_at_most_one_slot_out_of_the_tables() {
             }
             assert_eq!(freed, 2);
             assert_eq!(out.load(Relaxed), 0);
+            assert!(!slots.broken(), "{BROKEN}");
             assert_eq!(slots.counts(), crate::slots::Counts::default());
         },
     );

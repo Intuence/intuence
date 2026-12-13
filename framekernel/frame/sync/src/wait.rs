@@ -103,7 +103,7 @@ impl<T: Copy + Eq, const N: usize> WaitQueue<T, N> {
         condition: impl Fn() -> bool,
     ) -> u64 {
         let me = scheduler.current_thread();
-        let mut blocked = 0;
+        let mut blocked = 0u64;
         loop {
             let registered = scheduler.without_interrupts(|| {
                 let mut waiters = self.waiters.lock();
@@ -133,7 +133,12 @@ impl<T: Copy + Eq, const N: usize> WaitQueue<T, N> {
                 None => return blocked,
                 Some(true) => {
                     scheduler.block();
-                    blocked += 1;
+                    // One for each block of the calling thread, at most one a nanosecond, so 2^64
+                    // would take about 584 years: the clamp never acts. A plain `+=` would put an
+                    // overflow check here, which the no-panic check refuses in this crate's code
+                    // wherever it is compiled (TASKS item 337). The Founder session accepted this
+                    // saturation, W2, on 2026-12-13 (owner item 440).
+                    blocked = blocked.saturating_add(1);
                 }
                 Some(false) => scheduler.yield_now(),
             }
@@ -150,7 +155,7 @@ impl<T: Copy + Eq, const N: usize> WaitQueue<T, N> {
         deadline: u64,
     ) -> Result<u64, TimedOut> {
         let me = scheduler.current_thread();
-        let mut blocked = 0;
+        let mut blocked = 0u64;
         loop {
             let step = scheduler.without_interrupts(|| {
                 let mut waiters = self.waiters.lock();
@@ -180,7 +185,8 @@ impl<T: Copy + Eq, const N: usize> WaitQueue<T, N> {
                 Step::Finished(false) => return Err(TimedOut),
                 Step::Block => {
                     scheduler.block_until(deadline);
-                    blocked += 1;
+                    // As in `wait_until`: W2.
+                    blocked = blocked.saturating_add(1);
                 }
                 Step::Poll => scheduler.yield_now(),
             }

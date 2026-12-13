@@ -1237,7 +1237,7 @@ impl<H: Host> Interpreter<H> {
             .get(us(self.cur.table))
             .and_then(|t| t.aml.get(from..from.saturating_add(len)))
         {
-            bytes.copy_from_slice(chars);
+            copy_string(&mut bytes, chars)?;
         }
         let r = self.heap.alloc(Object::String(bytes), &mut self.budget)?;
         self.give_val(Val::Obj(r))
@@ -1985,4 +1985,16 @@ impl<H: Host> Interpreter<H> {
         self.deferred.retain(|&r| heap.marked(r));
         self.release_failed_bytes();
     }
+}
+
+/// Copies a string literal's `chars` into `bytes`, which `decode_string` made as long as its scan
+/// found the literal: `Truncated` if the two lengths differ. They cannot, since both are the `len`
+/// bytes the scan read in the same table. The check stands so that the copy holds no stop, which
+/// the no-panic check refuses in this crate's code compiled in the kernel (TASKS item 337).
+pub(crate) fn copy_string(bytes: &mut [u8], chars: &[u8]) -> Result<()> {
+    if bytes.len() != chars.len() {
+        return err(ErrorKind::Truncated);
+    }
+    bytes.copy_from_slice(chars);
+    Ok(())
 }

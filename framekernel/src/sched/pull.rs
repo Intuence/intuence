@@ -323,6 +323,17 @@ static SETUP: SetOnce<Setup> = SetOnce::new();
 /// look cold), nothing is set up: no processor pulls and none kicks, and the line says why. The
 /// plan and the lists beside it are allocated as the rest of the boot's tables are: a heap that
 /// cannot hold them stops the kernel.
+/// A mask of hints for `count` processors, every bit clear, its words allocated here, in the
+/// kernel's set-up, so that `intuence-sync` allocates nothing of its own in the kernel (TASKS item
+/// 337, D5); `None` if the memory cannot be had, which `set_up` says.
+fn hints(count: usize) -> Option<Hints> {
+    let words = Hints::words_for(count);
+    let mut storage = Vec::new();
+    storage.try_reserve_exact(words).ok()?;
+    storage.extend((0..words).map(|_| AtomicU64::new(0)));
+    Some(Hints::from_words(storage.into_boxed_slice()))
+}
+
 pub(crate) fn set_up(com1: &mut Console, online: &crate::smp::Online, tsc_hz: u64) {
     let made = (|| {
         let domains = crate::domains::DOMAINS
@@ -332,9 +343,16 @@ pub(crate) fn set_up(com1: &mut Console, online: &crate::smp::Online, tsc_hz: u6
             return Err("the TSC's rate is not known");
         }
         let count = QUEUES.indexes();
-        let masks = Masks::new(count).ok_or("no memory for its masks")?;
+        let masks = (|| {
+            Some(Masks {
+                idle: hints(count)?,
+                crowded: hints(count)?,
+                held_back: hints(count)?,
+            })
+        })()
+        .ok_or("no memory for its masks")?;
         let held = (0..count)
-            .map(|_| Hints::new(count))
+            .map(|_| hints(count))
             .collect::<Option<Vec<_>>>()
             .ok_or("no memory for its masks")?;
         let shapes = balance::shapes(&domains.tree);

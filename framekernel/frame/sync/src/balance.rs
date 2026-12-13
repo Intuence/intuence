@@ -246,23 +246,33 @@ impl core::fmt::Debug for Hints {
 }
 
 impl Hints {
+    /// How many words a mask for `processors` processors holds: one for each 64, and at least
+    /// one.
+    pub const fn words_for(processors: usize) -> usize {
+        let words = processors.div_ceil(64);
+        if words == 0 { 1 } else { words }
+    }
+
+    /// The mask held in `words`, each of which the caller made clear: the kernel allocates them in
+    /// its balancing set-up and handles their allocation failing there, so that this crate
+    /// allocates nothing of its own in the kernel. The no-panic check refuses the allocator's
+    /// failure path in this crate's code wherever it is compiled (TASKS item 337, D5).
+    pub fn from_words(words: Box<[prim::AtomicU64]>) -> Self {
+        Self { words }
+    }
+
     /// A mask for `processors` processors, every bit clear; `None` if the memory cannot be had.
-    ///
-    /// Inlined, so that its allocation is compiled in its caller's crate (the kernel's balancing
-    /// set-up), not in this freestanding library's object, which the no-panic check (VNBF §12)
-    /// holds to no allocator and no panic path, as the rest of `intuence-sync` that allocates is
-    /// generic and compiled where it is used.
+    /// For the tests and the models: the kernel allocates the words itself, for
+    /// [`Hints::from_words`].
     #[inline]
     pub fn new(processors: usize) -> Option<Self> {
-        let count = processors.div_ceil(64).max(1);
+        let count = Self::words_for(processors);
         let mut words = Vec::new();
         words.try_reserve_exact(count).ok()?;
         for _ in 0..count {
             words.push(prim::AtomicU64::new(0));
         }
-        Some(Self {
-            words: words.into_boxed_slice(),
-        })
+        Some(Self::from_words(words.into_boxed_slice()))
     }
 
     /// The word and the bit of processor `cpu`, if the mask holds it.
@@ -332,7 +342,8 @@ impl core::fmt::Debug for Masks {
 
 impl Masks {
     /// The three masks for `processors` processors, every bit clear; `None` if the memory cannot
-    /// be had. Inlined, as [`Hints::new`] is, and for the same reason.
+    /// be had. For the tests and the models, as [`Hints::new`] is: the kernel builds its masks
+    /// from [`Hints::from_words`].
     #[inline]
     pub fn new(processors: usize) -> Option<Self> {
         Some(Self {
@@ -496,7 +507,11 @@ pub fn busiest<'a>(
     if !crowded.any() {
         return None;
     }
-    for (level, members) in levels.iter().enumerate() {
+    // `(0..len).zip(..)` and not `.enumerate()`: a range's step needs no overflow check below
+    // its end, where `Enumerate`'s count has one, which the no-panic check refuses in this crate's
+    // code wherever it is compiled. The count is at most `levels.len()`, so at most `isize::MAX`
+    // (TASKS item 337).
+    for (level, members) in (0..levels.len()).zip(levels.iter()) {
         if !due(level) {
             continue;
         }

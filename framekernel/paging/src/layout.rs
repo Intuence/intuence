@@ -434,6 +434,23 @@ pub struct Stats {
     pub image_pages: u64,
 }
 
+impl Stats {
+    /// Adds `more` to these counts. Each sum counts pages or bytes that this build mapped, which
+    /// fit in the address space, so none can overflow; each is checked all the same, into
+    /// [`MapError::Overflow`], since the no-panic check refuses an overflow check in this crate's
+    /// code wherever it is compiled, the loader included (TASKS item 337).
+    fn add(&mut self, more: Stats) -> Result<(), MapError> {
+        let sum = |a: u64, b: u64| a.checked_add(b).ok_or(MapError::Overflow);
+        *self = Stats {
+            direct_bytes: sum(self.direct_bytes, more.direct_bytes)?,
+            small_pages: sum(self.small_pages, more.small_pages)?,
+            large_pages: sum(self.large_pages, more.large_pages)?,
+            image_pages: sum(self.image_pages, more.image_pages)?,
+        };
+        Ok(())
+    }
+}
+
 /// Whether a region of this raw kind belongs in the direct map.
 pub fn direct_mapped(kind: u32) -> bool {
     matches!(
@@ -509,8 +526,14 @@ pub fn build(
     for r in regions.iter().filter(|r| direct_mapped(r.kind)) {
         let skip_first =
             r.base == 0 || (r.kind == RegionKind::KernelStack as u32 && r.base == at.stack_guard);
+        // A region's base comes from the firmware's memory map: one a page below 2^64 has no page
+        // after it, and is refused here rather than stopping the loader (TASKS item 337), which
+        // then returns `LOAD_ERROR` so that a boot manager can fall back (CLAUDE.md §20).
         let (base, pages) = if skip_first {
-            (r.base + PAGE, r.pages.saturating_sub(1))
+            (
+                r.base.checked_add(PAGE).ok_or(MapError::Overflow)?,
+                r.pages.saturating_sub(1),
+            )
         } else {
             (r.base, r.pages)
         };
@@ -523,9 +546,12 @@ pub fn build(
             .checked_add(base)
             .ok_or(MapError::Overflow)?;
         let (small, large) = space.map_range(mem, virt, base, bytes, rw)?;
-        stats.direct_bytes += bytes;
-        stats.small_pages += small;
-        stats.large_pages += large;
+        stats.add(Stats {
+            direct_bytes: bytes,
+            small_pages: small,
+            large_pages: large,
+            image_pages: 0,
+        })?;
     }
     for s in segments {
         let virt = at
@@ -539,9 +565,12 @@ pub fn build(
         let bytes = s.pages.checked_mul(PAGE).ok_or(MapError::Overflow)?;
         let attributes = Attributes::kernel_global(segment_access(s));
         let (small, large) = space.map_range(mem, virt, phys, bytes, attributes)?;
-        stats.small_pages += small;
-        stats.large_pages += large;
-        stats.image_pages += s.pages;
+        stats.add(Stats {
+            direct_bytes: 0,
+            small_pages: small,
+            large_pages: large,
+            image_pages: s.pages,
+        })?;
     }
     Ok((space, stats))
 }
@@ -621,6 +650,59 @@ mod tests {
             green_mask: 0x0000_FF00,
             blue_mask: 0x0000_00FF,
         }
+    }
+
+    /// TASKS item 337, condition 5: a kernel segment whose pages or address would pass 2^64 is
+    /// refused with `Overflow` through `build`, the loader's own entry, so that the loader returns
+    /// `LOAD_ERROR` rather than stopping. Each case has a control, planted in a scratch copy only,
+    /// that puts the unchecked operation back, and under which this test stops instead.
+    #[test]
+    fn a_kernel_segment_past_2_to_the_64_is_refused_not_a_stop() {
+        let tables = pool(64);
+        let mut mem = TablePool::new(&tables, POOL_BASE);
+        // Its pages: more than 2^64 bytes.
+        let pages = [segment(0, u64::MAX / PAGE + 1, SEGMENT_READ)];
+        assert_eq!(
+            build(&mut mem, &at(), &regions(), &pages).err(),
+            Some(MapError::Overflow)
+        );
+        // Its address: the image's virtual base plus its offset passes 2^64.
+        let far = [segment(u64::MAX - VIRT + 1, 1, SEGMENT_READ)];
+        assert_eq!(
+            build(&mut mem, &at(), &regions(), &far).err(),
+            Some(MapError::Overflow)
+        );
+    }
+
+    /// TASKS item 337, condition 5: a region of the firmware's memory map whose base plus its size
+    /// would pass 2^64, and a kernel-stack region whose guard page is the last page below 2^64, are
+    /// refused with `Overflow` through `build`, each with a control as above.
+    #[test]
+    fn a_memory_map_region_past_2_to_the_64_is_refused_not_a_stop() {
+        let tables = pool(64);
+        let mut mem = TablePool::new(&tables, POOL_BASE);
+        // With the direct map at 0, the region's virtual address is its physical one, and its
+        // base plus its 2 MiB passes 2^64.
+        let flat = Placement {
+            direct_map_base: 0,
+            ..at()
+        };
+        let top = [region(0xFFFF_FFFF_FFF0_0000, 0x200, RegionKind::Usable)];
+        assert_eq!(
+            build(&mut mem, &flat, &top, &[]).err(),
+            Some(MapError::Overflow)
+        );
+        // The guard page is skipped: the page after it would be at 2^64.
+        let guard = u64::MAX - (PAGE - 1);
+        let stack = Placement {
+            stack_guard: guard,
+            ..at()
+        };
+        let last = [region(guard, 2, RegionKind::KernelStack)];
+        assert_eq!(
+            build(&mut mem, &stack, &last, &[]).err(),
+            Some(MapError::Overflow)
+        );
     }
 
     #[test]

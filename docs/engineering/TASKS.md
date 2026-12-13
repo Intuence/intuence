@@ -1895,7 +1895,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - `7b3a8049`: H8 (`index_selects_its_levels_nine_bits`) proves `slot_index`, the library's index, and that a level above the PML4 gives none. Once the old `index` became the proofs' own copy, H8 had proved that copy and not the library's code. Its control `index-reads-a-bit-too-low` now plants the bit too low in the level table's shift for level 1;
       - `4ff7819f`: the check;
       - `02bed046`: the check's map, one for each link;
-      - then the records.
+      - then the records;
+      - `ef6b4c07`, after CI's run 49076845878 stopped the paging Kani job at a control whose plant no longer compiled: three Kani controls take the root's index from `slot_index`.
 
       Commits were reordered locally, before any push, so that each fix comes before the check's two commits, which come before the records (condition 4, as the Founder session approved). Each reorder kept the tree it moved.
     - **What the check finds.**
@@ -1930,7 +1931,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - `asked_again` stays a `u32`, checked into the mark, and `Reclaim`'s fields are unchanged.
         - `intuence_frame::stack` stops, `panic!("intuence-frame: the kernel stacks' slot table broke its own invariant")`, where an operation refused and the table is broken.
       - **D5:** the kernel allocates the hint masks' words in its balancing set-up, which says "no memory for its masks" if they cannot be had.
-      - **The Loom control** `the_reclaim_role_never_refused` now accepts the model's assertion that the table is not broken, in place of `give_up`'s underflow. Three Loom controls (`slot_released_before_the_shootdown`, `no_recheck_after_a_block`, `timed_no_recheck_after_a_block`) and one Kani control (`unmap-returns-the-entry-unmasked`) plant in the changed text; what each plants is unchanged.
+      - **The Loom control** `the_reclaim_role_never_refused` now accepts the model's assertion that the table is not broken, in place of `give_up`'s underflow. Three Loom controls (`slot_released_before_the_shootdown`, `no_recheck_after_a_block`, `timed_no_recheck_after_a_block`) and four Kani controls (`unmap-returns-the-entry-unmasked`, and `unmap-clears-the-root-link`, `protect-writes-the-next-pml4-entry` and `protect-clears-the-root-link`, which `ef6b4c07` rewrote to take the root's index from `slot_index` once `index` left the library) plant in the changed text; what each plants is unchanged.
     - **The check** (`developer-tools/xtask/src/instances.rs`, at the end of `no_panic_check`):
       - **The images:** the kernel, the alpha's kernel, and the loader with no feature, with `test-trust-store` and with `developer-mode`.
       - **The loader's symbols:** it is built once more for the check alone, with lld-link's `/MAP:` at a path of its own each run. The check requires that build to be byte for byte the shipped loader.
@@ -1991,6 +1992,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **CL75, the check's cost:** `check`'s whole wall time in one warm scratch worktree, in one turn, was 1,352 s at `a428189d` and 1,402 s at `de8435eb`, +50 s (+3.7%). In the two turns before, the base took 1,452 s and 1,363 s, so the run-to-run spread is about as large as the cost. No path of the running system pays it.
     - **Role 16 read the two refusal designs on 2026-12-13** (SF-31's row): both fail closed, the broken table with the frame's stop and the loader's `LOAD_ERROR` path, and need no code change. It is one AI review; no person has reviewed them.
     - **Merged:** `main` `89df98e9` merged in on 2026-12-13, with its bullets on this item kept above. Its changes since `a428189d` touch none of this item's files but this one.
+    - **Landed** on `main` on 2026-12-13: PR 425, merge `b54390b7`, on the Founder session's word (owner item 441), after its CI run 49092108788 verified the paging Kani job's 9 harnesses and caught each of its 27 controls, the pool harness and its control within F22-1's line. **No person has reviewed it.**
 338. **The start file ends, by itself and with its reason rows, every `--headless` start that ends without the verdict (QA report 6, E5; CLAUDE.md §21, §69; TASKS item 258). Numbered by the coordinating session on 2026-12-12 at the Founder session's ruling (owner item 440) on QA report 6; lane C, plan first, before the alpha is given out.**
     - **What QA found.** `START-HERE.txt` offers `--headless`. A start that the kernel refuses (E5's 64 MiB, and E3's processor below the baseline) never ends by itself there, and Control+C prints only "Stopped.". In a window, closing it gives `start.sh`'s `unfinished` rows, which for 64 MiB name the record's figures. The record's last line holds the reason in both cases (TASKS item 264).
     - **What.** Every start that ends without the verdict, not only E5: the kernel's refusals (E3 today, and E5), a kernel panic, and the loader's refusal once TASKS item 22 lands. That one returns at once, so the plan checks what QEMU and OVMF show after the return, and whether `--headless` hangs there too. The plan names how `start.sh` learns that the start has ended and the reason rows it prints for each case, with a test for each and a control that fails without the change; a window start behaves as today.
@@ -2254,6 +2256,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 332 | completed | PR 386, merge `e62fe8c1` |
 | 334 | completed | PR 396, merge `85eac19d` |
 | 336 | completed | PR 400, merge `afb7dfbc` |
+| 337 | completed | PR 425, merge `b54390b7` |
 | 338 | completed | PR 405, merge `3633c058` |
 | 340 | completed | PR 414, merge `eb57c92d` |
 | 343 | completed | PR 416, merge `157009c5` |

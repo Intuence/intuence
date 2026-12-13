@@ -2009,6 +2009,62 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - a planted control proves the check.
 
       If item 339 cannot be written this way, the plan says so and stops for a ruling.
+    - **The plan** was accepted by the Founder session on 2026-12-13 (owner item 440), in the frame's order, with five conditions. It is kept in lane A's scratchpad because it names the signer's source places (SHA-256 `0a9b2730…1ca70`).
+      - **Q1:** (b), one step in CI's `check` job; `rust-toolchain.toml` and CLAUDE.md §8 stay as they are.
+      - **Q2:** the dev-profile signer is TASKS item 346.
+      - **From the closed range:** signatures only, of `Result` and `run_step`. The check came to use neither the runner nor `read_file`, so that it prints no host path.
+    - **The Windows signing triple, added the same day.** `cargo xtask package-test` signs on CI's Windows runner. The owner allowed the download of the target's library, and the Founder session added it to this Mac's toolchain (owner item 440).
+      - **A stop before its commit (condition 1).** Emitting the Windows assembly found one more overflow-panic place, so lane A stopped and reported it. The Founder session pinned it, on Windows only: core's `Enumerate` position count (`core/src/iter/adapters/enumerate.rs:82:9`, an addition), inlined into ML-DSA's key derivation from a seed. Its loops walk fixed-size arrays of at most 8 polynomials, so the count depends on constant lengths alone and is never an element's value.
+      - **With it came the pins' form:**
+        - each pin lists the targets it must be seen on, and fails if it is missing on one of them or seen on another;
+        - a place in the standard library is named from `library/` on. The check strips only a prefix it can name: the pinned toolchain's own `rust-src` library directory, found from `rustc --print sysroot`, or `/rustc/<40-hex commit>/`. Separators are made `/` only after that, and any other absolute path is refused, so a project file ending the same way cannot match;
+        - a place in the standard library also names the signer functions it may sit in, and fails in any other;
+        - the check never prints a host path.
+      - **A core pin's line and column follow the toolchain.** A Rust upgrade (CLAUDE.md §15) reads them again, and a pin that moved fails closed until the Founder session pins it again.
+    - **Done on `claude/lane-a-t339`,** cut from `b54390b7`. **No person has reviewed this change.** The commits:
+      - `fbe4cece`: `developer-tools/xtask/src/signer_overflow.rs`, its `mod` line (`main.rs` line 70) and its call in `no_panic_check` after the instances check (lines 9122 and 9123), and CI's step;
+      - `771530e6`: the Windows triple, and the pins' form;
+      - then the records.
+
+      An earlier records commit, `809704e6`, was never pushed. It was set aside so that the records come last.
+    - **What it holds.** For its one constant of targets, `aarch64-apple-darwin`, `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`, it emits the host signer's release assembly into a target directory of its own, with the flags `check` prints for the §59 lint's host build, and links nothing.
+      - **It reads** every overflow-panic reference in the signer crate's code, and the panic location loaded into the target's first-argument register (`x0`, `%rcx` or `%rdi`) in the call's block, in DWARF's or COFF's forms.
+      - **It refuses:**
+        - a place not pinned on that target;
+        - a pin not seen on one of its targets;
+        - a place of the standard library's in a function its pin does not list;
+        - a place it cannot read;
+        - an absolute path under no prefix it can name;
+        - assembly with no function of the signer;
+        - a target the toolchain lacks, naming `rustup target add <target>`. It installs nothing.
+      - **It runs its own build command**, printed with the target directory as `<target>`.
+    - **CI's step:** in `.github/workflows/ci.yml`, job `check`, the step "Add the targets the signer check reads" (`run: rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc`, with no `--toolchain`). It sits after "Install the pinned Rust toolchain" and before `cargo --locked xtask check`, with its comment, at lines 129 to 133.
+      - A host test holds that the step adds exactly the constant's targets that `rust-toolchain.toml` does not pin, with no toolchain of its own, as the job's one `rustup` line before `check`.
+      - Its controls are copies of the text with another target's name, a target missing, a target too many, `--toolchain` and `+<toolchain>`. Each fails it.
+    - **What it found** (`cargo xtask check` at `771530e6`, turn P), with none refused:
+      - on aarch64 and on x86-64 Linux, 13 functions and 2 overflow-panic references, both at the pinned position counter;
+      - on Windows, 21 functions and 4 references: the counter twice, and the `Enumerate` count twice, both in the key derivation, as pinned.
+      - The check alone took 14.9 s with a cold target directory and 7.8 s with its dependencies built, on this Mac (M1 Max).
+      - `check` in full passed in 1,308 s, with 4,242 tests.
+    - **Its controls**, each planted in a scratch worktree at `771530e6` and undone, never committed, and run by the check alone through a scratch arm (turn P). Each was refused on every target named, with lines naming the place and the target:
+      - **C1, as planned** (an Ed25519 field addition's wrapped limb sum made checked): **no overflow check reaches the machine code,** on any target. The compiler proves the sum in range once the addition is inlined. A plain grep of each run's assembly finds 2, 4 and 2 lines naming an overflow panic, the same as without the plant, so there is nothing to refuse.
+      - **C1b and C1c replace it.** They undo the wrap on one of the Ed25519 field multiplication's 128-bit products, and on one of its carries. Their operands are the limbs of the same secret-derived field elements as C1's, which the scalar multiple of the base point computes in signing and in key derivation from the secret scalar. The compiler cannot prove these in range, so the check appears, and each is refused on all three targets.
+      - **C2** (the ML-DSA signer's wrapped coefficient sum made checked): refused on all three targets.
+      - **C3** (a blank line above the function that holds the pinned counter): refused twice on all three targets. The counter's new place is not pinned, and the pinned place is not in the machine code.
+      - **C4** (the core pin moved to the Linux target): refused on Windows, where the place is not pinned on that target, and on Linux, where the pin is not in the machine code.
+      - **C5** (the core pin given another function of the signer): refused on Windows, in a function its pin does not list.
+
+      In every run, the plain grep's count equals the references the check read.
+    - **Limits:**
+      - **The release profile only.** `cargo xtask` signs with the dev-profile signer (TASKS item 346).
+      - **Hosts other than the three, such as `x86_64-apple-darwin`, are not read.**
+      - **intuence-crypto's hashing of secret material is not read.** It is compiled in that crate, not in the signer (TASKS item 347).
+      - **The signer's small public buffer-wiping helpers may be compiled in the crate that calls them** (vnbf-pack), because rustc inlines small functions across crates by itself, and this check does not read that crate. They write zeros, read nothing of the buffer, and loop only on its length.
+      - **Not read here:** bounds checks and branches other than overflow checks. Those are the §59 lint's, on Ed25519 and the host only.
+      - **It reads rustc's assembly of the signer crate, with one codegen unit,** not a linked binary.
+      - **A reference whose place cannot be read fails the gate,** so if the compiler merged two panic blocks, the gate would fail until the reader follows that block's predecessors.
+      - **Nothing measures time.**
+    - **CL76:** CI's `check` job time before and after, and the new step's own time. They come from CI's first run on the pull request. If that first run on CI's Linux host cannot emit the aarch64 or Windows assembly, it goes back to the Founder session.
 340. **The last-page Control+C test cannot tell a broken trap from a working one (lowest; QA's tool, TASKS item 302's T15). Numbered by the coordinating session on 2026-12-13 at the Founder session's ruling (owner item 440); lane D.**
     - **What T15 found.** At a full-screen start's last page, a start file whose INT trap is broken and one whose trap works give the same terminal, log, exit status and result, because QEMU, started with SIGINT at its default, ends by its own handling. So "full screen, Enter, to the last page, then Control+C" passing does not show that the start file's trap works.
     - **The ruling** (the Founder session, owner item 440, 2026-12-13):

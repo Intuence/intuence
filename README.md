@@ -33,7 +33,7 @@ Intuence Operating System is a new operating system for 64-bit x86 computers, wr
 
 It sets out to solve three problems. Each is a goal, not yet a result. Under each are the approach, where it stands today, and the test that will show whether it is met.
 
-**1. On a desktop: a computer that no app or driver can crash, or use to spy on you.**
+**1. On both editions: a computer that no app, and no driver made outside the project, can crash or use to spy on you.**
 - **The approach:** write the system in memory-safe Rust, and allow `unsafe` code in the kernel only in listed files, which an automatic check enforces. Run only the project's own drivers in the kernel, and every other driver as an ordinary program, fenced in by the IOMMU, the hardware that limits which memory a device can reach. Start every program with no rights, and give it only those it declares and is allowed. Make the window system a security boundary, so that each program sees only its own windows and its own input (`CLAUDE.md` §52; [ADR-0022](docs/adr/ADR-0022-typed-input.md) decides who may read the keyboard).
 - **Today:** in a virtual machine, small test programs run isolated from one another, and the kernel's handles and their rights are largely built. A program that breaks a memory rule is ended, and the rest go on. IOMMU support is built for both Intel and AMD. The rules for permissions and for the window system are written down, but neither is built.
 - **The test:** for each rule, a program tries what it may not do and must be refused, on two physical machines, one Intel and one AMD ([`docs/ROADMAP.md`](docs/ROADMAP.md), M4-6 and M4-7). The window system must be built as a security boundary, with its threat model written first (M8-3).
@@ -45,7 +45,7 @@ It sets out to solve three problems. Each is a goal, not yet a result. Under eac
 
 **3. On both editions: running it never needs a terminal or a web page.**
 - **The approach:** a native desktop, the same in both editions, with every setting in the graphical interface. On a server, every administrative action in the graphical interface as well, each a typed call, authenticated and tied to the person who asked, with no shell scripts ([ADR-0011](docs/adr/ADR-0011-native-sdk.md), [ADR-0014](docs/adr/ADR-0014-server-edition.md)).
-- **Today:** in a virtual machine, the test programs reach the kernel only through the SDK's lowest layer. Work on the desktop (M8) and on server administration has not begun.
+- **Today:** in a virtual machine, the test programs reach the kernel only through the SDK's lowest layer. The desktop (M8) has only groundwork so far, such as a software renderer. Work on server administration has not begun.
 - **The test:** every setting and management task must be done in the native GUI, with no terminal (M9-6), and the Server edition must be administered through its native GUI alone (M13-7).
 
 None of these ideas is new on its own. The aim is to have all of them on by default, with no old software to stay compatible with, in one system for both desktops and servers.

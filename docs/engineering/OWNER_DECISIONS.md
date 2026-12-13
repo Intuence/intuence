@@ -3926,3 +3926,72 @@ and, to the Founder session's question "Is the 03:23 UTC Spaceship registration 
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"); items 440 and 522 (no domain spelled with the product name shortened). Domain registration and the account are yours, and GitHub's Pages settings are set on your word (item 440, part 4). Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 344.
+
+### TASKS item 268 to land (item 548): your words, 2026-12-13
+
+On 2026-12-13, in lane A's session, you asked:
+
+> "I asked in PROGRESS.md "requirements completed" column in numbers under "By milestone" what happened to it?"
+
+Lane A offered to ask the coordinating session to land it, and you answered:
+
+> "Yes, ask it"
+
+| # | Question | Answer |
+|---|---|---|
+| 548, your text | — (your question) | **"I asked in PROGRESS.md "requirements completed" column in numbers under "By milestone" what happened to it?"** |
+| 548, answered | Shall lane A ask the coordinating session to land it? | **"Yes, ask it"** |
+
+- **What happened:** TASKS item 268, the requirements done given as a number before their share, was decided by the Founder session on 2026-12-05 under item 440 and built by lane C that day. It never landed: lane C stopped for the usage pace with its gates waiting, and the work then sat on a later branch. `main` held no entry for it.
+- **What it records:** the coordinating session gave item 268 to lane C again, ahead of TASKS item 344, on a fresh branch from `main`, with `PROGRESS.md` and its badge generated anew. Its pull request runs the full CI and lands on the Founder session's word (item 441).
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes only how a page is written.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Report verified completion"); item 440. Your words were typed in lane A's session and relayed by lane A to the coordinating session. Neither the coordinating session nor the Founder session saw them typed, and the Founder session did not read lane A's transcript to confirm them, since a lane's log that holds code may hold what the clean room keeps from it. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 268.
+
+### The Sponsors page renamed (item 549): your words, 2026-12-13
+
+You told the Founder session:
+
+> "https://github.com/sponsors/vighnesha-os page is not upto date, update it"
+
+The Founder session drafted the changes and showed them to you in full, asking "Publish these changes on the Sponsors page?". You answered:
+
+> "Yes, publish"
+
+| # | Question | Answer |
+|---|---|---|
+| 549, your text | — (your request) | **"https://github.com/sponsors/vighnesha-os page is not upto date, update it"** |
+| 549, answered | Publish these changes on the Sponsors page? | **"Yes, publish"** |
+
+- **What changed,** on 2026-12-13, by the Founder session in the app's browser pane, where you had signed in:
+  - the short bio, whose earlier name became "Intuence Operating System";
+  - the introduction's first line, its line on the project's names (the earlier working names, then the name now, Intuence Operating System, in `vighnesha-os/intuence`), and its two closing lines;
+  - the goal's text, with the goal itself unchanged;
+  - all nine monthly tiers' descriptions.
+- **The short bio was not in the draft you saw.** The Founder session made the same change of name there and told you afterwards. Your "update it" covered the whole page; this line records which part you saw before it went out.
+- **What did not change:** the prices, the number of tiers, the "Where it stands" section, the alpha's promises, what sponsorship pays for, and the statement on AI authorship. Nothing was retired or published anew, and no payout, bank or tax page was opened.
+- **Checked signed out,** with a plain request: the last earlier name appears once, in the line on the names; "Intuence Operating System" appears 24 times; no shortened form of the name appears; the tiers and the goal are as before.
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1; items 440 (part 4: public statements are yours) and 466; item 522 on the name. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### The Sponsors tiers removed, the amount the sponsor's (item 550): your words, 2026-12-13
+
+You asked the Founder session:
+
+> "Monthly or one time, just it should be option to sponsor enter the amount, remove tiers what do you think?"
+
+The Founder session agreed, and proposed a suggested amount of $10. You answered:
+
+> "Yes, no default"
+
+| # | Question | Answer |
+|---|---|---|
+| 550, your text | — (your question) | **"Monthly or one time, just it should be option to sponsor enter the amount, remove tiers what do you think?"** |
+| 550, answered | Remove the tiers, and suggest $10? | **"Yes, no default"** |
+
+- **What it records:** the Sponsors page offers no tiers. A sponsor enters any amount, monthly or once, with no suggested amount and no minimum set by the project. The suggested and minimum custom amounts are already empty.
+- **Who does what:** you retire the nine tiers in your own browser, since the app's browser pane answers GitHub's confirmation with "Cancel" and cannot. The Founder session then checks the public page and records what it shows. At this entry's writing, the tiers are not yet retired.
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1; item 440 (part 4: money and public statements are yours); items 466 and 549. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

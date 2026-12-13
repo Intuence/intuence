@@ -1903,6 +1903,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - A `kill` that cannot be started, or does not end within 5 s, ends the run with the tool's own error. One that exits non-zero sent nothing, and gives that "not run" (decision 1, the Founder session).
       - QEMU's last non-empty line is quoted, not judged (the coordinating session's ruling).
     - **Built** by lane D on `claude/lane-d-t340`, from `main` at `a428189d`: `102eafa9` and `11bc5001`, as PR 414. Report 7's package passed the new test; T15's broken-trap control copy failed it, through the signal path. Not on `main`. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 414, merge `eb57c92d`, on the Founder session's word (owner item 441). Its tests passed in run 49058083942. **No person has reviewed it.**
     - **Limits:**
       - between the final re-check and the signal there is a moment in which the process number could change hands. The signal is SIGINT only, to a process of the same user;
       - the identification path and both `kill` cases are proven in the suite only;
@@ -1928,6 +1929,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What.** `is_document` is true only for a root `*.md`, any `docs/**/*.md` and the badge. Any other Markdown is code, and takes the full path. Host tests by path strings, each with a control, and a scratch control that restores the old rule.
     - **Until it lands,** the Founder session treats Markdown outside the root and `docs/` as code in its merges under item 430.
     - **Planned** by lane C on 2026-12-13. The coordinating session accepted the plan.
+    - **2026-12-13: built** by lane C on `claude/lane-c-t343`, from `main` at `75d33fd0`, under the Founder session's word (owner item 440), given through the coordinating session: `merge_rule::is_document` takes Markdown only at the root or under `docs/`, besides the badge, and a new test holds eight other places to code, each with its control. The entry under "Task contracts" holds it. Pull request 416. Not on `main`. **No person has reviewed it.**
 344. **The public index moves to the main domain (lowest; owner item 547). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), after the owner registered intuence.systems and asked for it on GitHub Pages; lane C, plan first.**
     - **What.** The public index's address becomes `https://intuence.systems/`: in `developer-tools/public-index`, `build.py`'s base address, `files.json`'s, and `test_build.py`'s check of the host; the public index's README and the root README. Dated records that name the earlier address stay as written.
     - **The plan says** every place found by a search of the tree, changed or kept with its reason; whether a `robots.txt` goes at the root; what the earlier address does afterwards; and a test with a control, in which a page built with the earlier address fails.
@@ -2106,6 +2108,26 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 280 | completed | PR 282 |
 | 281 | completed | PR 282 |
 | 286 | completed | the records pull request after PR 297 |
+| 290 | completed | PR 305, merge `e2de4f61` |
+| 291 | completed | PR 310, merge `bb01af54` |
+| 292 | completed | PR 312, merge `56eb1030` |
+| 293 | completed | PR 312, merge `56eb1030` |
+| 295 | completed | PRs 315 and 322, merges `2f0a55ab` and `41b619de` |
+| 296 | completed | PR 331, merge `c9d52a6c` |
+| 297 | completed | PR 329, merge `7a44578f` |
+| 298 | completed | PR 329, merge `7a44578f` |
+| 300 | completed | PR 337, merge `89dd6fe2` |
+| 302 | completed | PRs 396, 404, 408, 410 and 411, merges `85eac19d`, `c0a94438`, `829162b8`, `4ebd9f20` and `a428189d` |
+| 305 | completed | PR 393, merge `817f517a` |
+| 314 | completed | PR 385, merge `3d469df1` |
+| 315 | completed | PR 385, merge `3d469df1` |
+| 317 | completed | PR 385, merge `3d469df1` |
+| 330 | completed | PR 386, merge `e62fe8c1` |
+| 332 | completed | PR 386, merge `e62fe8c1` |
+| 334 | completed | PR 396, merge `85eac19d` |
+| 336 | completed | PR 400, merge `afb7dfbc` |
+| 338 | completed | PR 405, merge `3633c058` |
+| 340 | completed | PR 414, merge `eb57c92d` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)
@@ -18624,3 +18646,14 @@ It raised two points, both fixed. The comments said the arithmetic wraps rather 
 - **A debug build of the host signer branches on secret values,** through the overflow checks every debug build has and now through the debug assertions too. Its constant-time property holds for release builds only. `cargo xtask` runs in the dev profile, so its signing with development keys is such a build.
 - **F22-1's form spends a table whose address would pass 2^64,** rather than leave it for a later call. No caller gives such a run, and the host test is its only exercise.
 - **Nothing ran on a physical machine.**
+
+### 343. Only the root's and docs/'s Markdown count as documents
+
+Numbered by the coordinating session on 2026-12-13, from TASKS item 342's finding 3, under the Founder session's word (owner item 440); lane C. No person has reviewed this entry.
+
+- **The rule.** `merge_rule::is_document` (`developer-tools/xtask/src/merge_rule.rs`) is true for a Markdown file at the root of the tree or under `docs/`, and for the progress page's badge. Any other file is code and takes the full path: Markdown in a code folder, which a job skipped for documents may read while it runs, as cargo-vet reads `supply-chain/NOTICE.md`, and `.github/`'s. The mode, status, rename, merge-base and branch checks are unchanged, and so is `documents_compiled_in`.
+- **Tests.** `markdown_outside_the_root_and_docs_is_code` holds eight paths to code, alone and beside a document, each with a control: the same name where a document stands. `item_430_s_files_are_documents` gains `README.md`, `CLAUDE.md` and `docs/a/b/c.md`. The tests use path strings only.
+- **The control.** With the new tests and the old rule, only the new test failed. With the new rule, every test passed.
+- **Judged from the tip.** The judge is built from `main`'s tip, so the rule judges the changes made after it lands. Its own pull request is code and runs every job.
+- **Acceptance:** the control above; xtask's tests (summary and failing names only) and Clippy; the merge-rule gate; the 31 quick gates and the product-name gate both ways; both scans; and CI on the pull request.
+- **Limits.** It narrows only what counts as a document. A job that reads, while it runs, a Markdown file at the root or under `docs/` is still not seen. No person has reviewed the change.

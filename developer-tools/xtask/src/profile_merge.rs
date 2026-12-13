@@ -20,10 +20,16 @@
 //!   out as unreadable: <path>: <reason>`, with the path under the repository root, and goes
 //!   back to the caller, whose summary says what its figures exclude ([`summary_note`]).
 //!
+//! - Every merge prints one line, whatever its result ([`merge_line`], [`failure_line`]): how
+//!   many profiles were given, merged and left out, so that a clean run shows the merge too.
+//!   The profiles given are counted from the arguments by `llvm-profdata merge`'s own options
+//!   ([`inputs_given`]).
+//!
 //! It names no crate, and reads no coverage figure.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,6 +38,33 @@ use crate::{Result, repo_root};
 
 /// The failure mode [`merge`] adds: the merge fails only when every input is unreadable.
 const FAILURE_MODE: &str = "--failure-mode=all";
+
+/// The options of `llvm-profdata merge` 23.1.5 (its `--help`, read 2026-12-13) that take a value,
+/// with their one-letter forms. Given without `=`, the next argument is the value, never a
+/// profile. Any other option is taken to have no value.
+const VALUE_OPTIONS: [&str; 21] = [
+    "binary-file",
+    "convert-sample-profile-layout",
+    "debug-info",
+    "failure-mode",
+    "function",
+    "input-files",
+    "max-debug-info-correlation-warnings",
+    "no-function",
+    "num-threads",
+    "output",
+    "prof-sym-list",
+    "profiled-binary",
+    "remapping-file",
+    "sample-frame-depth-for-cold-context",
+    "temporal-profile-max-trace-length",
+    "temporal-profile-trace-reservoir-size",
+    "weighted-input",
+    "o",
+    "f",
+    "r",
+    "j",
+];
 
 /// A profile the merge left out, and the tool's reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +81,21 @@ pub(crate) struct LeftOut {
 /// failure mode among them is refused. A merge that fails, as when every input is unreadable,
 /// is an error, as before.
 pub(crate) fn merge(tool: &Path, args: &[OsString]) -> Result<Vec<LeftOut>> {
+    merge_to(tool, args, &mut io::stdout())
+}
+
+/// [`merge`], with its own lines (each annotation and the line of its counts) written to `lines`
+/// rather than to standard output, which is where [`merge`] writes them, for GitHub to read the
+/// annotations. The tool's own output does not go to `lines`: its error output is passed on to
+/// standard error, and its standard output is the process's.
+pub(crate) fn merge_to(
+    tool: &Path,
+    args: &[OsString],
+    lines: &mut dyn Write,
+) -> Result<Vec<LeftOut>> {
+    let mut write = |line: String| {
+        writeln!(lines, "{line}").map_err(|e| format!("profile_merge: cannot write its line: {e}"))
+    };
     if let Some(mode) = args.iter().find(|arg| sets_failure_mode(arg.as_os_str())) {
         return Err(format!(
             "profile_merge: the caller sets a failure mode ({}); it adds {FAILURE_MODE} itself",
@@ -64,7 +112,9 @@ pub(crate) fn merge(tool: &Path, args: &[OsString]) -> Result<Vec<LeftOut>> {
         .map_err(|e| format!("cannot run {}: {e}", tool.display()))?;
     let said = String::from_utf8_lossy(&out.stderr);
     eprint!("{said}");
+    let given = inputs_given(args);
     if !out.status.success() {
+        write(failure_line(&out.status.to_string(), given))?;
         return Err(format!(
             "llvm-profdata merge failed ({}), with every input unreadable or another error: {}",
             out.status,
@@ -74,11 +124,70 @@ pub(crate) fn merge(tool: &Path, args: &[OsString]) -> Result<Vec<LeftOut>> {
     let mut left_out = Vec::new();
     for candidate in named_profiles(&said) {
         if !readable_alone(tool, &candidate.profile)? {
-            println!("{}", annotation(&candidate));
+            write(annotation(&candidate))?;
             left_out.push(candidate);
         }
     }
+    write(merge_line(given, left_out.len()))?;
     Ok(left_out)
+}
+
+/// How many profiles the arguments give the merge: each argument that is not an option or an
+/// option's value, each `--weighted-input`, and each entry of an `--input-files` list (its lines
+/// that are not blank). A list that cannot be read gives none; the tool then fails.
+pub(crate) fn inputs_given(args: &[OsString]) -> usize {
+    let mut given = 0;
+    let mut args = args.iter().map(|arg| arg.to_string_lossy());
+    while let Some(arg) = args.next() {
+        let Some(option) = arg.strip_prefix('-') else {
+            given += 1;
+            continue;
+        };
+        let option = option.strip_prefix('-').unwrap_or(option);
+        let (name, value) = match option.split_once('=') {
+            Some((name, value)) => (name.to_string(), Some(value.to_string())),
+            None if VALUE_OPTIONS.contains(&option) => {
+                (option.to_string(), args.next().map(|v| v.into_owned()))
+            }
+            None => continue,
+        };
+        match (name.as_str(), value) {
+            ("weighted-input", Some(_)) => given += 1,
+            ("input-files" | "f", Some(list)) => {
+                given += fs::read_to_string(&list).map_or(0, |text| {
+                    text.lines().filter(|line| !line.trim().is_empty()).count()
+                });
+            }
+            _ => {}
+        }
+    }
+    given
+}
+
+/// `n` profiles, in words.
+fn counted(n: usize) -> String {
+    if n == 1 {
+        "1 profile".to_string()
+    } else {
+        format!("{n} profiles")
+    }
+}
+
+/// The line every merge that succeeds prints.
+pub(crate) fn merge_line(given: usize, left_out: usize) -> String {
+    format!(
+        "profile merge: {} merged, {left_out} left out as unreadable, of {} given",
+        counted(given.saturating_sub(left_out)),
+        counted(given)
+    )
+}
+
+/// The line a merge that fails prints, before its error goes back to the caller.
+pub(crate) fn failure_line(status: &str, given: usize) -> String {
+    format!(
+        "profile merge: failed ({status}), with every input unreadable or another error, of {} given",
+        counted(given)
+    )
 }
 
 /// Whether `arg` sets llvm-profdata's failure mode, in either of the forms its options take.

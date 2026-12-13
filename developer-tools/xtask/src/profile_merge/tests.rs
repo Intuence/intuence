@@ -117,12 +117,14 @@ fn shown_counts(tool: &Path, merged: &Path) -> String {
 fn an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged() {
     let p = profiles();
     let with_plants = p.dir.join("a.profdata");
-    let left_out = merge(
+    let mut lines = Vec::new();
+    let left_out = merge_to(
         &p.tool,
         &arguments(
             &with_plants,
             &[&p.good[0], &p.half, &p.good[1], &p.quarter, &p.empty],
         ),
+        &mut lines,
     )
     .expect("the merge with two profiles cut short");
     let mut named: Vec<&PathBuf> = left_out.iter().map(|left| &left.profile).collect();
@@ -172,6 +174,15 @@ fn an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged() {
     assert!(counts.contains("Total functions: 1"), "{counts}");
     assert!(counts.contains("Function count: 2"), "{counts}");
     assert_eq!(counts, shown_counts(&p.tool, &readable_only));
+    // Its own lines go to the writer it is given, the one standard output takes in `merge`: an
+    // annotation for each profile left out, then the line of its counts. The tool's text does not.
+    let mut expected: Vec<String> = left_out.iter().map(annotation).collect();
+    expected.push(
+        "profile merge: 3 profiles merged, 2 left out as unreadable, of 5 profiles given".into(),
+    );
+    let written = String::from_utf8(lines).unwrap();
+    assert_eq!(written.lines().collect::<Vec<_>>(), expected, "{written}");
+    assert!(!written.contains("warning: "), "{written}");
 }
 
 /// (b) The negative control: the tool's default mode fails on the same inputs, so the planted
@@ -208,13 +219,20 @@ fn only_unreadable_profiles_still_fail() {
 #[test]
 fn readable_profiles_leave_nothing_out() {
     let p = profiles();
-    let left_out = merge(
+    let mut lines = Vec::new();
+    let left_out = merge_to(
         &p.tool,
         &arguments(&p.dir.join("d.profdata"), &[&p.good[0], &p.good[1]]),
+        &mut lines,
     )
     .unwrap();
     assert!(left_out.is_empty(), "{left_out:?}");
     assert_eq!(summary_note(&left_out), None);
+    // M = 0: one line, of its counts, to the writer, and nothing else.
+    assert_eq!(
+        String::from_utf8(lines).unwrap(),
+        "profile merge: 2 profiles merged, 0 left out as unreadable, of 2 profiles given\n"
+    );
 }
 
 #[test]
@@ -272,4 +290,64 @@ fn an_annotation_escapes_what_would_end_or_mark_it() {
         one,
         "its figures exclude 1 profile, left out as unreadable: /elsewhere/a%b.profraw"
     );
+}
+
+/// Every merge prints one line of its counts, so that a clean run shows the merge as well as one
+/// that left a profile out (the Founder's condition 6 on TASKS item 349).
+#[test]
+fn every_merge_prints_one_line_of_its_counts() {
+    assert_eq!(
+        merge_line(3, 0),
+        "profile merge: 3 profiles merged, 0 left out as unreadable, of 3 profiles given"
+    );
+    assert_eq!(
+        merge_line(5, 2),
+        "profile merge: 3 profiles merged, 2 left out as unreadable, of 5 profiles given"
+    );
+    assert_eq!(
+        merge_line(1, 0),
+        "profile merge: 1 profile merged, 0 left out as unreadable, of 1 profile given"
+    );
+    assert_eq!(
+        failure_line("exit status: 1", 2),
+        "profile merge: failed (exit status: 1), with every input unreadable or another error, of 2 profiles given"
+    );
+}
+
+#[test]
+fn the_profiles_given_are_counted_from_the_arguments() {
+    let p = profiles();
+    let list = p.dir.join("inputs.txt");
+    fs::write(&list, "a.profraw\n\n2,b.profraw\n").unwrap();
+    let args = |given: &[&str]| -> Vec<OsString> { given.iter().map(OsString::from).collect() };
+    let plain = args(&[
+        "-o",
+        "out.profdata",
+        "a.profraw",
+        "--sparse",
+        "b.profraw",
+        "--num-threads",
+        "4",
+        "--weighted-input=2,c.profraw",
+        "-r",
+        "remap.txt",
+        "--output=x.profdata",
+        "-j",
+        "2",
+    ]);
+    assert_eq!(inputs_given(&plain), 3);
+    let list_given = list.to_str().unwrap();
+    let mut listed = plain.clone();
+    listed.extend(args(&["--input-files", list_given]));
+    assert_eq!(inputs_given(&listed), 5);
+    assert_eq!(
+        inputs_given(&args(&[&format!("--input-files={list_given}")])),
+        2
+    );
+    assert_eq!(inputs_given(&args(&["-f", list_given, "d.profraw"])), 3);
+    assert_eq!(
+        inputs_given(&args(&["--input-files", "/nonexistent/list.txt"])),
+        0
+    );
+    assert_eq!(inputs_given(&args(&["-o", "out"])), 0);
 }

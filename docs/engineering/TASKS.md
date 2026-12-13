@@ -1867,7 +1867,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - The context switch, the dispatch, the system call and both channel writes are unchanged, and the wait paths moved by −9.4% to +2.8%.
 
       The Founder session accepted the attributions for the record, and ruled that the timed pair runs, by TASKS item 22's method. A measured path past V7's line stops the item again. The pair does not measure a thread's creation, where `GuardedStack::new`'s move sits, on its refusal branch, once per thread.
-    - **The loader's own overflow checks** (lane A's reading for role 16): none takes the kernel image's bytes. Those reached from the firmware's memory map are dead after existing bounds, and the addresses and counters stay as SF-31 stops. The four that take the map size and descriptor size that the firmware reports move to TASKS item 341.
+    - **The loader's own overflow checks** (lane A's reading for role 16): none takes the kernel image's bytes. Those reached from the firmware's memory map are dead after existing bounds, and the addresses and counters stay as SF-31 stops. The six calls that take the map size and descriptor size that the firmware reports, at five lines, move to TASKS item 341.
     - **Two reads of `main.rs`, recorded with no content** (accepted by the Founder session, 2026-12-13):
       - an exact-string replacement over the whole of a scratch copy at `3502cf3b`, which asserted that two xtask lines each occur once, and printed only "edited";
       - one grep of a copy at `755b6bec`, run with `3502cf3b`'s closed ranges. It printed five top-level `fn` lines, all outside every closed body there, and tested its pattern against lines that may lie inside one.
@@ -1910,7 +1910,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - the `ps` columns were checked on one Mac;
       - the last-page test still cannot tell a broken trap. Only the new test does.
 341. **The loader's own firmware-size checks refuse (low; CLAUDE.md §20; SF-31; TASKS item 337). Numbered by the coordinating session on 2026-12-13 at the Founder session's ruling (owner item 440) on item 337's finding; lane A, after item 337, plan first.**
-    - **What.** `boot/uefi/src/main.rs` lines 457, 465, 470 and 643 (at `3502cf3b`) take the memory map's size and descriptor size that `GetMemoryMap` reports, unbounded, so a firmware that misreports them stops the loader. Each refuses with `LOAD_ERROR` instead, as `layout::build` does after item 337, so the boot manager can fall back.
+    - **What.** `boot/uefi/src/main.rs` lines 457, 462, 465, 470 and 643 (at `3502cf3b`; six calls, two of them at 470) take the memory map's size and descriptor size that `GetMemoryMap` reports, unbounded, so a firmware that misreports them stops the loader. Line 462 is the boot information's size, whose sum takes the map's capacity times a region's size. Each refuses with `LOAD_ERROR` instead, as `layout::build` does after item 337, so the boot manager can fall back.
     - **Tests.** A host test with a control for each, where the structure allows one. Where none can reach it, the entry says so as a limit.
     - **When.** It needs a firmware that misreports its own map, and it does not hold the alpha.
 342. **A fast CI path for documentation-only pull requests (closed, not started; owner item 546, withdrawn). Numbered by the coordinating session on 2026-12-13 at the owner's choice of a fast check; closed the same day, when the owner kept the full check.**

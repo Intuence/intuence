@@ -47,6 +47,47 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+class Addresses(HTMLParser):
+    """Every absolute address a page gives, and those that are the site's own: its canonical, its
+    sitemap's, its icon's and its card's."""
+
+    def __init__(self):
+        super().__init__()
+        self.every = []
+        self.own = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        self.every += [attrs[name] for name in ("href", "src", "content") if "://" in (attrs.get(name) or "")]
+        if tag == "link" and attrs.get("rel") in ("canonical", "sitemap", "icon"):
+            self.own.append(attrs["href"])
+        if tag == "meta" and attrs.get("property") in ("og:url", "og:image"):
+            self.own.append(attrs["content"])
+
+
+# The address the site had before TASKS item 344.
+OLD_HOST = "vighnesha-os.github.io"
+
+
+def address_problems(output, base):
+    """What in the site built at `output` is not at `base` (TASKS item 344): every page's own addresses,
+    the sitemap's and robots.txt's are under it, over HTTPS, and no address names the old host."""
+    own, every = [], []
+    for page in sorted(output.rglob("*.html")):
+        parsed = Addresses()
+        parsed.feed(page.read_text(encoding="utf-8"))
+        own += parsed.own
+        every += parsed.every
+    own += [node.text for node in ET.parse(output / "sitemap.xml").findall(".//{*}loc")]
+    robots = (output / "robots.txt").read_text(encoding="utf-8").splitlines()
+    own += [line.split(":", 1)[1].strip() for line in robots if line.lower().startswith("sitemap:")]
+    problems = [f"not the site's: {url}" for url in own
+                if urlsplit(url).scheme != "https" or urlsplit(url).hostname != urlsplit(base).hostname
+                or not url.startswith(base)]
+    problems += [f"the old host: {url}" for url in own + every if urlsplit(url).hostname == OLD_HOST]
+    return problems
+
+
 class BuildTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -121,8 +162,24 @@ class BuildTest(unittest.TestCase):
         urls = {node.text for node in sitemap.findall(".//{*}loc")}
         self.assertEqual(urls, seen)
         self.assertEqual(len(urls), 4)
-        self.assertTrue(all(urlsplit(url).hostname == "vighnesha-os.github.io" for url in urls))
+        self.assertEqual(builder.BASE_URL, "https://intuence.systems/")
+        self.assertEqual(address_problems(self.output, builder.BASE_URL), [])
+        self.assertEqual((self.output / "robots.txt").read_text(encoding="utf-8"),
+                         "User-agent: *\nAllow: /\n\nSitemap: https://intuence.systems/sitemap.xml\n")
         self.assertIn("noindex", (self.output / "404.html").read_text())
+
+    def test_a_site_built_for_the_old_address_fails_the_address_check(self):
+        # The control of TASKS item 344. The build takes any base its files.json agrees with, so a site
+        # built for the old address passes the build, and the address check alone catches it.
+        old = "https://vighnesha-os.github.io/intuence/"
+        self.write("README.md", "public")
+        with patch.object(builder, "BASE_URL", old):
+            self.commit(["README.md"])
+            self.build()
+        problems = address_problems(self.output, "https://intuence.systems/")
+        self.assertIn("not the site's: " + old, problems)
+        self.assertIn("the old host: " + old + "sitemap.xml", problems)
+        self.assertTrue(all(OLD_HOST in problem for problem in problems), problems)
 
     def test_symlinks_are_refused_without_following_them(self):
         (self.root / "README.md").symlink_to("/etc/passwd")
@@ -205,7 +262,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual((self.output / "intuence-wordmark.png").read_bytes(), WORDMARK)
         self.assertEqual((self.output / "intuence-icon.png").read_bytes(), ICON)
         published = {p.relative_to(self.output).as_posix() for p in self.output.rglob("*") if p.is_file() and p.suffix != ".html"}
-        self.assertEqual(published, {"intuence-icon.png", "intuence-wordmark.png", "sitemap.xml", ".nojekyll"})
+        self.assertEqual(published, {"intuence-icon.png", "intuence-wordmark.png", "sitemap.xml", "robots.txt", ".nojekyll"})
 
         self.output = Path(self.temp.name) / "refused"
         (self.root / "brand/link.png").symlink_to("/etc/passwd")

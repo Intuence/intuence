@@ -227,6 +227,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 541 | none | The owner allows `download.qemu.org` in the cloud Project, so its threads may boot QEMU: the owner's words, given in the Founder session, which set it at the owner's request on 2026-12-11. An account's setting, which no row carries; the boots are evidence under emulation only. |
 | 542 | none | The Intel manuals and the NVMe specifications the owner downloaded are used freely by every session: the owner's words, given in the Founder session, read under item 440 as use only, paraphrased and cited by section, kept out of the repository. A decision on documents' terms, which no row carries. |
 | 543 | none | Every session reads and works with the 1M context window, and only with it: the owner's words, given in the Founder session, read under item 440 as whole chapters in one pass, no cheaper model for sessions or subagents, and, to carry out that instruction, Opus 5.5's compaction window set to 1M by the Founder session (item 440) and confirmed by the owner. A rule of working, which no row carries. |
+| 544 | none | The coordinating session writes a short section in the README on why the system exists, the problems it is built for: the owner's words, given in the Founder session. Carried out by the records change that adds the section. A decision on how the product is explained, which no row carries. |
 
 ## Scope changes
 

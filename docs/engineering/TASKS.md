@@ -781,9 +781,10 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **The rule, since 2026-12-12** (the Founder session, owner item 440, after QA report 6's slip): closed to the second side is any file that reads, parses or verifies VNBF images or their signatures, in the loader, the kernel or a tool. The coordinating session keeps the list, and a file that meets the rule joins it in the same records pull request as the change that brings it; the coordinating session checks this whenever it clears a lane's hand-over. It drew the list on 2026-12-12 by searching `main` for the files outside the closed crates that use a VNBF crate, and reading each one's module documentation. Besides the crates, targets and checks below, it closes to the second side:
         - the loader's `boot/uefi/src/kernel.rs`, `kernel/`, `program.rs`, `program/`, `trust.rs`, `image.rs` and `place.rs`;
         - the kernel's `framekernel/src/program.rs`, `core_image.rs`, `launch.rs`, `ring3.rs`, `first/`, `cit.rs` and `ipc_proof/sealed_image.rs`;
-        - xtask's `first_program.rs`, `host_tools.rs`, `host_tools/`, `ring3.rs` and `stack_depth.rs`;
+        - xtask's `first_program.rs`, `host_tools.rs`, `host_tools/`, `ring3.rs`, `stack_depth.rs` and `signer_overflow.rs`;
         - the fuzz target `loader_place.rs`, and the harness's `src/vnbf.rs`, `vcbor.rs`, `signature.rs`, `tests.rs` and `examples/seeds.rs`; its `lib.rs` stays as Q1 allowed.
         - Of these, xtask's `first_program.rs`, `ring3.rs` and `stack_depth.rs` and the harness's `tests.rs` and `seeds.rs` are closed because the second side needs none of them; the rest meet the rule. Open: the compare and second-side parts of `tests/vnbf-nversion`, which are the second side's own, and `runtime/version`, whose `vnbf_format` is a version-number field.
+        - `signer_overflow.rs` joined the list when TASKS item 339 landed (`fea062f1`, 2026-12-13). It reads the host signer's release assembly and pins its source places, as the three checks below do.
         - Searches leave these paths out by pathspec exclusion (`':!path'`) or by `--exclude` and `--exclude-dir`, never by filtering output afterwards.
       - **For the second side** (lane D, and any session writing or reviewing the second parser): `runtime/vnbf/format`, `developer-tools/vnbf-pack`, `developer-tools/vnbf-sign` and the rest of `runtime/vnbf`; `tests/vnbf-nversion/first/`; the fuzz targets `vnbf_image`, `vnbf_image_built`, `vcbor` and `vcbor_built`; and three checks in xtask's `main.rs` that `cargo xtask check` runs, `check_signing_path`, `signing_has_no_secret_branches` and `signing_stays_off_the_os_lint`, since they read `vnbf-sign`'s assembly and may name its functions (the Founder session's note of 2026-12-11; the lead sentence above already covered them).
       - **For every session but the second side's own writer:** the compare and second-side hunks of `tests/vnbf-nversion`.
@@ -797,6 +798,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - Lane A, for TASKS item 22 (2026-12-12): numbering scripts over copies of `main.rs` placed the closed bodies, printing line numbers or a yes or a no only, never text. Item 22's hand-over addendum lists them.
         - The coordinating session, about 23:30Z on 2026-12-12, before the script rule existed: 11 patterns over `main.rs` at `5341ea8e`, printing only line numbers. Three fell inside closed bodies (`tamper_scenario`, `pack_kernel_to` and `sign_kernel`), which revealed that a word occurs there. No content was printed, and nothing was written from it.
         - Lane A's two reads for TASKS item 337 (2026-12-13) are recorded in that item's entry.
+        - **Every session's runs of the keeper's quick-gates script before its fix** (the Founder session, owner item 440, 2026-12-13). The script's line 31 tested each gate's name as a fixed string against the whole of `main.rs`, closed bodies included, and printed only whether it was found. The keeper changed that line to ask `cargo xtask --help` instead, with two controls (the script's SHA-256 is `dcb6dd3b…f92a`), and every session uses that script since. The runs before it are recorded as disclosed, lane C's one run for TASKS item 351 and lane D's for TASKS item 352 among them; lane D's was stopped before line 31. No content was printed, and nothing was written from them.
+        - Lane A's grep for merge-conflict markers over the whole of `main.rs`, while merging `main` into TASKS item 339 (2026-12-13), is recorded in that item's entry. Since then a search for conflict markers is limited by line number too.
       - **For every lane and every cloud brief:** `developer-tools/xtask/src/coverage.rs` itself and anything under `coverage/`, with the coverage job's artifact and every lcov file `cargo xtask coverage` writes under `target/xtask/coverage/`. Only a coverage step's table of packages and counts may be read.
       - **Edits to `coverage.rs`** are the keeper's alone. A lane gives the exact change in words: the crate, its place and its setting. The keeper makes only that change, reads no coverage output, and copies nothing from the file beyond the line it added. The TASKS item that needed the edit records it. Merge conflicts in the file are the keeper's too, under the same rules. If any session's tooling refuses a read or an edit of the file, that session stops and the edit goes to the Founder session; no session works around a refusal, its own or another's. With no keeper, a crate's place waits.
       - **TASKS item 302's exposure** (accepted as recorded by the coordinating session, 2026-12-11): lane D read `coverage.rs` to add its crate's place and saw the names of three excluded packages, their coverage places, the coverage folder's and lcov's paths, and the name `vnbf-format`. It saw no code, API, function list or coverage data. Item 302's entry records it.
@@ -2073,6 +2076,10 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **A reference whose place cannot be read fails the gate,** so if the compiler merged two panic blocks, the gate would fail until the reader follows that block's predecessors.
       - **Nothing measures time.**
     - **CL76:** CI's `check` job time before and after, and the new step's own time, from CI's first run on the pull request.
+    - **Landed** on `main` on 2026-12-13: PR 432, merge `fea062f1`, on the Founder session's word (owner item 441), after its CI runs 49147993583 (44 of 44 jobs) and 49147993529 (5 of 5) at `260316db`. They tested the merge onto `8bc11fd6`, and the merge's tree, `d17967c1`, is the one they tested. Its three lines on CI's Linux host equal this Mac's: 13, 13 and 21 functions, none refused. `signer_overflow.rs` joined the second side's closed list (TASKS item 164's entry). The cost row is CL76. **No person has reviewed it.**
+    - **What its pull request's runs showed on the way.**
+      - **The coverage merge error.** Twice on this item's runs, PR 432's 49116627369 and 49129284079 (attempt 1), "no profile can be merged" lost xtask's and all's figures while every test passed, as it had on PR 424's run and on `main` `b3078feb`'s push. It is TASKS item 349's and did not hold this item. Attempt 2 of the second run, and the final run, had clean coverage jobs.
+      - **A grep slip, accepted as disclosed by the Founder session.** Merging `main` at `861a6be2` (commit `d5b52893`), lane A searched the whole of `main.rs` for merge-conflict markers, closed bodies included, printing line numbers only: 70, 72 and 74, all outside every closed body. Searches for conflict markers are limited by line number since (TASKS item 164's entry).
 340. **The last-page Control+C test cannot tell a broken trap from a working one (lowest; QA's tool, TASKS item 302's T15). Numbered by the coordinating session on 2026-12-13 at the Founder session's ruling (owner item 440); lane D.**
     - **What T15 found.** At a full-screen start's last page, a start file whose INT trap is broken and one whose trap works give the same terminal, log, exit status and result, because QEMU, started with SIGINT at its default, ends by its own handling. So "full screen, Enter, to the last page, then Control+C" passing does not show that the start file's trap works.
     - **The ruling** (the Founder session, owner item 440, 2026-12-13):
@@ -2136,7 +2143,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - No firmware misreports its map under QEMU and OVMF, so the refusals are reached only by the host tests and the two scratch boots.
       - A refusal returns after the kernel stack is allocated, and at line 643 after the boot info and the page-table pool are too, and nothing frees them, as with the loader's other refusals after an allocation.
       - The start file's stop table (TASKS item 338) has no row for these lines.
-    - **Landed** on `main` on 2026-12-13: PR 433, merge `5ae859a4`, on the Founder session's word (owner item 441), after its CI runs 49121034047 (44 of 44 jobs) and 49121034026 (5 of 5), in which each loader's instances line read 19 calls and the kernel's was unchanged at 1,803. Its runs tested a merge onto `c2827f4d`. The Founder session ruled that no rerun was needed onto `861a6be2`: PR 431's lines share no file with this item, and change no image byte. The cost row is CL77. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 433, merge `5ae859a4`, on the Founder session's word (owner item 441), after its CI runs 49121034047 (44 of 44 jobs) and 49121034026 (5 of 5), in which each loader's instances line read 19 calls and the kernel's was unchanged at 1,803 located panics, every call that passes a panic location, of which TASKS item 22 counted 1,509 calls to `core`'s overflow panics. Its runs tested a merge onto `c2827f4d`. The Founder session ruled that no rerun was needed onto `861a6be2`: PR 431's lines share no file with this item, and change no image byte. The cost row is CL77. **No person has reviewed it.**
 342. **A fast CI path for documentation-only pull requests (closed, not started; owner item 546, withdrawn). Numbered by the coordinating session on 2026-12-13 at the owner's choice of a fast check; closed the same day, when the owner kept the full check.**
     - **The conditions it carried, kept as history** (the Founder session, owner item 440):
       1. the classification fails closed, from an allowlist of paths;
@@ -2189,6 +2196,62 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The plan's first section** answers role 16's questions from source, with functions in words: (a) whether SHAKE's absorb, finalize, squeeze and reader leave the sponge state or a partial block behind, and whether the private path covers SHAKE; (b) SHA-512's other leftovers, such as a partial block, the padding block, copies of a block, the chaining state and the digest returned by value; (c) whether HMAC and HMAC_DRBG hash every block, the padded keys included, through the private path; (d) other callers that hash secrets through the general path; (e) whether the signer wipes its own seeds, scalar, prefix, nonce, K and vectors on every path, and whether any are copied; (f) whether the private path's overwrites survive in release machine code on each architecture that signs.
     - **The criteria** (role 16): every function a signing build passes a secret to overwrites, before it returns and on every path, each buffer that held the secret or a value it can be computed from. Today's general path is the control that fails. Z2 and S59-10 are corrected in this item's records to say which path and which level they cover.
     - **The level** (the Founder session, owner item 440, 2026-12-13, from `docs/STATUS.md`'s record of the owner's acceptance of 2026-11-08): best effort is enough for any development key that passes through the host signer, the public test keys and a non-public development key alike. Release keys never pass through the host signer; they belong in an HSM (TASKS item 6). A change that would put a release key, or any key that is neither a development key nor in an HSM, through the host signer needs the owner's own word first.
+349. **The coverage merge fails on one unreadable profile, and the job loses its figures (low; CLAUDE.md §72; TASKS items 161 and 333). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from the coverage jobs of PR 424, PR 432 and `main` `b3078feb`; lane C, plan first, with the keeper for `coverage.rs`.**
+    - **What was seen.** Four coverage jobs reported every test passing and lost xtask's and all's figures, "no profile can be merged". Each time, one xtask profile could not be read: "invalid instrumentation profile data (file header is corrupt)". The four were `main` `b3078feb`'s push (run 49091826695), PR 424's run 49076356292 (attempt 1), and PR 432's runs 49116627369 and 49129284079 (attempt 1).
+    - **The criteria** (the Founder session):
+      - the other figures are still produced;
+      - a profile that cannot be read is named in a warning;
+      - the job is never a plain success with figures missing;
+      - a control plants a profile cut short.
+
+      `coverage.rs` stays closed to the lane. The lane plans from outside it and gives its change in words, and the keeper alone makes it.
+    - **Planned and ruled on 2026-12-13.** Lane C's plan (`t349-plan.md`, SHA-256 `10028fd3…ab57d44`) was accepted with Q1 (i), Q2 a warning and Q3 yes, and six conditions.
+    - **2026-12-13: built** by lane C on `claude/lane-c-t349` (head `ed30d92c`), from `main` at `8bc11fd6`, under the Founder session's word (owner item 440), given through the coordinating session.
+      - `turns.rs`'s tests no longer kill a helper that is ending by itself.
+      - The new `profile_merge.rs` runs the merge with `--failure-mode=all` and names each profile it leaves out in a warning.
+      - Its quick gates passed, 31 of 31, with the keeper's fixed script.
+
+      The keeper's change to `coverage.rs`, which calls the merge, waits for the owner's word, and the pull request follows it. The contract section, the provenance and the cost row (CL80) come with its landing. **No person has reviewed it.**
+350. **Which of the kernel's overflow checks a program can reach, and each refuses instead of halting the machine (Medium; CLAUDE.md §13, §14 and §29; SF-42; TASKS items 22 and 337). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from role 16's SF-42, which was limit (a) of SF-31's close; lane A, plan first, after item 347's build and ahead of items 348 and 335.**
+    - **Why.** Since TASKS item 22 every release build has overflow checks. A failed check in the kernel stops every processor, where before the value wrapped. Which of the kernel's checks a program can reach has been read only for the libraries' code (TASKS item 337). The kernel holds 1,803 located panics, of which item 22 counted 1,509 calls to `core`'s overflow panics.
+    - **The criteria** (SF-42):
+      1. Every overflow check a program can reach refuses that program's operation with an error instead of halting the machine. A program reaches a check through a system call's arguments, a message's contents, or a pointer or length it passes.
+      2. Every check a program cannot reach is shown unreachable, with its bound stated, as item 337 did for the libraries.
+      3. A stop that only the kernel's own invariants can reach may stay a stop.
+
+      The means is the lane's: a reading by panic location, or a corpus of hostile calls. Every exception goes to the Founder session.
+    - **The control:** a program that drives one reachable check. It halts the machine on today's code, and must get an error after the fix.
+    - **Due** before any program not built from this repository runs, the gate SF-31 and SF-19 carry.
+351. **`build_settings`' gate reads `.cargo/userspace.toml`, the ring-3 programs' configuration (low; CLAUDE.md §14; SF-31; TASKS item 22). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from role 16's limit (e) on closing SF-31; lane C, after item 349, plan first.**
+    - **Why.** The ring-3 programs take their overflow checks from `Cargo.toml`'s `[profile.release]`, which the gate holds. Their builds also pass `.cargo/userspace.toml`. Its flags come after the profile's on the compiler's command line, and no gate read that file.
+    - **The criteria.** The gate fails on:
+      - any `[profile…]` table in the file;
+      - any flag that turns overflow checks or debug assertions off;
+      - any form it does not read.
+
+      The controls: a planted profile table, a planted flag, and today's file passing. The records say the ring-3 programs take their overflow checks from `[profile.release]` today.
+    - **Planned and ruled on 2026-12-13.** Lane C's plan (`t351-plan.md`, SHA-256 `1cb6650d…7ea0c`) was accepted with Q1 (b): a flag that names either setting fails, whether it turns it on or off, so `[profile.release]` stays the one source.
+    - **2026-12-13: built** by lane C on `claude/lane-c-t351` (head `b3c735d2`), from `main` at `8bc11fd6`, under the Founder session's word (owner item 440), given through the coordinating session; in PR 437.
+      - `build_settings` reads `.cargo/userspace.toml`, the ring-3 builds' configuration, and fails on any `[profile…]` table there, on any flag naming overflow checks or debug assertions, on or off, and on any form it does not read.
+      - The ring-3 programs take their overflow checks from `Cargo.toml`'s `[profile.release]`, as they did before.
+      - Its contract section, provenance and the sentence for role 16 come with its landing.
+
+      **No person has reviewed it.**
+352. **`alpha-qa`'s record test compared a file's modified time with the system clock, and failed once on CI (low; CLAUDE.md §72; TASKS item 302). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from `main` `5ae859a4`'s coverage job; lane D, plan first.**
+    - **What was seen.** On `main` `5ae859a4`'s push, run 49134443691, the coverage job's `alpha-qa` tests failed one of 84: `start::tests::the_start_befores_record_is_never_this_starts`, at its `record_has` assertion. The same test passed in `check`, and in PRs 431's and 433's coverage jobs. The test and `record_has` came with `e4287e88` (TASKS item 302, answer 2).
+    - **The criteria** (the Founder session):
+      - the cause shown with a planted write, or the item comes back to the Founder session;
+      - `record_has` fixed to read one clock, the marker file's time, with "allow a tick" only as a reasoned fallback;
+      - controls in which today's code fails and the fix passes;
+      - 20 runs in a row in the turn lock, in coverage's build and in check's.
+    - **Planned and ruled on 2026-12-13.** Lane D's plan (`t352-plan.md`, SHA-256 `f14ecabb…dd7edf2`) was accepted with decisions 1 (a), 2 (a) and 3 (a). The fix rests on the documented ground. The Linux occurrence stays unexplained, a named limit, since CI's runner kernel has multigrain timestamps.
+    - **2026-12-13: built** by lane D on `claude/lane-d-t352` (head `f7f87588`), from `main` at `8bc11fd6`, in `alpha-qa`'s `start.rs` and README alone; in PR 436.
+      - The start's moment is read from the modified time of a file the tool writes in the start's folder, on the record's own file system.
+      - A tie guard: while the start before's record is dated at or after that moment, the file is written again, and after 3 s the start does not run.
+      - A backward step of the computer's clock between that moment and the record's writing is a named limit, in the code and the README.
+
+      CI's `check` stood in for its quick gates, on the Founder session's word. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 436, merge `8907936b`, on the Founder session's word (owner item 441), after its CI run 49150254746 (44 of 44 jobs; the package workflow does not run for its paths). The run tested a merge onto `8bc11fd6`. The final merge differs from it by exactly TASKS item 339's lines, which share no file with this item, so no rerun was asked. Linux is shown only by CI's runs after the merge, a named limit. Its provenance entry follows in a later records pull request, from lane D's text. **No person has reviewed it.**
 
 ## Waiting on the owner
 
@@ -2386,11 +2449,13 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 336 | completed | PR 400, merge `afb7dfbc` |
 | 337 | completed | PR 425, merge `b54390b7` |
 | 338 | completed | PR 405, merge `3633c058` |
+| 339 | completed | PR 432, merge `fea062f1` |
 | 340 | completed | PR 414, merge `eb57c92d` |
 | 341 | completed | PR 433, merge `5ae859a4` |
 | 343 | completed | PR 416, merge `157009c5` |
 | 345 | completed | PR 424, merge `b3078feb` |
 | 346 | completed | PR 431, merge `861a6be2` |
+| 352 | completed | PR 436, merge `8907936b` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

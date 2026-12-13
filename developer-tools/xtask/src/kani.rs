@@ -1053,7 +1053,7 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "unmap-returns-the-entry-unmasked",
         file: PAGING,
-        from: "        Ok(value & ADDRESS & !(size - 1))",
+        from: "        Ok(value & ADDRESS & !low)",
         to: "        Ok(value & ADDRESS)",
         harnesses: &["proofs::unmap_removes_its_leaf"],
         expect: &["unmap gives what the walk and the address call for"],

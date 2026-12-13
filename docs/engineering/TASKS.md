@@ -2122,6 +2122,9 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 
       Its evidence is on the project: both crates' compiler command lines equal in dev and release apart from the metadata hash; the test profile's `-C debug-assertions=on`; the three crates' tests passing; and their dev and release machine code compared once, on `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`. Any difference stops the lane for the Founder session. Configuration outside the checkout, `--config` and builds that bypass the alias are a named limit, which role 16 accepted while only test keys pass. `vnbf-merkle` hashes only public content and stays out. The cost row is CL78.
     - **When it lands,** S59-06's text and `Cargo.toml`'s comment are corrected, and SF-39 closes on role 16's word, with its five items shown. Item 339's planned switch to the profile that signs is withdrawn: the checks keep reading release.
+    - **2026-12-13: built** by lane C on `claude/lane-c-t346`, from `main` at `d1db488a`, under the Founder session's word (owner item 440) on the accepted plan (`t346-plan.md`, sha256 `9ba8b64d…a733d92`), with its rulings on Q1 to Q3 and on the §7 stop, given through the coordinating session. `vnbf-sign` and `intuence-crypto` take release's settings in every profile but test, which turns their debug assertions back on. `signer_profiles.rs` holds that in `image-graph-gate`, and `xtask` refuses the variables that would change it. Their dev and release machine code was compared once and is equal on three triples. Copies of four of their functions in callers are a named limit. The entry under "Task contracts" holds it. **No person has reviewed it.**
+    - **Landed** on `main` on 2026-12-13: PR 431, merge `861a6be2`, on the Founder session's word (owner item 441), after its CI runs 49116481108 (44 of 44 jobs) and 49116481128 (5 of 5). **No person has reviewed it.**
+    - **Its package run, as seen.** On the Linux host with the QEMU the boot tests pin (11.1.3), the start without disk, device protection and second processor ended "all 87 checks passed, but a part was not tested. Please report it."; the other three hosts' ended "86 of 87 checks passed. 1 FAILED. Please report it." Both ask for a report, as the test requires. The Founder session showed that this comes from the runner, not from this item: the 54 reproducible-build lines of run 49116481108's macOS images job, the kernel ELF, the kernel image, the three loaders and every carried program among them, equal those of `main` `b54390b7`'s run 49102642744 line for line, and only records changed between `b54390b7` and this item's base, so the item changed no image byte; the same job read "86 of 87" under KVM on `3502cf3b`, on pull request 425 and on `b54390b7`; and QA report 5 saw the same wording on the same machine and QEMU.
 347. **`intuence-crypto`'s hashing of the signer's secrets is read by no check (low, Medium under SF-39's condition; CLAUDE.md §59; SF-40; TASKS items 339 and 346). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from role 16's SF-40; lane A, after items 339 and 341, plan first.**
     - **What was seen.** The host signer hashes its secrets through `intuence-crypto`: SHA-512 over the Ed25519 seed (RFC 8032), and SHAKE256 over ML-DSA's seed and its secret K (FIPS 204). Those functions compile in that crate, with its settings. Item 339's check reads only the signer crate's own code, and the §59 lint only the Ed25519 signer's, so a branch or an overflow check on a secret value there, from a later compiler or a later edit, would go unseen. No leak is shown, but the property is unproven.
     - **What.** The checks read the functions of `intuence-crypto` to which the signer passes a secret, in release machine code for each architecture that signs, as item 339 reads the signer's own: no overflow check on a secret-derived value, each check on a public value pinned by its location, and the branch count the §59 lint keeps. Its control is a planted overflow check on a hash state word (role 16, SF-40). Hashing of public material stays out: the verifier, the Merkle trees and the image digests.
@@ -2326,6 +2329,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 340 | completed | PR 414, merge `eb57c92d` |
 | 343 | completed | PR 416, merge `157009c5` |
 | 345 | completed | PR 424, merge `b3078feb` |
+| 346 | completed | PR 431, merge `861a6be2` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)
@@ -18907,3 +18911,64 @@ Numbered by the coordinating session on 2026-12-13, from lane C's finding in TAS
 - **The change.** The line gives the rules in no milestone as part of every rule, and says how many of the others are in a milestone and how many among the rows listed in none, as "…331 of the 396 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 65 where a test checks them: 65 in the milestones above and 0 among the 68." With no rule placed, the second sentence is left out. `requirements.rs` changes only in its `#[cfg(test)]` helper `tree_counts`, which also returns the gate's count of rules; the gate's code and output do not change, and no requirement's state changes.
 - **Tests.** The test of the page against the gate holds the line's total to the gate's count, its three parts to that total, and each part to the roadmap's placements. A fixture test reads both forms. Three planted faults (the total from the unplaced rules, the two parts swapped, the second sentence dropped) each failed two tests besides `the_tree_passes`.
 - **Limits.** No person has reviewed the change.
+
+### 346. The host signer and intuence-crypto are compiled as release compiles them
+
+Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from SF-39 (role 16, Low); lane C. The fix is the Chief Researcher's fourth (`docs/research/2026-12-13-signer-build-profiles.md`, §6), with role 16's ruling that `intuence-crypto`'s hashing of secrets is in scope. The plan was accepted on 2026-12-13 with Q1 (a), yes to Q2 and Q3, and five conditions. No person has reviewed this entry.
+
+- **The change.**
+  - **`Cargo.toml`.** Each crate's dev table takes opt-level 3, debug assertions off, one codegen unit, no incremental compilation and no debug info. Its test table turns debug assertions on.
+  - **No table names overflow checks.** `dev`'s default keeps them on, so `build_settings`' rule from TASKS item 22 is unchanged (the ruling on Q1).
+  - **The comment** that called release and debug semantics identical is corrected.
+- **The gate.** It is `developer-tools/xtask/src/signer_profiles.rs`, run first in `image-graph-gate`, and so by `check`. It reads `Cargo.toml` and `.cargo/config.toml` as text, and works out each setting by the Cargo Book for 1.100.0, read 2026-12-13: package tables along the profile's chain first, then profile tables, then the root's default.
+  - **G1.** Every profile but test compiles both crates with release's opt-level, units, incremental compilation, debug assertions, overflow checks and debug info, with overflow checks on. Those profiles are `dev`, `debug`, `release`, `bench`, and any the manifest names.
+  - **G2.** `lto` and `panic` are release's.
+  - **G3.** The test profile keeps both crates' debug assertions on.
+  - **G4.** The checkout's configuration defines no profile.
+  - **G5.** No alias names a profile, and `xtask`'s runs `run`.
+  - **G6.** No `incremental` key, and `rustflags` only in the images' two tables.
+  - **G7.** A form the gate does not read is refused.
+- **The refusal** (`toolchain.rs`). Before every command but `exclusive`, `xtask` refuses:
+  - `CARGO_PROFILE_*`, with any value;
+  - `CARGO_INCREMENTAL`, unless it is `0`;
+  - `CARGO_BUILD_INCREMENTAL`, unless it is `false`;
+  - `CARGO_BUILD_RUSTFLAGS`, and `CARGO_TARGET_<triple>_RUSTFLAGS` for every triple.
+- **Controls.**
+  - **Host tests:** twelve for the gate, among them role 16's two controls:
+    - `todays_configuration_fails_for_both_crates`: `main`'s tables fail with exactly 16 lines;
+    - `debug_assertions_in_the_debug_profile_fail`.
+
+    Twelve single-setting plants each fail with exactly two lines. `toolchain.rs` has three new refusal tests.
+  - **Live, in a scratch copy:**
+    - `main`'s tables put back: `image-graph-gate` fails with 16 lines, exit 1;
+    - the tables deleted: 20 lines, exit 1;
+    - `CARGO_PROFILE_BENCH_DEBUG=true cargo xtask version-gate`: refused, exit 1.
+- **Evidence on the project.**
+  - **The command lines:** each crate's dev library command equals release's apart from Cargo's hash. That holds for `xtask` and the packer on the Mac, and for the packer on `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`. Each line has `-C opt-level=3 -C codegen-units=1 -C overflow-checks=on`.
+  - **The test profile's lines** have `-C debug-assertions=on`.
+  - **The tests pass:** `intuence-crypto` 80 and 34, the packer 159, the signer 18.
+- **Machine code, compared once** (role 16's condition). Each crate's dev and release objects were unpacked and disassembled with relocations, with only Cargo's hash normalized. They are equal on `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-msvc`, with functions in the same order. The signer has 13, 13 and 22 functions; `intuence-crypto` 61 on each.
+- **Copies in callers: a named limit** (the Founder session, item 440, on the §7 stop).
+  - **These copies come with this change.** By the same script, counts only, vnbf-pack's dev library holds 1 copy of the signer's functions and 2 of `intuence-crypto`'s at the base (`d1db488a`), all `Debug` methods, and 3 and 4 at the head (`fb34e0ce`). `xtask`'s objects hold none at the base and 1 at the head. vnbf-pack's library and command-line objects hold the same functions again, once for each. The compiler is rustc 1.100.0 (`0ef1bc386`), LLVM 23.1.5. Why the change adds them was not established. Lane C's guess, marked as a guess: rustc offers a small function to other crates only when its own crate is compiled without incremental compilation. It was not measured whether release builds hold the same copies.
+  - **Lane A read each one at `c2827f4d`,** with functions in words. The signer's, each in vnbf-pack's library and again in its command-line objects:
+    1. The ML-DSA signing key's accessor for its public key. It is handed the signing key, a structure that holds secrets, and only returns the address of the public-key field, a fixed offset. It reads no secret field, and does no branch, indexing or arithmetic on one.
+    2. `Debug` for the ML-DSA signer's error type: fieldless, with one variant, so it holds no secret material.
+    3. The signer's public byte-wiping helper. It is handed seeds, the hedge and key-file bytes, writes zeros over the buffer's public length, and passes the buffer to the compiler's opaque hint. It does no branch, indexing or overflow check on the contents.
+
+    `intuence-crypto`'s, in vnbf-pack's library and its command-line objects:
+    4. The SHA-256 hasher's constructor. It takes no argument, and writes the standard's initial values and zero counts.
+    5. The SHA-512 hasher's constructor, of the same shape.
+    6. and 7. `Debug` for the ML-DSA and Ed25519 verifiers' error types: fieldless enums naming which check failed. A verifier's inputs are public, and `Debug` prints a variant's name only.
+
+    `xtask`'s one: the SHA-512 hasher's constructor. Its caller lies in a closed body of `main.rs`, not read; the constructor takes no input, so no secret reaches it.
+  - **Two notes.** The key accessor reads no secret field. The command line's own source calls none of the signer's three, and reaches the signer only through the library; why its objects hold their own copies was not established. Lane A's guess, marked as a guess: the library is built twice, with and without the feature `xtask` turns on.
+  - **They can change.** A later edit or compiler can change the copies. Any item that adds code computing on a secret in a caller crate must cover its copies there, as role 16 said.
+- **Images built in the dev profile:** None. After `cargo xtask check` on the head, every image triple's `debug` directory under the target holds metadata only, from Clippy's checks. Every compiled library, `intuence-crypto`'s included, is in a `release` directory: the kernel's, the loader's (and its three no-panic variants and two reproducible builds), the alpha's and the ring-3 programs'. Every build outside main.rs's closed bodies that names an image's target also names `--release`. So the dev tables change no image, and no boot or no-panic result can differ. The limit: commands that `check` does not run, and main.rs's closed bodies, which were not read.
+- **Cost:** CL78.
+- **Limits.**
+  - **Not seen, by name,** as role 16 accepted while only test keys pass: a configuration file above the checkout or in Cargo's home, `--config` given to Cargo, and a build that bypasses the alias.
+  - **The comparison** is not of `x86_64-apple-darwin`.
+  - **Cargo's rules:** the gate's model of Cargo is the 1.100.0 book's, and a form it does not know is refused.
+  - **The tests:** the two crates' tests have no debug info and no incremental compilation.
+  - **Not this item's:** SF-40, the kernel's and the loader's generator, and the fuzz workspace.
+  - **No person has reviewed the change.**

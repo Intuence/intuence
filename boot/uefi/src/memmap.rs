@@ -377,6 +377,56 @@ pub fn carve_loader_regions(
     Ok(n)
 }
 
+/// The descriptors the loader leaves room for beyond those the firmware reported: each allocation
+/// after the probe can add one, and UEFI 2.11 §7.2.3 has the next call's buffer larger than the
+/// size returned.
+pub const MAP_SLACK: usize = 32;
+
+/// The buffers the loader allocates for the memory map the firmware reports, with room for
+/// [`MAP_SLACK`] more descriptors (TASKS item 341).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MapSizes {
+    /// The regions the boot info's array holds.
+    pub capacity: usize,
+    /// The array's bytes.
+    pub regions_bytes: usize,
+    /// The boot info allocation's bytes: `around` and the array.
+    pub info_bytes: usize,
+    /// The bytes of the buffer `GetMemoryMap` writes into.
+    pub map_bytes: usize,
+}
+
+/// The sizes for a map the firmware reports as `probe_size` bytes in descriptors of
+/// `descriptor_size` bytes, with `around` bytes of the boot info besides its region array.
+///
+/// `None` if any size would pass `usize::MAX`, or the descriptor size is 0: the loader then
+/// refuses with `LOAD_ERROR`, so the boot manager can fall back (TASKS item 341). The minimum
+/// the probe holds the descriptor size to is not assumed, so the refusal does not rest on it.
+/// Each operation is checked on a line of its own.
+pub fn map_sizes(probe_size: usize, descriptor_size: usize, around: usize) -> Option<MapSizes> {
+    let capacity = probe_size.checked_div(descriptor_size)?;
+    let capacity = capacity.checked_add(MAP_SLACK)?;
+    let regions_bytes = capacity.checked_mul(size_of::<MemoryRegion>())?;
+    let info_bytes = around.checked_add(regions_bytes)?;
+    let slack_bytes = MAP_SLACK.checked_mul(descriptor_size)?;
+    let map_bytes = probe_size.checked_add(slack_bytes)?;
+    Some(MapSizes {
+        capacity,
+        regions_bytes,
+        info_bytes,
+        map_bytes,
+    })
+}
+
+impl MapSizes {
+    /// The address just past the boot info's region array, which starts at `regions_addr`:
+    /// where the secret area begins. `None` if it would pass 2^64 (TASKS item 341).
+    pub fn after_regions(&self, regions_addr: u64) -> Option<u64> {
+        let bytes = u64::try_from(self.regions_bytes).ok()?;
+        regions_addr.checked_add(bytes)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -872,5 +922,95 @@ mod tests {
         assert!(!mapped(0x30_0000), "the boot stack's guard page");
         assert!(mapped(0x30_1000) && mapped(0x31_0000), "the stack's pages");
         assert!(mapped(0x31_1000), "the boot info");
+    }
+
+    /// The boot info's bytes besides its region array, as the loader's sum of its constants
+    /// gives them today: the `BootInfo`, 16 segment slots, 8 CIT slots and the secret area.
+    const AROUND: usize = 216 + 16 * 24 + 8 * 72 + 72;
+
+    #[test]
+    fn map_sizes_for_a_real_map_are_the_loader_s_old_formulas() {
+        let sizes = map_sizes(6_000, 48, AROUND).expect("a real map's sizes");
+        assert_eq!(
+            sizes,
+            MapSizes {
+                capacity: 6_000 / 48 + 32,
+                regions_bytes: 157 * 24,
+                info_bytes: AROUND + 157 * 24,
+                map_bytes: 6_000 + 32 * 48,
+            }
+        );
+        assert_eq!(sizes.after_regions(0x10_0000), Some(0x10_0000 + 3_768));
+    }
+
+    #[test]
+    fn map_sizes_refuse_a_descriptor_size_of_0() {
+        assert_eq!(map_sizes(6_000, 0, AROUND), None);
+    }
+
+    #[test]
+    fn map_sizes_refuse_a_capacity_past_usize_max() {
+        assert_eq!(map_sizes(usize::MAX, 1, AROUND), None);
+    }
+
+    #[test]
+    fn map_sizes_refuse_a_region_array_past_usize_max() {
+        assert_eq!(map_sizes((1 << 63) - 32, 1, AROUND), None);
+    }
+
+    #[test]
+    fn map_sizes_refuse_a_boot_info_past_usize_max() {
+        let capacity = (usize::MAX - AROUND) / 24 + 1;
+        assert_eq!(map_sizes(capacity - 32, 1, AROUND), None);
+    }
+
+    #[test]
+    fn map_sizes_refuse_a_slack_past_usize_max() {
+        assert_eq!(map_sizes(6_000, usize::MAX / 32 + 1, AROUND), None);
+    }
+
+    #[test]
+    fn map_sizes_refuse_a_map_buffer_past_usize_max() {
+        assert_eq!(map_sizes(usize::MAX - 100, 40, AROUND), None);
+    }
+
+    #[test]
+    fn the_secret_area_s_address_past_2_to_the_64_is_refused() {
+        let sizes = map_sizes(6_000, 48, AROUND).expect("a real map's sizes");
+        assert_eq!(sizes.after_regions(u64::MAX - 8), None);
+    }
+
+    #[test]
+    fn map_sizes_hold_up_to_each_refusal_s_edge() {
+        // The region array: the largest capacity whose bytes fit.
+        let capacity = usize::MAX / 24;
+        let sizes = map_sizes(capacity - 32, 1, 0).expect("the array's edge");
+        assert_eq!(sizes.regions_bytes, capacity * 24);
+        assert_eq!(map_sizes(capacity - 31, 1, 0), None);
+        // The boot info: `around` up to the last byte.
+        let room = usize::MAX - sizes.regions_bytes;
+        assert_eq!(
+            map_sizes(capacity - 32, 1, room).map(|s| s.info_bytes),
+            Some(usize::MAX)
+        );
+        assert_eq!(map_sizes(capacity - 32, 1, room + 1), None);
+        // The slack: the largest descriptor size whose 32 fit.
+        let wide = usize::MAX / 32;
+        assert_eq!(
+            map_sizes(0, wide, AROUND).map(|s| s.map_bytes),
+            Some(32 * wide)
+        );
+        // The map buffer: up to the last byte.
+        let probe = usize::MAX - 32 * 40;
+        assert_eq!(
+            map_sizes(probe, 40, AROUND).map(|s| s.map_bytes),
+            Some(usize::MAX)
+        );
+        assert_eq!(map_sizes(probe + 1, 40, AROUND), None);
+        // The secret area's address: up to the last byte.
+        let sizes = map_sizes(6_000, 48, AROUND).expect("a real map's sizes");
+        let last = u64::MAX - 3_768;
+        assert_eq!(sizes.after_regions(last), Some(u64::MAX));
+        assert_eq!(sizes.after_regions(last + 1), None);
     }
 }

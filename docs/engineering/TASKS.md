@@ -2052,6 +2052,37 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       6. its cost row, CL77, gives the loader's three sizes and `check`'s time.
 
       It is built after item 339's hand-over, from `main` as it then stands.
+    - **Done on `claude/lane-a-t341`,** cut from `main` at `c2827f4d`. **No person has reviewed this change.** The commits:
+      - `1f0520ad`: `memmap::map_sizes`, `MapSizes::after_regions` and `MAP_SLACK` in `boot/uefi/src/memmap.rs`, with their host tests, and the loader's `main.rs` calling them;
+      - then the records.
+    - **What changed.** In `boot`, the six operations on the size and descriptor size that `GetMemoryMap` reports are computed by `memmap::map_sizes`, one checked operation per line: the region array's capacity, its bytes, the boot info's bytes, the slack's bytes and the map buffer's bytes. The secret area's address is computed by `MapSizes::after_regions`.
+      - A size past 2^64 refuses through the loader's `fail` with `LOAD_ERROR`. The refusal line names the reported values ("the memory map the firmware reports is too large to hold: … bytes in descriptors of … bytes"), or the allocation ("the boot info's allocation at … passes 2^64").
+      - The function does not assume the probe's minimum descriptor size, so each refusal survives any change to it.
+      - The allocations' order is unchanged; only the map buffer's byte count is now computed before the boot info is allocated. No boot marker or success-path line changed. Line 1323's minimum stays, and lines 498, 510 and 527 stay SF-31 stops.
+    - **The reading of item 337's Q5, corrected here** (item 337's entry is not rewritten). Of the six calls, three were dead given line 1323, which refuses a descriptor size below 40: 457's add, 465's product and 462's sum. Two could be reached by a firmware's size reports alone: 470's product and sum. 643's add could be reached only by a boot-info allocation ending past 2^64. The compiler kept all six checks.
+    - **What it found** (`cargo xtask check` at `1f0520ad`, turn T): it passed in 1,495 s, with 4,239 tests passing.
+      - Each loader's instances line reads 19 calls that pass a location, where it read 25: the six removed.
+      - The loader library's host tests went from 139 to 148, and all passed.
+    - **Its controls**, each planted in a scratch worktree at `1f0520ad` and undone, never committed (turn T):
+      - **K1 to K7** each put one checked operation back as its plain operator. Each failed its own test, by name:
+        - K1, the division: `map_sizes_refuse_a_descriptor_size_of_0`;
+        - K2, the capacity's add: `map_sizes_refuse_a_capacity_past_usize_max`;
+        - K3, the array's product: `map_sizes_refuse_a_region_array_past_usize_max`;
+        - K4, the boot info's sum: `map_sizes_refuse_a_boot_info_past_usize_max`;
+        - K5, the slack's product: `map_sizes_refuse_a_slack_past_usize_max`;
+        - K6, the buffer's sum: `map_sizes_refuse_a_map_buffer_past_usize_max`;
+        - K7, the secret area's address: `the_secret_area_s_address_past_2_to_the_64_is_refused`.
+
+        `map_sizes_hold_up_to_each_refusal_s_edge` holds each bound where it is placed.
+      - **B1** forces the descriptor size to `usize::MAX / 16` after the probe, in one `boot-test` scenario ("kernel boot"). The loader printed "the memory map the firmware reports is too large to hold: 6672 bytes in descriptors of 1152921504606846975 bytes".
+      - **B2** forces line 643's address to `u64::MAX − 8`. The loader printed "the boot info's allocation at 0x1e771000 (2 pages) passes 2^64".
+      - **In both,** as seen in the serial log: OVMF's boot manager then reported that it failed to start the disk's boot entry, "Load Error", which is the returned `LOAD_ERROR`. It then tried network boot over IPv4, received no offer, and went on to IPv6. `boot-test` stopped QEMU at its 120-second limit. Nothing is claimed beyond what the log shows.
+    - **SF-31's loader count** goes from 25 stopping calls to 19 in each loader, which role 16's register states.
+    - **CL77:** the loaders' sizes are unchanged: 232,448 bytes with no feature, and 238,080 bytes each with `developer-mode` and with `test-trust-store`, at base and at `1f0520ad`. Their bytes differ. `check`'s time on this Mac was 1,495 s, in a worktree that had built nothing. CI's `check` job time before and after comes from the pull request's first run.
+    - **Limits:**
+      - No firmware misreports its map under QEMU and OVMF, so the refusals are reached only by the host tests and the two scratch boots.
+      - A refusal returns after the kernel stack is allocated, and at line 643 after the boot info and the page-table pool are too, and nothing frees them, as with the loader's other refusals after an allocation.
+      - The start file's stop table (TASKS item 338) has no row for these lines.
 342. **A fast CI path for documentation-only pull requests (closed, not started; owner item 546, withdrawn). Numbered by the coordinating session on 2026-12-13 at the owner's choice of a fast check; closed the same day, when the owner kept the full check.**
     - **The conditions it carried, kept as history** (the Founder session, owner item 440):
       1. the classification fails closed, from an allowlist of paths;

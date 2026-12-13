@@ -392,14 +392,6 @@ const fn geometry(level: u32) -> Option<(u32, u64)> {
     }
 }
 
-/// Index of `virt` in the table at `level` (0: page table, 3: PML4), as the tests' reference
-/// walk and the proofs write it, for levels 0 to 3 alone. The library itself uses
-/// [`slot_index`].
-#[cfg(any(test, kani))]
-const fn index(virt: u64, level: u32) -> usize {
-    ((virt >> (12 + 9 * level)) & 0x1FF) as usize
-}
-
 /// Index of `virt` in the table at `level` (0: page table, 3: PML4); `None` above the PML4.
 const fn slot_index(virt: u64, level: u32) -> Option<usize> {
     match geometry(level) {

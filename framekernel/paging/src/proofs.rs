@@ -169,6 +169,12 @@ mod try_update_once;
 
 use super::*;
 
+/// Index of `virt` in the table at `level`, 0 (a page table) to 3 (the PML4), as the proofs address
+/// the tables they build. The library's own, `slot_index`, refuses a level above 3 (TASKS item 337).
+const fn index(virt: u64, level: u32) -> usize {
+    ((virt >> (12 + 9 * level)) & 0x1FF) as usize
+}
+
 /// A `TableMemory` that keeps the trait's contract and promises nothing more.
 struct Model<'a, const N: usize> {
     tables: [&'a Table; N],

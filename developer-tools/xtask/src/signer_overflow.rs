@@ -3775,6 +3775,70 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_call_graph_is_complete_so_a_function_not_read_is_reached_by_no_route_unrefused() {
+        // The premise of the rule that a function whose name is not read fails only if reached:
+        // every route out of a function read is either followed by name or refused. Each body
+        // below is a function read (SHA-512's compression, which the digest calls); `local_helper`
+        // is a function of the crate whose name is not read.
+        let digest = crypto("sha512", Some("Sha512"), "digest");
+        let compress = crypto("sha512", None, "compress");
+        let refusals = |body: &str| {
+            let text = [
+                elf(&digest, &format!("\tcallq\t{compress}\n\tretq\n")),
+                elf(&compress, &format!("{body}\tretq\n")),
+                elf("local_helper", "\tretq\n"),
+            ]
+            .concat();
+            let signer_text = signer_calling(&LINUX, &[format!("callq\t{digest}")]);
+            let h = hashing(&signer_text, &text, &LINUX, LIBRARY, ONE_CALL).expect("read");
+            let kept = [
+                Kept {
+                    function: "<intuence_crypto::sha512::Sha512>::digest",
+                    branches: [None, None, Some(0)],
+                },
+                Kept {
+                    function: "intuence_crypto::sha512::compress",
+                    branches: [None, None, Some(0)],
+                },
+            ];
+            judge_hashing(&[(LINUX, h)], ONE_CALL, &kept, HASHING_PINNED).1
+        };
+        let unread = "a function read reaches local_helper";
+        let unnamed_target = "a call or jump whose target the check cannot name";
+        let has = |refusals: &[String], words: &str| refusals.iter().any(|r| r.contains(words));
+
+        // The controls: the function not reached, and a call through a register loaded from the
+        // GOT with a named external symbol, both pass.
+        assert_eq!(refusals(""), Vec::<String>::new());
+        assert_eq!(
+            refusals("\tmovq\tmemcpy@GOTPCREL(%rip), %rbx\n\tcallq\t*%rbx\n"),
+            Vec::<String>::new()
+        );
+
+        // Reached directly, by a call or a jump: refused, by name.
+        for body in ["\tcallq\tlocal_helper\n", "\tjmp\tlocal_helper\n"] {
+            let r = refusals(body);
+            assert!(has(&r, unread) && !has(&r, unnamed_target), "{body}: {r:?}");
+        }
+        // Reached through the GOT, or by its address loaded and called through a register: the
+        // name is still refused, and an address not loaded from the GOT is refused as well.
+        let r = refusals("\tmovq\tlocal_helper@GOTPCREL(%rip), %rax\n\tcallq\t*%rax\n");
+        assert!(has(&r, unread), "{r:?}");
+        let r = refusals("\tleaq\tlocal_helper(%rip), %rax\n\tcallq\t*%rax\n");
+        assert!(has(&r, unread) && has(&r, unnamed_target), "{r:?}");
+        // An indirect call not through the GOT, whose target no operand names: refused, though
+        // no name is reached.
+        for body in [
+            "\tmovq\t(%rdi), %rax\n\tcallq\t*%rax\n",
+            "\tcallq\t*16(%rdi)\n",
+            "\tjmpq\t*%rcx\n",
+        ] {
+            let r = refusals(body);
+            assert!(has(&r, unnamed_target) && !has(&r, unread), "{body}: {r:?}");
+        }
+    }
+
     const PANIC_ADD: &str =
         "_RNvNtNtCs8uuN1nrGffB_4core9panicking11panic_const24panic_const_add_overflow";
 

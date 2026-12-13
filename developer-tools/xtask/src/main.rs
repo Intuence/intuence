@@ -68,6 +68,7 @@ mod serial;
 mod settings;
 mod settle;
 mod signer_overflow;
+mod signer_profiles;
 mod specifications;
 mod stack_depth;
 // The kernel's stack overflowed on purpose (TASKS item 163).

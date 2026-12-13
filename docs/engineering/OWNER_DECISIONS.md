@@ -3831,6 +3831,7 @@ You typed:
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"), §53 and the header's naming rule; items 430, 440 and 522. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; the section itself in `README.md`.
+- **Merged** on 2026-12-13: PR 413, merge `463c2210`, on the Founder session's word (item 430).
 
 ### No POSIX library for now (item 545): your words, 2026-12-13
 

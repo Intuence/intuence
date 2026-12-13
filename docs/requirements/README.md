@@ -230,6 +230,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 544 | none | The coordinating session writes a short section in the README on why the system exists, the problems it is built for: the owner's words, given in the Founder session. Carried out by the records change that adds the section. A decision on how the product is explained, which no row carries. |
 | 545 | none | No POSIX library and no POSIX ADR is started or proposed until the owner raises it; Rust `std` stays the route: the owner's words, typed in a side chat of the Founder session. A decision of scope on hold, which no row carries; ADR-0014 S6 and row A14-S6 point to it. |
 | 546 | none | A fast CI check for documentation-only pull requests: the owner's words, given in the Founder session, then withdrawn by the owner the same day ("Full check, as today"). Item 430 is unchanged, and TASKS item 342 is closed, not started. A decision on CI, withdrawn, which no row carries. |
+| 547 | none | The project's main domain is intuence.systems, registered by the owner in their own account: the owner's words, given in the Founder session. A decision of naming, which no row carries; TASKS item 344 moves the public index to it. |
 
 ## Scope changes
 

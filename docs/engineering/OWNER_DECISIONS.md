@@ -3884,3 +3884,44 @@ To the Founder session's question "Fast documentation check keeping all document
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"); items 430 and 440. The Founder session confirmed that "Fast docs check" was your whole message. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 342 and 343.
+
+### The main domain, intuence.systems (item 547): your words, 2026-12-13
+
+On 2026-12-13, in the Founder session's chat, you wrote:
+
+> "coming to domain, intuence.systems or intuence.computer or any other domain TLD do you suggest"
+
+The Founder session recommended intuence.org, with .dev beside it, on trust and cost. You answered:
+
+> "For domain we pay once a year, that is not the problem, consider very good domain"
+
+To the Founder session's question "Which should be the main domain?", with intuence.org and intuence.systems as the options, you answered:
+
+> "intuence.systems"
+
+Later that day, you wrote:
+
+> "github pages support custom domain can you setup intuence.systems"
+
+and, to the Founder session's question "Is the 03:23 UTC Spaceship registration yours?":
+
+> "Yes, it's mine"
+
+| # | Question | Answer |
+|---|---|---|
+| 547, answered | Which should be the main domain? | **"intuence.systems"** |
+| 547, registered | Is the 03:23 UTC Spaceship registration yours? | **"Yes, it's mine"** |
+| 547, asked | — (your request) | **"github pages support custom domain can you setup intuence.systems"** |
+
+- **What it records:** intuence.systems is the project's main domain. You registered it in your own account. The registry's RDAP shows it registered at 2026-12-13T03:23Z, with the registrar's nameservers, expiring on 2027-12-13. No forwarding domains were chosen.
+- **What was checked before the choice** (the Founder session, 2026-12-13, from the registries' RDAP and DNS): intuence.systems, .computer, .org, .dev, .net, .app, .software and .co were free; intuence.com, .ai and .tech were already registered by others.
+- **The settings the Founder session advised for the registration:** privacy for the registration details, the registrar lock, auto-renew, two-factor sign-in, and DNSSEC.
+- **The setup for GitHub Pages, in GitHub's order:**
+  1. you verify the domain at the GitHub profile level, with a TXT record at the registrar;
+  2. you add the A, AAAA and `www` CNAME records, with no wildcard record;
+  3. the Founder session sets the repository's Pages custom domain, on your word, once DNS resolves, and then checks HTTPS.
+- **What follows in the repository:** TASKS item 344 moves the public index's address to the main domain, after the domain serves over HTTPS. Until then, the index stays at `vighnesha-os.github.io/intuence`.
+- **Held until registered:** the coordinating session reserved this item on 2026-12-13 and kept it out of the public repository until you had registered the domain, so that recording the choice could not tell anyone which name to register first (the Founder session's ruling, item 440).
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"); items 440 and 522 (no domain spelled with the product name shortened). Domain registration and the account are yours, and GitHub's Pages settings are set on your word (item 440, part 4). Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 344.

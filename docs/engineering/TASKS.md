@@ -1926,6 +1926,10 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What.** `is_document` is true only for a root `*.md`, any `docs/**/*.md` and the badge. Any other Markdown is code, and takes the full path. Host tests by path strings, each with a control, and a scratch control that restores the old rule.
     - **Until it lands,** the Founder session treats Markdown outside the root and `docs/` as code in its merges under item 430.
     - **Planned** by lane C on 2026-12-13. The coordinating session accepted the plan.
+344. **The public index moves to the main domain (lowest; owner item 547). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), after the owner registered intuence.systems and asked for it on GitHub Pages; lane C, plan first.**
+    - **What.** The public index's address becomes `https://intuence.systems/`: in `developer-tools/public-index`, `build.py`'s base address, `files.json`'s, and `test_build.py`'s check of the host; the public index's README and the root README. Dated records that name the earlier address stay as written.
+    - **The plan says** every place found by a search of the tree, changed or kept with its reason; whether a `robots.txt` goes at the root; what the earlier address does afterwards; and a test with a control, in which a page built with the earlier address fails.
+    - **When.** It lands only after the custom domain serves over HTTPS, which follows the owner's verification of the domain and DNS records and the Founder session's Pages setting. Its pull request runs the full CI.
 
 ## Waiting on the owner
 

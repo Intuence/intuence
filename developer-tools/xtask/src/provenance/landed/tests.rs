@@ -53,6 +53,8 @@ fn code_261() -> Vec<Commit> {
 }
 
 #[test]
+/// A claim ends its sentence (the Founder session's ruling of 2026-12-14): a full stop, a
+/// semicolon, `**` or the line's end after it, perhaps after " yet".
 fn a_claim_is_not_on_main_or_not_landed_in_any_case_outside_quotes() {
     for line in [
         "The entry under \"Task contracts\" holds them. Not on `main`. **No person has reviewed it.**",
@@ -61,14 +63,20 @@ fn a_claim_is_not_on_main_or_not_landed_in_any_case_outside_quotes() {
         "…; not landed.",
         "…and is not landed.",
         "NOT LANDED",
-        "(not on `main` yet)",
+        "the code is at `061cc671`; not on `main`; the gates are below",
+        "160. **The stages, numbered on 2026-11-28; built; not landed. The stages run in order.**",
+        "    - **Not landed** while its review waits",
+        "Not landed yet   ",
     ] {
         assert!(claims(line), "{line}");
     }
     for line in [
-        // TASKS item 359's own words, which quote the claims.
+        // TASKS item 359's own words, which quote the claims, and its title, which describes them.
         "six open items' entries said \"Not on `main`\" or \"Not landed yet\" while their code was on `main`",
+        "359. **The provenance gate fails when an open item's entry says its work is not on `main` while that work is (low).**",
         "the sentence \"it is not landed.\" is a quotation",
+        "(not on `main` yet)",
+        "not landed until the second piece, which is",
         "Landed on `main` on 2026-12-12",
         "not on main",
         "cannot landed",
@@ -142,11 +150,12 @@ fn item_261_at_48a04c1c_is_refused_while_its_code_is_on_main() {
     );
 }
 
-/// C2: TASKS item 359's own entry quotes both claims, and claims nothing. Its title says "…its
-/// work is not on `main` while that work is", and a title is no status: counted, it would refuse
-/// 359 itself once its own code is on `HEAD`.
+/// C2: TASKS item 359's own entry quotes both claims, and its title describes the state in a
+/// longer sentence: neither is a claim. A title that states it ("…; not landed.") is one, and with
+/// no landing after it, while the item's code is on `main`, it is refused. A claim that ends its
+/// sentence in a bullet is one still.
 #[test]
-fn an_entry_that_quotes_the_claims_or_names_them_in_its_title_claims_nothing() {
+fn a_title_is_read_and_a_claim_ends_its_sentence() {
     let quoting = "359. **The provenance gate fails when an open item's entry says its work is not on `main` while that work is.**\n    - **What was seen.** On 2026-12-14, six open items' entries said \"Not on `main`\" or \"Not landed yet\" while their code was on `main`.\n    - **What.** It fails when an item's entry says \"Not on `main`\" or \"Not landed yet\" while a commit names the item.";
     let history = [commit(
         "cccccccc",
@@ -154,7 +163,12 @@ fn an_entry_that_quotes_the_claims_or_names_them_in_its_title_claims_nothing() {
         &["developer-tools/xtask/src/provenance/landed.rs"],
     )];
     assert_eq!(judged(&[quoting], &[], &history), (Vec::new(), 0));
-    // The same words as a status, under the title, are a claim.
+    let stated = "261. **A check; numbered 2026-12-03; built; not landed.**\n    - **What is wrong:** the check.";
+    let (problems, standing) = judged(&[stated], &[], &code_261());
+    assert_eq!((problems.len(), standing), (1, 1), "{problems:?}");
+    assert!(problems[0].contains("(TASKS.md:5)"), "{problems:?}");
+    let landed = format!("{stated}\n    - **The first step landed on 2026-12-14:** PR 1.");
+    assert_eq!(judged(&[&landed], &[], &code_261()), (Vec::new(), 0));
     let status = format!("{quoting}\n    - **2026-12-14: built** by lane C. Not on `main`.");
     let (problems, standing) = judged(&[&status], &[], &history);
     assert_eq!((problems.len(), standing), (1, 1), "{problems:?}");

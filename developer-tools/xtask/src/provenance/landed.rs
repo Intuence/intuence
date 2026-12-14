@@ -5,14 +5,15 @@
 //! reads them for the issues gate, each its numbered line and the lines under it; the Closed
 //! table, every row of it; and the history the items' half has read ([`super::items`]).
 //!
-//! **A claim** ([`claims`]) is "not on `main`" or "not landed", in any case, with or without
-//! "yet" and a full stop, outside double quotes: a quotation of the words is no claim. **A
+//! **A claim** ([`claims`]) is "not on `main`" or "not landed", in any case, perhaps with " yet",
+//! ending its sentence (a full stop, a semicolon, `**` or the line's end after it), outside double
+//! quotes. A quotation of the words is no claim, and neither are words that describe the state in
+//! a longer sentence ("…its work is not on `main` while that work is", TASKS item 359's own title). **A
 //! landing** ([`is_landing`]) is a bullet whose leading bold words hold "landed" and not "not":
 //! "**Landed** on `main` …", "**The first piece landed** …", but not "**Still not landed:**".
-//! An item's claim stands when it is the last claim in the lines under the item's numbered line
-//! and no landing follows it ([`standing_claim`]). The numbered line is the item's title, which
-//! names the fault the item fixes ("…says its work is not on `main` while that work is"), not
-//! its status: counted, it would refuse TASKS item 359 itself once its own code is on `HEAD`.
+//! An item's claim stands when it is the last claim in the item's lines, its numbered line
+//! included, and no landing follows it ([`standing_claim`]). A title often carries a status
+//! ("Numbered …; built …; not landed."), so it is read like any other line.
 //!
 //! **What fails:** an open item (one with no row in the Closed table, whose row is its landing)
 //! whose claim stands, while a commit of `HEAD`'s history, not a merge, whose subject names the
@@ -24,7 +25,8 @@
 //! - the "## Task contracts" sections, whose build-time sentences are history;
 //! - which piece of an item a commit is: a later piece "not on `main`" while an earlier piece's
 //!   commits are there is refused, and the entry says it in other words;
-//! - a commit whose subject names the item only in passing, which counts as its work.
+//! - a commit whose subject names the item only in passing, which counts as its work;
+//! - a claim that does not end its sentence.
 
 use std::collections::BTreeSet;
 
@@ -35,7 +37,9 @@ use crate::issues;
 const CLAIMS: [&str; 2] = ["not on `main`", "not landed"];
 
 /// Whether `line` claims that an item's work is not on `main`: one of [`CLAIMS`], in any case,
-/// starting a word, with an even number of double quotes before it on the line.
+/// starting a word, perhaps followed by " yet", and ending its sentence: a full stop, a semicolon,
+/// `**` or the end of the line after it. With an even number of double quotes before it on the
+/// line, so a quotation is none.
 pub(super) fn claims(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     CLAIMS.iter().any(|claim| {
@@ -44,7 +48,13 @@ pub(super) fn claims(line: &str) -> bool {
                 .chars()
                 .next_back()
                 .is_none_or(|c| !c.is_alphanumeric());
-            word && lower[..at].matches('"').count().is_multiple_of(2)
+            let after = &lower[at + claim.len()..];
+            let after = after.strip_prefix(" yet").unwrap_or(after);
+            let ends = after.trim_end().is_empty()
+                || after.starts_with('.')
+                || after.starts_with(';')
+                || after.starts_with("**");
+            word && ends && lower[..at].matches('"').count().is_multiple_of(2)
         })
     })
 }
@@ -65,15 +75,14 @@ pub(super) fn is_landing(line: &str) -> bool {
     words.iter().any(|word| word == "landed") && !words.iter().any(|word| word == "not")
 }
 
-/// The line of an item's standing claim: the last claim under its numbered line, when no landing
-/// follows it. The numbered line, `block`'s first, is the item's title and no status.
+/// The line of an item's standing claim: its last claim, its numbered line included, when no
+/// landing follows it.
 pub(super) fn standing_claim(block: &[issues::Line]) -> Option<&issues::Line> {
-    let status = block.get(1..).unwrap_or_default();
-    let last = status.iter().rposition(|(_, line)| claims(line))?;
-    if status[last + 1..].iter().any(|(_, line)| is_landing(line)) {
+    let last = block.iter().rposition(|(_, line)| claims(line))?;
+    if block[last + 1..].iter().any(|(_, line)| is_landing(line)) {
         return None;
     }
-    status.get(last)
+    block.get(last)
 }
 
 /// What is wrong, given `TASKS.md`'s text, the items with a Closed row, and the history; and how

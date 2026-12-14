@@ -2256,11 +2256,11 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **CL79** (its ledger row), measured on the development Mac:
       - **The crate's emission alone,** per triple (turn A): macOS 2.23 s cold and 2.15 s warm, Windows 2.20 s and 2.11 s, and Linux 2.21 s and 2.04 s.
       - **The check alone,** with both readings on the three triples: 13 s warm.
-      - **`check`'s whole time,** in one scratch worktree, with the base and the head alternating over five turns:
+      - **`check`'s whole time,** in one scratch worktree, with the base and the head alternating over six turns:
         - the base: 1,484 s on its first run, in a tree only partly built, then 1,325 s and 1,314 s;
-        - the head: 1,393 s at `d9420cac` and 1,392 s at `0bf89e4a`.
+        - the head: 1,393 s at `d9420cac`, 1,392 s at `0bf89e4a` and 1,318 s at the records' commit `b79c28de`.
 
-        So the head takes 67 to 79 s more than the warm base, 5.1% to 6.0%, outside the base's 11 s spread. The check alone explains about 13 s of that, and the rest is not attributed.
+        The head's runs spread over 75 s, and its last took 4 s more than the base run just before it. So no cost beyond the check alone's 13 s is established.
       - **CI's `check` job** took 1,966 s on `main` at `fea062f1` (run 49159915339). The time after comes from the pull request's first run.
     - **Limits,** as the plan words them, with the coordinating session's strengthening:
       - **Code inlined into the signer.** The branches of `intuence-crypto` code inlined into a signer function count with that function, and this item keeps no count for it. The §59 lint counts the Ed25519 signer's functions, on the host only. The overflow checks of such code are TASKS item 339's, in any file, and none appears there today.

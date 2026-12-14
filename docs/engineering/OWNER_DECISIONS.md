@@ -4024,3 +4024,62 @@ Before it edited CLAUDE.md, the coordinating session asked you in its own sessio
 - **Performance cost** (ADR-0018 V3): none on any path of the running system. TASKS item 360 records the gate's own cost.
 - **Checked against:** `CLAUDE.md` 7.11 §6 and §79; decision item 122; items 106 and 440. The Founder session's question and your answer there were relayed to the coordinating session, which did not see them typed; your answer in the coordinating session was given there. No person has reviewed this entry.
 - **Where it is written:** this sheet; `CLAUDE.md` revision 7.12; the requirements matrix's row S6-13; TASKS item 360.
+
+### Skip the tests a change to the public site cannot affect (item 551): your words, 2026-12-14
+
+You said, in the Founder session at about 02:28 UTC:
+
+> "For GitHub pages skip unnecessary tests"
+
+| # | Question | Answer |
+|---|---|---|
+| 551, your text | — (your instruction) | **"For GitHub pages skip unnecessary tests"** |
+
+- **What it covers** (the Founder session's reading, item 440): a change that touches only the public site's tool, `developer-tools/public-index/`. It does not cover pull requests of documents or records: your "Full check, as today" stands for those, and item 546 stays withdrawn.
+- **What such a change still needs:**
+  - the Public file index workflow: the tool's own tests, and a build without deploying;
+  - the gates that read the changed files, at the merge: the product-name gate, the document gate and the merge rule (today only `cargo xtask check` runs those on CI);
+  - an independent read of the diff;
+  - item 441's word, since it is still code.
+- **What it does not need,** since a Python site generator cannot change their result:
+  - Kani;
+  - the boots, under QEMU and on real processors;
+  - fuzzing;
+  - coverage;
+  - the AML comparison;
+  - the two parsers' comparison;
+  - cargo-vet and cargo-deny;
+  - the toolchain's verification;
+  - the Windows script;
+  - the macOS image comparison;
+  - "processors tested on".
+- **Applied first to pull request 450** (TASKS item 357). The Founder session gave item 441's word after the Public file index run and the `cargo xtask check` job, without waiting for the run's other jobs. `main` has no branch protection on GitHub, so the wait it shortened was the project's own rule. `main`'s own run after the merge is the full check.
+- **Made lasting by TASKS item 358** (lane C): CI learns a third class of change, beside documents only and code.
+- **Performance cost** (ADR-0018 V3): none on any path of the running system. It shortens CI.
+- **Checked against:** `CLAUDE.md` 7.11 §1 ("Enforce release gates"); items 430, 440, 441 and 546. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 358.
+
+### intuence.systems keeps forwarding to the public site (item 553): your words, 2026-12-14
+
+You wrote, in the Founder session, of pull request 422 (TASKS item 344):
+
+> "intuence.systems pointing to GitHub pages for now, merge this PR"
+
+The Founder session did not merge it. It told you the domain forwards every path to the same path under the github.io address, and that under forwarding the pull request's pages would ask the new domain for their stylesheet and images, which each page's policy refuses. It gave the DNS records that would replace the forwarding, and asked: "Will you replace the forwarding with those records: yes, I'll change it, or keep forwarding for now?". You answered:
+
+> "Keep forwarding"
+
+| # | Question | Answer |
+|---|---|---|
+| 553, your text | — (your request) | **"intuence.systems pointing to GitHub pages for now, merge this PR"** |
+| 553, answered | Will you replace the forwarding with those records: yes, I'll change it, or keep forwarding for now? | **"Keep forwarding"** |
+
+- **What it records** (the Founder session's rulings, item 440):
+  - pull request 422 is not merged, and stays an open draft;
+  - TASKS item 344 stays open, waiting for your word to move from forwarding to DNS records;
+  - item 547's choice of domain is unchanged.
+- **The state on 2026-12-14:** intuence.systems and `www` resolve to the registrar's forwarding service, and every path answers 302 to the same path under https://vighnesha-os.github.io/intuence. GitHub Pages has no custom domain and no certificate set.
+- **A limit of the public site:** it is reachable at intuence.systems by that 302 alone. Its pages, canonical addresses and sitemap name the github.io address, and that stays so.
+- **Performance cost** (ADR-0018 V3): none. It changes no code.
+- **Checked against:** `CLAUDE.md` §1; items 440, 441 and 547. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 344.

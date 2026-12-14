@@ -57,6 +57,7 @@ fn an_entry_in_the_form_passes() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].krate, "xtask");
     assert_eq!(entries[0].path, PATH);
+    assert_eq!(entries[0].items, BTreeSet::from([358]));
     assert!(entries[0].dependencies.is_empty());
     // The fields are §6's but the module's name, after the files.
     assert_eq!(entry_fields()[0], FILES);
@@ -131,7 +132,7 @@ fn the_name_is_the_item_and_a_short_name() {
     }
     only(
         &found("docs/engineering/provenance/xtask/357-public.md", &good()),
-        "its name's number, 357, is not a TASKS item its first line cites",
+        "its name's number, 357, is not an item its first line names as its own",
     );
     assert!(found("docs/engineering/provenance/xtask/358-x2-y.md", &good()).is_empty());
 }
@@ -271,22 +272,66 @@ fn a_bare_reference_is_refused_anywhere_in_an_entry() {
     }
 }
 
+/// The Founder session's ruling of 2026-12-14 (under owner item 440): an entry's own items are
+/// the list before its first line's colon, and nothing after it or below it.
 #[test]
-fn the_texts_are_joined_by_crate() {
+fn an_entry_s_own_items_are_its_first_line_s_list() {
+    for (first, own) in [
+        ("# TASKS item 358: a short run", &[358][..]),
+        (
+            "# TASKS items 356 and 358 to 359: a title",
+            &[356, 358, 359],
+        ),
+        ("# TASKS items 6, 349, and 353: a title", &[6, 349, 353]),
+        // The title is not the list, whatever it names.
+        ("# TASKS item 362: it builds on TASKS item 361", &[362]),
+        ("# TASKS item 362: a title: with TASKS items 1 to 9", &[362]),
+    ] {
+        assert_eq!(
+            own_items(first),
+            Some(own.iter().copied().collect()),
+            "{first}"
+        );
+    }
+    for first in [
+        "# TASKS item 358 and its follow-up: a title",
+        "# TASKS item 358 a short run",
+        "# TASKS item 358:",
+        "# TASKS item 358: ",
+        "# TASKS item 358 (part 1): a title",
+        "# TASKS items and: a title",
+        "# The short run: TASKS item 358",
+        "TASKS item 358: a title",
+    ] {
+        assert_eq!(own_items(first), None, "{first}");
+    }
+    // Each such first line is refused in an entry.
+    let first = "# TASKS item 358: a short CI run for the public index's files alone";
+    only(
+        &found(
+            PATH,
+            &edited(first, "# TASKS item 358 and its follow-up: a short CI run"),
+        ),
+        "the first line is `# TASKS item N: <title>`",
+    );
+}
+
+#[test]
+fn the_own_items_are_joined_by_crate() {
     let entries = [
-        ("xtask", "TASKS item 1"),
-        ("intuence-frame", "TASKS item 2"),
-        ("xtask", "TASKS item 3"),
+        ("xtask", &[1][..]),
+        ("intuence-frame", &[2]),
+        ("xtask", &[3, 4]),
     ]
-    .map(|(krate, text)| Entry {
+    .map(|(krate, items)| Entry {
         path: String::new(),
         krate: krate.to_string(),
-        text: text.to_string(),
+        items: items.iter().copied().collect(),
         dependencies: BTreeSet::new(),
     });
-    let texts = texts(&entries);
-    assert_eq!(texts["xtask"], "TASKS item 1\nTASKS item 3\n");
-    assert_eq!(texts["intuence-frame"], "TASKS item 2\n");
+    let own = own(&entries);
+    assert_eq!(own["xtask"], BTreeSet::from([1, 3, 4]));
+    assert_eq!(own["intuence-frame"], BTreeSet::from([2]));
 }
 
 /// A folder of the test's own, under the target directory, holding `ENTRIES`.

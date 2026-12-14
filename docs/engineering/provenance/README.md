@@ -38,7 +38,7 @@ A task that changed several crates writes one file in each crate's folder. This 
 What was done, and its evidence.
 ```
 
-- **The first line** names the item: `# TASKS item N: <title>`, or `# TASKS items …: <title>` for several.
+- **The first line** names the item: `# TASKS item N: <title>`, or `# TASKS items …: <title>` for several. The list before the colon is the entry's own items, and holds nothing but "TASKS item" or "TASKS items" and the numbers.
 - **The fields:** first the files the task changed in the crate, then §6's fields but the module's name, which the folder gives.
   - Each stands once, in this order, one to a line. A value may go on over lines indented by two spaces.
   - A field the task left as it was says "unchanged".
@@ -50,7 +50,9 @@ What was done, and its evidence.
 
 ## What the gate reads, and what it does not
 - **Every file here:** its folder (a crate with a row), its name, its first line, its fields and its narrative, as above. A link, a folder inside a crate's folder, or text that is not UTF-8 is refused. A name that starts with `.` is passed over.
-- **A crate's citations:** "TASKS item N" in its row or in any of its entry files. A closed item whose commits changed the crate is cited in one or the other (TASKS item 353).
+- **What answers for a closed item:** a closed item whose commits changed the crate is answered by "TASKS item N" in the crate's row, or by an entry file of its folder whose first line names the item as its own, before the colon (TASKS items 353 and 360).
+  - A mention anywhere else in an entry answers for nothing: in its title after the colon, its fields or its narrative.
+  - Another item's work named in passing is not that item's record (the Founder session's ruling of 2026-12-14, under owner item 440).
 - **A crate's dependencies:** each named in its row's "Source dependencies" or in an entry's.
 - **It does not judge** whether an entry is true, or whether its files are the crate's.
 

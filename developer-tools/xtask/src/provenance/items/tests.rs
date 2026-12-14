@@ -265,9 +265,9 @@ fn item_340_s_case_gives_exactly_one_line() {
     );
 }
 
-/// TASKS item 360 (C2 on fixtures): an entry file of the crate's folder that cites the item
-/// answers it as the row would; an entry of another crate's folder does not, and a crate whose
-/// row and entries both cite nothing of it is refused.
+/// TASKS item 360 (C2 on fixtures): an entry file of the crate's folder whose first line names the
+/// item as its own answers it as the row would; an entry of another crate's folder does not, nor
+/// one whose own item is another.
 #[test]
 fn an_entry_file_cites_an_item_for_its_crate() {
     let history = [commit(
@@ -277,12 +277,7 @@ fn an_entry_file_cites_an_item_for_its_crate() {
     )];
     let closed = set(&[340]);
     let row = rows(&[("alpha-qa", "Entries: \"TASKS item 302: QA's driver\"")]);
-    let entry = |krate: &str| {
-        BTreeMap::from([(
-            krate.to_string(),
-            "# TASKS item 340: the tester's record\n".to_string(),
-        )])
-    };
+    let own = |krate: &str, items: &[u32]| BTreeMap::from([(krate.to_string(), set(items))]);
     assert_eq!(
         judge(
             "",
@@ -291,25 +286,85 @@ fn an_entry_file_cites_an_item_for_its_crate() {
             &closed,
             &history,
             &[],
-            &entry("alpha-qa")
+            &own("alpha-qa", &[340])
         )
         .0,
         Vec::<String>::new()
     );
-    let (problems, _) = judge("", &row, &crates(), &closed, &history, &[], &entry("xtask"));
-    assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(
-        problems[0]
-            .contains("its row cites no TASKS item 340, nor does an entry file of its folder"),
-        "{problems:?}"
-    );
-    // An entry's own bare references are the entries' check's, not this one's.
-    let bare = BTreeMap::from([(
-        "alpha-qa".to_string(),
-        "# TASKS item 340: as item 302 did\n".to_string(),
-    )]);
+    for entries in [own("xtask", &[340]), own("alpha-qa", &[341])] {
+        let (problems, _) = judge("", &row, &crates(), &closed, &history, &[], &entries);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains(
+                "its row cites no TASKS item 340, nor does an entry file of its folder name it as its own in its first line"
+            ),
+            "{problems:?}"
+        );
+    }
+}
+
+/// TASKS item 360, C7 on fixtures (the Founder session's ruling of 2026-12-14, under owner item
+/// 440): an entry answers only for the items its first line names before the colon. A closed item
+/// named in another entry's title after the colon, in its fields or in its narrative is refused;
+/// its own entry answers it, alone or with another item.
+#[test]
+fn an_entry_answers_only_for_its_first_line_s_items() {
+    let history = [commit(
+        "11bc5001aaaa",
+        "xtask: the retry (TASKS item 361)",
+        &["developer-tools/xtask/src/issues.rs"],
+    )];
+    let closed = set(&[361]);
+    let row = rows(&[("xtask", "Entries: \"TASKS item 302: something\"")]);
+    let entry = |path: &str, first: &str, narrative: &str| {
+        let mut text = format!("{first}\n\n");
+        for field in super::super::entries::entry_fields() {
+            text.push_str(&format!(
+                "- **{field}:** as TASKS item 361's retry left it\n"
+            ));
+        }
+        text.push_str(&format!("\n## Narrative\n\n{narrative}\n"));
+        (format!("docs/engineering/provenance/xtask/{path}"), text)
+    };
+    let judged = |files: &[(String, String)]| {
+        let (entries, problems) = super::super::entries::check(files, &BTreeSet::from(["xtask"]));
+        assert_eq!(problems, Vec::<String>::new());
+        let own = super::super::entries::own(&entries);
+        judge("", &row, &crates(), &closed, &history, &[], &own).0
+    };
+    for other in [
+        entry(
+            "362-next.md",
+            "# TASKS item 362: it builds on TASKS item 361",
+            "Its own work.",
+        ),
+        entry(
+            "362-next.md",
+            "# TASKS item 362: the next step",
+            "It builds on TASKS item 361's retry.",
+        ),
+    ] {
+        let problems = judged(&[other]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("TASKS item 361 changed it"),
+            "{problems:?}"
+        );
+    }
     assert_eq!(
-        judge("", &row, &crates(), &closed, &history, &[], &bare).0,
+        judged(&[entry(
+            "361-retry.md",
+            "# TASKS item 361: the retry",
+            "Its own work."
+        )]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        judged(&[entry(
+            "362-next.md",
+            "# TASKS items 361 and 362: the retry and the next step",
+            "Both.",
+        )]),
         Vec::<String>::new()
     );
 }
@@ -543,7 +598,7 @@ fn the_gate_s_line_says_what_it_counts() {
     };
     assert_eq!(
         line(Some(&summary)),
-        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows of the crates they changed; 1 item-and-row pair waits for their item's Closed row (TASKS items 9); the renames' note answers for TASKS items 215 and 263"
+        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows or entry files of the crates they changed; 1 item-and-row pair waits for their item's Closed row (TASKS items 9); the renames' note answers for TASKS items 215 and 263"
     );
 }
 

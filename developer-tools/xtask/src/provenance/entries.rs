@@ -13,7 +13,8 @@
 //!   a crate with a row in the table, `<N>` a TASKS item the first line cites, and the short name
 //!   lower-case letters and digits in words joined by `-`;
 //! - **the first line** `# TASKS item N: <title>`, or `# TASKS items …: <title>`, then a blank
-//!   line;
+//!   line. The list before the colon is the entry's own items ([`own_items`]): "TASKS item" or
+//!   "TASKS items", then numbers joined by `, `, ` and ` or ` to `, and nothing else;
 //! - **the fields**, [`entry_fields`]: the files, then §6's fields but the module's name, which
 //!   the folder gives. Each stands once, in order, one to a line as `- **<field>:** <value>`, and
 //!   a value may go on over lines indented by two spaces. A field the task left as it was says
@@ -25,9 +26,13 @@
 //! The folder holds nothing else but its `README.md`, which gives the form. A name that starts
 //! with `.` is passed over, as the crates' search passes over hidden directories.
 //!
-//! **What the rest of the gate takes from them:** a crate's citations are its row's and its
-//! entries' ([`super::items::judge`]), and a dependency of its manifest may be named in its row's
-//! "Source dependencies" or in an entry's. The licence stays the row's alone.
+//! **What the rest of the gate takes from them:** a closed item that changed a crate is answered
+//! by the crate's row citing it, or by an entry file of the crate's folder whose first line names
+//! it as its own ([`super::items::judge`]; the Founder session's ruling of 2026-12-14, under owner
+//! item 440). A mention anywhere else in an entry, in its title after the colon, its fields or its
+//! narrative, answers for nothing: an entry says whose part it is in its first line, and another
+//! item's work named in passing is not that item's record. A dependency of the crate's manifest
+//! may be named in its row's "Source dependencies" or in an entry's. The licence stays the row's.
 //!
 //! **What it does not see:** whether an entry is true, or whether its files are the crate's; and
 //! a task that changed a crate and wrote no entry, until its Closed row comes ([`super::items`]).
@@ -67,8 +72,8 @@ pub(super) struct Entry {
     pub(super) path: String,
     /// The crate whose folder holds it.
     pub(super) krate: String,
-    /// Its whole text, for the items it cites.
-    pub(super) text: String,
+    /// The items its first line names as its own ([`own_items`]): those it answers for.
+    pub(super) items: BTreeSet<u32>,
     /// What its "Source dependencies" names in backticks.
     pub(super) dependencies: BTreeSet<String>,
 }
@@ -154,7 +159,7 @@ pub(super) fn check(
                 entries.push(Entry {
                     path: path.clone(),
                     krate: (*krate).to_string(),
-                    text: text.clone(),
+                    items: own_items(text.lines().next().unwrap_or("")).unwrap_or_default(),
                     dependencies: dependencies(text),
                 });
             }
@@ -211,20 +216,33 @@ fn fields(text: &str) -> Vec<(usize, String, String)> {
     found
 }
 
+/// The items a first line names as its own: in `# TASKS item N: <title>` or
+/// `# TASKS items …: <title>`, the list before the first `: `, which holds nothing but the words
+/// "TASKS item" or "TASKS items", numbers, `,`, `and` and `to`; and a title after it. `None` if
+/// the line is not so.
+pub(super) fn own_items(first: &str) -> Option<BTreeSet<u32>> {
+    let (list, title) = first.strip_prefix("# ")?.split_once(": ")?;
+    let rest = list
+        .strip_prefix("TASKS items ")
+        .or_else(|| list.strip_prefix("TASKS item "))?;
+    let plain = rest
+        .split([' ', ','])
+        .filter(|word| !word.is_empty())
+        .all(|word| matches!(word, "and" | "to") || word.bytes().all(|b| b.is_ascii_digit()));
+    let items = items::cited(list);
+    (plain && !items.is_empty() && !title.trim().is_empty()).then_some(items)
+}
+
 /// What is wrong with the entry at `path`, named `name` in its crate's folder, of text `text`.
 fn form(path: &str, name: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
-    // The first line, and the items it cites.
+    // The first line, and the items it names as its own.
     let first = lines.first().copied().unwrap_or("");
-    let heading = first
-        .strip_prefix("# ")
-        .filter(|rest| rest.starts_with("TASKS item ") || rest.starts_with("TASKS items "))
-        .map(items::cited)
-        .unwrap_or_default();
+    let heading = own_items(first).unwrap_or_default();
     if heading.is_empty() {
         problems.push(format!(
-            "{path}:1: the first line is `# TASKS item N: <title>` or `# TASKS items …: <title>`, not {first:?}"
+            "{path}:1: the first line is `# TASKS item N: <title>` or `# TASKS items …: <title>`, the list before the colon holding the items and nothing else, not {first:?}"
         ));
     }
     // The name: the item's number and a short name.
@@ -241,7 +259,7 @@ fn form(path: &str, name: &str, text: &str) -> Vec<String> {
         )),
         Some(number) if !heading.is_empty() && !heading.contains(&number) => {
             problems.push(format!(
-                "{path}: its name's number, {number}, is not a TASKS item its first line cites"
+                "{path}: its name's number, {number}, is not an item its first line names as its own"
             ));
         }
         Some(_) => {}
@@ -326,16 +344,16 @@ fn form(path: &str, name: &str, text: &str) -> Vec<String> {
     problems
 }
 
-/// The crates' entries' texts, joined, by crate: what [`super::items::judge`] reads for the
-/// items an entry cites.
-pub(super) fn texts(entries: &[Entry]) -> BTreeMap<String, String> {
-    let mut texts: BTreeMap<String, String> = BTreeMap::new();
+/// The items the crates' entries answer for, by crate: the items each entry's first line names
+/// as its own. What [`super::items::judge`] takes from the entries.
+pub(super) fn own(entries: &[Entry]) -> BTreeMap<String, BTreeSet<u32>> {
+    let mut own: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
     for entry in entries {
-        let text = texts.entry(entry.krate.clone()).or_default();
-        text.push_str(&entry.text);
-        text.push('\n');
+        own.entry(entry.krate.clone())
+            .or_default()
+            .extend(entry.items.iter().copied());
     }
-    texts
+    own
 }
 
 #[cfg(test)]

@@ -36,8 +36,8 @@
 //! **The entry files** ([`entries`], TASKS item 360; CLAUDE.md 7.12 §6; owner item 552): from that
 //! item on, a task's own part of a crate's fields is a file of its own in the crate's folder under
 //! `docs/engineering/provenance/`, in a fixed form, and the row is not edited. A crate's closed
-//! items may be cited in its row or its entries, and a dependency named in either; the licence
-//! stays the row's.
+//! item is answered by its row citing it or by an entry whose first line names it as its own; a
+//! dependency may be named in the row or an entry; the licence stays the row's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -487,7 +487,8 @@ fn rows_by_crate(rows: &[Row], crates: &[Crate]) -> items::RowsByCrate {
 /// The gate: every crate of the tree has one row of the provenance table, with every one of
 /// §6's fields filled, its dependencies named and its licence stated; every entry file is in its
 /// crate's folder and in the entries' form ([`entries`]); and every closed item is cited in the
-/// row or an entry of each crate its commits changed ([`items`]).
+/// row, or named as its own by an entry's first line, of each crate its commits changed
+/// ([`items`]).
 pub(crate) fn gate() -> Result {
     let crates = crates()?;
     let root = repo_root();
@@ -531,7 +532,7 @@ pub(crate) fn gate() -> Result {
                 &closed,
                 &commits,
                 &renamed,
-                &entries::texts(&entries),
+                &entries::own(&entries),
             );
             problems.extend(found);
             Some(summary)

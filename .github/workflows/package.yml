@@ -25,6 +25,7 @@ on:
     paths:
       - .cargo/config.toml
       - .cargo/userspace.toml
+      - .github/ci/apt-ubuntu.sh
       - .github/ci/checkout-unchanged.sh
       - .github/ci/enable-kvm.sh
       - .github/ci/install-qemu.sh
@@ -91,6 +92,7 @@ on:
     paths:
       - .cargo/config.toml
       - .cargo/userspace.toml
+      - .github/ci/apt-ubuntu.sh
       - .github/ci/checkout-unchanged.sh
       - .github/ci/enable-kvm.sh
       - .github/ci/install-qemu.sh
@@ -204,10 +206,10 @@ jobs:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
-      - name: Install Ubuntu's QEMU, as START-HERE.txt says
+      - name: Install the packages START-HERE.txt names, from Ubuntu's archive alone
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-system-gui ovmf
+          bash .github/ci/apt-ubuntu.sh update
+          bash .github/ci/apt-ubuntu.sh install -y qemu-system-x86 qemu-system-gui ovmf
       - name: Let this job use KVM
         run: bash .github/ci/enable-kvm.sh
       - name: Start the package as a tester would

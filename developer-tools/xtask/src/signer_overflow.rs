@@ -1650,8 +1650,8 @@ fn funclet_parent(symbol: &str) -> Option<&str> {
 }
 
 /// Reads an assembly's functions: a function is the label of a symbol in a text section, and its
-/// body runs to the next such label or the next change to a section that is not text. A funclet
-/// is a function of its own, named as its label is. An instruction outside every body fails the
+/// body runs to the next such label or the next section directive, to text or not. A funclet is a
+/// function of its own, named as its label is. An instruction outside every body fails the
 /// reading, as does a symbol defined twice.
 fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
     let lines: Vec<&str> = text.lines().map(|l| code(l, target.arch)).collect();
@@ -1673,7 +1673,10 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
             continue;
         }
         if let Some(text) = section(l) {
-            if !text && let Some((f, start)) = open.take() {
+            // Every change of section ends the open function, to text or not: an instruction
+            // before the new section's first label belongs to no function, and is refused, not
+            // filed under the function before it (TASKS item 355).
+            if let Some((f, start)) = open.take() {
                 functions.push((f, start..i));
             }
             text_section = text;
@@ -4357,6 +4360,87 @@ mod tests {
                 listing.funclets
             ),
             (1, 1, 0)
+        );
+    }
+
+    /// The coordinating session's case: after a function a core pin lists, a switch to another
+    /// text section, and before that section's first label, a call of core's overflow panic at
+    /// the pinned place.
+    fn stray_after_a_text_section() -> String {
+        [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            format!(
+                "\t.section\t.text,\"xr\",one_only,stray,unique,3\n\tleaq\tenum.loc(%rip), %rcx\n\
+                 \tjmp\t{PANIC_ADD}\n"
+            ),
+            windows_locations(),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_core_overflow_after_a_text_section_s_directive_and_before_its_label_is_refused() {
+        // The control: before every section directive ended the open function, this stray call
+        // was filed under the key derivation, which the pin lists, and passed.
+        let result = read(&stray_after_a_text_section(), &WINDOWS, LIBRARY);
+        assert!(
+            result
+                .as_ref()
+                .is_err_and(|e| e.contains("an instruction outside every function")),
+            "{result:?}"
+        );
+        // The same in ELF's form.
+        let a = crypto("sha512", None, "compress");
+        let elf_text = format!(
+            "\t.text\n{}\t.section\t.text.stray,\"ax\",@progbits\n\tretq\n",
+            elf(&a, "\tretq\n")
+        );
+        assert!(functions_of(&elf_text, &LINUX).is_err());
+    }
+
+    #[test]
+    fn an_instruction_before_the_first_label_of_a_text_section_is_refused() {
+        let early = format!(
+            "\t.text\n\tretq\n{}",
+            coff_function(KEY_FROM_SEED, "\tretq\n", true)
+        );
+        assert!(read(&early, &WINDOWS, LIBRARY).is_err());
+        let early = format!(
+            "{MACHO_TEXT}\tret\n{}",
+            macho("__RNvCs1_7mycrate1f", "\tret\n")
+        );
+        assert!(functions_of(&early, &MAC).is_err());
+    }
+
+    #[test]
+    fn a_funclet_of_a_function_its_pin_does_not_list_is_refused() {
+        let funclet = format!("?dtor$4@?0?{SIGN}@4HA");
+        let text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            coff_function(SIGN, "\tpushq\t%rbp\n\tpopq\t%rbp\n\tretq\n", true),
+            format!(
+                "\t.p2align\t4\n\"{funclet}\":\n.seh_proc \"{funclet}\"\n\tpushq\t%rbp\n\
+                 \tleaq\tenum.loc(%rip), %rcx\n\tcallq\t{PANIC_ADD}\n\tud2\n\t.seh_endproc\n"
+            ),
+            windows_locations(),
+        ]
+        .concat();
+        let listing = read(&text, &WINDOWS, LIBRARY).expect("read");
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (2, 2, 1)
+        );
+        let (_, refusals) = judge(&[(WINDOWS, listing)], PINNED);
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        assert!(
+            refusals[0].contains("a function its pin does not list") && refusals[0].contains(SIGN),
+            "{refusals:?}"
         );
     }
 }

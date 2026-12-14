@@ -377,13 +377,16 @@ fn the_profiles_given_are_counted_from_the_arguments() {
 /// - a call of `merge(`, which writes its lines to standard output (`.merge(`, a method, is
 ///   another's);
 /// - a free `stdout(` or `stderr(`, as in `io::stdout()`, rather than a method of that name;
+/// - a free `inherit(`, as in `Stdio::inherit()`, which gives a child the real standard output
+///   even where `.stdout(` is set;
 /// - `.status(` or `.spawn(`, whose child inherits the standard output, in a statement with no
 ///   `.stdout(` before it. `.output()` captures the child's.
 ///
 /// A statement runs from the last `;`, `{` or `}` before the call. Comments and strings are not
 /// code, so a word in them is no call. What it does not see: a helper in another module that a
-/// test calls and that writes to the real standard output, and a child's inherited standard
-/// error.
+/// test calls and that writes to the real standard output; a child's inherited standard error;
+/// and, in one statement with two children, the first's `.stdout(` taken for the second's. A `{`
+/// or `}` inside a chain of calls starts a new statement, which can only refuse, never pass.
 fn real_output_calls(source: &str) -> Vec<(usize, String)> {
     let tokens = crate::lex::tokens(source);
     let mut found = Vec::new();
@@ -401,7 +404,7 @@ fn real_output_calls(source: &str) -> Vec<(usize, String)> {
         }
         let line = crate::lex::line_of(source, token.start);
         if !method
-            && ["merge", "stdout", "stderr"]
+            && ["merge", "stdout", "stderr", "inherit"]
                 .iter()
                 .any(|name| token.is_ident(name))
         {
@@ -435,8 +438,9 @@ fn no_test_here_writes_to_the_real_standard_output() {
     );
 }
 
-/// Its control: each way to the real standard output is found by its line; the ways that keep it,
-/// and the same words in a string or a comment, are not.
+/// Its control: each way to the real standard output is found by its line, `Stdio::inherit()`
+/// under a `.stdout(` among them; the ways that keep it, and the same words in a string or a
+/// comment, are not.
 #[test]
 fn a_write_to_the_real_standard_output_is_found() {
     let planted = r#"fn planted() {
@@ -457,6 +461,8 @@ fn a_write_to_the_real_standard_output_is_found() {
     let s = "merge( and Command::new(x).status() and io::stdout()";
     // merge(&p.tool) and Command::new("x").spawn()
     let f = out.status.success();
+    let g = Command::new(t).stdout(Stdio::inherit()).status();
+    let h = Command::new(t).stdout(Stdio::null()).status();
 }"#;
     let no_stdout = "with no `.stdout(` before it in its statement";
     assert_eq!(
@@ -469,6 +475,7 @@ fn a_write_to_the_real_standard_output_is_found() {
             (6, "`stderr(`".to_string()),
             (7, format!("`.status(` {no_stdout}")),
             (8, format!("`.spawn(` {no_stdout}")),
+            (19, "`inherit(`".to_string()),
         ]
     );
 }

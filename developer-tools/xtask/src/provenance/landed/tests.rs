@@ -52,9 +52,10 @@ fn code_261() -> Vec<Commit> {
     )]
 }
 
+/// A claim is the words whatever follows them, unless what follows is on the closed list of
+/// descriptions (the Founder session's ruling of 2026-12-14): today only " while", for TASKS item
+/// 359's title.
 #[test]
-/// A claim ends its sentence (the Founder session's ruling of 2026-12-14): a full stop, a
-/// semicolon, `**` or the line's end after it, perhaps after " yet".
 fn a_claim_is_not_on_main_or_not_landed_in_any_case_outside_quotes() {
     for line in [
         "The entry under \"Task contracts\" holds them. Not on `main`. **No person has reviewed it.**",
@@ -63,10 +64,15 @@ fn a_claim_is_not_on_main_or_not_landed_in_any_case_outside_quotes() {
         "…; not landed.",
         "…and is not landed.",
         "NOT LANDED",
-        "the code is at `061cc671`; not on `main`; the gates are below",
         "160. **The stages, numbered on 2026-11-28; built; not landed. The stages run in order.**",
         "    - **Not landed** while its review waits",
-        "Not landed yet   ",
+        // The forms the item list has used, each a claim: what follows does not make it one less.
+        "built by lane A; not landed, not pushed, not yet reviewed",
+        "built by lane A, not landed and not pushed",
+        "Not landed: it lands with TASKS item 52",
+        "Not landed on `main`.",
+        "(not on `main` yet)",
+        "not landed until the second piece, which is",
     ] {
         assert!(claims(line), "{line}");
     }
@@ -75,14 +81,33 @@ fn a_claim_is_not_on_main_or_not_landed_in_any_case_outside_quotes() {
         "six open items' entries said \"Not on `main`\" or \"Not landed yet\" while their code was on `main`",
         "359. **The provenance gate fails when an open item's entry says its work is not on `main` while that work is (low).**",
         "the sentence \"it is not landed.\" is a quotation",
-        "(not on `main` yet)",
-        "not landed until the second piece, which is",
         "Landed on `main` on 2026-12-12",
         "not on main",
         "cannot landed",
         "knot landed",
     ] {
         assert!(!claims(line), "{line}");
+    }
+}
+
+/// The Founder session's four controls, each an open item whose code is on `main`: "not landed,
+/// not pushed", "not landed and not pushed", "not landed: it lands with …" and "Not landed on
+/// `main`." are each refused, by their line.
+#[test]
+fn each_form_the_entries_use_is_refused_while_the_code_is_on_main() {
+    for status in [
+        "built by lane A; not landed, not pushed, not yet reviewed.",
+        "built by lane A, not landed and not pushed.",
+        "Not landed: it lands with TASKS item 52.",
+        "Not landed on `main`.",
+    ] {
+        let block = format!("261. **A check.**\n    - **2026-12-11: built** by lane A. {status}");
+        let (problems, standing) = judged(&[&block], &[], &code_261());
+        assert_eq!((problems.len(), standing), (1, 1), "{status}: {problems:?}");
+        assert!(
+            problems[0].contains("(TASKS.md:6)"),
+            "{status}: {problems:?}"
+        );
     }
 }
 

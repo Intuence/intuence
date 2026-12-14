@@ -5,10 +5,13 @@
 //! reads them for the issues gate, each its numbered line and the lines under it; the Closed
 //! table, every row of it; and the history the items' half has read ([`super::items`]).
 //!
-//! **A claim** ([`claims`]) is "not on `main`" or "not landed", in any case, perhaps with " yet",
-//! ending its sentence (a full stop, a semicolon, `**` or the line's end after it), outside double
-//! quotes. A quotation of the words is no claim, and neither are words that describe the state in
-//! a longer sentence ("…its work is not on `main` while that work is", TASKS item 359's own title). **A
+//! **A claim** ([`claims`]) is "not on `main`" or "not landed", in any case, starting a word,
+//! outside double quotes, whatever follows it ("not landed, not pushed", "not landed: it lands
+//! with …", "Not landed on `main`."), unless what follows is on a short closed list of
+//! continuations that make it a description ([`DESCRIBING`]: " while", for TASKS item 359's own
+//! title, "…its work is not on `main` while that work is"). A quotation of the words is no claim.
+//! A use the list does not cover is a claim; if it was not meant as one, the gate refuses it
+//! visibly and the entry says it in other words (the Founder session's ruling of 2026-12-14). **A
 //! landing** ([`is_landing`]) is a bullet whose leading bold words hold "landed" and not "not":
 //! "**Landed** on `main` …", "**The first piece landed** …", but not "**Still not landed:**".
 //! An item's claim stands when it is the last claim in the item's lines, its numbered line
@@ -25,8 +28,7 @@
 //! - the "## Task contracts" sections, whose build-time sentences are history;
 //! - which piece of an item a commit is: a later piece "not on `main`" while an earlier piece's
 //!   commits are there is refused, and the entry says it in other words;
-//! - a commit whose subject names the item only in passing, which counts as its work;
-//! - a claim that does not end its sentence.
+//! - a commit whose subject names the item only in passing, which counts as its work.
 
 use std::collections::BTreeSet;
 
@@ -36,10 +38,14 @@ use crate::issues;
 /// The words of a claim, in lower case.
 const CLAIMS: [&str; 2] = ["not on `main`", "not landed"];
 
+/// What may follow a claim's words to make them a description of a state, not a claim of it, in
+/// lower case. A closed list: on `main` on 2026-12-14 its one entry covers the one unquoted use
+/// of the words in the item list that is not a claim, TASKS item 359's title.
+const DESCRIBING: [&str; 1] = [" while"];
+
 /// Whether `line` claims that an item's work is not on `main`: one of [`CLAIMS`], in any case,
-/// starting a word, perhaps followed by " yet", and ending its sentence: a full stop, a semicolon,
-/// `**` or the end of the line after it. With an even number of double quotes before it on the
-/// line, so a quotation is none.
+/// starting a word, with an even number of double quotes before it on the line (so a quotation is
+/// none), and not followed by one of [`DESCRIBING`]. Whatever else follows, it is a claim.
 pub(super) fn claims(line: &str) -> bool {
     let lower = line.to_ascii_lowercase();
     CLAIMS.iter().any(|claim| {
@@ -49,12 +55,8 @@ pub(super) fn claims(line: &str) -> bool {
                 .next_back()
                 .is_none_or(|c| !c.is_alphanumeric());
             let after = &lower[at + claim.len()..];
-            let after = after.strip_prefix(" yet").unwrap_or(after);
-            let ends = after.trim_end().is_empty()
-                || after.starts_with('.')
-                || after.starts_with(';')
-                || after.starts_with("**");
-            word && ends && lower[..at].matches('"').count().is_multiple_of(2)
+            let describing = DESCRIBING.iter().any(|words| after.starts_with(words));
+            word && !describing && lower[..at].matches('"').count().is_multiple_of(2)
         })
     })
 }

@@ -5,7 +5,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -45,6 +45,13 @@ const RATE: &str = "APIC timer calibrated";
 const VERDICT: [&str; 2] = ["interrupts at 100 Hz", "timer is wrong"];
 /// From the start's beginning, how long QEMU may be held back at most, as in report 5.
 const HOLD_AT_MOST: Duration = Duration::from_secs(60);
+/// The beginning of the name of the file that `now_by_files` writes in a start's folder for a
+/// moment; the process's number and a count follow, so that two starts never share one.
+const NOW_FILE: &str = ".alpha-qa-now-";
+/// How often that file is written again while the start before's record is dated at or after it.
+const RESTAMP: Duration = Duration::from_millis(10);
+/// How long that may go on: a file system that dates files to 2 s (FAT) passes a tie within it.
+const TIE_AT_MOST: Duration = Duration::from_secs(3);
 
 /// QEMU held back again and again, as a computer with too much else to do holds it: the start's
 /// process group, QEMU in it, sent STOP and left stopped for `stopped`, then sent CONT and let
@@ -402,8 +409,9 @@ fn watched(
         ..Seen::default()
     };
     // The start before left its record in the same folder, and start.sh moves it aside only once
-    // it runs: a record older than this moment is not this start's.
-    let wall = SystemTime::now();
+    // it runs: a record older than this moment is not this start's. The moment is read by the
+    // clock that dates the record, so that the two are compared by one clock (TASKS item 352).
+    let wall = now_by_files(folder)?;
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
     // Noted at once, so that a run cut short from here on leaves a note for the next run, which
@@ -880,7 +888,8 @@ fn last_line(folder: &Path) -> String {
     line.chars().take(60).collect()
 }
 
-/// When a start began: by the clock that measures, and by the clock that dates files.
+/// When a start began: by the clock that measures, and by the clock that dates the start's files
+/// (`now_by_files`).
 #[derive(Debug, Clone, Copy)]
 struct When {
     since: Instant,
@@ -974,7 +983,8 @@ fn holder(
 
 /// Whether the record in `folder` holds `words`, counting only a record written since `wall`:
 /// the start before's record stays in the folder until start.sh moves it aside (the sixth fault
-/// of the tool was to hold back from that record's lines).
+/// of the tool was to hold back from that record's lines). `wall` comes from `now_by_files`, by
+/// the clock that dates the record itself.
 fn record_has(folder: &Path, wall: SystemTime, words: &str) -> bool {
     let record = folder.join("intuence-log.txt");
     let this_starts = std::fs::metadata(&record)
@@ -983,6 +993,69 @@ fn record_has(folder: &Path, wall: SystemTime, words: &str) -> bool {
     this_starts
         && std::fs::read(&record)
             .is_ok_and(|bytes| bytes.windows(words.len()).any(|w| w == words.as_bytes()))
+}
+
+/// Now, by the clock that dates the files in `folder`, which dates its record too: the modified
+/// time of a file of this tool's own, written there and removed at once (TASKS item 352).
+/// `SystemTime::now()` is another clock, and no document promises that a file written after it
+/// is not dated before it: Linux has dated changes by a coarse time, updated once a tick, and some
+/// file systems date files to the second. Compared with that clock, this start's own record could
+/// be taken for the start before's.
+///
+/// By one clock, a file written just before can carry the same time. So while the record already
+/// in `folder`, the start before's, is dated at or after this file, the file is written again,
+/// every 10 ms, until it is dated later. After 3 s the start does not run, and the error names
+/// both times.
+///
+/// A limit: if the computer's clock steps back between this moment and the record's writing,
+/// the record is still dated before this moment, and it does not count as this start's.
+fn now_by_files(folder: &Path) -> Result<SystemTime> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let file = folder.join(format!(
+        "{NOW_FILE}{}-{}",
+        std::process::id(),
+        COUNT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let unread = |e: std::io::Error| {
+        Error(format!(
+            "the time by the clock that dates the files in {} could not be read: {e}",
+            folder.display()
+        ))
+    };
+    let before = std::fs::metadata(folder.join("intuence-log.txt"))
+        .and_then(|m| m.modified())
+        .ok();
+    let since = Instant::now();
+    loop {
+        // A write of more than zero bytes dates the file anew (inode(7)).
+        std::fs::write(&file, b"now\n").map_err(unread)?;
+        let dated = std::fs::metadata(&file).and_then(|m| m.modified());
+        std::fs::remove_file(&file).map_err(unread)?;
+        let now = dated.map_err(unread)?;
+        let Some(record) = before.filter(|record| *record >= now) else {
+            return Ok(now);
+        };
+        if since.elapsed() >= TIE_AT_MOST {
+            return error(format!(
+                "the record in {}, intuence-log.txt, is dated {}, and the clock that dates the \
+                 folder's files still gives {} after {} s: the start before's record cannot be \
+                 told from this start's, so the start does not run",
+                folder.display(),
+                seconds(record),
+                seconds(now),
+                TIE_AT_MOST.as_secs()
+            ));
+        }
+        thread::sleep(RESTAMP);
+    }
+}
+
+/// A time as seconds since 1970, to the nanosecond.
+fn seconds(time: SystemTime) -> String {
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(since) => format!("{}.{:09} s", since.as_secs(), since.subsec_nanos()),
+        Err(_) => "before 1970".to_owned(),
+    }
 }
 
 /// The marks on page 1's progress rows.
@@ -1144,7 +1217,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let record = folder.join("intuence-log.txt");
         std::fs::write(&record, format!("{RATE} 62500 kHz\n")).unwrap();
-        let wall = SystemTime::now();
+        let wall = now_by_files(&folder).unwrap();
         // The start before's record: written before this start began.
         File::options()
             .write(true)
@@ -1153,10 +1226,70 @@ mod tests {
             .set_modified(wall - Duration::from_secs(60))
             .unwrap();
         assert!(!record_has(&folder, wall, RATE));
-        // This start's: written since.
+        // This start's: written since, at once. Dated by the same clock as `wall`, it is never
+        // dated before it, even where the file system dates files to the second (TASKS item 352).
         std::fs::write(&record, format!("{RATE} 62500 kHz\n")).unwrap();
         assert!(record_has(&folder, wall, RATE));
         assert!(!record_has(&folder, wall, crate::record::LAST));
+        assert_eq!(
+            std::fs::read_dir(&folder).unwrap().count(),
+            1,
+            "a file was left"
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    fn date(file: &Path, time: SystemTime) -> SystemTime {
+        File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+        std::fs::metadata(file).unwrap().modified().unwrap()
+    }
+
+    #[test]
+    fn a_start_befores_record_dated_at_or_after_now_is_never_this_starts() {
+        let folder =
+            std::env::temp_dir().join(format!("alpha-qa-start-{}-tie", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let record = folder.join("intuence-log.txt");
+        std::fs::write(&record, format!("{RATE} 62500 kHz\n")).unwrap();
+        // The start before's record, dated 300 ms ahead of `SystemTime::now()`: now, by the
+        // folder's own clock, comes out later than it, and the record is not this start's.
+        let ahead = date(&record, SystemTime::now() + Duration::from_millis(300));
+        let wall = now_by_files(&folder).unwrap();
+        assert!(
+            wall > ahead,
+            "now is {}, the record {}",
+            seconds(wall),
+            seconds(ahead)
+        );
+        assert!(!record_has(&folder, wall, RATE));
+        std::fs::write(&record, format!("{RATE} 62500 kHz\n")).unwrap();
+        assert!(record_has(&folder, wall, RATE));
+        // One dated an hour ahead is never passed: after 3 s the start does not run, and the
+        // tool's error names both times.
+        let hour = date(&record, SystemTime::now() + Duration::from_secs(3600));
+        let began = Instant::now();
+        let said = now_by_files(&folder);
+        assert!(began.elapsed() >= TIE_AT_MOST, "{said:?}");
+        let Err(Error(words)) = said else {
+            panic!("a record dated an hour ahead was passed: {said:?}");
+        };
+        let by_files = "and the clock that dates the folder's files still gives ";
+        assert!(
+            words.contains(&format!("is dated {}, {by_files}", seconds(hour))),
+            "{words}"
+        );
+        assert!(words.contains(" s after 3 s: "), "{words}");
+        assert!(words.contains("the start does not run"), "{words}");
+        assert_eq!(
+            std::fs::read_dir(&folder).unwrap().count(),
+            1,
+            "a file was left"
+        );
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

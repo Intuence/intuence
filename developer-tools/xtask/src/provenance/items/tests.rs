@@ -624,11 +624,9 @@ fn an_item_without_a_closed_row_waits_and_is_counted() {
         (summary.waiting, summary.waiting_items.clone()),
         (2, set(&[77, 352]))
     );
-    assert!(
-        line(Some(&summary)).contains(
-            "2 item-and-row pairs wait for their item's Closed row (TASKS items 77, 352)"
-        )
-    );
+    assert!(line(Some(&summary)).contains(
+        "2 item-and-row pairs wait for their items' Closed rows (TASKS items 77 and 352)"
+    ));
 }
 
 /// The gate's line says what each figure counts: distinct commits that change a crate, those
@@ -645,7 +643,42 @@ fn the_gate_s_line_says_what_it_counts() {
     };
     assert_eq!(
         line(Some(&summary)),
-        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows or entry files of the crates they changed; 1 item-and-row pair waits for their item's Closed row (TASKS items 9); the renames' note answers for TASKS items 215 and 263"
+        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows or entry files of the crates they changed; 1 item-and-row pair waits for its item's Closed row (TASKS item 9); the renames' note answers for TASKS items 215 and 263"
+    );
+}
+
+/// TASKS item 356: the waiting pairs in the singular and the plural. One pair of one item; two
+/// pairs of one item; and pairs of two and of three items, listed as the records list them.
+#[test]
+fn the_waiting_pairs_are_counted_in_words_that_agree() {
+    let waiting = |pairs: usize, items: &[u32]| {
+        let summary = Summary {
+            waiting: pairs,
+            waiting_items: set(items),
+            ..Summary::default()
+        };
+        let line = line(Some(&summary));
+        let from = line.find("; ").unwrap() + 2;
+        let rest = &line[from..];
+        let from = rest.find("; ").unwrap() + 2;
+        let rest = &rest[from..];
+        rest[..rest.find("; ").unwrap()].to_string()
+    };
+    assert_eq!(
+        waiting(1, &[358]),
+        "1 item-and-row pair waits for its item's Closed row (TASKS item 358)"
+    );
+    assert_eq!(
+        waiting(2, &[6]),
+        "2 item-and-row pairs wait for their item's Closed row (TASKS item 6)"
+    );
+    assert_eq!(
+        waiting(2, &[6, 349]),
+        "2 item-and-row pairs wait for their items' Closed rows (TASKS items 6 and 349)"
+    );
+    assert_eq!(
+        waiting(4, &[6, 349, 353]),
+        "4 item-and-row pairs wait for their items' Closed rows (TASKS items 6, 349 and 353)"
     );
 }
 

@@ -656,17 +656,20 @@ pub(super) fn line(summary: Option<&Summary>) -> String {
     let waiting = if summary.waiting == 0 {
         String::new()
     } else {
+        // One pair, several pairs of one item, or several items (TASKS item 356), and the items
+        // as the records list them: "TASKS item 6", or "TASKS items 6, 349 and 353".
         let items: Vec<String> = summary.waiting_items.iter().map(u32::to_string).collect();
-        let (pairs, wait) = if summary.waiting == 1 {
-            ("pair", "waits")
-        } else {
-            ("pairs", "wait")
+        let listed = match items.as_slice() {
+            [one] => format!("TASKS item {one}"),
+            [first @ .., last] => format!("TASKS items {} and {last}", first.join(", ")),
+            [] => String::new(),
         };
-        format!(
-            "; {} item-and-row {pairs} {wait} for their item's Closed row (TASKS items {})",
-            summary.waiting,
-            items.join(", ")
-        )
+        let waits = match (summary.waiting, items.len()) {
+            (1, _) => "pair waits for its item's Closed row",
+            (_, 1) => "pairs wait for their item's Closed row",
+            _ => "pairs wait for their items' Closed rows",
+        };
+        format!("; {} item-and-row {waits} ({listed})", summary.waiting)
     };
     format!(
         "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), {} name an item and {} name none, so were not judged; the {} closed items they name are cited in the rows or entry files of the crates they changed{waiting}; the renames' note {}",

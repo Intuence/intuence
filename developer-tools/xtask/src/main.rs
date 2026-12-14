@@ -364,8 +364,10 @@ commands:
               quick)
   provenance-gate only the gate on the provenance table in
               docs/engineering/SOURCE_PROVENANCE.md: one row for each crate, each of §6's
-              fields filled, its dependencies named and its licence stated (part of check;
-              CLAUDE.md §6; quick)
+              fields filled, its dependencies named and its licence stated; and each closed
+              item of TASKS.md cited, as TASKS item N, in the row of each crate its commits
+              changed, with no bare item N in any row (part of check; CLAUDE.md §6; TASKS
+              item 353; quick)
   roadmap-gate only the gate on docs/ROADMAP.md: every counted build row of the
               requirements matrix placed in one milestone or listed as in none, and
               every row it names in the matrix (part of check; CLAUDE.md §82; quick)

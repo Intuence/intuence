@@ -348,11 +348,13 @@ struct Reference {
     place: std::result::Result<Place, String>,
 }
 
-/// What one target's assembly holds.
+/// What one target's assembly holds: its functions, those of the signer, its COFF funclets
+/// (counted apart, TASKS item 355), and its overflow-panic references.
 #[derive(Debug)]
 struct Listing {
     functions: usize,
     signer_functions: usize,
+    funclets: usize,
     references: Vec<Reference>,
 }
 
@@ -390,10 +392,11 @@ fn judge(listings: &[(Target, Listing)], pins: &[Pin]) -> (Vec<String>, Vec<Stri
             &mut refusals,
         );
         lines.push(format!(
-            "xtask: signer overflow check ({triple}, release): {} functions, {} of the signer; {} \
-             overflow-panic references{}; {} refused",
+            "xtask: signer overflow check ({triple}, release): {} functions, {} of the signer, {} \
+             funclets; {} overflow-panic references{}; {} refused",
             listing.functions,
             listing.signer_functions,
+            listing.funclets,
             listing.references.len(),
             if seen.is_empty() {
                 String::new()
@@ -484,60 +487,52 @@ fn judge_places(
     seen
 }
 
-/// Reads one target's assembly.
+/// Reads one target's assembly. Its functions are found by their labels, as TASKS item 347's
+/// reading finds them ([`functions_of`]): each overflow-panic reference is filed under the
+/// function whose body holds it, so a function with no `.seh_proc` line, a leaf, is named for
+/// itself, and an instruction outside every body fails the reading. A COFF funclet's references
+/// are filed under its own function, whose pin names it (TASKS item 355, the Founder session's Q1
+/// (a)), and funclets are counted apart from functions.
 fn read(text: &str, target: &Target, library: &str) -> Result<Listing> {
-    let arch = target.arch;
-    let lines: Vec<&str> = text.lines().map(|l| code(l, arch)).collect();
-    let mut labels = BTreeMap::new();
-    for (i, l) in lines.iter().enumerate() {
-        if let Some(name) = label(l) {
-            labels.insert(name, i);
+    let c = functions_of(text, target)?;
+    let (mut functions, mut signer_functions, mut funclets) = (0, 0, 0);
+    let mut references = Vec::new();
+    for (symbol, body) in &c.functions {
+        let function = match funclet_parent(symbol) {
+            Some(function) => {
+                funclets += 1;
+                function
+            }
+            None => {
+                functions += 1;
+                if symbol.contains("9vnbf_sign") {
+                    signer_functions += 1;
+                }
+                symbol
+            }
+        };
+        for i in body.clone() {
+            let Some(instruction) = operation(c.lines[i]) else {
+                continue;
+            };
+            references.extend(panics_at(
+                &c.lines,
+                &c.labels,
+                i,
+                instruction,
+                function,
+                target,
+                library,
+            ));
         }
     }
-    let functions = lines.iter().filter(|l| starts_function(l)).count();
     if functions == 0 {
         return Err("the assembly holds no function".into());
-    }
-    let mut signer_functions = 0;
-    let mut function = String::from("?");
-    let mut last_label = "?";
-    let mut references = Vec::new();
-    for (i, l) in lines.iter().enumerate() {
-        if let Some(name) = label(l) {
-            if !name.trim_start_matches('.').starts_with("Lfunc_begin") {
-                last_label = name;
-            }
-            continue;
-        }
-        if starts_function(l) {
-            // COFF's `.seh_proc` names its function; DWARF's `.cfi_startproc` follows its label.
-            let name = l
-                .strip_prefix(".seh_proc")
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .unwrap_or(last_label);
-            function = name.to_string();
-            if name.contains("9vnbf_sign") {
-                signer_functions += 1;
-            }
-            continue;
-        }
-        let Some(instruction) = instruction(l) else {
-            continue;
-        };
-        references.extend(panics_at(
-            &lines,
-            &labels,
-            i,
-            instruction,
-            &function,
-            target,
-            library,
-        ));
     }
     Ok(Listing {
         functions,
         signer_functions,
+        funclets,
         references,
     })
 }
@@ -605,11 +600,6 @@ fn code(line: &str, arch: Arch) -> &str {
 fn label(line: &str) -> Option<&str> {
     let name = line.strip_suffix(':')?;
     (!name.is_empty() && !name.contains(char::is_whitespace) && !name.contains('"')).then_some(name)
-}
-
-/// Whether a line starts a function: DWARF's `.cfi_startproc`, or COFF's `.seh_proc`.
-fn starts_function(line: &str) -> bool {
-    line == ".cfi_startproc" || line.starts_with(".seh_proc")
 }
 
 /// Whether a label marks no block boundary: aarch64's linker-hint labels and the temporaries.
@@ -732,7 +722,7 @@ fn location(lines: &[&str], at: usize, target: &Target) -> std::result::Result<S
     let mut found: Option<String> = None;
     let mut page: Option<String> = None;
     for line in lines[..at].iter().rev() {
-        if let Some(name) = label(line) {
+        if let Some(name) = any_label(line) {
             if is_hint_label(name) {
                 continue;
             }
@@ -2490,6 +2480,7 @@ mod tests {
         Listing {
             functions: 1,
             signer_functions: 1,
+            funclets: 0,
             references: places
                 .iter()
                 .map(|p| Reference {
@@ -2665,7 +2656,14 @@ mod tests {
         );
         let listing =
             read(&coff("\tleaq\tanon.t.1(%rip), %rcx\n"), &WINDOWS, LIBRARY).expect("read");
-        assert_eq!((listing.functions, listing.signer_functions), (1, 1));
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (1, 1, 0)
+        );
     }
 
     #[test]
@@ -2724,6 +2722,7 @@ mod tests {
         Listing {
             functions: 1,
             signer_functions: 1,
+            funclets: 0,
             references: functions
                 .iter()
                 .map(|f| Reference {
@@ -4222,5 +4221,142 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    // ---------------------------------------------------------------- TASKS item 355
+
+    /// A location in COFF's form: its file name's string and the record that names it.
+    fn coff_location(name: &str, file: &str, line: u32, column: u32) -> String {
+        format!(
+            "\t.section\t.rdata,\"dr\",one_only,{name}.f,unique,9\n{name}.f:\n\t.ascii\t\"{file}\"\n\
+             \t.section\t.rdata,\"dr\",one_only,{name},unique,10\n\t.p2align\t3, 0x0\n{name}:\n\
+             \t.quad\t{name}.f\n\t.quad\t{}\n\t.long\t{line}\n\t.long\t{column}\n",
+            file.len()
+        )
+    }
+
+    /// The two places Windows' pins name: the transform's counter, and core's position count.
+    fn windows_locations() -> String {
+        [
+            coff_location(
+                "sub.loc",
+                "developer-tools/vnbf-sign/src/mldsa87.rs",
+                166,
+                13,
+            ),
+            coff_location(
+                "enum.loc",
+                &format!("{LIBRARY}core/src/iter/adapters/enumerate.rs"),
+                82,
+                9,
+            ),
+        ]
+        .concat()
+    }
+
+    /// ML-DSA's key derivation from a seed, with a frame, holding both pinned checks.
+    fn key_from_seed_body() -> String {
+        format!(
+            "\tpushq\t%rsi\n\t.seh_pushreg %rsi\n\tsubq\t$1, %rdx\n\tjb\t.LBB7_2\n\taddq\t$1, %rax\n\
+             \tjb\t.LBB7_3\n\tpopq\t%rsi\n\tretq\n.LBB7_2:\n\tleaq\tsub.loc(%rip), %rcx\n\
+             \tcallq\t{PANIC}\n.LBB7_3:\n\tleaq\tenum.loc(%rip), %rcx\n\tcallq\t{PANIC_ADD}\n\tud2\n"
+        )
+    }
+
+    #[test]
+    fn a_core_overflow_in_a_windows_leaf_after_a_pinned_function_is_refused_in_its_own_name() {
+        // The control (T1): a leaf, with no `.seh_proc`, right after the key derivation that the
+        // position count's pin lists, jumps to core's overflow panic at that pinned place.
+        let text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            coff_function(
+                SIGN,
+                &format!("\tleaq\tenum.loc(%rip), %rcx\n\tjmp\t{PANIC_ADD}\n"),
+                false,
+            ),
+            windows_locations(),
+        ]
+        .concat();
+        let listing = read(&text, &WINDOWS, LIBRARY).expect("read");
+        let filed: Vec<String> = listing
+            .references
+            .iter()
+            .map(|r| r.function.clone())
+            .collect();
+        let (_, refusals) = judge(&[(WINDOWS, listing)], PINNED);
+        // Refused, in the leaf's own name: the pin does not list it.
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        assert!(
+            refusals[0].contains("a function its pin does not list") && refusals[0].contains(SIGN),
+            "{refusals:?}"
+        );
+        assert_eq!(filed, [KEY_FROM_SEED, KEY_FROM_SEED, SIGN]);
+    }
+
+    #[test]
+    fn funclets_are_counted_apart_and_filed_under_their_own_function() {
+        let funclet = |n: u32| format!("?dtor${n}@?0?{KEY_FROM_SEED}@4HA");
+        let with_body = |name: &str, body: &str| {
+            format!("\t.p2align\t4\n\"{name}\":\n.seh_proc \"{name}\"\n{body}\t.seh_endproc\n")
+        };
+        let text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            with_body(
+                &funclet(3),
+                &format!(
+                    "\tpushq\t%rbp\n\tleaq\tenum.loc(%rip), %rcx\n\tcallq\t{PANIC_ADD}\n\tud2\n"
+                ),
+            ),
+            with_body(&funclet(5), "\tretq\n"),
+            coff_function(SIGN, "\tretq\n", false),
+            windows_locations(),
+        ]
+        .concat();
+        let listing = read(&text, &WINDOWS, LIBRARY).expect("read");
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (2, 2, 2)
+        );
+        // The Founder session's Q1 (a): a funclet's reference is its own function's, which the
+        // pin lists.
+        let filed: Vec<&str> = listing
+            .references
+            .iter()
+            .map(|r| r.function.as_str())
+            .collect();
+        assert_eq!(filed, [KEY_FROM_SEED, KEY_FROM_SEED, KEY_FROM_SEED]);
+        let (lines, refusals) = judge(&[(WINDOWS, listing)], PINNED);
+        assert_eq!(refusals, Vec::<String>::new());
+        assert!(
+            lines[0].contains("): 2 functions, 2 of the signer, 2 funclets; 3 overflow-panic"),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn an_instruction_outside_every_function_fails_the_reading() {
+        let stray = format!(
+            "\t.text\n{}\t.section\t.rdata,\"dr\"\n\tretq\n",
+            coff_function(KEY_FROM_SEED, "\tretq\n", true)
+        );
+        assert!(read(&stray, &WINDOWS, LIBRARY).is_err());
+        assert!(read("\t.text\n", &WINDOWS, LIBRARY).is_err());
+        // The other triples' functions are counted as before, with no funclet.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let listing = read(&x86(X86_LEA, &call), &LINUX, LIBRARY).expect("read");
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (1, 1, 0)
+        );
     }
 }

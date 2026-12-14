@@ -803,6 +803,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **For every lane and every cloud brief:** `developer-tools/xtask/src/coverage.rs` itself and anything under `coverage/`, with the coverage job's artifact and every lcov file `cargo xtask coverage` writes under `target/xtask/coverage/`. Only a coverage step's table of packages and counts may be read.
       - **Edits to `coverage.rs`** are the keeper's alone. A lane gives the exact change in words: the crate, its place and its setting. The keeper makes only that change, reads no coverage output, and copies nothing from the file beyond the line it added. The TASKS item that needed the edit records it. Merge conflicts in the file are the keeper's too, under the same rules. If any session's tooling refuses a read or an edit of the file, that session stops and the edit goes to the Founder session; no session works around a refusal, its own or another's. With no keeper, a crate's place waits.
       - **TASKS item 302's exposure** (accepted as recorded by the coordinating session, 2026-12-11): lane D read `coverage.rs` to add its crate's place and saw the names of three excluded packages, their coverage places, the coverage folder's and lcov's paths, and the name `vnbf-format`. It saw no code, API, function list or coverage data. Item 302's entry records it.
+      - **TASKS item 256's reads of 2026-12-03, found by lane D on 2026-12-13** (accepted as disclosed by the Founder session, owner item 440):
+        - one line of `launch.rs` (351), closed then and now;
+        - one line of `host_tools.rs` (137), not closed that day;
+        - of `main.rs`: line 7172, inside one of the §59 checks, which were closed to the second side only from 2026-12-11; and nine closed functions' signature lines, as that day's listing of boundaries printed them.
+
+        Every other `main.rs` line read that day lies outside the closed bodies. TASKS item 256's entry gives each by number. No claim is made about what they held; they are an input to TASKS item 224's similarity check.
 165. **A failed boot in CI leaves its evidence (CLAUDE.md §1, role 26; §69). Numbered by the coordinating session on 2026-11-27; built the same day on `claude/t165-boot-evidence-d5f6cc`, to the contract the coordinating session ruled on (Q1 to Q8); not landed.**
     - **Why:** on 2026-11-27 PR 79's real-CPU job failed one boot, "console: no UART at all", with <!-- kept: verbatim, TASKS 215 -->"origin-kernel: boot refused"<!-- /kept --> on the screen (run 45927890180). That boot has no serial port, and the job kept neither the screen nor the logs, so its cause cannot be read. Its rerun passed.
     - **What:** every boot job keeps, when a boot fails, that boot's serial log and the last screen capture `boot-test` read, as an artifact of the job.
@@ -1348,6 +1354,19 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 256. **Two example programs in Rust, written to be read (`docs/ALPHA_PLAN.md`; CLAUDE.md §48, §71). Numbered by the coordinating session on 2026-12-03; lane D, before TASKS item 241, or lane B if the clean room forbids it.**
     - **What:** in one, a program breaks a memory rule and is ended while another goes on. In the other, two programs exchange messages. The kernel carries them as it carries `tests/kernel/first-program`, and they reach it through `origin.core` alone.
     - **First:** a contract, which checks that no new kernel call is needed.
+    - **Provenance, and what each session read** (the coordinating session's audit of 2026-12-13; the Founder session's rulings under owner item 440):
+      - `framekernel`'s and `xtask`'s rows carry this item's entries, from lane D's text and from lane C's for its commit `16df2721`.
+      - Lane D's text records what its session and its reviewer read. Every stretch of `main.rs` they read on 2026-12-03 lies outside the closed bodies, mapped by function line and brace at `a75a3397` and `257b61b4`.
+      - Two stretches were read in an edited working tree (336–362 and 5374–5377). They are estimated outside, by the nearby blob, since no commit numbers them.
+      - The coordinating session cleared the hand-over; what it read beyond that is not recorded.
+    - **A disclosure, found by lane D on 2026-12-13 and accepted as disclosed:**
+      - **One line of `framekernel/src/launch.rs`, line 351,** at 02:57:31Z on 2026-12-03, closed to lane D then and now. It came from a recursive search of `framekernel/src` that did not leave out the closed files: one declaration line, matched by the names `load_program` (also in its `pub fn` form), `LoadedProgram`, `Given` and `Launched`. It breached that day's list. Nobody re-reads it.
+      - **One line of `developer-tools/xtask/src/host_tools.rs`, line 137,** at 02:50:51Z, from a search that named the file. The file was not closed that day, so this breached nothing. It is listed because the file is closed now.
+      - **Of `main.rs`,** by the line numbers that day's searches printed:
+        - one line, 7172 at `a75a3397`, inside the body of one of the §59 checks, matched by a search for two failure phrases. Those checks were closed to the second side on 2026-12-11, so on 2026-12-03 it breached nothing. They are lint checks on the signing path, not VNBF parsing.
+        - nine signature lines, as that day's method of finding boundaries printed them, cut to 110 to 120 characters: those of `pack_kernel_to`, `tampered`, `sign_kernel`, `flipped`, `signature_fields` and `substituted` (8006, 8069, 8148, 8198, 8207 and 8226 at `a75a3397`) and `tamper_scenario`'s (4998), and, by inference from a shift of 31 from `a75a3397`'s lines, three in an edited tree (8229, 8238 and 8257). Since 2026-12-13 boundaries are found by number only, and TASKS item 354's guard prints numbers only.
+        - Every other number printed lies outside every closed span. One search that was thought to hold `check`'s function line did not.
+      - **No claim is made about what any of these lines held.** Together they are one input to TASKS item 224's similarity check.
 
 257. **The tester's page (`docs/ALPHA_PLAN.md`). Numbered by the coordinating session on 2026-12-03; the CTO session, after TASKS items 253, 255 and 256, against the finished package.**
     - **What:** what a tester needs, the steps, the configurations CI ran, the known limits, and how to report a fault. Documents only.
@@ -2281,6 +2300,33 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **A lane whose read is refused** stops, works nothing around it, asks no other session, and tells the coordinating session in one line.
     - **Form (2), a Claude Code hook that would refuse a plain search,** is with the owner, since it changes settings. The Founder session recommended the owner's user settings. Nothing is changed before the owner's word.
     - **The control:** a whole-file search given to the guard is refused. With the hook, a plain `grep` over `main.rs` is refused too.
+    - **The fifth search, and two additions** (the Founder session, owner item 440, 2026-12-13). Lane C's search, at about 21:40Z while starting TASKS item 353, was a `grep` over `*.rs` in xtask's `src`: a glob that took in `main.rs` without naming it. It printed three signature lines, 8268, 8276 and 9531, all outside the closed spans at blob `056c7224`, and was accepted as disclosed. So this item was built before item 353, with two additions:
+      - **`src-grep`:** it runs `git grep` over xtask's `src`, with `main.rs`, `coverage.rs` and `coverage/` left out by pathspec (for lane D, also its six closed xtask files), and takes no path argument;
+      - **the hook,** if the owner allows it, also refuses `grep` or `rg` run on a glob or on `.` from inside xtask's `src` or above it, unless `main.rs` is excluded.
+    - **The searches that led to it,** each disclosed and accepted on 2026-12-13. Each search's numbers are given with the `main.rs` they were printed from, and the coordinating session mapped that file's spans with this guard, printing numbers only:
+      - **lane C's, for TASKS item 346,** at blob `0ad0481e` (`main` `d1db488a`): it printed 8266 and 9822. Both lie outside every span closed today, mapped at that blob. 9822 is two lines past the end of the span from `const TEST_KEY_TRUSTED` to the `OsRandom` impl, which runs 9795–9820 there. That span was not closed on the day, so the search breached nothing either way;
+      - **lane A's search for merge-conflict markers,** while merging `main` into TASKS item 339: it ran in the merge's conflicted working tree, which no commit numbers. Its parents were blobs `acca41b3` and `ca5e04e2`, and its result was `056c7224`. It printed 70, 72 and 74, near the file's head; at either parent, the first closed span begins at line 6373;
+      - **lane A's, while building TASKS item 347,** at blob `056c7224` (`main` `fea062f1`): it printed 70 and 9124, both outside every span, lane A's own included;
+      - **lane C's above,** at blob `056c7224`.
+
+      Lane A's two reads for TASKS item 337, and every session's runs of the keeper's quick-gates script before its fix, are recorded in TASKS item 337's and TASKS item 164's entries.
+    - **Built and released on 2026-12-13.** Lane C built it (hand-over `t354-lane-c-handover.md`, SHA-256 `c6853ab3…c9b653`), and its version 3 followed the Founder session's rulings on the table. It is `tools/main-rs-guard.sh` in the coordinating session's notes: 365 lines, mode 444, SHA-256 `50e11920b74f5a998b889050a3401e713bc75f1cc12fe7b3c180b56ce2965f09`. The coordinating session released it to lanes A, B, C and D and the keeper, and `g4.sh`, `g.sh` and `r.sh` are retired.
+      - **The table.** For every session: the eleven bodies, and `const TEST_KEY_TRUSTED` through `impl vnbf_pack::Random for OsRandom` (the test keys, the signing time and the signer's randomness). For lane A, also: `run_step` to `nm_symbols`, `type Result` to `const CONSOLE_PAYLOAD`, and `struct Firmware` to `struct Staged`. The doc comments of open functions stay open to every session, lane A included.
+      - **How a span is found.** By kind and name, each exactly once. A span runs from the item's doc comment and attributes to its end: a `;`, a `}`, or a function's first lone `}`. It then takes in the lines that follow while each is blank or a `//` comment that is not `///`.
+      - **Controls:** 98 of 98 on a made-up fixture, and nine planted faults in copies of the script, each caught. On the real file only `spans` ran.
+      - **Its spans at blob `056c7224`,** checked by the coordinating session against its own list:
+        - every session: 6374–6400, 8360–8746, 8795–8835, 8836–8893, 8894–8932, 9711–9744, 9778–9798, 9799–9824, 9855–9896, 9907–9914, 9915–9933 and 9934–9976;
+        - lane A, also: 8287–9008, 6401–6407 and 9977–9991.
+
+        Against lane A's earlier `g4.sh`, the five doc comments of open functions are now open (6408–6412, 9745–9751, 9825, 9897 and 9992–9993). Four blank lines past spans (6407, 9744, 9896 and 9991) are now closed, which the Founder session accepted.
+      - **Limits:**
+        - It cannot make a lane use it; only the hook could.
+        - A column-0 `}` inside a string of a closed body would end that span early. rustfmt puts a top-level function's brace at column 0, and no such string is known.
+        - `conflicts` hashes the closed spans' text and prints only "same" or a refusal.
+        - `src-grep` reads tracked files only.
+        - `coverage.rs` and `coverage/` stay closed whole, outside the guard.
+        - No person has reviewed it.
+      - **No provenance row:** it is a session tool in the coordinating session's notes, not repository code.
 355. **TASKS item 339's reader knows a Windows function only by its `.seh_proc` line (low; CLAUDE.md §59; TASKS items 339 and 347). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane A's finding 8A in item 347's first-run stop; lane A, right after item 347 lands, before item 350's plan.**
     - **What was seen.** On `x86_64-pc-windows-msvc` the reader counts nine unwinding funclets as functions. That is why its line there says 21 functions, where the other targets' say 13. It also files one leaf that has no `.seh_proc` line under the previous function's name. No result changes today: that leaf holds no overflow reference.
     - **Why it matters.** A core overflow placed in such a leaf would carry the previous function's name. If that function is in a library pin's list, the overflow would pass: a narrow fail-open.

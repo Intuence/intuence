@@ -6,7 +6,7 @@
 - **Architecture decision:** none; TASKS item 358 under the Founder session's word (owner item 440), on the plan `t358-plan.md`, with the Founder session's rulings of 2026-12-14.
 - **Source dependencies:** unchanged.
 - **Toolchain requirements:** unchanged. The `site` job runs the runner's own `python3` for the folder's tests, as the Public file index workflow does.
-- **Code review:** no person has reviewed it.
+- **Code review:** before it landed, the coordinating session read `ci.yml`'s and `merge_rule.rs`'s diffs against three points (the jobs' conditions, the verdict when `changes` fails or is cancelled, and a change that mixes the folder with other files), and the Founder session read both diffs before its word (owner item 441). No person has reviewed it. This field was brought up to date by the coordinating session.
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
 - **Test evidence:** 37 host tests of `merge_rule`, among `xtask`'s 1,198 passing; live controls L1 to L5 on scratch commits; the five steps run on the branch; K4 and K5 run on the development Mac; on CI after landing, K1 to K5 as kept draft pull requests 462 to 466, each as designed.
 - **Known external firmware/data dependencies:** none.

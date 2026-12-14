@@ -6,9 +6,9 @@
 - **Architecture decision:** none; TASKS item 360 under the Founder session's word (owner item 440), on the plan `t360-plan.md`, way (a), with Q3.
 - **Source dependencies:** unchanged.
 - **Toolchain requirements:** unchanged.
-- **Code review:** no person has reviewed it.
+- **Code review:** the Founder session and the coordinating session each read the rule before it landed, and each found one fault, which TASKS item 360's entry gives. No person has reviewed it. This field was brought up to date by the coordinating session.
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
-- **Test evidence:** 48 host tests of the provenance module, passing with the rest of `xtask`'s; live controls C1 to C8 on the tree, each plant undone; the 31 quick gates and `cargo xtask check` once before it landed. The commits and runs are in TASKS item 360's entry in `docs/engineering/TASKS.md`.
+- **Test evidence:** 47 host tests of the provenance module, by script (14 in `provenance.rs`, 11 in `entries/tests.rs` and 22 in `items/tests.rs`), a count the coordinating session corrected from 48, passing with the rest of `xtask`'s; live controls C1 to C8 on the tree, each plant undone; the 31 quick gates and `cargo xtask check` once before it landed. The commits and runs are in TASKS item 360's entry in `docs/engineering/TASKS.md`.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 

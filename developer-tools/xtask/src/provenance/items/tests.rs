@@ -213,7 +213,15 @@ fn item_340_s_case_gives_exactly_one_line() {
     ];
     let closed = set(&[340]);
     let without = rows(&[("alpha-qa", "Entries: \"TASKS item 302: QA's driver\"")]);
-    let (problems, summary) = judge("", &without, &crates(), &closed, &history, &[]);
+    let (problems, summary) = judge(
+        "",
+        &without,
+        &crates(),
+        &closed,
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].starts_with("`alpha-qa` (`developer-tools/alpha-qa`): TASKS item 340 changed it (11bc5001, 102eafa9), and its row cites no TASKS item 340"),
@@ -225,7 +233,16 @@ fn item_340_s_case_gives_exactly_one_line() {
         "Entries: \"TASKS item 340: the tester's record\"",
     )]);
     assert_eq!(
-        judge("", &with, &crates(), &closed, &history, &[]).0,
+        judge(
+            "",
+            &with,
+            &crates(),
+            &closed,
+            &history,
+            &[],
+            &BTreeMap::new()
+        )
+        .0,
         Vec::<String>::new()
     );
     // The not-recorded form cites the item like any other entry.
@@ -234,7 +251,65 @@ fn item_340_s_case_gives_exactly_one_line() {
         "TASKS item 340: a two-line change in `src/main.rs` in 11bc5001, not described in any record",
     )]);
     assert_eq!(
-        judge("", &not_recorded, &crates(), &closed, &history, &[]).0,
+        judge(
+            "",
+            &not_recorded,
+            &crates(),
+            &closed,
+            &history,
+            &[],
+            &BTreeMap::new()
+        )
+        .0,
+        Vec::<String>::new()
+    );
+}
+
+/// TASKS item 360 (C2 on fixtures): an entry file of the crate's folder that cites the item
+/// answers it as the row would; an entry of another crate's folder does not, and a crate whose
+/// row and entries both cite nothing of it is refused.
+#[test]
+fn an_entry_file_cites_an_item_for_its_crate() {
+    let history = [commit(
+        "11bc5001aaaa",
+        "alpha-qa: the tester's record (TASKS item 340)",
+        &["developer-tools/alpha-qa/src/main.rs"],
+    )];
+    let closed = set(&[340]);
+    let row = rows(&[("alpha-qa", "Entries: \"TASKS item 302: QA's driver\"")]);
+    let entry = |krate: &str| {
+        BTreeMap::from([(
+            krate.to_string(),
+            "# TASKS item 340: the tester's record\n".to_string(),
+        )])
+    };
+    assert_eq!(
+        judge(
+            "",
+            &row,
+            &crates(),
+            &closed,
+            &history,
+            &[],
+            &entry("alpha-qa")
+        )
+        .0,
+        Vec::<String>::new()
+    );
+    let (problems, _) = judge("", &row, &crates(), &closed, &history, &[], &entry("xtask"));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0]
+            .contains("its row cites no TASKS item 340, nor does an entry file of its folder"),
+        "{problems:?}"
+    );
+    // An entry's own bare references are the entries' check's, not this one's.
+    let bare = BTreeMap::from([(
+        "alpha-qa".to_string(),
+        "# TASKS item 340: as item 302 did\n".to_string(),
+    )]);
+    assert_eq!(
+        judge("", &row, &crates(), &closed, &history, &[], &bare).0,
         Vec::<String>::new()
     );
 }
@@ -250,7 +325,15 @@ fn decision_items_never_cite_a_tasks_item() {
         "xtask",
         "decision items 300 and 310 to 312; TASKS item 310: something",
     )]);
-    let (problems, _) = judge("", &row, &crates(), &set(&[300]), &history, &[]);
+    let (problems, _) = judge(
+        "",
+        &row,
+        &crates(),
+        &set(&[300]),
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].contains("TASKS item 300 changed it"),
@@ -290,6 +373,7 @@ fn a_path_goes_to_the_deepest_crate_and_a_renamed_directory_to_today_s() {
         &set(&[40]),
         &history,
         &renamed,
+        &BTreeMap::new(),
     );
     assert_eq!(problems, Vec::<String>::new());
     let history = [commit(
@@ -304,6 +388,7 @@ fn a_path_goes_to_the_deepest_crate_and_a_renamed_directory_to_today_s() {
         &set(&[32]),
         &history,
         &renamed,
+        &BTreeMap::new(),
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("`vnbf-pack`"), "{problems:?}");
@@ -314,6 +399,7 @@ fn a_path_goes_to_the_deepest_crate_and_a_renamed_directory_to_today_s() {
         &set(&[32]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(
         problems,
@@ -334,7 +420,15 @@ fn the_renames_heading_answers_once_but_not_in_xtask_s_row() {
     )];
     let both = rows(&[("framekernel", "none"), ("xtask", "none")]);
     let once = format!("intro\n\n{RENAMES_HEADING}\n\nThe note.\n");
-    let (problems, summary) = judge(&once, &both, &crates(), &set(&[263]), &history, &[]);
+    let (problems, summary) = judge(
+        &once,
+        &both,
+        &crates(),
+        &set(&[263]),
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("`xtask`"), "{problems:?}");
     assert!(summary.renames_note);
@@ -349,20 +443,37 @@ fn the_renames_heading_answers_once_but_not_in_xtask_s_row() {
             &crates(),
             &set(&[263]),
             &history,
-            &[]
+            &[],
+            &BTreeMap::new()
         )
         .0,
         Vec::<String>::new()
     );
     // Without the heading, or with it changed by one character, nothing is answered.
-    let (problems, summary) = judge("intro\n", &both, &crates(), &set(&[263]), &history, &[]);
+    let (problems, summary) = judge(
+        "intro\n",
+        &both,
+        &crates(),
+        &set(&[263]),
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(!summary.renames_note);
     let changed = once.replace("every crate's row", "every crates' row");
     assert_eq!(
-        judge(&changed, &both, &crates(), &set(&[263]), &history, &[])
-            .0
-            .len(),
+        judge(
+            &changed,
+            &both,
+            &crates(),
+            &set(&[263]),
+            &history,
+            &[],
+            &BTreeMap::new()
+        )
+        .0
+        .len(),
         2
     );
     // Twice is refused.
@@ -374,6 +485,7 @@ fn the_renames_heading_answers_once_but_not_in_xtask_s_row() {
         &set(&[263]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert!(!summary.renames_note);
     assert!(
@@ -403,6 +515,7 @@ fn an_item_without_a_closed_row_waits_and_is_counted() {
         &closed_items(CLOSED).unwrap(),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems, Vec::<String>::new());
     assert_eq!(
@@ -455,6 +568,7 @@ fn a_commit_that_names_no_item_is_counted_and_not_judged() {
         &set(&[340]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems, Vec::<String>::new());
     assert_eq!((summary.unnamed, summary.commits), (1, 0));
@@ -469,6 +583,7 @@ fn a_bare_reference_in_a_row_is_a_problem() {
         &set(&[]),
         &[],
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
@@ -597,6 +712,7 @@ fn a_real_history_is_read_without_its_merges() {
         &set(&[340, 999]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(

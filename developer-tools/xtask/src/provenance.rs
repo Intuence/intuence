@@ -32,12 +32,19 @@
 //! **Its second half** ([`items`], TASKS item 353): every item of `TASKS.md`'s Closed table is
 //! cited, as "TASKS item N", in the row of each crate its commits changed, and no row holds a bare
 //! "item N".
+//!
+//! **The entry files** ([`entries`], TASKS item 360; CLAUDE.md 7.12 §6; owner item 552): from that
+//! item on, a task's own part of a crate's fields is a file of its own in the crate's folder under
+//! `docs/engineering/provenance/`, in a fixed form, and the row is not edited. A crate's closed
+//! items may be cited in its row or its entries, and a dependency named in either; the licence
+//! stays the row's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use crate::{Result, collect_files, repo_root};
 
+mod entries;
 mod items;
 
 /// The file that holds the table, beside the narrative entries that are its evidence.
@@ -321,8 +328,13 @@ fn is_empty(cell: &str) -> bool {
     PLACEHOLDERS.iter().any(|p| cell.eq_ignore_ascii_case(p))
 }
 
-/// What is wrong with the table, given the crates of the tree.
-fn problems(rows: &[Row], crates: &[Crate]) -> Vec<String> {
+/// What is wrong with the table, given the crates of the tree and what each crate's entry files
+/// name as its dependencies ([`entries`]).
+fn problems(
+    rows: &[Row],
+    crates: &[Crate],
+    entry_dependencies: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     if crates.is_empty() {
         problems.push("no crate was found in the tree: nothing was checked".to_string());
@@ -365,11 +377,18 @@ fn problems(rows: &[Row], crates: &[Crate]) -> Vec<String> {
             continue;
         };
         rows_of.entry(krate.name.as_str()).or_default().push(*line);
-        let listed: BTreeSet<&str> = code_spans(&cells[DEPENDENCIES]).into_iter().collect();
+        let mut listed: BTreeSet<&str> = code_spans(&cells[DEPENDENCIES]).into_iter().collect();
+        listed.extend(
+            entry_dependencies
+                .get(&krate.name)
+                .into_iter()
+                .flatten()
+                .map(String::as_str),
+        );
         for dependency in &krate.dependencies {
             if !listed.contains(dependency.as_str()) {
                 problems.push(format!(
-                    "{at}: `{}` depends on `{dependency}` (its Cargo.toml), and the field \"{}\" does not name it in backticks",
+                    "{at}: `{}` depends on `{dependency}` (its Cargo.toml), and neither the field \"{}\" nor an entry file of its folder names it in backticks",
                     krate.name, FIELDS[DEPENDENCIES]
                 ));
             }
@@ -466,8 +485,9 @@ fn rows_by_crate(rows: &[Row], crates: &[Crate]) -> items::RowsByCrate {
 }
 
 /// The gate: every crate of the tree has one row of the provenance table, with every one of
-/// §6's fields filled, its dependencies named and its licence stated; and every closed item is
-/// cited in the row of each crate its commits changed ([`items`]).
+/// §6's fields filled, its dependencies named and its licence stated; every entry file is in its
+/// crate's folder and in the entries' form ([`entries`]); and every closed item is cited in the
+/// row or an entry of each crate its commits changed ([`items`]).
 pub(crate) fn gate() -> Result {
     let crates = crates()?;
     let root = repo_root();
@@ -475,7 +495,18 @@ pub(crate) fn gate() -> Result {
     let ledger = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let rows = table(&ledger)
         .map_err(|e| format!("the provenance table is not readable (CLAUDE.md §6): {e}"))?;
-    let mut problems = problems(&rows, &crates);
+    let by_crate = rows_by_crate(&rows, &crates);
+    let (files, mut problems) = entries::read(&root);
+    let (entries, found) = entries::check(&files, &by_crate.keys().map(String::as_str).collect());
+    problems.extend(found);
+    let mut entry_dependencies: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for entry in &entries {
+        entry_dependencies
+            .entry(entry.krate.clone())
+            .or_default()
+            .extend(entry.dependencies.iter().cloned());
+    }
+    problems.extend(self::problems(&rows, &crates, &entry_dependencies));
     let tasks_path = root.join(items::TASKS);
     let tasks =
         fs::read_to_string(&tasks_path).map_err(|e| format!("{}: {e}", tasks_path.display()))?;
@@ -495,11 +526,12 @@ pub(crate) fn gate() -> Result {
             })?;
             let (found, summary) = items::judge(
                 &ledger,
-                &rows_by_crate(&rows, &crates),
+                &by_crate,
                 &crates,
                 &closed,
                 &commits,
                 &renamed,
+                &entries::texts(&entries),
             );
             problems.extend(found);
             Some(summary)
@@ -508,7 +540,7 @@ pub(crate) fn gate() -> Result {
     };
     if !problems.is_empty() {
         return Err(format!(
-            "the provenance table does not cover every crate with every field, or does not cite every closed item that changed a crate (CLAUDE.md §6, decision item 122, TASKS item 353; its rules are in developer-tools/xtask/src/provenance.rs and provenance/items.rs):\n  {}",
+            "the provenance table and its entry files do not cover every crate with every field, or do not cite every closed item that changed a crate (CLAUDE.md §6, decision item 122, TASKS items 353 and 360; its rules are in developer-tools/xtask/src/provenance.rs, provenance/items.rs and provenance/entries.rs):\n  {}",
             problems.join("\n  ")
         ));
     }
@@ -518,6 +550,16 @@ pub(crate) fn gate() -> Result {
         FIELDS.len()
     );
     println!("{}", items::line(summary.as_ref()));
+    let folders: BTreeSet<&str> = entries.iter().map(|entry| entry.krate.as_str()).collect();
+    let plural =
+        |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });
+    println!(
+        "xtask: provenance gate: {} read under {}/, for {}, each in its crate's folder with its TASKS item, its files and §6's {} other fields once and in order, and a narrative (TASKS item 360)",
+        plural(entries.len(), "entry file", "entry files"),
+        entries::ENTRIES,
+        plural(folders.len(), "crate", "crates"),
+        FIELDS.len() - 1
+    );
     Ok(())
 }
 
@@ -585,7 +627,11 @@ workspace = true
     }
 
     fn found(rows: &[Vec<String>], crates: &[Crate]) -> Vec<String> {
-        problems(&table(&ledger(rows)).expect("a table"), crates)
+        problems(
+            &table(&ledger(rows)).expect("a table"),
+            crates,
+            &BTreeMap::new(),
+        )
     }
 
     #[test]
@@ -713,6 +759,33 @@ workspace = true
             "{problems:?}"
         );
         assert_eq!(problems.len(), 3, "{problems:?}");
+    }
+
+    /// TASKS item 360 (C5 on fixtures): a dependency named only in an entry file of the crate's
+    /// folder is named; named in neither, it is refused, as before; and an entry of another
+    /// crate's folder names nothing for this one.
+    #[test]
+    fn a_dependency_named_in_an_entry_is_named() {
+        let mut row = good_row();
+        row[DEPENDENCIES] =
+            "`intuence-version`, `intuence-paging`; dev: `intuence-abi`; build: `intuence-build`"
+                .into();
+        let rows = table(&ledger(&[row])).expect("a table");
+        let named = |krate: &str| {
+            BTreeMap::from([(krate.to_string(), BTreeSet::from(["loom".to_string()]))])
+        };
+        assert_eq!(
+            problems(&rows, &[thing()], &named("intuence-thing")),
+            Vec::<String>::new()
+        );
+        for entries in [BTreeMap::new(), named("intuence-other")] {
+            let found = problems(&rows, &[thing()], &entries);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(
+                found[0].contains("depends on `loom`") && found[0].contains("nor an entry file"),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]

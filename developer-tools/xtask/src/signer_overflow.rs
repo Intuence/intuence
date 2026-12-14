@@ -1642,6 +1642,71 @@ fn any_label(line: &str) -> Option<&str> {
     })
 }
 
+/// The directives that may stand inside a function's body, each with the triples on which the real
+/// listings hold it there (TASKS item 355, SF-43). Inside an open function, any other directive ends
+/// it, so an instruction after it and before the next label belongs to no function and is refused:
+/// the list fails closed, where a list of what ends a function would miss the next spelling, as it
+/// missed Mach-O's shorthand section switches (`.const`, `.cstring` and the like).
+///
+/// Taken on 2026-12-14 by a script from the signer's and `intuence-crypto`'s release assembly on the
+/// three host triples, as `check` emits them: every directive that stands in a body before its last
+/// instruction. They are frame and unwind information and alignment, and none moves the location.
+/// The directives found only after a body's last instruction (`.cfi_endproc`, `.seh_endproc`, `.size`,
+/// `.loh`, `.type`, `.globl`, `.def`, `.scl`, `.endef`) are not listed: they may end the function, as
+/// nothing of it follows them. A compiler that writes a new directive inside a function makes the
+/// check refuse, visibly, until the directive is judged and listed (CLAUDE.md §15). Membership is by
+/// name; the triples record where each was seen.
+const IN_BODY_DIRECTIVES: &[(&str, &[&str])] = &[
+    (".cfi_adjust_cfa_offset", &["x86_64-unknown-linux-gnu"]),
+    (".cfi_def_cfa", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_def_cfa_offset",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".cfi_def_cfa_register", &["x86_64-unknown-linux-gnu"]),
+    (
+        ".cfi_lsda",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (
+        ".cfi_offset",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (
+        ".cfi_personality",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".cfi_remember_state", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_restore",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".cfi_restore_state", &["aarch64-apple-darwin"]),
+    (".cfi_same_value", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_startproc",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".p2align", ALL),
+    (".seh_endepilogue", &["x86_64-pc-windows-msvc"]),
+    (".seh_endprologue", &["x86_64-pc-windows-msvc"]),
+    (".seh_handler", &["x86_64-pc-windows-msvc"]),
+    (".seh_proc", &["x86_64-pc-windows-msvc"]),
+    (".seh_pushreg", &["x86_64-pc-windows-msvc"]),
+    (".seh_savexmm", &["x86_64-pc-windows-msvc"]),
+    (".seh_setframe", &["x86_64-pc-windows-msvc"]),
+    (".seh_stackalloc", &["x86_64-pc-windows-msvc"]),
+    (".seh_startepilogue", &["x86_64-pc-windows-msvc"]),
+];
+
+/// Whether a directive line keeps the open function open: one of [`IN_BODY_DIRECTIVES`].
+fn keeps_function_open(line: &str) -> bool {
+    let name = line.split(char::is_whitespace).next().unwrap_or(line);
+    IN_BODY_DIRECTIVES
+        .iter()
+        .any(|(directive, _)| *directive == name)
+}
+
 /// The function a COFF funclet belongs to: `?dtor$N@?0?<function>@4HA` and the like give
 /// `<function>`.
 fn funclet_parent(symbol: &str) -> Option<&str> {
@@ -1650,9 +1715,10 @@ fn funclet_parent(symbol: &str) -> Option<&str> {
 }
 
 /// Reads an assembly's functions: a function is the label of a symbol in a text section, and its
-/// body runs to the next such label or the next section directive, to text or not. A funclet is a
-/// function of its own, named as its label is. An instruction outside every body fails the
-/// reading, as does a symbol defined twice.
+/// body runs to the next such label, the next section directive, to text or not, or the next
+/// directive that is not one of [`IN_BODY_DIRECTIVES`]. A funclet is a function of its own, named
+/// as its label is. An instruction outside every body fails the reading, as does a symbol defined
+/// twice.
 fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
     let lines: Vec<&str> = text.lines().map(|l| code(l, target.arch)).collect();
     let mut labels = BTreeMap::new();
@@ -1685,6 +1751,14 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
         if assignment(l).is_some() {
             aliases.extend(alias(l));
             continue;
+        }
+        // Inside an open function, a directive keeps it open only if the real listings hold it in a
+        // function's body; any other ends it (TASKS item 355, SF-43).
+        if l.starts_with('.')
+            && !keeps_function_open(l)
+            && let Some((f, start)) = open.take()
+        {
+            functions.push((f, start..i));
         }
         if instruction(l).is_some() && (open.is_none() || !text_section) {
             return Err(format!("an instruction outside every function: `{l}`"));
@@ -4441,6 +4515,86 @@ mod tests {
         assert!(
             refusals[0].contains("a function its pin does not list") && refusals[0].contains(SIGN),
             "{refusals:?}"
+        );
+    }
+
+    #[test]
+    fn a_mach_o_shorthand_section_switch_ends_the_function_and_what_follows_it_is_refused() {
+        // The coordinating session's case (SF-43's third): a function, then Mach-O's `.const`, then
+        // a call of an overflow panic at a place pinned on every target. Before the closed list,
+        // `.const` was no directive the reader knew, the call was filed under the function, and
+        // the pin passed it, as it passes the same listing without `.const`.
+        let call = format!("\tbl\t_{PANIC}\n");
+        let plain = read(&aarch64(AARCH64_LOAD, &call), &MAC, LIBRARY).expect("the plain listing");
+        let (_, refusals) = judge(&[(MAC, plain)], PINNED);
+        assert_eq!(refusals, Vec::<String>::new());
+        let text = aarch64(&format!("\t.const\n{AARCH64_LOAD}"), &call);
+        let result = read(&text, &MAC, LIBRARY);
+        assert!(
+            result
+                .as_ref()
+                .is_err_and(|e| e.contains("an instruction outside every function")),
+            "{result:?}; judged: {:?}",
+            read(&text, &MAC, LIBRARY).map(|l| judge(&[(MAC, l)], PINNED))
+        );
+        // The other shorthand section switches Mach-O's assembler takes, each the same way.
+        for shorthand in [
+            ".cstring",
+            ".literal4",
+            ".literal8",
+            ".literal16",
+            ".const_data",
+            ".zerofill __DATA,__bss,_x,8",
+        ] {
+            let text = aarch64(&format!("\t{shorthand}\n{AARCH64_LOAD}"), &call);
+            assert!(read(&text, &MAC, LIBRARY).is_err(), "{shorthand}");
+        }
+    }
+
+    #[test]
+    fn a_directive_not_on_the_closed_list_ends_the_function() {
+        // The rule, not the list: a directive that does not exist ends the open function too.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let text = x86(&format!("\t.nosuchdirective\n{X86_LEA}"), &call);
+        assert!(read(&text, &LINUX, LIBRARY).is_err());
+        let text = coff("\t.nosuchdirective\n\tleaq\tanon.t.1(%rip), %rcx\n");
+        assert!(read(&text, &WINDOWS, LIBRARY).is_err());
+        // After a body's last instruction, an unlisted directive ends the function and nothing
+        // is lost: the reading is as before.
+        assert!(read(&x86(X86_LEA, &call), &LINUX, LIBRARY).is_ok());
+    }
+
+    #[test]
+    fn every_directive_on_the_closed_list_keeps_its_function_open() {
+        for (directive, triples) in IN_BODY_DIRECTIVES {
+            assert!(!triples.is_empty(), "{directive}");
+            assert!(
+                triples
+                    .iter()
+                    .all(|t| TARGETS.iter().any(|x| x.triple == *t)),
+                "{directive}"
+            );
+            assert!(
+                section(directive).is_none(),
+                "{directive} switches sections"
+            );
+            let text = format!(
+                "\t.text\n{}",
+                elf(
+                    &crypto("sha512", None, "compress"),
+                    &format!("\t{directive} 1\n\tretq\n")
+                )
+            );
+            let code = functions_of(&text, &LINUX).expect(directive);
+            assert_eq!(code.functions.len(), 1, "{directive}");
+        }
+        let mut names: Vec<&str> = IN_BODY_DIRECTIVES.iter().map(|(d, _)| *d).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            IN_BODY_DIRECTIVES.len(),
+            "a directive listed twice"
         );
     }
 }

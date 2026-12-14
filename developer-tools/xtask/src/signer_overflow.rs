@@ -348,11 +348,13 @@ struct Reference {
     place: std::result::Result<Place, String>,
 }
 
-/// What one target's assembly holds.
+/// What one target's assembly holds: its functions, those of the signer, its COFF funclets
+/// (counted apart, TASKS item 355), and its overflow-panic references.
 #[derive(Debug)]
 struct Listing {
     functions: usize,
     signer_functions: usize,
+    funclets: usize,
     references: Vec<Reference>,
 }
 
@@ -390,10 +392,11 @@ fn judge(listings: &[(Target, Listing)], pins: &[Pin]) -> (Vec<String>, Vec<Stri
             &mut refusals,
         );
         lines.push(format!(
-            "xtask: signer overflow check ({triple}, release): {} functions, {} of the signer; {} \
-             overflow-panic references{}; {} refused",
+            "xtask: signer overflow check ({triple}, release): {} functions, {} of the signer, {} \
+             funclets; {} overflow-panic references{}; {} refused",
             listing.functions,
             listing.signer_functions,
+            listing.funclets,
             listing.references.len(),
             if seen.is_empty() {
                 String::new()
@@ -484,60 +487,52 @@ fn judge_places(
     seen
 }
 
-/// Reads one target's assembly.
+/// Reads one target's assembly. Its functions are found by their labels, as TASKS item 347's
+/// reading finds them ([`functions_of`]): each overflow-panic reference is filed under the
+/// function whose body holds it, so a function with no `.seh_proc` line, a leaf, is named for
+/// itself, and an instruction outside every body fails the reading. A COFF funclet's references
+/// are filed under its own function, whose pin names it (TASKS item 355, the Founder session's Q1
+/// (a)), and funclets are counted apart from functions.
 fn read(text: &str, target: &Target, library: &str) -> Result<Listing> {
-    let arch = target.arch;
-    let lines: Vec<&str> = text.lines().map(|l| code(l, arch)).collect();
-    let mut labels = BTreeMap::new();
-    for (i, l) in lines.iter().enumerate() {
-        if let Some(name) = label(l) {
-            labels.insert(name, i);
+    let c = functions_of(text, target)?;
+    let (mut functions, mut signer_functions, mut funclets) = (0, 0, 0);
+    let mut references = Vec::new();
+    for (symbol, body) in &c.functions {
+        let function = match funclet_parent(symbol) {
+            Some(function) => {
+                funclets += 1;
+                function
+            }
+            None => {
+                functions += 1;
+                if symbol.contains("9vnbf_sign") {
+                    signer_functions += 1;
+                }
+                symbol
+            }
+        };
+        for i in body.clone() {
+            let Some(instruction) = operation(c.lines[i]) else {
+                continue;
+            };
+            references.extend(panics_at(
+                &c.lines,
+                &c.labels,
+                i,
+                instruction,
+                function,
+                target,
+                library,
+            ));
         }
     }
-    let functions = lines.iter().filter(|l| starts_function(l)).count();
     if functions == 0 {
         return Err("the assembly holds no function".into());
-    }
-    let mut signer_functions = 0;
-    let mut function = String::from("?");
-    let mut last_label = "?";
-    let mut references = Vec::new();
-    for (i, l) in lines.iter().enumerate() {
-        if let Some(name) = label(l) {
-            if !name.trim_start_matches('.').starts_with("Lfunc_begin") {
-                last_label = name;
-            }
-            continue;
-        }
-        if starts_function(l) {
-            // COFF's `.seh_proc` names its function; DWARF's `.cfi_startproc` follows its label.
-            let name = l
-                .strip_prefix(".seh_proc")
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .unwrap_or(last_label);
-            function = name.to_string();
-            if name.contains("9vnbf_sign") {
-                signer_functions += 1;
-            }
-            continue;
-        }
-        let Some(instruction) = instruction(l) else {
-            continue;
-        };
-        references.extend(panics_at(
-            &lines,
-            &labels,
-            i,
-            instruction,
-            &function,
-            target,
-            library,
-        ));
     }
     Ok(Listing {
         functions,
         signer_functions,
+        funclets,
         references,
     })
 }
@@ -605,11 +600,6 @@ fn code(line: &str, arch: Arch) -> &str {
 fn label(line: &str) -> Option<&str> {
     let name = line.strip_suffix(':')?;
     (!name.is_empty() && !name.contains(char::is_whitespace) && !name.contains('"')).then_some(name)
-}
-
-/// Whether a line starts a function: DWARF's `.cfi_startproc`, or COFF's `.seh_proc`.
-fn starts_function(line: &str) -> bool {
-    line == ".cfi_startproc" || line.starts_with(".seh_proc")
 }
 
 /// Whether a label marks no block boundary: aarch64's linker-hint labels and the temporaries.
@@ -732,7 +722,7 @@ fn location(lines: &[&str], at: usize, target: &Target) -> std::result::Result<S
     let mut found: Option<String> = None;
     let mut page: Option<String> = None;
     for line in lines[..at].iter().rev() {
-        if let Some(name) = label(line) {
+        if let Some(name) = any_label(line) {
             if is_hint_label(name) {
                 continue;
             }
@@ -1531,9 +1521,43 @@ fn section(line: &str) -> Option<bool> {
                     || (name == "__TEXT" && parts.next() == Some("__text")),
             )
         }
-        ".data" | ".bss" | ".seh_handlerdata" | ".pushsection" | ".popsection" | ".previous"
-        | ".subsection" => Some(false),
+        ".data" | ".bss" | ".seh_handlerdata" => Some(false),
         _ => None,
+    }
+}
+
+/// A section directive the reader refuses outright (TASKS item 355, SF-43), with the reason:
+/// `.pushsection`, `.popsection`, `.previous` and `.subsection`, which can enter or return to a
+/// text section the reader would not know; and a `.section` its flags mark executable under a
+/// name [`section`] does not read as text. Such a section is neither read as text, which would
+/// accept and judge instructions there, nor let pass.
+fn refused_switch(line: &str, target: &Target) -> Option<&'static str> {
+    let (directive, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    match directive {
+        ".pushsection" | ".popsection" | ".previous" | ".subsection" => {
+            Some("a section directive the reader does not follow")
+        }
+        ".section" if section(line) == Some(false) && executable(rest, target) => {
+            Some("a section executable by its flags but not named as text")
+        }
+        _ => None,
+    }
+}
+
+/// Whether a `.section`'s operands mark it executable: an `x` in ELF's or COFF's quoted flags, or
+/// Mach-O's `pure_instructions` or `some_instructions` attribute.
+fn executable(operands: &str, target: &Target) -> bool {
+    let parts: Vec<&str> = operands.split(',').map(str::trim).collect();
+    if mach_o(target) {
+        parts
+            .iter()
+            .skip(2)
+            .flat_map(|p| p.split('+'))
+            .any(|a| matches!(a.trim(), "pure_instructions" | "some_instructions"))
+    } else {
+        parts
+            .get(1)
+            .is_some_and(|flags| flags.starts_with('"') && flags.contains('x'))
     }
 }
 
@@ -1652,6 +1676,118 @@ fn any_label(line: &str) -> Option<&str> {
     })
 }
 
+/// The directives that may stand inside a function's body, each with the triples on which the real
+/// listings hold it there (TASKS item 355, SF-43). Inside an open function, any other directive ends
+/// it, so an instruction after it and before the next label belongs to no function and is refused:
+/// the list fails closed, where a list of what ends a function would miss the next spelling, as it
+/// missed Mach-O's shorthand section switches (`.const`, `.cstring` and the like).
+///
+/// Taken on 2026-12-14 by a script from the signer's and `intuence-crypto`'s release assembly on the
+/// three host triples, as `check` emits them: every directive that stands in a body before its last
+/// instruction. They are frame and unwind information and alignment, and none moves the location.
+/// The directives found only after a body's last instruction (`.cfi_endproc`, `.seh_endproc`, `.size`,
+/// `.loh`, `.type`, `.globl`, `.def`, `.scl`, `.endef`) are not listed: they may end the function, as
+/// nothing of it follows them, and are on [`BETWEEN_DIRECTIVES`]. A compiler that writes a new directive inside a function makes the
+/// check refuse, visibly, until the directive is judged and listed (CLAUDE.md §15). Membership is by
+/// name; the triples record where each was seen.
+const IN_BODY_DIRECTIVES: &[(&str, &[&str])] = &[
+    (".cfi_adjust_cfa_offset", &["x86_64-unknown-linux-gnu"]),
+    (".cfi_def_cfa", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_def_cfa_offset",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".cfi_def_cfa_register", &["x86_64-unknown-linux-gnu"]),
+    (
+        ".cfi_lsda",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (
+        ".cfi_offset",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (
+        ".cfi_personality",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".cfi_remember_state", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_restore",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".cfi_restore_state", &["aarch64-apple-darwin"]),
+    (".cfi_same_value", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_startproc",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".p2align", ALL),
+    (".seh_endepilogue", &["x86_64-pc-windows-msvc"]),
+    (".seh_endprologue", &["x86_64-pc-windows-msvc"]),
+    (".seh_handler", &["x86_64-pc-windows-msvc"]),
+    (".seh_proc", &["x86_64-pc-windows-msvc"]),
+    (".seh_pushreg", &["x86_64-pc-windows-msvc"]),
+    (".seh_savexmm", &["x86_64-pc-windows-msvc"]),
+    (".seh_setframe", &["x86_64-pc-windows-msvc"]),
+    (".seh_stackalloc", &["x86_64-pc-windows-msvc"]),
+    (".seh_startepilogue", &["x86_64-pc-windows-msvc"]),
+];
+
+/// Whether a directive line keeps the open function open: one of [`IN_BODY_DIRECTIVES`].
+fn keeps_function_open(line: &str) -> bool {
+    let name = line.split(char::is_whitespace).next().unwrap_or(line);
+    IN_BODY_DIRECTIVES
+        .iter()
+        .any(|(directive, _)| *directive == name)
+}
+
+/// The directives that may stand in a text section outside a function's body, beyond
+/// [`IN_BODY_DIRECTIVES`], each with the triples on which the real listings hold them there
+/// (TASKS item 355, SF-43). Inside a body, each ends the open function. In a text section, a
+/// directive on neither list is refused wherever it stands, so a call written as data there
+/// (`.byte`, `.long`, `.inst` and the like) is refused, not left unseen.
+///
+/// Taken on 2026-12-14 by a script from the same six listings as [`IN_BODY_DIRECTIVES`]: every
+/// directive in a text section outside a body, the reading starting in a text section as every
+/// assembler does. None carries bytes. `.prefalign`'s fill, like `.p2align`'s, is an operand the
+/// check does not read.
+const BETWEEN_DIRECTIVES: &[(&str, &[&str])] = &[
+    (
+        ".att_syntax",
+        &["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
+    ),
+    (".build_version", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_endproc",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".def", &["x86_64-pc-windows-msvc"]),
+    (".endef", &["x86_64-pc-windows-msvc"]),
+    (
+        ".file",
+        &["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
+    ),
+    (".globl", ALL),
+    (".loh", &["aarch64-apple-darwin"]),
+    (".prefalign", &["x86_64-unknown-linux-gnu"]),
+    (".scl", &["x86_64-pc-windows-msvc"]),
+    (".seh_endproc", &["x86_64-pc-windows-msvc"]),
+    (".size", &["x86_64-unknown-linux-gnu"]),
+    (
+        ".type",
+        &["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
+    ),
+];
+
+/// Whether a directive line may stand in a text section outside a function's body.
+fn may_stand_in_text(line: &str) -> bool {
+    let name = line.split(char::is_whitespace).next().unwrap_or(line);
+    IN_BODY_DIRECTIVES
+        .iter()
+        .chain(BETWEEN_DIRECTIVES)
+        .any(|(directive, _)| *directive == name)
+}
+
 /// The function a COFF funclet belongs to: `?dtor$N@?0?<function>@4HA` and the like give
 /// `<function>`.
 fn funclet_parent(symbol: &str) -> Option<&str> {
@@ -1660,15 +1796,26 @@ fn funclet_parent(symbol: &str) -> Option<&str> {
 }
 
 /// Reads an assembly's functions: a function is the label of a symbol in a text section, and its
-/// body runs to the next such label or the next change to a section that is not text. A funclet
-/// is a function of its own, named as its label is. An instruction outside every body fails the
-/// reading, as does a symbol defined twice.
+/// body runs to the next such label, the next section directive, to text or not, or the next
+/// directive that is not one of [`IN_BODY_DIRECTIVES`]. A funclet is a function of its own, named
+/// as its label is. The reading starts in a text section, as every assembler does.
+///
+/// A text section holds only labels, the section directives [`section`] knows, assignments,
+/// instructions inside a function, and the directives of [`IN_BODY_DIRECTIVES`] and
+/// [`BETWEEN_DIRECTIVES`]. An instruction outside every body fails the reading, as do any other
+/// directive in a text section, a section directive [`refused_switch`] names, and a symbol defined
+/// twice (TASKS item 355, SF-43).
+///
+/// It reads the text the compiler writes and does not decode machine code: a call hidden by
+/// arithmetic on addresses, or carried by an operand of a listed directive, such as an
+/// alignment's fill, is not seen.
 fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
     let lines: Vec<&str> = text.lines().map(|l| code(l, target.arch)).collect();
     let mut labels = BTreeMap::new();
     let mut functions: Vec<(&str, Range<usize>)> = Vec::new();
     let mut aliases = Vec::new();
-    let (mut text_section, mut open): (bool, Option<(&str, usize)>) = (false, None);
+    // Every assembler starts in its text section (TASKS item 355, SF-43).
+    let (mut text_section, mut open): (bool, Option<(&str, usize)>) = (true, None);
     for (i, l) in lines.iter().enumerate() {
         if let Some(name) = any_label(l) {
             if labels.insert(name, i).is_some() {
@@ -1682,8 +1829,14 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
             }
             continue;
         }
+        if let Some(why) = refused_switch(l, target) {
+            return Err(format!("{why}: `{l}`"));
+        }
         if let Some(text) = section(l) {
-            if !text && let Some((f, start)) = open.take() {
+            // Every change of section ends the open function, to text or not: an instruction
+            // before the new section's first label belongs to no function, and is refused, not
+            // filed under the function before it (TASKS item 355).
+            if let Some((f, start)) = open.take() {
                 functions.push((f, start..i));
             }
             text_section = text;
@@ -1691,6 +1844,21 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
         }
         if assignment(l).is_some() {
             aliases.extend(alias(l));
+            continue;
+        }
+        // Inside an open function, a directive keeps it open only if the real listings hold it in a
+        // function's body; any other ends it. In a text section, a directive on neither list is
+        // refused wherever it stands (TASKS item 355, SF-43).
+        if l.starts_with('.') {
+            if open.is_some() && keeps_function_open(l) {
+                continue;
+            }
+            if let Some((f, start)) = open.take() {
+                functions.push((f, start..i));
+            }
+            if text_section && !may_stand_in_text(l) {
+                return Err(format!("a directive a text section may not hold: `{l}`"));
+            }
             continue;
         }
         if instruction(l).is_some() && (open.is_none() || !text_section) {
@@ -2490,6 +2658,7 @@ mod tests {
         Listing {
             functions: 1,
             signer_functions: 1,
+            funclets: 0,
             references: places
                 .iter()
                 .map(|p| Reference {
@@ -2665,7 +2834,14 @@ mod tests {
         );
         let listing =
             read(&coff("\tleaq\tanon.t.1(%rip), %rcx\n"), &WINDOWS, LIBRARY).expect("read");
-        assert_eq!((listing.functions, listing.signer_functions), (1, 1));
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (1, 1, 0)
+        );
     }
 
     #[test]
@@ -2724,6 +2900,7 @@ mod tests {
         Listing {
             functions: 1,
             signer_functions: 1,
+            funclets: 0,
             references: functions
                 .iter()
                 .map(|f| Reference {
@@ -4222,5 +4399,468 @@ mod tests {
                 "{wrong}"
             );
         }
+    }
+
+    // ---------------------------------------------------------------- TASKS item 355
+
+    /// A location in COFF's form: its file name's string and the record that names it.
+    fn coff_location(name: &str, file: &str, line: u32, column: u32) -> String {
+        format!(
+            "\t.section\t.rdata,\"dr\",one_only,{name}.f,unique,9\n{name}.f:\n\t.ascii\t\"{file}\"\n\
+             \t.section\t.rdata,\"dr\",one_only,{name},unique,10\n\t.p2align\t3, 0x0\n{name}:\n\
+             \t.quad\t{name}.f\n\t.quad\t{}\n\t.long\t{line}\n\t.long\t{column}\n",
+            file.len()
+        )
+    }
+
+    /// The two places Windows' pins name: the transform's counter, and core's position count.
+    fn windows_locations() -> String {
+        [
+            coff_location(
+                "sub.loc",
+                "developer-tools/vnbf-sign/src/mldsa87.rs",
+                166,
+                13,
+            ),
+            coff_location(
+                "enum.loc",
+                &format!("{LIBRARY}core/src/iter/adapters/enumerate.rs"),
+                82,
+                9,
+            ),
+        ]
+        .concat()
+    }
+
+    /// ML-DSA's key derivation from a seed, with a frame, holding both pinned checks.
+    fn key_from_seed_body() -> String {
+        format!(
+            "\tpushq\t%rsi\n\t.seh_pushreg %rsi\n\tsubq\t$1, %rdx\n\tjb\t.LBB7_2\n\taddq\t$1, %rax\n\
+             \tjb\t.LBB7_3\n\tpopq\t%rsi\n\tretq\n.LBB7_2:\n\tleaq\tsub.loc(%rip), %rcx\n\
+             \tcallq\t{PANIC}\n.LBB7_3:\n\tleaq\tenum.loc(%rip), %rcx\n\tcallq\t{PANIC_ADD}\n\tud2\n"
+        )
+    }
+
+    #[test]
+    fn a_core_overflow_in_a_windows_leaf_after_a_pinned_function_is_refused_in_its_own_name() {
+        // The control (T1): a leaf, with no `.seh_proc`, right after the key derivation that the
+        // position count's pin lists, jumps to core's overflow panic at that pinned place.
+        let text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            coff_function(
+                SIGN,
+                &format!("\tleaq\tenum.loc(%rip), %rcx\n\tjmp\t{PANIC_ADD}\n"),
+                false,
+            ),
+            windows_locations(),
+        ]
+        .concat();
+        let listing = read(&text, &WINDOWS, LIBRARY).expect("read");
+        let filed: Vec<String> = listing
+            .references
+            .iter()
+            .map(|r| r.function.clone())
+            .collect();
+        let (_, refusals) = judge(&[(WINDOWS, listing)], PINNED);
+        // Refused, in the leaf's own name: the pin does not list it.
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        assert!(
+            refusals[0].contains("a function its pin does not list") && refusals[0].contains(SIGN),
+            "{refusals:?}"
+        );
+        assert_eq!(filed, [KEY_FROM_SEED, KEY_FROM_SEED, SIGN]);
+    }
+
+    #[test]
+    fn funclets_are_counted_apart_and_filed_under_their_own_function() {
+        let funclet = |n: u32| format!("?dtor${n}@?0?{KEY_FROM_SEED}@4HA");
+        let with_body = |name: &str, body: &str| {
+            format!("\t.p2align\t4\n\"{name}\":\n.seh_proc \"{name}\"\n{body}\t.seh_endproc\n")
+        };
+        let text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            with_body(
+                &funclet(3),
+                &format!(
+                    "\tpushq\t%rbp\n\tleaq\tenum.loc(%rip), %rcx\n\tcallq\t{PANIC_ADD}\n\tud2\n"
+                ),
+            ),
+            with_body(&funclet(5), "\tretq\n"),
+            coff_function(SIGN, "\tretq\n", false),
+            windows_locations(),
+        ]
+        .concat();
+        let listing = read(&text, &WINDOWS, LIBRARY).expect("read");
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (2, 2, 2)
+        );
+        // The Founder session's Q1 (a): a funclet's reference is its own function's, which the
+        // pin lists.
+        let filed: Vec<&str> = listing
+            .references
+            .iter()
+            .map(|r| r.function.as_str())
+            .collect();
+        assert_eq!(filed, [KEY_FROM_SEED, KEY_FROM_SEED, KEY_FROM_SEED]);
+        let (lines, refusals) = judge(&[(WINDOWS, listing)], PINNED);
+        assert_eq!(refusals, Vec::<String>::new());
+        assert!(
+            lines[0].contains("): 2 functions, 2 of the signer, 2 funclets; 3 overflow-panic"),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn an_instruction_outside_every_function_fails_the_reading() {
+        let stray = format!(
+            "\t.text\n{}\t.section\t.rdata,\"dr\"\n\tretq\n",
+            coff_function(KEY_FROM_SEED, "\tretq\n", true)
+        );
+        assert!(read(&stray, &WINDOWS, LIBRARY).is_err());
+        assert!(read("\t.text\n", &WINDOWS, LIBRARY).is_err());
+        // The other triples' functions are counted as before, with no funclet.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let listing = read(&x86(X86_LEA, &call), &LINUX, LIBRARY).expect("read");
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (1, 1, 0)
+        );
+    }
+
+    /// The coordinating session's case: after a function a core pin lists, a switch to another
+    /// text section, and before that section's first label, a call of core's overflow panic at
+    /// the pinned place.
+    fn stray_after_a_text_section() -> String {
+        [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            format!(
+                "\t.section\t.text,\"xr\",one_only,stray,unique,3\n\tleaq\tenum.loc(%rip), %rcx\n\
+                 \tjmp\t{PANIC_ADD}\n"
+            ),
+            windows_locations(),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn a_core_overflow_after_a_text_section_s_directive_and_before_its_label_is_refused() {
+        // The control: before every section directive ended the open function, this stray call
+        // was filed under the key derivation, which the pin lists, and passed.
+        let result = read(&stray_after_a_text_section(), &WINDOWS, LIBRARY);
+        assert!(
+            result
+                .as_ref()
+                .is_err_and(|e| e.contains("an instruction outside every function")),
+            "{result:?}"
+        );
+        // The same in ELF's form.
+        let a = crypto("sha512", None, "compress");
+        let elf_text = format!(
+            "\t.text\n{}\t.section\t.text.stray,\"ax\",@progbits\n\tretq\n",
+            elf(&a, "\tretq\n")
+        );
+        assert!(functions_of(&elf_text, &LINUX).is_err());
+    }
+
+    #[test]
+    fn an_instruction_before_the_first_label_of_a_text_section_is_refused() {
+        let early = format!(
+            "\t.text\n\tretq\n{}",
+            coff_function(KEY_FROM_SEED, "\tretq\n", true)
+        );
+        assert!(read(&early, &WINDOWS, LIBRARY).is_err());
+        let early = format!(
+            "{MACHO_TEXT}\tret\n{}",
+            macho("__RNvCs1_7mycrate1f", "\tret\n")
+        );
+        assert!(functions_of(&early, &MAC).is_err());
+    }
+
+    #[test]
+    fn a_funclet_of_a_function_its_pin_does_not_list_is_refused() {
+        let funclet = format!("?dtor$4@?0?{SIGN}@4HA");
+        let text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            coff_function(SIGN, "\tpushq\t%rbp\n\tpopq\t%rbp\n\tretq\n", true),
+            format!(
+                "\t.p2align\t4\n\"{funclet}\":\n.seh_proc \"{funclet}\"\n\tpushq\t%rbp\n\
+                 \tleaq\tenum.loc(%rip), %rcx\n\tcallq\t{PANIC_ADD}\n\tud2\n\t.seh_endproc\n"
+            ),
+            windows_locations(),
+        ]
+        .concat();
+        let listing = read(&text, &WINDOWS, LIBRARY).expect("read");
+        assert_eq!(
+            (
+                listing.functions,
+                listing.signer_functions,
+                listing.funclets
+            ),
+            (2, 2, 1)
+        );
+        let (_, refusals) = judge(&[(WINDOWS, listing)], PINNED);
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        assert!(
+            refusals[0].contains("a function its pin does not list") && refusals[0].contains(SIGN),
+            "{refusals:?}"
+        );
+    }
+
+    #[test]
+    fn a_mach_o_shorthand_section_switch_ends_the_function_and_what_follows_it_is_refused() {
+        // The coordinating session's case (SF-43's third): a function, then Mach-O's `.const`, then
+        // a call of an overflow panic at a place pinned on every target. Before the closed list,
+        // `.const` was no directive the reader knew, the call was filed under the function, and
+        // the pin passed it, as it passes the same listing without `.const`.
+        let call = format!("\tbl\t_{PANIC}\n");
+        let plain = read(&aarch64(AARCH64_LOAD, &call), &MAC, LIBRARY).expect("the plain listing");
+        let (_, refusals) = judge(&[(MAC, plain)], PINNED);
+        assert_eq!(refusals, Vec::<String>::new());
+        let text = aarch64(&format!("\t.const\n{AARCH64_LOAD}"), &call);
+        let result = read(&text, &MAC, LIBRARY);
+        // Since TASKS item 355's last rule, `.const` itself is refused: it is on neither list.
+        assert!(
+            result
+                .as_ref()
+                .is_err_and(|e| e.contains("a directive a text section may not hold")),
+            "{result:?}; judged: {:?}",
+            read(&text, &MAC, LIBRARY).map(|l| judge(&[(MAC, l)], PINNED))
+        );
+        // The other shorthand section switches Mach-O's assembler takes, each the same way.
+        for shorthand in [
+            ".cstring",
+            ".literal4",
+            ".literal8",
+            ".literal16",
+            ".const_data",
+            ".zerofill __DATA,__bss,_x,8",
+        ] {
+            let text = aarch64(&format!("\t{shorthand}\n{AARCH64_LOAD}"), &call);
+            assert!(read(&text, &MAC, LIBRARY).is_err(), "{shorthand}");
+        }
+    }
+
+    #[test]
+    fn a_directive_not_on_the_closed_list_ends_the_function() {
+        // The rule, not the list: a directive that does not exist ends the open function too, and
+        // in a text section is refused.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let text = x86(&format!("\t.nosuchdirective\n{X86_LEA}"), &call);
+        assert!(read(&text, &LINUX, LIBRARY).is_err());
+        let text = coff("\t.nosuchdirective\n\tleaq\tanon.t.1(%rip), %rcx\n");
+        assert!(read(&text, &WINDOWS, LIBRARY).is_err());
+        // After a body's last instruction, an unlisted directive ends the function and nothing
+        // is lost: the reading is as before.
+        assert!(read(&x86(X86_LEA, &call), &LINUX, LIBRARY).is_ok());
+    }
+
+    #[test]
+    fn every_directive_on_the_closed_list_keeps_its_function_open() {
+        for (directive, triples) in IN_BODY_DIRECTIVES {
+            assert!(!triples.is_empty(), "{directive}");
+            assert!(
+                triples
+                    .iter()
+                    .all(|t| TARGETS.iter().any(|x| x.triple == *t)),
+                "{directive}"
+            );
+            assert!(
+                section(directive).is_none(),
+                "{directive} switches sections"
+            );
+            let text = format!(
+                "\t.text\n{}",
+                elf(
+                    &crypto("sha512", None, "compress"),
+                    &format!("\t{directive} 1\n\tretq\n")
+                )
+            );
+            let code = functions_of(&text, &LINUX).expect(directive);
+            assert_eq!(code.functions.len(), 1, "{directive}");
+        }
+        let mut names: Vec<&str> = IN_BODY_DIRECTIVES.iter().map(|(d, _)| *d).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            IN_BODY_DIRECTIVES.len(),
+            "a directive listed twice"
+        );
+    }
+
+    /// A directive a text section may not hold: the reading's refusal of one.
+    const NOT_IN_TEXT: &str = "a directive a text section may not hold";
+
+    /// Asserts that `text` is refused for `reason`, showing the reading and the judge's verdict if
+    /// it is not.
+    fn refused_for(text: &str, target: &Target, reason: &str) {
+        let result = read(text, target, LIBRARY);
+        assert!(
+            result.as_ref().is_err_and(|e| e.contains(reason)),
+            "{result:?}; judged: {:?}",
+            read(text, target, LIBRARY).map(|l| judge(&[(*target, l)], PINNED))
+        );
+    }
+
+    #[test]
+    fn a_call_written_as_data_after_a_pinned_function_is_refused() {
+        // The coordinating session's case: after a call at a pinned place, a call of an overflow
+        // panic written as data. Before every directive in a text section had to be listed, the
+        // `.byte` ended the function, the `.long` was read as nothing, and the call was not seen.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let elf_text = x86(
+            X86_LEA,
+            &format!("{call}\t.byte\t0xe8\n\t.long\t{PANIC}-.-4\n"),
+        );
+        refused_for(&elf_text, &LINUX, NOT_IN_TEXT);
+        // COFF's form, after ML-DSA's key derivation from a seed, which core's position count's pin
+        // lists.
+        let coff_text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            format!("\t.byte\t0xe8\n\t.long\t{PANIC_ADD}-.-4\n"),
+            windows_locations(),
+        ]
+        .concat();
+        refused_for(&coff_text, &WINDOWS, NOT_IN_TEXT);
+    }
+
+    #[test]
+    fn an_instruction_written_as_data_on_aarch64_is_refused() {
+        // `.inst` writes an instruction's word as data: here a `bl`, after a pinned call.
+        let call = format!("\tbl\t_{PANIC}\n\t.inst\t0x94000000\n");
+        refused_for(&aarch64(AARCH64_LOAD, &call), &MAC, NOT_IN_TEXT);
+    }
+
+    #[test]
+    fn a_byte_carrying_directive_between_two_functions_is_refused() {
+        // Wherever it stands in a text section, with no instruction after it.
+        let (a, b) = (signer("sign"), signer("verify"));
+        let between = format!(
+            "\t.text\n{}\t.byte\t0xe8\n{}",
+            elf(&a, "\tretq\n"),
+            elf(&b, "\tretq\n")
+        );
+        refused_for(&between, &LINUX, NOT_IN_TEXT);
+        let at_the_end = format!("\t.text\n{}\t.quad\t0\n", elf(&a, "\tretq\n"));
+        refused_for(&at_the_end, &LINUX, NOT_IN_TEXT);
+        // The same bytes in a data section are that section's own.
+        let in_data = format!(
+            "\t.text\n{}\t.section\t.rodata.x,\"a\",@progbits\n\t.quad\t0\n",
+            elf(&a, "\tretq\n")
+        );
+        assert!(read(&in_data, &LINUX, LIBRARY).is_ok());
+    }
+
+    #[test]
+    fn a_byte_carrying_directive_before_any_section_directive_is_refused() {
+        // Every assembler starts in its text section, so the reading does too.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let text = format!(
+            "\t.byte\t0xe8\n\t.long\t{PANIC}-.-4\n{}",
+            x86(X86_LEA, &call)
+        );
+        refused_for(&text, &LINUX, NOT_IN_TEXT);
+    }
+
+    #[test]
+    fn a_section_executable_by_its_flags_under_another_name_is_refused() {
+        let why = "a section executable by its flags but not named as text";
+        let function = elf(&signer("sign"), "\tretq\n");
+        let text =
+            format!("\t.text\n{function}\t.section\t.evil,\"ax\",@progbits\n\t.byte\t0xe8\n");
+        refused_for(&text, &LINUX, why);
+        let coff_text = format!(
+            "{}\t.section\t.evil,\"xr\"\n\t.byte\t0xe8\n",
+            coff_function(SIGN, "\tretq\n", false)
+        );
+        refused_for(&coff_text, &WINDOWS, why);
+        for directive in [
+            "__DATA,__evil,regular,pure_instructions",
+            "__DATA,__evil,regular,some_instructions",
+            "__TEXT,__evil,regular,no_dead_strip+pure_instructions",
+        ] {
+            let text = format!(
+                "\t.section\t__TEXT,__text,regular,pure_instructions\n{}\t.section\t{directive}\n\
+                 \t.byte\t0\n",
+                macho("sign", "\tret\n")
+            );
+            refused_for(&text, &MAC, why);
+        }
+    }
+
+    #[test]
+    fn the_section_stack_and_subsections_are_refused() {
+        let why = "a section directive the reader does not follow";
+        let function = format!("\t.text\n{}", elf(&signer("sign"), "\tretq\n"));
+        for directive in [
+            ".pushsection .text.x,\"ax\",@progbits",
+            ".popsection",
+            ".previous",
+            ".subsection 1",
+        ] {
+            let text = format!(
+                "{function}\t.section\t.rodata.x,\"a\",@progbits\n\t{directive}\n\t.byte\t0xe8\n"
+            );
+            refused_for(&text, &LINUX, why);
+        }
+    }
+
+    #[test]
+    fn every_directive_on_the_between_list_may_stand_between_functions_and_ends_a_body() {
+        let (a, b) = (
+            crypto("sha512", None, "compress"),
+            crypto("sha512", None, "update"),
+        );
+        for (directive, triples) in BETWEEN_DIRECTIVES {
+            assert!(!triples.is_empty(), "{directive}");
+            assert!(
+                triples
+                    .iter()
+                    .all(|t| TARGETS.iter().any(|x| x.triple == *t)),
+                "{directive}"
+            );
+            assert!(
+                section(directive).is_none(),
+                "{directive} switches sections"
+            );
+            assert!(
+                !keeps_function_open(directive),
+                "{directive} is on both lists"
+            );
+            let between = format!(
+                "\t.text\n{}\t{directive} 1\n{}",
+                elf(&a, "\tretq\n"),
+                elf(&b, "\tretq\n")
+            );
+            let code = functions_of(&between, &LINUX).expect(directive);
+            assert_eq!(code.functions.len(), 2, "{directive}");
+            let inside = format!(
+                "\t.text\n{}",
+                elf(&a, &format!("\t{directive} 1\n\tretq\n"))
+            );
+            assert!(functions_of(&inside, &LINUX).is_err(), "{directive}");
+        }
+        let mut names: Vec<&str> = BETWEEN_DIRECTIVES.iter().map(|(d, _)| *d).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            BETWEEN_DIRECTIVES.len(),
+            "a directive listed twice"
+        );
     }
 }

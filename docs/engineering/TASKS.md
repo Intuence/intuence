@@ -2490,6 +2490,157 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Why it matters.** A core overflow placed in such a leaf would carry the previous function's name. If that function is in a library pin's list, the overflow would pass: a narrow fail-open.
     - **What.** Item 339's reader moves onto item 347's label boundaries. Funclets are counted apart from functions, each leaf is named for itself, and item 339's changed printed counts are recorded.
     - **The control:** a planted core overflow in such a leaf, which today's reader passes and the new one refuses.
+    - **Planned and ruled on 2026-12-14.** Lane A's plan (SHA-256 `354e76ab…`) was accepted by the Founder session (owner item 440), with:
+      - **Q1 (a):** a funclet's overflow references are filed under its own function, and pins name only stable symbols;
+      - **Q2 (a):** the count of funclets is always printed, "0 funclets" included;
+      - **Q3 (a):** the check alone is run in scratch through a scratch-only ignored test, which is never committed.
+    - **Done on `claude/lane-a-t355`,** cut from `main` at `48a04c1c`, after TASKS item 347 landed. **No person has reviewed this change.** The commits:
+      - `d7fb785a`: the reader, in `developer-tools/xtask/src/signer_overflow.rs` alone; no line of `main.rs` changed;
+      - then the records;
+      - `791418e2`: every section directive ends the open function (SF-43, below);
+      - then its records;
+      - `0a8f478a`: inside a function, only a listed directive keeps it open (SF-43's third case, below);
+      - then its records;
+      - `f1af62ae`: a text section holds only what the lists name (SF-43's fourth case, below);
+      - then its records.
+    - **What changed.** TASKS item 339's reader takes its functions from the label boundaries that TASKS item 347's reading uses.
+      - **References:** each overflow-panic reference is filed under the function whose body holds it, so a function with no `.seh_proc` line, a leaf, is named for itself.
+      - **Stray instructions:** an instruction outside every body fails the reading. Before, it went to the last function seen.
+      - **Funclets:** a funclet's references are filed under its own function (Q1 (a)), and funclets are counted apart from functions.
+      - **The location's lookback** stops at a funclet's quoted label too.
+      - **One reader:** the two readings now share one reader of function boundaries.
+    - **What it reads today:**
+      - **macOS and Linux:** 13 functions, all of them the signer's, and no funclet.
+      - **Windows:** 13 functions, 13 of them the signer's, and 9 funclets: 8 of ML-DSA's key derivation from a seed, and 1 of its signing.
+        - The one leaf, the signing key's `Debug` formatter, is now named for itself.
+        - The four overflow references sit in the signing function's and the key derivation's own bodies, so both readers give them the same names, and the pins are unchanged.
+    - **The changed printed lines,** which anyone comparing CI's logs before and after will see (CL76 carries a note):
+      - **Windows:** "13 functions, 13 of the signer, 9 funclets", where it said "21 functions, 21 of the signer";
+      - **macOS and Linux:** "13 functions, 13 of the signer, 0 funclets", where they said "13 functions, 13 of the signer".
+
+      The rest of each line is unchanged: the pinned places, their counts and "0 refused".
+    - **The control (T1),** `a_core_overflow_in_a_windows_leaf_after_a_pinned_function_is_refused_in_its_own_name`. It builds COFF text written for it: right after ML-DSA's key derivation from a seed, which core's position count's pin lists, a leaf with no `.seh_proc` jumps to core's overflow panic at that pinned place.
+      - **The new reader** refuses it once, as "a function its pin does not list", in the leaf's own name.
+      - **The old reader passes it.** The same test, with its helpers, was planted in scratch into the file at `48a04c1c` and run there (turn M, undone, never committed). It failed at its first assertion, "left: 0, right: 1": the old reader refused nothing, since it filed the leaf's reference under the key derivation.
+    - **Its other tests:**
+      - `funclets_are_counted_apart_and_filed_under_their_own_function`: two functions and two funclets, with a funclet's reference at the pinned place filed under the key derivation and passing;
+      - `an_instruction_outside_every_function_fails_the_reading`, which also checks the other triples' counts;
+      - TASKS item 339's own tests, with the Windows test's counts now (1 function, 1 of the signer, 0 funclets).
+    - **What was run,** inside the machine's turn, under Rust 1.100.0 on the development Mac:
+      - **turn M:** Clippy with `-D warnings`; the module's 30 tests; T1 against the old reader, as above;
+      - **turn N, N1:** the check alone through the scratch-only ignored test, cold (19 s) and warm (12 s), which printed the lines above on all three triples; then `check` in full at `d7fb785a`, which passed with 4,298 tests;
+      - **turn N, N2:** the quick gates (the keeper's fixed script, its hash checked first), the product-name gate, the provenance gate and xtask's 1,174 tests, which all passed.
+    - **The scratch-only test,** `t355_check_alone`, was added to the scratch worktree's copy of the file for N1 and removed after it. It is in no commit.
+    - **Limits:**
+      - Funclets are COFF's, so the other two triples' counts change only by the printed "0 funclets".
+      - The reader finds functions by their labels, which the compiler writes for every function, and refuses an instruction no function's label precedes.
+      - The control is a host test on text written for it. A plant in real code cannot be made to land reliably as a leaf: on x86-64 Windows a function that calls the panic needs a call frame, and so gets a `.seh_proc`.
+      - There is no cost row: the same reading runs over the same text.
+    - **The coordinating session's read, and SF-43.** The coordinating session read the change on 2026-12-14 against three cases built to pass wrongly: two held, one did not, and its fix is `791418e2`.
+      - **The case that did not hold** was in the function-boundary reader TASKS item 347 wrote, which is on `main`. It ended the open function only at a section that is not text. So after a switch to another text section, an instruction before that section's first label was filed under the function before it.
+      - **Built so,** with that function one a core pin lists and the instruction a call of core's overflow panic at the pinned place, the overflow check passed it. This item would have carried it into the overflow check.
+      - **Why it is low:** it was found by reading, not by a failure, and no compiler output seen has an instruction between a section directive and a label: in the compiler's output, a label follows each section directive before any instruction.
+      - **SF-43, Low:** the Chief Security Architect numbered it "the signer checks' function boundaries can pass a constructed listing". SF-43 covers the reader's four known wrong passes, kept apart: the leaf with no `.seh_proc` line, seen in the real Windows build in TASKS item 347's first-run stop (finding 8A), where it holds no overflow reference, and fixed by `d7fb785a`; this case, found by reading, which no compiler output seen holds; the third, below: Mach-O's shorthand section switches, found by reading, which no real listing holds; and the fourth, below: a call written as data in a text section, unseen rather than misfiled, found by reading, which no real listing holds.
+      - **No person has reviewed it.**
+    - **The fix (`791418e2`):** every section directive ends the open function, to text or not, so such an instruction is refused as outside every function.
+    - **SF-43's regression check:** two controls, by name, each passing before and refused after.
+      - `a_core_overflow_in_a_windows_leaf_after_a_pinned_function_is_refused_in_its_own_name`: T1, above.
+      - `a_core_overflow_after_a_text_section_s_directive_and_before_its_label_is_refused`: the constructed listing, with the stray call after ML-DSA's key derivation from a seed.
+        - **Before:** the reader at `3c0556f5`, with only this test and its helper appended, run in scratch (turn Q, undone, never committed), failed its first assertion. The reading came back `Ok`, with the stray overflow filed under the key derivation, which the pin lists.
+        - **After:** at `791418e2` it is refused as "an instruction outside every function".
+    - **Two more tests:**
+      - `an_instruction_before_the_first_label_of_a_text_section_is_refused`;
+      - `a_funclet_of_a_function_its_pin_does_not_list_is_refused`.
+
+      There are 33 module tests now, all passing, and Clippy is clean.
+    - **The lines did not move.** The check alone at `791418e2`, cold and warm (turn R), printed TASKS item 339's three lines and TASKS item 347's three hashing lines identical, line for line, to `d7fb785a`'s. No real listing was refused.
+    - **The coordinating session's second read, and SF-43's third case.** The coordinating session read `791418e2` on 2026-12-14, before pushing it, and found one more way to pass wrongly. The Founder session ruled its fix (owner item 440).
+      - **The case:** `791418e2` ended the open function at each section directive the reader knows. Mach-O's assembler also takes shorthand section switches the reader did not know, such as `.const`, `.cstring`, `.literal4`, `.literal8`, `.literal16`, `.const_data` and `.zerofill`. So on `aarch64-apple-darwin`, a function, then `.const`, then a call of an overflow panic at a pinned place was filed under that function and passed.
+      - **Why it is low:** it was found by reading, and no real listing holds it: the compiler writes the full section form, `.section __TEXT,__const`, which the reader knows.
+      - **SF-43:** this is its third case, kept apart from the other two.
+      - **No person has reviewed it.**
+    - **The fix (`0a8f478a`): the list goes the other way round, and fails closed.**
+      - **The rule:** inside an open function, a directive keeps it open only if it is on a closed list, `IN_BODY_DIRECTIVES`. Any other directive ends the function, as a section directive does, so an instruction after it and before the next label is refused as "an instruction outside every function". Labels, assignments and the section directives the reader knows are handled as before.
+      - **The closed list** was taken on 2026-12-14 by a script from the six real listings `check` emits, the signer's and `intuence-crypto`'s on the three host triples: every directive that stands in a function's body before its last instruction. It holds 22, all frame and unwind information or alignment, none of which moves the location. The code records each with the triples it was seen on:
+        - on all three: `.p2align`;
+        - on macOS and Linux: `.cfi_def_cfa_offset`, `.cfi_lsda`, `.cfi_offset`, `.cfi_personality`, `.cfi_restore` and `.cfi_startproc`;
+        - on macOS only: `.cfi_def_cfa`, `.cfi_remember_state`, `.cfi_restore_state` and `.cfi_same_value`;
+        - on Linux only: `.cfi_adjust_cfa_offset` and `.cfi_def_cfa_register`;
+        - on Windows only: `.seh_endepilogue`, `.seh_endprologue`, `.seh_handler`, `.seh_proc`, `.seh_pushreg`, `.seh_savexmm`, `.seh_setframe`, `.seh_stackalloc` and `.seh_startepilogue`.
+      - **Not listed:** the directives seen only after a body's last instruction, `.cfi_endproc`, `.seh_endproc`, `.size`, `.loh`, `.type`, `.globl`, `.def`, `.scl` and `.endef`. They end the function, and nothing of it follows them.
+      - **What it shows, and what it does not:** the list refuses a directive the reader does not know inside a function. It does not show that no other way of misfiling exists.
+      - **The list follows the toolchain.** A compiler upgrade (CLAUDE.md §15) that writes a new directive inside a function makes the check refuse, visibly, until someone judges the directive and adds it to the list. That is the behaviour wanted, and the cost later.
+    - **Its tests and controls,** by name:
+      - `a_mach_o_shorthand_section_switch_ends_the_function_and_what_follows_it_is_refused`: the coordinating session's `.const` case, then the other shorthands. No core pin exists on macOS, so the case uses the place pinned on every target, the transform's position counter. The same listing without `.const` is read and judged with nothing refused.
+        - **Before:** the reader at `791418e2`, with only this test and the next appended, run in scratch (turn U, undone, never committed), failed at the `.const` assertion. The reading came back `Ok`, with the stray call filed under the function, and the judge's line said "0 refused".
+        - **After:** at `0a8f478a` it is refused as "an instruction outside every function", and so is each other shorthand.
+      - `a_directive_not_on_the_closed_list_ends_the_function`: `.nosuchdirective`, then an instruction, refused in ELF's and COFF's forms. It shows the rule, not the list. In the same scratch run, the reader at `791418e2` took it, and the test failed at its first assertion.
+      - `every_directive_on_the_closed_list_keeps_its_function_open`: each listed directive, inside a function and before an instruction, keeps it open; each is listed once, with triples of the check's own, and none is a section directive the reader knows.
+
+      There are 36 module tests now, all passing. Clippy is clean, after one `useless_format` in the new tests was fixed (turns U and U2).
+    - **The six lines did not move.** At `0a8f478a` the check alone, cold (16 s) and warm (11 s) in turn V, printed the six as this item's head prints them: TASKS item 339's three, as this item changed them above, and TASKS item 347's three hashing lines. They are identical, line for line, to turn R's at `791418e2`. No real listing was refused, so each listed directive keeps its function open on the real listings.
+    - **The coordinating session's third read, and the call the text did not show.** The coordinating session read `235ad6d1` on 2026-12-14, before the push, and the Founder session confirmed what it found in the code (owner item 440).
+      - **The case:** a directive off `IN_BODY_DIRECTIVES` ended the open function and nothing more. The line itself was not refused, a line starting with "." is never an instruction, and the next label opened a function again. So a call written as data in a text section was not seen at all: `.byte 0xe8` then `.long` to core's overflow panic on x86-64, or `.inst` on aarch64, after a pinned function and before the next label. It is "unseen", not "misfiled", and it touches TASKS item 347's premise (b) too.
+      - **Why it is low:** it was found by reading, and no real listing holds it. The survey below found no byte-carrying directive in any text section.
+      - **SF-43:** filed as its fourth case, kept apart from the other three.
+      - **No person has reviewed it.**
+    - **The survey came first,** on 2026-12-14, by a script that mirrors the reader at `235ad6d1`, over the six listings `check` emitted there.
+      - **No byte-carrying directive** stands in a text section, or before the first section directive, in any of the six. All of them (`.ascii`, `.asciz`, `.byte`, `.long`, `.quad`, `.space`, `.uleb128`, `.zero`) stand in sections that are not text.
+      - **Outside a body, in a text section,** stand 11 directives, `.p2align` already among the in-body ones. Before the first section directive stand 9 kinds, an assignment among them.
+      - **Three more points** the survey raised, each ruled by the Founder session: the start, sections executable by their flags, and the section stack (below).
+    - **The fix (`f1af62ae`), as ruled:**
+      - **The start:** the reading starts in a text section, as every assembler does.
+      - **A text section holds only** labels, the section directives `section()` knows, assignments, instructions inside a function, and the directives of `IN_BODY_DIRECTIVES` and `BETWEEN_DIRECTIVES`. Any other directive there is refused, wherever it stands. Inside a body the list is as before: a directive that may stand between functions but not inside one still ends the open function.
+      - **`BETWEEN_DIRECTIVES` holds 13,** each recorded with its triples, none of them carrying bytes:
+        - on all three: `.globl`;
+        - on macOS and Linux: `.cfi_endproc`;
+        - on Windows and Linux: `.att_syntax`, `.file` and `.type`;
+        - on macOS only: `.build_version` and `.loh`;
+        - on Linux only: `.prefalign` and `.size`;
+        - on Windows only: `.def`, `.endef`, `.scl` and `.seh_endproc`.
+
+        `.prefalign`'s fill, like `.p2align`'s, is under the limit below.
+      - **Refused outright:**
+        - a `.section` whose flags mark it executable under a name `section()` does not read as text: an `x` in ELF's or COFF's flags, or Mach-O's `pure_instructions` or `some_instructions`. Reading it as text would accept and judge instructions there;
+        - `.pushsection`, `.popsection`, `.previous` and `.subsection`, none of which the real listings hold.
+    - **The limit, named,** in the coordinating session's words (owner item 440):
+      - The checks read the assembly text the compiler writes; they do not decode machine code.
+      - They refuse a directive they do not know in a text section. But a call hidden by arithmetic on addresses, or carried by an operand of a listed directive such as an alignment's fill, is not seen.
+      - So what they show is a property of the three listings the compiler writes, not of any listing a person could write.
+      - TASKS item 347's premise (b): its call graph is complete over a listing in the compiler's line format, which is one statement on a line, a label on a line of its own, and the mnemonic as the first word. The reader does not yet refuse a line written otherwise (TASKS item 365, below).
+      - Also under the limit:
+        - Mach-O's `__TEXT` sections other than `__text`, which sit in an executable segment but are not marked as instructions;
+        - a section executable by its name alone, with no flags written;
+        - a section executable by its directive's name alone: Mach-O's `.symbol_stub` and `.picsymbol_stub`, which from a data section enter a `__TEXT` section marked as instructions, where a call written as data is not seen. Lane A found it reading the built rule against a wrong pass, and saw it by assembling scratch files with the Command Line Tools' `clang`, whose LLVM is not Rust 1.100.0's. The Founder session placed it under the limit (owner item 440), and it goes to the Chief Security Architect, with no code on this item.
+    - **Where fixing by rule stops:** here. A further hand-built case of a call the text does not show falls under the named limit and goes to the Chief Security Architect, not to another commit on this item. A case found in real compiler output, or a misfiling the rules should catch and do not, still comes to the Founder session.
+    - **Known and open at landing: one line read as one statement (TASKS item 365).** The coordinating session found it reading `2d26e347` before the push, and the Founder session checked it in the code (owner item 440). The reader takes each line as one statement, so a line that holds more is misread:
+      - a separator, `;` on x86-64 or `%%` on aarch64 Mach-O: `nop; call f`, and `nop; .byte 0xe8; .long <panic> - . - 4`;
+      - a label with a statement after it: `g: call f`;
+      - an x86 prefix first: `cs call f`, `notrack call *%rax`.
+
+      **What it reaches:**
+      - **TASKS item 347's call graph: reached.** It tells a call or a jump by how the first word begins.
+      - **A function's boundary: reached,** through a label with a statement on its line.
+      - **TASKS item 339's overflow check: not reached for what it sees.** It scans the operands of every instruction, whatever its first word, for the panic symbols, and a line's operands take in the rest of the line.
+        - Where a label with a statement after it stands inside a function's body, what the scan sees there is filed under that function, through the boundary above.
+
+      **Unverified:** whether the assembler takes those spellings, until TASKS item 365 checks it. That item fixes it on its own, not on this one.
+    - **Its tests and controls,** by name. Each control was run before against the reader at `0a8f478a`, with only the controls and their helper appended (turns X2 and X3, in scratch, undone, never committed), and is refused after:
+      - `a_call_written_as_data_after_a_pinned_function_is_refused`: the coordinating session's case.
+        - **ELF's form** stands after a call at the place pinned on every target. Before, it read `Ok`, the call written as data unseen, and the judge's line said "0 refused".
+        - **COFF's form** stands after ML-DSA's key derivation from a seed, which core's position count's pin lists. Before, run alone through a scratch-only test in turn X3, it read `Ok` with only the two pinned references, and "0 refused".
+      - `an_instruction_written_as_data_on_aarch64_is_refused`: a `bl`'s word as `.inst`, after a pinned call. Before: `Ok`, "0 refused".
+      - `a_byte_carrying_directive_before_any_section_directive_is_refused`. Before: `Ok`, "0 refused".
+      - `a_byte_carrying_directive_between_two_functions_is_refused`: with no instruction after it, between two functions and at the end; bytes in a data section still pass. Before: `Ok`, the bytes unseen.
+      - `a_section_executable_by_its_flags_under_another_name_is_refused`: ELF's `"ax"`, COFF's `"xr"`, and Mach-O's `pure_instructions` and `some_instructions`, the section's own line refused. Before: `Ok`, the bytes after it unseen.
+      - `the_section_stack_and_subsections_are_refused`: each of the four. Before: `Ok`.
+
+        The last three listings hold no pinned reference, so before they were judged with one refusal, a pin not found, which says nothing of the bytes.
+      - `every_directive_on_the_between_list_may_stand_between_functions_and_ends_a_body`: each listed once, with triples of the check's own, and none a section directive or on the in-body list.
+      - **The earlier controls stay.** The `.const` control is now refused at `.const` itself, as a directive a text section may not hold, where before it was refused at the instruction after it.
+
+      There are 43 module tests now, all passing. Clippy is clean, after one `manual_contains` went with a case for Solaris's `#execinstr` form, which on x86-64 is a comment (turns X and X2).
+    - **The six lines did not move.** At `f1af62ae` the check alone, cold (18 s) and warm (11 s) in turn Y, printed the six as this item's head prints them, identical, line for line, to turn V's at `0a8f478a`. No real listing was refused. A script checked that `BETWEEN_DIRECTIVES`' names and triples are the survey's.
 356. **`profile_merge`'s tests write their lines of counts to the real standard output, where CI's coverage log shows them among the merges (low; CLAUDE.md §72; TASKS items 349 and 353). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from PR 447's coverage job; lane C, after TASKS item 353 lands, plan first.**
     - **What was seen.** In run 49181708023's coverage job (151296254948), two "profile merge:" lines appear at 23:59:10Z among xtask's own test lines, before any merge of coverage data, and one of them says "failed". They come from `profile_merge`'s tests `an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged` and `only_unreadable_profiles_still_fail`, which call `merge`. It writes to standard output directly, which the test harness does not capture.
     - **Why it matters.** A reader of a later log could take the "failed" line for a merge of coverage data that failed.

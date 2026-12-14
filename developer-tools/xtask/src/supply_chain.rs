@@ -1081,8 +1081,9 @@ const INSTALLER_LINES: &[(&str, &str)] = &[
 /// The two jobs' first lines, from the name GitHub shows to the step after the check, so that
 /// nothing between them can skip the check or let it fail: `if:` or `continue-on-error:`, say.
 /// The job `supply-chain`'s name is also what a summary of the jobs asks for. Its one condition is
-/// the merge rule's: it is skipped for a change of documents only (`merge_rule`).
-const CI_JOB: &str = "\n  supply-chain:\n    name: licences, sources and bans (cargo-deny)\n    needs: changes\n    if: ${{ needs.changes.outputs.documents != 'true' }}\n";
+/// the merge rule's: it is skipped for a change of documents only, and for one of the public
+/// index's files alone (`merge_rule`; TASKS item 358).
+const CI_JOB: &str = "\n  supply-chain:\n    name: licences, sources and bans (cargo-deny)\n    needs: changes\n    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}\n";
 const CI_CHECK: &str = "      - name: Check the licences, sources and bans, and that each check catches its planted fault\n        run: cargo --locked xtask deny\n";
 const ADVISORIES_JOB: &str = "\njobs:\n  advisories:\n    name: advisories (cargo-deny)\n";
 const ADVISORIES_CHECK: &str = "      - name: Check the advisories, and that a crate with a known one is caught\n        run: cargo --locked xtask deny --advisories\n";

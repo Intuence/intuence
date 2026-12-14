@@ -1185,7 +1185,7 @@ impl Tree {
 }
 
 /// The job in `ci.yml`, from its name to the step after its check (as 212's `job_problems`).
-const CI_JOB: &str = "\n  audits:\n    name: audits (cargo-vet)\n    needs: changes\n    if: ${{ needs.changes.outputs.documents != 'true' }}\n";
+const CI_JOB: &str = "\n  audits:\n    name: audits (cargo-vet)\n    needs: changes\n    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}\n";
 const CI_CHECK: &str = "      - name: Check that every crate is vetted by an imported audit or an exemption, and that each control is caught\n        run: cargo --locked xtask vet\n";
 /// The day's proposal, in `advisories.yml`: never on a pull request.
 const PROPOSE_JOB: &str = "\n  audit-proposals:\n    name: audits proposed (cargo-vet)\n    if: ${{ github.event_name != 'pull_request' }}\n";

@@ -2605,9 +2605,24 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - The checks read the assembly text the compiler writes; they do not decode machine code.
       - They refuse a directive they do not know in a text section. But a call hidden by arithmetic on addresses, or carried by an operand of a listed directive such as an alignment's fill, is not seen.
       - So what they show is a property of the three listings the compiler writes, not of any listing a person could write.
-      - TASKS item 347's premise (b) takes the same sentence: its call graph is complete over the instructions the text shows.
-      - Also under the limit: Mach-O's `__TEXT` sections other than `__text`, which sit in an executable segment but are not marked as instructions; and a section executable by its name alone, with no flags written.
+      - TASKS item 347's premise (b): its call graph is complete over a listing in the compiler's line format, which is one statement on a line, a label on a line of its own, and the mnemonic as the first word. The reader does not yet refuse a line written otherwise (TASKS item 365, below).
+      - Also under the limit:
+        - Mach-O's `__TEXT` sections other than `__text`, which sit in an executable segment but are not marked as instructions;
+        - a section executable by its name alone, with no flags written;
+        - a section executable by its directive's name alone: Mach-O's `.symbol_stub` and `.picsymbol_stub`, which from a data section enter a `__TEXT` section marked as instructions, where a call written as data is not seen. Lane A found it reading the built rule against a wrong pass, and saw it by assembling scratch files with the Command Line Tools' `clang`, whose LLVM is not Rust 1.100.0's. The Founder session placed it under the limit (owner item 440), and it goes to the Chief Security Architect, with no code on this item.
     - **Where fixing by rule stops:** here. A further hand-built case of a call the text does not show falls under the named limit and goes to the Chief Security Architect, not to another commit on this item. A case found in real compiler output, or a misfiling the rules should catch and do not, still comes to the Founder session.
+    - **Known and open at landing: one line read as one statement (TASKS item 365).** The coordinating session found it reading `2d26e347` before the push, and the Founder session checked it in the code (owner item 440). The reader takes each line as one statement, so a line that holds more is misread:
+      - a separator, `;` on x86-64 or `%%` on aarch64 Mach-O: `nop; call f`, and `nop; .byte 0xe8; .long <panic> - . - 4`;
+      - a label with a statement after it: `g: call f`;
+      - an x86 prefix first: `cs call f`, `notrack call *%rax`.
+
+      **What it reaches:**
+      - **TASKS item 347's call graph: reached.** It tells a call or a jump by how the first word begins.
+      - **A function's boundary: reached,** through a label with a statement on its line.
+      - **TASKS item 339's overflow check: not reached for what it sees.** It scans the operands of every instruction, whatever its first word, for the panic symbols, and a line's operands take in the rest of the line.
+        - Where a label with a statement after it stands inside a function's body, what the scan sees there is filed under that function, through the boundary above.
+
+      **Unverified:** whether the assembler takes those spellings, until TASKS item 365 checks it. That item fixes it on its own, not on this one.
     - **Its tests and controls,** by name. Each control was run before against the reader at `0a8f478a`, with only the controls and their helper appended (turns X2 and X3, in scratch, undone, never committed), and is refused after:
       - `a_call_written_as_data_after_a_pinned_function_is_refused`: the coordinating session's case.
         - **ELF's form** stands after a call at the place pinned on every target. Before, it read `Ok`, the call written as data unseen, and the judge's line said "0 refused".

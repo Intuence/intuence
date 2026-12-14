@@ -234,6 +234,8 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 548 | none | TASKS item 268, the requirements done as a number, lands at last: the owner's words, typed in lane A's session. A decision of order, which no row carries. |
 | 549 | none | The public Sponsors page carries the product's current name: the owner's words, given in the Founder session, which made the change. A public text, which no row carries. |
 | 550 | none | The Sponsors page offers no tiers; a sponsor enters any amount, monthly or once, with no default: the owner's words, given in the Founder session. A decision on sponsorship, which no row carries. |
+| 551 | none | A change that touches only the public site's tool skips the tests it cannot affect: the owner's words, given in the Founder session, read under item 440 as covering `developer-tools/public-index/` alone, not documents or records, for which item 546's "Full check, as today" stands. A decision on CI, which no row carries; TASKS item 358 makes it lasting. |
+| 553 | none | intuence.systems keeps forwarding to the public site at its github.io address, and pull request 422 stays an open draft: the owner's words, given in the Founder session. A decision on the public site's address, which no row carries; TASKS item 344 waits for the owner's word to move to DNS records. |
 
 ## Scope changes
 

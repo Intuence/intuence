@@ -239,6 +239,7 @@
       - **A search.** Lane A's repo-wide `grep -rn` for a name used by `check`'s §59 signing lint printed six lines from `developer-tools/xtask/src/main.rs` 8300–9000, which TASKS item 22 closes to lane A. No function body was read and nothing was written from them. Since then lane A leaves `main.rs` out of repo-wide searches by pathspec and reads it only by function boundaries outside that range.
       - **Notes and memory.** Lane A's report of the §59 stop, which named the host signer's field-element type and described the lint's lines, sat in the coordinating session's notes folder, which the lanes read, and some of the same names were in that folder's log and in the sessions' shared memory. The report was moved out of the folder with only a pointer and its hash left, and the lines in the log and in shared memory were reworded by the coordinating session and the Founder session. The signer's source file names were already public in the records; what was exposed was the type's name and the lint's lines. Notes on the signer's code stay in lane A's own scratch space.
     - **Landed** on `main` on 2026-12-13: PR 407, merge `3502cf3b`, on the Founder session's word (owner item 441). Its run 49042140431 passed 44 of 44 jobs. The paging Kani harness took 155.95 s at 3.53 GB, and its control was caught in 171.50 s at 3.54 GB, both under F22-1's line of 281.7 s and 5.31 GB. Package run 49042140457 passed 5 of 5: a processor below the baseline was stopped by the loader's line on all four hosts. The coordinating session's compile check on `3502cf3b` passed. Its cost on real processors is read from `main`'s KVM jobs before and after this merge, by processor signature, once three runs stand on each side (the Founder session, 2026-12-12). **No person has reviewed it.**
+    - **Still owed (the records sweep, 2026-12-14):** the cost on real processors, read from `main`'s KVM jobs by processor signature, the last three runs before `3502cf3b` against the first three after it (the Founder session, 2026-12-12). A move over 10% with all three runs above becomes a task of its own.
 23. **What lives in the kernel (item 111):** the ADR (a user-mode service by default; a stated reason for kernel placement; the no-panic rule for every in-kernel path that reads outside data). Then the modules that are not the kernel's move out of `framekernel` to the crates §81 names. Twelve are named by nothing today: `base64`, `json`, `glob`, `editbuffer`, `semver`, `deflate`, `dns`, `route`, `hashmap`, `utf16`, `originfs`, `klog`.
 24. **64-bit handles (item 109; ADR-0005 Amendment 6, E1), after S3-5b and S3-6 land:** the kernel's table, `origin-abi`, `origin.kernel.oidl`, `docs/spec/OIDL.md` §10, every generated crate and the hostile corpus, in one `user-abi` minor. **Built as task S4-0, TASKS item 38 (contract below).**
 25. **The records (item 122):** a provenance table with one row for each crate and §6's ten fields, read by a gate; a task-contract template with §78's fields; `docs/ROADMAP.md` with exit tests for each milestone, and M0 to M2 marked against it. **Done 2026-11-12 on `claude/t25-records-roadmap-50bfb3`, not landed; its contract and result are under "Task contracts".** CLAUDE.md 7.6 §6 lists eleven fields, not ten: revision 7.3 added the open-source references consulted.
@@ -538,6 +539,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 82. **The IPC proofs' remaining silent refusals print why (TASKS item 80's question 6; the review of TASKS items 76 and 80, T76-80-5). Numbered by the coordinating session on 2026-11-20; not started.** TASKS item 80 makes `abi_and_entry` print the step that refused each of its programs before it fails. The other proofs of "IPC and handles" still return `false` without a line when a process's image, its process object, its script or its thread start is refused, among them `ping_pong`, `exit_closes`, `cancel`, `quotas`, `byte_quota`, `transfer_depth` and `big_message`: 97 more `return false` in `ipc_proof.rs` and 42 in `ipc_proof/*.rs`, not all of them set-up refusals. A refusal in any of them gives only "IPC and handles failed". The fix routes them through TASKS item 80's `not_run` and `start_program`, which then takes its caller's processor and start argument, with a boot control that refuses one and looks for the line.
 
 83. **QEMU machines with the rented board's shapes: more than 4 GiB of RAM, and its firmware tables (rental B's findings, option C). Numbered by the coordinating session on 2026-11-20; contract accepted with rulings the same day; built on `claude/rental-b-readiness-33dcba`, reviewed independently and answered, not landed.** Rental B (2026-11-20, `docs/research/2026-11-20-rental-b-findings.md`) ran Origin's loader on a rented EPYC 4244P server three times, and no kernel line reached the serial console: the kernel prints on COM1 until its SPCR move, and COM1 there was a real UART nobody watched. Every QEMU machine in `xtask` has 512 MiB, and none has the board's table shapes. This task adds machines with more than 4 GiB (64 GiB if the development Mac allows) and with the shapes the findings describe: an SPCR naming COM2 at `0x2F8` with COM1 present, an RSDP and XSDT in ACPI NVS, a FACS named only by the 32-bit `FIRMWARE_CTRL`, an FPDT whose FBPT and S3PT lie in reserved memory, and reserved and device ranges above the RAM. Each shows the kernel reaching its SPCR move and its verdict, or names where it stopped. Built from the findings' description, not from the rental's dumps (item 232). Contract below. (Item 82's line lands with the coordinating session's records.)
+    - **Landed on 2026-11-20** in PR 47, merge `1c9c7a96` (batch 8), with TASKS item 84, on the Founder session's word (owner item 441). Its gates are item 84's acceptance turn on `20bfc398`, which holds this item's five code commits: `check`, `boot-test` and `boot-matrix` passed there, `boot-rented`'s four machines among the boots.
 
 84. **Boot info 0.8: the loader hands the SPCR's UART to the kernel (decision item 317; ADR-0010 Amendment 3). Numbered by the coordinating session on 2026-11-20; contract accepted the same day; built on `claude/t84-early-uart` the same day ("As built" below), on `claude/rental-b-clean`; after TASKS item 83, in the session that ran rental B.** Rental B's kernel printed nothing on the operator's console: it writes to COM1 until its SPCR move, and that server's console is COM2. The loader finds the SPCR before `ExitBootServices`, checks it with the kernel's parser, moved to a crate both build, and records an I/O-port 16550-compatible UART in a new boot-info structure (version 0.8). From `kernel_main`'s first line the kernel writes to that UART and COM1, and E4's move still rules once the page tables are live. Done means: a boot-console scenario whose SPCR names COM2, with COM1 unread, shows the kernel's first line on COM2; a malformed or memory-mapped SPCR gives no UART in boot info and the boot goes on, both as controls; the boot-info structure is checked in the loader and the kernel, with host tests; and a cost-ledger row. A third rental (about $0.81, on the owner's word) can then show where the kernel stops on rental B's server.
 
@@ -575,12 +577,14 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 
 101. **Records for batch 9. Plan P10, batch 9. Numbered by the coordinating session on 2026-11-20; not started; after TASKS items 98 and 100.** Its files, invariants, tests and acceptance are in the build plan `docs/engineering/M3_SCHEDULING_PLAN.md`.
 
-102. **Classes and levels (ADR-0020 S12, S13). Plan P11, batch 10. Numbered by the coordinating session on 2026-11-20; not started; after batch 9.** Its files, invariants, tests and acceptance are in the build plan `docs/engineering/M3_SCHEDULING_PLAN.md`. Its large-machine round comes first.
+102. **Classes and levels (ADR-0020 S12, S13). Plan P11, batch 10. Numbered by the coordinating session on 2026-11-20; after batch 9.** Its files, invariants, tests and acceptance are in the build plan `docs/engineering/M3_SCHEDULING_PLAN.md`. Its large-machine round comes first.
+    - **Landed on 2026-12-03** in PR 115, merge `18de1247` (batch 15), on the Founder session's word (owner item 441). Its acceptance was met at `adfb8640`, with the limits its section gives.
 
-103. **CPU accounting (ADR-0020 S14). Plan P12, batch 10. Numbered by the coordinating session on 2026-11-20; not started; after batch 9.** Its files, invariants, tests and acceptance are in the build plan `docs/engineering/M3_SCHEDULING_PLAN.md`.
+103. **CPU accounting (ADR-0020 S14). Plan P12, batch 10. Numbered by the coordinating session on 2026-11-20; after batch 9.** Its files, invariants, tests and acceptance are in the build plan `docs/engineering/M3_SCHEDULING_PLAN.md`.
     - **2026-12-08: built, and withdrawn from batch 22 as a finding.** Lane A built it, and it was cleared for batch 22. On 2026-12-07 the batch's package job "macOS, with Homebrew's QEMU" (run 47906521484, job 146932364403) failed its proof's check 2. The failed clause is "each one's wait the other's run within 1% and a tick": one processor, QEMU's software CPU, a gap of 52 ms. A second attempt of the same run passed. So the failure is intermittent, which fits a reading that leaves out each thread's wait still open when it is read.
     - The Founder session ruled that a known false "degraded" does not reach `main`: PR 304 was closed unmerged, and its branch `land/batch-22` is kept. The fix is to the reading, never the tolerance. A control plants a long open wait at the reading; the old reading fails it and the new one passes. Before it is cleared again, five runs of that scenario on one CI macOS arm64 runner must each report CPU accounting as passed. Lane A takes it up after 2026-12-09 16:00Z; its build entry and records come with it.
     - **2026-12-08: the fix.** Taken up early, when the Founder session opened the week's remaining allowance. Check 2 now reads every part still open at `T`'s clock, in the same hold of the queue's lock (`RunQueue::account_at_clock`, `RunQueue::times_at_clock`): each ready thread's open wait goes into its wait, the running thread's open stretch into its run and into the processor's busy time. The 1% and the tick are unchanged.
+    - **Landed on 2026-12-08** in PR 308, merge `cbce8655` (batch 22b), on the Founder session's word (owner item 441), with the fix at `a2dfffc5`. The Founder session's clearing condition, five runs on one CI macOS arm64 runner each reporting CPU accounting as passed, was met by this item's own five runs: run 48034055198, job 147366156552, at `f534c817`.
 
 104. **CPU quotas: shares and caps (ADR-0020 S15). Plan P13, batch 10. Numbered by the coordinating session on 2026-11-20; not started; after TASKS item 102.** Its files, invariants, tests and acceptance are in the build plan `docs/engineering/M3_SCHEDULING_PLAN.md`. Its large-machine round comes first.
 
@@ -697,7 +701,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - the CI cost;
       - the next targets it suggests: the page tables, and the scheduler's `lend`.
     - **Sources:** Verus's own documentation, and Asterinas's published papers and blog for the approach only. No other project's proofs or source are read (CLAUDE.md §3).
-150. **GitHub issues generated from `TASKS.md` (owner items 367 and 368). Numbered by the coordinating session on 2026-11-26; batch 12, lane C; built on 2026-11-29 on `claude/b12-lane-c-tools-f03f10`, to the contract the coordinating session ruled on (Q1 to Q10; its entry, below); not landed. The workflow lands in dry-run mode.**
+150. **GitHub issues generated from `TASKS.md` (owner items 367 and 368). Numbered by the coordinating session on 2026-11-26; batch 12, lane C; built on 2026-11-29 on `claude/b12-lane-c-tools-f03f10`, to the contract the coordinating session ruled on (Q1 to Q10; its entry, below); landed on 2026-11-30 in dry-run mode, and live on `main` since 2026-12-05 (below).**
     - **The rule:** `TASKS.md`, the requirements matrix and `docs/ROADMAP.md` stay authoritative (CLAUDE.md §79). GitHub's issues are a view of them, and nobody edits a generated issue's title or body by hand.
     - **What it builds:**
       - a library first, with a thin command (ADR-0011 Amendment 4, T1), that reads `TASKS.md` and computes, for each backlog item, the issue it should have: title "TASKS n: …", the item's text, a link to its line, labels, and open or closed (closed once the item says it has landed or is done);
@@ -707,6 +711,9 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Outside reports** arrive through the issue forms (item 371). The coordinating session sorts them into `TASKS.md`, and the generated issue then links back to the report.
     - **Not in it:** the board's own automation (item 370), which the owner sets in the board's settings.
     - **2026-12-14: a red run on `main` that is no fault.** "issues from the backlog" at `fecb74d9` (run 49262971158) ended red: its apply job refused, because `main` had moved on to `aa8e944f` while it waited, with "main has moved on from this run's commit; the newer run writes, and nothing was sent". The run at `aa8e944f` (49263797081) wrote, and passed. That is the tool's guard against a stale run, as built; it was not rerun, since a rerun would refuse the same way.
+    - **Landed on 2026-11-30** in PR 90, merge `a7e705f0` (batch 12), on the Founder session's word (owner item 441), in dry-run mode. The issue forms of `0d527747` came first, in records PR 74, merge `bf8516b1`, on 2026-11-26.
+    - **Live on `main` since 2026-12-05,** when the owner set the repository variable its apply job waits for, as owner item 537's entry records. After the rename it writes under the variable's new name, from TASKS item 300 (PR 337, merge `89dd6fe2`, 2026-12-11).
+    - **The link back to an outside report** is TASKS item 364's (the Founder session, owner item 440, 2026-12-14). It sits outside what this item builds, and owner item 371's forms, templates and labels exist. No outside report has arrived: every issue of the repository was opened by the workflow's bot.
 151. **Specifications and standards on the progress page (owner item 374). Numbered by the coordinating session on 2026-11-26; not started.**
     - **The list:** a new file, `docs/requirements/specifications.md`, with one row per specification, standard or protocol the project relies on. It starts from CLAUDE.md §17's baseline, the ADRs and the provenance table's "Applicable specifications": vendor documents such as Intel's SDM and AMD's APM; external standards such as ACPI 6.6, UEFI 2.11, NVMe Base 2.4 and FIPS 204; and Origin's own specifications, ONBF and OIDL.
     - **Each row gives:**
@@ -764,6 +771,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Why:** the parser crates deny `unwrap`, `expect`, indexing and unchecked arithmetic, but `origin-frame`, `framekernel`, `origin-paging` and the UEFI loader do not, and a panic there stops the machine.
     - **First, the counts:** each lint's findings in each of the four crates, outside their tests, reported before any change. Built: `cargo xtask panic-counts`, and the figures at `08fd6d2e` are in its entry.
     - **Then, in stages:** `clippy::unwrap_used`, `expect_used` and `panic` first, then `indexing_slicing` where the count allows; each stage with the crate's host tests and the boot proofs passing, and any change on a hot path measured under ADR-0018. `arithmetic_side_effects` comes with TASKS item 22's overflow checks (CLAUDE.md §14).
+    - **The first step landed on 2026-11-30** in PR 90, merge `a7e705f0` (batch 12), on the Founder session's word (owner item 441): `cargo xtask panic-counts`.
+    - **Still owed (the records sweep, 2026-12-14):** stage 1 (`unwrap_used`, `expect_used`, `panic`) and stage 2 (`indexing_slicing`) in the kernel, the frame, the paging crate and the loader, each with the crate's host tests and the boot proofs, and any hot-path change measured under ADR-0018.
 161. **Test coverage of the host-tested crates (owner item 377; row S72-01). Numbered by the coordinating session on 2026-11-27; batch 12, lane C; built on 2026-11-29 and 2026-11-30 on `claude/b12-lane-c-t161`, to the contract the coordinating session ruled on (Q1 to Q10; its entry, below); not landed. The CI job has not run.**
     - **How:** stable `-C instrument-coverage` and the pinned toolchain's own `llvm-tools` (`llvm-profdata`, `llvm-cov`), driven by `cargo xtask coverage`; no new tool.
     - **Where:** a CI job of its own that reports line and function coverage per crate (branches need a nightly flag, §12; ruling Q2) and fails nothing; no threshold gates a merge.
@@ -945,7 +954,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 182. **EXE and LIB images hold 1 to 16 SEGMENT sections (TASKS item 164's triage, D164-8; ONBF §6.1). Numbered by the coordinating session on 2026-11-28; batch 13.**
     - **Why:** §6.1 says an EXE or LIB holds 1–16 SEGMENT sections. `onbf-format` sets no minimum, and accepts one with none. Nothing reads EXE or LIB images yet.
     - **What:** the parser refuses an EXE or LIB with no SEGMENT. With it come a host test, a malicious-corpus case, and the removal of the N-version comparison's D164-8 entry.
-    - **Built 2026-12-03** on `claude/b17-lane-c-t189`, with TASKS items 189 and 190, as one piece (their entry, below); not landed.
+    - **Built 2026-12-03** on `claude/b17-lane-c-t189`, with TASKS items 189 and 190, as one piece (their entry, below).
+    - **Landed on 2026-12-06** in PR 271, merge `357531cb` (batch 18's second part), on the Founder session's word (owner item 441), with TASKS item 189, TASKS item 190 and TASKS items 238, 241 and 245. `known-disagreements` lost its D164 entries there (`3d659846`), and TASKS item 241's comparison agreed.
 183. **A requirements-done badge in the README (the owner's request, 2026-11-28; CLAUDE.md §1, §7). Numbered by the coordinating session on 2026-11-28; batch 12, lane C; built on 2026-11-28 on `claude/b12-lane-c-tools-f03f10`, to the contract the coordinating session ruled on (Q1 to Q7; its entry, below); not landed.**
     - **What:**
       - `cargo xtask progress` also writes an SVG badge into the repository, carrying the progress page's first figure: the share of requirements done, and their count.
@@ -976,10 +986,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 
       Each comes with a host test, a malicious-corpus case and a control. When it lands, D164-9, D164-10 and D164-11 leave `known-disagreements`.
     - **Given to lane C on 2026-12-03,** with item 190, after item 245's first part is handed over. Both are on `main` before item 245's loader, which reads a program's file from a disk.
-    - **Built 2026-12-03** on `claude/b17-lane-c-t189`, with TASKS items 182 and 190, as one piece (their entry, below); not landed.
+    - **Built 2026-12-03** on `claude/b17-lane-c-t189`, with TASKS items 182 and 190, as one piece (their entry, below).
+    - **Landed on 2026-12-06** in PR 271, merge `357531cb` (batch 18's second part), on the Founder session's word (owner item 441), with TASKS item 182, TASKS item 190 and TASKS items 238, 241 and 245. `known-disagreements` lost its D164 entries there (`3d659846`), and TASKS item 241's comparison agreed.
 190. **The signature-block parser's rules of readings A28 and A30 (owner items 403 and 405; ONBF errata). Numbered by the coordinating session on 2026-11-28; batch 13.**
     - **What:** `SignatureBlock::parse` refuses a non-empty `chain` and a statement `profile` outside 1–8, in every mode. Each comes with a host test and a control. When it lands, D164-5 and D164-12 leave `known-disagreements`.
-    - **Built 2026-12-03** on `claude/b17-lane-c-t189`, with TASKS items 182 and 189, as one piece (their entry, below); not landed.
+    - **Built 2026-12-03** on `claude/b17-lane-c-t189`, with TASKS items 182 and 189, as one piece (their entry, below).
+    - **Landed on 2026-12-06** in PR 271, merge `357531cb` (batch 18's second part), on the Founder session's word (owner item 441), with TASKS item 182, TASKS item 189 and TASKS items 238, 241 and 245. `known-disagreements` lost its D164 entries there (`3d659846`), and TASKS item 241's comparison agreed.
 191. **The second parser follows owner items 400, 404, 406 and 407 (TASKS item 164; ONBF errata A24, A29, A31 and A32). Numbered by the coordinating session on 2026-11-28; for the session that wrote `onbf-second`, after batch 12 is on `main`.**
     - **What:** `onbf-second`:
       - narrows R6 to the file-backed bytes;
@@ -1181,6 +1193,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **the second parser's documents and the first side's contract,** changed by the same tool, without anyone opening the clean room's closed parts;
       - **the acronyms that item 461 leaves open:** OIDL, OCBOR-1, the Origin Key Certificates and OriginFS.
     - **Landed** on `main` on 2026-12-10, as the rename's run with TASKS item 263: PR 335, merge `dc90a72e`, on the Founder session's word (owner item 441). The tool renamed the product to Intuence Operating System and the formats to item 526's set, under item 432's contract and the rulings of items 527 and 528. **No person has reviewed it.**
+    - **Its checks, recorded on 2026-12-14** (the Founder session, owner item 440). PR 335's run 48655242242 at `14fe5d11` passed 44 of 44 jobs, none skipped: `cargo xtask check`, `boot-matrix` in all three boot jobs, Kani's five jobs, and `reproducible-compare` as the step "Compare this host's files with the Linux host's" in the macOS job, the macOS host's fresh build against the Linux host's fresh build. `boot-test` passed 20 of 20 under Intel VT-d and again under AMD-Vi on the development Mac at `92a24d9c`. What changed after it, the bench loader, which `boot-bench` covered, and three comments, is in PR 335's description; at the head, CI ran only `boot-test`'s program scenario. The independent review of the cryptographic change was the AI rounds 13 to 15 and the delta round, each by a read-only agent with no part in the writing; round 15 recomputed the seed reference, the eight vector files, the corpus, the release fingerprint and the domain separation. The last commit, `14fe5d11`, was read by the Founder session, not by a round. **No person has reviewed it.**
 
 216. **QEMU's ACPI tables through the AML oracle (TASKS item 162's step (b); owner item 378; row A19-A3). Numbered by the coordinating session on 2026-11-30; lane D, batch 13.**
     - **Why:** TASKS item 162's line names two kinds of input, the original encoder's definition blocks and QEMU's tables. The coordinating session ruled the tables a second step with a contract of its own, once the first had landed. Item 162 compares the encoder's blocks only.
@@ -1189,7 +1202,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - They are evaluated by both interpreters, as item 162's blocks are.
       - Every disagreement is resolved from ACPI 6.6 and listed in the ledger.
     - **First:** a contract. It says which file gives the DSDT's address, how the tables leave QEMU, and how the oracle's Timer list and left-out evaluations apply to tables that are not the project's own.
-    - **Built** on 2026-12-03 to the contract the coordinating session ruled on (`### 216.` below). Not landed yet.
+    - **Built** on 2026-12-03 to the contract the coordinating session ruled on (`### 216.` below).
+    - **Landed on 2026-12-04** in PR 135, merge `24071ccd` (batch 17), on the Founder session's word (owner item 441). Its comparison's control run 47021737241 passed in 9.5 minutes; `check` and the boots are the landing's.
 
 217. **The document gate reads a different set of files in a plain copy than in a checkout (TASKS item 215's hand-over). Numbered by the coordinating session on 2026-11-30; the tools lane.**
     - **Why:** in a checkout the gate's lister reads git's tracked files, `.github/` and `.cargo/` among them, and the branch's history. In a plain copy it walks the tree, skipping hidden directories, `target/` and `specifications/`, with no history, and still says that every file in the tree was read.
@@ -1237,6 +1251,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 
 229. **One summary job as the required check on `main` (item 439, part 3(c)). Numbered by the coordinating session on 2026-12-01; the tools lane.**
     - **What:** a job that passes for a documents-only pull request when `check` passes, and for any other only when every job has passed. It becomes the one required check, so item 430's rule and "every job green for code" are both enforced by GitHub.
+    - **Landed on 2026-12-03** in PR 126, merge `9ad63b87` (batch 16), on the Founder session's word (owner item 441).
+    - **Still owed (the records sweep, 2026-12-14):** the owner's setting, branch protection on `main` that requires `merge rule` in place of `cargo xtask check` (owner item 439, part 3(c)). `main` has none today. The Founder session tells the owner it is open, once, without asking for it.
 
 230. **The fewest tasks from `main` to a signed `.ose` started by the kernel's own loader in ring 3, and to ORIGINS UI's first pixels under QEMU (the Founder session's direction of 2026-12-01). Numbered by the coordinating session on 2026-12-01; the CTO session's first report to the Founder session.**
     - **What:** each task named with the files and rows it was read from, and each estimate given as an estimate.
@@ -1339,10 +1355,14 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Its sixth part, for item 472, is built** (2026-12-04, under "253." below): `start.command` is gone, each system's own way to a larger window is named, a click in the window no longer takes the mouse pointer, and the lines for a download compare its number, also for a folder that a browser unpacked. With it, the pages say which failed check is expected (item 255).
     - **Open, for the day it is published, after the owner's word and before anyone is told:** nobody has started on Windows the bytes that a tester would download, because a build on Windows makes another file than Linux and macOS do (QA's third report). So the file is put up unannounced, and a Windows job takes it from its public address, compares its SHA-256, and starts it with `start.cmd --headless`. Only then is it announced. Proposed by the Founder session on 2026-12-04, and agreed.
     - **Small, and done with the sixth part:** `package.yml`'s last job says which of the two it is, a job that gave no number or hosts that made different packages.
+    - **Landed** in four merges: P1 and P2 on 2026-12-03 in PR 126, merge `9ad63b87`; P3 to P5 on 2026-12-04 in PR 135, merge `24071ccd`; the sixth and seventh parts on 2026-12-05 in PR 138, merge `136db4c2`; and a correction (`a6da22c2`) on 2026-12-06 in PR 271, merge `357531cb`.
+    - **Still owed (the records sweep, 2026-12-14):** on the day of publication, after the owner's word and before any announcement, a Windows job takes the file from its public address, compares its SHA-256 and starts it with `start.cmd --headless`.
 
 254. **`pin-project-lite` in Loom's lock updated to 0.2.19 or newer (found by TASKS item 212's first advisory run). Numbered by the coordinating session on 2026-12-03; the tools lane, from 2026-12-16.**
     - **Why:** 0.2.17 was yanked from crates.io on 2026-12-02 for a fault fixed in 0.2.19, which is 14 days old on 2026-12-16. Until then `deny.toml` ignores that one crate at that one version, and its entry ends on 2026-12-30: `cargo xtask deny --advisories` refuses it from the day after.
     - **What:** the new version in `developer-tools/xtask/src/loom.lock`, its checksum approved again in `APPROVED_THIRD_PARTY`, the entry taken out of `deny.toml`, and the Loom models run.
+    - **The interim ignore landed on 2026-12-03** in PR 126, merge `9ad63b87` (`b70f4f4a`): `deny.toml` ignores 0.2.17 until 2026-12-30.
+    - **Still owed (the records sweep, 2026-12-14):** from 2026-12-16, the update to 0.2.19 or newer in Loom's lock, its checksum approved again, the `deny.toml` entry removed, and the Loom models run, before 2026-12-31, when `cargo xtask deny --advisories` starts refusing the entry.
 
 255. **The alpha's screens, in plain words (`docs/ALPHA_PLAN.md`; ADR-0013; item 456). Numbered by the coordinating session on 2026-12-03; lane B, with TASKS item 253, after item 259's first part.**
     - **What:** the first page gives the limits. Between the pages the screen shows short, calm progress in plain words, and the whole log goes to the file. The last page gives what ran, what failed and why, the storage and network results, and where the log is; it stays on the screen.
@@ -1352,6 +1372,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The network check joins the verdict:** `virtionet::prove` returns its result and gets a row in ADR-0013's table. The text is accepted (item 460, ADR-0013 Amendment 4) and not built.
     - **For item 472, built on 2026-12-04 with item 253's sixth part:** an X that must come is explained beside the rows of the first page, and first on the last page, only where the kernel knows that it is expected. The words are the HCI Architect's (item 259), and the Founder session accepted them. On any other machine, and for any other failure, the last page asks for a report.
     - **The contract, with item 253's, was ruled by the coordinating session on 2026-12-03.** The whole log is still drawn, into hidden memory, so that the checks and the log stay the same and a panic can show today's screen. The page is drawn on the real screen alone, at most 1280 by 800 pixels.
+    - **Landed on 2026-12-04** in PR 135, merge `24071ccd` (batch 17), on the Founder session's word (owner item 441); its part for owner item 472 (`9c4bc476`, with TASKS item 253's sixth part) on 2026-12-05 in PR 138, merge `136db4c2`.
 
 256. **Two example programs in Rust, written to be read (`docs/ALPHA_PLAN.md`; CLAUDE.md §48, §71). Numbered by the coordinating session on 2026-12-03; lane D, before TASKS item 241, or lane B if the clean room forbids it.**
     - **What:** in one, a program breaks a memory rule and is ended while another goes on. In the other, two programs exchange messages. The kernel carries them as it carries `tests/kernel/first-program`, and they reach it through `origin.core` alone.
@@ -1424,12 +1445,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - "by line." stands alone on a row of the first page.
 
       The pictures cannot show whether the window fits a screen of 1366 by 768. If it is cut off there, the rows on how to leave go first. QA looks at that on Linux and on Windows. This is the HCI Architect's judgement, and nobody has tested the pages with people.
-    - **Still open here:** when that session next works, one short paragraph in `INTERACTION.md` on file types (item 461):
+    - **Done on 2026-12-04** (`fb52303f`, PR 135): one short paragraph in `INTERACTION.md` on file types (item 461):
       - a person recognises a file by its type's name and icon, in their own language;
       - the real extension is always shown for programs, libraries, installers, applications and driver packages, drawn apart from the name so that nothing in the name can hide it (ADR-0001 N7);
       - what the message says when a file's name and contents disagree. It may offer to rename the file, and never opens it (ADR-0001 N4).
     - **From principles and people,** with each source named. It copies no other system's screens (§3), and it says which parts are assumptions that nobody has tested with people.
     - **It decides nothing that binds code.** What needs an ADR goes to its owner as a question.
+    - **Landed:** the pages on 2026-12-03 in PR 123, merge `8675dac0`; page 1's row 18 (`187f92d4`) and the paragraph on file types (`fb52303f`) on 2026-12-04 in PR 135, merge `24071ccd`; `0aa7b08b` on 2026-12-05 in PR 138, merge `136db4c2`.
 
 260. **What comes after the alpha, on one page (item 456). Numbered by the coordinating session on 2026-12-03; the CTO session, once TASKS item 253's package exists and not before.**
     - **What:** typed input, then text and simple controls, then the installer onto a virtual disk, as the fewest tasks in order, with what each needs decided first.
@@ -1443,7 +1465,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Tests:** a boot without a network card and one with a card of another kind, both with a whole verdict for this check; and a control that takes one of the card's entries away, which must fail.
     - **Why now:** the first real machine will have no virtio card. The alpha's virtual machine always has one, so no tester meets this.
     - **Moved before the alpha** on 2026-12-11 by the Founder session under owner item 440: QA cannot pass while its test E2 fails. Lane A builds it first, then item 264.
-    - **2026-12-11: built** by lane A on `claude/lane-a-t261`, from `main` at `2d89ec5a`: the code at `061cc671`, its controls, QA's E2 and the gates. The entry under "Task contracts" holds them. Not on `main`. **No person has reviewed it.**
+    - **2026-12-11: built** by lane A on `claude/lane-a-t261`, from `main` at `2d89ec5a`: the code at `061cc671`, its controls, QA's E2 and the gates. The entry under "Task contracts" holds them. **No person has reviewed it.**
+    - **Landed on 2026-12-11** in PR 382, merge `3e63367a` (batch 29), on the Founder session's word (owner item 441), with TASKS item 264.
 
 262. **A short form for the alpha's testers (`docs/ALPHA_PLAN.md`; TASKS item 257). Numbered by the coordinating session on 2026-12-04; the CTO session, after QA's report (item 258).**
     - **Why:** the bug form asks for what a tester cannot know: a clean checkout, the compiler's version and the commit by `git rev-parse`. Its field for output takes no attached file.
@@ -1469,6 +1492,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Landed** on `main` on 2026-12-10, with TASKS item 215's tool, after fifteen review rounds: PR 335, merge `dc90a72e`, on the Founder session's word (owner item 441). **No person has reviewed it.**
     - **A lesson:** the review rounds read the tree, and none looked for values that must match state outside it. The issue mirror's marker was one. The first push after the merge stopped the mirror, safely and before any write, until TASKS item 300 mended it.
     - **That push's other red job:** the software processor's boots failed at the runner's package mirror (`packages.microsoft.com`, 403), before any build or boot. They were not run again, since the tree equals the pull request's head, whose run passed them (the Founder session's rule under owner item 441).
+    - **Carried out on 2026-12-10** (owner item 524): the owner renamed the repository to `vighnesha-os/intuence`; the address pull request was PR 327, merge `67877f5c`; the Founder session set the shared clone's `origin`.
+    - **Still owed, or to be recorded (the records sweep, 2026-12-14):** the Sponsors page's and the owner's profile's links (the Founder session), the site's address in Google's Search Console (the owner's account), a look at every workflow on `main`, and a check of each link of the live site.
 
 264. **The record says what a start was doing when it stopped (QA's finding 7 and test E5, `QA_REPORT_ALPHA_1.md`). Numbered by the coordinating session on 2026-12-04; lane A, with item 261: after the alpha, and before the first real machine.**
     - **What is wrong:** a check writes its lines when it ends. When one never ends, the last line of the record belongs to the check before it. The order is fixed, so a developer can work out which one it was, and the record alone does not say it. With 64 and with 96 MiB of memory, the checks that failed are named, and not that the memory was too little.
@@ -1485,11 +1510,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Its words** (the begin line, the two memory lines, the start files' sentences, page 2's row and the record's failure rows) were lane A's first draft, accepted by the Founder session under owner item 440 the same day, with two changes:
       - the start files end "start it again from the start file, unchanged";
       - the threshold is the least free memory at which every check passed, rounded **up** to a whole MiB (104 MiB as first measured), so that the figure the lines give was seen to pass.
-    - **2026-12-11: built** by lane A on `claude/lane-a-t264`, cut from item 261's head `2ee40b2b`, with `main` at `4f1fe3c3` and then at `b1f53402` merged in: the code at `1c6d1b91` and `a7c68a65`, its controls and the gates. The entry under "Task contracts" holds them, with every boot of the measurement. Not on `main`. **No person has reviewed it.** On the threshold, the Founder session narrowed its words the same day, on the coordinating session's ruling:
+    - **2026-12-11: built** by lane A on `claude/lane-a-t264`, cut from item 261's head `2ee40b2b`, with `main` at `4f1fe3c3` and then at `b1f53402` merged in: the code at `1c6d1b91` and `a7c68a65`, its controls and the gates. The entry under "Task contracts" holds them, with every boot of the measurement. **No person has reviewed it.** On the threshold, the Founder session narrowed its words the same day, on the coordinating session's ruling:
       - **the threshold** is the least free memory at which every check that is held on the machine passed, at the largest processor count, set with a margin: 106,496 KiB, exactly 104 MiB, from `boot-sparse`'s 67-processor machine, with `boot-little-memory`'s pair at 112 and 136 MiB there. It rests on the memory objects' check, which passed in every boot from 130 MiB. Scheduler fairness is not held on that machine under the software processor, which ADR-0013 Amendment 2 names as oversubscribed, so a fair share whose workers both ran is let through;
       - **136 MiB's fairness failures are kept as limits, not passes:** 2 of its 4 boots, each with 106,624 KiB free, CPU 43's workers counting 89,558,000 and 44,518,000 in 62 switches, and in the gate turn CPU 60's 88,719,000 and 43,437,000 in 67. At 134 and 136 MiB fairness failed with the same free memory as boots where it passed;
       - **elsewhere,** a fairness failure on a machine where it is not let through is a failure, and this threshold does not cover it;
       - **limits:** measured on the sparse machine only, which is held out of CI and never runs under KVM, so in CI and under KVM the pair runs on the plain machine at 96 and 136 MiB. A measured bound, not a guarantee.
+    - **Landed on 2026-12-11** in PR 382, merge `3e63367a` (batch 29), on the Founder session's word (owner item 441), with TASKS item 261. TASKS item 302's reading of its lines in `alpha-qa` (`b4664649`) followed on 2026-12-12 in PR 396, merge `85eac19d`.
 
 265. **A quick gate compiles the Kani proofs. Numbered by the coordinating session on 2026-12-04; lane C, after item 246's turns and on a word of its own.**
     - **Why:** the quick gates do not compile the proof harnesses. A change that breaks one, or that brings a warning into a proof file, is seen only by CI's jobs for Kani, after the batch is pushed.
@@ -1532,6 +1558,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **How:** every proof, test, verdict, document or matcher that reads those words changes in the same commit. Field and table names written as identifiers stay. The new words are written from the code, not from AMD's document, which is quoted nowhere (owner item 474).
     - **Control:** one old name planted, caught by a test that refuses each old name. It is code, so its merge goes to the Founder session.
     - **Built** by lane B on 2026-12-07, on `claude/b21-lane-b-t273`, with the coordinating session's rulings Q1 to Q3 of that day. Its section is under "Task contracts", as "273."
+    - **Landed on 2026-12-07** in PR 297, merge `2d356288` (batch 21), on the Founder session's word (owner item 441). Its gates and `package-test` are in its hand-over; the control was found and the AMD boot passed.
 
 275. **The first program in the tester's package (`docs/ALPHA_PLAN.md`; ONBF §7.1). Numbered by the coordinating session on 2026-12-05 and decided by the Founder session the same day (item 440); with TASKS item 248, never before.**
     - **What:** `\EFI\ORIGIN\FIRST.OSE` goes into the package that `cargo xtask package` makes, signed under the program role's test key with `package.rs`'s fixed hedge, so the package is the same bytes from every host. `package-test` expects the first program verified and listed again, which reverses the form without it that batch 18's second part gave the package. The tester's boot then runs the code-integrity and sealed-image proofs.
@@ -1554,11 +1581,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What stays.** Item 472's check, count and verdict; `EXPECTED` and `start.sh`'s match on it. A "not measured" (TASKS item 278) is never counted as passed and keeps its own words. No line says a failure "is not a failure of Arnava".
     - **Tests and gates.** Host tests of each form above, and of each of item 253's four conditions; the page's rows counted against its limit; the quick gates; `package-test`, since the tester's markers may change.
     - **Built** by lane B on 2026-12-07, on `claude/b21-lane-b-t282`, in the HCI Architect's words, with TASKS item 288's page part ("not checked"). It lands in the same batch as TASKS item 288. Its section is under "Task contracts", as "282."
+    - **Landed on 2026-12-07** in PR 297, merge `2d356288` (batch 21), on the Founder session's word (owner item 441), with TASKS item 288.
 283. **The tool that opens issues from the backlog never opens one twice (CLAUDE.md §45, §79). Numbered by the coordinating session on 2026-12-06 and approved by the Founder session the same day; lane C, after its queue, with one independent AI review.**
     - **The finding.** On `main` at `9c2bf0aa`, run 47705612698 opened one issue each for TASKS items 274, 276, 278 and 279, then failed: GitHub "did not keep what was written" for item 279, and the next run "would write them again". The listing the tool reads showed that issue later. The likely cause is that GitHub's list lagged an issue created about 1.6 seconds before; that is the Founder session's reading of the live listing, not yet a test.
     - **What changes.** Before failing, the tool reads back again a bounded number of times, a few seconds apart. A write that still seems unkept is checked by reading the issue just created by its number, not only through the list. The tool never creates an issue for an item while an issue of its own with that item's marker exists, open, or closed other than as a duplicate.
     - **Control.** A planted listing that lags once: the run neither fails nor creates a second issue. Compiled and Clippy-clean, as a host test.
     - **Until it lands.** On `main`'s next run, if a second issue for item 279 appears, the coordinating session closes the newer one as a duplicate, by the Founder session's ruling, and reports its number.
+    - **Landed on 2026-12-07** in PR 297, merge `2d356288` (batch 21), on the Founder session's word (owner item 441).
 
 284. **Which of CLAUDE.md §1's roles each session holds (CLAUDE.md §1, "Define ownership and authority"; items 438 and 456). Numbered by the coordinating session on 2026-12-07, at the Founder session's request; in the records pull request after PR 286.**
     - **Why.** The owner asked how many architects the coordinating session is. No record said: `CONTEXT_PROTOCOL.md` §1 gave each session's duties but not its §1 roles, and §1 asks for one accountable owner for each deliverable.
@@ -1594,6 +1623,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **How the verdict counts it** is ADR-0013 Amendment 5, accepted by the Founder session under item 440 on 2026-12-07 (decision sheet item 496): a mismatch is "not checked", never passed and never failed; no OFFER in time is failed. Its conditions: every boot of the default scenario must pass the network proof, so "not checked" fails `check_kernel_log` (N1); the line names nothing the peer sent (N2); on the tester's path the result ends "Please report it." (N3).
     - **Tests.** Host tests of the check and of "nothing unsolicited"; a boot on QEMU's user network moved to 192.0.2.0/24 (RFC 5737); today's boot unchanged; controls C288-1 and C288-2, and C288-3, a planted misread of the offered address in the default scenario, whose boot must fail (N1); `package-test`. The alpha's page lines for it are lane B's, with TASKS item 282's words.
     - **Before QA's final pass on the alpha,** this and TASKS item 285 have both landed.
+    - **Landed on 2026-12-07** in PR 297, merge `2d356288` (batch 21), on the Founder session's word (owner item 441), with TASKS items 282 and 285.
 
 289. **Typed input from the keyboard: ADR-0022's K1 to K3 (owner items 501 to 509, and 510 for the Usage Tables' notice; ADR-0005 Amendment 14; CLAUDE.md §1 roles 14, 61 and 65, §52, §58). Numbered by the coordinating session on 2026-12-07, on the Founder session's word under item 440; cost row CL73, budget B27.**
     - **What.** K1: the PS/2 decoder gives HID usages, the controller keeps translation on so that set 1 arrives, and Pause is decoded whole (two faults on `main` at `2643bb5a`), with its fuzz target in CI's matrix. K2: the queue, the loan and the escape's mark, as host tests and properties, with controls. K3: the kernel object, `keyboard_read`, the keyboard's thread, ADR-0005 Amendment 14's values and one `user-abi` step, and a boot proof in which a carried program receives keys that xtask types through QEMU, with controls.
@@ -1605,6 +1635,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **Locally,** the first `boot-matrix` stopped on "not measured" (TASKS item 295's tally). Its rerun alone passed.
       - **On CI,** the package run's macOS job read accounting "not measured" on attempt 1. Its failed jobs were rerun once on the Founder session's word, and attempt 2 passed every job.
       - **Review:** an AI review (ultrareview, started by the owner); the Founder session's reading of K3's fixes (`aac69892..5833400e`) before batch 26; and an independent AI reading of U1. **No person has reviewed it.**
+    - **Still owed (the records sweep, 2026-12-14):** K1's fuzz target of the PS/2 decoder (ADR-0022 KB11) and control C289-3, as TASKS item 307; and KB7's text, how a person sends Control, Alt and Delete into QEMU's window on each host, with the testers' page note and QA's showing on each host (TASKS item 258).
 
 290. **Fuzz findings stay private in public CI (the Chief Security Architect's ruling of 2026-12-07 on TASKS item 285's S4, finding SF-18; owner item 512; CLAUDE.md §1, "Protect diagnostic data", §58, §60, §72). Numbered by the coordinating session on 2026-12-07; lane C, after TASKS item 283, first in batch 22.**
     - **The finding.** CI's `fuzz` job runs in public. When a target finds a crash, libFuzzer prints the input, in hex and in Base64 when it is short, and the harness's own assertions print field values, so a finding's input would be public before its fix lands.
@@ -1703,7 +1734,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What.** The earlier marker's constant in `issues.rs` goes, with its one entry in the product-name table. A bot's issue with a TASKS title and no marker still refuses the plan, as it did before item 300.
     - **First, a check that writes nothing:** no issue on GitHub, open or closed, a person's included, still begins with the earlier marker. If one does, lane C stops and tells the coordinating session.
     - **Tests.** Item 300's host tests that read the earlier marker go, or are turned round: a body that begins with it is now a body with no marker.
-    - **2026-12-11: built** by lane C on `claude/lane-c-t303`, from `main` at `4f1fe3c3`. The entry under "Task contracts" holds it. Not on `main`. **No person has reviewed it.**
+    - **2026-12-11: built** by lane C on `claude/lane-c-t303`, from `main` at `4f1fe3c3`. The entry under "Task contracts" holds it. **No person has reviewed it.**
+    - **Landed on 2026-12-11** in PR 366, merge `8804a3ec`, on the Founder session's word (owner item 441). Its run 48776294520 passed 44 of 44 jobs, and `main`'s runs at `8804a3ec` all passed, "issues from the backlog" 48790713678 among them: the tool's live run after the change, which shows more than a dry run would. Its read of every issue is recorded: 162, none with the earlier marker. The 31 quick gates and the dry run are in lane C's hand-over, not in the repository; CI's check at the head ran the same gates.
 304. **What a call that writes, waits and reads in one kernel entry saves on one processor, and whether naming the peer changes what runs (ADR-0011 L4 and L11; ADR-0005 P8; ADR-0020 S12 and S14; cost rows B3, B12 and CL18; CLAUDE.md §53). Numbered by the coordinating session on 2026-12-11 for the R&D Lead's item 5, after the Founder session had accepted it; the R&D Lead, at the Founder session's start.**
     - **What.** A round trip between two processes pinned to one processor, timed in ring 3: today's composed call, six system calls, against a prototype that writes, waits and reads in one kernel entry a side, two system calls. The prototype's two private numbers were open only to two kernel proof processes. The run queue's own pick still decided what ran (S12), and S14's accounting was unchanged. QEMU's software processor's figures do not count.
     - **How.** On the R&D Lead's own branch, `rnd/direct-handoff` at `c426616e`, through draft PR 343, never merged: the hypothesis written before any figure was read, then 132 runs of 10,000 round trips for each call on each processor, three in each of the boot matrix's 44 boots, with a negative control in each boot. Runs 48734316656 and 48734316615 passed every job.
@@ -1732,7 +1764,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 306. **The package test misses changes to crates the kernel and the loader link (TASKS item 287, finding C287-C1, low; TASKS item 293). Numbered by the coordinating session on 2026-12-11 from TASKS item 287's review (`docs/engineering/REVIEW_2026-12-09_*.md`), under the Founder session's rulings of that day (owner item 440); lane C, after item 303, and before the alpha if lane C is free.**
     - **What.** `package.yml`'s two path lists name every crate the kernel and the loader link, the root `Cargo.toml` and `Cargo.lock`. Better: a host test derives that list from `cargo metadata` and refuses `package.yml` if a path is missing, so the list cannot drift.
     - **Tests.** The host test, with a control that removes one path and must fail.
-    - **2026-12-11: built** by lane C on `claude/lane-c-t306`, from `main` at `b1f53402`, under the coordinating session's rulings of that day on four choices, two of which depart from this line's letter. The entry under "Task contracts" holds them. Not on `main`. **No person has reviewed it.**
+    - **2026-12-11: built** by lane C on `claude/lane-c-t306`, from `main` at `b1f53402`, under the coordinating session's rulings of that day on four choices, two of which depart from this line's letter. The entry under "Task contracts" holds them. **No person has reviewed it.**
+    - **Landed on 2026-12-11** in PR 368, merge `9727b2c8`, on the Founder session's word (owner item 441). Its runs 48805421899 (44 of 44 jobs) and 48805421919 (5 of 5) passed, and `main`'s four runs at `9727b2c8` all passed, "Test the package" 48826869430 among them. The quick gates are in lane C's hand-over, not in the repository; CI's check at the head ran the same gates.
 307. **The PS/2 decoder's fuzz target, which never landed (TASKS item 287, finding C287-C2; ADR-0022 KB11; TASKS item 289's control C289-3; CLAUDE.md §58, §72). Numbered by the coordinating session on 2026-12-11 from TASKS item 287's review (`docs/engineering/REVIEW_2026-12-09_*.md`), under the Founder session's rulings of that day (owner item 440); lane D, after item 302 and QA's sixth report.**
     - **What.** A target in `tests/fuzz` that feeds the decoder in `framekernel/src/ps2.rs` arbitrary controller bytes, in CI's `fuzz` matrix, and C289-3, its planted-fault control. Item 289 recorded this as K1's second hand-over, which never came.
 308. **Firmware addresses are not bounded to the direct map (TASKS item 287, finding A-4, medium; CLAUDE.md §1 role 7, §28). Numbered by the coordinating session on 2026-12-11 from TASKS item 287's review (`docs/engineering/REVIEW_2026-12-09_*.md`), under the Founder session's rulings of that day (owner item 440); lane A, the first of its review items after the alpha.**
@@ -1816,6 +1849,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Tests.** Host tests: a bank count above what the kernel reads is fatal; the acknowledgement's value with and without EAX[16]. The SMCA reading's own tests come with it.
     - **2026-12-11: the first piece built** by lane A on `claude/lane-a-t327`, cut from item 305's merged head `1947184e`, on the coordinating session's ruling on its plan that day; the code is `91457c32`, with a note corrected in `e1449914`. It lands with item 305, as one pull request. Not on `main`. Its section is under "Task contracts", as "327, first piece.". The SMCA and HWP_STATUS pieces come after the alpha. **No person has reviewed it.**
     - **The first piece landed** on `main` on 2026-12-12, with item 305: PR 393, merge `817f517a`, on the Founder session's word (owner item 441). The SMCA and HWP_STATUS pieces are still to come. **No person has reviewed it.**
+    - **Still owed (the records sweep, 2026-12-14):** SMCA bank reading up to 64 banks through the MCAX range where CPUID says it exists (APM Vol. 2 r3.46 §9.3.3), before the first real AMD machine; and the HWP_STATUS acknowledgement writing 1 to bits 4 and 5 only when CPUID.06H:EAX[16] is set, each with its host tests.
 328. **UMIP is proven on the boot processor only (TASKS item 287, finding A-23, low). Numbered by the coordinating session on 2026-12-11 from TASKS item 287's review (`docs/engineering/REVIEW_2026-12-09_A.md`'s second pass), under the Founder session's rulings of that day (owner item 440); lane A, after the alpha.**
     - **What.** UMIP is held to on every processor, not only on the boot processor: the application processors' checks and the control-state check cover it. A low fix (the Founder session's ruling 7). It is SF-36 in the security register.
 329. **The rest of area A's second pass, as one batch (TASKS item 287: A-21, A-24 to A-33, A-35, A-36, A-38 and A-39). Numbered by the coordinating session on 2026-12-11 from TASKS item 287's review (`docs/engineering/REVIEW_2026-12-09_A.md`'s second pass), under the Founder session's rulings of that day (owner item 440); normal priority, after the alpha, given to lanes in units by the coordinating session.**
@@ -1856,6 +1890,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **After the second change** the coordinating session reads the next ten runs at 80 minutes in the same way. A step that reaches 80, or any reading over 70 minutes, goes to the Founder session with the ways to cut the time: the cryptography known-answer tests on one test thread under coverage, the step split in two, or less measured. The limit is not raised quietly.
     - **2026-12-13: its second change built** by lane C on `claude/lane-c-t333-limits`, from `main` at `3502cf3b`, under the Founder session's word of 2026-12-12 (owner item 440), given through the coordinating session: the step's limit is 80 minutes and the job's 90, by the rule and the readings above, and the step's comment says so. The entry under "Task contracts" holds it. **No person has reviewed it.**
     - **Its second change landed** on `main` on 2026-12-13: PR 412, merge `75d33fd0`, on the Founder session's word (owner item 441). Its run's coverage step took 61 min 33 s on a Xeon 6975P-C, under the new 80-minute limit. The coordinating session's ten readings at 80 start with `main`'s push run at that merge. **No person has reviewed it.**
+    - **Still owed (the records sweep, 2026-12-14):** the coordinating session's ten readings of the coverage step under the 80-minute limit, from `main`'s push run at `75d33fd0` on. A step that reaches 80 minutes, or any reading over 70, goes to the Founder session with the ways to cut the time.
 334. **The alpha's texts say "QEMU only" as an instruction, not a description (low; SF-19 and SF-31; `SECURITY_FINDINGS.md`, the Rulings, 2026-12-12). Numbered by the coordinating session on 2026-12-12, from the Chief Security Architect session's recommendation, which the Founder session accepted under owner item 440; lane D, plan first, documents only, before the alpha's release.**
     - **Why.** The project's own first boot on a real machine is SF-31's and SF-19's deadline, so neither finding holds the alpha. What protects a tester is that build 0 is never started on a computer, since it meets none of the roadmap's "Before a first boot on a machine in scope" list. Today the alpha's texts only describe that: `developer-tools/alpha-package/src/START-HERE.txt` (lines 8 and 9) and `docs/ALPHA_TEST_GUIDE.md` (line 26) say it "starts in QEMU only, and not on a computer itself".
     - **What.** Both say it as a plain instruction: do not start build 0 on a computer itself, only through the alpha's launcher in QEMU, with a one-line reason, that it has none of the protections a real machine needs.
@@ -2705,6 +2740,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 79 | completed | PR 47 |
 | 80 | completed | PR 47 |
 | 81 | completed | PR 47 |
+| 83 | completed | PR 47, merge `1c9c7a96` |
 | 84 | completed | PR 47 |
 | 90 | completed | PR 48 |
 | 92 | completed | PR 50 |
@@ -2717,6 +2753,8 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 99 | completed | PR 90 |
 | 100 | completed | PR 90 |
 | 101 | completed | PR 90 |
+| 102 | completed | PR 115, merge `18de1247` |
+| 103 | completed | PR 308, merge `cbce8655` |
 | 106 | completed | PR 57 |
 | 112 | completed | PR 50 |
 | 113 | completed | batch 18, part 2 |
@@ -2735,6 +2773,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 143 | completed | PR 67 |
 | 144 | completed | PR 67 |
 | 148 | completed | PR 90 |
+| 150 | completed | PR 90, merge `a7e705f0` |
 | 151 | completed | PR 67 |
 | 152 | completed | PR 67 |
 | 153 | completed | PR 90 |
@@ -2754,7 +2793,10 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 171 | completed | PR 67 |
 | 175 | completed | PR 90 |
 | 177 | completed | PR 90 |
+| 182 | completed | PR 271, merge `357531cb` |
 | 183 | completed | PR 90 |
+| 189 | completed | PR 271, merge `357531cb` |
+| 190 | completed | PR 271, merge `357531cb` |
 | 191 | completed | PR 101 |
 | 194 | completed | PR 90 |
 | 196 | completed | PR 90 |
@@ -2768,6 +2810,9 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 211 | completed | PR 122 |
 | 212 | completed | PR 126 |
 | 213 | completed | PR 101 |
+| 214 | completed | PR 309, merge `d5930b5d` |
+| 215 | completed | PR 335, merge `dc90a72e` |
+| 216 | completed | PR 135, merge `24071ccd` |
 | 218 | completed | PR 103 |
 | 219 | completed | PR 103 |
 | 220 | completed | PR 115 |
@@ -2797,19 +2842,28 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 250 | completed | batch 18, part 2 |
 | 251 | completed | PR 126 |
 | 252 | completed | PRs 122 and 123 |
+| 255 | completed | PR 138, merge `136db4c2` |
 | 256 | completed | PR 126 |
+| 259 | completed | PR 138, merge `136db4c2` |
+| 261 | completed | PR 382, merge `3e63367a` |
+| 264 | completed | PR 382, merge `3e63367a` |
 | 266 | completed | PR 135 |
 | 267 | completed | batch 18, part 2 |
 | 268 | completed | PR 421, merge `89df98e9` |
 | 272 | completed | PR 282 |
+| 273 | completed | PR 297, merge `2d356288` |
 | 274 | completed | PR 274, and its CI figures in the records pull request after batch 19 |
 | 276 | completed | PR 274 |
 | 277 | completed | the records pull request after batch 19 |
+| 282 | completed | PR 297, merge `2d356288` |
+| 283 | completed | PR 297, merge `2d356288` |
 | 284 | completed | the records pull request after PR 286 |
 | 278 | completed | PR 274 |
 | 280 | completed | PR 282 |
 | 281 | completed | PR 282 |
+| 285 | completed | PR 297, merge `2d356288` |
 | 286 | completed | the records pull request after PR 297 |
+| 288 | completed | PR 297, merge `2d356288` |
 | 290 | completed | PR 305, merge `e2de4f61` |
 | 291 | completed | PR 310, merge `bb01af54` |
 | 292 | completed | PR 312, merge `56eb1030` |
@@ -2821,8 +2875,10 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 300 | completed | PR 337, merge `89dd6fe2` |
 | 301 | completed | the records PR 341, merge `2d89ec5a`, which put its report and its CL3, CL66 and CL68 figures on `main`; prototype PR 338 not merged, by design |
 | 302 | completed | PRs 396, 404, 408, 410 and 411, merges `85eac19d`, `c0a94438`, `829162b8`, `4ebd9f20` and `a428189d` |
+| 303 | completed | PR 366, merge `8804a3ec` |
 | 304 | completed | the records PR 347, merge `b1f53402`, which put its report on `main`; prototype PR 343 not merged, by design |
 | 305 | completed | PR 393, merge `817f517a` |
+| 306 | completed | PR 368, merge `9727b2c8` |
 | 314 | completed | PR 385, merge `3d469df1` |
 | 315 | completed | PR 385, merge `3d469df1` |
 | 317 | completed | PR 385, merge `3d469df1` |
@@ -18107,7 +18163,7 @@ Numbered by the coordinating session on 2026-12-11; lane C, under that session's
 
 ### 261. The IOMMU's check asks for the virtio network card's entries only where there is one (ADR-0013 R6; found by TASKS item 255's controls C255-26 and C255-27; QA's E2; CLAUDE.md §72)
 
-Numbered by the coordinating session on 2026-12-03, and given to lane A on 2026-12-11. Built by lane A on `claude/lane-a-t261`, cut from `main` at `2d89ec5a`; the code is `061cc671`. Not on `main`. **No person has reviewed it.**
+Numbered by the coordinating session on 2026-12-03, and given to lane A on 2026-12-11. Built by lane A on `claude/lane-a-t261`, cut from `main` at `2d89ec5a`; the code is `061cc671`. **No person has reviewed it.**
 
 | Field | |
 |---|---|
@@ -18182,7 +18238,7 @@ The plant was in the clone only, as the check that the alpha's boot runs expects
 
 ### 264. The record says what a start was doing when it stopped, and when it had too little memory; a large screen's record says why its result is what it is (QA's finding 7 and tests E5 and D9, `QA_REPORT_ALPHA_1.md`; ADR-0013 R5, R6; CLAUDE.md §72)
 
-Numbered by the coordinating session on 2026-12-04, and given to lane A on 2026-12-11. Its plan was accepted that day with conditions M1 to M7. **The words** were lane A's first draft, in its plan; the Founder session decided them under owner item 440 on 2026-12-11, with two changes: the start files' third sentence ends "start it again from the start file, unchanged." in place of the draft's "start it as it came.", and the need is printed rounded up to a whole MiB, not down. The coordinating session then ruled the rest the same day: the kernel compares in KiB, exactly, with a threshold measured at the largest processor count, the least size at which every boot there and above passed every check, set with a margin (below); the last line comes only where the boot stopped or a check failed that is not expected here, so the software processor's X alone never brings it; and the passing boot of the pair never prints the early line. `docs/design/ALPHA_SCREENS.md` has them in its section "(TASKS item 264)". Built by lane A on `claude/lane-a-t264`, cut from item 261's hand-over head `2ee40b2b` with `main` at `4f1fe3c3` and then at `b1f53402` merged in; the code is `1c6d1b91`, and `a7c68a65` corrects two of its comments, on what the threshold rests on. Not on `main`. **No person has reviewed it.**
+Numbered by the coordinating session on 2026-12-04, and given to lane A on 2026-12-11. Its plan was accepted that day with conditions M1 to M7. **The words** were lane A's first draft, in its plan; the Founder session decided them under owner item 440 on 2026-12-11, with two changes: the start files' third sentence ends "start it again from the start file, unchanged." in place of the draft's "start it as it came.", and the need is printed rounded up to a whole MiB, not down. The coordinating session then ruled the rest the same day: the kernel compares in KiB, exactly, with a threshold measured at the largest processor count, the least size at which every boot there and above passed every check, set with a margin (below); the last line comes only where the boot stopped or a check failed that is not expected here, so the software processor's X alone never brings it; and the passing boot of the pair never prints the early line. `docs/design/ALPHA_SCREENS.md` has them in its section "(TASKS item 264)". Built by lane A on `claude/lane-a-t264`, cut from item 261's hand-over head `2ee40b2b` with `main` at `4f1fe3c3` and then at `b1f53402` merged in; the code is `1c6d1b91`, and `a7c68a65` corrects two of its comments, on what the threshold rests on. **No person has reviewed it.**
 
 | Field | |
 |---|---|

@@ -2496,6 +2496,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - `d7fb785a`: the reader, in `developer-tools/xtask/src/signer_overflow.rs` alone; no line of `main.rs` changed;
       - then the records;
       - `791418e2`: every section directive ends the open function (SF-43, below);
+      - then its records;
+      - `0a8f478a`: inside a function, only a listed directive keeps it open (SF-43's third case, below);
       - then its records.
     - **What changed.** TASKS item 339's reader takes its functions from the label boundaries that TASKS item 347's reading uses.
       - **References:** each overflow-panic reference is filed under the function whose body holds it, so a function with no `.seh_proc` line, a leaf, is named for itself.
@@ -2533,8 +2535,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The coordinating session's read, and SF-43.** The coordinating session read the change on 2026-12-14 against three cases built to pass wrongly: two held, one did not, and its fix is `791418e2`.
       - **The case that did not hold** was in the function-boundary reader TASKS item 347 wrote, which is on `main`. It ended the open function only at a section that is not text. So after a switch to another text section, an instruction before that section's first label was filed under the function before it.
       - **Built so,** with that function one a core pin lists and the instruction a call of core's overflow panic at the pinned place, the overflow check passed it. This item would have carried it into the overflow check.
-      - **Why it is low:** it was found by reading, not by a failure, and no compiler output seen has an instruction between a section directive and a label.
-      - **SF-43, Low:** the Chief Security Architect numbered it "the signer checks' function boundaries can pass a constructed listing". SF-43 covers both of the reader's known wrong passes: the leaf with no `.seh_proc` line, seen in the real Windows build in TASKS item 347's first-run stop (finding 8A), where it holds no overflow reference, and fixed by `d7fb785a`; and this case, found by reading, which no compiler output seen holds.
+      - **Why it is low:** it was found by reading, not by a failure, and no compiler output seen has an instruction between a section directive and a label: in the compiler's output, a label follows each section directive before any instruction.
+      - **SF-43, Low:** the Chief Security Architect numbered it "the signer checks' function boundaries can pass a constructed listing". SF-43 covers the reader's three known wrong passes, kept apart: the leaf with no `.seh_proc` line, seen in the real Windows build in TASKS item 347's first-run stop (finding 8A), where it holds no overflow reference, and fixed by `d7fb785a`; this case, found by reading, which no compiler output seen holds; and the third, below: Mach-O's shorthand section switches, found by reading, which no real listing holds.
       - **No person has reviewed it.**
     - **The fix (`791418e2`):** every section directive ends the open function, to text or not, so such an instruction is refused as outside every function.
     - **SF-43's regression check:** two controls, by name, each passing before and refused after.
@@ -2548,6 +2550,31 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 
       There are 33 module tests now, all passing, and Clippy is clean.
     - **The lines did not move.** The check alone at `791418e2`, cold and warm (turn R), printed TASKS item 339's three lines and TASKS item 347's three hashing lines identical, line for line, to `d7fb785a`'s. No real listing was refused.
+    - **The coordinating session's second read, and SF-43's third case.** The coordinating session read `791418e2` on 2026-12-14, before pushing it, and found one more way to pass wrongly. The Founder session ruled its fix (owner item 440).
+      - **The case:** `791418e2` ended the open function at each section directive the reader knows. Mach-O's assembler also takes shorthand section switches the reader did not know, such as `.const`, `.cstring`, `.literal4`, `.literal8`, `.literal16`, `.const_data` and `.zerofill`. So on `aarch64-apple-darwin`, a function, then `.const`, then a call of an overflow panic at a pinned place was filed under that function and passed.
+      - **Why it is low:** it was found by reading, and no real listing holds it: the compiler writes the full section form, `.section __TEXT,__const`, which the reader knows.
+      - **SF-43:** this is its third case, kept apart from the other two.
+      - **No person has reviewed it.**
+    - **The fix (`0a8f478a`): the list goes the other way round, and fails closed.**
+      - **The rule:** inside an open function, a directive keeps it open only if it is on a closed list, `IN_BODY_DIRECTIVES`. Any other directive ends the function, as a section directive does, so an instruction after it and before the next label is refused as "an instruction outside every function". Labels, assignments and the section directives the reader knows are handled as before.
+      - **The closed list** was taken on 2026-12-14 by a script from the six real listings `check` emits, the signer's and `intuence-crypto`'s on the three host triples: every directive that stands in a function's body before its last instruction. It holds 22, all frame and unwind information or alignment, none of which moves the location. The code records each with the triples it was seen on:
+        - on all three: `.p2align`;
+        - on macOS and Linux: `.cfi_def_cfa_offset`, `.cfi_lsda`, `.cfi_offset`, `.cfi_personality`, `.cfi_restore` and `.cfi_startproc`;
+        - on macOS only: `.cfi_def_cfa`, `.cfi_remember_state`, `.cfi_restore_state` and `.cfi_same_value`;
+        - on Linux only: `.cfi_adjust_cfa_offset` and `.cfi_def_cfa_register`;
+        - on Windows only: `.seh_endepilogue`, `.seh_endprologue`, `.seh_handler`, `.seh_proc`, `.seh_pushreg`, `.seh_savexmm`, `.seh_setframe`, `.seh_stackalloc` and `.seh_startepilogue`.
+      - **Not listed:** the directives seen only after a body's last instruction, `.cfi_endproc`, `.seh_endproc`, `.size`, `.loh`, `.type`, `.globl`, `.def`, `.scl` and `.endef`. They end the function, and nothing of it follows them.
+      - **What it shows, and what it does not:** the list refuses a directive the reader does not know inside a function. It does not show that no other way of misfiling exists.
+      - **The list follows the toolchain.** A compiler upgrade (CLAUDE.md §15) that writes a new directive inside a function makes the check refuse, visibly, until someone judges the directive and adds it to the list. That is the behaviour wanted, and the cost later.
+    - **Its tests and controls,** by name:
+      - `a_mach_o_shorthand_section_switch_ends_the_function_and_what_follows_it_is_refused`: the coordinating session's `.const` case, then the other shorthands. No core pin exists on macOS, so the case uses the place pinned on every target, the transform's position counter. The same listing without `.const` is read and judged with nothing refused.
+        - **Before:** the reader at `791418e2`, with only this test and the next appended, run in scratch (turn U, undone, never committed), failed at the `.const` assertion. The reading came back `Ok`, with the stray call filed under the function, and the judge's line said "0 refused".
+        - **After:** at `0a8f478a` it is refused as "an instruction outside every function", and so is each other shorthand.
+      - `a_directive_not_on_the_closed_list_ends_the_function`: `.nosuchdirective`, then an instruction, refused in ELF's and COFF's forms. It shows the rule, not the list. In the same scratch run, the reader at `791418e2` took it, and the test failed at its first assertion.
+      - `every_directive_on_the_closed_list_keeps_its_function_open`: each listed directive, inside a function and before an instruction, keeps it open; each is listed once, with triples of the check's own, and none is a section directive the reader knows.
+
+      There are 36 module tests now, all passing. Clippy is clean, after one `useless_format` in the new tests was fixed (turns U and U2).
+    - **The six lines did not move.** At `0a8f478a` the check alone, cold (16 s) and warm (11 s) in turn V, printed the six as this item's head prints them: TASKS item 339's three, as this item changed them above, and TASKS item 347's three hashing lines. They are identical, line for line, to turn R's at `791418e2`. No real listing was refused, so each listed directive keeps its function open on the real listings.
 356. **`profile_merge`'s tests write their lines of counts to the real standard output, where CI's coverage log shows them among the merges (low; CLAUDE.md §72; TASKS items 349 and 353). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from PR 447's coverage job; lane C, after TASKS item 353 lands, plan first.**
     - **What was seen.** In run 49181708023's coverage job (151296254948), two "profile merge:" lines appear at 23:59:10Z among xtask's own test lines, before any merge of coverage data, and one of them says "failed". They come from `profile_merge`'s tests `an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged` and `only_unreadable_profiles_still_fail`, which call `merge`. It writes to standard output directly, which the test harness does not capture.
     - **Why it matters.** A reader of a later log could take the "failed" line for a merge of coverage data that failed.

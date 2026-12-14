@@ -2209,6 +2209,102 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What was seen.** The host signer hashes its secrets through `intuence-crypto`: SHA-512 over the Ed25519 seed (RFC 8032), and SHAKE256 over ML-DSA's seed and its secret K (FIPS 204). Those functions compile in that crate, with its settings. Item 339's check reads only the signer crate's own code, and the §59 lint only the Ed25519 signer's, so a branch or an overflow check on a secret value there, from a later compiler or a later edit, would go unseen. No leak is shown, but the property is unproven.
     - **What.** The checks read the functions of `intuence-crypto` to which the signer passes a secret, in release machine code for each architecture that signs, as item 339 reads the signer's own: no overflow check on a secret-derived value, each check on a public value pinned by its location, and the branch count the §59 lint keeps. Its control is a planted overflow check on a hash state word (role 16, SF-40). Hashing of public material stays out: the verifier, the Merkle trees and the image digests.
     - **Pins.** Every pin comes to the Founder session for its word, as for item 339.
+    - **Planned and ruled on 2026-12-13.** Lane A's plan (SHA-256 `9bbe15d3…`) was accepted by the Founder session (owner item 440), with five conditions:
+      1. the first run stops before any commit, and sends, per triple, every call into `intuence-crypto` with its class, every function read and why, every overflow place and every branch count;
+      2. the dependency test covers every route, each with a control in a manifest copy, and `[dev-dependencies]` stay allowed;
+      3. C1, C2 and C3 are shown by name on all three triples, with the check's own error lines, beside the host tests;
+      4. the limits are as the plan words them, with the coordinating session's strengthening;
+      5. CL79 gives the emission's time per triple, cold and warm, and `check`'s before and after, on this Mac and on CI.
+    - **The first run's stop** (SHA-256 `072c417a…`; `bcc3cd8a…` once its dates were corrected to UTC, the only change) had the Founder session's word on 2026-12-13 (owner item 440): the eight calls and their classes, the 30 counts, and an empty pin list for the hashing code.
+    - **Done on `claude/lane-a-t347`,** cut from `main` at `fea062f1`. **No person has reviewed this change.** The commits:
+      - `d9420cac`: the check, in `developer-tools/xtask/src/signer_overflow.rs` alone. No line of `main.rs` changed;
+      - `0bf89e4a`: a funclet is read with its function, and a function whose name is not read fails the check only if it is reached. This is control C1's finding, below;
+      - `84a0fece`: a host test that holds the reading's call graph complete;
+      - then the records.
+    - **What changed.** `signer_overflow::check()`, called from `no_panic_check` as before, now makes two readings on each host triple: TASKS item 339's, whose printed lines are unchanged, and this one.
+      - **The calls.** Every reference the signer's release code makes to a function of `intuence-crypto`, in its instructions or its data, is a call. A list classifies each as secret-taking or public-only, with its reason. A call not on the list fails the check, and so does a listed call that is not made.
+      - **The code read.** `intuence-crypto`'s release assembly is emitted for the triple as the signer's is, with the same flags, into a target directory of its own. It is read from each secret-taking call, through the crate's own references and its aliases, to every function of that assembly they reach. A function of `intuence-crypto` compiled into the signer's own code would be read too.
+      - **The criteria,** in each function read:
+        - an overflow panic needs a pin, in TASKS item 339's form; the list is empty;
+        - its conditional branches must equal the count kept for that triple, either way: on x86-64 every `j<cc>`, and on aarch64 `b.<cc>`, `bc.<cc>`, `cbz`, `cbnz`, `tbz` and `tbnz`;
+        - a call or jump through a register must go to symbols the function loads into that register from the GOT.
+      - **The names.** Functions are named by their v0 paths without crate disambiguators, which differ from one triple's build to another's. The reader of those names was written for this task from the rustc book's "v0 Symbol Format" page, as Rust 1.100.0's book has it, read on 2026-12-13. It reads every example on that page.
+      - **TASKS item 339's code.** Its reading of an overflow reference and its judging of places became helpers that the two readings share, with the same messages.
+    - **What it reads today,** the same on the three triples, by the Founder session's word:
+      - **Eight calls.** Secret-taking: SHA-512's one-shot digest, update and finalize; SHAKE256's update and finalize; and the SHAKE reader's squeeze. Public-only: SHAKE128's update and finalize.
+      - **An alias.** In the machine code, SHAKE256's update is SHA3-256's update, since the two have one rate, and the check follows it.
+      - **Ten functions read:** the bodies of the six secret-taking calls (SHA3-256's update for SHAKE256's); SHA-512's compression function; the block buffer's update at the 136-byte rate, with the sponge's absorb; the sponge's finish at that rate; and the Keccak-f[1600] permutation.
+      - **No overflow place,** in them or anywhere in the crate's assembly.
+      - **The kept branch counts:** 35 on macOS, and 37 each on Windows and Linux, in ten rows. Every branch compares a length, a buffer's position, a block or round counter, the rate or the output length.
+      - **No copies.** Nothing of the crate is compiled into the signer's own code.
+    - **The alias case** (the Founder session's condition). If the compiler stops emitting SHAKE256's update and SHA3-256's as one, the check fails: SHAKE256's update is read with no count kept, and SHA3-256's count is kept for a function no longer read. The host test `shake256_s_update_read_apart_from_sha3_256_s_fails_until_it_is_kept` holds this. Its control is the merged form, which passes.
+    - **The dependency test** (`the_signer_depends_on_intuence_crypto_alone_through_every_route_and_it_on_nothing`) holds:
+      - that the signer's manifest declares exactly `intuence-crypto`, from the workspace and with no other setting, through each of these routes:
+        - `[dependencies]`;
+        - `[build-dependencies]` and its `_` form;
+        - a target's dependencies and build dependencies, in header, table and dotted forms;
+        - no optional dependency;
+      - that `intuence-crypto` declares no dependency;
+      - that the workspace's entry for it is its path alone;
+      - and that neither crate has a build script.
+
+      `[dev-dependencies]` stay allowed. Its controls are each a copy of a manifest:
+      - 12 that fail and 2 that pass, for the signer;
+      - 2 that fail and 1 that passes, for `intuence-crypto`;
+      - 2 that fail, for the workspace's entry.
+    - **What was run,** inside the machine's turn, under Rust 1.100.0 on the development Mac (Apple M1 Max, on AC power). The check alone ran through a scratch-only command in a scratch worktree, never committed.
+      - **The first run** (turn B, before any commit): the stop above.
+      - **At `d9420cac`** (turn F):
+        - `check` in full, which passed with 4,279 tests;
+        - the quick gates (the keeper's fixed script, its hash checked first) and the product-name gate, which passed;
+        - the controls, of which C2 and C3 were refused. C1 did not reach its refusal: see "A fault C1 found".
+      - **At `0bf89e4a`** (turn H):
+        - the controls, each refused on all three triples, as below;
+        - `check` in full, which passed with 4,280 tests;
+        - the quick gates and the product-name gate, which passed.
+      - **At `84a0fece`** (turn I): the module's 27 host tests, and Clippy with `-D warnings`.
+    - **A fault C1 found, fixed in `0bf89e4a`,** and accepted by the Founder session (owner item 440) on the conditions met here.
+      - **What happened.** On Windows, C1's plant made `intuence-crypto`'s HMAC constructor and finalize, which the signer never calls, unwind through cleanup funclets. The reading refused every function of the crate whose name is not a v0 symbol, so it stopped there, before it judged anything. A change to code the signer never reaches would have failed the check.
+      - **(a), funclets.** A COFF funclet is now read with its function, as `<path>::{funclet#N}`, with a count of its own to keep. A funclet of a function not read is not read.
+      - **No function read has a funclet on any triple.** At `0bf89e4a`, each triple's `intuence-crypto` assembly has 61 functions, every one named by a v0 symbol and none of them a funclet (the positive run). So the 30 kept counts are unchanged.
+      - **(b), names not read.** A function of the crate whose name is neither a v0 path nor a funclet's now fails the check only if a function read reaches it.
+      - **(b)'s premise, as the Founder session named it: the reading's call graph is complete.** It is complete because every call or jump through a register or through memory is refused, unless the register is loaded from the GOT with a named symbol, which the reading then follows. If that refusal is ever loosened, (b) falls with it.
+      - **The host tests:**
+        - `a_function_whose_name_is_not_read_fails_the_check_only_if_reached`;
+        - `the_call_graph_is_complete_so_a_function_not_read_is_reached_by_no_route_unrefused`, which refuses such a function reached by a call, a jump, the GOT or an address called through a register, and refuses a call through memory or through a register no GOT load wrote; its controls, the function not reached and a call through the GOT to a named external symbol, pass;
+        - for the funclet's reading, `functions_and_aliases_are_read_in_each_object_format`.
+      - **TASKS item 355** may reuse this reader for TASKS item 339's reading.
+    - **Its controls,** each planted in a scratch worktree at `0bf89e4a`, undone and never committed, through a scratch-only command that runs the check alone (turn H). The check's own error lines are in the hand-over. Each control was refused on all three triples:
+      - **C1** (role 16's): in SHA-512's rounds, one working variable's wrapping add is made a plain `+`. Refused on each triple, Windows included, with an overflow panic at the plant's place in SHA-512's source, not pinned on that triple, and the compression function's count of 3 conditional branches where 2 are kept;
+      - **C2:** in SHA-512's rounds, a branch on one bit of a working variable, with its two arms kept apart by `black_box`. Refused on each triple, with the compression function's count of 3 where 2 are kept;
+      - **C3** (the form): the Ed25519 signer hashes its seed with SHA3-256's digest as well. Refused on each triple, as a call into `intuence-crypto` that is not classified, and as a function read with no count kept;
+      - **the positive runs,** cold and warm: 0 refused on each triple.
+    - **CL79** (its ledger row), measured on the development Mac:
+      - **The crate's emission alone,** per triple (turn A): macOS 2.23 s cold and 2.15 s warm, Windows 2.20 s and 2.11 s, and Linux 2.21 s and 2.04 s.
+      - **The check alone,** with both readings on the three triples: 13 s warm.
+      - **`check`'s whole time,** in one scratch worktree, with the base and the head alternating over six turns:
+        - the base: 1,484 s on its first run, in a tree only partly built, then 1,325 s and 1,314 s;
+        - the head: 1,393 s at `d9420cac`, 1,392 s at `0bf89e4a` and 1,318 s at the records' commit `b79c28de`.
+
+        The head's runs spread over 75 s, and its last took 4 s more than the base run just before it. So no cost beyond the check alone's 13 s is established.
+      - **CI's `check` job** took 1,966 s on `main` at `fea062f1` (run 49159915339). The time after comes from the pull request's first run.
+    - **Limits,** as the plan words them, with the coordinating session's strengthening:
+      - **Code inlined into the signer.** The branches of `intuence-crypto` code inlined into a signer function count with that function, and this item keeps no count for it. The §59 lint counts the Ed25519 signer's functions, on the host only. The overflow checks of such code are TASKS item 339's, in any file, and none appears there today.
+      - **Copies in the packer and xtask are not read.** Dependencies run one way, so the signer cannot reach them, and the dependency test holds that. Lane C's count for TASKS item 346 found the packer's and xtask's `intuence-crypto` copies to be only constructors and `Debug` methods, never update or finalize. For xtask's SHA-512 copy, its call site lies in a closed body, which was not read.
+      - **Not read:**
+        - the C library's copy and fill routines (`memcpy` and `memset`, or `bzero` on macOS);
+        - the compiler's builtins;
+        - bounds checks;
+        - memory indexed by a secret.
+      - **A branch count is coarse.** A branch added and another removed in the same function cancel.
+      - **The release profile only.** TASKS item 346 builds both crates in dev as release does.
+      - **The code read is a build of its own.** It is `intuence-crypto`'s own build with the same profile and flags, not the bytes linked into the signer: cargo passes the emit flag only to the package it is asked to build.
+      - **Funclets are COFF's only,** which is Windows' form. On the other two triples, unwinding uses tables, not code of its own.
+      - **The rule on calls through a register,** and so (b)'s premise, does not see an instruction that writes the register without naming it as an operand.
+      - **Nothing measures time.**
+      - **The kept counts follow the toolchain:** a Rust upgrade (CLAUDE.md §15) reads them again.
+    - **A disclosure, accepted as disclosed** (the Founder session, owner item 440). While building, lane A ran one search over the whole of `developer-tools/xtask/src/main.rs` (blob `056c7224`) for two patterns, not through the NR-restricted guard. It printed lines 70 and 9124, both outside every closed body, but the patterns were tested inside closed bodies, which the Founder session's ruling of 2026-12-13 forbids. Every later read of that file went through the guard.
+    - **Found while building:** TASKS item 339's reader knows a Windows function only by its `.seh_proc` line. That is TASKS item 355.
 348. **The host signer's hashing leaves its secrets recoverable in memory, and two records promise more (low, Medium under SF-39's condition; CLAUDE.md §59; SF-41; TASKS items 346 and 347). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane A's finding while planning item 347 and role 16's reading; lane A, after item 347, plan first.**
     - **What was seen.** The host signer hashes its secrets through `intuence-crypto`'s general update and finalize: SHA-512 over the Ed25519 seed and the nonce's secret prefix, and SHAKE256 over ML-DSA's seed and K. That crate has a secret path of its own, which overwrites SHA-512's message schedule after each block, but it is private to the crate, so the signer cannot reach it. Any sixteen consecutive words of SHA-512's schedule give back the block (FIPS 180-4 §6.4.2), so the schedule of a block holding the Ed25519 seed or the nonce's secret prefix stays on the stack. ADR-0016 R9's Z2 and S59-10 promise more than that path gives.
     - **Role 16's reading** (SF-41, documents only, 2026-12-13): a finding of its own, about wiping, not branching; Low while only test keys pass, and Medium under SF-39's condition.

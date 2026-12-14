@@ -4,9 +4,10 @@ The home page says what Intuence Operating System is, what it does today and doe
 to take part. Below that, and on the other pages, is the index of files.
 
 - **Its words** are in `home_page` in `build.py`. Each claim is one that the repository's README,
-  `docs/STATUS.md`, `docs/AUTHORSHIP.md` or ADR-0009 makes. The three goals and each one's "Today" line are
-  the README's, from its section "Why Intuence Operating System". When one of those changes, change the
-  page with it: nothing checks that they agree.
+  `docs/STATUS.md`, `docs/AUTHORSHIP.md` or ADR-0009 makes. The three goals are the README's, from its
+  section "Why Intuence Operating System", and each one's "Today" line is shortened from the README's:
+  it leaves out some of what the README says is built, and adds nothing. When one of those changes,
+  change the page with it: nothing checks that they agree.
 - **Its figures** are read from the first table of `PROGRESS.md` at each build. If the table is not as
   `cargo xtask progress` writes it, the page gives no figures and links to `PROGRESS.md`.
 - **Its name** is Intuence Operating System (owner items 519 to 522), with the Intuence wordmark and icon. Public pages used
@@ -43,7 +44,7 @@ browser.
 - **A budget for the home page:** 100 KiB for its HTML, the stylesheet and the two images together,
   before compression, and 20 KiB for the stylesheet alone. Each build prints the home page's weight. A
   build over the budget says so in a warning and still publishes, as a file that grew too large does.
-  Measured on 2026-12-14 at `dc22ec21`: 72,426 bytes (HTML 14,997, stylesheet 10,995, the wordmark
+  Measured on 2026-12-14 at `dc22ec21`: 72,468 bytes (HTML 15,006, stylesheet 11,028, the wordmark
   43,567 and the icon 2,867).
 - **Seen, not measured by a tool:** the pages were looked at in one browser engine (Chromium, in the
   Claude desktop app's browser pane) at 1280 and 375 CSS pixels wide, in both colour schemes. No screen

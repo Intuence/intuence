@@ -151,15 +151,15 @@ border-radius:999px;background:var(--brand-2);font-size:.88rem;font-weight:600}
 @media(max-width:60rem){.hero-grid{grid-template-columns:minmax(0,1fr)}}
 
 .snap{padding:1.4rem 1.5rem;border:1px solid var(--brand-line);border-radius:1.25rem;background:var(--brand-2);
---done:var(--cream);--built:#cbc4ff;--part:#8a7bff;--rest:#2a10d8}
+--done:var(--cream);--built:#dcd7ff;--part:#a195ff;--rest:#2a10d8}
 .snap h2{font-size:1.05rem;font-weight:700;letter-spacing:0}
 .snap p{margin:.35rem 0 1.1rem;color:var(--cream-soft);font-size:.93rem;line-height:1.5}
 .snap a{color:var(--cream);font-size:.95rem;font-weight:600}
-.bar{display:block;width:100%;height:.8rem;overflow:hidden;border-radius:999px}
+.bar{display:block;width:100%;height:.8rem;overflow:hidden;border-radius:999px;box-shadow:0 0 0 1px var(--cream-soft)}
 .bar .done{fill:var(--done)}.bar .built{fill:var(--built)}.bar .part{fill:var(--part)}.bar .rest{fill:var(--rest)}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem 1.25rem;margin:1.1rem 0 1.2rem}
 .stats dt{display:flex;align-items:center;gap:.5rem;color:var(--cream-soft);font-size:.86rem}
-.stats dt i{flex:none;width:.7rem;height:.7rem;border-radius:.22rem;box-shadow:inset 0 0 0 1px var(--brand-line)}
+.stats dt i{flex:none;width:.7rem;height:.7rem;border-radius:.22rem;box-shadow:0 0 0 1px var(--cream-soft)}
 .stats i.done{background:var(--done)}.stats i.built{background:var(--built)}.stats i.part{background:var(--part)}
 .stats i.rest{background:var(--rest)}
 .stats dd{display:flex;align-items:baseline;gap:.5rem;margin:.1rem 0 0;font-variant-numeric:tabular-nums}
@@ -489,10 +489,10 @@ def home_page(figures, count, files):
         total = sum(int(number.replace(",", "")) for _, number, _ in figures)
         stats = "".join(f'<div><dt><i class="{kind}"></i>{state}</dt><dd><b>{number}</b> <span>{share}%</span></dd></div>'
                         for kind, (state, number, share) in zip(kinds, figures))
-        counted = f'''<aside class="snap" aria-labelledby="counted"><h2 id="counted">Requirements</h2>
+        counted = f'''<div class="snap" role="group" aria-labelledby="counted"><h2 id="counted">Requirements</h2>
 <p>The progress page counts {total:,} requirements. This is how many are in each state, at this build.</p>
 <svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bar}</svg>
-<dl class="stats">{stats}</dl><a href="{doc}PROGRESS.md">Read the progress page</a></aside>'''
+<dl class="stats">{stats}</dl><a href="{doc}PROGRESS.md">Read the progress page</a></div>'''
     return f'''<section class="hero"><div class="wrap">
 <img src="{BASE_URL}intuence-wordmark.png" width="2000" height="500" alt="Intuence">
 <div class="hero-grid"><div><p class="pill">In early development: nothing to download yet</p>

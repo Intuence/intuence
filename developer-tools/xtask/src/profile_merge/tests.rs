@@ -162,13 +162,19 @@ fn an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged() {
         )
     );
     let readable_only = p.dir.join("a-readable-only.profdata");
+    let mut readable_lines = Vec::new();
     assert!(
-        merge(
+        merge_to(
             &p.tool,
-            &arguments(&readable_only, &[&p.good[0], &p.good[1]])
+            &arguments(&readable_only, &[&p.good[0], &p.good[1]]),
+            &mut readable_lines,
         )
         .unwrap()
         .is_empty()
+    );
+    assert_eq!(
+        String::from_utf8(readable_lines).unwrap(),
+        "profile merge: 2 profiles merged, 0 left out as unreadable, of 2 profiles given\n"
     );
     let counts = shown_counts(&p.tool, &with_plants);
     assert!(counts.contains("Total functions: 1"), "{counts}");
@@ -203,16 +209,26 @@ fn the_default_mode_fails_on_the_same_profiles() {
     assert!(said.contains("no profile can be merged"), "{said}");
 }
 
-/// (c) Every input unreadable: the merge still fails, as before.
+/// (c) Every input unreadable: the merge still fails, as before, and writes its one line of
+/// failure to the writer it is given. The exit status's words are the platform's.
 #[test]
 fn only_unreadable_profiles_still_fail() {
     let p = profiles();
-    let failed = merge(
+    let mut lines = Vec::new();
+    let failed = merge_to(
         &p.tool,
         &arguments(&p.dir.join("c.profdata"), &[&p.half, &p.quarter]),
+        &mut lines,
     )
     .expect_err("a merge of unreadable profiles only");
     assert!(failed.contains("llvm-profdata merge failed"), "{failed}");
+    let written = String::from_utf8(lines).unwrap();
+    assert_eq!(written.lines().count(), 1, "{written}");
+    assert!(
+        written.starts_with("profile merge: failed (")
+            && written.ends_with(", of 2 profiles given\n"),
+        "{written}"
+    );
 }
 
 /// (d) Readable profiles only: nothing is left out, and nothing is said of the figures.
@@ -239,7 +255,8 @@ fn readable_profiles_leave_nothing_out() {
 fn a_failure_mode_from_the_caller_is_refused() {
     let p = profiles();
     for mode in ["--failure-mode=any", "-failure-mode=warn", "--failure-mode"] {
-        let refused = merge(
+        let mut lines = Vec::new();
+        let refused = merge_to(
             &p.tool,
             &[
                 OsString::from("-o"),
@@ -247,9 +264,12 @@ fn a_failure_mode_from_the_caller_is_refused() {
                 OsString::from(mode),
                 p.good[0].clone().into_os_string(),
             ],
+            &mut lines,
         )
         .expect_err(mode);
         assert!(refused.contains("sets a failure mode"), "{refused}");
+        // A refusal writes nothing.
+        assert!(lines.is_empty(), "{mode}: {lines:?}");
     }
 }
 
@@ -350,4 +370,105 @@ fn the_profiles_given_are_counted_from_the_arguments() {
         0
     );
     assert_eq!(inputs_given(&args(&["-o", "out"])), 0);
+}
+
+/// What in `source` would write to the real standard output when a test runs (TASKS item 356),
+/// each with its line. The test harness captures `print!` and `println!`, not these:
+/// - a call of `merge(`, which writes its lines to standard output (`.merge(`, a method, is
+///   another's);
+/// - a free `stdout(` or `stderr(`, as in `io::stdout()`, rather than a method of that name;
+/// - `.status(` or `.spawn(`, whose child inherits the standard output, in a statement with no
+///   `.stdout(` before it. `.output()` captures the child's.
+///
+/// A statement runs from the last `;`, `{` or `}` before the call. Comments and strings are not
+/// code, so a word in them is no call. What it does not see: a helper in another module that a
+/// test calls and that writes to the real standard output, and a child's inherited standard
+/// error.
+fn real_output_calls(source: &str) -> Vec<(usize, String)> {
+    let tokens = crate::lex::tokens(source);
+    let mut found = Vec::new();
+    let mut statement = 0;
+    for (at, token) in tokens.iter().enumerate() {
+        if token.is_punct(';') || token.is_punct('{') || token.is_punct('}') {
+            statement = at + 1;
+            continue;
+        }
+        let called = tokens.get(at + 1).is_some_and(|next| next.is_punct('('));
+        let before = at.checked_sub(1).map(|before| &tokens[before]);
+        let method = before.is_some_and(|before| before.is_punct('.'));
+        if !called || before.is_some_and(|before| before.is_ident("fn")) {
+            continue;
+        }
+        let line = crate::lex::line_of(source, token.start);
+        if !method
+            && ["merge", "stdout", "stderr"]
+                .iter()
+                .any(|name| token.is_ident(name))
+        {
+            found.push((line, format!("`{}(`", token.text)));
+        } else if method && (token.is_ident("status") || token.is_ident("spawn")) {
+            let kept = tokens[statement..at].windows(3).any(|three| {
+                three[0].is_punct('.') && three[1].is_ident("stdout") && three[2].is_punct('(')
+            });
+            if !kept {
+                found.push((
+                    line,
+                    format!(
+                        "`.{}(` with no `.stdout(` before it in its statement",
+                        token.text
+                    ),
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// TASKS item 356: no test here writes to the real standard output, which the harness does not
+/// capture and CI's coverage log shows. Two lines of `merge`'s were seen there, one of them
+/// "failed", among the lines of the merges of coverage data.
+#[test]
+fn no_test_here_writes_to_the_real_standard_output() {
+    assert_eq!(
+        real_output_calls(include_str!("tests.rs")),
+        Vec::<(usize, String)>::new()
+    );
+}
+
+/// Its control: each way to the real standard output is found by its line; the ways that keep it,
+/// and the same words in a string or a comment, are not.
+#[test]
+fn a_write_to_the_real_standard_output_is_found() {
+    let planted = r#"fn planted() {
+    let a = merge(&p.tool, &args);
+    let b = super::merge(&p.tool, &args);
+    io::stdout().write_all(b"x").unwrap();
+    let out = std::io::stdout();
+    let e = std::io::stderr();
+    Command::new("x").status().unwrap();
+    Command::new("x").spawn().unwrap();
+    let kept = merge_to(&p.tool, &args, &mut lines);
+    let c = Command::new(t).stdout(Stdio::null()).status();
+    let d = Command::new(t)
+        .arg("y")
+        .stdout(Stdio::null())
+        .status();
+    let o = Command::new("x").output();
+    let s = "merge( and Command::new(x).status() and io::stdout()";
+    // merge(&p.tool) and Command::new("x").spawn()
+    let f = out.status.success();
+}"#;
+    let no_stdout = "with no `.stdout(` before it in its statement";
+    assert_eq!(
+        real_output_calls(planted),
+        [
+            (2, "`merge(`".to_string()),
+            (3, "`merge(`".to_string()),
+            (4, "`stdout(`".to_string()),
+            (5, "`stdout(`".to_string()),
+            (6, "`stderr(`".to_string()),
+            (7, format!("`.status(` {no_stdout}")),
+            (8, format!("`.spawn(` {no_stdout}")),
+        ]
+    );
 }

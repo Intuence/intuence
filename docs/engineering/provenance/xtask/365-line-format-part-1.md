@@ -8,7 +8,7 @@
 - **Architecture decision:** none; TASKS item 365 part 1, under the Founder session's word (owner item 440), on lane A's plan `t365-part1-plan.md` (SHA-256 `e66a6c14…5913`), accepted with its five further cases on 2026-12-14.
 - **Source dependencies:** unchanged.
 - **Toolchain requirements:** unchanged. The assembling check used the Command Line Tools' clang outside the build; nothing in the build uses it.
-- **Code review:** no person has reviewed it.
+- **Code review:** before the push, the coordinating session read the rule against a wrong pass, and the Founder session read it before its word (owner item 441); neither found a fault. No person has reviewed it. This field was brought up to date by the coordinating session.
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
 - **Test evidence:** the module's 51 host tests, all passing. Among them:
   - the seven controls, each read `Ok` by the reader at `61550d86` in scratch and refused after;

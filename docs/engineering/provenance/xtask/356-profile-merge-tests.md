@@ -6,7 +6,7 @@
 - **Architecture decision:** none; TASKS item 356 under the Founder session's word (owner item 440), on the plan `t356-plan.md`, with a static check (Q1), the line's three forms (Q2), and the coordinating session's addition for child processes.
 - **Source dependencies:** unchanged.
 - **Toolchain requirements:** unchanged.
-- **Code review:** no person has reviewed it.
+- **Code review:** before the push, the coordinating session read the check against a wrong pass and found one (`Stdio::inherit()`), fixed in `a771eb67`; the Founder session read the change before its word (owner item 441). No person has reviewed it. This field was brought up to date by the coordinating session.
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
 - **Test evidence:** 11 tests of `profile_merge` (2 new) and 49 of the provenance module (1 new), passing with the rest of `xtask`'s; the live run of `profile_merge`'s tests with `--nocapture`, whose standard output held two "profile merge:" lines on `main` at `cc5effd6` and none on the branch; the 31 quick gates and `cargo xtask check` once before it landed.
 - **Known external firmware/data dependencies:** none.

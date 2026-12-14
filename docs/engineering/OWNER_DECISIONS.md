@@ -3997,3 +3997,30 @@ The Founder session agreed, and asked: "Retire all nine tiers and suggest $10 as
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1; item 440 (part 4: money and public statements are yours); items 466 and 549. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### CLAUDE.md §6: a later task's provenance in an entry file of its own (item 552): your words, 2026-12-14
+
+The Founder session asked you, with the present sentence of §6 and lane C's wording for it beside it (TASKS item 360's plan):
+
+> "May CLAUDE.md §6 change to that wording: yes, change §6, or keep §6 as it is?"
+
+You answered, in the Founder session:
+
+> "Yes, change §6"
+
+Before it edited CLAUDE.md, the coordinating session asked you in its own session, quoting both wordings: "May I prepare CLAUDE.md revision 7.12, changing §6's sentence … as a records PR the Founder merges after its full check?". You chose:
+
+> "Yes, prepare 7.12 (Recommended)"
+
+| # | Question | Answer |
+|---|---|---|
+| 552, answered in the Founder session | May CLAUDE.md §6 change to that wording: yes, change §6, or keep §6 as it is? | **"Yes, change §6"** |
+| 552, answered in the coordinating session | May I prepare CLAUDE.md revision 7.12, changing §6's sentence, as a records PR the Founder merges after its full check? | **"Yes, prepare 7.12 (Recommended)"** |
+
+- **The sentence before:** "Keep these fields in a table with one row per crate, which a gate in `cargo xtask check` reads. The narrative entries are its evidence (decision item 122)."
+- **The sentence now** (revision 7.12): "Keep these fields in a table with one row per crate, and each later task's own part of them in an entry file in that crate's folder, `docs/engineering/provenance/<crate>/`. A gate in `cargo xtask check` reads the table and the entries together. The narrative entries are its evidence (decision item 122)."
+- **Why:** each crate's row is one line, and xtask's ran to 58,006 characters, so any two tasks that changed one crate conflicted there, and the second paid a merge and often another CI run. An entry file per task ends that. The table keeps one row per crate as it stands; nothing in it is moved (TASKS item 360, way (a), accepted by the Founder session under item 440).
+- **What it changes:** CLAUDE.md §6's one sentence, and the requirements matrix's row S6-13, which now asks for the entry files too and so stands at `partial` until TASKS item 360 is built. Revision 7.11 is kept at `docs/engineering/CLAUDE-v7.11.md`.
+- **Performance cost** (ADR-0018 V3): none on any path of the running system. TASKS item 360 records the gate's own cost.
+- **Checked against:** `CLAUDE.md` 7.11 §6 and §79; decision item 122; items 106 and 440. The Founder session's question and your answer there were relayed to the coordinating session, which did not see them typed; your answer in the coordinating session was given there. No person has reviewed this entry.
+- **Where it is written:** this sheet; `CLAUDE.md` revision 7.12; the requirements matrix's row S6-13; TASKS item 360.

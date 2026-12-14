@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**58 of 1,739 requirements are done (3.3%).** Done is the only state that counts as complete.
+**57 of 1,739 requirements are done (3.3%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -8,10 +8,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | State | Requirements | Share |
 |---|--:|--:|
-| Done | 58 | 3.3% |
+| Done | 57 | 3.3% |
 | Built | 410 | 23.6% |
-| In progress | 284 | 16.3% |
-| Not started | 987 | 56.8% |
+| In progress | 285 | 16.4% |
+| Not started | 987 | 56.7% |
 | **Total** | **1,739** | **100.0%** |
 
 ## What the states mean
@@ -39,7 +39,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
+| M0. Toolchain and engineering foundation | built | 107 | 40 (37.4%) | 34.6% | 12.1% | 15.9% |
 | M1. Bootable Framekernel | built | 55 | 1 (1.8%) | 92.7% | 3.7% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
 | M3. SMP and scheduler | partial | 109 | 1 (0.9%) | 46.8% | 30.3% | 22.0% |
@@ -1737,7 +1737,7 @@ The milestone, feature-area and specification tables, with the number of require
 
 | Milestone | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
+| M0. Toolchain and engineering foundation | 107 | 40 | 37 | 13 | 17 |
 | M1. Bootable Framekernel | 55 | 1 | 51 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
 | M3. SMP and scheduler | 109 | 1 | 51 | 33 | 24 |

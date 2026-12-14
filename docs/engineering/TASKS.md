@@ -2428,6 +2428,46 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Why it matters.** A core overflow placed in such a leaf would carry the previous function's name. If that function is in a library pin's list, the overflow would pass: a narrow fail-open.
     - **What.** Item 339's reader moves onto item 347's label boundaries. Funclets are counted apart from functions, each leaf is named for itself, and item 339's changed printed counts are recorded.
     - **The control:** a planted core overflow in such a leaf, which today's reader passes and the new one refuses.
+    - **Planned and ruled on 2026-12-14.** Lane A's plan (SHA-256 `354e76ab…`) was accepted by the Founder session (owner item 440), with:
+      - **Q1 (a):** a funclet's overflow references are filed under its own function, and pins name only stable symbols;
+      - **Q2 (a):** the count of funclets is always printed, "0 funclets" included;
+      - **Q3 (a):** the check alone is run in scratch through a scratch-only ignored test, which is never committed.
+    - **Done on `claude/lane-a-t355`,** cut from `main` at `48a04c1c`, after TASKS item 347 landed. **No person has reviewed this change.** The commits:
+      - `d7fb785a`: the reader, in `developer-tools/xtask/src/signer_overflow.rs` alone; no line of `main.rs` changed;
+      - then the records.
+    - **What changed.** TASKS item 339's reader takes its functions from the label boundaries that TASKS item 347's reading uses.
+      - **References:** each overflow-panic reference is filed under the function whose body holds it, so a function with no `.seh_proc` line, a leaf, is named for itself.
+      - **Stray instructions:** an instruction outside every body fails the reading. Before, it went to the last function seen.
+      - **Funclets:** a funclet's references are filed under its own function (Q1 (a)), and funclets are counted apart from functions.
+      - **The location's lookback** stops at a funclet's quoted label too.
+      - **One reader:** the two readings now share one reader of function boundaries.
+    - **What it reads today:**
+      - **macOS and Linux:** 13 functions, all of them the signer's, and no funclet.
+      - **Windows:** 13 functions, 13 of them the signer's, and 9 funclets: 8 of ML-DSA's key derivation from a seed, and 1 of its signing.
+        - The one leaf, the signing key's `Debug` formatter, is now named for itself.
+        - The four overflow references sit in the signing function's and the key derivation's own bodies, so both readers give them the same names, and the pins are unchanged.
+    - **The changed printed lines,** which anyone comparing CI's logs before and after will see (CL76 carries a note):
+      - **Windows:** "13 functions, 13 of the signer, 9 funclets", where it said "21 functions, 21 of the signer";
+      - **macOS and Linux:** "13 functions, 13 of the signer, 0 funclets", where they said "13 functions, 13 of the signer".
+
+      The rest of each line is unchanged: the pinned places, their counts and "0 refused".
+    - **The control (T1),** `a_core_overflow_in_a_windows_leaf_after_a_pinned_function_is_refused_in_its_own_name`. It builds COFF text written for it: right after ML-DSA's key derivation from a seed, which core's position count's pin lists, a leaf with no `.seh_proc` jumps to core's overflow panic at that pinned place.
+      - **The new reader** refuses it once, as "a function its pin does not list", in the leaf's own name.
+      - **The old reader passes it.** The same test, with its helpers, was planted in scratch into the file at `48a04c1c` and run there (turn M, undone, never committed). It failed at its first assertion, "left: 0, right: 1": the old reader refused nothing, since it filed the leaf's reference under the key derivation.
+    - **Its other tests:**
+      - `funclets_are_counted_apart_and_filed_under_their_own_function`: two functions and two funclets, with a funclet's reference at the pinned place filed under the key derivation and passing;
+      - `an_instruction_outside_every_function_fails_the_reading`, which also checks the other triples' counts;
+      - TASKS item 339's own tests, with the Windows test's counts now (1 function, 1 of the signer, 0 funclets).
+    - **What was run,** inside the machine's turn, under Rust 1.100.0 on the development Mac:
+      - **turn M:** Clippy with `-D warnings`; the module's 30 tests; T1 against the old reader, as above;
+      - **turn N, N1:** the check alone through the scratch-only ignored test, cold (19 s) and warm (12 s), which printed the lines above on all three triples; then `check` in full at `d7fb785a`, which passed with 4,298 tests;
+      - **turn N, N2:** the quick gates (the keeper's fixed script, its hash checked first), the product-name gate, the provenance gate and xtask's 1,174 tests, which all passed.
+    - **The scratch-only test,** `t355_check_alone`, was added to the scratch worktree's copy of the file for N1 and removed after it. It is in no commit.
+    - **Limits:**
+      - Funclets are COFF's, so the other two triples' counts change only by the printed "0 funclets".
+      - The reader finds functions by their labels, which the compiler writes for every function, and refuses an instruction no function's label precedes.
+      - The control is a host test on text written for it. A plant in real code cannot be made to land reliably as a leaf: on x86-64 Windows a function that calls the panic needs a call frame, and so gets a `.seh_proc`.
+      - There is no cost row: the same reading runs over the same text.
 
 ## Waiting on the owner
 

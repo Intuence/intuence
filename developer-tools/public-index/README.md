@@ -4,13 +4,50 @@ The home page says what Intuence Operating System is, what it does today and doe
 to take part. Below that, and on the other pages, is the index of files.
 
 - **Its words** are in `home_page` in `build.py`. Each claim is one that the repository's README,
-  `docs/STATUS.md`, `docs/AUTHORSHIP.md` or ADR-0009 makes. When one of those changes, change the page
-  with it: nothing checks that they agree.
+  `docs/STATUS.md`, `docs/AUTHORSHIP.md` or ADR-0009 makes. The three goals and each one's "Today" line are
+  the README's, from its section "Why Intuence Operating System". When one of those changes, change the
+  page with it: nothing checks that they agree.
 - **Its figures** are read from the first table of `PROGRESS.md` at each build. If the table is not as
   `cargo xtask progress` writes it, the page gives no figures and links to `PROGRESS.md`.
 - **Its name** is Intuence Operating System (owner items 519 to 522), with the Intuence wordmark and icon. Public pages used
   Arnava OS from 2026-12-02 (item 449). Records written before the rename (item 432; TASKS item 263)
   keep the earlier names, the rest of the repository carries the new ones, and the page says so.
+
+## Design (TASKS item 357)
+
+The owner asked on 2026-12-14 for the site to be made much better, with a current design. The pages are
+still plain static files that this tool writes, with nothing to install and nothing run in the reader's
+browser.
+
+- **One stylesheet, the site's own.** `STYLE` in `build.py` is published as `site-<hash>.css`, named by
+  the first ten hex digits of its SHA-256, so a changed stylesheet is a new file and no reader mixes an old
+  one with new pages. It is hand-written CSS with the system's own fonts.
+- **Nothing from anywhere else.** No page loads a script, a font, an image or a stylesheet from another
+  address, and none holds a script, an inline style or a form. There is no analytics and no tracker
+  (CLAUDE.md §61). Links to GitHub are ordinary links, which the reader chooses to follow.
+- **A policy in each page.** The first element after the charset is a Content Security Policy: `default-src
+  'none'`, with the stylesheet and images allowed from the site alone. GitHub Pages sets no response
+  header of the site's choosing, so the policy is a `meta` element. A policy given that way cannot carry
+  `frame-ancestors`, `report-uri` or `sandbox` (CSP Level 3, "The `meta` element"), so the site cannot
+  forbid another page from framing it: a named limit. The pages hold nothing to click that changes
+  anything.
+- **Light and dark.** The colours are `LIGHT`, `DARK` and `ON_BRAND` in `build.py`, and the reader's
+  own setting chooses the scheme. A test computes the contrast of every pair `pairs` gives, by WCAG 2.2's
+  formula: at least 4.5 to 1 for text, and 3 to 1 for the focus ring. The brand's blue is `#2804FB` and
+  its cream `#FFF8A6`.
+- **Motion only when asked for.** Page transitions, the cards' rise as they scroll into view, hover
+  movement and smooth scrolling all sit inside `prefers-reduced-motion: no-preference`, and a test holds
+  that. A browser without those features shows the page without them.
+- **Finding your way.** A file's page and a folder's page each begin with the way down to it, every
+  folder above being a link. A file's page gives its line count and size.
+- **A budget for the home page:** 100 KiB for its HTML, the stylesheet and the two images together,
+  before compression, and 20 KiB for the stylesheet alone. Each build prints the home page's weight. A
+  build over the budget says so in a warning and still publishes, as a file that grew too large does.
+  Measured on 2026-12-14 at `dc22ec21`: 72,426 bytes (HTML 14,997, stylesheet 10,995, the wordmark
+  43,567 and the icon 2,867).
+- **Seen, not measured by a tool:** the pages were looked at in one browser engine (Chromium, in the
+  Claude desktop app's browser pane) at 1280 and 375 CSS pixels wide, in both colour schemes. No screen
+  reader and no other browser was tried, and no person has reviewed the design.
 
 Task `PUBLIC-INDEX-2026-11-24`: make the public repository's appropriate files
 available as linked static HTML with an XML sitemap, at
@@ -49,7 +86,8 @@ version or requirement-completion claim.
   missing/duplicate/mismatched metadata and failed checks refuse publication.
   Before making this repository private, disable or
   unpublish Pages separately: skipping a workflow does not remove an older site.
-- The artifact contains only generated HTML, the two images, a sitemap and `.nojekyll`. It never
+- The artifact contains only generated HTML, the one generated stylesheet, the two images, a sitemap and
+  `.nojekyll`. It never
   uploads the checkout. Pull requests test/build without Pages write permission;
   deployment runs only from `main`. Actions are pinned by commit. The deploy job
   alone receives `pages: write` and `id-token: write`; no account secret is used.
@@ -76,7 +114,12 @@ files, symlinks, path restrictions, secrets, binary/oversize files, LFS pointers
 HTML injection, URL encoding, sitemap coverage, complete internal-link reachability,
 old-artifact refusal, private/unknown repository checks, the two images and the refusal of any other,
 the page of a file that is too large, the progress figures and the name. Two additional tests
-exercise the shared-runner API-rate-limit fallback and its refusal cases.
+exercise the shared-runner API-rate-limit fallback and its refusal cases. Five more hold the design:
+that every page carries the policy first and loads only the site's own stylesheet, icon and images, with
+no script, inline style, frame or form, even when a file's own text holds them; that the stylesheet names
+no other address, keeps to its size, and moves only for a reader who has not asked for less motion; the
+contrast of every pair of colours, with a control that fails; the way down to a file and a folder, with
+names escaped; and the home page's weight, with a build over its budget warned and still published.
 
 The Pages setting must use **GitHub Actions**. The existing CI and raw Markdown
 `docs/` tree are preserved. The public-index workflow runs on every `main` push,
@@ -125,6 +168,11 @@ deployment succeeds, and public HTTP responses contain the intended HTML and
 sitemap. Search Console verification/submission is separate evidence from
 actual indexing. No person has reviewed this implementation yet.
 
+The design of 2026-12-14 (TASKS item 357): a Claude session (the Founder session), on the owner's
+request. Original CSS and markup, written for this site from the standards below; no framework,
+template or other site's stylesheet was copied, and no dependency was added. The header's mark is the
+project's own icon (`assets/branding/intuence-icon.svg`), drawn as markup. No person has reviewed it.
+
 The first Pages build and its retry on 2026-11-24 passed the eight original tests
 but stopped at GitHub's anonymous API rate limit (HTTP 403). The fallback above
 was added for that observed failure; all ten tests pass, including rejection of
@@ -138,3 +186,12 @@ Official documentation consulted on 2026-11-24:
 - [Google sitemap construction/submission](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)
 - [Google robots.txt scope](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec)
 - [Google AI features and websites](https://developers.google.com/search/docs/appearance/ai-features)
+
+Consulted on 2026-12-14, for the design:
+
+- [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits):
+  static files, a site of at most 1 GB, and no response headers of the site's choosing.
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/) (W3C Recommendation, 12 December 2024): the definitions of
+  relative luminance and contrast ratio, and success criteria 1.4.3 and 1.4.11.
+- [Content Security Policy Level 3](https://www.w3.org/TR/CSP3/), "The `meta` element": what a policy
+  delivered in the page can and cannot carry, and that it must come before what it governs.

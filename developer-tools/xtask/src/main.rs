@@ -55,6 +55,7 @@ mod panic_counts;
 mod per_cpu;
 mod process_tree;
 mod product_name;
+mod profile_merge;
 mod progress;
 mod provenance;
 mod reproducible;

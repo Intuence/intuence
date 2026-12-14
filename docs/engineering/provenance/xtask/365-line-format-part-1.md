@@ -13,7 +13,6 @@
 - **Test evidence:** the module's 51 host tests, all passing. Among them:
   - the seven controls, each read `Ok` by the reader at `61550d86` in scratch and refused after;
   - `the_line_format_lists_are_closed`.
-
   Clippy with `-D warnings` is clean. The check alone, cold and warm, printed TASKS items 339's and 347's six lines unmoved, refusing no real listing. Also xtask's tests and `cargo xtask check`.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.

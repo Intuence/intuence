@@ -81,7 +81,7 @@ fn one_file_of_another_kind_is_code() {
                 ("100644 100644", "M", "docs/engineering/TASKS.md"),
                 ("100644 100644", "M", path),
             ]),
-            code(&format!("{path} is not a document"))
+            code(&format!("{path} is neither a document nor under {SITE}"))
         );
     }
 }
@@ -106,7 +106,7 @@ fn markdown_outside_the_root_and_docs_is_code() {
         ("docs2/x.md", "docs/x.md"),
         ("xdocs/x.md", "docs/x.md"),
     ] {
-        let refused = code(&format!("{path} is not a document"));
+        let refused = code(&format!("{path} is neither a document nor under {SITE}"));
         assert_eq!(files(&[("100644 100644", "M", path)]), refused);
         assert_eq!(
             files(&[
@@ -140,6 +140,118 @@ fn a_document_s_name_on_another_kind_of_file_is_code() {
 #[test]
 fn a_change_of_no_file_is_code() {
     assert_eq!(files(&[]), code("no file changed"));
+}
+
+/// TASKS item 358: the public index's files alone are a kind of their own, its README included.
+#[test]
+fn the_public_index_s_files_alone_are_their_own_kind() {
+    assert_eq!(
+        files(&[
+            (
+                "100644 100644",
+                "M",
+                "developer-tools/public-index/build.py"
+            ),
+            (
+                "100644 100644",
+                "M",
+                "developer-tools/public-index/files.json"
+            ),
+            (
+                "100644 100644",
+                "M",
+                "developer-tools/public-index/README.md"
+            ),
+            (
+                "100644 100644",
+                "M",
+                "developer-tools/public-index/test_build.py"
+            ),
+            (
+                "000000 100644",
+                "A",
+                "developer-tools/public-index/a/new.css"
+            ),
+            (
+                "100644 000000",
+                "D",
+                "developer-tools/public-index/old.html"
+            ),
+        ]),
+        Kind::Site(6)
+    );
+    // Names beside the folder, and the folder's name as a file's.
+    for path in [
+        "developer-tools/public-index",
+        "developer-tools/public-index2/build.py",
+        "developer-tools/public-index.py",
+        "developer-tools/public-indexes/x",
+        "a/developer-tools/public-index/build.py",
+        "developer-tools/xtask/src/merge_rule.rs",
+        ".github/workflows/public-index.yml",
+    ] {
+        assert_eq!(
+            files(&[("100644 100644", "M", path)]),
+            code(&format!("{path} is neither a document nor under {SITE}"))
+        );
+    }
+    // An executable or a link in the folder is code, as in `docs/`.
+    for (modes, mode) in [("000000 120000", "120000"), ("100644 100755", "100755")] {
+        assert_eq!(
+            files(&[(modes, "M", "developer-tools/public-index/build.py")]),
+            code(&format!(
+                "developer-tools/public-index/build.py is not a plain file (mode {mode})"
+            ))
+        );
+    }
+}
+
+/// The brief's three cases: the folder with one other file, with a workflow file, and with a
+/// document, each code, whichever comes first.
+#[test]
+fn the_public_index_with_anything_else_is_code() {
+    let site = (
+        "100644 100644",
+        "M",
+        "developer-tools/public-index/build.py",
+    );
+    for other in [
+        "framekernel/src/sched.rs",
+        ".github/workflows/ci.yml",
+        ".github/workflows/public-index.yml",
+    ] {
+        let refused = code(&format!("{other} is neither a document nor under {SITE}"));
+        let other = ("100644 100644", "M", other);
+        assert_eq!(files(&[site, other]), refused);
+        assert_eq!(files(&[other, site]), refused);
+    }
+    let document = ("100644 100644", "M", "docs/engineering/TASKS.md");
+    assert_eq!(
+        files(&[site, document]),
+        code(&format!(
+            "developer-tools/public-index/build.py and docs/engineering/TASKS.md: a document and a file under {SITE}, so code"
+        ))
+    );
+    assert_eq!(
+        files(&[document, site]),
+        code(&format!(
+            "docs/engineering/TASKS.md and developer-tools/public-index/build.py: a document and a file under {SITE}, so code"
+        ))
+    );
+    // A rename out of the folder, or into it, is judged by both names (`--no-renames`).
+    assert_eq!(
+        files(&[
+            (
+                "100644 000000",
+                "D",
+                "developer-tools/public-index/build.py"
+            ),
+            ("000000 100644", "A", "developer-tools/build.py"),
+        ]),
+        code(&format!(
+            "developer-tools/build.py is neither a document nor under {SITE}"
+        ))
+    );
 }
 
 #[test]
@@ -343,7 +455,7 @@ fn a_renamed_file_is_judged_by_both_its_names() {
     assert!(shown.starts_with("R100"), "{shown}");
     assert_eq!(
         repository.kind(PULL_REQUEST, &before, &after),
-        code("src/a.rs is not a document")
+        code(&format!("src/a.rs is neither a document nor under {SITE}"))
     );
 }
 
@@ -378,7 +490,45 @@ fn a_pull_request_is_judged_by_its_own_changes() {
     let with_code = repository.commit();
     assert_eq!(
         repository.kind(PULL_REQUEST, &tip, &with_code),
-        code("src/b.rs is not a document")
+        code(&format!("src/b.rs is neither a document nor under {SITE}"))
+    );
+}
+
+/// TASKS item 358 in a real repository: a pull request of the public index's files alone, its
+/// README included, is their kind; with `main`'s code merged in, it still is; with a document of
+/// its own, or a file moved out of the folder, it is code.
+#[test]
+fn a_pull_request_of_the_public_index_alone_is_its_kind() {
+    let repository = Repository::new("site");
+    repository.write("src/a.rs", LONG);
+    repository.write("developer-tools/public-index/build.py", LONG);
+    let start = repository.commit();
+    repository.git(&["switch", "--quiet", "-c", "index"]);
+    repository.write("developer-tools/public-index/build.py", "print()\n");
+    repository.write("developer-tools/public-index/README.md", "# The index\n");
+    let head = repository.commit();
+    repository.git(&["switch", "--quiet", "--detach", &start]);
+    repository.write("src/a.rs", "fn main() {}\n");
+    let tip = repository.commit();
+    assert_eq!(repository.kind(PULL_REQUEST, &tip, &head), Kind::Site(2));
+    repository.git(&["switch", "--quiet", "index"]);
+    repository.git(&["merge", "--quiet", "-m", "main", &tip]);
+    let merged = repository.git(&["rev-parse", "HEAD"]);
+    assert_eq!(repository.kind(PULL_REQUEST, &tip, &merged), Kind::Site(2));
+    repository.write("docs/a.md", "# A\n");
+    let with_document = repository.commit();
+    assert_eq!(
+        repository.kind(PULL_REQUEST, &tip, &with_document),
+        code(&format!(
+            "developer-tools/public-index/README.md and docs/a.md: a document and a file under {SITE}, so code"
+        ))
+    );
+    repository.git(&["switch", "--quiet", "--detach", &merged]);
+    repository.git(&["mv", "developer-tools/public-index/build.py", "build.py"]);
+    let moved = repository.commit();
+    assert_eq!(
+        repository.kind(PULL_REQUEST, &tip, &moved),
+        code(&format!("build.py is neither a document nor under {SITE}"))
     );
 }
 
@@ -398,7 +548,7 @@ fn a_push_after_code_that_never_passed_is_code() {
     );
     assert_eq!(
         repository.kind(PUSH, &passed, &documents),
-        code("src/a.rs is not a document")
+        code(&format!("src/a.rs is neither a document nor under {SITE}"))
     );
 }
 
@@ -446,15 +596,27 @@ fn code_passes_only_when_every_job_did() {
     }
 }
 
-/// Every job a documents-only change skips, skipped, and then those given.
-fn skipped_but<'a>(changed: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+/// Those given, and then every job a change of `kind` does not run, skipped.
+fn skipped_for<'a>(kind: &Kind, changed: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
     let mut all = changed.to_vec();
     all.extend(
         JOBS.iter()
-            .filter(|(_, runs)| *runs == Runs::UnlessDocuments)
+            .filter(|(_, runs)| !runs.on(kind))
             .map(|(job, _)| (*job, "skipped")),
     );
     all
+}
+
+/// Every job a documents-only change skips, skipped, and then those given.
+fn skipped_but<'a>(changed: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    skipped_for(&Kind::Documents(1), changed)
+}
+
+/// The jobs that run on code alone.
+fn code_alone() -> usize {
+    JOBS.iter()
+        .filter(|(_, runs)| *runs == Runs::UnlessShort)
+        .count()
 }
 
 #[test]
@@ -463,10 +625,10 @@ fn documents_pass_with_the_other_jobs_skipped() {
     assert!(refused(&documents, &skipped_but(&[])).is_empty());
     // A job that ran and passed is no harm.
     assert!(refused(&documents, &[]).is_empty());
-    // The same results are not a pass for code.
+    // The same results are not a pass for code: each job that runs on code alone is refused.
     assert_eq!(
         refused(&code("a reason"), &skipped_but(&[])).len(),
-        JOBS.len() - 3
+        code_alone()
     );
 }
 
@@ -497,7 +659,7 @@ fn results_that_name_too_little_are_refused() {
         .map(|(job, _)| format!("job `{job}` has no result"))
         .collect();
     assert_eq!(every.len(), JOBS.len() - 1);
-    for kind in [Kind::Documents(1), code("a reason")] {
+    for kind in [Kind::Documents(1), Kind::Site(1), code("a reason")] {
         assert_eq!(refusals(&kind, &results("{}").unwrap()), every);
     }
     for (text, why) in [
@@ -515,13 +677,10 @@ fn results_that_name_too_little_are_refused() {
     }
 }
 
-/// Every result `needs` gives for a change of `kind`: each job at `success`, or for documents the
-/// jobs it skips at `skipped`. Then `added` with its result, and without `dropped`.
+/// Every result `needs` gives for a change of `kind`: each job it runs at `success`, and each it
+/// does not at `skipped`. Then `added` with its result, and without `dropped`.
 fn results_for(kind: &Kind, added: Option<(&str, &str)>, dropped: &str) -> Vec<(String, String)> {
-    let all = match kind {
-        Kind::Documents(_) => needs(&skipped_but(&[])),
-        Kind::Code(_) => needs(&[]),
-    };
+    let all = needs(&skipped_for(kind, &[]));
     let mut all: Vec<(String, String)> = results(&all)
         .unwrap()
         .into_iter()
@@ -539,7 +698,7 @@ fn results_for(kind: &Kind, added: Option<(&str, &str)>, dropped: &str) -> Vec<(
 /// kinds pass.
 #[test]
 fn every_job_the_list_holds_must_have_a_result() {
-    for kind in [code("a reason"), Kind::Documents(1)] {
+    for kind in [code("a reason"), Kind::Documents(1), Kind::Site(1)] {
         assert!(refusals(&kind, &results_for(&kind, None, "")).is_empty());
         for (job, _) in JOBS.iter().filter(|(job, _)| *job != LAST) {
             assert_eq!(
@@ -560,7 +719,8 @@ fn a_job_the_list_does_not_hold_is_judged_by_its_result() {
     assert!(!JOBS.iter().any(|(job, _)| *job == NEW));
     let code = code("a reason");
     let documents = Kind::Documents(1);
-    for kind in [&code, &documents] {
+    let site = Kind::Site(1);
+    for kind in [&code, &documents, &site] {
         assert!(refusals(kind, &results_for(kind, Some((NEW, "success")), "")).is_empty());
         assert_eq!(
             refusals(kind, &results_for(kind, Some((NEW, "failure")), "")),
@@ -579,10 +739,59 @@ fn a_job_the_list_does_not_hold_is_judged_by_its_result() {
         )
         .is_empty()
     );
+    for kind in [&code, &site] {
+        assert_eq!(
+            refusals(kind, &results_for(kind, Some((NEW, "skipped")), "")),
+            [format!("job `{NEW}`: skipped")]
+        );
+    }
+}
+
+/// TASKS item 358: the public index's files alone pass with `changes` and `site`, every other job
+/// skipped; `site` must have succeeded, and no job that failed passes.
+#[test]
+fn the_public_index_passes_with_site_alone() {
+    let site = Kind::Site(1);
+    assert!(refused(&site, &skipped_for(&site, &[])).is_empty());
+    // `check` and the code jobs that ran and passed are no harm.
+    assert!(refused(&site, &[]).is_empty());
+    for (job, result) in [
+        (SITE_JOB, "skipped"),
+        (SITE_JOB, "failure"),
+        (SITE_JOB, "cancelled"),
+        ("changes", "skipped"),
+        ("check", "failure"),
+        ("kani", "failure"),
+        ("kani", "cancelled"),
+    ] {
+        assert_eq!(
+            refused(&site, &skipped_for(&site, &[(job, result)])),
+            [format!("job `{job}`: {result}")]
+        );
+    }
+    // The site's results are not a pass for documents, which need `check`, nor for code.
     assert_eq!(
-        refusals(&code, &results_for(&code, Some((NEW, "skipped")), "")),
-        [format!("job `{NEW}`: skipped")]
+        refused(&Kind::Documents(1), &skipped_for(&site, &[])),
+        ["job `check`: skipped"]
     );
+    assert_eq!(
+        refused(&code("a reason"), &skipped_for(&site, &[])).len(),
+        code_alone() + 1
+    );
+}
+
+/// `site` may be skipped on any other kind, and passes there if it ran and succeeded: on the pull
+/// request that adds it, it runs on code (SITE_CONDITION). A failure is refused on every kind.
+#[test]
+fn site_is_skipped_on_any_other_kind_and_never_fails() {
+    for kind in [code("a reason"), Kind::Documents(1)] {
+        assert!(refused(&kind, &skipped_for(&kind, &[(SITE_JOB, "skipped")])).is_empty());
+        assert!(refused(&kind, &skipped_for(&kind, &[(SITE_JOB, "success")])).is_empty());
+        assert_eq!(
+            refused(&kind, &skipped_for(&kind, &[(SITE_JOB, "failure")])),
+            [format!("job `{SITE_JOB}`: failure")]
+        );
+    }
 }
 
 #[test]
@@ -726,29 +935,172 @@ fn the_last_job_always_runs_and_obeys_its_steps() {
 }
 
 #[test]
-fn a_job_is_skipped_for_documents_only() {
+fn a_job_is_skipped_for_the_short_kinds_only() {
     let name = "    name: VNBF's two parsers compared (vnbf-nversion --full)\n    needs: changes\n";
-    let condition = "    if: ${{ needs.changes.outputs.documents != 'true' }}\n";
+    let condition = format!("    if: {}\n", CONDITIONS[0]);
     let held = format!("{name}{condition}");
     only(
-        &edited(&[(&held, &name.replace("    needs: changes\n", condition))]),
+        &edited(&[(&held, &name.replace("    needs: changes\n", &condition))]),
         "job `vnbf-nversion` does not need `changes`",
     );
     for other in [
         "",
         "    if: false\n",
         "    if: ${{ needs.changes.outputs.documents == 'false' && github.actor != 'x' }}\n",
+        // The condition before TASKS item 358: the job would run on the public index's files.
+        "    if: ${{ needs.changes.outputs.documents != 'true' }}\n",
     ] {
         only(
             &edited(&[(&held, &format!("{name}{other}"))]),
-            "job `vnbf-nversion` must have one of these conditions",
+            "job `vnbf-nversion` must have one of these conditions, as a job that runs on code alone",
         );
     }
-    // `check` runs on every change, and waits for nothing.
+}
+
+/// `check` waits for `changes`, and is skipped for the public index's files alone; `changes` runs
+/// on every change and waits for nothing.
+#[test]
+fn check_is_skipped_for_the_public_index_alone() {
+    let held = format!("{CHECK_JOB}    needs: changes\n    if: {CHECK_CONDITION}\n");
     only(
-        &edited(&[(CHECK_JOB, &format!("{CHECK_JOB}{condition}"))]),
-        "job `check` runs on every change",
+        &edited(&[(&held, &format!("{CHECK_JOB}    if: {CHECK_CONDITION}\n"))]),
+        "job `check` does not need `changes`",
     );
+    for other in [
+        String::new(),
+        "    if: ${{ needs.changes.outputs.site == 'false' }}\n".to_string(),
+        format!("    if: {}\n", CONDITIONS[0]),
+    ] {
+        only(
+            &edited(&[(&held, &format!("{CHECK_JOB}    needs: changes\n{other}"))]),
+            "job `check` must have one of these conditions, as a job that runs on every change but the public index's files alone",
+        );
+    }
+    let changes = "    name: documents or code\n";
+    only(
+        &edited(&[(changes, &format!("{changes}    needs: check\n"))]),
+        "job `changes` runs on every change",
+    );
+}
+
+/// The `site` job: its condition, and the steps SITE_STEPS lists, one each, in order, with nothing
+/// added, dropped or made to pass when it fails.
+#[test]
+fn the_site_job_runs_its_list_in_order() {
+    let text = ci();
+    let whole = {
+        let from = text.find(&format!("\n  {SITE_JOB}:\n")).unwrap();
+        let to = from + 1 + text[from + 1..].find("\n  # Decision item 275").unwrap();
+        text[from..to].to_string()
+    };
+    assert_eq!(text.matches(&whole).count(), 1);
+    // What is wrong with `ci.yml` once each `from`, found once in the `site` job, is `to`.
+    let site_edited = |edits: &[(&str, &str)]| {
+        let mut job = whole.clone();
+        for (from, to) in edits {
+            assert_eq!(job.matches(from).count(), 1, "{from:?}");
+            job = job.replace(from, to);
+        }
+        workflow_problems(&text.replace(&whole, &job), &[])
+    };
+    // The condition as the plan first wrote it is refused, with its reason in SITE_CONDITION.
+    for other in [
+        "${{ needs.changes.outputs.site == 'true' }}",
+        "${{ always() }}",
+        CHECK_CONDITION,
+    ] {
+        only(
+            &site_edited(&[(
+                &format!("    if: {SITE_CONDITION}\n"),
+                &format!("    if: {other}\n"),
+            )]),
+            "job `site` must have one of these conditions, as a job that runs on the public index's files alone",
+        );
+    }
+    let step = |run: &str| {
+        let line = format!("        run: {run}\n");
+        let at = whole.find(&line).unwrap();
+        let start = whole[..at].rfind("      - name:").unwrap();
+        whole[start..at + line.len()].to_string()
+    };
+    let steps = "job `site` must run these, one step each, in order, and nothing else";
+    for run in SITE_STEPS
+        .iter()
+        .chain([&SITE_BEFORE, &SITE_AFTER])
+        .copied()
+    {
+        // A step dropped.
+        only(&site_edited(&[(&step(run), "")]), steps);
+        // The same step written over lines that GitHub runs as one script.
+        only(
+            &site_edited(&[(
+                &format!("        run: {run}\n"),
+                &format!("        run: |\n          {run}\n"),
+            )]),
+            steps,
+        );
+    }
+    // Two steps swapped, and one added.
+    let (document, vet) = (step(SITE_STEPS[2]), step(SITE_STEPS[3]));
+    only(
+        &site_edited(&[(&format!("{document}{vet}"), &format!("{vet}{document}"))]),
+        steps,
+    );
+    only(
+        &site_edited(&[(&vet, &format!("{vet}      - run: true\n"))]),
+        steps,
+    );
+    // A step that may not run, or may fail and pass.
+    for key in ["if: false", "continue-on-error: true"] {
+        only(
+            &site_edited(&[(&vet, &format!("{vet}        {key}\n"))]),
+            &format!("job `site` must run and obey every step, and has `{key}`"),
+        );
+    }
+    // A second action, and the history the document gate reads.
+    only(
+        &site_edited(&[(&vet, &format!("{vet}      - uses: ./.github/actions/x\n"))]),
+        "job `site` must use one action, the checkout",
+    );
+    only(
+        &site_edited(&[("          fetch-depth: 0\n", "")]),
+        "job `site` must hold `fetch-depth: 0` once, and does 0 times",
+    );
+    // The job gone, `changes` without its answer, and the last job without `site`.
+    only(
+        &workflow_problems(&text.replace(&whole, "\n"), &[]),
+        "no job `site`, which JOBS lists",
+    );
+    only(
+        &edited(&[("      site: ${{ steps.kind.outputs.site }}\n", "")]),
+        "job `changes` must hold `site: ${{ steps.kind.outputs.site }}` once, and does 0 times",
+    );
+    only(
+        &edited(&[("      - check\n      - site\n", "      - check\n")]),
+        "must need `site` once, and does 0 times",
+    );
+}
+
+/// The product-name gate in `site` is given the set `check` gives it, and each gate the plan found
+/// reading the folder stands in the list.
+#[test]
+fn the_site_job_s_gates_are_check_s() {
+    assert!(SITE_STEPS[1].ends_with(&format!(" --formats {}", crate::product_name::SET_FILE)));
+    for gate in [
+        "product-name-gate",
+        "document-gate",
+        "vet-gate",
+        "merge-rule-gate",
+    ] {
+        assert_eq!(
+            SITE_STEPS
+                .iter()
+                .filter(|step| step.starts_with(&format!("cargo --locked xtask {gate}")))
+                .count(),
+            1,
+            "{gate}"
+        );
+    }
 }
 
 #[test]

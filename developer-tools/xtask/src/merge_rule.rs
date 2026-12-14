@@ -1,12 +1,18 @@
 //! The merge rule: the one check for `main`'s branch protection to require (owner items 430 and
 //! 439, part 3(c); TASKS item 229). CI's first job, `changes`, asks [`kind`] whether a change is
-//! documents only, and then every job but `check` is skipped. Its last job, `merge-rule`, asks
+//! documents only, and then every job but `check` is skipped, or the public index's files only
+//! (TASKS item 358), and then every job but `site` is skipped. Its last job, `merge-rule`, asks
 //! again and judges every job's result ([`refusals`]): for code, only `success` passes.
 //!
 //! - **The last job never skips itself.** GitHub counts a required job that was skipped as
 //!   passed, and skips a job when one it needs fails ("Troubleshooting required status checks",
 //!   read 2026-12-03). So it runs under `always()`, and judges what the others did.
-//! - **What cannot be shown to be documents only is code.**
+//! - **What cannot be shown to be documents only, or the public index's files only, is code.** A
+//!   change that holds both is code.
+//! - **The public index's files alone** ([`SITE`]) run `site` in `check`'s place: the folder's
+//!   own tests and the gates that read the folder or decide the run, [`SITE_STEPS`]. That list is
+//!   the gates' own account of what reads the folder. A gate added later that reads it must be
+//!   added to the list by hand: nothing here can see that it reads the folder.
 //! - **On a pull request the judge is built from the tip of the branch merged into**
 //!   (`.github/ci/merge-rule.sh`), so a change to this file judges the next pull request, not its
 //!   own.
@@ -33,7 +39,8 @@
 //!      new list. If it is not, it goes to the Founder session before anything else lands.
 //!
 //! [`gate`], part of `check`, holds `ci.yml` to [`JOBS`], so a job added under a new name fails
-//! until it is listed here. It reads the workflow's lines and not its YAML, and refuses a line
+//! until it is listed here, and holds the `site` job to [`SITE_STEPS`], in order, so a step
+//! dropped fails. It reads the workflow's lines and not its YAML, and refuses a line
 //! where a job's name stands that it cannot read plainly. It also refuses a Rust file that
 //! compiles a document in, since no job but `check` would then see the change. What it cannot
 //! see: a document a job opens while it runs, and a job's name made by an expression.
@@ -59,7 +66,9 @@ const PUSH: &str = "push";
 enum Kind {
     /// Documents only: this many files, each of them one item 430 names.
     Documents(usize),
-    /// Code, or nothing that can be shown to be documents only, and why.
+    /// The public index's files only (TASKS item 358): this many files, each under [`SITE`].
+    Site(usize),
+    /// Code, or nothing that can be shown to be one of the two above, and why.
     Code(String),
 }
 
@@ -80,13 +89,14 @@ struct Change<'a> {
 /// `git` with these arguments: its output, if it ran and succeeded.
 type Git<'a> = &'a dyn Fn(&[&str]) -> Option<Vec<u8>>;
 
-/// Whether `change` is documents only.
+/// Whether `change` is documents only, the public index's files only, or code.
 fn kind(change: Change<'_>, git: Git<'_>) -> Kind {
-    documents_in(change, git).map_or_else(Kind::Code, Kind::Documents)
+    short_kind(change, git).unwrap_or_else(Kind::Code)
 }
 
-/// The number of files in `change` if each is a document, or why that cannot be said.
-fn documents_in(change: Change<'_>, git: Git<'_>) -> Result<usize> {
+/// The kind of `change`, if it is documents only or the public index's files only; or why that
+/// cannot be said.
+fn short_kind(change: Change<'_>, git: Git<'_>) -> Result<Kind> {
     let Change {
         event,
         into,
@@ -143,7 +153,7 @@ fn documents_in(change: Change<'_>, git: Git<'_>) -> Result<usize> {
         head,
     ])
     .ok_or_else(|| format!("git could not list the files changed from {from} to {head}"))?;
-    all_documents(&raw)
+    files_kind(&raw)
 }
 
 /// Whether `text` is a commit's name in full.
@@ -154,14 +164,17 @@ fn is_commit(text: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// The number of files in `raw`, `git diff-tree --raw -z`'s output, if each is a document; or the
-/// first that is not, or what cannot be read.
-fn all_documents(raw: &[u8]) -> Result<usize> {
+/// The kind of the files in `raw`, `git diff-tree --raw -z`'s output, with their number: if each
+/// is a document, [`Kind::Documents`]; if each is under [`SITE`], [`Kind::Site`]. Otherwise the
+/// first file that is neither, or of the other kind than the first, or what cannot be read.
+fn files_kind(raw: &[u8]) -> Result<Kind> {
     const CUT: &str = "git's list of the changed files is cut short";
     if raw.is_empty() {
         return Err("no file changed".to_string());
     }
     let mut fields = raw.strip_suffix(b"\0").ok_or(CUT)?.split(|byte| *byte == 0);
+    // The first file's path, and whether it is the public index's.
+    let mut first: Option<(&str, bool)> = None;
     let mut files = 0;
     while let Some(entry) = fields.next() {
         let entry = std::str::from_utf8(entry).map_err(|_| "git's list is not text")?;
@@ -174,18 +187,35 @@ fn all_documents(raw: &[u8]) -> Result<usize> {
         if !matches!(*status, "A" | "D" | "M") {
             return Err(format!("{path}: git's status `{status}`"));
         }
-        // A symlink, a submodule or an executable is not a document, whatever its name.
+        // A symlink, a submodule or an executable is of neither short kind, whatever its name.
         for mode in [old, new] {
             if !matches!(*mode, "000000" | "100644") {
                 return Err(format!("{path} is not a plain file (mode {mode})"));
             }
         }
-        if !is_document(path) {
-            return Err(format!("{path} is not a document"));
+        let site = if is_document(path) {
+            false
+        } else if is_site(path) {
+            true
+        } else {
+            return Err(format!("{path} is neither a document nor under {SITE}"));
+        };
+        match first {
+            None => first = Some((path, site)),
+            Some((other, other_site)) if other_site != site => {
+                return Err(format!(
+                    "{other} and {path}: a document and a file under {SITE}, so code"
+                ));
+            }
+            Some(_) => {}
         }
         files += 1;
     }
-    Ok(files)
+    Ok(if first.is_some_and(|(_, site)| site) {
+        Kind::Site(files)
+    } else {
+        Kind::Documents(files)
+    })
 }
 
 /// Item 430's list, narrowed by TASKS item 343: Markdown at the root of the tree or under `docs/`,
@@ -198,6 +228,16 @@ fn is_document(path: &str) -> bool {
     markdown || path == BADGE
 }
 
+/// The public index's folder (TASKS item 358): the index's source, its tests and the list of files
+/// it publishes. A change of these files alone runs `site` in `check`'s place. The folder's own
+/// README is one of them, not a document: it lies among the index's code.
+const SITE: &str = "developer-tools/public-index/";
+
+/// Whether `path` is a file under [`SITE`].
+fn is_site(path: &str) -> bool {
+    path.strip_prefix(SITE).is_some_and(|rest| !rest.is_empty())
+}
+
 // ------------------------------------------------------------------ the verdict
 
 /// When a job runs.
@@ -205,31 +245,50 @@ fn is_document(path: &str) -> bool {
 enum Runs {
     /// On every change.
     Always,
-    /// On every change but a documents-only one.
-    UnlessDocuments,
+    /// On code alone: on every change but a documents-only one and one of the public index's
+    /// files alone.
+    UnlessShort,
+    /// On every change but one of the public index's files alone.
+    UnlessSite,
+    /// On the public index's files alone (TASKS item 358).
+    ForSite,
     /// After every other job, whatever they did: the required check.
     Last,
 }
 
+impl Runs {
+    /// Whether a job that runs so runs on a change of `kind`.
+    fn on(self, kind: &Kind) -> bool {
+        match self {
+            Runs::Always | Runs::Last => true,
+            Runs::UnlessShort => matches!(kind, Kind::Code(_)),
+            Runs::UnlessSite => !matches!(kind, Kind::Site(_)),
+            Runs::ForSite => matches!(kind, Kind::Site(_)),
+        }
+    }
+}
+
 /// Every job of `ci.yml`, by its id, and when it runs. A new job is added here, and to the last
-/// job's `needs`, with its reason if it runs on documents too.
+/// job's `needs`, with its reason if it is not code's alone.
 const JOBS: &[(&str, Runs)] = &[
     ("changes", Runs::Always),
-    ("toolchain", Runs::UnlessDocuments),
-    // It runs every gate that reads a document (item 430).
-    ("check", Runs::Always),
-    ("images-on-macos", Runs::UnlessDocuments),
-    ("kani", Runs::UnlessDocuments),
-    ("boot-software-cpu", Runs::UnlessDocuments),
-    ("boot-real-cpu", Runs::UnlessDocuments),
-    ("windows-firmware-script", Runs::UnlessDocuments),
-    ("processors", Runs::UnlessDocuments),
-    ("fuzz", Runs::UnlessDocuments),
-    ("vnbf-nversion", Runs::UnlessDocuments),
-    ("coverage", Runs::UnlessDocuments),
-    ("supply-chain", Runs::UnlessDocuments),
-    ("audits", Runs::UnlessDocuments),
-    ("aml-oracle", Runs::UnlessDocuments),
+    ("toolchain", Runs::UnlessShort),
+    // It runs every gate that reads a document (item 430), and is skipped for the public index's
+    // files alone, which `site` checks (TASKS item 358).
+    ("check", Runs::UnlessSite),
+    (SITE_JOB, Runs::ForSite),
+    ("images-on-macos", Runs::UnlessShort),
+    ("kani", Runs::UnlessShort),
+    ("boot-software-cpu", Runs::UnlessShort),
+    ("boot-real-cpu", Runs::UnlessShort),
+    ("windows-firmware-script", Runs::UnlessShort),
+    ("processors", Runs::UnlessShort),
+    ("fuzz", Runs::UnlessShort),
+    ("vnbf-nversion", Runs::UnlessShort),
+    ("coverage", Runs::UnlessShort),
+    ("supply-chain", Runs::UnlessShort),
+    ("audits", Runs::UnlessShort),
+    ("aml-oracle", Runs::UnlessShort),
     (LAST, Runs::Last),
 ];
 
@@ -239,10 +298,13 @@ const LAST: &str = "merge-rule";
 /// The required check's name, as GitHub shows it and as the branch protection names it.
 const CHECK_NAME: &str = "merge rule";
 
-/// The jobs that run on every change.
-fn always() -> impl Iterator<Item = &'static str> {
+/// The id of the job that runs for the public index's files alone.
+const SITE_JOB: &str = "site";
+
+/// The jobs but the last that run on a change of `kind`.
+fn running(kind: &Kind) -> impl Iterator<Item = &'static str> + '_ {
     JOBS.iter()
-        .filter(|(_, runs)| *runs == Runs::Always)
+        .filter(move |(_, runs)| *runs != Runs::Last && runs.on(kind))
         .map(|(job, _)| *job)
 }
 
@@ -266,8 +328,9 @@ fn results(needs: &str) -> Result<Vec<(String, String)>> {
 }
 
 /// Why a change of this kind does not pass with these results: nothing, if it does. Every job of
-/// [`JOBS`] but the last must have a result (TASKS item 314); a job the list does not hold is
-/// judged by its result alone.
+/// [`JOBS`] but the last must have a result (TASKS item 314). One that does not run on this kind
+/// may be skipped, and passes if it ran and succeeded; any other must succeed. A job the list does
+/// not hold is judged by its result alone, and may be skipped for documents only.
 fn refusals(kind: &Kind, results: &[(String, String)]) -> Vec<String> {
     let mut refused = Vec::new();
     for (job, _) in JOBS.iter().filter(|(_, runs)| *runs != Runs::Last) {
@@ -276,7 +339,12 @@ fn refusals(kind: &Kind, results: &[(String, String)]) -> Vec<String> {
         }
     }
     for (job, result) in results {
-        let may_skip = matches!(kind, Kind::Documents(_)) && !always().any(|name| name == job);
+        let may_skip = JOBS
+            .iter()
+            .find(|(name, _)| *name == job.as_str())
+            .map_or(matches!(kind, Kind::Documents(_)), |(_, runs)| {
+                !runs.on(kind)
+            });
         if result != "success" && !(may_skip && result == "skipped") {
             refused.push(format!("job `{job}`: {result}"));
         }
@@ -308,11 +376,18 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
         Kind::Documents(files) => {
             eprintln!("xtask: merge-rule: documents only: {files} files, each item 430's");
         }
+        Kind::Site(files) => {
+            eprintln!(
+                "xtask: merge-rule: the public index's files only: {files} files, each under {SITE}"
+            );
+        }
         Kind::Code(why) => eprintln!("xtask: merge-rule: code: {why}"),
     }
     if *what == "kind" {
-        // Standard output holds this line alone: the workflow keeps it as the job's output.
+        // Standard output holds these two lines alone: the workflow keeps them as the job's
+        // outputs.
         println!("documents={}", matches!(kind, Kind::Documents(_)));
+        println!("site={}", matches!(kind, Kind::Site(_)));
         return Ok(());
     }
     let needs = std::env::var("NEEDS").map_err(|e| format!("merge-rule: NEEDS: {e}"))?;
@@ -334,24 +409,64 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
 const WORKFLOWS: &str = ".github/workflows";
 const CI: &str = ".github/workflows/ci.yml";
 
-/// The conditions a job skipped for documents may have. The second is a job's that runs after
+/// The conditions a job that runs on code alone may have. The second is a job's that runs after
 /// failed ones too.
 const CONDITIONS: &[&str] = &[
-    "${{ needs.changes.outputs.documents != 'true' }}",
-    "${{ !cancelled() && needs.changes.outputs.documents != 'true' }}",
+    "${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}",
+    "${{ !cancelled() && needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}",
 ];
 
-/// The lines the first and the last job must hold, each once: what carries the answer, and what
-/// judges.
+/// `check`'s condition: every change but one of the public index's files alone.
+const CHECK_CONDITION: &str = "${{ needs.changes.outputs.site != 'true' }}";
+
+/// The `site` job's condition: `!= 'false'`, not `== 'true'`. A judge from before TASKS item 358
+/// answers no `site`, and it judges the pull request that adds the job, as the judge is built from
+/// the tip merged into. That judge does not list the job, so it holds it to its result, and on
+/// code a skipped job is refused. With this condition the job runs on that pull request, and on
+/// any other change only when the answer is "the public index's files only". The judge after it
+/// lets the job be skipped on any other kind, and passes it there if it ran and succeeded.
+const SITE_CONDITION: &str = "${{ needs.changes.outputs.site != 'false' }}";
+
+/// What the `site` job runs, in order (TASKS item 358; the Founder session's ruling of
+/// 2026-12-14, under owner item 440), between installing the pinned toolchain and the check that
+/// it left the checkout as committed:
+///
+/// - the folder's own tests. The Public file index workflow runs them too, but this workflow's
+///   last job cannot see that workflow's result, so without them here the merge rule could pass a
+///   change whose own tests fail.
+/// - each gate of `check` whose module reads the folder, by the modules' own account: the
+///   product-name gate reads every tracked file, given the committed set of the formats' names as
+///   `check` gives it (`product_name::SET_FILE`); the document gate reads every tracked file and
+///   the history; `vet-gate` reads the list the index publishes (`identifiers::PUBLISHED`).
+/// - this module's gate, which holds the workflow that decides the run.
+///
+/// The limit: a gate added later that reads the folder must be added here by hand. Nothing here
+/// can see that it reads the folder.
+const SITE_STEPS: &[&str] = &[
+    "python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'",
+    "cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml",
+    "cargo --locked xtask document-gate",
+    "cargo --locked xtask vet-gate",
+    "cargo --locked xtask merge-rule-gate",
+];
+
+/// What the `site` job runs before [`SITE_STEPS`], and after them.
+const SITE_BEFORE: &str = "bash .github/ci/install-rust.sh";
+const SITE_AFTER: &str = "bash .github/ci/checkout-unchanged.sh";
+
+/// The lines the first and the last job, and `site`, must hold, each once: what carries the
+/// answer, what judges, and the history the document gate reads.
 const HELD_LINES: &[(&str, &[&str])] = &[
     (
         "changes",
         &[
             "      documents: ${{ steps.kind.outputs.documents }}",
+            "      site: ${{ steps.kind.outputs.site }}",
             "        id: kind",
             "        run: bash .github/ci/merge-rule.sh kind",
         ],
     ),
+    (SITE_JOB, &["          fetch-depth: 0"]),
     (
         LAST,
         &[
@@ -455,6 +570,31 @@ impl<'a> Job<'a> {
             .map(|(_, _, value)| value)
     }
 
+    /// The value of each `run:` of the job's steps, in order.
+    fn runs(&self) -> Vec<&'a str> {
+        self.step_values("run:")
+    }
+
+    /// The value of each `uses:` of the job's steps, in order.
+    fn uses(&self) -> Vec<&'a str> {
+        self.step_values("uses:")
+    }
+
+    /// The value of each step key `key` (with its colon), in order: a step's first key, after its
+    /// `- `, or a later one.
+    fn step_values(&self, key: &str) -> Vec<&'a str> {
+        self.lines
+            .iter()
+            .filter(|line| line.starts_with("      "))
+            .filter_map(|line| {
+                line.trim_start()
+                    .trim_start_matches("- ")
+                    .strip_prefix(key)
+                    .map(str::trim)
+            })
+            .collect()
+    }
+
     /// The jobs this one needs: one name, a list in brackets, or one `- name` on each line.
     fn needs(&self) -> Vec<&'a str> {
         let Some((at, _, value)) = self.keys().find(|(_, key, _)| *key == "needs") else {
@@ -531,6 +671,20 @@ fn workflow_problems(ci: &str, others: &[(String, String)]) -> Vec<String> {
     problems
 }
 
+/// The lines of `job` that would let one of its steps not run, or fail and count as passed: a
+/// step's `if:`, and any `continue-on-error:`.
+fn unobeyed<'a>(job: &Job<'a>) -> Vec<&'a str> {
+    job.lines
+        .iter()
+        .map(|line| (line, line.trim_start().trim_start_matches("- ")))
+        .filter(|(line, key)| {
+            let step = !line.starts_with("    if:") && key.starts_with("if:");
+            step || key.starts_with("continue-on-error:")
+        })
+        .map(|(_, key)| key)
+        .collect()
+}
+
 /// What in `job`, one of `jobs`, is not as `runs` says.
 fn job_problems(job: &Job<'_>, runs: Runs, jobs: &[Job<'_>]) -> Vec<String> {
     let mut problems = Vec::new();
@@ -549,15 +703,49 @@ fn job_problems(job: &Job<'_>, runs: Runs, jobs: &[Job<'_>]) -> Vec<String> {
                 );
             }
         }
-        Runs::UnlessDocuments => {
+        Runs::UnlessShort | Runs::UnlessSite | Runs::ForSite => {
             if !needs.contains(&"changes") {
                 problem("does not need `changes`".to_string());
             }
-            if !condition.is_some_and(|condition| CONDITIONS.contains(&condition)) {
+            let conditions: &[&str] = match runs {
+                Runs::UnlessShort => CONDITIONS,
+                Runs::UnlessSite => &[CHECK_CONDITION],
+                _ => &[SITE_CONDITION],
+            };
+            if !condition.is_some_and(|condition| conditions.contains(&condition)) {
                 problem(format!(
-                    "must have one of these conditions, as a job skipped for documents: {}",
-                    CONDITIONS.join(" or ")
+                    "must have one of these conditions, as a job that runs on {}: {}",
+                    match runs {
+                        Runs::UnlessShort => "code alone",
+                        Runs::UnlessSite => "every change but the public index's files alone",
+                        _ => "the public index's files alone",
+                    },
+                    conditions.join(" or ")
                 ));
+            }
+            if runs == Runs::ForSite {
+                for key in unobeyed(job) {
+                    problem(format!("must run and obey every step, and has `{key}`"));
+                }
+                let wanted: Vec<&str> = std::iter::once(SITE_BEFORE)
+                    .chain(SITE_STEPS.iter().copied())
+                    .chain(std::iter::once(SITE_AFTER))
+                    .collect();
+                let ran = job.runs();
+                if ran != wanted {
+                    problem(format!(
+                        "must run these, one step each, in order, and nothing else (SITE_STEPS in developer-tools/xtask/src/merge_rule.rs): `{}`; it runs `{}`",
+                        wanted.join("`, `"),
+                        ran.join("`, `")
+                    ));
+                }
+                let actions = job.uses();
+                if actions.len() != 1 || !actions[0].starts_with("actions/checkout@") {
+                    problem(format!(
+                        "must use one action, the checkout, and uses `{}`",
+                        actions.join("`, `")
+                    ));
+                }
             }
         }
         Runs::Last => {
@@ -576,12 +764,8 @@ fn job_problems(job: &Job<'_>, runs: Runs, jobs: &[Job<'_>]) -> Vec<String> {
                     ));
                 }
             }
-            for line in &job.lines {
-                let key = line.trim_start().trim_start_matches("- ");
-                let step = !line.starts_with("    if:") && key.starts_with("if:");
-                if step || key.starts_with("continue-on-error:") {
-                    problem(format!("must run and obey every step, and has `{key}`"));
-                }
+            for key in unobeyed(job) {
+                problem(format!("must run and obey every step, and has `{key}`"));
             }
         }
     }
@@ -629,8 +813,9 @@ fn documents_compiled_in(source: &str) -> Vec<(usize, String)> {
     found
 }
 
-/// `cargo xtask check`'s gate on the merge rule: `ci.yml` as [`JOBS`] says, no second check of the
-/// required one's name, and no document compiled into a program.
+/// `cargo xtask check`'s gate on the merge rule, which `site` runs too: `ci.yml` as [`JOBS`] and
+/// [`SITE_STEPS`] say, no second check of the required one's name, and no document compiled into a
+/// program.
 pub(crate) fn gate() -> Result {
     let root = repo_root();
     let read = |path: &Path| {
@@ -668,9 +853,11 @@ pub(crate) fn gate() -> Result {
     }
     if problems.is_empty() {
         println!(
-            "xtask: merge-rule gate: {} jobs, {} of them run on documents too, all judged by `{CHECK_NAME}`; no document compiled into {} Rust files",
+            "xtask: merge-rule gate: {} jobs, {} of them run on documents and {} on the public index's files alone, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; no document compiled into {} Rust files",
             JOBS.len(),
-            always().count(),
+            running(&Kind::Documents(1)).count(),
+            running(&Kind::Site(1)).count(),
+            SITE_STEPS.len(),
             sources.len()
         );
         return Ok(());

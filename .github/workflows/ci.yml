@@ -19,7 +19,8 @@
 # Cargo.lock, fetched with `--locked` by `cargo xtask fuzz` (fuzz.rs). The root Cargo.lock holds
 # the workspace's packages alone (`cargo xtask check`).
 #
-# A documents-only change runs `check` alone (owner item 430; TASKS item 229): the first job,
+# A documents-only change runs `check` alone (owner item 430; TASKS item 229), and a change of
+# developer-tools/public-index/'s files alone runs `site` alone (TASKS item 358): the first job,
 # `changes`, decides, and the last, `merge-rule`, judges every job's result. That last job is the
 # one check for the branch protection on `main` to require (owner item 439). Every job is listed,
 # with when it runs, in developer-tools/xtask/src/merge_rule.rs, and `cargo xtask check` holds
@@ -49,10 +50,11 @@ env:
   INTUENCE_BOOT_TEST_TIMEOUT: 600
 
 jobs:
-  # Documents or code (owner item 430)? Every job but `check` waits for the answer, and is skipped
-  # when it is "documents". What cannot be shown to be documents only is code. A push to `main` is
-  # compared with the last commit whose run passed, so a failed or replaced run's code is tested by
-  # the next one.
+  # Documents, the public index's files, or code (owner item 430; TASKS item 358)? Every other job
+  # waits for the answer. On "documents" every job but `check` is skipped, and on "the public
+  # index's files" every job but `site`. What cannot be shown to be one of the two is code. A push
+  # to `main` is compared with the last commit whose run passed, so a failed or replaced run's code
+  # is tested by the next one.
   changes:
     name: documents or code
     runs-on: ubuntu-24.04
@@ -64,6 +66,7 @@ jobs:
       actions: read
     outputs:
       documents: ${{ steps.kind.outputs.documents }}
+      site: ${{ steps.kind.outputs.site }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,7 +96,7 @@ jobs:
   toolchain:
     name: toolchain verification (verify.sh)
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -113,8 +116,12 @@ jobs:
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
+  # It runs every gate, and so waits for `changes`: a change of the public index's files alone
+  # runs `site` in its place (TASKS item 358).
   check:
     name: cargo xtask check
+    needs: changes
+    if: ${{ needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -154,6 +161,39 @@ jobs:
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
+  # A change of developer-tools/public-index/'s files alone (TASKS item 358): in `check`'s place,
+  # the folder's own tests and the gates that read the folder or decide the run. The steps are
+  # SITE_STEPS in developer-tools/xtask/src/merge_rule.rs, and the merge-rule gate holds this job
+  # to them, in order. The condition is `!= 'false'` and not `== 'true'`: a judge from before
+  # TASKS item 358 answers no `site`, and the pull request that adds this job is judged by that
+  # judge, which would refuse it skipped (merge_rule.rs, SITE_CONDITION).
+  site:
+    name: the public index's gates
+    needs: changes
+    if: ${{ needs.changes.outputs.site != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The document gate reads the history of every commit, and refuses a shallow clone.
+          fetch-depth: 0
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: The public index's own tests
+        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
+      - name: The product-name gate, with the committed set of the formats' names
+        run: cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml
+      - name: The document gate
+        run: cargo --locked xtask document-gate
+      - name: The gate on cargo-vet's stores and the published list
+        run: cargo --locked xtask vet-gate
+      - name: The merge-rule gate
+        run: cargo --locked xtask merge-rule-gate
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
   # Decision item 275 (CLAUDE.md §75): the images are compared across two kinds of host on every
   # run. The reproducible-build gate in `check` builds each image twice on one machine, which
   # cannot see an input that every build on that machine shares: where the toolchain is, the
@@ -174,7 +214,7 @@ jobs:
   images-on-macos:
     name: the images on a macOS host, compared with the Linux host's
     needs: [changes, check]
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -221,7 +261,7 @@ jobs:
   kani:
     name: Kani's proofs and controls (${{ matrix.job }})
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -259,7 +299,7 @@ jobs:
   boot-software-cpu:
     name: boots on QEMU's software CPU
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -298,7 +338,7 @@ jobs:
   boot-real-cpu:
     name: boots on a real CPU (${{ matrix.runner }})
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -362,7 +402,7 @@ jobs:
   windows-firmware-script:
     name: the Windows firmware-table script
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -394,7 +434,7 @@ jobs:
   processors:
     name: processors tested on
     needs: [changes, boot-real-cpu]
-    if: ${{ !cancelled() && needs.changes.outputs.documents != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # This job's block replaces the workflow's: `contents: read` again, and `actions: read` to
@@ -453,7 +493,7 @@ jobs:
   fuzz:
     name: fuzz ${{ matrix.target }}
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -523,7 +563,7 @@ jobs:
   vnbf-nversion:
     name: VNBF's two parsers compared (vnbf-nversion --full)
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -563,7 +603,7 @@ jobs:
   coverage:
     name: coverage of the host tests
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -622,7 +662,7 @@ jobs:
   supply-chain:
     name: licences, sources and bans (cargo-deny)
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -663,7 +703,7 @@ jobs:
   audits:
     name: audits (cargo-vet)
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -712,7 +752,7 @@ jobs:
   aml-oracle:
     name: the AML interpreter against ACPICA's acpiexec (TASKS item 162)
     needs: changes
-    if: ${{ needs.changes.outputs.documents != 'true' }}
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -805,8 +845,9 @@ jobs:
         run: bash .github/ci/checkout-unchanged.sh
 
   # The one check for `main`'s branch protection to require (owner item 439, part 3(c)). It passes
-  # for a documents-only change when `changes` and `check` did, and for any other only when every
-  # job did: a job that was skipped, cancelled or failed never counts as passed. `always()`, since
+  # for a documents-only change when `changes` and `check` did, for a change of the public index's
+  # files alone when `changes` and `site` did, and for any other only when every job did, `site`
+  # apart: a job that was skipped, cancelled or failed never counts as passed. `always()`, since
   # GitHub counts a required job that was skipped as passed, and skips a job when one it needs
   # fails. So it also runs, for a minute or two, in a run that was cancelled, and refuses it.
   #
@@ -818,6 +859,7 @@ jobs:
       - changes
       - toolchain
       - check
+      - site
       - images-on-macos
       - kani
       - boot-software-cpu

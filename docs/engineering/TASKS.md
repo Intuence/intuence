@@ -1584,6 +1584,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Read only.** No builds, no boots, no code changes, and no other system's source. No session reviews what it wrote. The records say that AI sessions did the review and that no person reviewed it, and they name any unit not read.
     - **Areas A, E and C, 2026-12-11.** Read at `main` `4f1fe3c3` by cloud threads in the owner's Claude Project, as the owner asked (owner item 540), with second readers; no person reviewed them. The Founder session copied their findings in, and the coordinating session read them against the code and numbered them: items 305 to 316, and A-8 as the register's SF-4. The same day, the second passes of areas E and C were numbered as items 317 to 321, with E-28 joining item 22; area A's second pass was still running. The records are in `docs/engineering/REVIEW_2026-12-09_*.md`. About 30,000 lines of A, most of C and E's callers-only files are not read; areas B and D are not started.
     - **Area A's second pass, 2026-12-11.** Read at `4f1fe3c3` like the others, by AI sessions only; no person reviewed it. Its findings A-16 to A-39 were numbered the same day as items 322 to 329, under the Founder session's rulings, and a `vnbf-pack` test that the Project's build-check thread found failing as root as item 330. Areas A, E and C have each had two passes, the second on the owner's words "Yes, keep reading" (owner item 539); each record ends with what is still unread.
+    - **2026-12-14.** The cloud Projects' threads were read again on the owner's word; nothing new. One thread of the second Project had waited on the owner since 2026-12-11 for a choice among TASKS items 261, 302 and 264. On the owner's "Yes, reply", the Founder session answered that all three had landed on `main`, so nothing was needed. The thread resolved itself and changed no code.
 
 288. **The network card's proof is held to QEMU's own network (the Chief Security Architect's G1, finding SF-1, ruling R1 to R6; ADR-0013 Amendment 4; CLAUDE.md §1's driver contract, §58). Numbered by the coordinating session on 2026-12-07, after the Founder session accepted that ruling under item 440; lane A, ahead of TASKS item 103, with cost row CL72.**
     - **The finding.** The proof runs DHCP, ARP, ICMP and TFTP in ring 0 on whatever network the virtual machine has, and nothing checks that the network is QEMU's. Its ARP request goes out before the DHCP exchange (`framekernel/src/virtionet.rs` about line 1358 at `2643bb5a`).
@@ -2184,6 +2185,11 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What.** The public index's address becomes `https://intuence.systems/`: in `developer-tools/public-index`, `build.py`'s base address, `files.json`'s, and `test_build.py`'s check of the host; the public index's README and the root README. Dated records that name the earlier address stay as written.
     - **The plan says** every place found by a search of the tree, changed or kept with its reason; whether a `robots.txt` goes at the root; what the earlier address does afterwards; and a test with a control, in which a page built with the earlier address fails.
     - **When.** It lands only after the custom domain serves over HTTPS, which follows the owner's verification of the domain and DNS records and the Founder session's Pages setting. Its pull request runs the full CI.
+    - **2026-12-14, the owner's choice: the domain keeps forwarding** (owner item 553). intuence.systems and `www` forward every path by 302 to the same path under the github.io address, and GitHub Pages has no custom domain or certificate. Pull request 422 stays an open draft and is not merged. Before it can land, it needs:
+      - the owner's word to replace the forwarding with GitHub Pages' DNS records, and the records set at the registrar, which only the owner does;
+      - the custom domain set on Pages, with its certificate issued;
+      - `main` merged into it, with no rebase, keeping TASKS item 357's design whole;
+      - the site kept styled through the changeover: each page's policy allows its stylesheet and images from its own address alone, so a page served at one address that names the other for them shows unstyled.
 345. **The progress page and the requirements gate count standing rules differently (low; TASKS item 268). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane C's finding in item 268's hand-over; lane C, after 268, plan first.**
     - **What was seen.** The page's line under "By milestone" said 331 standing rules, and the requirements gate counts 396. A public page and a gate should not give two figures for one thing without saying why.
     - **What.** The plan says what each figure counts, from the code, and which reader each serves. Then either both give the same figure, held by a test that compares them, or the page says in one line why its figure differs, held by a test. No requirement's state changes.
@@ -2305,6 +2311,9 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **The kept counts follow the toolchain:** a Rust upgrade (CLAUDE.md §15) reads them again.
     - **A disclosure, accepted as disclosed** (the Founder session, owner item 440). While building, lane A ran one search over the whole of `developer-tools/xtask/src/main.rs` (blob `056c7224`) for two patterns, not through the NR-restricted guard. It printed lines 70 and 9124, both outside every closed body, but the patterns were tested inside closed bodies, which the Founder session's ruling of 2026-12-13 forbids. Every later read of that file went through the guard.
     - **Found while building:** TASKS item 339's reader knows a Windows function only by its `.seh_proc` line. That is TASKS item 355.
+    - **Landed on 2026-12-14** in PR 449, merge `48a04c1c`, under the Founder session's word (owner item 441).
+      - Run 49187104152: 44 of 44 jobs. Its `cargo xtask check` log gave TASKS item 339's three lines and this item's three hashing lines as on the development Mac, each "0 refused": 8 calls into `intuence-crypto`, 6 secret-taking, 10 functions read, with 35, 37 and 37 conditional branches.
+      - The final merge differed from the one CI tested only by PR 447's five xtask files, which share none with this item. The coordinating session's check of `main`'s exact tree passed: xtask's format, Clippy and 1,171 tests, `cargo xtask build`, and the framekernel's 811 library and 3 documentation tests. `main`'s own run followed.
 348. **The host signer's hashing leaves its secrets recoverable in memory, and two records promise more (low, Medium under SF-39's condition; CLAUDE.md §59; SF-41; TASKS items 346 and 347). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane A's finding while planning item 347 and role 16's reading; lane A, after item 347, plan first.**
     - **What was seen.** The host signer hashes its secrets through `intuence-crypto`'s general update and finalize: SHA-512 over the Ed25519 seed and the nonce's secret prefix, and SHAKE256 over ML-DSA's seed and K. That crate has a secret path of its own, which overwrites SHA-512's message schedule after each block, but it is private to the crate, so the signer cannot reach it. Any sixteen consecutive words of SHA-512's schedule give back the block (FIPS 180-4 §6.4.2), so the schedule of a block holding the Ed25519 seed or the nonce's secret prefix stays on the stack. ADR-0016 R9's Z2 and S59-10 promise more than that path gives.
     - **Role 16's reading** (SF-41, documents only, 2026-12-13): a finding of its own, about wiping, not branching; Low while only test keys pass, and Medium under SF-39's condition.
@@ -2328,6 +2337,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - Its quick gates passed, 31 of 31, with the keeper's fixed script.
 
       The keeper's change to `coverage.rs`, which calls the merge, waits for the owner's word, and the pull request follows it. The contract section, the provenance and the cost row (CL80) come with its landing. **No person has reviewed it.**
+    - **The owner's word for `coverage.rs`:** "Yes, edit it", given by the reply button in the keeper's session to its question "May I open and edit coverage.rs for TASKS 349, as coordination described?", and relayed verbatim by the keeper. Neither the coordinating session nor the Founder session saw it given.
+    - **Finished on 2026-12-13** at head `90d779f4`:
+      - the keeper's commit `990bc54b` changes `coverage.rs` alone, +44 −22, and makes each merge call `profile_merge::merge`;
+      - lane C's `3dbf88db` takes out the dead-code allow;
+      - lane C's `90d779f4` prints one line of counts on every merge, and adds `merge_to` for the tests.
+    - **Landed on 2026-12-14** in PR 447, merge `dc22ec21`, under the Founder session's word (owner item 441). Its runs were 49181708023 (44 of 44 jobs) and the package run 49181707973 (5 of 5). The merge's tree equals the one CI tested, `003de128`, plus PR 446's records alone. The section under "Task contracts" holds the rest, with the provenance and CL80.
 350. **Which of the kernel's overflow checks a program can reach, and each refuses instead of halting the machine (Medium; CLAUDE.md §13, §14 and §29; SF-42; TASKS items 22 and 337). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from role 16's SF-42, which was limit (a) of SF-31's close; lane A, plan first, after item 347's build and ahead of items 348 and 335.**
     - **Why.** Since TASKS item 22 every release build has overflow checks. A failed check in the kernel stops every processor, where before the value wrapped. Which of the kernel's checks a program can reach has been read only for the libraries' code (TASKS item 337). The kernel holds 1,803 located panics, of which item 22 counted 1,509 calls to `core`'s overflow panics.
     - **The criteria** (SF-42):
@@ -2385,6 +2400,10 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **"Not recorded":** a gap nobody can fill is cited as "TASKS item N: <the change> in <commit>, not described in any record". There is no allow-list.
     - **The control:** at `main` before the provenance records land, the gate fails, with `alpha-qa` and TASKS item 340 among its lines.
     - **Order:** built after item 351, with its pull request after the two provenance records pull requests. Item 349's wait does not hold it.
+    - **2026-12-14: built** by lane C on `claude/lane-c-t353`, from `main` at `9b83ba97`, under the Founder session's word (owner item 440) on the accepted plan (`t353-plan.md`, SHA-256 `05a069b0…2cb972e`). The provenance gate now fails when a closed item's commits changed a crate whose row does not cite it as "TASKS item N", and when a row holds a bare "item N". The section under "Task contracts" holds it. **No person has reviewed it.**
+    - **Landed on 2026-12-14** in PR 448, merge `1a2f16ac`, under the Founder session's word (owner item 441).
+      - Run 49198439984: 44 of 44 jobs, and the package run 5 of 5. That run tested `ac3e759f` onto `48a04c1c`, so it is the first full CI evidence of TASKS items 347, 349 and 353 together, earlier than `main`'s own.
+      - The gate's line on CI, and again on `main` at `1a2f16ac`: "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 1002 name an item and 662 name none, so were not judged; the 136 closed items they name are cited in the rows of the crates they changed; 4 item-and-row pairs wait for their item's Closed row (TASKS items 6, 349, 353); the renames' note answers for TASKS items 215 and 263".
 354. **A guard refuses a search of xtask's `main.rs` without line ranges, or with a range that touches a closed body (low; TASKS item 164's rules on `main.rs`). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), after the fourth search of the whole of `main.rs` that day; lane C, after item 351, plan first.**
     - **Why.** Four searches over the whole of `main.rs` on 2026-12-13 printed only lines outside the closed bodies, but tested their patterns inside them, which the rules in TASKS item 164's entry forbid. Each was disclosed and accepted. The Founder session had said a next slip would bring a guard.
     - **Planned and ruled on 2026-12-13.** Lane C's plan (`t354-plan.md`, SHA-256 `ab4095c1…4295d7cb`) was accepted in its form (1): one guard script for every lane, kept in the coordinating session's notes and released by its SHA-256.
@@ -2423,6 +2442,47 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - `coverage.rs` and `coverage/` stay closed whole, outside the guard.
         - No person has reviewed it.
       - **No provenance row:** it is a session tool in the coordinating session's notes, not repository code.
+    - **Form (2), the hook: installed on 2026-12-13.** The Founder session's text of 2026-12-14, put in as written:
+      - **The owner's word.** The owner answered "Yes", in the Founder session on 2026-12-13, to the question "May a hook in your Claude user settings refuse whole-file searches of xtask's main.rs?". The question offered the owner's user settings as recommended, the repository's settings, or not now.
+      - **Where it lives.** A `PreToolUse` hook in the owner's Claude user settings (`~/.claude/settings.json`). It runs before each Bash, Grep and Read call of every Claude Code session on the owner's Mac. It runs `~/.claude/hooks/main-rs-hook.py` with the system's Python, with a 30 s limit. The script is mode 444. No other setting changed: the settings file was compared before and after, with the hook left out. It is not in the repository, and cloud sessions do not have it.
+      - **Its hashes (SHA-256):**
+        - `dd35e9256a2a0e4e44887a841a5b41417b0f585d8b70e3a5b312803c1768cdf3` at installation, 2026-12-13;
+        - `726d080436c01db24d344567082061ce330db3e5a379619d727b57f2c962aeb1` after the first fix of 2026-12-14 (below);
+        - `32bdba93c66f7ee23a6176a7709ff695cf58f8180b3e27aedba9fc8e9bb89cf7` after the second fix of 2026-12-14 (below), in use since.
+
+        It pins the released guard's SHA-256, `50e11920…2965f09`.
+      - **What it does.** It never allows anything: for each call it either refuses or says nothing, and the session's own permissions then apply as before. If the hook itself fails, it refuses only a call that names main.rs. It refuses:
+        - **Read** of any `…/developer-tools/xtask/src/main.rs` with no limit, or with a window that touches a closed span. The spans come from the released guard, run with lane A's wider table, its hash checked first. If the guard refuses the file, as in a worktree whose main.rs its table does not match, every window is refused.
+        - **Grep** on main.rs, or on a folder that holds it, unless its glob or type leaves main.rs out.
+        - **Bash naming main.rs:** a command that names main.rs, as a path, a `REV:path` or a glob that matches it. The exceptions are commands that only list, hash, count, stage, commit, build or format it: `ls`, `wc`, `shasum`, `git add`, `commit`, `log` without a patch, `rev-parse`, `ls-tree`, `diff --stat` and `cargo`. Refused, for example: `cat`, `sed`, `awk`, `head`, `cp`, `git show REV:…`, `git blame`, a `git diff` or `git log -p` with a patch, and an interpreter given a script that names it, a heredoc's included.
+        - **Bash recursive searches:** `grep -r`, `rg`, `ag`, `ack`, `git grep` and `find -exec` over a folder that holds main.rs, or a glob that takes it in (such as `*.rs` in xtask's `src`). Each is refused unless main.rs is left out, by a pathspec exclusion, `--exclude`, `-g '!…'`, or an include filter that cannot match it.
+        - **The released guard** passes only when its file's SHA-256 matches. An edited copy is refused.
+      - **Its cases.** They were run by piping the hook's input to it, against a tree whose main.rs is blob `056c7224`, with today's guard. The test files sit in the Founder session's scratchpad, not in the repository.
+        - **At installation (`dd35e925…`):** 58 cases, all as expected. 49 were in a file: the plan's controls H1 (a plain `grep` of main.rs refused), H2 (`git grep` from the root refused, and run with the exclusion) and H3 (a Read with no limit refused, and a window outside the spans allowed), and false-positive checks such as notes and commit messages that name main.rs, `git log --`, `cargo` and `gh`. 9 more were run inline: an edited guard copy, recursive and pipe forms, and `cp`. Two live probes in the Founder session also ran, a Bash `cat` and a Read of a main.rs path that does not exist, and both were refused.
+        - **After the first fix (`726d0804…`):** 68 cases, all as expected: the 49 again, the 9 moved into a file, and 10 new ones for the fix.
+        - **After the second fix (`32bdba93…`):** 74 cases, all as expected: the 68 again, and 6 new ones for the fix. They now run against the Founder session's own worktree, whose main.rs is blob `75b5670a`, because the lane's scratch tree they ran against before was removed when its task landed.
+      - **Its cost.** About 0.1 s per Bash call, and about 0.17 s for a windowed Read, measured on the development Mac.
+      - **A disclosure.** To test that an edited copy of the guard is refused, the Founder session made a scratch copy of the released guard with one comment line added, ran the hook against it, and deleted it. The copy never read main.rs.
+      - **Three false refusals, each reported as the rule asks:**
+        - **Lane A's exclusion (fixed in the hook).** Lane A ran `git diff --stat -- . ':!developer-tools/xtask/src/main.rs'`, to see what an old scratch worktree held before removing it. The hook took the pathspec that leaves main.rs out for one that names it, and refused. That is the very form the rules ask sessions to use. The fix: a pathspec that leaves a path out (`:!…`, `:^…` or `:(exclude)…`) names nothing to read, in any command. A `git diff`, `git log -p` or `git show` with main.rs left out that way now passes, with or without `--stat`. One that names main.rs to read it is refused as before.
+        - **Lane A's note (handled by the rule, not by a change).** A heredoc fed to an interpreter that appended to lane A's own memory note was refused, because its text named main.rs. The hook cannot tell a script that writes such text from one that opens main.rs. The coordinating session ruled that sessions write their own notes and records with the Edit or Write tool, and the Founder session kept the hook as it is.
+        - **Lane C's guard call (fixed in the hook).** Lane C called the released guard through a shell variable (`sh "$G" … read --file …`). The hook could not see the variable's value, so it judged a shell given main.rs and refused. The fix resolves variables set earlier in the same command (`G=…`, `export G=…`), so the guard named through one is recognised by its path and hash. A variable set in an earlier call, or not set, stays unknown and is refused. The guard's `--file` forms (`read`, `spans` and `conflicts`) pass when the guard is named by its path or by such a variable.
+      - **Limits.** It cannot see:
+        - a path built at run time, by a variable not set in the same command, `xargs` input, or a script it is not shown;
+        - unscoped `git diff` or `git show <commit>` output, which can still print main.rs's changed lines, so every diff is scoped by pathspec or `--stat`;
+        - folders above a scratch copy outside the repository;
+        - sessions without these user settings, such as cloud sessions.
+
+        In xtask's `src`, a command whose search pattern is the literal word main.rs can be refused falsely.
+
+        **What the fix closed:** a main.rs path held in a variable set in the same command, such as `X=…/main.rs; cat "$X"`, is now refused.
+      - **Upkeep.** The hook pins the guard's hash. When the coordinating session releases a new guard, it sends the Founder session the hash, and the Founder session changes that one line. No other session edits the hook or the settings, and the owner can turn it off by removing the `hooks` entry.
+      - **Merges where both sides changed main.rs (the keeper).** The patch comparison the keeper used before is refused. The check is:
+        1. `git merge-tree --write-tree` of the two parents must equal the merge commit's tree, through `rev-parse`;
+        2. if the trees differ, `--stat` names the files, and main.rs's two blobs are compared with `rev-parse`;
+        3. after such a merge, the guard's `spans` must find every item exactly once at the merged main.rs. A refusal goes to the coordinating session before anyone reads main.rs at that commit.
+
+      - **No person has reviewed the hook.**
 355. **TASKS item 339's reader knows a Windows function only by its `.seh_proc` line (low; CLAUDE.md §59; TASKS items 339 and 347). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane A's finding 8A in item 347's first-run stop; lane A, right after item 347 lands, before item 350's plan.**
     - **What was seen.** On `x86_64-pc-windows-msvc` the reader counts nine unwinding funclets as functions. That is why its line there says 21 functions, where the other targets' say 13. It also files one leaf that has no `.seh_proc` line under the previous function's name. No result changes today: that leaf holds no overflow reference.
     - **Why it matters.** A core overflow placed in such a leaf would carry the previous function's name. If that function is in a library pin's list, the overflow would pass: a narrow fail-open.
@@ -2468,6 +2528,85 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - The reader finds functions by their labels, which the compiler writes for every function, and refuses an instruction no function's label precedes.
       - The control is a host test on text written for it. A plant in real code cannot be made to land reliably as a leaf: on x86-64 Windows a function that calls the panic needs a call frame, and so gets a `.seh_proc`.
       - There is no cost row: the same reading runs over the same text.
+356. **`profile_merge`'s tests write their lines of counts to the real standard output, where CI's coverage log shows them among the merges (low; CLAUDE.md §72; TASKS items 349 and 353). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from PR 447's coverage job; lane C, after TASKS item 353 lands, plan first.**
+    - **What was seen.** In run 49181708023's coverage job (151296254948), two "profile merge:" lines appear at 23:59:10Z among xtask's own test lines, before any merge of coverage data, and one of them says "failed". They come from `profile_merge`'s tests `an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged` and `only_unreadable_profiles_still_fail`, which call `merge`. It writes to standard output directly, which the test harness does not capture.
+    - **Why it matters.** A reader of a later log could take the "failed" line for a merge of coverage data that failed.
+    - **What.**
+      - Those tests go through `merge_to` with a buffer.
+      - A host test fails if any test in the module writes a "profile merge:" line to the real standard output, with a control.
+      - TASKS item 353's line says "TASKS item 6", not "TASKS items 6", when one item waits, with a case in the line's test.
+357. **The public site's new design (low; CLAUDE.md §61 and §72). Numbered by the coordinating session on 2026-12-14, on the owner's request in the Founder session; built by the Founder session on the owner's "then implement".**
+    - **Why.** The owner asked for the public site to be made much better, with a current design: "Can we improve https://vighnesha-os.github.io/intuence/ extremely good with latest design, does gitHub pages support latest website technologies?". GitHub Pages serves static files, so everything a browser runs is open to it, and nothing on a server.
+    - **What it is.** `build.py` writes the same pages from the same committed, allowlisted blobs, with:
+      - a stylesheet of the site's own;
+      - a Content Security Policy in each page;
+      - a light and a dark scheme;
+      - the README's three goals on the home page, each "Today" line shortened from the README's: it leaves out some of what the README says is built, and adds nothing;
+      - the way down to each file.
+
+      No script, no request to another address, and no new dependency. Its README's section "Design" says what holds each point, and its limits.
+    - **Its tests:** 20, of which five are new: the policy and the resources, the stylesheet, the contrast of every pair of colours with a control, the breadcrumbs, and the home page's budget.
+    - **The cost:** none on any path of the running system. The home page weighs 72,468 bytes with its stylesheet and images, of a budget of 102,400 (measured at `dc22ec21`).
+    - **Review:** the coordinating session read the diff independently of its author (`t357-review.md`, SHA-256 `32f5aa16…`). It found no blocking finding and four nits. The Founder session fixed three in `e9b1a438` and read the fourth, WCAG 2.2's date, itself. **No person has reviewed it.**
+    - **The owner's word to go live:** "Yes, go live", after four screenshots of the built pages, to "Does the new design look right to you, so it can go live once CI and the review pass?".
+    - **Landed on 2026-12-14** in PR 450, merge `34e67a4b`, under the Founder session's word (owner item 441). It was merged on the owner's word of 2026-12-14 for the public site, after the site's own workflow and `cargo xtask check`; the run's other jobs were not waited for. That run later ended with one job red, the Intel real-CPU boots, which stopped while fetching a package list from a repository the runner's image carries (403), before any boot; the merge rule job was red as a result (owner item 551; TASKS item 361).
+    - **Live, checked signed out on 2026-12-14** by the Founder session and by the coordinating session:
+      - the home page was built at `34e67a4b`;
+      - its policy is the element after the charset;
+      - it loads only the site's own icon, stylesheet and wordmark;
+      - it holds no script;
+      - the stylesheet's SHA-256 begins as its name, `ac8ff5e6a9`.
+358. **CI runs a short check for a change that touches only the public site's tool (low; owner item 551; CLAUDE.md §1 and §72). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from owner item 551; lane C, plan first, built right after TASKS item 360 and ahead of TASKS items 356 and 359. Until it lands, a change to the public site alone takes the site's own workflow and the `cargo xtask check` job, then owner item 441's word (the Founder session's interim rule, owner item 440).**
+    - **Why.** The owner asked, on 2026-12-14, that a change to the public site skip the tests that cannot bear on it (owner item 551). Pull request 450 (TASKS item 357) was merged that way by hand. This item makes it a rule CI applies.
+    - **What.** CI learns a third class of change, beside "documents only" and "code": a change whose every path is under `developer-tools/public-index/`.
+      - For that class, the Test x86-64 workflow runs only "documents or code", one small job with the gates that read those files, and "merge rule". The small job holds the product-name gate, the document gate and the merge-rule gate, and any other gate the plan finds reading that folder.
+      - It skips `cargo xtask check` in full, and the jobs that run only for code.
+      - The Public file index workflow runs as it does today.
+      - Anything else in the change makes it code, the workflow files included.
+      - The merge rule still asks for owner item 441's word and an independent read.
+    - **Controls:**
+      - a change to `developer-tools/public-index/` alone gets the short run;
+      - that folder and one other file get the full run;
+      - that folder and a workflow file get the full run;
+      - an earlier product name planted in `build.py` fails the short run.
+    - **The plan says what `check` runs that reads that folder,** so that the small job leaves none of it out. It finds that from the gates' own modules and their documentation, never from `check`'s body.
+    - **Planned and ruled on 2026-12-14.** Lane C's plan (`t358-plan.md`, SHA-256 `bfc641b4…f39b`) was accepted by the Founder session (owner item 440):
+      - the class is `Site`: every path, both sides of a rename, under the folder;
+      - the `site` job runs five things: the folder's own tests (`python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'`), and the product-name, document, `vet` and merge-rule gates. Their list is one constant in `merge_rule.rs`, and the merge-rule gate holds the `site` job in `ci.yml` to it exactly, in order. A gate added later that reads the folder must be added to the list by hand;
+      - `check` waits for `changes` (Q1), rather than report success without running;
+      - that wait, about 0.7 min on every run, is a cost row under "Development tools and tests, under no ADR", with CI's figure before and after;
+      - after landing, the coordinating session pushes five draft control pull requests, which are kept: K1 the folder alone (the short run), K2 the folder and one other file, K3 the folder and a workflow file (each the full run), K4 an earlier product name in `build.py` (the short run fails), and K5 a change that breaks one of the folder's tests (the `site` job fails, and the merge rule is red).
+359. **The provenance gate fails when an open item's entry says its work is not on `main` while that work is (low; CLAUDE.md §6 and §79; TASKS items 353 and 261). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), after the coordinating session found ten open items whose code was on `main` with no Landed line; lane C, after TASKS item 356, plan first.**
+    - **What was seen.** On 2026-12-14, six open items' entries said "Not on `main`" or "Not landed yet" while their code was on `main`: TASKS items 216, 261, 264, 303, 306 and 327. Four more had no Landed line at all: TASKS items 254, 255, 259 and 273. TASKS item 353's gate judges only Closed items, so it could not see them.
+    - **What.** TASKS item 353's gate also fails when an item's entry says "Not on `main`" or "Not landed yet" while a commit whose subject names the item is an ancestor of `HEAD` and changes something outside `docs/`.
+    - **The control:** TASKS item 261's entry as it stood at `main` `48a04c1c`, kept as a fixture, since the records sweep that follows TASKS item 349's records corrects the entry itself.
+360. **Two tasks that change one crate no longer conflict in its provenance record (low; CLAUDE.md §6 and §79; decision item 122; TASKS item 353). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440); lane C, plan first, right after TASKS item 353 lands, ahead of TASKS items 356, 358 and 359.**
+    - **Why.** A crate's row in `SOURCE_PROVENANCE.md` is one line: xtask's ran to 58,006 characters at `main` `34e67a4b`. Any two changes to it conflict. On 2026-12-14, PRs 448 and 449, TASKS item 355, and two records pull requests queued on that one line, and the second of each pair paid a merge and often another CI run of about an hour and a half.
+    - **What stays:** decision item 122's table, with one row for each crate and §6's eleven fields, which a gate reads; and TASKS item 353's rule that a closed item's crates cite it.
+    - **Ways for the plan to weigh:**
+      - each task's entry as a file of its own, under a folder for the crate, with the row pointing to the folder and the gate reading both;
+      - or the per-task parts of the row's cells moved out to such files, with the row keeping what is true of the whole crate.
+
+      The plan recommends one, and says what it costs in the gate's code.
+    - **Who decides.** It changes how the record is laid out, not what it must hold, so the Founder session decides it under owner item 440. If the plan finds it changes decision item 122's words, it goes back to the Founder session first, and then to the owner.
+    - **Controls:**
+      - two scratch branches that each add an entry for the same crate merge without a conflict;
+      - a crate whose closed item has no entry still fails;
+      - an entry file for a crate that does not exist fails.
+    - **The changeover is one commit that moves text and changes none.** A script compares every entry's words before and after, and the only differences are where they sit. TASKS item 353's gate passes before and after, with the same counts in its line.
+    - **The records sweep is split** (the Founder session, owner item 440): items whose fix is in `TASKS.md` alone are corrected first, right after TASKS item 349's records; items that need a new citation in a crate's row wait for this item, listed by number in the first part's body, and are written as entry files under this item, not as row edits.
+    - **Planned and ruled on 2026-12-14.** Lane C's plan (`t360-plan.md`, SHA-256 `e81c220a…b1de`): the Founder session accepted way (a), an entry file per task in a folder per crate, the rows left as they stand, and Q3, an open item's narrative staying where it is (owner item 440). The gate's success line counts the entry files it read. The plan finds that it changes what CLAUDE.md §6 says, so the Founder session took Q2, §6's new words, to the owner. If accepted, CLAUDE.md revision 7.12 lands in a records pull request of its own before this item's code. If declined, the item goes back to the Founder session, and the fallback is TASKS item 353's rule as it is.
+361. **Building QEMU fails the job when a package list the runner's image carries, and the script never uses, cannot be fetched (low; CLAUDE.md §72; TASKS item 165). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from pull request 450's run 49197079730; lane C, plan first, at the end of its queue.**
+    - **What was seen.** In job 151346707135, "boots on a real CPU (ubuntu-24.04)", the step "Build QEMU" failed 14 s in, at `apt-get update`, on a Microsoft package repository that the runner's image lists: "403 Forbidden", then "The repository … is no longer signed", exit code 100. No boot ran, and the merge rule was red as a result. `.github/ci/install-qemu.sh` installs nothing from that repository.
+    - **What.** The update reads only the sources the script installs from, so an unfetchable repository it does not use cannot stop the job. It still fails when one of its own sources cannot be fetched.
+    - **Controls:** a source list entry that cannot be fetched, planted beside Ubuntu's, with the step going on; and Ubuntu's own made unfetchable, with the step failing. The plan says how it shows both without a real outage.
+    - **Until it lands:** the rerun rule covers it. The failed job is rerun once without asking, and a repeat goes to the Founder session.
+362. **"processors tested on" counts a vendor as tested when its real-CPU job only named the processor, and no boot ran (low; CLAUDE.md §74 and §1's "Discover and report capabilities truthfully"; TASKS item 53). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from the same run; lane C, plan first, after TASKS item 361.**
+    - **What was seen.** Run 49197079730's notice said "Intel: yes", though the Intel job's boots never ran. `.github/ci/processor-coverage.sh` counts a vendor from the processor record alone, and that record is written by the job's first step, before QEMU is built or any boot runs. The table beside it gives the boot-matrix step's conclusion, but the line of coverage does not read it.
+    - **What.** A vendor counts as tested only when that job's boot-matrix step succeeded. A job that named its processor and then stopped shows in the table with its step's conclusion, and is not counted.
+    - **Controls:** a record whose boot-matrix step was skipped or failed is not counted; one whose step succeeded is; and the line with neither vendor counted says so.
+    - **How far it reaches into the records** (the Founder session, owner item 440). In a green run the line was right, since a boot job that names its processor and then fails makes the run red, so it over-claims only in a run that is red or cancelled. The plan includes one check of the records: for every place that quotes "Both vendors were covered", or counts a vendor as covered from that line, whether the run was green with both real-CPU jobs' boot-matrix steps a success. Each quote from a run where that is not so gets a dated correction, and the list, even if empty, goes to the Founder session.
+    - **Until it lands,** nobody quotes that line from a run with a red or skipped boot job, and reports say which jobs' boots actually ran.
 
 ## Waiting on the owner
 
@@ -2671,8 +2810,12 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 343 | completed | PR 416, merge `157009c5` |
 | 345 | completed | PR 424, merge `b3078feb` |
 | 346 | completed | PR 431, merge `861a6be2` |
+| 347 | completed | PR 449, merge `48a04c1c` |
+| 349 | completed | PR 447, merge `dc22ec21` |
 | 351 | completed | PR 437, merge `9b83ba97` |
 | 352 | completed | PR 436, merge `8907936b` |
+| 353 | completed | PR 448, merge `1a2f16ac` |
+| 357 | completed | PR 450, merge `34e67a4b` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)
@@ -19316,6 +19459,63 @@ Numbered by the coordinating session on 2026-12-13 at the Founder session's word
   - **Not this item's:** SF-40, the kernel's and the loader's generator, and the fuzz workspace.
   - **No person has reviewed the change.**
 
+### 349. The coverage merge leaves an unreadable profile out and names it
+
+Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440); lane C, with the keeper's change to `coverage.rs`. The plan (`t349-plan.md`) was accepted on 2026-12-13 with Q1 (i), Q2 a warning, Q3 yes and six conditions. Landed on 2026-12-14 in PR 447, merge `dc22ec21`, under the Founder session's word (owner item 441). Written from lane C's hand-over (`t349-lane-c-handover.md`, SHA-256 `90a53f32…`) and the keeper's entry. No person has reviewed this entry.
+
+- **What happened.** Four coverage jobs reported every test passing and lost xtask's and all's figures: "no profile can be merged", twice each. Each time one xtask profile was unreadable, "invalid instrumentation profile data (file header is corrupt)":
+  - main `b3078feb`'s push, run 49091826695, job 151010187570;
+  - PR 424, run 49076356292 attempt 1, job 150961386661;
+  - PR 432, run 49116627369, job 151088593964;
+  - PR 432, run 49129284079 attempt 1, job 151128617294.
+- **Why** (the documents for the pinned toolchain, read 2026-12-13). An instrumented process writes its raw profile when it exits, and `llvm-profdata merge`'s default failure mode, `any`, fails the whole merge on one unreadable input. The pinned `llvm-profdata` (23.1.5) says exactly CI's words of a real profile cut to half or a quarter of its length.
+- **The cause in xtask's tests.** `turns.rs`'s tests run the test binary again as helpers, the one place a test does (decision item 310), and their cleanup killed every helper still running when a test ended. Some of those were exiting by themselves.
+  - **Before the change** (M1, 20 runs of `turns::tests` on the development Mac, not instrumented): the cleanup killed a live helper meant to end by itself 85 times, in every run. 5 of those, in 5 runs, came after the helper had logged its last turn, so it was exiting.
+  - **After it** (the same 20 runs): 0. The 40 kills left are of the `hold` and `starts` helpers, which never end by themselves.
+- **The change.**
+  - **`turns.rs`'s tests (C1).** `Helpers` records how each helper is meant to end. Held helpers are killed when the test ends, as before. Waiters that end by themselves are waited for, within 30 s in all. A test fails, naming the helper, if one was killed by a signal or ended with a status other than 0 (Q3). A helper killed or signalled on purpose is so only while it waits behind the test's own turn or is stopped. A failing test still kills every helper at once.
+  - **`profile_merge.rs` (new, Q1 (i)).**
+    - It runs `llvm-profdata merge` with the caller's arguments and `--failure-mode=all`, and refuses a caller's own failure mode.
+    - A profile is left out when the tool's warning names it and the tool, in its default mode, cannot read it alone.
+    - Each one left out is a warning annotation, `::warning title=coverage::profile left out as unreadable: <path>: <reason>` (Q2), and goes back to the caller with a summary line, "its figures exclude N profiles, left out as unreadable: …".
+    - Every merge prints one line of its counts to standard output, whatever its result: "profile merge: N profiles merged, M left out as unreadable, of K profiles given", with M = 0 on a clean run, or "profile merge: failed (<status>), …, of K profiles given" before its error goes back (the Founder session's condition 6). K is counted from the caller's arguments by `llvm-profdata merge`'s own options. `merge_to` writes these lines to the writer it is given; `merge`, the caller's entry point, gives it standard output.
+    - A merge where every input is unreadable still fails, as before.
+    - It names no crate.
+  - **`coverage.rs` (the keeper, `990bc54b`, `coverage.rs` alone, +44 −22).** Each merge calls `profile_merge::merge` with the tool and arguments it used, unchanged, and the summary gets "<set name>: <note>" for each set that left a profile out. xtask's standard output is not captured, so the annotations and the line of counts reach the job's log. A merge that fails is handled as before; only the error's wording changed, to name the output it was merging into and `profile_merge`'s message. The keeper made it on the owner's word ("Yes, edit it"; see the list entry), since `coverage.rs` is closed to every other session.
+- **Controls.**
+  - **Host tests:** nine in `profile_merge`. Its fixture builds a small program with the pinned compiler and `-C instrument-coverage`, keeps two real profiles, and plants half of one, a quarter of the other and an empty file.
+    - (a) The merge succeeds, names exactly the two profiles cut short in the annotation's form, and its counts equal the two real profiles' alone.
+    - (b), the negative control: the default mode fails on the same inputs with "no profile can be merged".
+    - (c) The two profiles cut short alone: the merge fails.
+    - (d) Real profiles alone: nothing is left out and no summary line is given.
+    - (a) and (d) also hold, through a buffer, what goes to the writer: the annotations and the line of counts, and none of the tool's text.
+    - Two more hold the lines' form and the count over the arguments' forms.
+    - The other three: a caller's failure mode refused; only warnings that name a file name a profile; an annotation escapes `%`, carriage return and line feed.
+  - **Live, in a scratch copy:**
+    - LC1, `--failure-mode=all` taken out: (a) fails, the merge failing.
+    - LC2, the warning lines no longer parsed: (a) and the parsing test fail, naming nothing.
+    - LC3, the cleanup put back to kill every helper at once: three tests fail, naming helpers a, b and c; old; and f, each "killed by signal 9".
+  - **At the head, in one exclusive turn:** fmt and Clippy clean; xtask's tests 1,140 passed, 0 failed, 2 ignored; the quick gates passed, with the fixed script's hash checked.
+- **The proof on CI (the Founder session's condition 6).** PR 447's coverage job, run 49181708023, job 151296254948, read from its warning and error lines and its "profile merge:" lines only:
+  - 32 merges, at 00:30:25 to 00:30:27Z, each "0 left out as unreadable", ending with the whole run's "151 profiles merged, 0 left out as unreadable, of 151 profiles given";
+  - no warning annotation named a profile, and no step's failure warning appeared for xtask or for all, so both sets' figures were produced.
+
+  Two earlier "profile merge:" lines, at 23:59:10Z, are test output, not merges of coverage data: `profile_merge`'s tests `an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged` and `only_unreadable_profiles_still_fail` call `merge`, which writes to standard output directly, and the test harness does not capture it. One of them says "failed". TASKS item 356 sends them through `merge_to`.
+- **Cost:** CL80.
+- **Limits.**
+  - A profile left out is lost: its counts are not in the figures, and the annotation says so.
+  - A process killed before its exit writes no file, so no merge can name it. That covers a test's deliberate kills, the `hold` and `starts` helpers', and a crash. C1 removes xtask's known case.
+  - An empty profile is not unreadable to the tool. It adds no counts and is not named.
+  - Continuous mode (`%c`) is no fix on CI: the clang document says it is supported only on Darwin.
+  - Other crates' tests were surveyed by grep only. `intuence-crypto`'s source is closed to lane C, so its tests were not.
+  - M1's counts are from a run without instrumentation, where a helper exits faster than under coverage.
+  - The tool's reason text is llvm-profdata 23.1.5's. The parsing matches the path, not the wording.
+  - That `merge` gives `merge_to` standard output, and not another writer, is one line (`merge_to(tool, args, &mut io::stdout())`), held by review alone: the tests hold the writer, not the stream.
+  - The count of profiles given reads `llvm-profdata merge` 23.1.5's options. A later version's new option that takes a value, given apart from its value, would be counted as a profile.
+  - `cargo xtask coverage` was not run on the Mac; the proof that the figures come back is the pull request's coverage job.
+  - Not this item's: the workflow and its `continue-on-error`.
+  - No person has reviewed the change.
+
 ### 351. build_settings' gate reads `.cargo/userspace.toml`, the ring-3 programs' configuration
 
 Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from role 16's limit (e) on closing SF-31; lane C. The plan (`t351-plan.md`) was accepted on 2026-12-13 with Q1 (b) and four conditions. No person has reviewed this entry.
@@ -19343,4 +19543,30 @@ Numbered by the coordinating session on 2026-12-13 at the Founder session's word
   - The gate reads text, not TOML. A key or table it does not read fails until the gate is taught it, and that is the right side to err on.
   - The remap entry `toolchain::userspace_config` builds, and the link arguments `ring3.rs` adds per package, are in code, not in the file. The first is held by its own tests.
   - Not this item's: the kernel's and the loader's settings (TASKS item 22), the host signer's profiles (TASKS item 346), and Kani's and the fuzz workspace's builds.
+  - No person has reviewed the change.
+
+### 353. The provenance gate fails when a closed item's crate row does not cite it
+
+Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from its audit of the crate rows; lane C. The plan (`t353-plan.md`) was accepted on 2026-12-13 with Q2 (a) and the Founder session's tightenings; the citation rule and the rename commit read at run time were ruled the same day. Landed on 2026-12-14 in PR 448, merge `1a2f16ac`, under the Founder session's word (owner item 441). Written from lane C's hand-over (`t353-lane-c-handover.md`, SHA-256 `1c0a748a…fb33`). No person has reviewed this entry.
+
+- **Why.** The rule that provenance comes with its landing was checked by nothing. The coordinating session's audit of 2026-12-13 found 85 row-and-item gaps over the whole history, 25 of them since 2026-12-07.
+- **The gate's second half** (`developer-tools/xtask/src/provenance/items.rs`):
+  - every item of the Closed table marked `completed` is cited, as "TASKS item N", in the row of each crate its commits changed: the commits, not merges, whose subjects name it, and the deepest crate holding each path;
+  - the nine crate directories TASKS item 263's run renamed count under their names today, read from that run's commit, `cee2ee59`; the gate refuses when that commit is missing or its renames are not those nine;
+  - a row holds no bare "item N": each takes "TASKS item", "decision item" or "owner item", or a listed specification's name and clause;
+  - the renames' note answers for TASKS items 215 and 263 in every row but `xtask`'s, by its exact heading;
+  - a shallow clone, a `.git` that is not this tree's and any git failure are refused; a plain copy with no `.git` is not judged, and its line says so; on CI a missing `.git` is refused.
+- **The gate's line** says what it counts (the Founder session's ruling, after the plan's survey counted commit-and-crate pairs): the commits that change a crate, each counted once, not merges, the renamed directories' earlier paths under today's names; how many name an item and how many name none; the closed items cited; and the item-and-row pairs that wait for a Closed row.
+- **The rows:** the 16 bare references the gate found in six rows were qualified in this item's commit, with TASKS item 177's narrative heading.
+- **Controls:** 18 host tests; live controls LP0 to LP4 (TASKS item 340's case, the citation's effect, the renames' heading, a shallow clone, a citation made bare), each as the hand-over shows, before and after the records of PRs 442 and 446.
+- **Cost:** CL81.
+- **Landing:** after PRs 442 and 446, which carry the gaps' entries; the gate passes on `main` with them.
+- **Limits:**
+  - A commit whose subject names no item is not judged: 662 that change a crate at `1a2f16ac`, as the gate's line counts them. Every code commit's subject must name its TASKS item (the lanes' briefs keep that rule).
+  - A subject that names an item in passing asks for a citation all the same; the answer is a clause in words.
+  - Only subjects are read, not bodies, and not merges.
+  - A landed item is judged only once its Closed row lands; the gate's line counts the pairs that wait. TASKS item 359 adds a failure for an entry that says its work is not on `main` while it is.
+  - Paths are judged as committed, apart from the nine renamed directories. Files moved between crates count where they were.
+  - Whether an entry is true is not judged; only that the row cites the item.
+  - With one item waiting, the line says "TASKS items" for it; TASKS item 356 makes it singular.
   - No person has reviewed the change.

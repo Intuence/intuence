@@ -28,11 +28,17 @@
 //! **What it does not see:** whether a cell is true. A review, a specification or a test named
 //! in a row is the narrative's claim, and the narrative is the evidence; the gate checks only
 //! that every crate has every field filled, and that two of them agree with the manifest.
+//!
+//! **Its second half** ([`items`], TASKS item 353): every item of `TASKS.md`'s Closed table is
+//! cited, as "TASKS item N", in the row of each crate its commits changed, and no row holds a bare
+//! "item N".
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use crate::{Result, collect_files, repo_root};
+
+mod items;
 
 /// The file that holds the table, beside the narrative entries that are its evidence.
 const LEDGER: &str = "docs/engineering/SOURCE_PROVENANCE.md";
@@ -438,18 +444,71 @@ fn crates() -> Result<Vec<Crate>> {
     }
 }
 
+/// The rows that name a crate of the tree, by its name: each row's line and its whole text. A
+/// row that names none, or a second row of a crate, is [`problems`]' to report.
+fn rows_by_crate(rows: &[Row], crates: &[Crate]) -> items::RowsByCrate {
+    let mut by_crate = items::RowsByCrate::new();
+    for (line, cells) in rows {
+        if cells.len() != FIELDS.len() {
+            continue;
+        }
+        if let [name, directory, ..] = code_spans(&cells[0]).as_slice()
+            && crates
+                .iter()
+                .any(|krate| krate.name == *name && krate.directory == *directory)
+        {
+            by_crate
+                .entry((*name).to_string())
+                .or_insert_with(|| (*line, cells.join(" | ")));
+        }
+    }
+    by_crate
+}
+
 /// The gate: every crate of the tree has one row of the provenance table, with every one of
-/// §6's fields filled, its dependencies named and its licence stated.
+/// §6's fields filled, its dependencies named and its licence stated; and every closed item is
+/// cited in the row of each crate its commits changed ([`items`]).
 pub(crate) fn gate() -> Result {
     let crates = crates()?;
-    let path = repo_root().join(LEDGER);
+    let root = repo_root();
+    let path = root.join(LEDGER);
     let ledger = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let rows = table(&ledger)
         .map_err(|e| format!("the provenance table is not readable (CLAUDE.md §6): {e}"))?;
-    let problems = problems(&rows, &crates);
+    let mut problems = problems(&rows, &crates);
+    let tasks_path = root.join(items::TASKS);
+    let tasks =
+        fs::read_to_string(&tasks_path).map_err(|e| format!("{}: {e}", tasks_path.display()))?;
+    let closed = items::closed_items(&tasks).map_err(|e| {
+        format!("the provenance gate cannot read the Closed table (TASKS item 353): {e}")
+    })?;
+    let on_ci = std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true");
+    let history = items::read_history(&root, on_ci).map_err(|e| {
+        format!("the provenance gate refuses to judge the closed items (TASKS item 353): {e}")
+    })?;
+    let summary = match history {
+        items::History::Git(commits) => {
+            let renamed = items::renamed_directories(&root, &crates).map_err(|e| {
+                format!(
+                    "the provenance gate cannot read the renamed directories (TASKS item 353): {e}"
+                )
+            })?;
+            let (found, summary) = items::judge(
+                &ledger,
+                &rows_by_crate(&rows, &crates),
+                &crates,
+                &closed,
+                &commits,
+                &renamed,
+            );
+            problems.extend(found);
+            Some(summary)
+        }
+        items::History::Plain => None,
+    };
     if !problems.is_empty() {
         return Err(format!(
-            "the provenance table does not cover every crate with every field (CLAUDE.md §6, decision item 122; its rules are in developer-tools/xtask/src/provenance.rs):\n  {}",
+            "the provenance table does not cover every crate with every field, or does not cite every closed item that changed a crate (CLAUDE.md §6, decision item 122, TASKS item 353; its rules are in developer-tools/xtask/src/provenance.rs and provenance/items.rs):\n  {}",
             problems.join("\n  ")
         ));
     }
@@ -458,6 +517,7 @@ pub(crate) fn gate() -> Result {
         crates.len(),
         FIELDS.len()
     );
+    println!("{}", items::line(summary.as_ref()));
     Ok(())
 }
 

@@ -2659,7 +2659,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **TASKS item 339's overflow check: not reached for what it sees.** It scans the operands of every instruction, whatever its first word, for the panic symbols, and a line's operands take in the rest of the line.
         - Where a label with a statement after it stands inside a function's body, what the scan sees there is filed under that function, through the boundary above.
 
-      **Unverified:** whether the assembler takes those spellings, until TASKS item 365 checks it. That item fixes it on its own, not on this one.
+      **Taken by the assembler:** Apple clang 21.0.0's (clang-2100.3.34.2), Apple's own LLVM build and not Rust 1.100.0's LLVM 23.1.5, takes every one of those spellings, as TASKS item 365 found by assembling scratch files; the pinned tools hold no assembler. That item fixes it on its own, not on this one.
     - **Its tests and controls,** by name. Each control was run before against the reader at `0a8f478a`, with only the controls and their helper appended (turns X2 and X3, in scratch, undone, never committed), and is refused after:
       - `a_call_written_as_data_after_a_pinned_function_is_refused`: the coordinating session's case.
         - **ELF's form** stands after a call at the place pinned on every target. Before, it read `Ok`, the call written as data unseen, and the judge's line said "0 refused".
@@ -2810,6 +2810,40 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - lane A's five further cases, each taken by that assembler and none refusing a real line: a label run into an assignment (`g:x=0`), two labels on one line (`g:h:`), a lone carriage return, a block comment holding a quote that hides a separator, and a quote left open;
       - **controls, by name, each read Ok at `61550d86` and refused after:** a label with a statement after it, with and without the space; a separator with a statement or a label after it; a quoted label with a statement after it; a `.def` line with a statement after its separator, on Windows; the Mach-O separator with a statement after it; and two for the further cases;
       - lane A's plan (`t365-part1-plan.md`, SHA-256 `e66a6c14…5913`) was accepted on 2026-12-14 by the coordinating session and the Founder session (owner item 440).
+      - **Done on `claude/lane-a-t365-part1`,** cut from `main` at `940a47c0`, after TASKS item 355 landed. **No person has reviewed this change.** The commits:
+        - `6694e459`: the rule and eight host tests, in `developer-tools/xtask/src/signer_overflow.rs` alone; no line of `main.rs` changed;
+        - then the records.
+      - **What was built.** In `functions_of`, each line is checked first, as written and with its comment taken off.
+        - **The separator:** `SEPARATOR_ENDS` holds the three Windows lines, each with its triple and its count of 86. Any other separator outside a string is refused: "a line holding more than one statement".
+        - **The names:**
+          - an instruction's first word holds only letters, digits, `.` and `_`;
+          - a label's name holds those, and `$` and `@` on Windows;
+          - a quoted label stands on Windows alone, its name holding `$`, `?` and `@` besides;
+          - an assignment's name holds those, and `@` on Windows.
+
+          Each extra character is recorded with its triple. These sets are surveyed by script, and nothing else in a name is taken.
+        - **Refused too:** a control character but a tab; quotes that do not close; `/*`, `*/` and `//`; and a single quote outside a string.
+          - **The single quote was found while building.** To the assembler, `'"'` is a character constant, so two of them on a line hid a separator between them from the quote tracking. That assembler emitted `movb $'"', %al; callq f; movb $'"', %bl` as three instructions, and no real listing holds a single quote outside a string.
+      - **The controls, by name.** Each was read `Ok` by the reader at `61550d86`, with only the controls and their helpers appended, in scratch (turn A, undone, never committed), and each is refused after:
+        - `a_label_with_a_statement_after_it_is_refused`;
+        - `a_separator_with_a_statement_or_a_label_after_it_is_refused`;
+        - `a_quoted_label_with_a_statement_after_it_is_refused`;
+        - `a_def_line_with_a_statement_after_its_separator_is_refused`, in which the real shapes still pass on Windows and the same trailing separator is refused on Linux;
+        - `the_mach_o_separator_with_a_statement_after_it_is_refused`;
+        - `a_label_hidden_in_an_assignment_or_a_second_label_is_refused`;
+        - `a_control_character_a_comment_or_an_open_quote_is_refused`.
+
+        Before, the judge refused nothing for the line itself. In the ELF and Mach-O controls it refused the hidden call's own reference, whose place it could not read: TASKS item 339's scan saw the symbol, as TASKS item 355's entry says. In the COFF controls it refused only places the test listing does not pin.
+      - **`the_line_format_lists_are_closed`:** each list's entries stand once, with triples of the check's own. A colon, a quote, a separator and a control character are on no list.
+
+        There are 51 module tests now, all passing, and Clippy is clean (turn A).
+      - **The six lines did not move.** At `6694e459` the check alone, cold (26 s, the test binary's compile included) and warm (12 s, 11 s before), in turn B, printed the six identical, line for line, to `check`'s at `2d26e347`. No real listing was refused. There is no cost row.
+      - **The survey's scripts,** kept in lane A's scratch, `t365/`, are named with their SHA-256s in part 1's hand-over:
+        - `survey3.py` (separators, first words, same-line labels), with its result and the 260 first words;
+        - `survey4.py` (label and assignment names, control characters, comment markers, open quotes), with its result;
+        - `survey5.py` (each name's characters per target, single quotes), with its result.
+
+        Run again over the listings `check` emitted at `6694e459`, each gave the same result, byte for byte.
     - **Part 2, the design, after TASKS item 350's plan:** a classified closed list of first words (plain, conditional branch, jump, call, return, prefix), so the call graph reads the class and a new control-transfer word in real output is refused until judged; the prefix spellings; and a closed list of directives for data sections. **Open for part 2:**
       - a call's word in Mach-O's symbol-stub sections, under the named limit (SF-44 (b));
       - a macro (`.macro`, `.rept`, `.irp`) defined in a data section and invoked in a text section, whose invocation's first word passes part 1's rule;

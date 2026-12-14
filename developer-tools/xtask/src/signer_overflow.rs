@@ -1788,6 +1788,106 @@ fn may_stand_in_text(line: &str) -> bool {
         .any(|(directive, _)| *directive == name)
 }
 
+/// The statement separator: `%%` on Mach-O, `;` on the x86-64 targets (TASKS item 365 part 1).
+fn separator(target: &Target) -> &'static str {
+    if mach_o(target) { "%%" } else { ";" }
+}
+
+/// The lines that may end with one separator, with nothing after it: COFF's symbol-definition
+/// block. Each has the triple the real listings hold it on, and the count of such lines taken by
+/// script on 2026-12-14 from the six listings `check` emits (TASKS item 365 part 1). Any other
+/// separator outside a string is refused, on every triple.
+const SEPARATOR_ENDS: &[(&str, &str, usize)] = &[
+    (".def", "x86_64-pc-windows-msvc", 86),
+    (".scl", "x86_64-pc-windows-msvc", 86),
+    (".type", "x86_64-pc-windows-msvc", 86),
+];
+
+/// The characters beyond letters, digits, `.` and `_` that the real listings hold in a label's
+/// name, each with its triples (TASKS item 365 part 1, taken by script on 2026-12-14).
+const LABEL_CHARACTERS: &[(char, &[&str])] = &[
+    ('$', &["x86_64-pc-windows-msvc"]),
+    ('@', &["x86_64-pc-windows-msvc"]),
+];
+
+/// The triples whose real listings hold a quoted label (COFF's funclets), and the characters beyond
+/// letters, digits, `.` and `_` its name holds there (TASKS item 365 part 1).
+const QUOTED_LABELS: &[&str] = &["x86_64-pc-windows-msvc"];
+const QUOTED_LABEL_CHARACTERS: &[(char, &[&str])] = &[
+    ('$', &["x86_64-pc-windows-msvc"]),
+    ('?', &["x86_64-pc-windows-msvc"]),
+    ('@', &["x86_64-pc-windows-msvc"]),
+];
+
+/// The characters beyond letters, digits, `.` and `_` that the real listings hold in an
+/// assignment's name (`@feat.00`), each with its triples (TASKS item 365 part 1).
+const ASSIGNMENT_CHARACTERS: &[(char, &[&str])] = &[('@', &["x86_64-pc-windows-msvc"])];
+
+/// Whether `name` holds only letters, digits, `.`, `_` and the characters of `extra` that the real
+/// listings hold on `target`. An instruction's first word takes no extra character.
+fn named_as_listed(name: &str, extra: &[(char, &[&str])], target: &Target) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || c == '.'
+                || c == '_'
+                || extra
+                    .iter()
+                    .any(|(e, triples)| *e == c && triples.contains(&target.triple))
+        })
+}
+
+/// Refuses a line the reader's one-statement reading could misread (TASKS item 365 part 1): `raw`
+/// as written, `line` after [`code`] has taken its comment off. Refused are a control character
+/// but a tab, which the assembler may take as the end of a statement; quotes that do not close,
+/// and a single quote outside a string, a character constant, on which the quote tracking below
+/// rests; a block or line comment the reader does not read, `/*`, `*/` or `//`; and the
+/// target's statement separator outside a string, but at the end of one of [`SEPARATOR_ENDS`].
+fn refused_line(raw: &str, line: &str, target: &Target) -> Option<&'static str> {
+    if raw.chars().any(|c| c.is_control() && c != '\t') {
+        return Some("a line holding a control character");
+    }
+    // The line's text outside strings, each string kept as one space.
+    let (mut outside, mut quoted, mut escaped) = (String::new(), false, false);
+    for c in line.chars() {
+        if escaped {
+            escaped = false;
+        } else if quoted && c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            quoted = !quoted;
+            if quoted {
+                outside.push(' ');
+            }
+        } else if !quoted {
+            outside.push(c);
+        }
+    }
+    if quoted {
+        return Some("a line whose quotes do not close");
+    }
+    if outside.contains('\'') {
+        return Some("a single quote outside a string");
+    }
+    if ["/*", "*/", "//"].iter().any(|m| outside.contains(m)) {
+        return Some("a comment the reader does not read");
+    }
+    let separator = separator(target);
+    let count = outside.matches(separator).count();
+    if count > 0 {
+        let first = line.split(char::is_whitespace).next().unwrap_or(line);
+        let ends = count == 1
+            && outside.trim_end().ends_with(separator)
+            && SEPARATOR_ENDS
+                .iter()
+                .any(|(directive, triple, _)| *directive == first && *triple == target.triple);
+        if !ends {
+            return Some("a line holding more than one statement");
+        }
+    }
+    None
+}
+
 /// The function a COFF funclet belongs to: `?dtor$N@?0?<function>@4HA` and the like give
 /// `<function>`.
 fn funclet_parent(symbol: &str) -> Option<&str> {
@@ -1806,18 +1906,37 @@ fn funclet_parent(symbol: &str) -> Option<&str> {
 /// directive in a text section, a section directive [`refused_switch`] names, and a symbol defined
 /// twice (TASKS item 355, SF-43).
 ///
+/// Every line is one statement or a label on a line of its own, in the compiler's line format
+/// (TASKS item 365 part 1): a line [`refused_line`] names fails the reading, as do a label's or an
+/// assignment's name and an instruction's first word holding a character the real listings do not.
+///
 /// It reads the text the compiler writes and does not decode machine code: a call hidden by
 /// arithmetic on addresses, or carried by an operand of a listed directive, such as an
 /// alignment's fill, is not seen.
 fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
-    let lines: Vec<&str> = text.lines().map(|l| code(l, target.arch)).collect();
+    let raw: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = raw.iter().map(|l| code(l, target.arch)).collect();
     let mut labels = BTreeMap::new();
     let mut functions: Vec<(&str, Range<usize>)> = Vec::new();
     let mut aliases = Vec::new();
     // Every assembler starts in its text section (TASKS item 355, SF-43).
     let (mut text_section, mut open): (bool, Option<(&str, usize)>) = (true, None);
     for (i, l) in lines.iter().enumerate() {
+        if let Some(why) = refused_line(raw[i], l, target) {
+            return Err(format!("{why}: `{}`", l.escape_debug()));
+        }
         if let Some(name) = any_label(l) {
+            let listed = if l.starts_with('"') {
+                QUOTED_LABELS.contains(&target.triple)
+                    && named_as_listed(name, QUOTED_LABEL_CHARACTERS, target)
+            } else {
+                named_as_listed(name, LABEL_CHARACTERS, target)
+            };
+            if !listed {
+                return Err(format!(
+                    "a label written as the listings do not write one: `{l}`"
+                ));
+            }
             if labels.insert(name, i).is_some() {
                 return Err(format!("the label {name} is defined twice"));
             }
@@ -1842,7 +1961,12 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
             text_section = text;
             continue;
         }
-        if assignment(l).is_some() {
+        if let Some((name, _)) = assignment(l) {
+            if !named_as_listed(name, ASSIGNMENT_CHARACTERS, target) {
+                return Err(format!(
+                    "an assignment's name holds a character the listings do not: `{l}`"
+                ));
+            }
             aliases.extend(alias(l));
             continue;
         }
@@ -1861,8 +1985,15 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
             }
             continue;
         }
-        if instruction(l).is_some() && (open.is_none() || !text_section) {
-            return Err(format!("an instruction outside every function: `{l}`"));
+        if let Some((first, _)) = instruction(l) {
+            if !named_as_listed(first, &[], target) {
+                return Err(format!(
+                    "an instruction's first word holds a character the listings do not: `{l}`"
+                ));
+            }
+            if open.is_none() || !text_section {
+                return Err(format!("an instruction outside every function: `{l}`"));
+            }
         }
     }
     if let Some((f, start)) = open {
@@ -4862,5 +4993,179 @@ mod tests {
             BETWEEN_DIRECTIVES.len(),
             "a directive listed twice"
         );
+    }
+
+    /// The refusals of TASKS item 365 part 1, as the controls expect them.
+    const FIRST_WORD: &str = "an instruction's first word holds a character the listings do not";
+    const MORE_THAN_ONE: &str = "a line holding more than one statement";
+    const LABEL_AS_NOT_LISTED: &str = "a label written as the listings do not write one";
+
+    /// A call of core's overflow panic through the GOT, as `x86`'s callers write it.
+    fn got_call() -> String {
+        format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n")
+    }
+
+    #[test]
+    fn a_label_with_a_statement_after_it_is_refused() {
+        // Inside a pinned function's body: a label the assembler defines, with a call after it.
+        let call = got_call();
+        for label in ["g:\t", "g:"] {
+            let text = x86(X86_LEA, &format!("{call}{label}{}", call.trim_start()));
+            refused_for(&text, &LINUX, FIRST_WORD);
+        }
+        let text = aarch64(
+            AARCH64_LOAD,
+            &format!("\tbl\t_{PANIC}\n_g:\tbl\t_{PANIC}\n"),
+        );
+        refused_for(&text, &MAC, FIRST_WORD);
+    }
+
+    #[test]
+    fn a_separator_with_a_statement_or_a_label_after_it_is_refused() {
+        let call = got_call();
+        for line in [
+            format!("\tnop; {}", call.trim_start()),
+            format!("\tnop; g: {}", call.trim_start()),
+        ] {
+            refused_for(
+                &x86(X86_LEA, &format!("{call}{line}")),
+                &LINUX,
+                MORE_THAN_ONE,
+            );
+            refused_for(
+                &coff(&format!("\tleaq\tanon.t.1(%rip), %rcx\n{line}")),
+                &WINDOWS,
+                MORE_THAN_ONE,
+            );
+        }
+    }
+
+    #[test]
+    fn a_quoted_label_with_a_statement_after_it_is_refused() {
+        let text = coff(&format!(
+            "\tleaq\tanon.t.1(%rip), %rcx\n\"g h\": callq\t{PANIC}\n"
+        ));
+        refused_for(&text, &WINDOWS, FIRST_WORD);
+    }
+
+    #[test]
+    fn a_def_line_with_a_statement_after_its_separator_is_refused() {
+        // The real shapes pass on Windows: `coff` opens with `.def`, `.scl` and `.type` lines, each
+        // ending with one separator.
+        let plain = coff("\tleaq\tanon.t.1(%rip), %rcx\n");
+        assert!(read(&plain, &WINDOWS, LIBRARY).is_ok());
+        for line in [
+            "\t.def\tf; callq\tg\n",
+            "\t.def\tf;;\n",
+            "\t.scl\t2; nop\n",
+            "\t.def\tf; .scl\t2;\n",
+        ] {
+            refused_for(&format!("{line}{plain}"), &WINDOWS, MORE_THAN_ONE);
+        }
+        // The same trailing separator, on a triple whose listings do not write it.
+        let text = format!("\t.def\tf;\n{}", x86(X86_LEA, &got_call()));
+        refused_for(&text, &LINUX, MORE_THAN_ONE);
+    }
+
+    #[test]
+    fn the_mach_o_separator_with_a_statement_after_it_is_refused() {
+        let text = aarch64(
+            AARCH64_LOAD,
+            &format!("\tbl\t_{PANIC}\n\tnop %% bl\t_{PANIC}\n"),
+        );
+        refused_for(&text, &MAC, MORE_THAN_ONE);
+    }
+
+    #[test]
+    fn a_label_hidden_in_an_assignment_or_a_second_label_is_refused() {
+        let call = got_call();
+        let in_assignment = x86(X86_LEA, &format!("{call}g:x=0\n{call}"));
+        refused_for(
+            &in_assignment,
+            &LINUX,
+            "an assignment's name holds a character the listings do not",
+        );
+        let two_labels = x86(X86_LEA, &format!("{call}g:h:\n{call}"));
+        refused_for(&two_labels, &LINUX, LABEL_AS_NOT_LISTED);
+        // A quoted label, on a triple whose listings hold none.
+        let quoted = x86(X86_LEA, &format!("{call}\"g\":\n{call}"));
+        refused_for(&quoted, &LINUX, LABEL_AS_NOT_LISTED);
+    }
+
+    #[test]
+    fn a_control_character_a_comment_or_an_open_quote_is_refused() {
+        let call = got_call();
+        let after = call.trim_start();
+        for (line, why) in [
+            (
+                format!("\tnop\r{call}"),
+                "a line holding a control character",
+            ),
+            (
+                format!("\tnop /* x */ ; {after}"),
+                "a comment the reader does not read",
+            ),
+            (
+                format!("\tnop /* \" */ ; {after}"),
+                "a line whose quotes do not close",
+            ),
+            (
+                "\tnop // x\n".to_string(),
+                "a comment the reader does not read",
+            ),
+            (
+                format!(
+                    "\tmovb\t$'\"', %al; {}; movb\t$'\"', %bl\n",
+                    after.trim_end()
+                ),
+                "a single quote outside a string",
+            ),
+            (
+                "\tnop \"x\n".to_string(),
+                "a line whose quotes do not close",
+            ),
+        ] {
+            refused_for(&x86(X86_LEA, &format!("{call}{line}")), &LINUX, why);
+        }
+    }
+
+    #[test]
+    fn the_line_format_lists_are_closed() {
+        let known = |t: &str| TARGETS.iter().any(|x| x.triple == t);
+        let mut directives = Vec::new();
+        for (directive, triple, count) in SEPARATOR_ENDS {
+            assert!(known(triple) && *count > 0, "{directive}");
+            assert!(
+                BETWEEN_DIRECTIVES.iter().any(|(d, _)| d == directive),
+                "{directive}"
+            );
+            assert!(!directives.contains(directive), "{directive} listed twice");
+            directives.push(*directive);
+        }
+        assert!(QUOTED_LABELS.iter().all(|t| known(t)));
+        for list in [
+            LABEL_CHARACTERS,
+            QUOTED_LABEL_CHARACTERS,
+            ASSIGNMENT_CHARACTERS,
+        ] {
+            let mut seen = Vec::new();
+            for (c, triples) in list {
+                assert!(
+                    !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_')),
+                    "{c}"
+                );
+                assert!(
+                    !triples.is_empty() && triples.iter().all(|t| known(t)),
+                    "{c}"
+                );
+                // A colon, a quote, a separator and a control character are on no list.
+                assert!(
+                    !matches!(c, ':' | '"' | '\'' | ';' | '%') && !c.is_control(),
+                    "{c}"
+                );
+                assert!(!seen.contains(c), "{c} listed twice");
+                seen.push(*c);
+            }
+        }
     }
 }

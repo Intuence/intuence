@@ -2494,7 +2494,9 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **Q3 (a):** the check alone is run in scratch through a scratch-only ignored test, which is never committed.
     - **Done on `claude/lane-a-t355`,** cut from `main` at `48a04c1c`, after TASKS item 347 landed. **No person has reviewed this change.** The commits:
       - `d7fb785a`: the reader, in `developer-tools/xtask/src/signer_overflow.rs` alone; no line of `main.rs` changed;
-      - then the records.
+      - then the records;
+      - `791418e2`: every section directive ends the open function (SF-43, below);
+      - then its records.
     - **What changed.** TASKS item 339's reader takes its functions from the label boundaries that TASKS item 347's reading uses.
       - **References:** each overflow-panic reference is filed under the function whose body holds it, so a function with no `.seh_proc` line, a leaf, is named for itself.
       - **Stray instructions:** an instruction outside every body fails the reading. Before, it went to the last function seen.
@@ -2528,6 +2530,24 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - The reader finds functions by their labels, which the compiler writes for every function, and refuses an instruction no function's label precedes.
       - The control is a host test on text written for it. A plant in real code cannot be made to land reliably as a leaf: on x86-64 Windows a function that calls the panic needs a call frame, and so gets a `.seh_proc`.
       - There is no cost row: the same reading runs over the same text.
+    - **The coordinating session's read, and SF-43.** The coordinating session read the change on 2026-12-14 against three cases built to pass wrongly: two held, one did not, and its fix is `791418e2`.
+      - **The case that did not hold** was in the function-boundary reader TASKS item 347 wrote, which is on `main`. It ended the open function only at a section that is not text. So after a switch to another text section, an instruction before that section's first label was filed under the function before it.
+      - **Built so,** with that function one a core pin lists and the instruction a call of core's overflow panic at the pinned place, the overflow check passed it. This item would have carried it into the overflow check.
+      - **Why it is low:** it was found by reading, not by a failure, and no compiler output seen has an instruction between a section directive and a label.
+      - **SF-43, Low:** the Chief Security Architect numbered it "the signer checks' function boundaries can pass a constructed listing". SF-43 covers both of the reader's known wrong passes: the leaf with no `.seh_proc` line, which `d7fb785a` fixed, and this case.
+      - **No person has reviewed it.**
+    - **The fix (`791418e2`):** every section directive ends the open function, to text or not, so such an instruction is refused as outside every function.
+    - **SF-43's regression check:** two controls, by name, each passing before and refused after.
+      - `a_core_overflow_in_a_windows_leaf_after_a_pinned_function_is_refused_in_its_own_name`: T1, above.
+      - `a_core_overflow_after_a_text_section_s_directive_and_before_its_label_is_refused`: the constructed listing, with the stray call after ML-DSA's key derivation from a seed.
+        - **Before:** the reader at `3c0556f5`, with only this test and its helper appended, run in scratch (turn Q, undone, never committed), failed its first assertion. The reading came back `Ok`, with the stray overflow filed under the key derivation, which the pin lists.
+        - **After:** at `791418e2` it is refused as "an instruction outside every function".
+    - **Two more tests:**
+      - `an_instruction_before_the_first_label_of_a_text_section_is_refused`;
+      - `a_funclet_of_a_function_its_pin_does_not_list_is_refused`.
+
+      There are 33 module tests now, all passing, and Clippy is clean.
+    - **The lines did not move.** The check alone at `791418e2`, cold and warm (turn R), printed TASKS item 339's three lines and TASKS item 347's three hashing lines identical, line for line, to `d7fb785a`'s. No real listing was refused.
 356. **`profile_merge`'s tests write their lines of counts to the real standard output, where CI's coverage log shows them among the merges (low; CLAUDE.md §72; TASKS items 349 and 353). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from PR 447's coverage job; lane C, after TASKS item 353 lands, plan first.**
     - **What was seen.** In run 49181708023's coverage job (151296254948), two "profile merge:" lines appear at 23:59:10Z among xtask's own test lines, before any merge of coverage data, and one of them says "failed". They come from `profile_merge`'s tests `an_unreadable_profile_is_left_out_and_named_and_the_rest_is_merged` and `only_unreadable_profiles_still_fail`, which call `merge`. It writes to standard output directly, which the test harness does not capture.
     - **Why it matters.** A reader of a later log could take the "failed" line for a merge of coverage data that failed.

@@ -369,6 +369,53 @@ fn an_entry_answers_only_for_its_first_line_s_items() {
     );
 }
 
+/// TASKS item 360, C8 on fixtures (the Founder session's ruling of 2026-12-14, under owner item
+/// 440): an entry's first line takes no range. "TASKS items 300 to 400" is refused for its form and
+/// answers for nothing, so a closed item inside it with no other citation is refused; its own
+/// entry answers it.
+#[test]
+fn an_entry_s_range_answers_for_nothing() {
+    let history = [commit(
+        "11bc5001aaaa",
+        "xtask: a change (TASKS item 350)",
+        &["developer-tools/xtask/src/issues.rs"],
+    )];
+    let closed = set(&[350]);
+    let row = rows(&[("xtask", "Entries: \"TASKS item 302: something\"")]);
+    let entry = |path: &str, first: &str| {
+        let mut text = format!("{first}\n\n");
+        for field in super::super::entries::entry_fields() {
+            text.push_str(&format!("- **{field}:** none\n"));
+        }
+        text.push_str("\n## Narrative\n\nIts work.\n");
+        (format!("docs/engineering/provenance/xtask/{path}"), text)
+    };
+    let crates_with_rows = BTreeSet::from(["xtask"]);
+    let ranged = [entry("350-range.md", "# TASKS items 300 to 400: a range")];
+    let (entries, problems) = super::super::entries::check(&ranged, &crates_with_rows);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("each written out with no range"),
+        "{problems:?}"
+    );
+    assert_eq!(entries[0].items, BTreeSet::new());
+    let own = super::super::entries::own(&entries);
+    let (problems, _) = judge("", &row, &crates(), &closed, &history, &[], &own);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("TASKS item 350 changed it"),
+        "{problems:?}"
+    );
+    let its_own = [entry("350-change.md", "# TASKS item 350: the change")];
+    let (entries, problems) = super::super::entries::check(&its_own, &crates_with_rows);
+    assert_eq!(problems, Vec::<String>::new());
+    let own = super::super::entries::own(&entries);
+    assert_eq!(
+        judge("", &row, &crates(), &closed, &history, &[], &own).0,
+        Vec::<String>::new()
+    );
+}
+
 #[test]
 fn decision_items_never_cite_a_tasks_item() {
     let history = [commit(

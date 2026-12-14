@@ -38,7 +38,10 @@ A task that changed several crates writes one file in each crate's folder. This 
 What was done, and its evidence.
 ```
 
-- **The first line** names the item: `# TASKS item N: <title>`, or `# TASKS items …: <title>` for several. The list before the colon is the entry's own items, and holds nothing but "TASKS item" or "TASKS items" and the numbers.
+- **The first line** names the item: `# TASKS item N: <title>`, or `# TASKS items …: <title>` for several.
+  - The list before the colon is the entry's own items. It holds nothing but "TASKS item" or "TASKS items" and the numbers, each written out, joined by `, `, ` and ` or `, and `.
+  - **No range.** Tasks that landed together write their numbers out, as in "TASKS items 75, 76 and 77", never "75 to 77". A number written out is a claim a reader sees; a range hides the claim at any width (the Founder session's ruling of 2026-12-14, under owner item 440).
+  - A row of `SOURCE_PROVENANCE.md` keeps its ranges, as TASKS item 353 reads them.
 - **The fields:** first the files the task changed in the crate, then §6's fields but the module's name, which the folder gives.
   - Each stands once, in this order, one to a line. A value may go on over lines indented by two spaces.
   - A field the task left as it was says "unchanged".

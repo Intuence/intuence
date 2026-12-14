@@ -65,7 +65,7 @@ fn an_entry_in_the_form_passes() {
     // Several items in the first line, the file named by any of them.
     let several = edited(
         "# TASKS item 358: a short",
-        "# TASKS items 356 and 358 to 359: a short",
+        "# TASKS items 356, 358 and 359: a short",
     );
     assert!(found("docs/engineering/provenance/xtask/359-x.md", &several).is_empty());
 }
@@ -278,10 +278,7 @@ fn a_bare_reference_is_refused_anywhere_in_an_entry() {
 fn an_entry_s_own_items_are_its_first_line_s_list() {
     for (first, own) in [
         ("# TASKS item 358: a short run", &[358][..]),
-        (
-            "# TASKS items 356 and 358 to 359: a title",
-            &[356, 358, 359],
-        ),
+        ("# TASKS items 356, 358 and 359: a title", &[356, 358, 359]),
         ("# TASKS items 6, 349, and 353: a title", &[6, 349, 353]),
         // The title is not the list, whatever it names.
         ("# TASKS item 362: it builds on TASKS item 361", &[362]),
@@ -295,6 +292,15 @@ fn an_entry_s_own_items_are_its_first_line_s_list() {
     }
     for first in [
         "# TASKS item 358 and its follow-up: a title",
+        // No range, at any width (the Founder session's ruling of 2026-12-14).
+        "# TASKS items 300 to 400: a title",
+        "# TASKS items 356 and 358 to 359: a title",
+        "# TASKS items 358 to 358: a title",
+        // Every number written is read once, and the list starts and ends with one.
+        "# TASKS items 358,359: a title",
+        "# TASKS items 358 and 358: a title",
+        "# TASKS item 358 and: a title",
+        "# TASKS items , 358: a title",
         "# TASKS item 358 a short run",
         "# TASKS item 358:",
         "# TASKS item 358: ",
@@ -305,15 +311,17 @@ fn an_entry_s_own_items_are_its_first_line_s_list() {
     ] {
         assert_eq!(own_items(first), None, "{first}");
     }
-    // Each such first line is refused in an entry.
+    // Each such first line is refused in an entry, a range by its own words.
     let first = "# TASKS item 358: a short CI run for the public index's files alone";
-    only(
-        &found(
-            PATH,
-            &edited(first, "# TASKS item 358 and its follow-up: a short CI run"),
-        ),
-        "the first line is `# TASKS item N: <title>`",
-    );
+    for other in [
+        "# TASKS item 358 and its follow-up: a short CI run",
+        "# TASKS items 300 to 400: a short CI run",
+    ] {
+        only(
+            &found(PATH, &edited(first, other)),
+            "each written out with no range, and nothing else",
+        );
+    }
 }
 
 #[test]

@@ -14,7 +14,10 @@
 //!   lower-case letters and digits in words joined by `-`;
 //! - **the first line** `# TASKS item N: <title>`, or `# TASKS items …: <title>`, then a blank
 //!   line. The list before the colon is the entry's own items ([`own_items`]): "TASKS item" or
-//!   "TASKS items", then numbers joined by `, `, ` and ` or ` to `, and nothing else;
+//!   "TASKS items", then numbers joined by `, `, ` and ` or `, and `, each written out, and
+//!   nothing else. No range: a number written out is a claim a reader sees, and a range hides the
+//!   claim at any width (the Founder session's ruling of 2026-12-14, under owner item 440). Rows
+//!   keep their ranges;
 //! - **the fields**, [`entry_fields`]: the files, then §6's fields but the module's name, which
 //!   the folder gives. Each stands once, in order, one to a line as `- **<field>:** <value>`, and
 //!   a value may go on over lines indented by two spaces. A field the task left as it was says
@@ -217,20 +220,23 @@ fn fields(text: &str) -> Vec<(usize, String, String)> {
 }
 
 /// The items a first line names as its own: in `# TASKS item N: <title>` or
-/// `# TASKS items …: <title>`, the list before the first `: `, which holds nothing but the words
-/// "TASKS item" or "TASKS items", numbers, `,`, `and` and `to`; and a title after it. `None` if
-/// the line is not so.
+/// `# TASKS items …: <title>`, the list before the first `: `. It holds nothing but the words
+/// "TASKS item" or "TASKS items", then numbers joined by `,`, `and` or both, each written out:
+/// no range, and every number written counted once (so "358,359", which [`items::cited`] reads as
+/// 358 alone, is refused). A title follows the colon. `None` if the line is not so.
 pub(super) fn own_items(first: &str) -> Option<BTreeSet<u32>> {
     let (list, title) = first.strip_prefix("# ")?.split_once(": ")?;
     let rest = list
         .strip_prefix("TASKS items ")
         .or_else(|| list.strip_prefix("TASKS item "))?;
-    let plain = rest
-        .split([' ', ','])
-        .filter(|word| !word.is_empty())
-        .all(|word| matches!(word, "and" | "to") || word.bytes().all(|b| b.is_ascii_digit()));
+    let number = |word: &str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit());
+    let words: Vec<&str> = rest.split([' ', ',']).filter(|w| !w.is_empty()).collect();
+    let written = words.iter().filter(|word| number(word)).count();
+    let plain = words.iter().all(|word| *word == "and" || number(word))
+        && rest.starts_with(|c: char| c.is_ascii_digit())
+        && rest.ends_with(|c: char| c.is_ascii_digit());
     let items = items::cited(list);
-    (plain && !items.is_empty() && !title.trim().is_empty()).then_some(items)
+    (plain && written == items.len() && !title.trim().is_empty()).then_some(items)
 }
 
 /// What is wrong with the entry at `path`, named `name` in its crate's folder, of text `text`.
@@ -242,7 +248,7 @@ fn form(path: &str, name: &str, text: &str) -> Vec<String> {
     let heading = own_items(first).unwrap_or_default();
     if heading.is_empty() {
         problems.push(format!(
-            "{path}:1: the first line is `# TASKS item N: <title>` or `# TASKS items …: <title>`, the list before the colon holding the items and nothing else, not {first:?}"
+            "{path}:1: the first line is `# TASKS item N: <title>` or `# TASKS items …: <title>`, the list before the colon holding the items, each written out with no range, and nothing else, not {first:?}"
         ));
     }
     // The name: the item's number and a short name.

@@ -1521,9 +1521,43 @@ fn section(line: &str) -> Option<bool> {
                     || (name == "__TEXT" && parts.next() == Some("__text")),
             )
         }
-        ".data" | ".bss" | ".seh_handlerdata" | ".pushsection" | ".popsection" | ".previous"
-        | ".subsection" => Some(false),
+        ".data" | ".bss" | ".seh_handlerdata" => Some(false),
         _ => None,
+    }
+}
+
+/// A section directive the reader refuses outright (TASKS item 355, SF-43), with the reason:
+/// `.pushsection`, `.popsection`, `.previous` and `.subsection`, which can enter or return to a
+/// text section the reader would not know; and a `.section` its flags mark executable under a
+/// name [`section`] does not read as text. Such a section is neither read as text, which would
+/// accept and judge instructions there, nor let pass.
+fn refused_switch(line: &str, target: &Target) -> Option<&'static str> {
+    let (directive, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    match directive {
+        ".pushsection" | ".popsection" | ".previous" | ".subsection" => {
+            Some("a section directive the reader does not follow")
+        }
+        ".section" if section(line) == Some(false) && executable(rest, target) => {
+            Some("a section executable by its flags but not named as text")
+        }
+        _ => None,
+    }
+}
+
+/// Whether a `.section`'s operands mark it executable: an `x` in ELF's or COFF's quoted flags, or
+/// Mach-O's `pure_instructions` or `some_instructions` attribute.
+fn executable(operands: &str, target: &Target) -> bool {
+    let parts: Vec<&str> = operands.split(',').map(str::trim).collect();
+    if mach_o(target) {
+        parts
+            .iter()
+            .skip(2)
+            .flat_map(|p| p.split('+'))
+            .any(|a| matches!(a.trim(), "pure_instructions" | "some_instructions"))
+    } else {
+        parts
+            .get(1)
+            .is_some_and(|flags| flags.starts_with('"') && flags.contains('x'))
     }
 }
 
@@ -1653,7 +1687,7 @@ fn any_label(line: &str) -> Option<&str> {
 /// instruction. They are frame and unwind information and alignment, and none moves the location.
 /// The directives found only after a body's last instruction (`.cfi_endproc`, `.seh_endproc`, `.size`,
 /// `.loh`, `.type`, `.globl`, `.def`, `.scl`, `.endef`) are not listed: they may end the function, as
-/// nothing of it follows them. A compiler that writes a new directive inside a function makes the
+/// nothing of it follows them, and are on [`BETWEEN_DIRECTIVES`]. A compiler that writes a new directive inside a function makes the
 /// check refuse, visibly, until the directive is judged and listed (CLAUDE.md §15). Membership is by
 /// name; the triples record where each was seen.
 const IN_BODY_DIRECTIVES: &[(&str, &[&str])] = &[
@@ -1707,6 +1741,53 @@ fn keeps_function_open(line: &str) -> bool {
         .any(|(directive, _)| *directive == name)
 }
 
+/// The directives that may stand in a text section outside a function's body, beyond
+/// [`IN_BODY_DIRECTIVES`], each with the triples on which the real listings hold them there
+/// (TASKS item 355, SF-43). Inside a body, each ends the open function. In a text section, a
+/// directive on neither list is refused wherever it stands, so a call written as data there
+/// (`.byte`, `.long`, `.inst` and the like) is refused, not left unseen.
+///
+/// Taken on 2026-12-14 by a script from the same six listings as [`IN_BODY_DIRECTIVES`]: every
+/// directive in a text section outside a body, the reading starting in a text section as every
+/// assembler does. None carries bytes. `.prefalign`'s fill, like `.p2align`'s, is an operand the
+/// check does not read.
+const BETWEEN_DIRECTIVES: &[(&str, &[&str])] = &[
+    (
+        ".att_syntax",
+        &["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
+    ),
+    (".build_version", &["aarch64-apple-darwin"]),
+    (
+        ".cfi_endproc",
+        &["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"],
+    ),
+    (".def", &["x86_64-pc-windows-msvc"]),
+    (".endef", &["x86_64-pc-windows-msvc"]),
+    (
+        ".file",
+        &["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
+    ),
+    (".globl", ALL),
+    (".loh", &["aarch64-apple-darwin"]),
+    (".prefalign", &["x86_64-unknown-linux-gnu"]),
+    (".scl", &["x86_64-pc-windows-msvc"]),
+    (".seh_endproc", &["x86_64-pc-windows-msvc"]),
+    (".size", &["x86_64-unknown-linux-gnu"]),
+    (
+        ".type",
+        &["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"],
+    ),
+];
+
+/// Whether a directive line may stand in a text section outside a function's body.
+fn may_stand_in_text(line: &str) -> bool {
+    let name = line.split(char::is_whitespace).next().unwrap_or(line);
+    IN_BODY_DIRECTIVES
+        .iter()
+        .chain(BETWEEN_DIRECTIVES)
+        .any(|(directive, _)| *directive == name)
+}
+
 /// The function a COFF funclet belongs to: `?dtor$N@?0?<function>@4HA` and the like give
 /// `<function>`.
 fn funclet_parent(symbol: &str) -> Option<&str> {
@@ -1717,14 +1798,24 @@ fn funclet_parent(symbol: &str) -> Option<&str> {
 /// Reads an assembly's functions: a function is the label of a symbol in a text section, and its
 /// body runs to the next such label, the next section directive, to text or not, or the next
 /// directive that is not one of [`IN_BODY_DIRECTIVES`]. A funclet is a function of its own, named
-/// as its label is. An instruction outside every body fails the reading, as does a symbol defined
-/// twice.
+/// as its label is. The reading starts in a text section, as every assembler does.
+///
+/// A text section holds only labels, the section directives [`section`] knows, assignments,
+/// instructions inside a function, and the directives of [`IN_BODY_DIRECTIVES`] and
+/// [`BETWEEN_DIRECTIVES`]. An instruction outside every body fails the reading, as do any other
+/// directive in a text section, a section directive [`refused_switch`] names, and a symbol defined
+/// twice (TASKS item 355, SF-43).
+///
+/// It reads the text the compiler writes and does not decode machine code: a call hidden by
+/// arithmetic on addresses, or carried by an operand of a listed directive, such as an
+/// alignment's fill, is not seen.
 fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
     let lines: Vec<&str> = text.lines().map(|l| code(l, target.arch)).collect();
     let mut labels = BTreeMap::new();
     let mut functions: Vec<(&str, Range<usize>)> = Vec::new();
     let mut aliases = Vec::new();
-    let (mut text_section, mut open): (bool, Option<(&str, usize)>) = (false, None);
+    // Every assembler starts in its text section (TASKS item 355, SF-43).
+    let (mut text_section, mut open): (bool, Option<(&str, usize)>) = (true, None);
     for (i, l) in lines.iter().enumerate() {
         if let Some(name) = any_label(l) {
             if labels.insert(name, i).is_some() {
@@ -1737,6 +1828,9 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
                 functions.push((f, start..i));
             }
             continue;
+        }
+        if let Some(why) = refused_switch(l, target) {
+            return Err(format!("{why}: `{l}`"));
         }
         if let Some(text) = section(l) {
             // Every change of section ends the open function, to text or not: an instruction
@@ -1753,12 +1847,19 @@ fn functions_of<'a>(text: &'a str, target: &Target) -> Result<Code<'a>> {
             continue;
         }
         // Inside an open function, a directive keeps it open only if the real listings hold it in a
-        // function's body; any other ends it (TASKS item 355, SF-43).
-        if l.starts_with('.')
-            && !keeps_function_open(l)
-            && let Some((f, start)) = open.take()
-        {
-            functions.push((f, start..i));
+        // function's body; any other ends it. In a text section, a directive on neither list is
+        // refused wherever it stands (TASKS item 355, SF-43).
+        if l.starts_with('.') {
+            if open.is_some() && keeps_function_open(l) {
+                continue;
+            }
+            if let Some((f, start)) = open.take() {
+                functions.push((f, start..i));
+            }
+            if text_section && !may_stand_in_text(l) {
+                return Err(format!("a directive a text section may not hold: `{l}`"));
+            }
+            continue;
         }
         if instruction(l).is_some() && (open.is_none() || !text_section) {
             return Err(format!("an instruction outside every function: `{l}`"));
@@ -4530,10 +4631,11 @@ mod tests {
         assert_eq!(refusals, Vec::<String>::new());
         let text = aarch64(&format!("\t.const\n{AARCH64_LOAD}"), &call);
         let result = read(&text, &MAC, LIBRARY);
+        // Since TASKS item 355's last rule, `.const` itself is refused: it is on neither list.
         assert!(
             result
                 .as_ref()
-                .is_err_and(|e| e.contains("an instruction outside every function")),
+                .is_err_and(|e| e.contains("a directive a text section may not hold")),
             "{result:?}; judged: {:?}",
             read(&text, &MAC, LIBRARY).map(|l| judge(&[(MAC, l)], PINNED))
         );
@@ -4553,7 +4655,8 @@ mod tests {
 
     #[test]
     fn a_directive_not_on_the_closed_list_ends_the_function() {
-        // The rule, not the list: a directive that does not exist ends the open function too.
+        // The rule, not the list: a directive that does not exist ends the open function too, and
+        // in a text section is refused.
         let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
         let text = x86(&format!("\t.nosuchdirective\n{X86_LEA}"), &call);
         assert!(read(&text, &LINUX, LIBRARY).is_err());
@@ -4594,6 +4697,169 @@ mod tests {
         assert_eq!(
             names.len(),
             IN_BODY_DIRECTIVES.len(),
+            "a directive listed twice"
+        );
+    }
+
+    /// A directive a text section may not hold: the reading's refusal of one.
+    const NOT_IN_TEXT: &str = "a directive a text section may not hold";
+
+    /// Asserts that `text` is refused for `reason`, showing the reading and the judge's verdict if
+    /// it is not.
+    fn refused_for(text: &str, target: &Target, reason: &str) {
+        let result = read(text, target, LIBRARY);
+        assert!(
+            result.as_ref().is_err_and(|e| e.contains(reason)),
+            "{result:?}; judged: {:?}",
+            read(text, target, LIBRARY).map(|l| judge(&[(*target, l)], PINNED))
+        );
+    }
+
+    #[test]
+    fn a_call_written_as_data_after_a_pinned_function_is_refused() {
+        // The coordinating session's case: after a call at a pinned place, a call of an overflow
+        // panic written as data. Before every directive in a text section had to be listed, the
+        // `.byte` ended the function, the `.long` was read as nothing, and the call was not seen.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let elf_text = x86(
+            X86_LEA,
+            &format!("{call}\t.byte\t0xe8\n\t.long\t{PANIC}-.-4\n"),
+        );
+        refused_for(&elf_text, &LINUX, NOT_IN_TEXT);
+        // COFF's form, after ML-DSA's key derivation from a seed, which core's position count's pin
+        // lists.
+        let coff_text = [
+            "\t.text\n".to_string(),
+            coff_function(KEY_FROM_SEED, &key_from_seed_body(), true),
+            format!("\t.byte\t0xe8\n\t.long\t{PANIC_ADD}-.-4\n"),
+            windows_locations(),
+        ]
+        .concat();
+        refused_for(&coff_text, &WINDOWS, NOT_IN_TEXT);
+    }
+
+    #[test]
+    fn an_instruction_written_as_data_on_aarch64_is_refused() {
+        // `.inst` writes an instruction's word as data: here a `bl`, after a pinned call.
+        let call = format!("\tbl\t_{PANIC}\n\t.inst\t0x94000000\n");
+        refused_for(&aarch64(AARCH64_LOAD, &call), &MAC, NOT_IN_TEXT);
+    }
+
+    #[test]
+    fn a_byte_carrying_directive_between_two_functions_is_refused() {
+        // Wherever it stands in a text section, with no instruction after it.
+        let (a, b) = (signer("sign"), signer("verify"));
+        let between = format!(
+            "\t.text\n{}\t.byte\t0xe8\n{}",
+            elf(&a, "\tretq\n"),
+            elf(&b, "\tretq\n")
+        );
+        refused_for(&between, &LINUX, NOT_IN_TEXT);
+        let at_the_end = format!("\t.text\n{}\t.quad\t0\n", elf(&a, "\tretq\n"));
+        refused_for(&at_the_end, &LINUX, NOT_IN_TEXT);
+        // The same bytes in a data section are that section's own.
+        let in_data = format!(
+            "\t.text\n{}\t.section\t.rodata.x,\"a\",@progbits\n\t.quad\t0\n",
+            elf(&a, "\tretq\n")
+        );
+        assert!(read(&in_data, &LINUX, LIBRARY).is_ok());
+    }
+
+    #[test]
+    fn a_byte_carrying_directive_before_any_section_directive_is_refused() {
+        // Every assembler starts in its text section, so the reading does too.
+        let call = format!("\tcallq\t*{PANIC}@GOTPCREL(%rip)\n");
+        let text = format!(
+            "\t.byte\t0xe8\n\t.long\t{PANIC}-.-4\n{}",
+            x86(X86_LEA, &call)
+        );
+        refused_for(&text, &LINUX, NOT_IN_TEXT);
+    }
+
+    #[test]
+    fn a_section_executable_by_its_flags_under_another_name_is_refused() {
+        let why = "a section executable by its flags but not named as text";
+        let function = elf(&signer("sign"), "\tretq\n");
+        let text =
+            format!("\t.text\n{function}\t.section\t.evil,\"ax\",@progbits\n\t.byte\t0xe8\n");
+        refused_for(&text, &LINUX, why);
+        let coff_text = format!(
+            "{}\t.section\t.evil,\"xr\"\n\t.byte\t0xe8\n",
+            coff_function(SIGN, "\tretq\n", false)
+        );
+        refused_for(&coff_text, &WINDOWS, why);
+        for directive in [
+            "__DATA,__evil,regular,pure_instructions",
+            "__DATA,__evil,regular,some_instructions",
+            "__TEXT,__evil,regular,no_dead_strip+pure_instructions",
+        ] {
+            let text = format!(
+                "\t.section\t__TEXT,__text,regular,pure_instructions\n{}\t.section\t{directive}\n\
+                 \t.byte\t0\n",
+                macho("sign", "\tret\n")
+            );
+            refused_for(&text, &MAC, why);
+        }
+    }
+
+    #[test]
+    fn the_section_stack_and_subsections_are_refused() {
+        let why = "a section directive the reader does not follow";
+        let function = format!("\t.text\n{}", elf(&signer("sign"), "\tretq\n"));
+        for directive in [
+            ".pushsection .text.x,\"ax\",@progbits",
+            ".popsection",
+            ".previous",
+            ".subsection 1",
+        ] {
+            let text = format!(
+                "{function}\t.section\t.rodata.x,\"a\",@progbits\n\t{directive}\n\t.byte\t0xe8\n"
+            );
+            refused_for(&text, &LINUX, why);
+        }
+    }
+
+    #[test]
+    fn every_directive_on_the_between_list_may_stand_between_functions_and_ends_a_body() {
+        let (a, b) = (
+            crypto("sha512", None, "compress"),
+            crypto("sha512", None, "update"),
+        );
+        for (directive, triples) in BETWEEN_DIRECTIVES {
+            assert!(!triples.is_empty(), "{directive}");
+            assert!(
+                triples
+                    .iter()
+                    .all(|t| TARGETS.iter().any(|x| x.triple == *t)),
+                "{directive}"
+            );
+            assert!(
+                section(directive).is_none(),
+                "{directive} switches sections"
+            );
+            assert!(
+                !keeps_function_open(directive),
+                "{directive} is on both lists"
+            );
+            let between = format!(
+                "\t.text\n{}\t{directive} 1\n{}",
+                elf(&a, "\tretq\n"),
+                elf(&b, "\tretq\n")
+            );
+            let code = functions_of(&between, &LINUX).expect(directive);
+            assert_eq!(code.functions.len(), 2, "{directive}");
+            let inside = format!(
+                "\t.text\n{}",
+                elf(&a, &format!("\t{directive} 1\n\tretq\n"))
+            );
+            assert!(functions_of(&inside, &LINUX).is_err(), "{directive}");
+        }
+        let mut names: Vec<&str> = BETWEEN_DIRECTIVES.iter().map(|(d, _)| *d).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(
+            names.len(),
+            BETWEEN_DIRECTIVES.len(),
             "a directive listed twice"
         );
     }

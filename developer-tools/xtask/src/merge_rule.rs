@@ -223,7 +223,7 @@ fn files_kind(raw: &[u8]) -> Result<Kind> {
 /// anywhere else lies among code that a job skipped for documents may read while it runs, as
 /// cargo-vet reads `supply-chain/NOTICE.md`, or is the workflow's own, as `.github/`'s is. So it
 /// is code.
-fn is_document(path: &str) -> bool {
+pub(crate) fn is_document(path: &str) -> bool {
     let markdown = path.ends_with(".md") && (!path.contains('/') || path.starts_with("docs/"));
     markdown || path == BADGE
 }

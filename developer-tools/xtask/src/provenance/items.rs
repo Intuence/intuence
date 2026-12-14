@@ -14,7 +14,9 @@
 //! `, `, ` and ` or `, and `, each perhaps a range `N to M`, anywhere in the subject.
 //!
 //! **What cites an item:** "TASKS item N" or "TASKS items …" in the row, by the same list
-//! ([`cited`]). A bare "item N" cites nothing, since rows also name decision items, owner items
+//! ([`cited`]); or, since TASKS item 360, an entry file of the crate's folder whose first line names
+//! the item as its own ([`super::entries::own_items`]). A mention elsewhere in an entry answers for
+//! nothing (the Founder session's ruling of 2026-12-14, under owner item 440). A bare "item N" cites nothing, since rows also name decision items, owner items
 //! and specifications' clauses, so a row may hold no bare "item N" at all ([`bare_references`]).
 //! "Not recorded" needs no form of its own: an entry "TASKS item N: <the change, in words> in
 //! <commit>, not described in any record" cites N like any other.
@@ -545,8 +547,10 @@ pub(super) struct Summary {
 /// The rows of the table by crate name: each row's line and its whole text.
 pub(super) type RowsByCrate = BTreeMap<String, (usize, String)>;
 
-/// What is wrong, given the ledger's text, the rows by crate, the crates, the closed items and
-/// the history; and the summary.
+/// What is wrong, given the ledger's text, the rows by crate, the crates, the closed items, the
+/// history, the renamed directories and the items each crate's entry files name as their own
+/// ([`super::entries::own`]); and the summary. An entry's bare references are
+/// [`super::entries`]' to report.
 pub(super) fn judge(
     ledger: &str,
     rows: &RowsByCrate,
@@ -554,6 +558,7 @@ pub(super) fn judge(
     closed: &BTreeSet<u32>,
     history: &[Commit],
     renamed: &[(String, String)],
+    entries: &BTreeMap<String, BTreeSet<u32>>,
 ) -> (Vec<String>, Summary) {
     let mut problems = Vec::new();
     let mut summary = Summary::default();
@@ -574,7 +579,11 @@ pub(super) fn judge(
     summary.renames_note = renames_note;
     let cites: BTreeMap<&str, BTreeSet<u32>> = rows
         .iter()
-        .map(|(name, (_, text))| (name.as_str(), cited(text)))
+        .map(|(name, (_, text))| {
+            let mut items = cited(text);
+            items.extend(entries.get(name).into_iter().flatten().copied());
+            (name.as_str(), items)
+        })
         .collect();
     let answered = |krate: &str, item: u32| {
         cites.get(krate).is_some_and(|items| items.contains(&item))
@@ -629,7 +638,7 @@ pub(super) fn judge(
             shown.join(", ")
         };
         problems.push(format!(
-            "`{krate}` (`{}`): TASKS item {item} changed it ({commits}), and its row cites no TASKS item {item}: add its entry, or \"TASKS item {item}: <the change, in words> in <commit>, not described in any record\" if nobody can fill it (TASKS item 353)",
+            "`{krate}` (`{}`): TASKS item {item} changed it ({commits}), and its row cites no TASKS item {item}, nor does an entry file of its folder name it as its own in its first line: add its entry file, or \"TASKS item {item}: <the change, in words> in <commit>, not described in any record\" if nobody can fill it (TASKS items 353 and 360)",
             directory.get(krate).copied().unwrap_or("")
         ));
     }
@@ -660,7 +669,7 @@ pub(super) fn line(summary: Option<&Summary>) -> String {
         )
     };
     format!(
-        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), {} name an item and {} name none, so were not judged; the {} closed items they name are cited in the rows of the crates they changed{waiting}; the renames' note {}",
+        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), {} name an item and {} name none, so were not judged; the {} closed items they name are cited in the rows or entry files of the crates they changed{waiting}; the renames' note {}",
         summary.commits,
         summary.unnamed,
         summary.items,

@@ -213,7 +213,15 @@ fn item_340_s_case_gives_exactly_one_line() {
     ];
     let closed = set(&[340]);
     let without = rows(&[("alpha-qa", "Entries: \"TASKS item 302: QA's driver\"")]);
-    let (problems, summary) = judge("", &without, &crates(), &closed, &history, &[]);
+    let (problems, summary) = judge(
+        "",
+        &without,
+        &crates(),
+        &closed,
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].starts_with("`alpha-qa` (`developer-tools/alpha-qa`): TASKS item 340 changed it (11bc5001, 102eafa9), and its row cites no TASKS item 340"),
@@ -225,7 +233,16 @@ fn item_340_s_case_gives_exactly_one_line() {
         "Entries: \"TASKS item 340: the tester's record\"",
     )]);
     assert_eq!(
-        judge("", &with, &crates(), &closed, &history, &[]).0,
+        judge(
+            "",
+            &with,
+            &crates(),
+            &closed,
+            &history,
+            &[],
+            &BTreeMap::new()
+        )
+        .0,
         Vec::<String>::new()
     );
     // The not-recorded form cites the item like any other entry.
@@ -234,7 +251,167 @@ fn item_340_s_case_gives_exactly_one_line() {
         "TASKS item 340: a two-line change in `src/main.rs` in 11bc5001, not described in any record",
     )]);
     assert_eq!(
-        judge("", &not_recorded, &crates(), &closed, &history, &[]).0,
+        judge(
+            "",
+            &not_recorded,
+            &crates(),
+            &closed,
+            &history,
+            &[],
+            &BTreeMap::new()
+        )
+        .0,
+        Vec::<String>::new()
+    );
+}
+
+/// TASKS item 360 (C2 on fixtures): an entry file of the crate's folder whose first line names the
+/// item as its own answers it as the row would; an entry of another crate's folder does not, nor
+/// one whose own item is another.
+#[test]
+fn an_entry_file_cites_an_item_for_its_crate() {
+    let history = [commit(
+        "11bc5001aaaa",
+        "alpha-qa: the tester's record (TASKS item 340)",
+        &["developer-tools/alpha-qa/src/main.rs"],
+    )];
+    let closed = set(&[340]);
+    let row = rows(&[("alpha-qa", "Entries: \"TASKS item 302: QA's driver\"")]);
+    let own = |krate: &str, items: &[u32]| BTreeMap::from([(krate.to_string(), set(items))]);
+    assert_eq!(
+        judge(
+            "",
+            &row,
+            &crates(),
+            &closed,
+            &history,
+            &[],
+            &own("alpha-qa", &[340])
+        )
+        .0,
+        Vec::<String>::new()
+    );
+    for entries in [own("xtask", &[340]), own("alpha-qa", &[341])] {
+        let (problems, _) = judge("", &row, &crates(), &closed, &history, &[], &entries);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains(
+                "its row cites no TASKS item 340, nor does an entry file of its folder name it as its own in its first line"
+            ),
+            "{problems:?}"
+        );
+    }
+}
+
+/// TASKS item 360, C7 on fixtures (the Founder session's ruling of 2026-12-14, under owner item
+/// 440): an entry answers only for the items its first line names before the colon. A closed item
+/// named in another entry's title after the colon, in its fields or in its narrative is refused;
+/// its own entry answers it, alone or with another item.
+#[test]
+fn an_entry_answers_only_for_its_first_line_s_items() {
+    let history = [commit(
+        "11bc5001aaaa",
+        "xtask: the retry (TASKS item 361)",
+        &["developer-tools/xtask/src/issues.rs"],
+    )];
+    let closed = set(&[361]);
+    let row = rows(&[("xtask", "Entries: \"TASKS item 302: something\"")]);
+    let entry = |path: &str, first: &str, narrative: &str| {
+        let mut text = format!("{first}\n\n");
+        for field in super::super::entries::entry_fields() {
+            text.push_str(&format!(
+                "- **{field}:** as TASKS item 361's retry left it\n"
+            ));
+        }
+        text.push_str(&format!("\n## Narrative\n\n{narrative}\n"));
+        (format!("docs/engineering/provenance/xtask/{path}"), text)
+    };
+    let judged = |files: &[(String, String)]| {
+        let (entries, problems) = super::super::entries::check(files, &BTreeSet::from(["xtask"]));
+        assert_eq!(problems, Vec::<String>::new());
+        let own = super::super::entries::own(&entries);
+        judge("", &row, &crates(), &closed, &history, &[], &own).0
+    };
+    for other in [
+        entry(
+            "362-next.md",
+            "# TASKS item 362: it builds on TASKS item 361",
+            "Its own work.",
+        ),
+        entry(
+            "362-next.md",
+            "# TASKS item 362: the next step",
+            "It builds on TASKS item 361's retry.",
+        ),
+    ] {
+        let problems = judged(&[other]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("TASKS item 361 changed it"),
+            "{problems:?}"
+        );
+    }
+    assert_eq!(
+        judged(&[entry(
+            "361-retry.md",
+            "# TASKS item 361: the retry",
+            "Its own work."
+        )]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        judged(&[entry(
+            "362-next.md",
+            "# TASKS items 361 and 362: the retry and the next step",
+            "Both.",
+        )]),
+        Vec::<String>::new()
+    );
+}
+
+/// TASKS item 360, C8 on fixtures (the Founder session's ruling of 2026-12-14, under owner item
+/// 440): an entry's first line takes no range. "TASKS items 300 to 400" is refused for its form and
+/// answers for nothing, so a closed item inside it with no other citation is refused; its own
+/// entry answers it.
+#[test]
+fn an_entry_s_range_answers_for_nothing() {
+    let history = [commit(
+        "11bc5001aaaa",
+        "xtask: a change (TASKS item 350)",
+        &["developer-tools/xtask/src/issues.rs"],
+    )];
+    let closed = set(&[350]);
+    let row = rows(&[("xtask", "Entries: \"TASKS item 302: something\"")]);
+    let entry = |path: &str, first: &str| {
+        let mut text = format!("{first}\n\n");
+        for field in super::super::entries::entry_fields() {
+            text.push_str(&format!("- **{field}:** none\n"));
+        }
+        text.push_str("\n## Narrative\n\nIts work.\n");
+        (format!("docs/engineering/provenance/xtask/{path}"), text)
+    };
+    let crates_with_rows = BTreeSet::from(["xtask"]);
+    let ranged = [entry("350-range.md", "# TASKS items 300 to 400: a range")];
+    let (entries, problems) = super::super::entries::check(&ranged, &crates_with_rows);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("each written out with no range"),
+        "{problems:?}"
+    );
+    assert_eq!(entries[0].items, BTreeSet::new());
+    let own = super::super::entries::own(&entries);
+    let (problems, _) = judge("", &row, &crates(), &closed, &history, &[], &own);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].contains("TASKS item 350 changed it"),
+        "{problems:?}"
+    );
+    let its_own = [entry("350-change.md", "# TASKS item 350: the change")];
+    let (entries, problems) = super::super::entries::check(&its_own, &crates_with_rows);
+    assert_eq!(problems, Vec::<String>::new());
+    let own = super::super::entries::own(&entries);
+    assert_eq!(
+        judge("", &row, &crates(), &closed, &history, &[], &own).0,
         Vec::<String>::new()
     );
 }
@@ -250,7 +427,15 @@ fn decision_items_never_cite_a_tasks_item() {
         "xtask",
         "decision items 300 and 310 to 312; TASKS item 310: something",
     )]);
-    let (problems, _) = judge("", &row, &crates(), &set(&[300]), &history, &[]);
+    let (problems, _) = judge(
+        "",
+        &row,
+        &crates(),
+        &set(&[300]),
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0].contains("TASKS item 300 changed it"),
@@ -290,6 +475,7 @@ fn a_path_goes_to_the_deepest_crate_and_a_renamed_directory_to_today_s() {
         &set(&[40]),
         &history,
         &renamed,
+        &BTreeMap::new(),
     );
     assert_eq!(problems, Vec::<String>::new());
     let history = [commit(
@@ -304,6 +490,7 @@ fn a_path_goes_to_the_deepest_crate_and_a_renamed_directory_to_today_s() {
         &set(&[32]),
         &history,
         &renamed,
+        &BTreeMap::new(),
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("`vnbf-pack`"), "{problems:?}");
@@ -314,6 +501,7 @@ fn a_path_goes_to_the_deepest_crate_and_a_renamed_directory_to_today_s() {
         &set(&[32]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(
         problems,
@@ -334,7 +522,15 @@ fn the_renames_heading_answers_once_but_not_in_xtask_s_row() {
     )];
     let both = rows(&[("framekernel", "none"), ("xtask", "none")]);
     let once = format!("intro\n\n{RENAMES_HEADING}\n\nThe note.\n");
-    let (problems, summary) = judge(&once, &both, &crates(), &set(&[263]), &history, &[]);
+    let (problems, summary) = judge(
+        &once,
+        &both,
+        &crates(),
+        &set(&[263]),
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("`xtask`"), "{problems:?}");
     assert!(summary.renames_note);
@@ -349,20 +545,37 @@ fn the_renames_heading_answers_once_but_not_in_xtask_s_row() {
             &crates(),
             &set(&[263]),
             &history,
-            &[]
+            &[],
+            &BTreeMap::new()
         )
         .0,
         Vec::<String>::new()
     );
     // Without the heading, or with it changed by one character, nothing is answered.
-    let (problems, summary) = judge("intro\n", &both, &crates(), &set(&[263]), &history, &[]);
+    let (problems, summary) = judge(
+        "intro\n",
+        &both,
+        &crates(),
+        &set(&[263]),
+        &history,
+        &[],
+        &BTreeMap::new(),
+    );
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert!(!summary.renames_note);
     let changed = once.replace("every crate's row", "every crates' row");
     assert_eq!(
-        judge(&changed, &both, &crates(), &set(&[263]), &history, &[])
-            .0
-            .len(),
+        judge(
+            &changed,
+            &both,
+            &crates(),
+            &set(&[263]),
+            &history,
+            &[],
+            &BTreeMap::new()
+        )
+        .0
+        .len(),
         2
     );
     // Twice is refused.
@@ -374,6 +587,7 @@ fn the_renames_heading_answers_once_but_not_in_xtask_s_row() {
         &set(&[263]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert!(!summary.renames_note);
     assert!(
@@ -403,6 +617,7 @@ fn an_item_without_a_closed_row_waits_and_is_counted() {
         &closed_items(CLOSED).unwrap(),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems, Vec::<String>::new());
     assert_eq!(
@@ -430,7 +645,7 @@ fn the_gate_s_line_says_what_it_counts() {
     };
     assert_eq!(
         line(Some(&summary)),
-        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows of the crates they changed; 1 item-and-row pair waits for their item's Closed row (TASKS items 9); the renames' note answers for TASKS items 215 and 263"
+        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows or entry files of the crates they changed; 1 item-and-row pair waits for their item's Closed row (TASKS items 9); the renames' note answers for TASKS items 215 and 263"
     );
 }
 
@@ -455,6 +670,7 @@ fn a_commit_that_names_no_item_is_counted_and_not_judged() {
         &set(&[340]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems, Vec::<String>::new());
     assert_eq!((summary.unnamed, summary.commits), (1, 0));
@@ -469,6 +685,7 @@ fn a_bare_reference_in_a_row_is_a_problem() {
         &set(&[]),
         &[],
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
@@ -597,6 +814,7 @@ fn a_real_history_is_read_without_its_merges() {
         &set(&[340, 999]),
         &history,
         &[],
+        &BTreeMap::new(),
     );
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(

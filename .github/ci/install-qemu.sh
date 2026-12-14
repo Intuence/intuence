@@ -7,9 +7,10 @@ set -euo pipefail
 version=11.1.3
 sha256=5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22
 
-sudo apt-get update
-sudo apt-get install -y build-essential flex bison ninja-build pkg-config python3-venv \
-  libglib2.0-dev libpixman-1-dev libslirp-dev
+# Ubuntu's archive alone: a repository the runner image adds cannot stop the build (TASKS item 361).
+bash .github/ci/apt-ubuntu.sh update
+bash .github/ci/apt-ubuntu.sh install -y build-essential flex bison ninja-build pkg-config \
+  python3-venv libglib2.0-dev libpixman-1-dev libslirp-dev
 
 cd "$RUNNER_TEMP"
 curl -fsSL --retry 3 -o qemu.tar.xz "https://download.qemu.org/qemu-$version.tar.xz"

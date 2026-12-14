@@ -278,7 +278,7 @@ jobs:
         run: bash .github/ci/install-kani.sh
       # `cargo xtask kani` measures each run's peak memory with the system's `time -v`.
       - name: Check that the system's time is there
-        run: test -x /usr/bin/time || { sudo apt-get update && sudo apt-get install -y time; }
+        run: test -x /usr/bin/time || { bash .github/ci/apt-ubuntu.sh update && bash .github/ci/apt-ubuntu.sh install -y time; }
       - run: cargo --locked xtask kani --job ${{ matrix.job }}
       # Each run's full output, harness by harness and control by control, one artifact for each
       # job. Kept when the job fails too; this step never decides whether the job passes.
@@ -778,8 +778,8 @@ jobs:
           echo "$ACPICA_SHA256  $RUNNER_TEMP/acpica.tar.gz" | sha256sum --check --strict
       - name: Install bison and flex, and record their versions
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends bison flex
+          bash .github/ci/apt-ubuntu.sh update
+          bash .github/ci/apt-ubuntu.sh install --yes --no-install-recommends bison flex
           bison --version | head -n 1
           flex --version
       - name: Build acpiexec

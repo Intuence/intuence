@@ -648,17 +648,22 @@ pub(super) fn line(summary: Option<&Summary>) -> String {
         String::new()
     } else {
         let items: Vec<String> = summary.waiting_items.iter().map(u32::to_string).collect();
+        let (pairs, wait) = if summary.waiting == 1 {
+            ("pair", "waits")
+        } else {
+            ("pairs", "wait")
+        };
         format!(
-            "; {} item-and-row pairs wait for their item's Closed row (TASKS items {})",
+            "; {} item-and-row {pairs} {wait} for their item's Closed row (TASKS items {})",
             summary.waiting,
             items.join(", ")
         )
     };
     format!(
-        "xtask: provenance gate: {} closed items, by {} commits, are cited in the rows of the crates they changed; {} commits that change a crate name no item and were not judged{waiting}; the renames' note {}",
-        summary.items,
+        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), {} name an item and {} name none, so were not judged; the {} closed items they name are cited in the rows of the crates they changed{waiting}; the renames' note {}",
         summary.commits,
         summary.unnamed,
+        summary.items,
         if summary.renames_note {
             "answers for TASKS items 215 and 263"
         } else {

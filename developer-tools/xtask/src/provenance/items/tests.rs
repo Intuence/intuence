@@ -416,6 +416,24 @@ fn an_item_without_a_closed_row_waits_and_is_counted() {
     );
 }
 
+/// The gate's line says what each figure counts: distinct commits that change a crate, those
+/// naming an item and those naming none, then closed items, then item-and-row pairs.
+#[test]
+fn the_gate_s_line_says_what_it_counts() {
+    let summary = Summary {
+        items: 2,
+        commits: 3,
+        unnamed: 4,
+        waiting: 1,
+        waiting_items: set(&[9]),
+        renames_note: true,
+    };
+    assert_eq!(
+        line(Some(&summary)),
+        "xtask: provenance gate: of the commits that change a crate (each commit counted once, not a merge, the renamed directories' earlier paths under today's names), 3 name an item and 4 name none, so were not judged; the 2 closed items they name are cited in the rows of the crates they changed; 1 item-and-row pair waits for their item's Closed row (TASKS items 9); the renames' note answers for TASKS items 215 and 263"
+    );
+}
+
 #[test]
 fn a_commit_that_names_no_item_is_counted_and_not_judged() {
     let history = [

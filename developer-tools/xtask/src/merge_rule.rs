@@ -354,6 +354,30 @@ fn refusals(kind: &Kind, results: &[(String, String)]) -> Vec<String> {
 
 // ------------------------------------------------------------------ the commands
 
+/// What `merge-rule` says of a change's kind, on standard error: "1 file" or "N files".
+fn kind_line(kind: &Kind) -> String {
+    let files = |n: usize| {
+        if n == 1 {
+            "1 file".to_string()
+        } else {
+            format!("{n} files")
+        }
+    };
+    match kind {
+        Kind::Documents(n) => {
+            format!(
+                "xtask: merge-rule: documents only: {}, each item 430's",
+                files(*n)
+            )
+        }
+        Kind::Site(n) => format!(
+            "xtask: merge-rule: the public index's files only: {}, each under {SITE}",
+            files(*n)
+        ),
+        Kind::Code(why) => format!("xtask: merge-rule: code: {why}"),
+    }
+}
+
 /// `merge-rule kind` and `merge-rule verdict`, with the event, the branch, the commit to compare
 /// with and the change's last commit; `verdict` reads the jobs' results from `NEEDS`.
 pub(crate) fn run(arguments: &[&str]) -> Result {
@@ -372,17 +396,7 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
         head,
     };
     let kind = kind(change, &|arguments| documents::git(&root, arguments));
-    match &kind {
-        Kind::Documents(files) => {
-            eprintln!("xtask: merge-rule: documents only: {files} files, each item 430's");
-        }
-        Kind::Site(files) => {
-            eprintln!(
-                "xtask: merge-rule: the public index's files only: {files} files, each under {SITE}"
-            );
-        }
-        Kind::Code(why) => eprintln!("xtask: merge-rule: code: {why}"),
-    }
+    eprintln!("{}", kind_line(&kind));
     if *what == "kind" {
         // Standard output holds these two lines alone: the workflow keeps them as the job's
         // outputs.

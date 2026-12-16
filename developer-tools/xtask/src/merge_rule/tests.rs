@@ -747,6 +747,48 @@ fn a_job_the_list_does_not_hold_is_judged_by_its_result() {
     }
 }
 
+/// TASKS item 358, owed since its landing (the Founder session, owner item 440): `changes` that
+/// failed, or was cancelled, is refused on the two short kinds as on code. It is the job every
+/// kind runs (`Runs::Always`), and these cases pin that.
+#[test]
+fn changes_that_failed_or_was_cancelled_is_refused_on_the_short_kinds() {
+    for kind in [Kind::Documents(1), Kind::Site(1)] {
+        for result in ["failure", "cancelled"] {
+            assert_eq!(
+                refused(&kind, &skipped_for(&kind, &[("changes", result)])),
+                [format!("job `changes`: {result}")],
+                "{kind:?}"
+            );
+        }
+    }
+}
+
+/// The line `merge-rule` writes of a change's kind counts its files in words that agree: "1
+/// file", and "N files" for more. Runs of K1 and of pull request 467 wrote "1 files".
+#[test]
+fn the_kind_line_counts_its_files_in_words_that_agree() {
+    assert_eq!(
+        kind_line(&Kind::Documents(1)),
+        "xtask: merge-rule: documents only: 1 file, each item 430's"
+    );
+    assert_eq!(
+        kind_line(&Kind::Documents(9)),
+        "xtask: merge-rule: documents only: 9 files, each item 430's"
+    );
+    assert_eq!(
+        kind_line(&Kind::Site(1)),
+        format!("xtask: merge-rule: the public index's files only: 1 file, each under {SITE}")
+    );
+    assert_eq!(
+        kind_line(&Kind::Site(2)),
+        format!("xtask: merge-rule: the public index's files only: 2 files, each under {SITE}")
+    );
+    assert_eq!(
+        kind_line(&code("no file changed")),
+        "xtask: merge-rule: code: no file changed"
+    );
+}
+
 /// TASKS item 358: the public index's files alone pass with `changes` and `site`, every other job
 /// skipped; `site` must have succeeded, and no job that failed passes.
 #[test]

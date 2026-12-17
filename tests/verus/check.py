@@ -12,15 +12,19 @@ development Mac (owner item 366).
    as that kind or lacks the trusted mark; an `external` item off the list; a trusted mark on any
    other item, or one it cannot read; a `verifier` attribute outside [`ALLOWED`]; and a `cfg` or
    `cfg_attr`, a macro of the copy's own, an `include`, an out-of-line module, `unsafe` or `extern`.
-2. **Nothing skipped.** Verus's summary must report no error, and exactly as many verified units as
-   the copy holds: each function but the spec ones and the closed list's, each const, and each loop
-   (Verus counts each of these: survey runs 49973166177 and 49976055482, probes 18, 19b, 23, 28 and
-   30). A function outside the `verus!` block is one Verus does not see, and the count then differs.
-   Each name of [`REQUIRED`] must be one of them.
+2. **Nothing skipped.** Verus must report no error, and its units must be exactly those that the
+   units file beside the copy (`units.txt`) lists by name, each with its reason, three ways:
+   - Verus's own account (`--output-json --time-expanded`) names each function it verified, and
+     those names are the list's named units, each in the list's mode, none failed;
+   - the copy's text, by [`units`], holds exactly the list's units, named and unnamed;
+   - Verus's verified count is the list's length.
+   So a proof function taken away fails the count, though another query may keep the total. A
+   function outside the `verus!` block, which Verus does not see, fails it too. Each name of
+   [`REQUIRED`] must be one of the copy's functions.
 3. **The controls.** Each control in CONTROLS is a list of exact edits, each of whose old text must
    occur exactly once in the copy. The edited copy must fail as the control says: `trust` (refused
    by step 1), `cheat` (refused by step 1, and by Verus under `--no-cheating` too), `count` (step
-   2's count differs, with no error), or `verify` (Verus reached its summary and reported at least
+   2's count fails, against the same units file, with no error), or `verify` (Verus reached its summary and reported at least
    one error). A control that fails in another way, a parse error for one, proves nothing and fails
    this check.
 
@@ -29,6 +33,7 @@ Every Verus run's output is kept under OUT, and a summary goes to $GITHUB_STEP_S
 
 import concurrent.futures
 import json
+from collections import Counter
 import os
 import re
 import subprocess
@@ -310,27 +315,121 @@ def trust_problems(text):
     return problems
 
 
+# What Verus 0.2026.12.13 counts as verified (control run 49989518699, at 550435d7): 45 units,
+# of which its account names 34, each function it checks:
+# - an exec or proof function not on the closed list;
+# - a const, whose value it checks against its type;
+# - a spec function with a `decreases`, whose termination it proves;
+# and 11 it does not name, each a query of its own inside a function's body: an `assert … by
+# (nonlinear_arith)` (or another prover's `by`). A loop is a unit of its own in a function without
+# `loop_isolation(false)` (survey runs 49973166177 and 49976055482); the copy's loops are each in
+# a function with it, and none is.
+UNIT_KINDS = ("exec", "proof", "const", "spec", "query", "loop")
+NAMED = {"exec": "exec", "proof": "proof", "const": "spec", "spec": "spec"}
+QUERY = re.compile(r"\bby\s*\(\s*(?:nonlinear_arith|bit_vector|integer_ring|compute|compute_only)\s*\)")
+LOOP = re.compile(r"\bwhile\b|\bfor\s+[\w(),\s&]+?\s+in\b|\bloop\s*\{")
+NO_LOOP_ISOLATION = re.compile(r"#\s*\[\s*verifier\s*::\s*loop_isolation\s*\(\s*false\s*\)\s*\]")
+
+
 def units(text):
-    """What Verus must report as verified: (functions, consts, loops). The functions are each but
-    the spec ones and the closed list's; the loops are each `while`, `for` and `loop`."""
+    """The units the copy's text says Verus verifies, as [`UNIT_KINDS`] says: (kind, name) each,
+    a query or a loop named by its function and its place there, counted from 1."""
     code = code_only(text)
-    names = [
-        name
-        for name, trust, _, mode, _ in items(code)
-        if trust is None and mode in ("fn", "proof fn")
-    ]
-    consts = re.findall(r"\bconst\s+(\w+)\s*:", code)
-    loops = (
-        len(re.findall(r"\bwhile\b", code))
-        + len(re.findall(r"\bfor\s+[\w(),\s&]+?\s+in\b", code))
-        + len(re.findall(r"\bloop\s*\{", code))
+    out = []
+    for name, trust, _, mode, m in items(code):
+        if mode == "const":
+            out.append(("const", name))
+            continue
+        if mode not in ("fn", "proof fn", "spec fn") or trust is not None:
+            continue
+        span = body_span(code, m.end())
+        head = code[m.end() : span[0]] if span else ""
+        if mode == "spec fn":
+            if re.search(r"\bdecreases\b", head):
+                out.append(("spec", name))
+            continue
+        out.append(("exec" if mode == "fn" else "proof", name))
+        if span:
+            body = code[span[0] : span[1]]
+            out += [("query", f"{name} {k}") for k in range(1, len(QUERY.findall(body)) + 1)]
+            if not NO_LOOP_ISOLATION.search(m.group("attrs")):
+                out += [("loop", f"{name} {k}") for k in range(1, len(LOOP.findall(body)) + 1)]
+    return out
+
+
+def read_units(path):
+    """The units file: one `kind name` a line, after `#` comments and blank lines."""
+    out = []
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        kind, _, name = line.partition(" ")
+        if kind not in UNIT_KINDS or not name.strip():
+            raise SystemExit(f"check.py: {path}:{n}: not `kind name`: {line!r}")
+        out.append((kind, name.strip()))
+    return out
+
+
+def verus_account(path, log):
+    """Verus's JSON account of `path` (`--output-json --time-expanded`), or None if it printed
+    none it could parse. Its standard output alone holds the JSON; both go to `log`."""
+    proc = subprocess.run(
+        [os.environ["VERUS"], "--crate-type=lib", "--no-cheating", "--output-json", "--time-expanded", str(path)],
+        cwd=os.environ.get("RUNNER_TEMP", "/tmp"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=RUN_TIMEOUT,
     )
-    return names, consts, loops
+    log.write_text(proc.stdout + "\n---- stderr\n" + proc.stderr)
+    try:
+        account = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    return account if isinstance(account, dict) else None
 
 
-def expected_count(text):
-    names, consts, loops = units(text)
-    return len(names) + len(consts) + loops
+def verus_units(account):
+    """From Verus's account: (verified, errors, {name: (mode, success, ms)}), each name without
+    its crate's."""
+    results = account.get("verification-results") or {}
+    named = {}
+    for module in ((account.get("times-ms") or {}).get("smt") or {}).get("smt-run-module-times") or []:
+        for f in module.get("function-breakdown") or []:
+            named[f["function"].split("::", 1)[-1]] = (f.get("mode:", f.get("mode")), f.get("success"), f.get("time"))
+    return results.get("verified"), results.get("errors"), named
+
+
+def count_problems(listed, scanned, account):
+    """Step 2's three ways, each problem in words; none if the count holds."""
+    if account is None:
+        return ["Verus printed no JSON account"]
+    verified, _, named = verus_units(account)
+    problems = []
+    want = {n: k for k, n in listed if k in NAMED}
+    for n in sorted(set(want) - set(named)):
+        problems.append(f"listed, but Verus verified no `{n}`")
+    for n in sorted(set(named) - set(want)):
+        problems.append(f"Verus verified `{n}`, which the list does not hold")
+    for n in sorted(set(want) & set(named)):
+        mode, ok, _ = named[n]
+        if NAMED[want[n]] != mode:
+            problems.append(f"`{n}`: listed {want[n]}, but Verus's mode is {mode}")
+        if ok is not True:
+            problems.append(f"`{n}`: Verus's account says it failed")
+
+    def key(u):
+        return (u[0], u[1].split("::")[-1]) if u[0] in NAMED else u
+
+    have, hold = Counter(map(key, listed)), Counter(map(key, scanned))
+    for kind, n in sorted((have - hold).elements()):
+        problems.append(f"listed, but the copy holds no {kind} `{n}`")
+    for kind, n in sorted((hold - have).elements()):
+        problems.append(f"the copy holds the {kind} `{n}`, which the list does not")
+    if verified != len(listed):
+        problems.append(f"Verus verified {verified}, but the list holds {len(listed)}")
+    return problems
 
 
 def run_verus(path, log, cheating_allowed=False, extra=()):
@@ -506,14 +605,16 @@ def main():
     if problems:
         print("The copy is refused (no silent trust):\n  " + "\n  ".join(problems))
         sys.exit(1)
-    names, consts, loops = units(text)
-    missing = [r for r in REQUIRED if r not in names]
+    scanned = units(text)
+    missing = [r for r in REQUIRED if ("exec", r) not in scanned]
     if missing:
         print(f"The copy does not verify these functions of stage 1: {missing}")
         sys.exit(1)
-    expected = len(names) + len(consts) + loops
+    listed = read_units(copy.parent / "units.txt")
+    expected = len(listed)
     print(f"Trust: clean. Closed list: {', '.join(f'{n} ({k})' for n, (k, _) in CLOSED.items())}.")
-    print(f"To verify: {expected} units: {len(names)} functions {names}, {len(consts)} consts {consts}, {loops} loops")
+    kinds = Counter(k for k, _ in listed)
+    print(f"To verify: {expected} units, as units.txt lists them: " + ", ".join(f"{kinds[k]} {k}" for k in UNIT_KINDS))
 
     verified, errors, seconds, code, _ = run_verus(copy, out / "copy.txt", extra=("--expand-errors",))
     print((out / "copy.txt").read_text())
@@ -525,51 +626,19 @@ def main():
     copy_ok = not (verified is None or errors != 0 or code != 0)
     if not copy_ok:
         failed.append("the copy")
-    if verified != expected:
-        failed.append("the count")
-
-    # Verus's own account of what it verified, by name, for the count's next form: its standard
-    # output alone, which holds the JSON, apart from its messages, with each function's queries
-    # (`--time-expanded`).
-    proc = subprocess.run(
-        [os.environ["VERUS"], "--crate-type=lib", "--no-cheating", "--output-json", "--time-expanded", str(copy)],
-        cwd=os.environ.get("RUNNER_TEMP", "/tmp"),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=RUN_TIMEOUT,
-    )
-    (out / "copy-json.txt").write_text(proc.stdout + "\n---- stderr\n" + proc.stderr)
-    try:
-        account = json.loads(proc.stdout)
-    except ValueError:
-        account = None
-    if isinstance(account, dict):
-        print("Verus's JSON account: top-level keys " + ", ".join(account))
-        print("verification-results: " + json.dumps(account.get("verification-results")))
-        mine = sorted(k for k in account.get("func-details", {}) if k.startswith("frames::"))
-        print(f"Its func-details for this crate, {len(mine)}:")
-        for k in mine:
-            print("    " + k)
-
-        # Every place in the rest of the account that names an item of this crate, with its path.
-        def walk(node, path):
-            if isinstance(node, dict):
-                if path and path[0] == "func-details":
-                    return
-                if any(isinstance(v, str) and "frames::" in v for v in node.values()):
-                    print("    " + "/".join(path) + ": " + json.dumps(node)[:300])
-                for k, v in node.items():
-                    walk(v, path + [str(k)])
-            elif isinstance(node, list):
-                for i, v in enumerate(node):
-                    walk(v, path + [str(i)])
-
-        print("Where the rest of the account names this crate's items:")
-        walk(account, [])
-        print("Its other keys: " + json.dumps({k: (sorted(v) if isinstance(v, dict) else type(v).__name__) for k, v in account.items() if k != "func-details"})[:1500])
+    account = verus_account(copy, out / "copy-json.txt")
+    count = count_problems(listed, scanned, account)
+    count_ok = not count
+    if count_ok:
+        print(f"The count: Verus's units are the {expected} that units.txt lists, by name.")
     else:
-        print("Verus's JSON account could not be read; its output is in copy-json.txt")
+        failed.append("the count")
+        print("The count does NOT hold:\n  " + "\n  ".join(count))
+    report.append(f"| the count | {'holds' if count_ok else 'does NOT hold'} | {'; '.join(count)} | | {expected} listed |")
+    if account is not None:
+        print("Verus's account, each function it verified, its mode and its time in ms:")
+        for n, (mode, ok, ms) in sorted(verus_units(account)[2].items()):
+            print(f"    {n}  {mode}  {ms}{'' if ok is True else '  FAILED'}")
 
     controls = read_controls(controls_path)
     jobs = []
@@ -603,18 +672,19 @@ def main():
             return c, caught if c["kind"] == "cheat" else not caught, what, s
         if refused:
             return c, False, "refused by the trust check, not by " + c["kind"] + ": " + "; ".join(refused), 0.0
-        want = expected_count(changed)
         v, e, s, _, said = run_verus(path, out / f"{c['name']}.txt")
         if not copy_ok:
             return c, False, "the clean copy did NOT pass, so this change proves nothing", s
         if v is None:
             return c, False, "Verus printed no summary (a parse or type error proves nothing): " + "; ".join(first_errors(said)), s
         if c["kind"] == "count":
-            # A count control proves something only if the clean copy's count was right.
-            if verified != expected:
-                return c, False, f"the clean copy's count did NOT match ({verified} verified, {expected} expected), so this change proves nothing; it: {v} verified of {want} expected, {e} errors", s
-            ok = e == 0 and v != want
-            return c, ok, f"{v} verified of {want} expected, {e} errors", s
+            # A count control proves something only if the clean copy's count held, and fails the
+            # count against the same units file, with no error of Verus's.
+            if not count_ok:
+                return c, False, "the clean copy's count did NOT hold, so this change proves nothing", s
+            found = count_problems(listed, units(changed), verus_account(path, out / f"{c['name']}-json.txt"))
+            what = f"{v} verified, {e} errors; the count: " + ("; ".join(found) if found else "holds")
+            return c, e == 0 and bool(found), what, s
         return c, e >= 1, f"{v} verified, {e} errors: " + "; ".join(first_errors(said)), s
 
     workers = int(os.environ.get("VERUS_CONTROL_WORKERS", "2"))

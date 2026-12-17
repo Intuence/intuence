@@ -1311,7 +1311,8 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         let mut plan = Plan::headless();
         plan.change = Change::Cpu(cpu.to_owned());
         plan.limit = Duration::from_secs(60);
-        // A start the kernel refuses never ends by itself: Control+C ends it, as a tester would.
+        // Since TASKS item 22 the loader refuses, and the start ends by itself. One that has not
+        // ended at the limit is ended by Control+C, as a tester would (TASKS item 375).
         plan.at_limit = Some(Ending::Interrupt);
         let seen = cx.start(at, &plan, &format!("e3-{cpu}"))?;
         let banners = seen
@@ -1344,7 +1345,7 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
     }
     let mut plan = Plan::headless();
     plan.change = Change::Cpu("max,smap=off".to_owned());
-    plan.limit = Duration::from_secs(90);
+    plan.limit = E4_LIMIT;
     let seen = cx.start(at, &plan, "e4")?;
     let on_screen = seen
         .final_screen
@@ -1357,7 +1358,24 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
     cx.check(
         "E4",
         on_screen && !calm && seen.record.kernel().any(|l| l.contains("SMAP")),
-        format!("without SMAP: {}", describe_end(&seen)),
+        format!(
+            "without SMAP: {}; {}; the terminal's last words, quoted and not judged: {:?}",
+            describe_end(&seen),
+            if seen.timed_out {
+                format!(
+                    "it was still running at its limit of {} s",
+                    E4_LIMIT.as_secs()
+                )
+            } else {
+                format!(
+                    "it ended by itself, with status {}",
+                    seen.status
+                        .and_then(|s| s.code())
+                        .map_or("unknown".to_owned(), |c| c.to_string())
+                )
+            },
+            last_words(&seen.terminal)
+        ),
     )?;
     let says = |text: &str| {
         let text = text.to_ascii_lowercase();
@@ -2757,6 +2775,12 @@ fn secs(d: Option<Duration>) -> String {
     d.map_or("never".to_owned(), |d| format!("{:.1} s", d.as_secs_f64()))
 }
 
+/// E4's time limit (TASKS item 375). It is longer than the start file's own 2 minutes without a
+/// new line in the record (TASKS item 338), which begin a few seconds in, when the kernel refuses,
+/// so that ending comes first: report 8's start by script ended so after 124.9 s. The start file's
+/// words are quoted, not judged: TASKS item 374 changes them.
+const E4_LIMIT: Duration = Duration::from_secs(180);
+
 /// When the last page came, for the words "the last page …" (TASKS item 375). Without a time, a
 /// start whose record has its last line had a last page that no reading of the screen fell on,
 /// such as a headless start that ends within a second of it: its time is not measured. Only a
@@ -3449,5 +3473,13 @@ mod tests {
             page_time(Some(Duration::from_millis(36_100)), true),
             "after 36.1 s"
         );
+    }
+
+    #[test]
+    fn e4_is_given_longer_than_the_start_files_own_two_minutes() {
+        // Report 8 (TASKS item 375): at 90 s the tool, not the start file, ended E4's start. The
+        // start file ends a headless start after 120 s without a new record line (TASKS item
+        // 338), counted from the kernel's refusal a few seconds in.
+        assert!(E4_LIMIT > Duration::from_secs(120 + 30));
     }
 }

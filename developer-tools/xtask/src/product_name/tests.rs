@@ -649,16 +649,182 @@ fn code_that_names_the_markers_opens_no_region() {
     assert_eq!(refused("x/a.rs", &s), vec![Kind::ShortName]);
 }
 
+/// The pass over a scratch root holding `files`, reading the paths in `read`: what it would write
+/// to `record`, and whether it finds the note about the log beside it false there (TASKS item
+/// 363). A path left out of `read` stands for a file a checkout does not track.
+fn record_pass(
+    name: &str,
+    files: &[(&str, &str)],
+    read: &[&str],
+    record: &str,
+) -> (Option<String>, bool) {
+    let dir = scratch(name);
+    for (path, text) in files {
+        let full = dir.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, text).unwrap();
+    }
+    let paths: Vec<String> = read.iter().map(|path| (*path).to_string()).collect();
+    let p = pass(&dir, &paths, true, None, &KeptLines::default()).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let written = p
+        .writes
+        .iter()
+        .find(|(path, _)| path == record)
+        .map(|(_, bytes)| String::from_utf8(bytes.clone()).unwrap());
+    (written, p.false_notes.iter().any(|path| path == record))
+}
+
 #[test]
 fn a_kept_document_gets_its_note_once() {
+    // A record from before the rename, whose console log beside it keeps the earlier name.
     let record = "docs/hardware/records/2026-11-20-x.md";
-    let once = renamed(record, "# Rental A\n\nOrigin booted.\n");
-    let note = table::NOTES[1].1;
+    let log = "docs/hardware/records/2026-11-20-x.log";
+    let note = note_for(record).unwrap().0;
+    let read = [record, log];
+    let (once, false_note) = record_pass(
+        "product-name-note-once",
+        &[
+            (record, "# Rental A\n\nOrigin booted.\n"),
+            (log, "Origin OS loader\n"),
+        ],
+        &read,
+        record,
+    );
+    let once = once.unwrap();
     assert_eq!(
         once,
         format!("# Rental A\n\n{note}\n\nIntuence Operating System booted.\n")
     );
-    assert_eq!(renamed(record, &once), once);
+    assert!(!false_note);
+    let again = record_pass(
+        "product-name-note-twice",
+        &[(record, &once), (log, "Origin OS loader\n")],
+        &read,
+        record,
+    );
+    assert_eq!(again, (None, false));
+}
+
+#[test]
+fn the_console_log_note_stands_only_where_a_log_beside_the_record_keeps_an_earlier_name() {
+    // TASKS item 363: the note says the log beside the record keeps the earlier name, so it is
+    // wanted exactly where that is true, whatever the record's date.
+    let record = "docs/hardware/records/2026-12-14-x.md";
+    let log = "docs/hardware/records/2026-12-14-x.log";
+    let note = note_for(record).unwrap().0;
+    assert_eq!(
+        note_for(record).unwrap().1,
+        table::When::LogKeepsAnEarlierName
+    );
+    let plain = "# CI boot\n\n`intuence-kernel: CPU identity` read.\n";
+    let noted = format!("# CI boot\n\n{note}\n\n`intuence-kernel: CPU identity` read.\n");
+    let earlier = "origin-kernel: CPU identity\n";
+    let run =
+        |name: &str, files: &[(&str, &str)], read: &[&str]| record_pass(name, files, read, record);
+    // C1: no log beside it, and no note: nothing to do.
+    assert_eq!(
+        run("product-name-c1", &[(record, plain)], &[record]),
+        (None, false)
+    );
+    // C2: no log beside it, and the note: the note is false.
+    assert_eq!(
+        run("product-name-c2", &[(record, &noted)], &[record]),
+        (None, true)
+    );
+    // C3, the old rule: a log keeping an earlier name, and no note: the note goes in.
+    assert_eq!(
+        run(
+            "product-name-c3",
+            &[(record, plain), (log, earlier)],
+            &[record, log]
+        ),
+        (Some(noted.clone()), false)
+    );
+    // With the note, nothing to do.
+    assert_eq!(
+        run(
+            "product-name-c3b",
+            &[(record, &noted), (log, earlier)],
+            &[record, log]
+        ),
+        (None, false)
+    );
+    // C4: a log with no earlier name, or one the pass does not read (untracked): false.
+    assert_eq!(
+        run(
+            "product-name-c4a",
+            &[(record, &noted), (log, "intuence-kernel: CPU identity\n")],
+            &[record, log]
+        ),
+        (None, true)
+    );
+    assert_eq!(
+        run(
+            "product-name-c4b",
+            &[(record, &noted), (log, earlier)],
+            &[record]
+        ),
+        (None, true)
+    );
+    // Either earlier name, in any case, counts.
+    for kept in ["ARNAVA OS\n", "Origin's loader\n"] {
+        assert_eq!(
+            run(
+                "product-name-c4c",
+                &[(record, plain), (log, kept)],
+                &[record, log]
+            ),
+            (Some(noted.clone()), false),
+            "{kept}"
+        );
+    }
+    // C5: content decides, not the date: an old-dated record with no log takes no note, and
+    // refuses one.
+    let old = "docs/hardware/records/2026-11-20-y.md";
+    let old_noted = noted.clone();
+    assert_eq!(
+        record_pass("product-name-c5a", &[(old, plain)], &[old], old),
+        (None, false)
+    );
+    assert_eq!(
+        record_pass("product-name-c5b", &[(old, &old_noted)], &[old], old),
+        (None, true)
+    );
+}
+
+#[test]
+fn the_gate_names_a_false_console_log_note() {
+    let record = "docs/hardware/records/2026-12-14-x.md";
+    let note = note_for(record).unwrap().0;
+    let dir = scratch("product-name-false-note");
+    std::fs::create_dir_all(dir.join("docs/hardware/records")).unwrap();
+    std::fs::write(dir.join(record), format!("# CI boot\n\n{note}\n\nRead.\n")).unwrap();
+    let err = gate(&["--root", &dir.to_string_lossy()]).unwrap_err();
+    std::fs::write(dir.join(record), "# CI boot\n\nRead.\n").unwrap();
+    let clean = gate(&["--root", &dir.to_string_lossy()]).unwrap_err();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let line = format!(
+        "{record}: its note says the console log beside it keeps the earlier name, and no log beside it that the gate reads holds one; take the note out (TASKS item 363)"
+    );
+    assert!(err.contains(&line), "{err}");
+    // The table's other entries keep nothing in a scratch root, so the gate fails there too; what
+    // matters is that it names nothing of the record without the note.
+    assert!(!clean.contains(record), "{clean}");
+}
+
+#[test]
+fn the_notes_that_say_nothing_of_another_file_apply_always() {
+    for (pattern, note, when) in table::NOTES {
+        if *when != table::When::Always {
+            continue;
+        }
+        let path = pattern.replace('*', "x");
+        assert!(
+            renamed(&path, "# A record\n\nRead.\n").contains(note),
+            "{path}"
+        );
+    }
 }
 
 /// A ustar archive of `members`, as the initramfs is built: mode, owner and time zero.
@@ -847,7 +1013,7 @@ fn the_table_holds_together() {
         );
     }
     // The notes carry no old name, so a noted record passes the gate.
-    for (_, note) in table::NOTES {
+    for (_, note, _) in table::NOTES {
         assert!(occurrences(note.as_bytes()).is_empty(), "{note}");
         assert!(!note.contains(table::SHORT_FORM), "{note}");
     }
@@ -1556,11 +1722,7 @@ fn the_committed_set_is_the_chosen_one_and_the_gate_reads_it() {
 
 /// The head line the rename adds to the dated record at `path`.
 fn head_line(path: &str) -> &'static str {
-    table::NOTES
-        .iter()
-        .find(|(pattern, _)| matches_path(pattern, path))
-        .map(|(_, note)| *note)
-        .unwrap()
+    note_for(path).unwrap().0
 }
 
 #[test]

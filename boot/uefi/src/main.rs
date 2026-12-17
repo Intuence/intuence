@@ -42,6 +42,9 @@ use intuence_boot_uefi::baseline;
 #[cfg(intuence_bench)]
 use intuence_boot_uefi::bench;
 use intuence_boot_uefi::console::ConOut;
+use intuence_boot_uefi::ending::{Refusal, Said};
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::ending::{self, Ending};
 #[cfg(intuence_bench)]
 use intuence_boot_uefi::fch;
 use intuence_boot_uefi::file::{self, FileError, Source, WholeFile};
@@ -54,6 +57,8 @@ use intuence_boot_uefi::protocols::{
     LOCATE_BY_PROTOCOL, LoadedImageProtocol, SIMPLE_FILE_SYSTEM_PROTOCOL, SimpleFileSystemProtocol,
     memory_type,
 };
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::protocols::SetWatchdogTimerFn;
 use intuence_boot_uefi::uefi::{
     self, ExitOutcome, Handle, Revision, SimpleTextOutputProtocol, Status, SystemTable, TableHeader,
 };
@@ -66,6 +71,11 @@ mod random;
 /// The console the panic handler writes to. Set once the system table is validated, and
 /// cleared just before `ExitBootServices` (ADR-0002 B5).
 static PANIC_CONSOLE: AtomicPtr<SimpleTextOutputProtocol> = AtomicPtr::new(ptr::null_mut());
+/// `SetWatchdogTimer` from the validated boot-services table, for the panic handler's ending
+/// (ADR-0002 Amendment 9). Set and cleared with [`PANIC_CONSOLE`], so it is non-null only while
+/// boot services run.
+#[cfg(not(intuence_bench))]
+static PANIC_WATCHDOG: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
 /// Longest firmware vendor name the loader prints, in `CHAR16` units.
 const VENDOR_UNITS: usize = 64;
@@ -108,6 +118,10 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
         return Status::UNSUPPORTED;
     };
     PANIC_CONSOLE.store(st.con_out, Ordering::Release);
+    #[cfg(not(intuence_bench))]
+    if let Ok(bs) = boot_services(&st) {
+        PANIC_WATCHDOG.store(bs.misc[2].cast_mut(), Ordering::Release);
+    }
     if report_firmware(&st, &mut out).is_err() {
         return out.last_error().unwrap_or(Status::DEVICE_ERROR);
     }
@@ -117,7 +131,8 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
     // before the kernel is read, in every build of the loader, while the firmware's console can
     // still say what it lacks (`baseline`).
     if let Some(below) = baseline::BelowBaseline::of(&processor_cpuid()) {
-        return fail(&mut out, Status::UNSUPPORTED, format_args!("{below}"));
+        let refusal = fail(&mut out, Status::UNSUPPORTED, format_args!("{below}"));
+        return refused(&st, &mut out, refusal);
     }
     // TASKS item 128 (decision item 347, ADR-0002 Amendment 5): a minimal-mode bench build does
     // only what the mode lists.
@@ -126,9 +141,58 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
     #[cfg(not(intuence_bench_minimal))]
     let status = match boot(image, system_table, &st, &mut out) {
         Ok(never) => match never {},
-        Err(status) => status,
+        Err(refusal) => refused(&st, &mut out, refusal),
     };
     status
+}
+
+/// How a refusal ends while boot services still run (ADR-0002 Amendment 9; TASKS item 373). Returning
+/// would hand the machine to the firmware's next boot option, under QEMU its shell, which clears the
+/// reason from the screen. So the loader disarms the watchdog that the boot manager armed for it
+/// (UEFI 2.11 §3.1.2, §7.5.1), writes [`ending::CLOSING`] under the reason, and halts: nothing of the
+/// firmware runs again. If the watchdog cannot be disarmed it would reset the machine within 5
+/// minutes and the loader would refuse again in a circle, so it says so and returns the refusal's
+/// status, as before. A `Refusal` is made only where its reason was written ([`fail`]), so the
+/// closing lines always stand under one. Only an error is a refusal; anything else is returned as
+/// it is.
+#[cfg(not(intuence_bench))]
+fn refused(st: &SystemTable, out: &mut ConOut, refusal: Refusal) -> Status {
+    if !refusal.status().is_error() {
+        return refusal.status();
+    }
+    let disarmed = disarm_watchdog(boot_services(st).ok().map(|bs| bs.misc[2]));
+    match ending::ending(disarmed) {
+        Ending::Stay => {
+            ending::close(out, refusal.said());
+            halt()
+        }
+        Ending::HandBack => {
+            let _ = writeln!(out, "intuence-boot: {}", ending::HandedBack(disarmed));
+            refusal.status()
+        }
+    }
+}
+
+/// A bench build ends as before: its rentals' order is ADR-0002 Amendments 3 to 6.
+#[cfg(intuence_bench)]
+fn refused(_: &SystemTable, _: &mut ConOut, refusal: Refusal) -> Status {
+    refusal.status()
+}
+
+/// `SetWatchdogTimer(0, …)` through `set_watchdog_timer`, the boot-services table's `misc[2]`, and
+/// what it returned; `None` where there is no table or no such member to call.
+#[cfg(not(intuence_bench))]
+fn disarm_watchdog(set_watchdog_timer: Option<*const c_void>) -> Option<Status> {
+    // SAFETY: `misc[2]` is `SetWatchdogTimer` in a boot-services table that `boot_services`
+    // validated (UEFI 2.11 §4.4, whose `HeaderSize` covers it), read while boot services run: a
+    // refusal comes before `ExitBootServices`, and the panic handler's copy is cleared before that
+    // call. A raw pointer and an optional function pointer have the same size, and null is `None`.
+    let f = unsafe {
+        core::mem::transmute::<*const c_void, Option<SetWatchdogTimerFn>>(set_watchdog_timer?)
+    }?;
+    // SAFETY: a valid `SetWatchdogTimer` of the active boot services. A timeout of 0 disables the
+    // timer; no data is passed, so its size is 0 and its pointer null (§7.5.1).
+    Some(unsafe { f(0, ending::DISARM_CODE, 0, ptr::null()) })
 }
 
 /// Prints the loader banner and the firmware's identity.
@@ -156,10 +220,11 @@ fn report_firmware(st: &SystemTable, out: &mut ConOut) -> core::fmt::Result {
     writeln!(out, ", revision {:#010x}", st.firmware_revision)
 }
 
-/// Prints `intuence-boot: <message>` and returns `status`, for `?` chains.
-fn fail(out: &mut ConOut, status: Status, args: core::fmt::Arguments<'_>) -> Status {
-    let _ = writeln!(out, "intuence-boot: {args}");
-    status
+/// Prints `intuence-boot: <message>` and returns the refusal, with `status`, for `?` chains: the
+/// one way the loader makes a [`Refusal`], so every refusal has written its reason (ADR-0002
+/// Amendment 9).
+fn fail(out: &mut ConOut, status: Status, args: core::fmt::Arguments<'_>) -> Refusal {
+    Refusal::write(out, status, format_args!("intuence-boot: {args}"))
 }
 
 /// Every step from reading the kernel to entering it. Returns only on failure, with boot
@@ -169,7 +234,7 @@ fn boot(
     system_table: *const SystemTable,
     st: &SystemTable,
     out: &mut ConOut,
-) -> Result<core::convert::Infallible, Status> {
+) -> Result<core::convert::Infallible, Refusal> {
     let bs = boot_services(st)
         .map_err(|s| fail(out, s, format_args!("boot services table is invalid")))?;
     // TASKS item 131 (decision item 352, ADR-0002 Amendment 6): the bisection mode says so first.
@@ -348,8 +413,13 @@ fn boot(
     // B3: place it.
     let span =
         place::span(&v.image).map_err(|e| fail(out, Status::LOAD_ERROR, format_args!("{e:?}")))?;
-    let span_pages =
-        usize::try_from(span.div_ceil(PAGE as u64)).map_err(|_| Status::OUT_OF_RESOURCES)?;
+    let span_pages = usize::try_from(span.div_ceil(PAGE as u64)).map_err(|_| {
+        fail(
+            out,
+            Status::OUT_OF_RESOURCES,
+            format_args!("the kernel's span of {span} bytes is too large to allocate"),
+        )
+    })?;
     let base = allocate(&bs, memory_type::LOADER_CODE, span_pages).map_err(|s| {
         fail(
             out,
@@ -357,7 +427,13 @@ fn boot(
             format_args!("cannot allocate {span_pages} pages for the kernel"),
         )
     })?;
-    let span_bytes = usize::try_from(span).map_err(|_| Status::OUT_OF_RESOURCES)?;
+    let span_bytes = usize::try_from(span).map_err(|_| {
+        fail(
+            out,
+            Status::OUT_OF_RESOURCES,
+            format_args!("the kernel's span of {span} bytes is too large to allocate"),
+        )
+    })?;
     // SAFETY: `allocate` returned `span_pages` zeroed, identity-mapped pages at `base` that
     // only this loader uses; `span_bytes` fits in them.
     let dest = unsafe {
@@ -401,8 +477,13 @@ fn boot(
     // slot is chosen now, because the relocations depend on it; the direct-map slot waits for
     // the memory map.
     let kernel_slide = generator.next_u64();
-    let (_, kernel_virtual) =
-        layout::place(kernel_slide.unwrap_or(0), 0, span).ok_or(Status::LOAD_ERROR)?;
+    let (_, kernel_virtual) = layout::place(kernel_slide.unwrap_or(0), 0, span).ok_or_else(|| {
+        fail(
+            out,
+            Status::LOAD_ERROR,
+            format_args!("no place for the kernel's {span} bytes in the kernel's address range"),
+        )
+    })?;
     let relocations = place::place(&v.image, dest, kernel_virtual).map_err(|e| {
         fail(
             out,
@@ -414,9 +495,13 @@ fn boot(
         out,
         "intuence-boot: kernel placed at {base:#x}, virtual {kernel_virtual:#x} ({span_pages} pages, {relocations} relocations)"
     );
-    let entry = kernel_virtual
-        .checked_add(v.manifest.entry)
-        .ok_or(Status::LOAD_ERROR)?;
+    let entry = kernel_virtual.checked_add(v.manifest.entry).ok_or_else(|| {
+        fail(
+            out,
+            Status::LOAD_ERROR,
+            format_args!("the kernel's entry point is past the end of the address range"),
+        )
+    })?;
 
     #[cfg(intuence_stack_measure)]
     measure::phase_end(measure::Phase::Place, out);
@@ -545,8 +630,20 @@ fn boot(
             map_pages * PAGE,
         )
     };
-    let get_map = bs.get_memory_map.ok_or(Status::UNSUPPORTED)?;
-    let exit = bs.exit_boot_services.ok_or(Status::UNSUPPORTED)?;
+    let get_map = bs.get_memory_map.ok_or_else(|| {
+        fail(
+            out,
+            Status::UNSUPPORTED,
+            format_args!("the firmware's boot services have no GetMemoryMap"),
+        )
+    })?;
+    let exit = bs.exit_boot_services.ok_or_else(|| {
+        fail(
+            out,
+            Status::UNSUPPORTED,
+            format_args!("the firmware's boot services have no ExitBootServices"),
+        )
+    })?;
 
     // ADR-0004 H1: the tables below are 4-level, so 5-level paging left on is refused here,
     // while there is still a console to say so.
@@ -680,7 +777,15 @@ fn boot(
         let direct_slide = generator.next_u64();
         let kaslr = kernel_slide.is_some() && direct_slide.is_some();
         let (direct, _) = layout::place(direct_slide.unwrap_or(0), max_physical, span)
-            .ok_or(Status::OUT_OF_RESOURCES)?;
+            .ok_or_else(|| {
+                fail(
+                    out,
+                    Status::OUT_OF_RESOURCES,
+                    format_args!(
+                        "no place for the direct map of {max_physical:#x} bytes of memory beside the kernel"
+                    ),
+                )
+            })?;
         let framebuffer_map = layout::framebuffer_mapping(&framebuffer).filter(|m| {
             let in_ram = intuence_boot_info::overlaps_ram(regions, m.phys, m.bytes);
             if in_ram {
@@ -834,6 +939,8 @@ fn boot(
     #[cfg(intuence_bench_bisect)]
     let _ = writeln!(out, "{}", bench::BISECT_LAST_LINE);
     PANIC_CONSOLE.store(ptr::null_mut(), Ordering::Release);
+    #[cfg(not(intuence_bench))]
+    PANIC_WATCHDOG.store(ptr::null_mut(), Ordering::Release);
     // Each call's status, for the line the loader writes if it halts (decision item 342).
     let mut calls = uart::ExitCalls::default();
     let outcome: ExitOutcome<MapFailure> = uefi::exit_boot_services(
@@ -1010,7 +1117,7 @@ enum MapFailure {
 
 impl MapFailure {
     /// Says what went wrong on the console. Only while boot services are fully up.
-    fn report(self, out: &mut ConOut) -> Status {
+    fn report(self, out: &mut ConOut) -> Refusal {
         match self {
             Self::Firmware(status) => {
                 fail(out, status, format_args!("GetMemoryMap failed: {status:?}"))
@@ -2531,7 +2638,20 @@ fn panic(info: &PanicInfo) -> ! {
     // SAFETY: `p` is null or the console stored from the validated system table; it is
     // cleared before `ExitBootServices`, so it is only non-null while boot services run.
     if let Some(mut out) = unsafe { ConOut::new(p) } {
-        let _ = writeln!(out, "\nintuence-boot: panic: {info}");
+        let said = Said::write(&mut out, format_args!("\nintuence-boot: panic: {info}"));
+        // ADR-0002 Amendment 9: while boot services run, a refusal's ending, under the panic's own
+        // words. If the watchdog cannot be disarmed, the spin below stays as it was.
+        #[cfg(not(intuence_bench))]
+        {
+            let watchdog = PANIC_WATCHDOG.load(Ordering::Acquire);
+            let disarmed = disarm_watchdog((!watchdog.is_null()).then_some(watchdog.cast_const()));
+            if ending::ending(disarmed) == Ending::Stay {
+                ending::close(&mut out, &said);
+                halt()
+            }
+        }
+        #[cfg(intuence_bench)]
+        let _ = said;
     }
     loop {
         core::hint::spin_loop();

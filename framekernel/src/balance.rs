@@ -81,13 +81,16 @@ pub struct Shape {
     pub groups: Vec<Vec<u32>>,
 }
 
-/// The tree's levels, narrowest first, as [`Shape`]s.
-pub fn shapes(tree: &Tree) -> Vec<Shape> {
+/// The tree's levels, narrowest first, as [`Shape`]s; `None` if the heap has no room for a
+/// level's groups (`Level::groups`).
+pub fn shapes(tree: &Tree) -> Option<Vec<Shape>> {
     tree.levels()
         .iter()
-        .map(|level| Shape {
-            kinds: Kind::ALL.into_iter().filter(|&k| level.is(k)).collect(),
-            groups: level.groups(),
+        .map(|level| {
+            Some(Shape {
+                kinds: Kind::ALL.into_iter().filter(|&k| level.is(k)).collect(),
+                groups: level.groups()?,
+            })
         })
         .collect()
 }

@@ -3109,6 +3109,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **C2,** CPU 2 skipping its first check after the give-up, failed: "the first three have set up nothing: false; 4 processors are online; given up on: CPU 1, CPU 2, CPU 3, CPU 7 (this boot gives up on CPUs 1, 2, 3 and 7); of those four, set up: CPU 2, CPU 7 (only CPU 7 may be); late processor boot failed".
       - **C3,** a count that never moves, failed: "park drill: CPU 1 (APIC ID 1): it was sent no INIT, and its count did not move in the 10 s the boot processor watched it: given up on, with its start-up slot; late processor boot failed".
       - **The clean late boot** with the fix passed in 74 s (its boot 44.0 s): "its count moved 60 in the 31 us that the boot processor watched it … parked false", 4 retired, "the first three have set up nothing: true".
+    - **The images, equal at `main` (`71e6025f`) and at the branch's head (`d299c2c9`, which differs from the final head only in this entry),** each built by `cargo xtask build` and `cargo xtask package`, and at the head by `cargo xtask check` too:
+      - the release kernel, `23d9a4afead5d31097459b338374a4e60487ef9e3deb7cd7c2134938794a96a0`;
+      - the loader, `cf195d34100777e5f9879fec5c7f9a4994bf377df2ede0bfbda8277cfe132ab8`, and the package's, `642c557280861334562b4d108f4de91d82ea4ab490dd44f68292c9c3fa042e2b`;
+      - the alpha's kernel, `8249f9999f4c685110e4a5a672506996c6c9f050545585ba00f5e4fac75c0436`.
+
+      They are the same as at the branch's base, `f9349fd1`, and `main` changed none of their inputs between the two.
+    - **The late boot's time:** `cargo xtask boot-late-ap` took 70 s at `main` (its boot 44.5 s) and 69 s at the head (its boot 43.6 s), where the drill watched its processor for 33 us. xtask's limit for the boot is 600 s. `cargo xtask check` passed at the head in 1458 s.
     - **`git merge-tree`** with TASKS item 350's piece 2 was clean, and so was each with `main`. The alpha batch holds TASKS items 373, 374, 376 and 380.
     - **Limits.** The drill's other windows are the 200-ms start-up windows every boot shares, unchanged. A normal image's drill still reads a still count as "parked": TASKS item 381, after the alpha. The failed boot's artifact was not downloaded; the serial output in the job's log carries the reading. No person has reviewed this change.
 381. **In a normal image, the park drill's line says what it saw (low; CLAUDE.md §1; TASKS item 380). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440), from lane A's reading for TASKS item 380; lane A, plan first, after the alpha.**

@@ -1,11 +1,11 @@
 # TASKS items 350 and 367: every indirect site of a reached function, and every reserved growth.
 # image	holder	ordinal (growth: callee)	instruction	holder digest	rule	exact targets	offsets	rests on	reason
-release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcafd3]
-release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcafaf]
-release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcaf75]
-release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcaea7]
-release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcae83]
-release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcae51]
+release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcae03]
+release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcaddf]
+release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcada5]
+release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcacd7]
+release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcacb3]
+release	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcac81]
 release	_RINvMs0_Nt14intuence_frame6percpuNtB6_6Sizing5tableAINtNtNt4core4sync6atomic6AtomicyEj2_E11framekernel	0	call r12	7dd87aa7421b35f9	percpu	-	-	-	ov:P-percpu static-entry 0x296e78+0x10 _RNvYNCNvNtCsd3bvp027XYS_11framekernel5sched6RAN_ON0INtNtNtCsjPmCv1BfRTS_4core3ops8function6F
 release	_RINvMs0_Nt14intuence_frame6percpuNtB6_6Sizing5tableINtNtNt4core4sync6atomic6AtomicbEEB8_	0	call r13	81c67c78f1066142	percpu	-	-	-	ov:P-percpu field-of[object 0x294060]+0x10 | static-entry 0x29fdb8+0x10 _RNvYNCNvNtCs54OfXXEqvsY_14intuence_frame3cpu9CPU_STATE0INtN
 release	_RINvMs0_Nt14intuence_frame6percpuNtB6_6Sizing5tableINtNtNt4core4sync6atomic6AtomicyEEB8_	0	call r13	07d4e4b9ff03a393	percpu	-	-	-	ov:P-percpu static-entry 0x29f530+0x10 _RNvYNCNvNtCs54OfXXEqvsY_14intuence_frame11speculation7RECORDS0INtNtNtCsjPmCv1BfRTS_4core3ops
@@ -191,14 +191,14 @@ release	_RNvMsa_Nt4core3fmtNtB5_9Formatter9write_str	0	jmp qword ptr [rcx + 0x18
 release	_RNvNt14intuence_frame3cpu12move_context	0	call qword ptr [rbp - 0x50]	d32cccb3b26775c3	closure	-	-	-	ov:C-closure escaped-slot [rbp-80]
 release	_RNvNt14intuence_frame3cpu4jump	0	jmp rdi	731b2b8dad18d7f1	coarse	-	-	-	coarse address 0x29f4d8 | unknown movabs
 release	_RNvNt14intuence_frame3cpu8dispatch	0	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks field rax + 8*r8 - 0x200
-release	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93530]
-release	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x934fb]
-release	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93485]
-release	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93407]
-release	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x933c6]
-release	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93360]
-release	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x9331f]
-release	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93196]
+release	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93360]
+release	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x9332b]
+release	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x932b5]
+release	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93237]
+release	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x931f6]
+release	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93190]
+release	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x9314f]
+release	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x92fc6]
 release	_RNvNt14intuence_frame3cpu8dispatch	9	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks object 0x2c1358
 release	_RNvNt14intuence_frame3smp13report_bounds	0	call r8	028a89e22c6e6988	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	0x28	-	per-offset exact _RNvYNtNtCsd3bvp027XYS_11framekernel7console7ConsoleNtNtCsjPmCv1BfRTS_4core3fmt5Write9write_fmtB6_ | field-of[esca
 release	_RNvNt14intuence_frame3smp13report_bounds	1	call r14	028a89e22c6e6988	coarse	-	-	-	coarse escaped-slot [rbp-56]
@@ -243,18 +243,18 @@ release	_RNvNt14intuence_frame5iommu12bring_up_all	5	call r8	dd38372f9ed036bf	co
 release	_RNvNt14intuence_frame5iommu12bring_up_all	6	call r8	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	7	call qword ptr [rbp - 0x30]	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	8	call qword ptr [rbp - 0x30]	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame5iommu12bring_up_all	9	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81fdf]
-release	_RNvNt14intuence_frame5iommu12bring_up_all	10	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81fb4]
-release	_RNvNt14intuence_frame5iommu12bring_up_all	11	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81f6f]
+release	_RNvNt14intuence_frame5iommu12bring_up_all	9	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81e0f]
+release	_RNvNt14intuence_frame5iommu12bring_up_all	10	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81de4]
+release	_RNvNt14intuence_frame5iommu12bring_up_all	11	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81d9f]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	12	call qword ptr [rbp - 0x30]	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	13	call rbx	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	14	call rbx	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	15	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	16	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	17	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame5iommu12bring_up_all	18	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x80488]
-release	_RNvNt14intuence_frame5iommu12bring_up_all	19	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x80421]
-release	_RNvNt14intuence_frame5iommu12bring_up_all	20	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x803ec]
+release	_RNvNt14intuence_frame5iommu12bring_up_all	18	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x802b8]
+release	_RNvNt14intuence_frame5iommu12bring_up_all	19	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x80251]
+release	_RNvNt14intuence_frame5iommu12bring_up_all	20	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x8021c]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	21	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	22	call rax	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5iommu12bring_up_all	23	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
@@ -418,12 +418,12 @@ release	_RNvXs_NtNt4core5panic10panic_infoNtB4_9PanicInfoNtNtB8_3fmt7Display3fmt
 release	_RNvXs_NtNt4core5panic10panic_infoNtB4_9PanicInfoNtNtB8_3fmt7Display3fmt	1	call r13	5349767e02ab6bc0	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 release	_RNvXsb_Nt4core3fmtNtB5_9FormatterNtB5_5Write10write_char	0	jmp qword ptr [rcx + 0x20]	fc09b25c1006c69d	fmt	-	-	-	ov:F-fmt field-of[field-of[argument rsi]+0x8]+0x20
 release	_RNvXsk_Nt4core3fmtcNtB5_7Display3fmt	0	jmp qword ptr [rcx + 0x20]	0dff1788dde32af6	fmt	-	-	-	ov:F-fmt field-of[field-of[argument rsi]+0x8]+0x20
-alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcafd3]
-alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcafaf]
-alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcaf75]
-alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcaea7]
-alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcae83]
-alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcae51]
+alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcae03]
+alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcaddf]
+alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope6coversNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	dd2f17cd2bdd7884	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcada5]
+alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	0	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcacd7]
+alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	1	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcacb3]
+alpha	_RINvMs0_Nt14intuence_frame4dmarNtB6_5Scope7resolveNtNtB8_5iommu6ConfigEB8_	2	call qword ptr [rip ]	3c31b8c55eb440cf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0xcac81]
 alpha	_RINvMs0_Nt14intuence_frame6percpuNtB6_6Sizing5tableAINtNtNt4core4sync6atomic6AtomicyEj2_E11framekernel	0	call r12	7dd87aa7421b35f9	percpu	-	-	-	ov:P-percpu static-entry 0x296e78+0x10 _RNvYNCNvNtCsd3bvp027XYS_11framekernel5sched6RAN_ON0INtNtNtCsjPmCv1BfRTS_4core3ops8function6F
 alpha	_RINvMs0_Nt14intuence_frame6percpuNtB6_6Sizing5tableINtNtNt4core4sync6atomic6AtomicbEEB8_	0	call r13	81c67c78f1066142	percpu	-	-	-	ov:P-percpu field-of[object 0x294060]+0x10 | static-entry 0x29fdb8+0x10 _RNvYNCNvNtCs54OfXXEqvsY_14intuence_frame3cpu9CPU_STATE0INtN
 alpha	_RINvMs0_Nt14intuence_frame6percpuNtB6_6Sizing5tableINtNtNt4core4sync6atomic6AtomicyEE11framekernel	0	call r14	5d5119d7c26c3a72	percpu	-	-	-	ov:P-percpu static-entry 0x296038+0x10 _RNvYNCNvNtCsd3bvp027XYS_11framekernel3irq14IOAPIC_IRQS_ON0INtNtNtCsjPmCv1BfRTS_4core3ops8fun
@@ -641,14 +641,14 @@ alpha	_RNvNt11framekernel9virtionet8announce	0	call rcx	b33798eef0b7353f	exact	_
 alpha	_RNvNt14intuence_frame3cpu12move_context	0	call qword ptr [rbp - 0x50]	d32cccb3b26775c3	closure	-	-	-	ov:C-closure escaped-slot [rbp-80]
 alpha	_RNvNt14intuence_frame3cpu4jump	0	jmp rdi	731b2b8dad18d7f1	coarse	-	-	-	coarse address 0x29f4d8 | unknown movabs
 alpha	_RNvNt14intuence_frame3cpu8dispatch	0	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks field rax + 8*r8 - 0x200
-alpha	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93530]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x934fb]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93485]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93407]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x933c6]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93360]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x9331f]
-alpha	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93196]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93360]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x9332b]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x932b5]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93237]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x931f6]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x93190]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x9314f]
+alpha	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks unknown site qword ptr [rip + 0x92fc6]
 alpha	_RNvNt14intuence_frame3cpu8dispatch	9	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks object 0x2c1358
 alpha	_RNvNt14intuence_frame3smp13report_bounds	0	call r8	028a89e22c6e6988	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	0x28	-	per-offset exact _RNvYNtNtCsd3bvp027XYS_11framekernel7console7ConsoleNtNtCsjPmCv1BfRTS_4core3fmt5Write9write_fmtB6_ | field-of[esca
 alpha	_RNvNt14intuence_frame3smp13report_bounds	1	call r14	028a89e22c6e6988	coarse	-	-	-	coarse escaped-slot [rbp-56]
@@ -683,18 +683,18 @@ alpha	_RNvNt14intuence_frame3smp5start	7	call r13	9cc93af071b3de36	exact	_RNvYNt
 alpha	_RNvNt14intuence_frame3smp5start	8	call qword ptr [rbp - 0x318]	9cc93af071b3de36	coarse	-	-	-	coarse escaped-slot [rbp-792]
 alpha	_RNvNt14intuence_frame3smp5start	9	call qword ptr [rbp - 0x90]	9cc93af071b3de36	coarse	-	-	-	coarse escaped-slot [rbp-144]
 alpha	_RNvNt14intuence_frame3smp8ap_entry	0	call qword ptr [rbx]	c5d18a1ab40b76ba	exact	-	0x0	-	per-offset field-of[argument rdi]+0x0
-alpha	_RNvNt14intuence_frame5iommu12bring_up_all	10	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81fb4]
-alpha	_RNvNt14intuence_frame5iommu12bring_up_all	11	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81f6f]
+alpha	_RNvNt14intuence_frame5iommu12bring_up_all	10	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81de4]
+alpha	_RNvNt14intuence_frame5iommu12bring_up_all	11	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81d9f]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	12	call qword ptr [rbp - 0x30]	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	13	call rbx	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	14	call rbx	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	15	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	16	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	17	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame5iommu12bring_up_all	18	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x80488]
-alpha	_RNvNt14intuence_frame5iommu12bring_up_all	19	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x80421]
+alpha	_RNvNt14intuence_frame5iommu12bring_up_all	18	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x802b8]
+alpha	_RNvNt14intuence_frame5iommu12bring_up_all	19	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x80251]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	2	call r15	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame5iommu12bring_up_all	20	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x803ec]
+alpha	_RNvNt14intuence_frame5iommu12bring_up_all	20	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x8021c]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	21	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	22	call rax	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	23	call r12	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
@@ -706,7 +706,7 @@ alpha	_RNvNt14intuence_frame5iommu12bring_up_all	5	call r8	dd38372f9ed036bf	coar
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	6	call r8	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	7	call qword ptr [rbp - 0x30]	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	8	call qword ptr [rbp - 0x30]	dd38372f9ed036bf	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame5iommu12bring_up_all	9	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81fdf]
+alpha	_RNvNt14intuence_frame5iommu12bring_up_all	9	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse unknown site qword ptr [rip + 0x81e0f]
 alpha	_RNvNt14intuence_frame5iommu12report_range	0	call rax	1ac87ec3489f5163	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5stack5enter	0	jmp qword ptr [rcx + 0x20]	c2345d1bf5b38f6f	closure@5stack6run_on	-	-	-	ov:Confirmed-stack-call-run field-of[field-of[address-of [rbp - 0x18]]+0x8]+0x20 | field-of[field-of[address-of [rbp - 0x28]]+0x8]+0x20
 alpha	_RNvNt14intuence_frame5stack7reclaim	0	call r14	1a945cdcb76f9cf6	exact	memcpy	-	-	exact exact memcpy

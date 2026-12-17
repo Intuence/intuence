@@ -904,7 +904,8 @@ goto stopped
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
         assert_eq!(windows.matches(":loader_below\n").count(), 1);
-        assert_eq!(windows.matches("goto lacks\n").count(), 1);
+        // From the loader's line, and from user isolation's where the processor lacks a feature (TASKS item 374).
+        assert_eq!(windows.matches("goto lacks\n").count(), 2);
         let script = text("start.sh");
         assert!(script.contains(
             "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' intuence-log.txt | head -n 1)\n        lacking \"$lacks\"\n"

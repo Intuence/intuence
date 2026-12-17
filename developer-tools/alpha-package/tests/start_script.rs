@@ -2033,6 +2033,18 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
             "  intuence-boot: loading the kernel",
         ),
         ("long", vec!["a: first", long.as_str()], cut.as_str()),
+        // TASKS item 373: the loader's two closing lines after a refusal that is no stop line have no first word of
+        // its own, so the row is still the refusal's reason.
+        (
+            "closing",
+            vec![
+                "intuence-boot: firmware",
+                "intuence-boot: cannot read the kernel: NOT_FOUND",
+                "This start has stopped, for the reason above. Nothing more will happen here.",
+                "Close this window, or leave full screen. The start file then says what to do.",
+            ],
+            "  intuence-boot: cannot read the kernel: NOT_FOUND",
+        ),
     ];
     in_each_shell_at_once("quiet-last", |tester| {
         std::thread::scope(|scope| {

@@ -36,8 +36,23 @@
 
 /// The real code.
 const REAL: &str = include_str!("frames.rs");
-/// Verus's copy.
-const COPY: &str = include_str!("../../../tests/verus/frames/frames.rs");
+/// Verus's copy, read when a test runs, not built in with `include_str!`: only this test reads
+/// it, and the package is not made from it, so `package.yml` need not name it (the package's path
+/// gate, TASKS items 293 and 306; the coordinating session's ruling of 2026-12-17 on PR 501). A
+/// copy that is missing or cannot be read fails every test that reads it, naming its path.
+fn copy() -> &'static str {
+    static COPY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    COPY.get_or_init(|| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/verus/frames/frames.rs");
+        std::fs::read_to_string(&path).unwrap_or_else(|e| {
+            panic!(
+                "the drift test cannot read Verus's copy at {}: {e}",
+                path.display()
+            )
+        })
+    })
+}
 /// `intuence-boot-info`, whose items the copy stubs.
 const BOOT_INFO: &str = include_str!("../../../boot/info/src/lib.rs");
 const CIT: &str = include_str!("../../../boot/info/src/cit.rs");
@@ -819,14 +834,14 @@ mod tests {
 
     #[test]
     fn the_copy_is_the_real_code() {
-        assert_eq!(problems(REAL, COPY), Vec::<String>::new());
+        assert_eq!(problems(REAL, copy()), Vec::<String>::new());
     }
 
     /// Control: one token of a compared method's executable line.
     #[test]
     fn a_changed_token_in_a_compared_method_is_found() {
         let real = edited(REAL, "self.next = frame + 1;", "self.next = frame + 2;");
-        let found = problems(&real, COPY);
+        let found = problems(&real, copy());
         assert!(holds(&found, &["the method `allocate`"]), "{found:#?}");
     }
 
@@ -838,7 +853,7 @@ mod tests {
             "    kept_count: usize,\n    frames: u64,",
             "    kept_count: usize,\n    frames: u32,",
         );
-        let found = problems(&real, COPY);
+        let found = problems(&real, copy());
         assert!(holds(&found, &["`FrameAllocator`'s fields"]), "{found:#?}");
     }
 
@@ -850,7 +865,7 @@ mod tests {
             "    /// Returns the frame at `addr` to the allocator.",
             "    pub fn spare(&self) -> u64 {\n        self.free\n    }\n\n    /// Returns the frame at `addr` to the allocator.",
         );
-        let found = problems(&real, COPY);
+        let found = problems(&real, copy());
         assert!(
             holds(&found, &["`spare`", "neither compared"]),
             "{found:#?}"
@@ -865,7 +880,7 @@ mod tests {
             "        self.set_free(frame, true);\n        Ok(())",
             "        self.set_free(frame, true);\n        self.kept_count += 1;\n        Ok(())",
         );
-        let found = problems(&real, COPY);
+        let found = problems(&real, copy());
         assert!(
             holds(&found, &["\"free\"", "\"kept_count\"", "assumption (b)"]),
             "{found:#?}"
@@ -880,7 +895,7 @@ mod tests {
             "        self.set_free(addr / FRAME, false);\n        true",
             "        self.set_free(addr / FRAME, false);\n        self.reclaim(RegionKind::Usable);\n        true",
         );
-        let found = problems(&real, COPY);
+        let found = problems(&real, copy());
         assert!(holds(&found, &["`claim`", "names `reclaim`"]), "{found:#?}");
     }
 
@@ -888,7 +903,7 @@ mod tests {
     #[test]
     fn an_assert_macro_in_the_copy_is_found() {
         let copy = edited(
-            COPY,
+            copy(),
             "        self.set_free(frame, true);\n        Ok(())",
             "        self.set_free(frame, true);\n        assert!(self.free > 0);\n        Ok(())",
         );
@@ -900,7 +915,7 @@ mod tests {
     #[test]
     fn a_verus_assert_outside_a_proof_block_is_found() {
         let copy = edited(
-            COPY,
+            copy(),
             "        self.set_free(frame, true);\n        Ok(())",
             "        self.set_free(frame, true);\n        assert(self.free > 0);\n        Ok(())",
         );
@@ -912,7 +927,7 @@ mod tests {
     #[test]
     fn a_changed_constant_is_found() {
         let copy = edited(
-            COPY,
+            copy(),
             "pub const FRAME: u64 = 4096;",
             "pub const FRAME: u64 = 4097;",
         );
@@ -924,7 +939,7 @@ mod tests {
     #[test]
     fn a_changed_trusted_body_is_found() {
         let copy = edited(
-            COPY,
+            copy(),
             "        frame != 0\n            && self",
             "        frame != 1\n            && self",
         );
@@ -936,7 +951,7 @@ mod tests {
     #[test]
     fn a_changed_stub_is_found() {
         let copy = edited(
-            COPY,
+            copy(),
             "        pub reserved: u32,",
             "        pub reserved: u64,",
         );
@@ -948,7 +963,7 @@ mod tests {
     #[test]
     fn an_extra_method_in_the_copy_is_found() {
         let copy = edited(
-            COPY,
+            copy(),
             "    /// Returns the frame at `addr` to the allocator.",
             "    fn extra(&self) -> u64 {\n        self.free\n    }\n\n    /// Returns the frame at `addr` to the allocator.",
         );
@@ -964,7 +979,7 @@ mod tests {
     /// the edge values the Founder session named, every pair of them, and a sample of 100,000 pairs.
     #[test]
     fn div_ceil_meets_the_copy_s_trusted_specification() {
-        let copy = lex(COPY).unwrap();
+        let copy = lex(copy()).unwrap();
         let path = ["assume_specification", "[", "u64", "::", "div_ceil", "]"];
         let at = find_one(&copy, &path, "the copy").unwrap();
         let end = next_of(&copy, at, &[";"]).unwrap();

@@ -513,39 +513,57 @@ pub struct FrameAllocator<'a> {
 }
 
 impl<'a> FrameAllocator<'a> {
+    /// The bitmap's words, the free count, the next-fit cursor and the frames: the fields, for the
+    /// public methods' clauses, which may not name private fields.
+    pub closed spec fn words(&self) -> Seq<u64> {
+        self.bitmap@
+    }
+
+    pub closed spec fn free_spec(&self) -> u64 {
+        self.free
+    }
+
+    pub closed spec fn next_spec(&self) -> u64 {
+        self.next
+    }
+
+    pub closed spec fn frames_spec(&self) -> u64 {
+        self.frames
+    }
+
     /// Frame `f` is free (the specification's section 0).
-    pub open spec fn is_free_spec(&self, f: int) -> bool {
+    pub closed spec fn is_free_spec(&self, f: int) -> bool {
         free_in(self.bitmap@, self.frames as int, f)
     }
 
     /// A(f): what `allocatable` answers (the specification's section 2). Its unknown part is
     /// `owned`; frame 0 is never A's.
     #[verus::trusted]
-    pub open spec fn a(&self, f: int) -> bool {
+    pub closed spec fn a(&self, f: int) -> bool {
         f != 0 && owned(self.regions@, self.reclaimed, self.reserved@, self.kept@, self.kept_count, f)
     }
 
     /// I1, cover: a bit for every frame, and every frame's address within 64 bits.
-    pub open spec fn cover(&self) -> bool {
+    pub closed spec fn cover(&self) -> bool {
         &&& self.frames as int * 4096 <= u64::MAX as int
         &&& self.frames as int <= self.bitmap@.len() * 64
     }
 
     /// I1 and I2, accounting: `free` counts the free frames.
-    pub open spec fn counts(&self) -> bool {
+    pub closed spec fn counts(&self) -> bool {
         &&& self.cover()
         &&& self.free as int == count_free(self.bitmap@, self.frames as int, self.frames as int)
     }
 
     /// The invariant: I1, I2, and I3, ownership: every free frame is A's.
-    pub open spec fn inv(&self) -> bool {
+    pub closed spec fn inv(&self) -> bool {
         &&& self.counts()
         &&& forall|f: int| #[trigger] free_in(self.bitmap@, self.frames as int, f) ==> self.a(f)
     }
 
     /// What every stage-1 method leaves as it found it: what `allocatable` reads, `frames`, and the
     /// bitmap's length.
-    pub open spec fn fixed_as(&self, other: &Self) -> bool {
+    pub closed spec fn fixed_as(&self, other: &Self) -> bool {
         &&& self.regions@ == other.regions@
         &&& self.reclaimed == other.reclaimed
         &&& self.reserved@ == other.reserved@
@@ -556,7 +574,7 @@ impl<'a> FrameAllocator<'a> {
     }
 
     /// What `free_run(addr, count)` must answer (the specification's section 3.9).
-    pub open spec fn free_run_answer(&self, addr: u64, count: u64) -> Result<(), FrameError> {
+    pub closed spec fn free_run_answer(&self, addr: u64, count: u64) -> Result<(), FrameError> {
         let first = addr as int / 4096;
         let end = first + count as int;
         if count == 0 {
@@ -575,7 +593,7 @@ impl<'a> FrameAllocator<'a> {
     }
 
     /// What `free(addr)` must answer (the specification's section 3.8).
-    pub open spec fn free_answer(&self, addr: u64) -> Result<(), FrameError> {
+    pub closed spec fn free_answer(&self, addr: u64) -> Result<(), FrameError> {
         let frame = addr as int / 4096;
         if addr % 4096 != 0 {
             Err(FrameError::Misaligned(addr))
@@ -659,7 +677,7 @@ impl<'a> FrameAllocator<'a> {
     /// Free frames.
     pub const fn free_frames(&self) -> (r: u64)
         ensures
-            r == self.free,
+            r == self.free_spec(),
     {
         self.free
     }
@@ -674,10 +692,10 @@ impl<'a> FrameAllocator<'a> {
             final(self).inv(),
             final(self).fixed_as(old(self)),
             r is Some ==> r->0 % 4096 == 0 && old(self).is_free_spec(r->0 as int / 4096) && old(self).a(r->0 as int / 4096),
-            r is Some ==> bits_set(old(self).bitmap@, final(self).bitmap@, r->0 as int / 4096, r->0 as int / 4096 + 1, true),
-            r is Some ==> final(self).free + 1 == old(self).free && final(self).next == r->0 / 4096 + 1,
+            r is Some ==> bits_set(old(self).words(), final(self).words(), r->0 as int / 4096, r->0 as int / 4096 + 1, true),
+            r is Some ==> final(self).free_spec() + 1 == old(self).free_spec() && final(self).next_spec() == r->0 / 4096 + 1,
             r is None ==> forall|f: int| !#[trigger] old(self).is_free_spec(f),
-            r is None ==> final(self).bitmap@ == old(self).bitmap@ && final(self).free == old(self).free && final(self).next == old(self).next,
+            r is None ==> final(self).words() == old(self).words() && final(self).free_spec() == old(self).free_spec() && final(self).next_spec() == old(self).next_spec(),
     {
         if self.free == 0 {
             proof {
@@ -849,10 +867,10 @@ impl<'a> FrameAllocator<'a> {
         ensures
             final(self).inv(),
             final(self).fixed_as(old(self)),
-            final(self).next == old(self).next,
+            final(self).next_spec() == old(self).next_spec(),
             r == (addr % 4096 == 0 && old(self).a(addr as int / 4096) && old(self).is_free_spec(addr as int / 4096)),
-            r ==> bits_set(old(self).bitmap@, final(self).bitmap@, addr as int / 4096, addr as int / 4096 + 1, true) && final(self).free + 1 == old(self).free,
-            !r ==> final(self).bitmap@ == old(self).bitmap@ && final(self).free == old(self).free,
+            r ==> bits_set(old(self).words(), final(self).words(), addr as int / 4096, addr as int / 4096 + 1, true) && final(self).free_spec() + 1 == old(self).free_spec(),
+            !r ==> final(self).words() == old(self).words() && final(self).free_spec() == old(self).free_spec(),
     {
         if !self.frame_is_free(addr) {
             return false;
@@ -871,13 +889,13 @@ impl<'a> FrameAllocator<'a> {
         ensures
             final(self).inv(),
             final(self).fixed_as(old(self)),
-            final(self).next == old(self).next,
-            r is Some ==> count >= 1 && r->0 % 4096 == 0 && r->0 as int / 4096 >= 1 && (r->0 as int / 4096) % step(align) == 0 && r->0 as int / 4096 + count as int <= old(self).frames as int,
-            r is Some ==> run_free(old(self).bitmap@, old(self).frames as int, r->0 as int / 4096, count as int),
-            r is Some ==> bits_set(old(self).bitmap@, final(self).bitmap@, r->0 as int / 4096, r->0 as int / 4096 + count as int, true),
-            r is Some ==> final(self).free as int == old(self).free as int - count as int,
-            r is None ==> final(self).bitmap@ == old(self).bitmap@ && final(self).free == old(self).free,
-            r is None && count > 0 ==> forall|s: int| 0 < s && s % step(align) == 0 && s + count as int <= old(self).frames as int ==> !#[trigger] run_free(old(self).bitmap@, old(self).frames as int, s, count as int),
+            final(self).next_spec() == old(self).next_spec(),
+            r is Some ==> count >= 1 && r->0 % 4096 == 0 && r->0 as int / 4096 >= 1 && (r->0 as int / 4096) % step(align) == 0 && r->0 as int / 4096 + count as int <= old(self).frames_spec() as int,
+            r is Some ==> run_free(old(self).words(), old(self).frames_spec() as int, r->0 as int / 4096, count as int),
+            r is Some ==> bits_set(old(self).words(), final(self).words(), r->0 as int / 4096, r->0 as int / 4096 + count as int, true),
+            r is Some ==> final(self).free_spec() as int == old(self).free_spec() as int - count as int,
+            r is None ==> final(self).words() == old(self).words() && final(self).free_spec() == old(self).free_spec(),
+            r is None && count > 0 ==> forall|s: int| 0 < s && s % step(align) == 0 && s + count as int <= old(self).frames_spec() as int ==> !#[trigger] run_free(old(self).words(), old(self).frames_spec() as int, s, count as int),
     {
         if count == 0 || count > self.free {
             proof {
@@ -982,11 +1000,11 @@ impl<'a> FrameAllocator<'a> {
         ensures
             final(self).inv(),
             final(self).fixed_as(old(self)),
-            final(self).next == old(self).next,
+            final(self).next_spec() == old(self).next_spec(),
             r == old(self).free_run_answer(addr, count),
-            r is Ok ==> bits_set(old(self).bitmap@, final(self).bitmap@, addr as int / 4096, addr as int / 4096 + count as int, false),
-            r is Ok ==> final(self).free as int == old(self).free as int + count as int,
-            r is Err ==> final(self).bitmap@ == old(self).bitmap@ && final(self).free == old(self).free,
+            r is Ok ==> bits_set(old(self).words(), final(self).words(), addr as int / 4096, addr as int / 4096 + count as int, false),
+            r is Ok ==> final(self).free_spec() as int == old(self).free_spec() as int + count as int,
+            r is Err ==> final(self).words() == old(self).words() && final(self).free_spec() == old(self).free_spec(),
     {
         if count == 0 {
             return Err(FrameError::EmptyRun);
@@ -1088,10 +1106,10 @@ impl<'a> FrameAllocator<'a> {
         ensures
             final(self).inv(),
             final(self).fixed_as(old(self)),
-            final(self).next == old(self).next,
+            final(self).next_spec() == old(self).next_spec(),
             r == old(self).free_answer(addr),
-            r is Ok ==> bits_set(old(self).bitmap@, final(self).bitmap@, addr as int / 4096, addr as int / 4096 + 1, false) && final(self).free == old(self).free + 1,
-            r is Err ==> final(self).bitmap@ == old(self).bitmap@ && final(self).free == old(self).free,
+            r is Ok ==> bits_set(old(self).words(), final(self).words(), addr as int / 4096, addr as int / 4096 + 1, false) && final(self).free_spec() == old(self).free_spec() + 1,
+            r is Err ==> final(self).words() == old(self).words() && final(self).free_spec() == old(self).free_spec(),
     {
         if !addr.is_multiple_of(FRAME) {
             return Err(FrameError::Misaligned(addr));

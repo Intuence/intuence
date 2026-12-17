@@ -206,7 +206,7 @@ OWNED_DECL = (
 # - A itself: false at frame 0 by its first conjunct, fact (a); a function of the fields `owned`
 #   reads, which every stage-1 method is proved to leave as it found them (`fixed_as`), fact (b);
 A_DEF = (
-    "pub open spec fn a(&self, f: int) -> bool { f != 0 && owned(self.regions@, self.reclaimed, "
+    "pub closed spec fn a(&self, f: int) -> bool { f != 0 && owned(self.regions@, self.reclaimed, "
     "self.reserved@, self.kept@, self.kept_count, f) }"
 )
 # - and `allocatable`'s trusted promise, which relates its answer to A and says nothing more.
@@ -225,7 +225,7 @@ def a_problems(code):
         problems.append(f"`owned` is not declared once, exactly as reviewed, with no body: {len(found)} found")
     if re.search(r"(?<!spec )\bfn\s+owned\b", code.replace("spec fn owned", "")):
         problems.append("an executable `fn owned`, beside the ghost one")
-    starts = [m.start() for m in re.finditer(r"pub\s+open\s+spec\s+fn\s+a\s*\(", code)]
+    starts = [m.start() for m in re.finditer(r"pub\s+closed\s+spec\s+fn\s+a\s*\(", code)]
     spans = [body_span(code, s) for s in starts]
     if len(starts) != 1 or spans[0] is None or squeezed(code[starts[0] : spans[0][1]]) != squeezed(A_DEF):
         problems.append("A's definition, `a`, is not once and exactly as reviewed")

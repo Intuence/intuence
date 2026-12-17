@@ -520,14 +520,19 @@ def main():
     line = f"The copy: {verified} verified, {errors} errors, {seconds:.0f} s (exit {code}); expected {expected} verified"
     print(line)
     report.append(f"| the copy | {verified} verified | {errors} errors | {seconds:.0f} s | {expected} expected |")
-    copy_ok = not (verified is None or errors != 0 or verified != expected or code != 0)
+    # Two checks of the copy, each failing the job on its own: Verus verifies it with no error, the
+    # base every control is judged against; and nothing is skipped, the count.
+    copy_ok = not (verified is None or errors != 0 or code != 0)
     if not copy_ok:
         failed.append("the copy")
+    if verified != expected:
+        failed.append("the count")
 
     # Verus's own account of what it verified, by name, for the count's next form: its standard
-    # output alone, which holds the JSON, apart from its messages.
+    # output alone, which holds the JSON, apart from its messages, with each function's queries
+    # (`--time-expanded`).
     proc = subprocess.run(
-        [os.environ["VERUS"], "--crate-type=lib", "--no-cheating", "--output-json", str(copy)],
+        [os.environ["VERUS"], "--crate-type=lib", "--no-cheating", "--output-json", "--time-expanded", str(copy)],
         cwd=os.environ.get("RUNNER_TEMP", "/tmp"),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -541,7 +546,28 @@ def main():
         account = None
     if isinstance(account, dict):
         print("Verus's JSON account: top-level keys " + ", ".join(account))
-        print(json.dumps(account, indent=1)[:4000])
+        print("verification-results: " + json.dumps(account.get("verification-results")))
+        mine = sorted(k for k in account.get("func-details", {}) if k.startswith("frames::"))
+        print(f"Its func-details for this crate, {len(mine)}:")
+        for k in mine:
+            print("    " + k)
+
+        # Every place in the rest of the account that names an item of this crate, with its path.
+        def walk(node, path):
+            if isinstance(node, dict):
+                if path and path[0] == "func-details":
+                    return
+                if any(isinstance(v, str) and "frames::" in v for v in node.values()):
+                    print("    " + "/".join(path) + ": " + json.dumps(node)[:300])
+                for k, v in node.items():
+                    walk(v, path + [str(k)])
+            elif isinstance(node, list):
+                for i, v in enumerate(node):
+                    walk(v, path + [str(i)])
+
+        print("Where the rest of the account names this crate's items:")
+        walk(account, [])
+        print("Its other keys: " + json.dumps({k: (sorted(v) if isinstance(v, dict) else type(v).__name__) for k, v in account.items() if k != "func-details"})[:1500])
     else:
         print("Verus's JSON account could not be read; its output is in copy-json.txt")
 
@@ -584,6 +610,9 @@ def main():
         if v is None:
             return c, False, "Verus printed no summary (a parse or type error proves nothing): " + "; ".join(first_errors(said)), s
         if c["kind"] == "count":
+            # A count control proves something only if the clean copy's count was right.
+            if verified != expected:
+                return c, False, f"the clean copy's count did NOT match ({verified} verified, {expected} expected), so this change proves nothing; it: {v} verified of {want} expected, {e} errors", s
             ok = e == 0 and v != want
             return c, ok, f"{v} verified of {want} expected, {e} errors", s
         return c, e >= 1, f"{v} verified, {e} errors: " + "; ".join(first_errors(said)), s

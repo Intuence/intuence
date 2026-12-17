@@ -11,7 +11,7 @@
 - **Test evidence:** on the development Mac, Rust 1.100.0, QEMU 11.1.3, 2026-12-17, at `676befc9`:
   - `package-test` passed; each of the case's two starts, through `start.sh`, ended in 3.4 s, said its line as text, made no file and ran nothing;
   - xtask's tests: 1,266 passed, 0 failed, 2 ignored; Clippy with `-D warnings` is clean;
-  - `start.cmd`'s evidence is `package.yml`'s `windows` job, in the batch's own run, and its control is a branch with `echo(  %last%`, which is to fail there.
+  - `start.cmd`'s evidence is `package.yml`'s `windows` job. In package run 50078711886, at `0e1befab`, both starts passed on Windows, in 3.8 s each, and on the three other hosts. The control, `ci-control/t374-quote` at `23af1fdd`, with `echo(  %last%` in place of `echo(  !last!`, failed there in package run 50074150413: `cmd.exe` said the line only up to its `&`, then "The system cannot find the file specified.", and the case failed on its words.
 - **Known external firmware/data dependencies:** none beyond `package-test`'s own: QEMU and its EDK2 firmware.
 - **Open-source references consulted (§3):** none.
 
@@ -33,4 +33,4 @@ The record the start reads is then the one the case wrote. Its last line is "int
 - **Setting the variable:** the line is set from a `for` variable, under the file's `DisableDelayedExpansion`. `cmd.exe` puts a `for` variable's value in after it has parsed the line, so `& | < > ^` are text, `%` is not expanded again, and `!` stays.
 - **Saying it:** it is said by `echo(  !last!` under delayed expansion, which also comes after the parse, and whose value is not read again.
 - **Cutting it:** the `if` that decides the cut and the `set` that cuts it work the same way. A quote in the line cannot end `set`'s value early either, since the closing quote the file writes is the last one.
-- **The control:** a control branch with `echo(  %last%` in its place is to fail this case on Windows.
+- **The control:** a control branch with `echo(  %last%` in its place failed this case on Windows, as the evidence above says.

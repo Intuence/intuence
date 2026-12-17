@@ -2072,6 +2072,73 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
     });
 }
 
+/// The Founder session's condition on TASKS item 374: the last line the rows quote is only text to the start file. A
+/// line with the special characters of `sh` and of `cmd.exe` is said as it is, and a longer one with quotes as cut by
+/// the rows' rule. Neither makes a file in the folder, and neither runs a program: one for each letter, first in
+/// `PATH`, must not run. `cargo xtask package-test` holds `start.cmd` to the same on Windows.
+#[test]
+fn a_quoted_last_line_is_only_text() {
+    let whole = "intuence-kernel: a & b | c < d > e ^ f % g ! h";
+    let long = "intuence-kernel: a & b | c < d > e ^ f % g ! h, and \"on\": i & j | k < l > m ^ n % o ! p, past the cut: \"q\" & r | s < t > u ^ v % w ! x";
+    let cut = format!("{}...", &long[..FAULT_WIDTH - 3]);
+    in_each_shell_at_once("quiet-text", |tester| {
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        let marks = tester.root.join("marks");
+        fs::create_dir_all(&marks).expect("a folder");
+        for letter in 'a'..='z' {
+            let mark = marks.join(letter.to_string());
+            write(
+                &tester.qemu().with_file_name(letter.to_string()),
+                format!("#!/bin/sh\n: >'{}'\n", mark.display()).as_bytes(),
+                0o755,
+            );
+        }
+        for (written, said) in [(whole, whole), (long, cut.as_str())] {
+            let before = tester.everything();
+            tester.has_qemu(
+                &halts_after(&["intuence-boot: firmware", written], &tester.pid()),
+                "none",
+            );
+            let ended =
+                tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+            assert_eq!(ended.status, Some(1), "{}", ended.said);
+            let rows = format!("The last line it wrote there was:\n  {said}\nPlease keep ");
+            assert!(
+                ended.said.contains(&rows),
+                "{}: {}",
+                tester.shell,
+                ended.said
+            );
+            let ran: Vec<_> = fs::read_dir(&marks)
+                .expect("a folder")
+                .map(|entry| entry.expect("an entry").file_name())
+                .collect();
+            assert!(
+                ran.is_empty(),
+                "{}: it ran {ran:?}: {}",
+                tester.shell,
+                ended.said
+            );
+            for path in tester
+                .everything()
+                .keys()
+                .filter(|path| !before.contains_key(*path))
+            {
+                let name = path.strip_prefix(tester.folder()).expect("in the folder");
+                assert!(
+                    name.starts_with("run")
+                        || name == Path::new("intuence-log.txt")
+                        || name == Path::new("intuence-log-before.txt"),
+                    "{}: it made {}: {}",
+                    tester.shell,
+                    name.display(),
+                    ended.said
+                );
+            }
+        }
+    });
+}
+
 /// The frame allocator's normal line begins as its two refusals do, and ends no start (the Founder session's
 /// condition on TASKS item 338's stop lines).
 #[test]

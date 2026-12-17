@@ -38,6 +38,9 @@
 //! `docs/engineering/provenance/`, in a fixed form, and the row is not edited. A crate's closed
 //! item is answered by its row citing it or by an entry whose first line names it as its own; a
 //! dependency may be named in the row or an entry; the licence stays the row's.
+//!
+//! **Open items' status** ([`landed`], TASKS item 359): an open item's entry may not say its work
+//! is not on `main` while a commit naming it, and changing more than records, is on `HEAD`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -46,6 +49,7 @@ use crate::{Result, collect_files, repo_root};
 
 mod entries;
 mod items;
+mod landed;
 
 /// The file that holds the table, beside the narrative entries that are its evidence.
 const LEDGER: &str = "docs/engineering/SOURCE_PROVENANCE.md";
@@ -518,6 +522,7 @@ pub(crate) fn gate() -> Result {
     let history = items::read_history(&root, on_ci).map_err(|e| {
         format!("the provenance gate refuses to judge the closed items (TASKS item 353): {e}")
     })?;
+    let mut standing = None;
     let summary = match history {
         items::History::Git(commits) => {
             let renamed = items::renamed_directories(&root, &crates).map_err(|e| {
@@ -535,13 +540,26 @@ pub(crate) fn gate() -> Result {
                 &entries::own(&entries),
             );
             problems.extend(found);
+            let with_rows: BTreeSet<u32> = items::closed_rows(&tasks)
+                .map_err(|e| {
+                    format!(
+                        "the provenance gate cannot read the Closed table (TASKS item 359): {e}"
+                    )
+                })?
+                .into_iter()
+                .map(|(item, _)| item)
+                .collect();
+            let (stale, open) = landed::judge(&tasks, &with_rows, &commits)
+                .map_err(|e| format!("the provenance gate refuses: {e}"))?;
+            problems.extend(stale);
+            standing = Some(open);
             Some(summary)
         }
         items::History::Plain => None,
     };
     if !problems.is_empty() {
         return Err(format!(
-            "the provenance table and its entry files do not cover every crate with every field, or do not cite every closed item that changed a crate (CLAUDE.md §6, decision item 122, TASKS items 353 and 360; its rules are in developer-tools/xtask/src/provenance.rs, provenance/items.rs and provenance/entries.rs):\n  {}",
+            "the provenance table and its entry files do not cover every crate with every field, or do not cite every closed item that changed a crate (CLAUDE.md §6, decision item 122, TASKS items 353, 359 and 360; its rules are in developer-tools/xtask/src/provenance.rs, provenance/items.rs, provenance/entries.rs and provenance/landed.rs):\n  {}",
             problems.join("\n  ")
         ));
     }
@@ -551,6 +569,9 @@ pub(crate) fn gate() -> Result {
         FIELDS.len()
     );
     println!("{}", items::line(summary.as_ref()));
+    if let Some(open) = standing {
+        println!("{}", landed::line(open));
+    }
     let folders: BTreeSet<&str> = entries.iter().map(|entry| entry.krate.as_str()).collect();
     let plural =
         |n: usize, one: &str, more: &str| format!("{n} {}", if n == 1 { one } else { more });

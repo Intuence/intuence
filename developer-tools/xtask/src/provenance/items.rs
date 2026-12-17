@@ -268,6 +268,16 @@ pub(super) fn bare_references(text: &str) -> Vec<String> {
 
 /// The items `TASKS.md`'s Closed table marks `completed`, or why the table cannot be read.
 pub(super) fn closed_items(tasks: &str) -> std::result::Result<BTreeSet<u32>, String> {
+    Ok(closed_rows(tasks)?
+        .into_iter()
+        .filter(|(_, state)| state == COMPLETED)
+        .map(|(item, _)| item)
+        .collect())
+}
+
+/// Every row of `TASKS.md`'s Closed table, its item and its state (`completed`, `not planned`),
+/// or why the table cannot be read. An item with a row is not open (TASKS item 359).
+pub(super) fn closed_rows(tasks: &str) -> std::result::Result<Vec<(u32, String)>, String> {
     let lines: Vec<&str> = tasks.lines().collect();
     let starts: Vec<usize> = lines
         .iter()
@@ -304,8 +314,7 @@ pub(super) fn closed_items(tasks: &str) -> std::result::Result<BTreeSet<u32>, St
             CLOSED_HEADER.join(" | ")
         ));
     }
-    let mut closed = BTreeSet::new();
-    let mut rows = 0;
+    let mut rows = Vec::new();
     for (line, row) in table.skip(1) {
         let cells = super::cells(row)
             .filter(|cells| cells.len() == CLOSED_HEADER.len())
@@ -313,15 +322,12 @@ pub(super) fn closed_items(tasks: &str) -> std::result::Result<BTreeSet<u32>, St
         let item = cells[0]
             .parse::<u32>()
             .map_err(|_| format!("{TASKS}:{line}: a Closed row whose item is not a number"))?;
-        rows += 1;
-        if cells[1] == COMPLETED {
-            closed.insert(item);
-        }
+        rows.push((item, cells[1].clone()));
     }
-    if rows == 0 {
+    if rows.is_empty() {
         return Err(format!("the Closed table of {TASKS} has no row"));
     }
-    Ok(closed)
+    Ok(rows)
 }
 
 /// Runs git in `root`, with no variable of git's own pointing it elsewhere, and gives its output,

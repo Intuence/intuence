@@ -4,7 +4,7 @@ The home page says what Intuence Operating System is, what it does today and doe
 to take part. Below that, and on the other pages, is the index of files.
 
 - **Its words** are in `home_page` in `build.py`. Each claim is one that the repository's README,
-  `docs/STATUS.md`, `docs/AUTHORSHIP.md` or ADR-0009 makes. The three goals are the README's, from its
+  `docs/STATUS.md`, `docs/AUTHORSHIP.md`, `docs/ARCHITECTURE.md` or ADR-0009 makes. The three goals are the README's, from its
   section "Why Intuence Operating System", and each one's "Today" line is shortened from the README's:
   it leaves out some of what the README says is built, and adds nothing. When one of those changes,
   change the page with it: nothing checks that they agree.
@@ -26,6 +26,12 @@ browser.
 - **Nothing from anywhere else.** No page loads a script, a font, an image or a stylesheet from another
   address, and none holds a script, an inline style or a form. There is no analytics and no tracker
   (CLAUDE.md §61). Links to GitHub are ordinary links, which the reader chooses to follow.
+- **The architecture diagrams** (TASKS item 377) are `docs/assets/architecture-layers.svg` and
+  `docs/assets/architecture-startup.svg`, published as the repository has them and kept nowhere else:
+  `files.json` names them beside the brand's two images. The home page shows both, with their alt text,
+  under "Architecture", and links to `docs/ARCHITECTURE.md`. A reader can open an SVG on its own,
+  where no page's policy reaches, so `build.py` refuses one that holds a script, an event handler,
+  foreign markup, or a reference to anything but itself.
 - **A policy in each page.** The first element after the charset is a Content Security Policy: `default-src
   'none'`, with the stylesheet and images allowed from the site alone. GitHub Pages sets no response
   header of the site's choosing, so the policy is a `meta` element. A policy given that way cannot carry
@@ -41,11 +47,13 @@ browser.
   that. A browser without those features shows the page without them.
 - **Finding your way.** A file's page and a folder's page each begin with the way down to it, every
   folder above being a link. A file's page gives its line count and size.
-- **A budget for the home page:** 100 KiB for its HTML, the stylesheet and the two images together,
+- **A budget for the home page:** 100 KiB for its HTML, the stylesheet and its images together,
   before compression, and 20 KiB for the stylesheet alone. Each build prints the home page's weight. A
   build over the budget says so in a warning and still publishes, as a file that grew too large does.
   Measured on 2026-12-14 at `dc22ec21`: 72,468 bytes (HTML 15,006, stylesheet 11,028, the wordmark
   43,567 and the icon 2,867).
+  With the architecture diagrams (TASKS item 377), built on 2026-12-17 from this item's commit: 91,017
+  bytes (HTML 17,396, stylesheet 11,209, the wordmark 43,567, the icon 2,867, and the diagrams 10,643 and 5,335).
 - **Seen, not measured by a tool:** the pages were looked at in one browser engine (Chromium, in the
   Claude desktop app's browser pane) at 1280 and 375 CSS pixels wide, in both colour schemes. No screen
   reader and no other browser was tried, and no person has reviewed the design.
@@ -87,7 +95,7 @@ version or requirement-completion claim.
   missing/duplicate/mismatched metadata and failed checks refuse publication.
   Before making this repository private, disable or
   unpublish Pages separately: skipping a workflow does not remove an older site.
-- The artifact contains only generated HTML, the one generated stylesheet, the two images, a sitemap and
+- The artifact contains only generated HTML, the one generated stylesheet, its four images, a sitemap and
   `.nojekyll`. It never
   uploads the checkout. Pull requests test/build without Pages write permission;
   deployment runs only from `main`. Actions are pinned by commit. The deploy job
@@ -113,7 +121,8 @@ compilation and require network access only to confirm public visibility.
 Tests exercise the actual Git-blob reader and output: unlisted/untracked/local
 files, symlinks, path restrictions, secrets, binary/oversize files, LFS pointers,
 HTML injection, URL encoding, sitemap coverage, complete internal-link reachability,
-old-artifact refusal, private/unknown repository checks, the two images and the refusal of any other,
+old-artifact refusal, private/unknown repository checks, the four images and the refusal of any other or
+of an SVG that could load or run something, the architecture diagrams on the home page,
 the page of a file that is too large, the progress figures and the name. Two additional tests
 exercise the shared-runner API-rate-limit fallback and its refusal cases. Five more hold the design:
 that every page carries the policy first and loads only the site's own stylesheet, icon and images, with

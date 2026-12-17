@@ -604,9 +604,20 @@ impl<T> HandleTable<T> {
         if count > self.free_slots() {
             return Err(Error::Limit);
         }
+        proof {
+            assert(count as int <= self.limit as int - self.live as int);
+        }
         let fresh = count.saturating_sub(self.free.len());
+        proof {
+            assert(count as int > self.free@.len() ==> fresh as int == count as int - self.free@.len());
+            assert(count as int <= self.free@.len() ==> fresh == 0);
+        }
         if self.slots.len().saturating_add(fresh) > MAX_HANDLES {
             return Err(Error::Limit);
+        }
+        proof {
+            assert(self.slots@.len() + fresh as int <= MAX_HANDLES as int);
+            assert(!self.reserve_refused(count));
         }
         if self.slots.try_reserve(fresh).is_err() {
             return Err(Error::NoMemory);
@@ -779,6 +790,9 @@ impl<T: Typed> HandleTable<T> {
             r is Ok ==> self.get_error(handle, need) is None && *r->Ok_0.0 == self.entry_of(handle).0
                 && r->Ok_0.1 == self.entry_of(handle).1,
     {
+        proof {
+            lemma_split_bits(handle);
+        }
         let (index, generation) = split(handle).ok_or(Error::BadHandle)?;
         // The index is a program's. `nospec` keeps it in the table on a wrongly guessed path
         // too (ADR-0017 Z9).
@@ -810,9 +824,14 @@ impl<T: Typed> HandleTable<T> {
     {
         proof {
             lemma_constants();
+            lemma_split_bits(handle);
         }
         self.get(handle, need)?;
         let ghost before = *self;
+        proof {
+            // The slot the handle names is full, so the count is at least 1.
+            lemma_count_pos(before.slots@, slot_of(handle), before.slots@.len() as int);
+        }
         let (index, _) = split(handle).ok_or(Error::BadHandle)?;
         let index = nospec::index(index, self.slots.len()).ok_or(Error::BadHandle)?;
         let slot = self.slots.get_mut(index).ok_or(Error::BadHandle)?;
@@ -831,7 +850,6 @@ impl<T: Typed> HandleTable<T> {
         }
         self.live -= 1;
         proof {
-            lemma_count_pos(before.slots@, index as int, before.slots@.len() as int);
             lemma_count_update(before.slots@, index as int, self.slots@[index as int], before.slots@.len() as int);
             assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
             assert forall|k: int| 0 <= k < self.free@.len() implies (#[trigger] self.free@[k] as int)
@@ -939,6 +957,13 @@ impl<T: Typed> HandleTable<T> {
             return Err(Error::NoMemory);
         }
         let ghost before = *self;
+        proof {
+            assert forall|k: int| 0 <= k < list@.len() implies before.valid(#[trigger] list@[k]) && before.slots@[slot_of(
+                list@[k],
+            )] == before.slots@[slot_of(list@[k])] by {
+                assert(!before.bad_at(list@, need, k));
+            }
+        }
         for i in 0..list.len()
             invariant
                 self.inv(),
@@ -961,6 +986,7 @@ impl<T: Typed> HandleTable<T> {
             };
             let ghost prior = *self;
             proof {
+                lemma_split_bits(handle);
                 assert(!before.bad_at(list@, need, i as int));
                 assert(prior.get_error(handle, need) == before.get_error(handle, need));
             }
@@ -969,6 +995,7 @@ impl<T: Typed> HandleTable<T> {
                 assert forall|k: int| i < k < list@.len() implies self.valid(#[trigger] list@[k])
                     && self.entry_of(list@[k]) == before.entry_of(list@[k]) && self.slots@[slot_of(list@[k])]
                     == before.slots@[slot_of(list@[k])] by {
+                    lemma_split_bits(list@[k]);
                     assert(!before.bad_at(list@, need, i as int));
                     assert(list@[k] != handle);
                     lemma_valid_distinct_slots(&prior, list@[k], handle);
@@ -1031,6 +1058,9 @@ impl<T: Typed + Clone> HandleTable<T> {
                 new_rights,
             ),
     {
+        proof {
+            lemma_split_bits(handle);
+        }
         let (object, old) = self.get(handle, need)?;
         if new_rights & !old != 0 {
             return Err(Error::InvalidArgs);

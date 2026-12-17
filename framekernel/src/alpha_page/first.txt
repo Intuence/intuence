@@ -2,7 +2,7 @@
 
   This is an early test version of a new operating system, not a product.
   * NEVER use it for real data.
-  * Use it only in a virtual machine. It has never fully started elsewhere.
+  * Use it only in QEMU. It has never fully started elsewhere.
   * AI tools wrote almost all of it. No person has reviewed it line by line.
   * Its signature uses a test key that anyone can use. To check your copy,
     compare the file's SHA-256 with the published one.

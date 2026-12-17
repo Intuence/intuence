@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**58 of 1,739 requirements are done (3.3%).** Done is the only state that counts as complete.
+**58 of 1,740 requirements are done (3.3%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -9,10 +9,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | State | Requirements | Share |
 |---|--:|--:|
 | Done | 58 | 3.3% |
-| Built | 410 | 23.6% |
+| Built | 411 | 23.6% |
 | In progress | 284 | 16.3% |
 | Not started | 987 | 56.8% |
-| **Total** | **1,739** | **100.0%** |
+| **Total** | **1,740** | **100.0%** |
 
 ## What the states mean
 
@@ -28,7 +28,7 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | Environment | Requirements |
 |---|--:|
 | The development host | 241 |
-| An emulator (QEMU) | 187 |
+| An emulator (QEMU) | 188 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
 | No evidence yet | 1,027 |
@@ -40,7 +40,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
 | M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
-| M1. Bootable Framekernel | built | 55 | 1 (1.8%) | 92.7% | 3.7% | 1.8% |
+| M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
 | M3. SMP and scheduler | partial | 109 | 1 (0.9%) | 46.8% | 30.3% | 22.0% |
 | M4. Processes and IPC | partial | 141 | 1 (0.7%) | 69.5% | 17.0% | 12.8% |
@@ -86,7 +86,7 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 50 | 0 (0.0%) | 58.0% | 0.0% | 42.0% |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 (0.0%) | 58.8% | 0.0% | 41.2% |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 (0.0%) | 30.0% | 10.0% | 60.0% |
 | Rust language, compiler and Cargo 1.100.0 stable, edition 2024 | 88 | 15 (17.0%) | 42.1% | 9.1% | 31.8% |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
@@ -300,7 +300,7 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | ADR-0001: Verified Native Binary Format (VNBF) | 28 | 0 (0.0%) | 3.6% | 21.4% | 75.0% |
-| ADR-0002: Boot path from UEFI to the Framekernel (M1) | 20 | 0 (0.0%) | 90.0% | 0.0% | 10.0% |
+| ADR-0002: Boot path from UEFI to the Framekernel (M1) | 21 | 0 (0.0%) | 90.5% | 0.0% | 9.5% |
 | ADR-0003: Framekernel memory, interrupts, SMP start-up, first scheduler and first user mode (M2, M3, M4 groundwork) | 7 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
 | ADR-0004: Virtual address-space layout, higher-half kernel and KASLR | 11 | 0 (0.0%) | 81.8% | 18.2% | 0.0% |
 | ADR-0005: Process ABI, capability handles and IPC | 89 | 0 (0.0%) | 67.4% | 10.1% | 22.5% |
@@ -336,7 +336,7 @@ Rules on how the work is done, of `CLAUDE.md` and of the ADRs. They hold at ever
 </details>
 
 <details>
-<summary>SP-01. Unified Extensible Firmware Interface (UEFI) 2.11: 50 requirements</summary>
+<summary>SP-01. Unified Extensible Firmware Interface (UEFI) 2.11: 51 requirements</summary>
 
 Named in CLAUDE.md §17, §19; ADR-0002. §17 baseline: S17-01. Implemented in: `intuence-boot-uefi`, `intuence-boot-info`.
 
@@ -362,6 +362,7 @@ Named in CLAUDE.md §17, §19; ADR-0002. §17 baseline: S17-01. Implemented in: 
 | A02-F3: What a failed verification does | built |
 | A02-F4: The boot information, version 0.9 | built |
 | A02-F5: The CIT is never extended at run time | built |
+| A02-Am9: a refused start stays, with its reason on the screen | built |
 | S19-01: Implement a real x86-64 UEFI bootloader. | built |
 | S19-02: Required: Kernel image loading. | built |
 | S19-03: Required: Boot-image validation. | built |
@@ -1738,7 +1739,7 @@ The milestone, feature-area and specification tables, with the number of require
 | Milestone | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
-| M1. Bootable Framekernel | 55 | 1 | 51 | 2 | 1 |
+| M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
 | M3. SMP and scheduler | 109 | 1 | 51 | 33 | 24 |
 | M4. Processes and IPC | 141 | 1 | 98 | 24 | 18 |
@@ -1772,7 +1773,7 @@ The milestone, feature-area and specification tables, with the number of require
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 50 | 0 | 29 | 0 | 21 |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 | 30 | 0 | 21 |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 | 6 | 2 | 12 |
 | Rust language, compiler and Cargo 1.100.0 stable, edition 2024 | 88 | 15 | 37 | 8 | 28 |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 | 62 | 11 | 6 |

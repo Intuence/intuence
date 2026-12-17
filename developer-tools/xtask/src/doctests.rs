@@ -97,6 +97,7 @@ const HANDLES: &str = "framekernel/src/handles.rs";
 const TRAP: &str = "framekernel/frame/src/trap.rs";
 const CONTEXTS: &str = "framekernel/frame/sync/src/contexts.rs";
 const SYNC: &str = "framekernel/frame/sync/src/lib.rs";
+const ENDING: &str = "boot/uefi/src/ending.rs";
 
 /// `Slot` public. The attribute on the same line keeps Clippy's `-D warnings` quiet about a
 /// public type with no `Debug`.
@@ -300,6 +301,56 @@ const CONTROLS: &[Control] = &[
         doctests: &[Doctest {
             file: SYNC,
             line: "/// needs_sync(&lock.lock());",
+        }],
+    },
+    // TASKS item 373 (ADR-0002 Amendment 9): the loader's closing lines stand only under a reason
+    // that was written, and only after the watchdog's call answered.
+    Control {
+        name: "said-made-outside",
+        edits: &[Edit {
+            file: ENDING,
+            from: "pub struct Said(());\n",
+            to: "pub struct Said(pub ());\n",
+        }],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// let _ = intuence_boot_uefi::ending::Said(());",
+        }],
+    },
+    Control {
+        name: "refusal-made-outside",
+        edits: &[Edit {
+            file: ENDING,
+            from: "    status: Status,\n    said: Option<Said>,\n",
+            to: "    pub status: Status,\n    pub said: Option<Said>,\n",
+        }],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// let _ = Refusal { status: Status::LOAD_ERROR, said: None };",
+        }],
+    },
+    Control {
+        name: "closing-lines-without-the-disarm",
+        edits: &[Edit {
+            file: ENDING,
+            from: "pub fn close(out: &mut impl fmt::Write, said: &Said, disarmed: &Disarmed) {\n    let (Said(()), Disarmed(())) = (said, disarmed);\n",
+            to: "pub fn close(out: &mut impl fmt::Write, said: &Said) {\n    let Said(()) = said;\n",
+        }],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// close(&mut out, &said);",
+        }],
+    },
+    Control {
+        name: "disarmed-made-outside",
+        edits: &[Edit {
+            file: ENDING,
+            from: "pub struct Disarmed(());\n",
+            to: "pub struct Disarmed(pub ());\n",
+        }],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// let _ = intuence_boot_uefi::ending::Disarmed(());",
         }],
     },
 ];

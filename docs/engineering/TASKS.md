@@ -2819,6 +2819,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - Nothing is decided by the date in a file's name.
       - **The control record** lands without the note, as it was first written: `docs/hardware/records/2026-12-14-ci-kvm-epyc-9v45.md`, its draft at `1edd9907`'s parent, SHA-256 `e96e9d51…7879`.
       - **TASKS item 83's heading** now ends "landed in PR 47, merge `1c9c7a96`". Its one hash in `kept-lines.txt` is replaced by the new line's, with a comment line naming this item.
+      - **Controls on `295da177`,** each planted on the tree and then undone:
+        - C0: the product-name gate passes, reading 1,757 files;
+        - C2: the note put back on the control record is refused with the new line;
+        - C3: the note taken off the record of 2026-11-20 is refused ("rename-product would still change it");
+        - C4: that record's log taken out of the index is refused for its note;
+        - C7: `kept-lines.txt` as `main` has it refuses TASKS.md:541.
+      - **Checks:** the product-name module's 63 tests (four of them new), Clippy, the 31 quick gates and `cargo xtask check` (rc 0 in 1,504 s) passed.
 364. **A generated issue links back to the outside report its item came from (low; CLAUDE.md §1, role 48; TASKS item 150; owner item 371). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), from the records sweep's reading of TASKS item 150; lane C, plan first, after TASKS item 363.**
     - **Why.** TASKS item 150's entry held a line for this outside what it builds. The Founder session ruled on 2026-12-14 that 150 closes, and that the link is an item of its own.
     - **What.** An item's text may name this repository's own issue address, in full, where the item says it came from that report. Every other issue reference stays refused by the scan of TASKS item 150's tool. The plan gives the exact form and its controls.

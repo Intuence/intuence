@@ -4202,3 +4202,65 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 
 - **Checked against:** `CLAUDE.md` §1, role 48; items 440, 560 and 564. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 377.
+
+### QEMU 11.2 in report 9, the pin after the alpha (item 566): your words, 2026-12-17
+
+| # | Question | Answer |
+|---|---|---|
+| 566, answered | Test the alpha on QEMU 11.2 in report 9, and move our pin after the alpha? | **"Yes, that plan"** |
+
+- **What it records:** QEMU 11.2.0 was tagged on 2026-12-16, while the pin is 11.1.3. QA's report 9 runs the whole list on 11.2 as well, as information only; the pin moves after the alpha, in TASKS item 379, with its plan first.
+- **Checked against:** `CLAUDE.md` §41 and §74; item 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 258 and 379.
+
+### The diagrams in their light colours only (item 567): your words, 2026-12-17
+
+| # | Question | Answer |
+|---|---|---|
+| 567, answered | Publish the diagrams and the website's Architecture section? | **"only light"** |
+
+- **What it records:** the two SVG files lost their dark-scheme colours, and each keeps its own white card on any page.
+- **Checked against:** `CLAUDE.md` §1, role 48; items 440, 560 and 565. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 371 and 377.
+
+### A pure-black band under the hero's wave (item 568): your words, 2026-12-17
+
+| # | Question | Answer |
+|---|---|---|
+| 568, your text | — (your request) | **"in light website the white color curve should be in pure dark colour until status starts, meaning between Blue and White it is pure dark"** |
+| 568, answered | Which dark should the band under the blue wave be? | **"Pure black"** |
+
+- **What it records:** in the light scheme only, the hero's wave is filled with pure black, and a pure-black band as tall as the wave runs on to the top of "Status"; the dark scheme is unchanged. You were shown a mock-up with two shades before you chose.
+- **Checked against:** `CLAUDE.md` §1, role 48; items 440 and 565. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 377.
+
+### One download for Rust 1.100.1 (item 569): your words, 2026-12-17
+
+| # | Question | Answer |
+|---|---|---|
+| 569, answered | May lane C download Rust 1.100.1's Windows standard library (23 MB, official)? | **"Yes, download it"** |
+
+- **What it records:** the one file, `rust-std` for `x86_64-pc-windows-msvc` in Rust 1.100.1, 23,408,020 bytes, from Rust's own server through rustup, which checks it against the official manifest's hash. The signer overflow check (TASKS item 339) needs it for `cargo xtask check` on the new compiler. Nothing else was downloaded under this word.
+- **Checked against:** `CLAUDE.md` §8, §9 and §15; items 440 and 562. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 372.
+
+### The website published (item 570): your words, 2026-12-17
+
+| # | Question | Answer |
+|---|---|---|
+| 570, answered | Publish the website with the black band and the Architecture section? | **"Yes, publish"** |
+
+- **What it records:** you saw the light screenshot of the home page's top and the Architecture section's screenshots first. TASKS item 371 landed in PR 489 and TASKS item 377 in PR 502, which published the site.
+- **Checked against:** `CLAUDE.md` §1, role 48; items 430, 440 and 565 to 568. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 371 and 377.
+
+### Verus adopted (item 571): your words, 2026-12-17
+
+| # | Question | Answer |
+|---|---|---|
+| 571, answered | Adopt Verus: land the proofs, require them, and continue to the next targets? | **"Yes, adopt it"** |
+
+- **What you were shown first:** TASKS item 149's report. The frame allocator's copy proved for every size (45 units, by name); three faults that Kani's bounded harnesses pass and Verus refuses; the trusted base; about 2 billed minutes a run and about 36 a month; a proof update with any change to `frames.rs`'s compared methods; and the copy approach recommended.
+- **What it decides:** the copy approach with its drift test, and no runtime dependency on Verus (`CLAUDE.md` §5); `verus` a required check, as built; pull request 501 stays a draft and is never merged (item 366), and the same commits land through the first kernel batch; the next targets, each an item of its own with its plan first: TASKS items 382 (the handle table's capability checks) and 383 (the frame allocator's stage 2), then the page tables, `Image::parse` and `lend`.
+- **Checked against:** `CLAUDE.md` §5 and §73; items 366, 440 and 561. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 149, 382 and 383.

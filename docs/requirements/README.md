@@ -248,6 +248,12 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 563 | none | "The keeper", the owner's answer in the Founder session on 2026-12-17 to "Who should change the version pin in QA's restricted file?", after auto mode blocked lane C's search of the second side's closed files. In TASKS item 372's pin commit, the keeper changes the version strings that failing tests name and regenerates the corpus; no session searches those files. |
 | 564 | none | "Yes, build this", the owner's answer in the Founder session on 2026-12-17 to "Is this improved diagram the one to build?": TASKS item 371's diagrams as stacked cards with their relationships. |
 | 565 | none | "put the architecture diagrams in github pages also", the owner's words in the Founder session on 2026-12-17. TASKS item 377. |
+| 566 | none | "Yes, that plan", the owner's answer in the Founder session on 2026-12-17 to "Test the alpha on QEMU 11.2 in report 9, and move our pin after the alpha?". QA's report 9 runs the whole list on QEMU 11.2 as well, as information only; the pin moves after the alpha, in TASKS item 379. |
+| 567 | none | "only light", the owner's answer in the Founder session on 2026-12-17 to "Publish the diagrams and the website's Architecture section?": the diagrams in their light colours only. TASKS items 371 and 377. |
+| 568 | none | "Pure black", the owner's answer in the Founder session on 2026-12-17 to "Which dark should the band under the blue wave be?", after the owner's request that the light site be pure dark between the hero's blue and the white page. TASKS item 377. |
+| 569 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-17 to "May lane C download Rust 1.100.1's Windows standard library (23 MB, official)?": that one file, through rustup from the official manifest. TASKS item 372. |
+| 570 | none | "Yes, publish", the owner's answer in the Founder session on 2026-12-17 to "Publish the website with the black band and the Architecture section?", after the owner saw the screenshots. TASKS items 371 and 377. |
+| 571 | none | "Yes, adopt it", the owner's answer in the Founder session on 2026-12-17 to "Adopt Verus: land the proofs, require them, and continue to the next targets?", after TASKS item 149's report. The copy approach with its drift test, `verus` a required check, the next targets each an item of its own (TASKS items 382 and 383 first). |
 
 ## Scope changes
 

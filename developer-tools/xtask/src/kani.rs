@@ -949,7 +949,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "reserve-takes-no-memory",
         file: HANDLES,
-        from: "        self.slots.try_reserve(fresh).map_err(|_| Error::NoMemory)?;\n        self.ensure_free_room(fresh)\n",
+        // The fault as before, on `reserve`'s text since TASKS item 382: no reservation at all.
+        from: "        if self.slots.try_reserve(fresh).is_err() {\n            return Err(Error::NoMemory);\n        }\n        self.ensure_free_room(fresh)\n",
         to: "        let _ = fresh;\n        Ok(())\n",
         harnesses: &[
             "handles::proofs::reserve_makes_room_at_0_for_1",

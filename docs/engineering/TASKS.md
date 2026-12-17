@@ -2800,6 +2800,42 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Controls:** a record whose boot-matrix step was skipped or failed is not counted; one whose step succeeded is; and the line with neither vendor counted says so.
     - **How far it reaches into the records** (the Founder session, owner item 440). In a green run the line was right, since a boot job that names its processor and then fails makes the run red, so it over-claims only in a run that is red or cancelled. The plan includes one check of the records: for every place that quotes "Both vendors were covered", or counts a vendor as covered from that line, whether the run was green with both real-CPU jobs' boot-matrix steps a success. Each quote from a run where that is not so gets a dated correction, and the list, even if empty, goes to the Founder session.
     - **Until it lands,** nobody quotes that line from a run with a red or skipped boot job, and reports say which jobs' boots actually ran.
+    - **Planned and ruled on 2026-12-16.** Lane C's plan (`t362-plan.md`, SHA-256 `8be17e59…73e1`) and its records audit (`t362-audit.md`, SHA-256 `d040eb0e…bb86`) were accepted by the Founder session (owner item 440). Two questions were ruled: Q1, a self-check in the script, as the apt helper has; Q2, the jobs not counted named in a sentence after the line.
+      - **The rule's grounds,** read in `ci.yml` and `.github/ci/enable-kvm.sh` at `ebaa3ea0`:
+        - the boot-matrix step has no `continue-on-error`; only the upload of a failed boot's evidence has one. So its conclusion `success` means it passed;
+        - the job sets `INTUENCE_QEMU_ACCEL: kvm` and runs `enable-kvm.sh` first. That script exits 1 when `/dev/kvm` is missing or cannot be opened, and the step after it is then skipped. So a boot-matrix step that succeeded booted on the host's processor, not on QEMU's software one.
+      - **The records audit,** on `main` at `ebaa3ea0`:
+        - **The line's own words** are quoted only here. The one other count, "both vendors booted" in TASKS item 355's entry, is run 49285269898, which is green with both steps a success.
+        - **Every line under `docs/` that names a processor vendor beside a run number,** found by script: 138 lines cite 80 runs. Each run's conclusion and both real-CPU jobs' boot-matrix steps were read from GitHub's job lists.
+          - 53 runs are green with both steps a success.
+          - Each record citing one of the other 27 was read. Each uses its run as a failure, a control, a timing or a probe, never as a vendor covered.
+        - **Corrections owed: none.** The list went to the Founder session.
+        - **Two flags:**
+          - Run 42568129521 (`diagnose-intel.yml`) is red by design. Its two try jobs that booted were read at the Founder session's request and counted by script: 21 of 21 boots on the Xeon Platinum 8370C (job 128999072606) and 21 of 21 on the Xeon 6973P-C (job 128999072763). The record in `SOURCE_PROVENANCE.md` stands.
+          - CL71's run 47856045903: all three jobs it cites have a failed boot-matrix step. The coordinating session writes that clause in its own records.
+        - **A slip in the audit, found and redone before the plan was sent:**
+          - The first pass took only run numbers starting 48 or 49 (17 runs). A record citing run 43358268915 showed the pattern was too narrow, and the redone pass takes every eleven-digit number.
+          - Before that, a `\b` in `git grep -E`, which the Mac's grep does not take, had matched nothing. That search was redone with a Python filter.
+    - **2026-12-16: built** by lane C on `claude/lane-c-t362`, from `main` at `ebaa3ea0`, under the Founder session's word (owner item 440) on the accepted plan.
+      - **The rule.** `.github/ci/processor-coverage.sh` counts a vendor only when its job's boot-matrix step concluded `success`, read from the durations file that `boot-step-durations.sh` writes for that job.
+        - A step that failed, was skipped or was cancelled is not counted. Nor is one with an empty or other conclusion, a missing durations file, or no durations directory.
+        - The table still shows every job and its step's conclusion.
+        - The line names each job not counted, for example "Not counted: ubuntu-24.04 (Intel), its boot-matrix step skipped."
+        - When records arrived but none counts, it says "No real-CPU job's boot-matrix step is on record as a success, so no vendor was covered."
+      - **The self-check.** The count's own controls run first, on every run, in a scratch directory:
+        - a succeeded step is counted;
+        - a failed, skipped or cancelled step, an empty conclusion, one with a trailing space, and a missing file are not.
+        - If a control does not hold, or the scratch directory cannot be made, nothing is counted, and the line says why.
+      - **The script still never fails the run.** It is the only caller of either script, in `ci.yml`'s `processors` job, so no other workflow changes.
+      - **Host controls, on the development Mac's bash 3.2:** 34 checks over the script's summary, notice and exit status, all passing:
+        - one vendor's step failed, skipped, missing or unrecorded;
+        - both succeeded; none succeeded; no record;
+        - a missing step, an empty conclusion and another kind of conclusion;
+        - the scratch directory unavailable;
+        - two planted faults in a copy of the script, each refused by the self-check: the rule loosened to "anything but failure", and a prefix match in place of the exact one;
+        - every run ending 0.
+      - **The replay of run 49197079730.** Its own job list, through `boot-step-durations.sh`, gives `ubuntu-24.04`'s step as skipped. `main`'s script then says "Intel: yes. AMD: yes. Both vendors were covered." This one says "Intel: no. AMD: yes", names `ubuntu-24.04 (Intel)` as not counted, its step skipped, and exits 0.
+      - **What is left to run:** C0, the item's own pull request's notice.
 363. **A dated record written after the rename takes no note about an earlier name, or one that is true of it (low; CLAUDE.md §79; TASKS items 215 and 263). Numbered by the coordinating session on 2026-12-14 at the Founder session's word (owner item 440), when a hardware record had to be withdrawn from pull request 452; lane C, plan first, after TASKS item 362.**
     - **What was seen.** The product-name table's note for dated records says that the console log beside the record keeps the earlier name as the machine printed it. That is true only of records written before the rename. A record of 2026-12-14, for a KVM guest on an AMD EPYC 9V45 runner, held no earlier name, so the note was false for it, and the record was withdrawn from pull request 452. Its facts stand in `STATUS.md`'s sentence.
     - **What.** A record dated on or after the rename that holds no earlier name takes no note, or one that is true of it. The plan says how the gate tells such a record apart without weakening the rule for the records written before it.

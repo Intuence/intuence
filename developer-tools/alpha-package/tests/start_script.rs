@@ -51,6 +51,9 @@ const STOPS: Stops = Stops {
     refused: "intuence-kernel: boot refused",
     baseline: ": CPU baseline failed",
     loader_baseline: "; the kernel is not started",
+    isolation: "intuence-kernel: supervisor protection from user pages is not in force",
+    isolation_incomplete: ": supervisor isolation from user pages incomplete",
+    isolation_features: &["SMEP", "SMAP"],
     panic: "intuence-kernel: panic:",
     exception: "intuence-kernel: rsp ",
     exception_named: "intuence-kernel: exception ",
@@ -1749,6 +1752,31 @@ const BELOW_ROWS: &str = "\
 It ended before The System had finished. Its record, intuence-log.txt,
 says the processor it was given lacks what The System needs: AVX2 FMA.
 ";
+/// The system's stop where it cannot keep itself from user pages, as the kernel writes it (TASKS item 374).
+const UNISOLATED: &str =
+    "intuence-kernel: supervisor protection from user pages is not in force: user isolation failed";
+/// The line before that stop, with SMEP's and SMAP's values as the kernel writes them.
+fn incomplete(smep: bool, smap: bool) -> String {
+    format!(
+        "intuence-kernel: SMEP {smep}, SMAP {smap}: supervisor isolation from user pages incomplete"
+    )
+}
+/// The rows for QEMU's software processor where it lacks `lacks`, each name after a space (TASKS item 374).
+fn lacking_rows(lacks: &str) -> String {
+    format!(
+        "It ended before The System had finished. Its record, intuence-log.txt,\n\
+         says the processor it was given lacks what The System needs:{lacks}.\n\
+         It was given QEMU's software processor, which should have all that The System\n\
+         needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\n\
+         START-HERE.txt says how.\n"
+    )
+}
+/// The rows for user isolation that failed where the processor has what it needs (TASKS item 374).
+const UNISOLATED_ROWS: &str = "\
+It ended before The System had finished. Its record, intuence-log.txt,
+says what failed that it cannot go on without: user isolation. So it stopped.
+Please keep intuence-log.txt and report it. START-HERE.txt says how.
+";
 /// A memory map that the system could not use, as the kernel writes it.
 const NO_REGION: &str =
     "intuence-kernel: no usable region can hold the 1234-page frame bitmap and table pool";
@@ -1783,6 +1811,14 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         "intuence-kernel: exception 3 (#BP breakpoint) at rip image +0x1f20, error code 0x0";
     let page_fault =
         "intuence-kernel: exception 14 (#PF page fault) at rip image +0x2000, error code 0x2";
+    let (no_smap, no_smep, neither, both) = (
+        incomplete(true, false),
+        incomplete(false, true),
+        incomplete(false, false),
+        incomplete(true, true),
+    );
+    let violated =
+        "intuence-kernel: page protection violated: a user page read from the kernel: Read";
     let cases: Vec<(&str, Vec<&str>, String)> = vec![
         (
             "below",
@@ -1794,6 +1830,15 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
             vec!["intuence-boot: firmware", LOADER_BELOW, "BdsDxe: failed to start Boot0001"],
             format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
         ),
+        // TASKS item 374: the processor's rows, naming what the line before the stop names as false.
+        ("no-smap", vec!["a: first", no_smap.as_str(), UNISOLATED], lacking_rows(" SMAP")),
+        ("no-smep", vec!["a: first", no_smep.as_str(), UNISOLATED], lacking_rows(" SMEP")),
+        ("neither", vec!["a: first", neither.as_str(), UNISOLATED], lacking_rows(" SMEP SMAP")),
+        // A test of the protection that failed with both features there, the stop alone, and a line that names no
+        // feature as false: the rows of a check that failed.
+        ("violated", vec!["a: first", violated, UNISOLATED], UNISOLATED_ROWS.into()),
+        ("unisolated", vec!["a: first", UNISOLATED], UNISOLATED_ROWS.into()),
+        ("both-true", vec!["a: first", both.as_str(), UNISOLATED], UNISOLATED_ROWS.into()),
         (
             "refused",
             vec!["a: first", refused],
@@ -1965,6 +2010,135 @@ fn a_start_whose_record_stays_the_same_ends_by_itself() {
     });
 }
 
+/// TASKS item 374: where nothing new came in the record for the bound, the rows say the last line of the system's or
+/// its loader's own that the record has, whole with its first word, two spaces in, as printable ASCII and cut to 76
+/// characters with "...". Another program's lines after it, such as the firmware's, are not that line.
+#[test]
+fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
+    let long = format!("intuence-kernel: begins: \u{1b}[2J{}", "x".repeat(60));
+    let cut = format!("  intuence-kernel: begins: ?[2J{}...", "x".repeat(44));
+    let cases: Vec<(&str, Vec<&str>, &str)> = vec![
+        (
+            "kernel",
+            vec![
+                "intuence-boot: firmware",
+                "intuence-kernel: begins: memory objects",
+                "BdsDxe: loading Boot0001",
+            ],
+            "  intuence-kernel: begins: memory objects",
+        ),
+        (
+            "loader",
+            vec!["a: first", "intuence-boot: loading the kernel"],
+            "  intuence-boot: loading the kernel",
+        ),
+        ("long", vec!["a: first", long.as_str()], cut.as_str()),
+        // TASKS item 373: the loader's two closing lines after a refusal that is no stop line have no first word of
+        // its own, so the row is still the refusal's reason.
+        (
+            "closing",
+            vec![
+                "intuence-boot: firmware",
+                "intuence-boot: cannot read the kernel: NOT_FOUND",
+                "This start has stopped, for the reason above. Nothing more will happen here.",
+                "Close this window, or leave full screen. The start file then says what to do.",
+            ],
+            "  intuence-boot: cannot read the kernel: NOT_FOUND",
+        ),
+    ];
+    in_each_shell_at_once("quiet-last", |tester| {
+        std::thread::scope(|scope| {
+            for (name, lines, last) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("quiet-{name}"), tester.shell);
+                    tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+                    tester.has_qemu(&halts_after(lines, &tester.pid()), "none");
+                    let ended = tester
+                        .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+                    assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
+                    let rows = format!(
+                        "\nIt ended before The System had finished: nothing new came in its record,\n\
+                         intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+                         The last line it wrote there was:\n\
+                         {last}\n\
+                         Please keep intuence-log.txt, which says how far it came, and try\n\
+                         again: each start is a new one.\n\
+                         If it happens again, please report it. START-HERE.txt says how.\n"
+                    );
+                    assert!(ended.said.ends_with(&rows), "{name}: {}", ended.said);
+                });
+            }
+        });
+    });
+}
+
+/// The Founder session's condition on TASKS item 374: the last line the rows quote is only text to the start file. A
+/// line with the special characters of `sh` and of `cmd.exe` is said as it is, and a longer one with quotes as cut by
+/// the rows' rule. Neither makes a file in the folder, and neither runs a program: one for each letter, first in
+/// `PATH`, must not run. `cargo xtask package-test` holds `start.cmd` to the same on Windows.
+#[test]
+fn a_quoted_last_line_is_only_text() {
+    let whole = "intuence-kernel: a & b | c < d > e ^ f % g ! h";
+    let long = "intuence-kernel: a & b | c < d > e ^ f % g ! h, and \"on\": i & j | k < l > m ^ n % o ! p, past the cut: \"q\" & r | s < t > u ^ v % w ! x";
+    let cut = format!("{}...", &long[..FAULT_WIDTH - 3]);
+    in_each_shell_at_once("quiet-text", |tester| {
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        let marks = tester.root.join("marks");
+        fs::create_dir_all(&marks).expect("a folder");
+        for letter in 'a'..='z' {
+            let mark = marks.join(letter.to_string());
+            write(
+                &tester.qemu().with_file_name(letter.to_string()),
+                format!("#!/bin/sh\n: >'{}'\n", mark.display()).as_bytes(),
+                0o755,
+            );
+        }
+        for (written, said) in [(whole, whole), (long, cut.as_str())] {
+            let before = tester.everything();
+            tester.has_qemu(
+                &halts_after(&["intuence-boot: firmware", written], &tester.pid()),
+                "none",
+            );
+            let ended =
+                tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+            assert_eq!(ended.status, Some(1), "{}", ended.said);
+            let rows = format!("The last line it wrote there was:\n  {said}\nPlease keep ");
+            assert!(
+                ended.said.contains(&rows),
+                "{}: {}",
+                tester.shell,
+                ended.said
+            );
+            let ran: Vec<_> = fs::read_dir(&marks)
+                .expect("a folder")
+                .map(|entry| entry.expect("an entry").file_name())
+                .collect();
+            assert!(
+                ran.is_empty(),
+                "{}: it ran {ran:?}: {}",
+                tester.shell,
+                ended.said
+            );
+            for path in tester
+                .everything()
+                .keys()
+                .filter(|path| !before.contains_key(*path))
+            {
+                let name = path.strip_prefix(tester.folder()).expect("in the folder");
+                assert!(
+                    name.starts_with("run")
+                        || name == Path::new("intuence-log.txt")
+                        || name == Path::new("intuence-log-before.txt"),
+                    "{}: it made {}: {}",
+                    tester.shell,
+                    name.display(),
+                    ended.said
+                );
+            }
+        }
+    });
+}
+
 /// The frame allocator's normal line begins as its two refusals do, and ends no start (the Founder session's
 /// condition on TASKS item 338's stop lines).
 #[test]
@@ -2042,6 +2216,22 @@ fn a_processor_below_the_baseline_under_kvm_is_told_to_try_the_software_one() {
             "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
+    });
+}
+
+/// TASKS item 374: a processor that KVM lends without SMAP is told to try the software one, as one below the baseline
+/// is.
+#[test]
+fn a_processor_without_smap_under_kvm_is_told_to_try_the_software_one() {
+    in_each_shell_at_once("unisolated-kvm", |tester| {
+        tester.is_a_linux_pc().lends_its_processor();
+        let lines = [incomplete(true, false), UNISOLATED.to_string()];
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
+        let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
+        assert_eq!(ended.status, Some(1), "{}", ended.said);
+        let rows = "\nIt ended before The System had finished. Its record, intuence-log.txt,\nsays the processor it was given lacks what The System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n";
+        assert!(ended.said.ends_with(rows), "{}", ended.said);
     });
 }
 

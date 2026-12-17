@@ -688,18 +688,21 @@ pub fn start(
             return online;
         }
     };
-    let mut capable = if map.online_capable() > 0 {
-        alloc::format!(", {} online-capable", map.online_capable())
-    } else {
-        alloc::string::String::new()
-    };
-    // Review finding F11 of 2026-11-14: a processor listed again with other flags is counted,
-    // and its most usable listing kept.
-    if disagreeing > 0 {
-        capable.push_str(&alloc::format!(
-            ", {disagreeing} listed again with other flags (the most usable listing kept)"
-        ));
-    }
+    let online_capable = map.online_capable();
+    let capable = core::fmt::from_fn(|f| {
+        if online_capable > 0 {
+            write!(f, ", {online_capable} online-capable")?;
+        }
+        // Review finding F11 of 2026-11-14: a processor listed again with other flags is counted,
+        // and its most usable listing kept.
+        if disagreeing > 0 {
+            write!(
+                f,
+                ", {disagreeing} listed again with other flags (the most usable listing kept)"
+            )?;
+        }
+        Ok(())
+    });
     let _ = write!(
         com1,
         "intuence-kernel: ACPI MADT: {} processors, {} enabled{capable} (largest APIC ID listed {}); CPU index 0 for the boot processor (APIC ID {bsp})",
@@ -985,11 +988,13 @@ fn report_bounds(
         map.reserved(),
         sizing.tables,
         sizing.bytes_per_index,
-        if sizing.again > 0 {
-            alloc::format!(", {} sized twice", sizing.again)
-        } else {
-            alloc::string::String::new()
-        },
+        core::fmt::from_fn(|f| {
+            if sizing.again > 0 {
+                write!(f, ", {} sized twice", sizing.again)
+            } else {
+                Ok(())
+            }
+        }),
         map.invalid(),
     );
     match (by_memory, by_region) {

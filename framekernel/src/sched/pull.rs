@@ -355,7 +355,7 @@ pub(crate) fn set_up(com1: &mut Console, online: &crate::smp::Online, tsc_hz: u6
             .map(|_| hints(count))
             .collect::<Option<Vec<_>>>()
             .ok_or("no memory for its masks")?;
-        let shapes = balance::shapes(&domains.tree);
+        let shapes = balance::shapes(&domains.tree).ok_or("no memory for its shapes")?;
         let plan: &'static Plan = Box::leak(Box::new(Plan::build(
             &shapes,
             domains.tree.cpus(),

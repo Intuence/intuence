@@ -378,17 +378,19 @@ pub(crate) fn report_writes(com1: &mut Console) {
         FLUSHES.load(Ordering::Relaxed),
         REFUSED.load(Ordering::Relaxed),
     );
-    let reach = match mark {
-        Ok(span) => alloc::format!(
+    let reach = core::fmt::from_fn(|out| match &mark {
+        Ok(span) => write!(
+            out,
             "which the guard let reach blocks {}-{} of namespace {} alone",
-            span.first,
-            span.last,
-            span.nsid
+            span.first, span.last, span.nsid
         ),
         Err(why) => {
-            alloc::format!("as namespace {nsid} carries no mark of the system's tests ({why})")
+            write!(
+                out,
+                "as namespace {nsid} carries no mark of the system's tests ({why})"
+            )
         }
-    };
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: NVMe: the boot proofs sent {w} writes and {f} flushes, {reach}; {r} {} refused",
@@ -740,17 +742,18 @@ fn note_failure(step: &'static str, fault: Fault) {
 
 /// For a failing block-cache line: the first failure on the polled queue and the longest
 /// command it ran, or nothing if no command failed.
-pub(crate) fn failure_note() -> alloc::string::String {
+pub(crate) fn failure_note() -> impl core::fmt::Display {
     let (failure, longest) = crate::cpu::without_interrupts(|| {
         let r = POLLED.lock();
         (r.failure, r.longest_us)
     });
-    match failure {
-        Some(f) => alloc::format!(
+    core::fmt::from_fn(move |out| match &failure {
+        Some(f) => write!(
+            out,
             " (the first failure on I/O queue 1: {f}; the longest command took {longest} us)"
         ),
-        None => alloc::string::String::new(),
-    }
+        None => Ok(()),
+    })
 }
 
 /// Runs one command on queue `q` of the bound controller: submitted under the driver lock,
@@ -886,15 +889,19 @@ fn bind(
         .ok_or("the queues' doorbells lie outside BAR 0")?;
     let version = nvme::version(c.read32(register::VS));
     let (major, minor, tertiary) = version;
-    let timeouts = if c.cap.ready_modes != 0 {
-        alloc::format!(
-            "CRTO.CRWMT {} ms, CAP.TO {} ms",
-            u64::from(crto & 0xFFFF) * 500,
-            c.cap.timeout_ms
-        )
-    } else {
-        alloc::string::String::from("CAP.TO; no ready modes, so no CRTO")
-    };
+    let (ready_modes, timeout_ms) = (c.cap.ready_modes, c.cap.timeout_ms);
+    let timeouts = core::fmt::from_fn(|out| {
+        if ready_modes != 0 {
+            write!(
+                out,
+                "CRTO.CRWMT {} ms, CAP.TO {} ms",
+                u64::from(crto & 0xFFFF) * 500,
+                timeout_ms
+            )
+        } else {
+            out.write_str("CAP.TO; no ready modes, so no CRTO")
+        }
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: NVMe: {} {:04x}:{:04x}, NVMe {major}.{minor}.{tertiary}; BAR0 {} KiB at {:#x} mapped uncached; up to {} entries per queue, doorbell stride {}, ready timeout {} ms ({timeouts})",
@@ -1139,9 +1146,9 @@ fn choose_namespace(
     data: &DmaPage,
     info: &nvme::ControllerInfo,
     version: (u16, u8, u8),
-) -> Result<(u32, NamespaceInfo, usize, alloc::string::String), &'static str> {
+) -> Result<(u32, NamespaceInfo, usize, impl core::fmt::Display + use<>), &'static str> {
     let mut list = [0u8; 4096];
-    let source = match nvme::active_list_cns(&c.cap, version) {
+    let listed_cns = match nvme::active_list_cns(&c.cap, version) {
         Some(cns) => {
             let step = "Identify, the active namespace list";
             let listed = c
@@ -1153,13 +1160,17 @@ fn choose_namespace(
                 return Err(failed_at(com1, step, Fault::Status(listed.status)));
             }
             list.copy_from_slice(&data.to_bytes());
-            alloc::format!("Identify CNS {cns:02x}h")
+            Some(cns)
         }
         None => {
             list[..4].copy_from_slice(&1u32.to_le_bytes());
-            alloc::string::String::from("NSID 1, from a controller at 1.0, which lists none")
+            None
         }
     };
+    let source = core::fmt::from_fn(move |f| match listed_cns {
+        Some(cns) => write!(f, "Identify CNS {cns:02x}h"),
+        None => f.write_str("NSID 1, from a controller at 1.0, which lists none"),
+    });
     let mut refused = 0;
     for entry in nvme::active_namespaces(&list, info.namespaces) {
         let nsid = match entry {
@@ -1178,20 +1189,26 @@ fn choose_namespace(
                 Command::identify(cid, nvme::cns::NAMESPACE, nsid, data.bus().raw())
             })
             .map_err(|fault| failed_at(com1, "Identify Namespace", fault))?;
-        let why = if ns.status.ok() {
+        let usable = if ns.status.ok() {
             let mut page = [0u8; 4096];
             page.copy_from_slice(&data.to_bytes());
             match nvme::usable_namespace(&page) {
                 Ok(n) if n.block_fits_page(PAGE) => return Ok((nsid, n, refused, source)),
-                Ok(n) => alloc::format!(
-                    "its blocks of {} B are larger than a page, and would need a PRP list each",
-                    n.block_size
-                ),
-                Err(why) => alloc::format!("{why}"),
+                other => Some(other),
             }
         } else {
-            alloc::format!("Identify Namespace {}", Fault::Status(ns.status))
+            None
         };
+        let status = ns.status;
+        let why = core::fmt::from_fn(|f| match &usable {
+            Some(Ok(n)) => write!(
+                f,
+                "its blocks of {} B are larger than a page, and would need a PRP list each",
+                n.block_size
+            ),
+            Some(Err(why)) => write!(f, "{why}"),
+            None => write!(f, "Identify Namespace {}", Fault::Status(status)),
+        });
         refused += 1;
         let _ = writeln!(
             com1,
@@ -1255,18 +1272,25 @@ impl ThreadRecord {
     /// For a failing line, at `now`: the first failure and the command still outstanding with
     /// how long it has waited, each where there is one, the first failure first, since it is
     /// the root cause (the independent review's addendum, N3).
-    fn note(&self, now: u64) -> Option<alloc::string::String> {
+    fn note(&self, now: u64) -> Option<impl core::fmt::Display + use<>> {
         let waiting = self.current.map(|(step, since)| {
-            alloc::format!(
-                "{step}: still waiting after {} ms",
-                now.saturating_sub(since) / 1_000_000
-            )
+            core::fmt::from_fn(move |out| {
+                write!(
+                    out,
+                    "{step}: still waiting after {} ms",
+                    now.saturating_sub(since) / 1_000_000
+                )
+            })
         });
-        match (self.failure, waiting) {
-            (Some(f), Some(w)) => Some(alloc::format!("{f}; {w}")),
-            (Some(f), None) => Some(alloc::format!("{f}")),
-            (None, w) => w,
-        }
+        let failure = self.failure;
+        (failure.is_some() || waiting.is_some()).then(|| {
+            core::fmt::from_fn(move |out| match (&failure, &waiting) {
+                (Some(f), Some(w)) => write!(out, "{f}; {w}"),
+                (Some(f), None) => write!(out, "{f}"),
+                (None, Some(w)) => write!(out, "{w}"),
+                (None, None) => Ok(()),
+            })
+        })
     }
 }
 
@@ -1549,24 +1573,25 @@ fn prove_interrupts(
         && on == target.get() as u64;
     let micros = cycles / reads.max(1) / (tsc_hz / 1_000_000).max(1);
     let record = crate::cpu::without_interrupts(|| *IRQ_RECORD.lock());
-    let note = match record.note(crate::time::monotonic_nanos()) {
-        _ if ok => alloc::string::String::new(),
-        Some(note) => alloc::format!("; {note}"),
-        None if !finished() => alloc::string::String::from("; its thread had not ended"),
-        None => alloc::string::String::new(),
-    };
+    let record_note = record.note(crate::time::monotonic_nanos());
+    // `finished` is asked only where it was asked before: neither ok nor a note.
+    let unended = !ok && record_note.is_none() && !finished();
+    let note = core::fmt::from_fn(|f| match &record_note {
+        _ if ok => Ok(()),
+        Some(note) => write!(f, "; {note}"),
+        None if unended => f.write_str("; its thread had not ended"),
+        None => Ok(()),
+    });
+    let last = (interrupts != 0).then(|| usize::try_from(on).ok().and_then(CpuIndex::new));
     let _ = writeln!(
         com1,
         "intuence-kernel: NVMe: interrupt-driven: {reads} reads of 8 blocks by a thread on {}, each blocking until its completion interrupt: {interrupts} interrupts ({}), {matched} of {} blocks match, {micros} us per read, the longest command {} us{note}{}",
         target.named(),
-        if interrupts == 0 {
-            alloc::string::String::from("none arrived")
-        } else {
-            match usize::try_from(on).ok().and_then(CpuIndex::new) {
-                Some(c) => alloc::format!("the last on {}", c.named()),
-                None => alloc::string::String::from("the last on a processor without a CPU index"),
-            }
-        },
+        core::fmt::from_fn(|f| match last {
+            None => f.write_str("none arrived"),
+            Some(Some(c)) => write!(f, "the last on {}", c.named()),
+            Some(None) => f.write_str("the last on a processor without a CPU index"),
+        }),
         8 * IRQ_READS,
         record.longest_us,
         if ok { "" } else { ": NVMe failed" }
@@ -1736,11 +1761,13 @@ fn prove_gpt(
         (Err(_), Ok(b)) => (&disk.backup_parts, b),
         _ => return passed,
     };
-    let shown = if marked {
-        alloc::format!("{}", h.disk)
-    } else {
-        alloc::string::String::from("not shown (no mark of the system's tests)")
-    };
+    let shown = core::fmt::from_fn(|f| {
+        if marked {
+            write!(f, "{}", h.disk)
+        } else {
+            f.write_str("not shown (no mark of the system's tests)")
+        }
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: GPT: disk {shown}, usable blocks {}-{}, {} entries of {} B, {n} in use",
@@ -1824,17 +1851,18 @@ fn prove_io(
     );
     // A read past the end must fail with "LBA out of range", not succeed or hang. DNR is not
     // asked for: no status requires it (L5).
-    let past_end = |c: &mut Nvme| -> Result<(bool, alloc::string::String), Fault> {
+    let past_end = |c: &mut Nvme| {
         let past = read(c, ns.blocks, 1)?;
         let refused = past.status.is(&nvme::LBA_OUT_OF_RANGE);
-        Ok((
+        Ok::<_, Fault>((
             refused,
-            alloc::format!(
-                "a read at LBA {} (past the end) failed with status type {} code {:#x} (LBA out of range: {refused})",
-                ns.blocks,
-                past.status.kind,
-                past.status.code
-            ),
+            core::fmt::from_fn(move |f| {
+                write!(
+                    f,
+                    "a read at LBA {} (past the end) failed with status type {} code {:#x} (LBA out of range: {refused})",
+                    ns.blocks, past.status.kind, past.status.code
+                )
+            }),
         ))
     };
     let Some(span) = writes else {
@@ -1874,23 +1902,24 @@ fn prove_io(
     let same = data.to_bytes().get(0..512) == Some(&block[..]);
     let round_trip = wrote.status.ok() && flushed.status.ok() && back.status.ok() && same;
     // Which step failed, if one did (finding P1 of TASKS item 59).
-    let failed_step = [
+    let failed = [
         ("the write", wrote),
         ("the flush", flushed),
         ("the read", back),
     ]
     .into_iter()
-    .find(|(_, c)| !c.status.ok())
-    .map(|(step, c)| {
-        alloc::format!(
+    .find(|(_, c)| !c.status.ok());
+    let failed_step = core::fmt::from_fn(|f| match failed {
+        Some((step, c)) => write!(
+            f,
             " ({})",
             nvme::StepFault {
                 step,
                 fault: Fault::Status(c.status)
             }
-        )
-    })
-    .unwrap_or_default();
+        ),
+        None => Ok(()),
+    });
     let (refused, words) = past_end(c)?;
     let ok = round_trip && refused;
     let _ = writeln!(
@@ -1941,23 +1970,24 @@ fn queue_order(online: &[CpuIndex]) -> (Vec<CpuIndex>, Vec<CpuIndex>) {
 
 /// The processors no MSI can reach, by name, for the per-processor line (review finding N1 of
 /// 2026-11-14): the first 16, then how many more. Empty when there are none.
-fn left_out_text(left_out: &[CpuIndex]) -> alloc::string::String {
-    let mut text = alloc::string::String::new();
-    if left_out.is_empty() {
-        return text;
-    }
-    let _ = write!(
-        text,
-        "; {} left out, which no MSI reaches without interrupt remapping:",
-        left_out.len()
-    );
-    for (i, cpu) in left_out.iter().take(16).enumerate() {
-        let _ = write!(text, "{}{}", if i == 0 { " " } else { ", " }, cpu.named());
-    }
-    if left_out.len() > 16 {
-        let _ = write!(text, " and {} more", left_out.len() - 16);
-    }
-    text
+fn left_out_text(left_out: &[CpuIndex]) -> impl core::fmt::Display {
+    core::fmt::from_fn(move |text| {
+        if left_out.is_empty() {
+            return Ok(());
+        }
+        write!(
+            text,
+            "; {} left out, which no MSI reaches without interrupt remapping:",
+            left_out.len()
+        )?;
+        for (i, cpu) in left_out.iter().take(16).enumerate() {
+            write!(text, "{}{}", if i == 0 { " " } else { ", " }, cpu.named())?;
+        }
+        if left_out.len() > 16 {
+            write!(text, " and {} more", left_out.len() - 16)?;
+        }
+        Ok(())
+    })
 }
 
 /// For each processor `k` (by position in `cpus`, which is [`queue_order`]'s) while the
@@ -2288,9 +2318,12 @@ fn prove_per_cpu(
                 .is_some_and(|slot| crate::cpu::without_interrupts(|| slot.lock().is_some()))
         })
         .count();
-    let numbers = alloc::format!(
-        "the controller allocated {sqs} submission and {cqs} completion queues, has {vectors} MSI-X vectors, and BAR 0 holds the doorbells of {bar_queues} I/O queues; the driver keeps 2 of each"
-    );
+    let numbers = core::fmt::from_fn(|f| {
+        write!(
+            f,
+            "the controller allocated {sqs} submission and {cqs} completion queues, has {vectors} MSI-X vectors, and BAR 0 holds the doorbells of {bar_queues} I/O queues; the driver keeps 2 of each"
+        )
+    });
     // A valid controller with no pair, vector or doorbell past the driver's two gives no
     // processor a queue of its own: not proven, and nothing wrong (the coordinating session's
     // rulings of 2026-11-14, as `irq::prove` treats an 8254 that does not count).
@@ -2385,30 +2418,32 @@ fn prove_per_cpu(
         let ended = CPU_RESULT
             .get(c)
             .is_some_and(|r| r[2].load(Ordering::Acquire) != 0);
-        let failure = match record.and_then(|r| r.note(crate::time::monotonic_nanos())) {
-            Some(note) => alloc::format!("; {note}"),
-            None if !ended => alloc::string::String::from("; its thread had not ended"),
-            None if skipped => alloc::string::String::from(
-                "; its write was not run, although the namespace carries the mark",
-            ),
-            None if !back && !not_run => {
-                alloc::string::String::from("; its read back did not match")
+        let note = record.and_then(|r| r.note(crate::time::monotonic_nanos()));
+        let failure = core::fmt::from_fn(|f| match &note {
+            _ if mine => Ok(()),
+            Some(note) => write!(f, "; {note}"),
+            None if !ended => f.write_str("; its thread had not ended"),
+            None if skipped => {
+                f.write_str("; its write was not run, although the namespace carries the mark")
             }
-            None => alloc::string::String::new(),
-        };
+            None if !back && !not_run => f.write_str("; its read back did not match"),
+            None => Ok(()),
+        });
         let _ = writeln!(
             com1,
             "intuence-kernel: NVMe: {}: {r} reads through its own queue pair, {m} of {} blocks match, its write {}, {interrupts} interrupts on CPU {cpu}, the longest command {longest} us{}{}",
             cpu.named(),
             8 * CPU_READS,
-            if not_run && no_span {
-                alloc::string::String::from("not run (no mark of the system's tests)")
-            } else if not_run {
-                alloc::string::String::from("not run")
-            } else {
-                alloc::format!("read back {back}")
-            },
-            if mine { "" } else { &failure },
+            core::fmt::from_fn(|f| {
+                if not_run && no_span {
+                    f.write_str("not run (no mark of the system's tests)")
+                } else if not_run {
+                    f.write_str("not run")
+                } else {
+                    write!(f, "read back {back}")
+                }
+            }),
+            failure,
             if mine { "" } else { ": NVMe failed" }
         );
     }
@@ -2508,9 +2543,10 @@ fn prove_x2apic(com1: &mut Console, online: &[CpuIndex], cpus: &[CpuIndex]) -> b
             com1,
             "intuence-kernel: x2APIC: {} is above 255, which a compatibility-format MSI address cannot carry (refused {refused}); its NVMe MSI-X entry {entry} holds only remappable handle {}, whose IRTE sends vector {:#x} to destination {apic_id} after checking source ID {:#06x}: {routed}; {interrupts} NVMe interrupts arrived there, and its threads blocked {blocks} times for a completion and were woken {wakes} times by an interrupt taken there; consistent {mine}{}",
             cpu.named(),
-            irte.map_or(alloc::string::String::from("none"), |i| alloc::format!(
-                "{i}"
-            )),
+            core::fmt::from_fn(|f| match &irte {
+                Some(i) => write!(f, "{i}"),
+                None => f.write_str("none"),
+            }),
             crate::cpu::DEVICE_VECTOR,
             crate::iommu::source_id(at),
             if mine { "" } else { ": NVMe failed" }
@@ -2698,10 +2734,14 @@ pub(crate) fn prove_iommu(
         f.kind == crate::iommu::FaultKind::PageNotMapped && f.write != Some(false)
     });
     let blocked = unmapped == Ok(phys) && gone && intact && recorded;
-    let status = match second {
-        Some(s) => alloc::format!("completed with status type {} code {:#x}", s.kind, s.code),
-        None => alloc::string::String::from("did not complete"),
-    };
+    let status = core::fmt::from_fn(|f| match &second {
+        Some(s) => write!(
+            f,
+            "completed with status type {} code {:#x}",
+            s.kind, s.code
+        ),
+        None => f.write_str("did not complete"),
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: IOMMU: blocked DMA: IOVA {:#x} unmapped ({}), the same read {status}, and the page kept its canary {intact}; fault recorded: {}{}; consistent {blocked}{}",
@@ -2784,12 +2824,14 @@ pub(crate) fn prove_iommu(
             found: net_routes
         },
         crate::iommu::routing_words(),
-        wide_back.map_or(alloc::string::String::from("none"), |d| alloc::format!(
-            "{d}"
-        )),
-        no_interrupts.map_or(alloc::string::String::new(), |why| alloc::format!(
-            "; NVMe's entries not proven: {why}"
-        )),
+        core::fmt::from_fn(|f| match &wide_back {
+            Some(d) => write!(f, "{d}"),
+            None => f.write_str("none"),
+        }),
+        core::fmt::from_fn(|f| match &no_interrupts {
+            Some(why) => write!(f, "; NVMe's entries not proven: {why}"),
+            None => Ok(()),
+        }),
         if remapped { "" } else { ": IOMMU failed" }
     );
 
@@ -2817,11 +2859,13 @@ pub(crate) fn prove_iommu(
             d.mapped,
             d.mapped_ever,
             d.tables,
-            if d.identity_pages == 0 {
-                alloc::string::String::new()
-            } else {
-                alloc::format!(", {} reserved pages identity-mapped", d.identity_pages)
-            }
+            core::fmt::from_fn(|f| {
+                if d.identity_pages == 0 {
+                    Ok(())
+                } else {
+                    write!(f, ", {} reserved pages identity-mapped", d.identity_pages)
+                }
+            })
         );
     }
     let quiet = !attached_fault && !lost_before;
@@ -3087,7 +3131,7 @@ fn prove_reserved(com1: &mut Console, domain: crate::iommu::Domain, at: pci::Add
         };
         // The controller reads the page: written to the scratch blocks (zeroed first through
         // an ordinary DMA page), then read back through that page. Only with the mark.
-        let (read_words, read_ok) = match disk_lba {
+        let read_ok = match disk_lba {
             Some(lba) => {
                 plain.fill(&[0u8; PAGE as usize]);
                 let zeroed = transfer_status(true, lba, plain.bus().raw(), 8)
@@ -3100,35 +3144,35 @@ fn prove_reserved(com1: &mut Console, domain: crate::iommu::Domain, at: pci::Add
                     .ok()
                     .is_some_and(|s| s.ok());
                 let disk = plain.to_bytes();
-                let ok = zeroed
+                zeroed
                     && back
                     && if access.read {
                         sent.is_some_and(|s| s.ok()) && Some(disk) == after && read_fault.is_none()
                     } else {
                         disk == [0u8; PAGE as usize] && read_fault.is_some()
-                    };
-                let words = alloc::format!(
-                    "to LBA {lba} {}",
-                    if access.read {
-                        "carried what the page holds"
-                    } else {
-                        "was blocked and recorded"
                     }
-                );
-                (words, ok)
             }
-            None => (
-                alloc::string::String::from(
-                    "to the disk was not run, as no partition carries the mark of the system's tests",
-                ),
-                true,
-            ),
+            None => true,
         };
+        let read_words = core::fmt::from_fn(|f| match disk_lba {
+            Some(lba) => write!(
+                f,
+                "to LBA {lba} {}",
+                if access.read {
+                    "carried what the page holds"
+                } else {
+                    "was blocked and recorded"
+                }
+            ),
+            None => f.write_str(
+                "to the disk was not run, as no partition carries the mark of the system's tests",
+            ),
+        });
         // A page without the fill is as it was: the proof wrote nothing into it.
         let untouched = filled || (before.is_some() && firmware_page(page) == before);
         // No other domain reaches the page, at any address, unless the firmware names it for
         // that device too; then it maps it to itself.
-        let mut others = alloc::string::String::new();
+        let mut others = alloc::vec::Vec::new();
         let mut others_ok = true;
         for d in domains.iter().filter(|d| d.at != at) {
             let named = crate::iommu::identity_spans(d.domain)
@@ -3142,31 +3186,37 @@ fn prove_reserved(com1: &mut Console, domain: crate::iommu::Domain, at: pci::Add
                 reached.is_none()
             };
             others_ok &= fine;
-            let _ = write!(
-                others,
-                "{}{} {}",
-                if others.is_empty() { "" } else { ", " },
-                d.at,
-                match (named, reached) {
-                    (true, _) =>
-                        alloc::string::String::from("maps it too, as the firmware names it"),
-                    (false, None) => alloc::string::String::from("does not map it at any address"),
-                    (false, Some(iova)) => alloc::format!("maps it at {iova:#x}, unnamed"),
-                }
-            );
+            others.push((&d.at, named, reached));
         }
+        // Each domain as `{at} {what}`, joined by ", ", or "none": as the line had them.
+        let others = core::fmt::from_fn(|f| {
+            if others.is_empty() {
+                return f.write_str("none");
+            }
+            for (i, &(at, named, reached)) in others.iter().enumerate() {
+                let what = core::fmt::from_fn(|f| match (named, reached) {
+                    (true, _) => f.write_str("maps it too, as the firmware names it"),
+                    (false, None) => f.write_str("does not map it at any address"),
+                    (false, Some(iova)) => write!(f, "maps it at {iova:#x}, unnamed"),
+                });
+                write!(f, "{}{at} {what}", if i == 0 { "" } else { ", " })?;
+            }
+            Ok(())
+        });
         let ok = identity && as_flagged && write_ok && read_ok && untouched && others_ok;
         all &= ok;
         let _ = writeln!(
             com1,
             "intuence-kernel: IOMMU: reserved memory proof: page {page:#x} ({}, as the firmware's bits give: {as_flagged}) in the NVMe controller's domain maps to itself: {identity}; the controller's write of LBA {PROBE_LBA} into it {write_words}: {write_ok}; its read of it {read_words}: {read_ok}; {}; other domains: {}; consistent {ok}{}",
             crate::iommu::access_words(access),
-            if filled {
-                alloc::string::String::from("the page held the test step's fill")
-            } else {
-                alloc::format!("the page is unchanged: {untouched}")
-            },
-            if others.is_empty() { "none" } else { &others },
+            core::fmt::from_fn(|f| {
+                if filled {
+                    f.write_str("the page held the test step's fill")
+                } else {
+                    write!(f, "the page is unchanged: {untouched}")
+                }
+            }),
+            others,
             if ok { "" } else { ": IOMMU failed" }
         );
     }

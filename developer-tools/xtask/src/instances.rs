@@ -58,6 +58,9 @@ use std::process::Command;
 use crate::json::Json;
 use crate::{FREESTANDING_LIBS, KERNEL_PACKAGE, KERNEL_TARGET, Loader, Result, UEFI_TARGET};
 
+#[path = "kernel_stops.rs"]
+mod kernel_stops;
+
 /// A place whose calls the check allows, each with its reason, and how many calls it must hold
 /// in each kernel (in a loader, none).
 #[derive(Debug)]
@@ -131,6 +134,16 @@ pub(crate) fn check() -> Result {
                     image.what, allowed.file, allowed.line, allowed.why
                 ));
             }
+        }
+        if image.kernel {
+            // TASKS items 350 and 367: the closed list of the kernel's stops and the walk.
+            let which = if image.what == "the kernel" {
+                kernel_stops::Which::Release
+            } else {
+                kernel_stops::Which::Alpha
+            };
+            let data = kernel_stops::Data::builtin();
+            failures.extend(kernel_stops::judge(image, &insns, &calls, which, &data));
         }
         let refused: Vec<&Finding> = found.iter().filter(|f| !f.allowed()).collect();
         failures.extend(refused.iter().map(|f| format!("{}: {f}", image.what)));
@@ -1190,5 +1203,47 @@ mod tests {
             value,
             "target.x86_64-unknown-uefi.rustflags=[\"-C\",\"link-arg=/MAP:/t/a \\\"b\\\"\\\\c.map\"]"
         );
+    }
+
+    /// TASKS items 350 and 367: what the list of kernel stops is built from, for its maintainer.
+    /// It prints, in each kernel, every function's digest, every indirect site, each kind's
+    /// reach, and every located stop with the kinds of root that reach it. Run it after a change
+    /// that `check` refuses, and read each changed line again before the list takes it. The
+    /// tables are the repository's, or those `KS_STOPS`, `KS_SITES` and `KS_DIGESTS` name.
+    #[test]
+    #[ignore]
+    fn kernel_stops_dump() {
+        let read = |var: &str| {
+            std::env::var(var)
+                .ok()
+                .map(|p| std::fs::read_to_string(p).unwrap())
+        };
+        let (stops, sites, digests) = (read("KS_STOPS"), read("KS_SITES"), read("KS_DIGESTS"));
+        let builtin = kernel_stops::Data::builtin();
+        let data = kernel_stops::Data {
+            stops: stops.as_deref().unwrap_or(builtin.stops),
+            sites: sites.as_deref().unwrap_or(builtin.sites),
+            digests: digests.as_deref().unwrap_or(builtin.digests),
+        };
+        for (what, path, which) in [
+            (
+                "the kernel",
+                crate::build_kernel().unwrap(),
+                kernel_stops::Which::Release,
+            ),
+            (
+                "the alpha's kernel",
+                alpha_kernel().unwrap(),
+                kernel_stops::Which::Alpha,
+            ),
+        ] {
+            let image = Image::elf(what, &path, true).unwrap();
+            let insns = instructions(&image.listing().unwrap());
+            let calls = image.calls(&insns);
+            kernel_stops::dump(&image, &insns, &calls, which, &data);
+            for failure in kernel_stops::judge(&image, &insns, &calls, which, &data) {
+                println!("KS-JUDGE\t{failure}");
+            }
+        }
     }
 }

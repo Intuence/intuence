@@ -122,3 +122,31 @@ why: get takes any one right asked for as all of them
 --- new
                 } else if r & need.rights != 0 || need.rights == 0 {
 --- end
+
+# ---------------------------------------------------------------- the scan's refusals
+
+=== C382-T1 trust
+why: a bodiless function outside a trait, a promise with nothing behind it, which the scan must refuse rather than leave out of the count
+--- old
+struct Slot<T> {
+--- new
+fn unchecked(h: u64) -> (r: bool)
+    ensures
+        r,
+;
+
+struct Slot<T> {
+--- end
+
+=== C382-T2 trust
+why: an external function off the closed list, unverified code the scan must refuse
+--- old
+struct Slot<T> {
+--- new
+#[verifier::external]
+fn outside_verus(h: u64) -> bool {
+    h != 0
+}
+
+struct Slot<T> {
+--- end

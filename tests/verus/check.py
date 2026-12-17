@@ -225,6 +225,19 @@ def trust_problems(text):
         if trust in TRUSTED_KINDS and not trusted:
             found(f"`{name}` is {trust} without `#[verus::trusted]`", m)
         seen.add(name)
+    # A function with no body outside a trait is a promise with nothing behind it: only a trait's
+    # method may be a bare declaration, which every implementation must then prove (the
+    # coordinating session's condition of 2026-12-17). It is refused here, not merely left out of
+    # the count.
+    traits = [body_span(code, m.start()) for m in re.finditer(r"\btrait\s+\w+[^{;]*\{", code)]
+    for name, trust, _, mode, m in items(code):
+        if trust is not None or mode not in ("fn", "proof fn", "spec fn"):
+            continue
+        span = body_span(code, m.end())
+        semi = code.find(";", m.end())
+        if semi != -1 and (span is None or semi < span[0]):
+            if not any(t is not None and t[0] <= m.start() < t[1] for t in traits):
+                found(f"`{name}` is a {mode} with no body outside a trait", m)
     marks = len(TRUSTED.findall(code))
     if marks != marked:
         problems.append(f"{marks} `#[verus::trusted]` marks, {marked} of them on items the scan reads")

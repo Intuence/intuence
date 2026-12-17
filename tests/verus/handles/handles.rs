@@ -386,6 +386,37 @@ proof fn lemma_valid_distinct_slots<T>(t: &HandleTable<T>, h1: u64, h2: u64)
     }
 }
 
+/// A slot's step, taken from `before` to `a`, is still taken in `b` when `b` is `a` with another
+/// slot `i` removed: the slot is as it was, and the free list kept its old entries and gained at
+/// most `i`.
+proof fn lemma_stepped_kept<T>(a: &HandleTable<T>, b: &HandleTable<T>, before: &HandleTable<T>, j: int, i: int)
+    requires
+        a.stepped(before, j),
+        b.keeps_others(a, i),
+        b.free_grows(a),
+        b.free@.len() <= a.free@.len() + 1,
+        b.free@.len() == a.free@.len() + 1 ==> b.free@.last() == i as u32,
+        j != i,
+        0 <= i < 0x1_0000_0000,
+        0 <= j < 0x1_0000_0000,
+    ensures
+        b.stepped(before, j),
+{
+    assert(b.slots@[j] == a.slots@[j]);
+    if a.free@.contains(j as u32) {
+        let m = choose|m: int| 0 <= m < a.free@.len() && a.free@[m] == j as u32;
+        assert(b.free@[m] == j as u32);
+    } else {
+        assert forall|m: int| 0 <= m < b.free@.len() implies b.free@[m] != j as u32 by {
+            if m < a.free@.len() {
+                assert(b.free@[m] == a.free@[m]);
+            } else {
+                assert(b.free@[m] == i as u32);
+            }
+        }
+    }
+}
+
 impl<T> HandleTable<T> {
     /// The invariant, Kani's own (the specification's section 1), for every size.
     pub closed spec fn inv(&self) -> bool {
@@ -850,6 +881,10 @@ impl<T: Typed> HandleTable<T> {
         }
         self.live -= 1;
         proof {
+            if before.slots@[index as int].generation < LAST_GENERATION {
+                assert(self.free@[self.free@.len() - 1] == index as u32);
+                assert(self.free@.contains(index as u32));
+            }
             lemma_count_update(before.slots@, index as int, self.slots@[index as int], before.slots@.len() as int);
             assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
             assert forall|k: int| 0 <= k < self.free@.len() implies (#[trigger] self.free@[k] as int)
@@ -1011,8 +1046,9 @@ impl<T: Typed> HandleTable<T> {
                         assert(!before.bad_at(list@, need, k));
                         assert(list@[k] != handle);
                         lemma_valid_distinct_slots(&before, list@[k], handle);
+                        lemma_split_bits(list@[k]);
                         assert(prior.stepped(&before, slot_of(list@[k])));
-                        assert(self.slots@[slot_of(list@[k])] == prior.slots@[slot_of(list@[k])]);
+                        lemma_stepped_kept(&prior, self, &before, slot_of(list@[k]), slot_of(handle));
                     } else {
                         // This one: 3.6's step from `prior`, whose slot is `before`'s.
                         assert(prior.slots@[slot_of(handle)] == before.slots@[slot_of(handle)]);

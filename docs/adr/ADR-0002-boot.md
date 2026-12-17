@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Accepted** on 2026-11-07, under the owner's instruction of 2026-11-07 to finalise the design with the recommended options (B1–B8 as written, boot info 0.3, and B7 as decided below). B7's default was changed by Amendment 1, accepted by the owner on 2026-11-10 (decision sheet item 78). B5 gained one line on the SPCR's UART before a halt after a failed `ExitBootServices` by Amendment 2, accepted by the owner on 2026-11-21 (decision sheet item 342) and built by TASKS item 112 the same day, under QEMU only. Amendment 3, accepted by the owner on 2026-11-21 (decision sheet item 344), lets a bench build, and only a bench build, call `ResetSystem` after `ExitBootServices`; built by TASKS item 116 the same day, under QEMU only. Amendment 4, accepted by the owner on 2026-11-21 (decision sheet item 345), lets a bench build also reset the machine through the FCH's reset port and a triple fault, with no firmware code; three refinements to it were accepted the same day (decision sheet item 346); built by TASKS item 121 the same day, with item 346's refinements, under QEMU only. Two further reads before the call and one reworded line were added to Amendment 4 on 2026-11-22 (decision sheet item 348). Amendment 5, accepted by the owner on 2026-11-22 (decision sheet item 347), gives a bench build a minimal-program mode whose only reset after the call is a triple fault; the owner clarified the same day that it triple-faults after every successful call (decision sheet item 349). Both were built by TASKS item 128 the same day, under QEMU only, and rental G ran the minimal mode on a bench server the same day (`docs/research/2026-11-22-rental-g-findings.md`). Amendment 6, accepted by the owner on 2026-11-22 (decision sheet item 352), gives a bench build a bisection mode: the full loader's work with the OS-defined memory types left out, and Amendment 5's resets. It was built by TASKS item 131 the same day, under QEMU only, and rental H ran it on a bench server the same day (`docs/research/2026-11-22-rental-h-findings.md`). Amendment 7, accepted by the owner on 2026-11-22 (decision sheet item 353), changes B3 for every loader: the boot info and the kernel stack are allocated as `EfiLoaderData`, and the loader's translated map still names them. It was built by TASKS item 133 the same day, under QEMU only, and has not run on a machine (item 354). |
-| Date | 2026-11-07; Amendment 1 2026-11-10; Amendment 2 2026-11-21; Amendment 3 2026-11-21; Amendment 4 2026-11-21; boot info 0.6 accepted 2026-11-10 and built 2026-11-11 (B4) |
+| Date | 2026-11-07; Amendment 1 2026-11-10; Amendment 2 2026-11-21; Amendment 3 2026-11-21; Amendment 4 2026-11-21; Amendment 9 2026-12-17; boot info 0.6 accepted 2026-11-10 and built 2026-11-11 (B4) |
 | Owner decisions still open | None. B7, carried over from ADR-0001, was decided on 2026-11-07 and amended on 2026-11-10. |
 | Implements | CLAUDE.md §19 (UEFI boot chain), §20 (boot manager, later), §58 (Secure Boot), VNBF §8.1 (chain of trust) |
 | Code | `boot/info` (`intuence-boot-info`), `boot/uefi` (`intuence-boot-uefi`), `framekernel/`, `developer-tools/vnbf-pack` |
@@ -417,3 +417,74 @@ The kernel is never entered, as in every bench mode, so no kernel reads a boot i
 - **The executable segment takes no more memory than its pages in the file.** The rest would be executable memory that no page of the file holds, which no entry could list. `vnbf-format` refuses it with F4's other rules on that segment.
 
 F4's words are unchanged. The coordinating session accepted the three on 2026-12-03, as built.
+
+## Amendment 9 (Accepted, 2026-12-17, by the Founder session under item 440): a refused start stays, with its reason on the screen
+
+*Accepted by the Founder session under owner item 440 on 2026-12-17, with TASKS item 373's plan, the coordinating session's answers to its questions, and the clause on real computers below. Built by TASKS item 373, under QEMU only.*
+
+**Change to how a refusal ends before `ExitBootServices`.** Until now every refusal before the call returned its status to the firmware. In every loader that is not a bench build, a refusal now ends so:
+
+1. Its reason is written, as before (`intuence-boot: …`).
+2. The loader disarms the firmware's watchdog: `SetWatchdogTimer` with a timeout of 0, no data, and a code of its own above 0xFFFF.
+3. If that returns `EFI_SUCCESS`, or `EFI_UNSUPPORTED` (the system has no watchdog), the loader writes two lines under the reason and halts with interrupts masked (`cli; hlt`). No firmware code runs again.
+4. If not, or if the boot-services table or that member is missing, it writes one line naming what it got and returns the refusal's status, as before.
+
+The two lines are the HCI Architect session's words, accepted by the Founder session:
+
+```text
+This start has stopped, for the reason above. Nothing more will happen here.
+Close this window, or leave full screen. The start file then says what to do.
+```
+
+They have no `intuence-boot: ` before them. So the record's last line of the loader's own is still the reason, which the start files quote (TASKS item 374), and they hold no stop line's words.
+
+- **Every refusal has written its reason.** The loader makes a refusal only through the function that writes its line, and writes the closing lines only under a line already written. Seven paths returned a status with no line before; each now says why.
+- **A panic before `ExitBootServices`** ends the same way, under the panic's own words. After the call, the panic handler is unchanged.
+- **Unchanged:**
+  - a system table or a console that cannot be used still returns at once, since there is nothing to show the reason on;
+  - bench builds return as before (Amendments 3 to 6);
+  - every path after `ExitBootServices` (B5 and Amendment 2).
+
+**This is the development snapshot's ending, for QEMU only.**
+- **Under QEMU,** a refusal that returns lands in the firmware's shell, which clears the reason from the screen (QA's report 8, fault 1).
+- **On a real computer,** a hold would stop the firmware from trying its other boot options, so a person with another operating system next would have to turn the machine off.
+- **So before any build meant for a real computer,** a refusal instead waits for a key with the watchdog disarmed, then returns its status to the firmware, and the screen says so. That is TASKS item 384: a condition on the first build for real hardware, not on the alpha.
+
+**Why** (UEFI 2.11, read in the local copy; PDF page = printed + 84):
+- **§3.1.1:** when a boot option returns, the boot manager goes on to the next one in `BootOrder`. QEMU's firmware lists its own shell among them.
+- **§3.1.2:** the boot manager arms the watchdog for 5 minutes before it starts a boot image, and disarms it if the image returns.
+- **§7.5.1:** an image may disable the watchdog, with a timeout of 0. If the watchdog expires, the machine is reset.
+
+So a loader that stayed without disarming it would be reset, refuse again, and do so in a circle.
+
+**Alternatives.**
+
+| | Why not |
+|---|---|
+| Return as before | The firmware's shell clears the reason, and a tester sees only its prompt |
+| Stay without disarming the watchdog | The machine resets within 5 minutes and refuses again, in a circle |
+| Wait for a key, then return | Under QEMU a key brings the shell back. Right for real computers: TASKS item 384 |
+| Turn the machine off with `ResetSystem` | Amendment 3 keeps `ResetSystem` to bench builds, and the window would close with the reason in it |
+
+**Performance cost (ADR-0018 V3).** None, by construction: the code runs only on paths that end in a refusal.
+
+**Threat model (§58).**
+- After the reason, the loader makes one firmware call, `SetWatchdogTimer`, a boot service an image may call. It then masks interrupts and halts, so no firmware code runs, and it never calls `ResetSystem`.
+- A rejected kernel ends the same way: nothing unverified starts, and nothing falls back to another path.
+- Whoever can change the kernel on the ESP can already stop the start, so staying gives no one more than that.
+
+**Tests.**
+- **Host tests** (`boot/uefi/src/ending.rs`):
+  - the two lines' widths;
+  - a refusal's reason, and a panic's words, before the closing lines;
+  - the ending for each status `SetWatchdogTimer` can return;
+  - the type that keeps the closing lines under a reason.
+- **`cargo xtask boot-alpha`:** its two boots on processors below the baseline also require the closing lines right under the reason, and nothing after them for 15 s.
+- **`cargo xtask boot-loader-hold`:** a refusal read on for 330 s, past the watchdog: no reset and no second start. `package.yml` runs it in its pinned-QEMU Linux job alone, where the loader changes.
+- **Control C2:** the loader with its disarming left out fails that check, with the reset about 5 minutes in.
+
+**Code (built by TASKS item 373, under QEMU only).**
+- `boot/uefi/src/ending.rs`: the lines, the ending, and the types that keep the order.
+- `boot/uefi/src/main.rs`: the endings, the panic handler, and the seven reasons.
+- `boot/uefi/src/protocols.rs`: `SetWatchdogTimer`'s type.
+- `developer-tools/xtask/src/alpha.rs`, one dispatch line in xtask's `main.rs`, and `package.yml`'s step.

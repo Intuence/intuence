@@ -833,13 +833,15 @@ impl Tester<'_> {
 
     /// TASKS item 373: in a window, a processor that the loader refuses before the system starts keeps the loader's
     /// reason on the screen, and the firmware never comes back after it. [`HELD`] after the refusal, the record has
-    /// the loader's two closing lines and none of the firmware's after-return lines, and two pictures of the screen
-    /// [`APART`] apart are the same and of more than one colour. Closing the window, as `quit` on QEMU's monitor does,
-    /// then gives the processor's rows, with nothing left running. The window is QEMU's `-display none`, which a
-    /// stand-in first in `PATH` gives QEMU in place of the one the start file chose ([`stand_in`]), so the case runs
-    /// where no window can be shown.
+    /// the loader's two closing lines and none of the firmware's after-return lines, the terminal has none of the
+    /// start file's rows yet (the plan's answer Q5 (a)), and two pictures of the screen [`APART`] apart are the same
+    /// and of more than one colour. Closing the window, as `quit` on QEMU's monitor does, then gives the processor's
+    /// rows, with nothing left running. The window is QEMU's `-display none`, which a stand-in first in `PATH` gives
+    /// QEMU in place of the one the start file chose ([`stand_in`]), so the case runs where no window can be shown.
     #[cfg(unix)]
     fn holds_a_refusal_in_a_window(&self) -> Result {
+        // The first of the processor's rows.
+        const LACKS: &str = "says the processor it was given lacks what ";
         let monitor = SecondMonitor::new();
         let bin = stand_in(&self.said.with_file_name("stand-in"), &monitor.args()?)?;
         let what = format!("in a window, QEMU's processor {BELOW_THE_BASELINE}");
@@ -863,6 +865,10 @@ impl Tester<'_> {
                 if let Some(line) = alpha::FIRMWARE_AFTER.iter().find(|line| log.contains(**line)) {
                     return Err(format!("the firmware came back after the refusal: its record has {line:?}"));
                 }
+                // TASKS item 373's answer Q5 (a): in a window, the terminal does not speak until the window is closed.
+                if start.words().contains(LACKS) {
+                    return Err("the start file gave the processor's rows before its window was closed".into());
+                }
                 let pictures = [self.said.with_file_name("held-1.ppm"), self.said.with_file_name("held-2.ppm")];
                 let image = monitor.look(&pictures[0], |_| Ok(()))?;
                 thread::sleep(APART);
@@ -882,7 +888,7 @@ impl Tester<'_> {
                 if status.code() != Some(0) {
                     return Err(format!("it ended with {status} once its window was closed"));
                 }
-                if !start.words().contains("says the processor it was given lacks what ") {
+                if !start.words().contains(LACKS) {
                     return Err("it did not give the processor's rows".into());
                 }
                 start.left_nothing("its window was closed")

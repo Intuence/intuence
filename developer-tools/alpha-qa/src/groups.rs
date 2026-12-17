@@ -621,9 +621,21 @@ fn start_group(
         ),
     )?;
     timing(cx, &seens)?;
-    pages(cx, &headless, ", without a window", true)?;
+    pages(
+        cx,
+        &headless,
+        ", without a window",
+        true,
+        Examples::AS_BUILT,
+    )?;
     for (n, seen) in seens.iter().enumerate() {
-        pages(cx, seen, &format!(", start {}", n + 1), false)?;
+        pages(
+            cx,
+            seen,
+            &format!(", start {}", n + 1),
+            false,
+            Examples::AS_BUILT,
+        )?;
     }
     record_checks(cx, first)?;
     host_safety(cx, first)?;
@@ -725,7 +737,7 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             if seen.qemu_left { "QEMU was still there" } else { "no QEMU of ours is left" }
         ),
     )?;
-    pages(cx, &seen, ", in a window", false)?;
+    pages(cx, &seen, ", in a window", false, Examples::AS_BUILT)?;
     // F2: ended while it starts, by its window and by Control+C.
     let mut broken_off = 0;
     for (label, how, words) in [
@@ -1488,7 +1500,13 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         )?;
         return Ok(());
     }
-    pages(cx, &seen, &format!(", {label}"), false)?;
+    pages(
+        cx,
+        &seen,
+        &format!(", {label}"),
+        false,
+        Examples::planted(&names),
+    )?;
     let Some(last) = seen
         .last
         .as_ref()
@@ -1670,9 +1688,100 @@ fn d2(rows_there: bool, last_page_seen: bool, raced: bool) -> (Outcome, &'static
     }
 }
 
+/// What each example program's row on the last page should read (TASKS item 375). The package
+/// as it is shows both working. A file built with `fail-seven`, `fail-isolation` or
+/// `fail-messages` shows the example that its plant makes fail as failed, and D5 holds it to that
+/// (report 8: D5 said FAILED there, where E6, the test for those files, passed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Examples {
+    /// The isolation example's check is planted to fail.
+    isolation_fails: bool,
+    /// The messages example's check is planted to fail.
+    messages_fails: bool,
+}
+
+impl Examples {
+    /// The package as it is: neither example is planted to fail.
+    const AS_BUILT: Self = Self {
+        isolation_fails: false,
+        messages_fails: false,
+    };
+
+    /// What the plants named make the examples show.
+    fn planted(names: &[String]) -> Self {
+        let has = |n: &str| names.iter().any(|m| m == n);
+        Self {
+            isolation_fails: has("fail-seven") || has("fail-isolation"),
+            messages_fails: has("fail-seven") || has("fail-messages"),
+        }
+    }
+}
+
+/// An example's row on the last page when its check failed, in the screens' page's words.
+const EXAMPLE_FAILED: &str = "FAILED. It did not show what it should. The system went on.";
+/// The isolation example's row when it worked.
+const ISOLATION_WORKED: &str = "Worked. One example program could not change another's memory.";
+/// The messages example's row when it worked.
+const MESSAGES_WORKED: &str = "Worked. Two example programs talked, and every answer was right.";
+
+/// D5 for one start: the two example programs' results, each whole and once in the record and
+/// saying "works", and their rows on the last page as the file was built to show. A plant changes
+/// only the tally, not the programs, so the record says "works" either way (report 8's
+/// `fail-isolation` record). Gives whether D5 passed, and its words.
+fn d5(log: &Record, rows: &[(String, String)], want: Examples) -> (bool, String) {
+    let isolation = log.count(record::ISOLATION);
+    let messages = log.count(record::MESSAGES);
+    let works = |prefix: &str| {
+        log.last_after(prefix)
+            .is_some_and(|w| w.starts_with("works"))
+    };
+    let row = |name: &str| {
+        rows.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, t)| t.as_str())
+            .unwrap_or("")
+    };
+    let expected = |fails: bool, worked: &'static str| if fails { EXAMPLE_FAILED } else { worked };
+    let passed = isolation == 1
+        && messages == 1
+        && works(record::ISOLATION)
+        && works(record::MESSAGES)
+        && row("Isolation") == expected(want.isolation_fails, ISOLATION_WORKED)
+        && row("Messages") == expected(want.messages_fails, MESSAGES_WORKED);
+    let planted: Vec<&str> = [
+        (want.isolation_fails, "Isolation"),
+        (want.messages_fails, "Messages"),
+    ]
+    .iter()
+    .filter(|(fails, _)| *fails)
+    .map(|(_, name)| *name)
+    .collect();
+    let words = format!(
+        "in the record {isolation} isolation result and {messages} messages result; on the last page Isolation {:?}, Messages {:?}{}",
+        row("Isolation"),
+        row("Messages"),
+        if planted.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; as this file was built to show: {} planted to fail",
+                planted.join(" and ")
+            )
+        }
+    );
+    (passed, words)
+}
+
 /// D1 to D5 for one start. `ends_by_itself` says it is a headless start, whose last page
-/// stands less than a second before the start file ends QEMU.
-fn pages(cx: &mut Context<'_>, seen: &Seen, label: &str, ends_by_itself: bool) -> Result<()> {
+/// stands less than a second before the start file ends QEMU. `want` says what the examples'
+/// rows should read (D5).
+fn pages(
+    cx: &mut Context<'_>,
+    seen: &Seen,
+    label: &str,
+    ends_by_itself: bool,
+    want: Examples,
+) -> Result<()> {
     let first = seen.first.as_ref().map(|s| cx.screens.check_first(&s.rows));
     let last = seen.last.as_ref().map(|s| cx.screens.check_last(&s.rows));
     match &first {
@@ -1754,27 +1863,8 @@ fn pages(cx: &mut Context<'_>, seen: &Seen, label: &str, ends_by_itself: bool) -
         let rows = seen.first.as_ref().map_or(&[][..], |s| &s.rows[..]);
         let (outcome, words) = page_one_marks(&seen.record, rows, marks);
         cx.add(&format!("D4, page 1's marks{label}"), outcome, words)?;
-        let isolation = seen.record.count(record::ISOLATION);
-        let messages = seen.record.count(record::MESSAGES);
-        let works = |prefix: &str| {
-            seen.record
-                .last_after(prefix)
-                .is_some_and(|w| w.starts_with("works"))
-        };
-        let row = |name: &str| {
-            page.rows
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, t)| t.as_str())
-                .unwrap_or("")
-        };
-        cx.check(
-            &format!("D5{label}"),
-            isolation == 1 && messages == 1 && works(record::ISOLATION) && works(record::MESSAGES)
-                && row("Isolation") == "Worked. One example program could not change another's memory."
-                && row("Messages") == "Worked. Two example programs talked, and every answer was right.",
-            format!("in the record {isolation} isolation result and {messages} messages result; on the last page Isolation {:?}, Messages {:?}", row("Isolation"), row("Messages")),
-        )?;
+        let (passed, words) = d5(&seen.record, &page.rows, want);
+        cx.check(&format!("D5{label}"), passed, words)?;
     } else {
         for test in ["D4", "D4, page 1's marks"] {
             cx.add(
@@ -3274,5 +3364,60 @@ mod tests {
         );
         assert!(MANIFEST[at..].starts_with("a3da613e"));
         assert_eq!(manifest_flip("# comments only\n"), None);
+    }
+
+    /// The rows of a last page's two examples, as `screens::Last` holds them.
+    fn example_rows(isolation: &str, messages: &str) -> Vec<(String, String)> {
+        vec![
+            ("Isolation".to_owned(), isolation.to_owned()),
+            ("Messages".to_owned(), messages.to_owned()),
+        ]
+    }
+
+    #[test]
+    fn d5_holds_each_example_to_what_the_file_was_built_to_show() {
+        // Report 8 (TASKS item 375): a file built with `fail-isolation` keeps the programs' own
+        // "works" lines in its record, as its record showed, and its last page shows the planted
+        // example as failed. D5 said FAILED there, where E6, the test for that file, passed.
+        let record = Record::parse(
+            concat!(
+                "intuence-kernel: user mode: write: isolation: result: works. B could not change A's number, and A went on.\n",
+                "intuence-kernel: user mode: write: messages: result: works. 3 messages went out, and 3 right answers came back.\n",
+            )
+            .as_bytes(),
+        );
+        let planted = example_rows(EXAMPLE_FAILED, MESSAGES_WORKED);
+        let isolation = Examples::planted(&["fail-isolation".to_owned()]);
+        let (passed, words) = d5(&record, &planted, isolation);
+        assert!(passed, "{words}");
+        assert!(words.contains("Isolation planted to fail"), "{words}");
+        // A control: the package as it is never passes with a FAILED row.
+        assert!(!d5(&record, &planted, Examples::AS_BUILT).0);
+        // A control: a plant that did not take, both rows "Worked", fails.
+        let as_built = example_rows(ISOLATION_WORKED, MESSAGES_WORKED);
+        assert!(!d5(&record, &as_built, isolation).0);
+        assert!(d5(&record, &as_built, Examples::AS_BUILT).0);
+        // `fail-seven` plants both, `fail-messages` the other, and no other plant either.
+        let both = Examples::planted(&["fail-seven".to_owned()]);
+        assert!(d5(&record, &example_rows(EXAMPLE_FAILED, EXAMPLE_FAILED), both).0);
+        assert!(!d5(&record, &planted, both).0);
+        let messages = Examples::planted(&["fail-messages".to_owned()]);
+        assert!(
+            d5(
+                &record,
+                &example_rows(ISOLATION_WORKED, EXAMPLE_FAILED),
+                messages
+            )
+            .0
+        );
+        assert_eq!(
+            Examples::planted(&["fail-one".to_owned()]),
+            Examples::AS_BUILT
+        );
+        // The record must still say "works", whole and once, either way.
+        let missing = Record::parse(
+            b"intuence-kernel: user mode: write: messages: result: works. 3 messages went out.\n",
+        );
+        assert!(!d5(&missing, &planted, isolation).0);
     }
 }

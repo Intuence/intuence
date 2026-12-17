@@ -292,6 +292,12 @@ is for QA alone, and is never published.
 | `never-ending` | E11 | the rasterizer's check never ends |
 | `kvm` | D3 | the record and the pages as if under KVM |
 
+D1 to D5 are read on each of these files' last pages too. On a file whose plant makes an example
+fail (`fail-seven` both, `fail-isolation` and `fail-messages` one each), D5 holds that example's
+row to the screens' page's words for a failed example, "FAILED. It did not show what it should.
+The system went on.", and the other to its "Worked" sentence. The record must still say "works"
+for both, whole and once: a plant changes only the tally, not the programs (TASKS item 375).
+
 E11 reads TASKS item 264's begin lines (`intuence-kernel: begins: `, with a run's names joined by
 "; "): the last must name the rasterizer alone. D9 above 1280 by 800 reads item 264's reason in
 the record: a result that ends ", as expected here.", and one `alpha: FAILED: ` row for each

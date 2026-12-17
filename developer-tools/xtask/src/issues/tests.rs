@@ -983,6 +983,8 @@ struct FakeGithub {
     find_errors: BTreeSet<u64>,
     /// Numbers whose direct reads answer 404 so many times before they show the issue.
     find_late: BTreeMap<u64, usize>,
+    /// The repository the fake serves, when not [`REPOSITORY`] (TASKS item 364's tests).
+    home: Option<&'static str>,
 }
 
 impl FakeGithub {
@@ -1027,6 +1029,10 @@ impl FakeGithub {
         })
     }
 
+    fn home(&self) -> &'static str {
+        self.home.unwrap_or(REPOSITORY)
+    }
+
     fn of(issue: &Json, item: u32) -> bool {
         issue
             .get("body")
@@ -1039,10 +1045,11 @@ impl FakeGithub {
 impl Api for FakeGithub {
     fn get(&mut self, path: &str) -> Result<String> {
         self.gets.push(path.to_string());
-        let base = format!("repos/{REPOSITORY}/");
+        let home = self.home();
+        let base = format!("repos/{home}/");
         let rest = path
             .strip_prefix(&base)
-            .ok_or_else(|| format!("the fake serves only {REPOSITORY}, not {path}"))?;
+            .ok_or_else(|| format!("the fake serves only {home}, not {path}"))?;
         let (route, query) = rest.split_once('?').unwrap_or((rest, ""));
         match route {
             "issues" => {
@@ -1084,10 +1091,11 @@ impl Api for FakeGithub {
     }
 
     fn find(&mut self, path: &str) -> Result<Lookup> {
+        let home = self.home();
         let number: u64 = path
-            .strip_prefix(&format!("repos/{REPOSITORY}/issues/"))
+            .strip_prefix(&format!("repos/{home}/issues/"))
             .and_then(|n| n.parse().ok())
-            .ok_or_else(|| format!("the fake finds only issues of {REPOSITORY}, not {path}"))?;
+            .ok_or_else(|| format!("the fake finds only issues of {home}, not {path}"))?;
         self.finds.push(number);
         if self.find_errors.contains(&number) {
             return Err(format!(
@@ -1122,7 +1130,8 @@ impl Api for FakeGithub {
         if self.fail_at == Some(self.writes) {
             return Err("HTTP 403: secondary rate limit".into());
         }
-        let base = format!("repos/{REPOSITORY}/issues");
+        let home = self.home();
+        let base = format!("repos/{home}/issues");
         let rest = path
             .strip_prefix(&base)
             .ok_or_else(|| format!("the fake takes writes to {base} only, not {path}"))?;
@@ -1162,6 +1171,11 @@ impl Api for FakeGithub {
                     &labels,
                 );
                 let issue = with(issue, "title", field("title").ok_or("no title")?);
+                let issue = with(
+                    issue,
+                    "repository_url",
+                    Json::String(format!("https://api.github.com/repos/{home}")),
+                );
                 self.issues.push(issue);
                 if self.no_numbers {
                     return Ok("{}".into());
@@ -1826,4 +1840,269 @@ fn a_bots_issue_that_begins_with_a_marker_by_another_name_refuses_the_plan() {
         .and_then(|i| i.get("body"))
         .and_then(Json::as_str);
     assert_eq!(left, Some(persons.as_str()));
+}
+
+// ------------------------------------------------------------------ outside reports (TASKS item 364)
+
+/// This repository's address for issue `number`.
+fn report_address(number: u64) -> String {
+    format!("https://github.com/{THIS_REPOSITORY}/issues/{number}")
+}
+
+/// An outside report's bullet for issue `number`.
+fn report_bullet(number: u64) -> String {
+    format!("{REPORT_BULLET}{}", report_address(number))
+}
+
+/// The kinds the scan finds in an item made of `block`.
+fn block_problems(block: &[&str]) -> Vec<String> {
+    private_text(7, &item(block))
+}
+
+#[test]
+fn an_outside_reports_bullet_is_the_one_issue_reference_allowed() {
+    let bullet = report_bullet(12);
+    assert_eq!(outside_report(&bullet), Some(12));
+    let it = item(&["7. **A report from the form.**", &bullet]);
+    assert_eq!(private_text(7, &it), Vec::<String>::new());
+    // The body carries it as written, so GitHub links it, and links back from the report.
+    assert!(body(7, &it).contains(&bullet), "{}", body(7, &it));
+}
+
+#[test]
+fn every_other_issue_reference_stays_refused() {
+    let address = report_address(12);
+    let refused_lines = [
+        format!("{REPORT_BULLET}#12"),
+        format!("{REPORT_BULLET}{THIS_REPOSITORY}#12"),
+        format!("{REPORT_BULLET}https://github.com/o/r/issues/12"),
+        format!("{REPORT_BULLET}https://github.com/{THIS_REPOSITORY}/pull/12"),
+        format!("{REPORT_BULLET}{address}."),
+        format!("{REPORT_BULLET}{address} (the form)"),
+        format!("{REPORT_BULLET}{address}#issuecomment-1"),
+        format!("{REPORT_BULLET}`{address}`"),
+        format!("{REPORT_BULLET}{address} and {}", report_address(13)),
+        format!("{REPORT_BULLET}https://github.com/{THIS_REPOSITORY}/issues/012"),
+        format!("{REPORT_BULLET}https://github.com/{THIS_REPOSITORY}/issues/0"),
+        format!("    - **Reported in:** {address}"),
+        format!("  - **From an outside report:** {address}"),
+        format!("      - **From an outside report:** {address}"),
+        format!("    - see GH-12, {address}"),
+    ];
+    for line in &refused_lines {
+        let problems = block_problems(&["7. **A report.**", line]);
+        assert!(
+            problems.iter().any(|p| p.contains(REFERENCE)),
+            "{line:?}: {problems:?}"
+        );
+    }
+    // On the numbered line itself, the form is not a bullet under it.
+    let first = format!("7. **A report.** {}", report_bullet(12));
+    assert!(
+        block_problems(&[&first])
+            .iter()
+            .any(|p| p.contains(REFERENCE))
+    );
+    // In an entry's heading, never.
+    let mut entry = item(&["7. **A report.**"]);
+    entry.entries = lines(&[&report_bullet(12)]);
+    assert!(
+        private_text(7, &entry)
+            .iter()
+            .any(|p| p.contains(REFERENCE))
+    );
+    // The bullet spares only the reference: a mention in it is refused, and the line is then no
+    // bullet at all.
+    let mention = format!("{} @someone", report_bullet(12));
+    let problems = block_problems(&["7. **A report.**", &mention]);
+    assert!(
+        problems.iter().any(|p| p.contains("mention")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|p| p.contains(REFERENCE)),
+        "{problems:?}"
+    );
+}
+
+/// A `TASKS.md` whose item 7 came from outside reports `numbers`.
+fn reported_backlog(numbers: &[u64]) -> String {
+    let bullets: String = numbers
+        .iter()
+        .map(|n| format!("{}\n", report_bullet(*n)))
+        .collect();
+    format!(
+        "# Engineering backlog\n\n## Next, in order\n\n7. **A crash the form reported.**\n{bullets}\n## Closed items\n\n| Item | Closed | Where |\n|---|---|---|\n"
+    )
+}
+
+#[test]
+fn the_backlogs_outside_reports_are_read_in_order_and_plan_once() {
+    let text = reported_backlog(&[12, 15]);
+    assert_eq!(outside_reports(&text), vec![(7, 12), (7, 15)]);
+    let wanted = desired(&text).unwrap();
+    assert!(wanted[0].body.contains(&report_bullet(15)));
+    // A second plan against what the first wrote plans nothing.
+    let existing = vec![have(40, &wanted[0], true)];
+    assert!(plan(&wanted, &existing).unwrap().is_empty());
+}
+
+/// Issue `number` of this repository, as GitHub answers for an outside report a person opened.
+fn report_issue(number: u64) -> Json {
+    let issue = issue_json(number, "a-person", "a crash", "open", &["bug"]);
+    let issue = with(
+        issue,
+        "repository_url",
+        Json::String(format!("https://api.github.com/repos/{THIS_REPOSITORY}")),
+    );
+    let issue = with(issue, "html_url", Json::String(report_address(number)));
+    let issue = with(issue, "locked", Json::Bool(false));
+    with(
+        issue,
+        "user",
+        Json::Object(vec![
+            ("login".into(), Json::String("a-person".into())),
+            ("type".into(), Json::String("User".into())),
+        ]),
+    )
+}
+
+/// The fake as this repository, holding outside report 12 as `report` gives it.
+fn reporting(report: Option<Json>) -> FakeGithub {
+    let mut github = FakeGithub::with_labels(&["task", "bug"]);
+    github.home = Some(THIS_REPOSITORY);
+    github.issues.extend(report);
+    github
+}
+
+#[test]
+fn a_persons_report_is_linked_and_the_plan_goes_on() {
+    let mut github = reporting(Some(report_issue(12)));
+    let report = live_with(
+        &mut github,
+        THIS_REPOSITORY,
+        &reported_backlog(&[12]),
+        Some(HEAD),
+    )
+    .unwrap();
+    assert_eq!(report.written.len(), 1);
+    assert_eq!(github.finds.first(), Some(&12));
+}
+
+#[test]
+fn a_report_that_is_not_a_persons_open_issue_here_refuses_with_nothing_sent() {
+    let cases: Vec<(&str, FakeGithub)> = vec![
+        ("does not exist", reporting(None)),
+        ("was deleted", {
+            let mut github = reporting(None);
+            github.gone.insert(12);
+            github
+        }),
+        (
+            "is locked",
+            reporting(Some(with(report_issue(12), "locked", Json::Bool(true)))),
+        ),
+        (
+            "is locked",
+            reporting(Some(match report_issue(12) {
+                Json::Object(mut fields) => {
+                    fields.retain(|(k, _)| k != "locked");
+                    Json::Object(fields)
+                }
+                other => other,
+            })),
+        ),
+        (
+            "is a pull request",
+            reporting(Some(with(
+                report_issue(12),
+                "pull_request",
+                Json::Object(vec![]),
+            ))),
+        ),
+        (
+            "was not opened by a person (its author's type is Bot)",
+            reporting(Some(with(
+                report_issue(12),
+                "user",
+                Json::Object(vec![
+                    ("login".into(), Json::String("some-app[bot]".into())),
+                    ("type".into(), Json::String("Bot".into())),
+                ]),
+            ))),
+        ),
+        (
+            "was not opened by a person (its author's type is not given)",
+            reporting(Some(with(
+                report_issue(12),
+                "user",
+                Json::Object(vec![("login".into(), Json::String(BOT.into()))]),
+            ))),
+        ),
+        (
+            "is not at",
+            reporting(Some(with(
+                report_issue(12),
+                "html_url",
+                Json::String("https://github.com/someone-else/elsewhere/issues/12".into()),
+            ))),
+        ),
+        (
+            "answers as another repository's issue",
+            reporting(Some(with(
+                report_issue(12),
+                "repository_url",
+                Json::String("https://api.github.com/repos/someone-else/elsewhere".into()),
+            ))),
+        ),
+    ];
+    for (why, mut github) in cases {
+        let err = live_with(
+            &mut github,
+            THIS_REPOSITORY,
+            &reported_backlog(&[12]),
+            Some(HEAD),
+        )
+        .err()
+        .unwrap_or_default();
+        assert!(err.contains(why), "{why}: {err}");
+        assert!(err.contains("nothing was sent"), "{why}: {err}");
+        assert_eq!(github.writes, 0, "{why}");
+        assert!(
+            github.gets.is_empty(),
+            "{why}: read on after the refusal: {:?}",
+            github.gets
+        );
+    }
+}
+
+#[test]
+fn a_link_from_a_run_in_another_repository_refuses_before_any_read() {
+    let mut github = FakeGithub::with_labels(&["task"]);
+    let err = live_with(
+        &mut github,
+        REPOSITORY,
+        &reported_backlog(&[12]),
+        Some(HEAD),
+    )
+    .unwrap_err();
+    assert!(
+        err.contains("this run's repository is owner/repository"),
+        "{err}"
+    );
+    assert!(err.contains("nothing was sent"), "{err}");
+    assert!(github.finds.is_empty() && github.gets.is_empty() && github.writes == 0);
+}
+
+#[test]
+fn the_gates_count_of_reports_agrees_in_number() {
+    assert_eq!(
+        reports_in_bullets(0),
+        "0 outside reports in their own bullets"
+    );
+    assert_eq!(reports_in_bullets(1), "1 outside report in its own bullet");
+    assert_eq!(
+        reports_in_bullets(2),
+        "2 outside reports in their own bullets"
+    );
 }

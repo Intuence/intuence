@@ -3144,14 +3144,13 @@ fn prove_reserved(com1: &mut Console, domain: crate::iommu::Domain, at: pci::Add
                     .ok()
                     .is_some_and(|s| s.ok());
                 let disk = plain.to_bytes();
-                let ok = zeroed
+                zeroed
                     && back
                     && if access.read {
                         sent.is_some_and(|s| s.ok()) && Some(disk) == after && read_fault.is_none()
                     } else {
                         disk == [0u8; PAGE as usize] && read_fault.is_some()
-                    };
-                ok
+                    }
             }
             None => true,
         };

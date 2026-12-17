@@ -11,7 +11,11 @@
 //! The closing lines say "for the reason above", so they are written only under a reason: [`close`]
 //! takes a [`Said`], which only [`Said::write`] makes, after writing its line, and a [`Refusal`]
 //! holds one, made only by [`Refusal::write`]. A refusal path that wrote no reason cannot reach the
-//! closing lines.
+//! closing lines. And they are written only after the watchdog's call answered so that nothing is
+//! left to reset the machine: [`close`] takes a [`Disarmed`] too, which only [`ending`] makes, from
+//! that answer. Under `cli; hlt` a firmware whose watchdog is a timer event cannot fire it, so no
+//! boot under QEMU could show a lost disarm; the type holds it instead (the coordinating session's
+//! ruling, accepted by the Founder session under owner item 440).
 //!
 //! This is the development snapshot's ending, for QEMU. On a real computer a refusal will wait for
 //! a key and then return, so the firmware can try its other boot options (TASKS item 384).
@@ -82,19 +86,38 @@ impl Refusal {
     }
 }
 
-/// Writes [`CLOSING`] under the reason that `said` shows was written.
-pub fn close(out: &mut impl fmt::Write, said: &Said) {
-    let Said(()) = said;
+/// Writes [`CLOSING`] under the reason that `said` shows was written, once `disarmed` shows that
+/// nothing is left to reset the machine.
+///
+/// ```compile_fail
+/// // Not without a `Disarmed`, which only `ending` makes.
+/// use intuence_boot_uefi::ending::{Said, close};
+/// let mut out = String::new();
+/// let said = Said::write(&mut out, format_args!("intuence-boot: a reason"));
+/// close(&mut out, &said);
+/// ```
+pub fn close(out: &mut impl fmt::Write, said: &Said, disarmed: &Disarmed) {
+    let (Said(()), Disarmed(())) = (said, disarmed);
     for line in CLOSING {
         let _ = writeln!(out, "{line}");
     }
 }
 
+/// That `SetWatchdogTimer(0, …)` answered so that nothing is left to reset the machine: made only by
+/// [`ending`], from that answer.
+///
+/// ```compile_fail
+/// // Nothing outside this module makes one: dropping the call would mean faking its answer.
+/// let _ = intuence_boot_uefi::ending::Disarmed(());
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct Disarmed(());
+
 /// What a refusal ends in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Ending {
     /// The watchdog is off, or there is none: the loader writes [`CLOSING`] and halts.
-    Stay,
+    Stay(Disarmed),
     /// The watchdog may still be armed: the loader says so ([`HandedBack`]) and returns its
     /// refusal's status to the firmware.
     HandBack,
@@ -108,7 +131,7 @@ pub enum Ending {
 /// have been.
 pub const fn ending(disarmed: Option<Status>) -> Ending {
     match disarmed {
-        Some(Status::SUCCESS) | Some(Status::UNSUPPORTED) => Ending::Stay,
+        Some(Status::SUCCESS) | Some(Status::UNSUPPORTED) => Ending::Stay(Disarmed(())),
         _ => Ending::HandBack,
     }
 }
@@ -133,6 +156,14 @@ impl fmt::Display for HandedBack {
 mod tests {
     use super::*;
 
+    /// A `Disarmed`, as the loader gets one: from `ending`, on `SetWatchdogTimer`'s success.
+    fn disarmed() -> Disarmed {
+        let Ending::Stay(disarmed) = ending(Some(Status::SUCCESS)) else {
+            panic!("SetWatchdogTimer's success did not end in staying");
+        };
+        disarmed
+    }
+
     /// Each closing line fits the 80 columns that the alpha's texts keep to, in plain ASCII, and
     /// none begins as the loader's own lines do.
     #[test]
@@ -155,7 +186,7 @@ mod tests {
             Status::SECURITY_VIOLATION,
             format_args!("intuence-boot: kernel rejected: {}", "bad signature"),
         );
-        close(&mut out, refusal.said());
+        close(&mut out, refusal.said(), &disarmed());
         assert_eq!(refusal.status(), Status::SECURITY_VIOLATION);
         assert_eq!(
             out,
@@ -183,7 +214,7 @@ mod tests {
             &mut out,
             format_args!("\nintuence-boot: panic: {}", "at boot/uefi/src/main.rs:1:1"),
         );
-        close(&mut out, &said);
+        close(&mut out, &said, &disarmed());
         assert_eq!(
             out,
             format!(
@@ -196,8 +227,11 @@ mod tests {
     /// The loader stays only where nothing is left to reset the machine.
     #[test]
     fn it_stays_only_where_no_watchdog_is_left() {
-        assert_eq!(ending(Some(Status::SUCCESS)), Ending::Stay);
-        assert_eq!(ending(Some(Status::UNSUPPORTED)), Ending::Stay);
+        assert_eq!(ending(Some(Status::SUCCESS)), Ending::Stay(Disarmed(())));
+        assert_eq!(
+            ending(Some(Status::UNSUPPORTED)),
+            Ending::Stay(Disarmed(()))
+        );
         for left in [
             Status::INVALID_PARAMETER,
             Status::DEVICE_ERROR,

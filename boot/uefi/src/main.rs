@@ -160,14 +160,14 @@ fn refused(st: &SystemTable, out: &mut ConOut, refusal: Refusal) -> Status {
     if !refusal.status().is_error() {
         return refusal.status();
     }
-    let disarmed = disarm_watchdog(boot_services(st).ok().map(|bs| bs.misc[2]));
-    match ending::ending(disarmed) {
-        Ending::Stay => {
-            ending::close(out, refusal.said());
+    let answer = disarm_watchdog(boot_services(st).ok().map(|bs| bs.misc[2]));
+    match ending::ending(answer) {
+        Ending::Stay(disarmed) => {
+            ending::close(out, refusal.said(), &disarmed);
             halt()
         }
         Ending::HandBack => {
-            let _ = writeln!(out, "intuence-boot: {}", ending::HandedBack(disarmed));
+            let _ = writeln!(out, "intuence-boot: {}", ending::HandedBack(answer));
             refusal.status()
         }
     }
@@ -2649,9 +2649,9 @@ fn panic(info: &PanicInfo) -> ! {
         #[cfg(not(intuence_bench))]
         {
             let watchdog = PANIC_WATCHDOG.load(Ordering::Acquire);
-            let disarmed = disarm_watchdog((!watchdog.is_null()).then_some(watchdog.cast_const()));
-            if ending::ending(disarmed) == Ending::Stay {
-                ending::close(&mut out, &said);
+            let answer = disarm_watchdog((!watchdog.is_null()).then_some(watchdog.cast_const()));
+            if let Ending::Stay(disarmed) = ending::ending(answer) {
+                ending::close(&mut out, &said, &disarmed);
                 halt()
             }
         }

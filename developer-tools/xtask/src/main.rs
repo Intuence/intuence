@@ -6131,7 +6131,7 @@ fn core_pin_markers() -> Vec<String> {
         " import slots holds the address of its export in its own system.core, on a page it cannot write: true; and each of first_program's ".into(),
         "intuence-kernel: core: a Rust program made every one of system.kernel's 22 calls through system.core: 22 calls of its script, each reported through debug_report, each with the status it must give, then thread_exit: true".into(),
         "intuence-kernel: core: the hostile scripts of \"IPC and handles\", made through the stubs, gave call for call the statuses they give directly, and each process exited by itself: ".into(),
-        " IPC calls (the one call number no method has is left out: no stub can ask it): true; 49 memory calls: true".into(),
+        " IPC calls (the one call number no method has is left out: no stub can ask it): true; 60 memory calls: true".into(),
         "intuence-kernel: core: one call through system.core, as it is pinned: ".into(),
         "intuence-kernel: core: the per-call pin: a syscall in the program's own code stopped the thread, its ending naming call 1 and the address the program reported for that instruction: true; a jump to debug_report's syscall with channel_create's number stopped it, naming call 5 and the stub's address: true; a number no stub has, 9999, stopped it there too: true; and debug_report's own number with bit 32 set, 0x100000001, there too: true".into(),
         "intuence-kernel: core: the kernel's proof processes keep their range: a call from outside it was refused with a status and the process went on to its own fault: true; a call number no method has answered NOT_SUPPORTED: true".into(),

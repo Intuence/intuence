@@ -506,6 +506,24 @@ impl<T> HandleTable<T> {
         &&& self.slots@.len() <= prev.slots@.len() + 1
     }
 
+    /// Slot `i` took 3.6's step from `prev` to here: it is empty, and its generation moved to
+    /// exactly the next and it is on the free list, or it is retired (P1: no handle to it at the
+    /// generation it had is valid again).
+    pub closed spec fn stepped(&self, prev: &Self, i: int) -> bool {
+        &&& 0 <= i < prev.slots@.len()
+        &&& i < self.slots@.len()
+        &&& self.slots@[i].entry is None
+        &&& prev.slots@[i].generation < LAST_GENERATION ==> self.slots@[i].generation == prev.slots@[i].generation
+            + 1 && self.free@.contains(i as u32)
+        &&& prev.slots@[i].generation == LAST_GENERATION ==> self.retired(i)
+    }
+
+    /// The free list as it was, with at most more after it.
+    pub closed spec fn free_grows(&self, prev: &Self) -> bool {
+        &&& self.free@.len() >= prev.free@.len()
+        &&& forall|k: int| 0 <= k < prev.free@.len() ==> #[trigger] self.free@[k] == prev.free@[k]
+    }
+
     /// What `remove` did to the slot `h` named (the specification's 3.6): it is empty, and its
     /// generation moved to exactly the next and it went on the free list, or it is retired; nothing
     /// else changed but the count. So `h` is never valid again.
@@ -520,6 +538,10 @@ impl<T> HandleTable<T> {
         &&& self.live + 1 == prev.live
         &&& self.keeps_others(prev, i)
         &&& !self.valid(h)
+        &&& self.stepped(prev, i)
+        &&& self.free_grows(prev)
+        &&& self.free@.len() <= prev.free@.len() + 1
+        &&& self.free@.len() == prev.free@.len() + 1 ==> self.free@.last() == i as u32
     }
 
     /// An empty table that holds at most `limit` handles (the process's quota, P11).
@@ -726,6 +748,7 @@ impl<T: Typed> HandleTable<T> {
         &&& entries.len() == list.len()
         &&& forall|k: int| 0 <= k < list.len() ==> #[trigger] entries[k] == prev.entry_of(list[k])
         &&& forall|k: int| 0 <= k < list.len() ==> !self.valid(#[trigger] list[k])
+        &&& forall|k: int| 0 <= k < list.len() ==> #[trigger] self.stepped(prev, slot_of(list[k]))
         &&& self.live + list.len() == prev.live
         &&& self.slots@.len() == prev.slots@.len()
         &&& self.limit == prev.limit
@@ -909,9 +932,12 @@ impl<T: Typed> HandleTable<T> {
                 taken@.len() == i,
                 forall|k: int| 0 <= k < i ==> #[trigger] taken@[k] == before.entry_of(list@[k]),
                 forall|k: int| 0 <= k < i ==> !self.valid(#[trigger] list@[k]),
+                forall|k: int| 0 <= k < i ==> #[trigger] self.stepped(&before, slot_of(list@[k])),
                 forall|k: int|
                     i <= k < list@.len() ==> self.valid(#[trigger] list@[k]) && self.entry_of(list@[k])
-                        == before.entry_of(list@[k]),
+                        == before.entry_of(list@[k]) && self.slots@[slot_of(list@[k])] == before.slots@[slot_of(
+                        list@[k],
+                    )],
                 self.live_spec() + i == before.live_spec(),
                 self.slot_count() == before.slot_count(),
                 self.limit_spec() == before.limit_spec(),
@@ -927,7 +953,8 @@ impl<T: Typed> HandleTable<T> {
             taken.push(self.remove(handle, need)?);
             proof {
                 assert forall|k: int| i < k < list@.len() implies self.valid(#[trigger] list@[k])
-                    && self.entry_of(list@[k]) == before.entry_of(list@[k]) by {
+                    && self.entry_of(list@[k]) == before.entry_of(list@[k]) && self.slots@[slot_of(list@[k])]
+                    == before.slots@[slot_of(list@[k])] by {
                     assert(!before.bad_at(list@, need, i as int));
                     assert(list@[k] != handle);
                     lemma_valid_distinct_slots(&prior, list@[k], handle);
@@ -935,6 +962,19 @@ impl<T: Typed> HandleTable<T> {
                 assert forall|k: int| 0 <= k <= i implies !self.valid(#[trigger] list@[k]) by {
                     if k < i && slot_of(list@[k]) != slot_of(handle) {
                         assert(!prior.valid(list@[k]));
+                    }
+                }
+                assert forall|k: int| 0 <= k <= i implies #[trigger] self.stepped(&before, slot_of(list@[k])) by {
+                    if k < i {
+                        // An earlier slot: another slot than this one, which the remove left alone.
+                        assert(!before.bad_at(list@, need, k));
+                        assert(list@[k] != handle);
+                        lemma_valid_distinct_slots(&before, list@[k], handle);
+                        assert(prior.stepped(&before, slot_of(list@[k])));
+                        assert(self.slots@[slot_of(list@[k])] == prior.slots@[slot_of(list@[k])]);
+                    } else {
+                        // This one: 3.6's step from `prior`, whose slot is `before`'s.
+                        assert(prior.slots@[slot_of(handle)] == before.slots@[slot_of(handle)]);
                     }
                 }
             }

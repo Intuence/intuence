@@ -94,7 +94,7 @@ pub(crate) fn run(flow: Pinned<'_>, com1: &mut Console, online: &smp::Online, ts
                 write!(f, "{} CPU {index}", if i == 0 { "" } else { "," })?;
             }
             f.write_str(" (this boot gives up on CPUs 1, 2, 3 and 7); of those four, set up:")?;
-            for (i, index) in LATE.iter().filter(|index| set_up(*index)).enumerate() {
+            for (i, index) in LATE.iter().filter(|index| set_up(index)).enumerate() {
                 let is_online = online.cpus().iter().any(|cpu| cpu.get() as u64 == *index);
                 let mark = if is_online { " (online)" } else { "" };
                 write!(f, "{} CPU {index}{mark}", if i == 0 { "" } else { "," })?;

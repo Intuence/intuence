@@ -106,7 +106,7 @@ A thick arrow crosses a trust boundary. The threat models that cover them: [syst
 3. The kernel sets up its memory, interrupts and clock.
 4. It reads ACPI's tables and starts the other processors.
 5. It starts its first programs in user mode.
-6. In a test build, it then runs its own checks and reports each result on the serial console and on the screen.
+6. Every boot ends with a verdict on the kernel's own checks. They run from step 3 on, and each reports its result on the serial console and on the screen.
 
 The same steps as a diagram:
 

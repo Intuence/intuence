@@ -18,7 +18,11 @@ from html.parser import HTMLParser
 
 WORDMARK = b"\x89PNG\r\n\x1a\n" + b"\1" * 8
 ICON = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
-IMAGES = {"intuence-icon.png": "brand/icon.png", "intuence-wordmark.png": "brand/wordmark.png"}
+LAYERS = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><path d="M0 0h4" marker-end="url(#m)"/></svg>\n'
+STARTUP = b'<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="1" height="1"/></svg>\n'
+IMAGES = {"intuence-icon.png": "brand/icon.png", "intuence-wordmark.png": "brand/wordmark.png",
+          "architecture-layers.svg": "docs/assets/architecture-layers.svg",
+          "architecture-startup.svg": "docs/assets/architecture-startup.svg"}
 # The first table of PROGRESS.md, as `cargo xtask progress` writes it.
 PROGRESS = """# Progress
 
@@ -105,9 +109,10 @@ class BuildTest(unittest.TestCase):
         file.write_text(text, encoding="utf-8")
 
     def commit(self, paths, images=IMAGES):
-        for path, raw in [("brand/icon.png", ICON), ("brand/wordmark.png", WORDMARK)]:
+        for path, raw in [("brand/icon.png", ICON), ("brand/wordmark.png", WORDMARK),
+                          ("docs/assets/architecture-layers.svg", LAYERS), ("docs/assets/architecture-startup.svg", STARTUP)]:
             if not (self.root / path).exists():
-                (self.root / path).parent.mkdir(exist_ok=True)
+                (self.root / path).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / path).write_bytes(raw)
         self.write(builder.MANIFEST, json.dumps({"repository": builder.REPOSITORY, "base_url": builder.BASE_URL,
                    "google_site_verification": "test-verification", "images": images, "files": paths}))
@@ -152,8 +157,8 @@ class BuildTest(unittest.TestCase):
                 parsed = Links()
                 parsed.feed(local.read_text())
                 self.assertNotIn("script", parsed.tags)
-                # The wordmark, on the home page alone. A file's own text never becomes an image.
-                self.assertEqual(parsed.tags.count("img"), 1 if url == builder.BASE_URL else 0, url)
+                # The wordmark and the two diagrams, on the home page alone. A file's own text never becomes an image.
+                self.assertEqual(parsed.tags.count("img"), 3 if url == builder.BASE_URL else 0, url)
                 self.assertNotIn('name="robots" content="noindex"', local.read_text())
                 self.assertIn('rel="canonical" href="' + url + '"', local.read_text())
                 pending.extend(link for link in parsed.links if link.startswith(builder.BASE_URL) and not link.endswith(("sitemap.xml", "intuence-icon.png", builder.STYLE_NAME)))
@@ -244,14 +249,18 @@ class BuildTest(unittest.TestCase):
             self.assertNotIn("Origin OS", shown)
             self.assertNotIn("Arnava", shown)
 
-    def test_only_the_two_listed_images_are_published_and_each_is_what_it_says(self):
+    def test_only_the_listed_images_are_published_and_each_is_what_it_says(self):
         self.write("README.md", "public")
         self.commit(["README.md"])
         self.build()
         self.assertEqual((self.output / "intuence-wordmark.png").read_bytes(), WORDMARK)
         self.assertEqual((self.output / "intuence-icon.png").read_bytes(), ICON)
+        # TASKS item 377: the diagrams are docs/assets/'s own bytes, published as committed.
+        self.assertEqual((self.output / "architecture-layers.svg").read_bytes(), LAYERS)
+        self.assertEqual((self.output / "architecture-startup.svg").read_bytes(), STARTUP)
         published = {p.relative_to(self.output).as_posix() for p in self.output.rglob("*") if p.is_file() and p.suffix != ".html"}
-        self.assertEqual(published, {"intuence-icon.png", "intuence-wordmark.png", "sitemap.xml", ".nojekyll", builder.STYLE_NAME})
+        self.assertEqual(published, {"intuence-icon.png", "intuence-wordmark.png", "architecture-layers.svg", "architecture-startup.svg",
+                                     "sitemap.xml", ".nojekyll", builder.STYLE_NAME})
         self.assertEqual((self.output / builder.STYLE_NAME).read_text(), builder.STYLE)
 
         self.output = Path(self.temp.name) / "refused"
@@ -261,6 +270,13 @@ class BuildTest(unittest.TestCase):
         (self.root / "brand/other.webp").write_bytes(b"RIFF\x04\0\0\0WEBP")
         bad = [{}, None, {"intuence-icon.png": "brand/icon.png"}, {**IMAGES, "more.png": "brand/icon.png"}, {**IMAGES, "intuence-icon.png": 1}]
         bad += [{**IMAGES, "intuence-icon.png": "brand/" + name} for name in ["link.png", "large.png", "page.png", "absent.png", "other.webp"]]
+        # An SVG that is not one, and SVGs that could load or run something when a reader opens them on their own.
+        planted = {"script.svg": b'<svg ><script>alert(1)</script></svg>', "handler.svg": b'<svg onload="x()"></svg>',
+                   "remote.svg": b'<svg ><image href="https://other.example/x.png"/></svg>',
+                   "foreign.svg": b'<svg ><foreignObject/></svg>', "styled.svg": b'<svg ><rect style="fill:url(https://x)"/></svg>'}
+        for name, raw in planted.items():
+            (self.root / "brand" / name).write_bytes(raw)
+        bad += [{**IMAGES, "architecture-layers.svg": "brand/" + name} for name in ["icon.png", "page.png", *planted]]
         for images in bad:
             with self.subTest(images=images):
                 self.commit(["README.md"], images)
@@ -346,6 +362,85 @@ class BuildTest(unittest.TestCase):
         self.assertIn('<ul class="list"><li class="dir"><a href=', (self.output / "tree/docs/index.html").read_text())
         self.assertNotIn("a & b<", shown + folder)
 
+    def test_the_home_page_shows_both_diagrams_with_their_words_and_links_the_architecture_page(self):
+        """TASKS item 377: the home page's "Architecture" section shows docs/assets/'s two diagrams, each with
+        its alt text, links to docs/ARCHITECTURE.md, and the navigation leads to it."""
+        self.write("README.md", "public")
+        self.commit(["README.md"])
+        self.build()
+        home = (self.output / "index.html").read_text()
+
+        class Images(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.images = {}
+                self.ids = []
+                self.links = []
+
+            def handle_starttag(self, tag, attrs):
+                data = dict(attrs)
+                if tag == "img":
+                    self.images[data.get("src")] = data
+                if "id" in data:
+                    self.ids.append(data["id"])
+                if tag == "a":
+                    self.links.append(data.get("href"))
+
+        parsed = Images()
+        parsed.feed(home)
+        self.assertIn("architecture", parsed.ids)
+        for name, words in [("architecture-layers.svg", "The layers of Intuence Operating System"),
+                            ("architecture-startup.svg", "How Intuence Operating System starts up")]:
+            with self.subTest(image=name):
+                image = parsed.images[builder.BASE_URL + name]
+                self.assertTrue(image["alt"].startswith(words), image["alt"])
+                self.assertTrue(image.get("width") and image.get("height"))
+        self.assertIn(builder.GITHUB + "/blob/main/docs/ARCHITECTURE.md", parsed.links)
+        self.assertIn(builder.BASE_URL + "#architecture", parsed.links)
+        # Each claim on the page has a source that the docstring's list names, and the diagrams' page is in that list.
+        sources = " ".join(builder.home_page.__doc__.split()).split("Each claim in it is one that ", 1)[1].split(" makes", 1)[0]
+        self.assertIn("docs/ARCHITECTURE.md", sources)
+
+    def test_in_the_light_scheme_the_hero_ends_in_pure_black_and_the_dark_scheme_is_untouched(self):
+        """TASKS item 377, owner item 568: in the light scheme the wave's lower part is pure black, and a pure-black band
+        of the wave's own height runs on to the top of the next section, inside the hero's bottom padding, so nothing on
+        the page moves. The dark scheme keeps its wave in the page's colour, and nothing is written on the band."""
+        style = builder.STYLE
+
+        def blocks(prefix):
+            found, start = [], 0
+            while (i := style.find(prefix, start)) != -1:
+                depth, j = 0, style.index("{", i)
+                for k in range(j, len(style)):
+                    depth += {"{": 1, "}": -1}.get(style[k], 0)
+                    if depth == 0:
+                        found.append(style[j + 1:k])
+                        break
+                start = j + 1
+            return found
+
+        def rule(text, selector):
+            i = text.index(selector + "{") + len(selector) + 1
+            return text[i:text.index("}", i)]
+
+        light = blocks("@media(prefers-color-scheme:light)")
+        self.assertEqual(len(light), 1)
+        light = light[0]
+        base_edge = rule(style, "\n.edge")
+        wave = base_edge.split("height:", 1)[1].split(";", 1)[0]
+        self.assertIn("fill:var(--page)", base_edge)  # outside the light scheme, the wave stays in the page's colour
+        self.assertIn("--band:" + wave, rule(light, ".hero"))  # the band is as tall as the wave
+        band = rule(light, ".hero::after")
+        for part in ['content:""', "position:absolute", "inset:auto 0 0", "height:var(--band)", "background:#000"]:
+            self.assertIn(part, band)
+        edge = rule(light, ".edge")
+        self.assertIn("fill:#000", edge)
+        self.assertIn("bottom:calc(var(--band) - 1px)", edge)  # raised by the band, overlapping it by a pixel
+        for dark in blocks("@media(prefers-color-scheme:dark)"):
+            self.assertNotIn(".edge", dark)
+            self.assertNotIn("::after", dark)
+        self.assertIn(".hero::after{display:none}", style.replace(".hero::before,", ""))  # not printed
+
     def test_a_home_page_over_its_budget_says_so_and_is_still_published(self):
         self.write("README.md", "public")
         self.commit(["README.md"])
@@ -353,7 +448,7 @@ class BuildTest(unittest.TestCase):
         self.assertRegex(said, r"Home page: [0-9,]+ bytes with its stylesheet and images, of a budget of 102,400\.")
         self.assertNotIn("::warning", said)
         home = (self.output / "index.html").read_text()
-        weight = len(home.encode()) + len(builder.STYLE.encode()) + len(WORDMARK) + len(ICON)
+        weight = len(home.encode()) + len(builder.STYLE.encode()) + len(WORDMARK) + len(ICON) + len(LAYERS) + len(STARTUP)
         self.assertIn(f"Home page: {weight:,} bytes", said)
         self.output = Path(self.temp.name) / "heavy"
         with patch.object(builder, "HOME_BUDGET", weight - 1):

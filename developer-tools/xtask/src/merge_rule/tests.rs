@@ -1226,10 +1226,7 @@ fn verus_runs_only_when_a_file_its_proofs_rest_on_changed() {
         assert!(verus_for(&[(PLAIN, "M", path)]), "{path}");
         // Beside another file, and added.
         assert!(
-            verus_for(&[
-                (PLAIN, "M", "docs/STATUS.md"),
-                ("000000 100644", "A", path)
-            ]),
+            verus_for(&[(PLAIN, "M", "docs/STATUS.md"), ("000000 100644", "A", path)]),
             "{path}"
         );
     }
@@ -1276,7 +1273,10 @@ fn verus_may_be_skipped_only_when_no_file_of_its_changed() {
         let failed = results(&needs(&skipped_for(&kind, &[(VERUS_JOB, "failure")]))).unwrap();
         assert!(refusals(&kind, &skipped).is_empty(), "{kind:?}");
         assert!(verus_refusals(false, &skipped).is_empty());
-        assert_eq!(verus_refusals(true, &skipped), [skip_refused.clone()]);
+        assert_eq!(
+            verus_refusals(true, &skipped),
+            std::slice::from_ref(&skip_refused)
+        );
         for changed in [false, true] {
             assert!(refusals(&kind, &ran).is_empty(), "{kind:?}");
             assert!(verus_refusals(changed, &ran).is_empty());
@@ -1309,7 +1309,10 @@ fn verus_s_job_is_held_to_its_condition() {
         "job `changes` must hold `verus: ${{ steps.kind.outputs.verus }}` once, and does 0 times",
     );
     only(
-        &edited(&[("      - aml-oracle\n      - verus\n", "      - aml-oracle\n")]),
+        &edited(&[(
+            "      - aml-oracle\n      - verus\n",
+            "      - aml-oracle\n",
+        )]),
         "must need `verus` once, and does 0 times",
     );
 }

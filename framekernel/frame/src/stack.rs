@@ -565,13 +565,27 @@ fn map_fresh(slot: usize, pages: u32) -> bool {
 }
 
 /// What [`reclaim`] did.
+///
+/// One call's loop runs for as long as other processors retire stacks, so neither count has a
+/// bound in stacks (TASKS item 350). Both are `u64`, and their bound is time:
+/// - `stacks` rises once per round, and a round sends at least one shootdown;
+/// - `interrupts` adds `completed.processors` per round, which the shootdown raises by one beside
+///   each IPI it sends (`intuence_sync::shootdown`, the request loop's `processors += 1` and
+///   `send_ipi`). Each IPI is its own ICR write to one destination: `tlb`'s `send_ipi` writes
+///   `ICR_ASSERT` and the vector, with no destination shorthand and physical destination mode.
+///
+/// So both grow by at most one per ICR write. At a generous 10 ns per write that is 10^8 a
+/// second, whatever the processor count, and 2^64 takes more than 5,800 years. A broadcast or
+/// multicast IPI would break the one-write-per-count step: `xtask`'s list of kernel stops holds
+/// the sending functions' bodies by digest, so such a change fails `check` until this bound is
+/// read again (TASKS items 350 and 367).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reclaimed {
     /// Retired stacks whose pages left the tables, each with a shootdown that completed, and
     /// whose frames and slots are free again.
-    pub stacks: u32,
+    pub stacks: u64,
     /// The interrupts those shootdowns sent to other processors.
-    pub interrupts: u32,
+    pub interrupts: u64,
     /// A shootdown that stalled, the last thing this reclaim did: its stack waits, with its
     /// frames and slot, for a fresh shootdown to complete.
     pub stalled: Option<Withheld>,
@@ -646,7 +660,7 @@ pub fn reclaim() -> Reclaimed {
                 asked_again,
             }) => {
                 done.stacks += 1;
-                done.interrupts += completed.processors;
+                done.interrupts += u64::from(completed.processors);
                 if asked_again > 0 {
                     done.given_back = Some(GivenBack {
                         asked_again,

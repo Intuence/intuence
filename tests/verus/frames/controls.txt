@@ -192,3 +192,53 @@ fn outside() -> u64 {
     0
 }
 --- end
+
+=== C149-T4 cheat
+why: a verified method, claim, calls the external kept(), which only allocatable's trusted body may
+--- old
+        self.set_free(addr / FRAME, false);
+        true
+--- new
+        let _ = self.kept();
+        self.set_free(addr / FRAME, false);
+        true
+--- end
+
+=== C149-T5 cheat
+why: a verified method, free, calls the external reserved_frames(), which only allocatable's trusted body may
+--- old
+        if frame >= self.frames || frame == 0 {
+            return Err(FrameError::OutOfRange(addr));
+        }
+--- new
+        if frame >= self.frames || frame == 0 || reserved_frames(frame, 1).is_empty() {
+            return Err(FrameError::OutOfRange(addr));
+        }
+--- end
+
+=== C149-T6 trust
+why: an extra fact about owned, A true at frame 1, given without proof in a trusted body
+--- old
+    frame: int,
+) -> bool;
+--- new
+    frame: int,
+) -> bool;
+
+#[verus::trusted]
+#[verifier::external_body]
+proof fn owned_at_one(regions: Seq<MemoryRegion>, reclaimed: u32, reserved: Seq<(u64, u64)>, kept: Seq<(u64, u64)>, kept_count: usize)
+    ensures
+        owned(regions, reclaimed, reserved, kept, kept_count, 1),
+{
+}
+--- end
+
+=== C149-T7 trust
+why: a new trusted-only item, BITS, that the closed trusted-only list does not name
+--- old
+const BITS: u64 = 64;
+--- new
+#[verus::trusted]
+const BITS: u64 = 64;
+--- end

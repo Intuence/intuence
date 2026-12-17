@@ -34,6 +34,7 @@ verus! {
 mod intuence_boot_info {
     pub const MAX_CIT_ROOTS: usize = 8;
 
+    #[verus::trusted]
     pub struct MemoryRegion {
         pub base: u64,
         pub pages: u64,
@@ -41,6 +42,7 @@ mod intuence_boot_info {
         pub reserved: u32,
     }
 
+    #[verus::trusted]
     #[repr(u32)]
     pub enum RegionKind {
         Usable = 1,
@@ -442,6 +444,7 @@ proof fn lemma_first_free(al: &FrameAllocator, lo: int, hi: int, x: int)
 // ------------------------------------------------------------------ the copied code
 
 /// Frame size.
+#[verus::trusted]
 pub const FRAME: u64 = 4096;
 const BITS: u64 = 64;
 
@@ -484,6 +487,7 @@ pub const MAX_KEPT: usize = 2 * intuence_boot_info::MAX_CIT_ROOTS;
 /// frame holding its last byte. A range need not start on a frame boundary, and every frame
 /// it touches is reserved whole, so no byte of it is ever handed out (TASKS item 143, F-2).
 /// A range of no pages touches none.
+#[verus::trusted]
 #[verifier::external]
 const fn reserved_frames(base: u64, pages: u64) -> core::ops::Range<u64> {
     if pages == 0 {
@@ -516,6 +520,7 @@ impl<'a> FrameAllocator<'a> {
 
     /// A(f): what `allocatable` answers (the specification's section 2). Its unknown part is
     /// `owned`; frame 0 is never A's.
+    #[verus::trusted]
     pub open spec fn a(&self, f: int) -> bool {
         f != 0 && owned(self.regions@, self.reclaimed, self.reserved@, self.kept@, self.kept_count, f)
     }
@@ -766,6 +771,7 @@ impl<'a> FrameAllocator<'a> {
     }
 
     /// The ranges that [`Self::reclaim_except`] keeps.
+    #[verus::trusted]
     #[verifier::external]
     fn kept(&self) -> &[(u64, u64)] {
         self.kept.get(..self.kept_count).unwrap_or(&[])

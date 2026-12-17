@@ -425,9 +425,7 @@ fn verus_refusals(verus: bool, results: &[(String, String)]) -> Vec<String> {
     results
         .iter()
         .filter(|(job, result)| verus && job == VERUS_JOB && result == "skipped")
-        .map(|(job, _)| {
-            format!("job `{job}`: skipped, though a file its proofs rest on changed")
-        })
+        .map(|(job, _)| format!("job `{job}`: skipped, though a file its proofs rest on changed"))
         .collect()
 }
 

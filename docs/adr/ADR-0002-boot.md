@@ -439,6 +439,8 @@ Close this window, or leave full screen. The start file then says what to do.
 They have no `intuence-boot: ` before them. So the record's last line of the loader's own is still the reason, which the start files quote (TASKS item 374), and they hold no stop line's words.
 
 - **Every refusal has written its reason.** The loader makes a refusal only through the function that writes its line, and writes the closing lines only under a line already written. Seven paths returned a status with no line before; each now says why.
+- **The closing lines come only after the disarm.** Writing them takes a `Disarmed`, which only the function that reads `SetWatchdogTimer`'s answer makes, on success or "unsupported". Dropping the call would mean faking its answer in plain sight. This is how the watchdog's disarm is held, by construction and not by a boot: under `cli; hlt` a firmware whose watchdog is a timer event cannot fire it, so no boot under QEMU can show a lost disarm (the coordinating session's ruling, accepted by the Founder session under owner item 440).
+- **The hold is a loop,** `cli` and `hlt` repeated for good. `hlt` returns after an NMI or an SMI even with interrupts masked, so the processor never falls through to what follows.
 - **A panic before `ExitBootServices`** ends the same way, under the panic's own words. After the call, the panic handler is unchanged.
 - **Unchanged:**
   - a system table or a console that cannot be used still returns at once, since there is nothing to show the reason on;
@@ -478,10 +480,16 @@ So a loader that stayed without disarming it would be reset, refuse again, and d
   - the two lines' widths;
   - a refusal's reason, and a panic's words, before the closing lines;
   - the ending for each status `SetWatchdogTimer` can return;
-  - the type that keeps the closing lines under a reason.
+  - the types that keep the closing lines under a reason and after the disarm, with compile-fail doctests that nothing else makes them.
 - **`cargo xtask boot-alpha`:** its two boots on processors below the baseline also require the closing lines right under the reason, and nothing after them for 15 s.
 - **`cargo xtask boot-loader-hold`:** a refusal read on for 330 s, past the watchdog: no reset and no second start. `package.yml` runs it in its pinned-QEMU Linux job alone, where the loader changes.
-- **Control C2:** the loader with its disarming left out fails that check, with the reset about 5 minutes in.
+  - Under `cli; hlt` it cannot see the disarm.
+  - It catches the hold being lost for any reason, for instance a change that turns interrupts on without the disarm, which is what TASKS item 384's wait for a key risks.
+- **Controls:**
+  - the old return to the firmware fails on the firmware's own lines;
+  - a refusal with its reason removed fails on the missing line;
+  - the hold with interrupts on and no disarm fails, with QEMU's exit at about 5 minutes, so the firmware's watchdog is real;
+  - the same hold with the disarm passes, so the disarm works.
 
 **Code (built by TASKS item 373, under QEMU only).**
 - `boot/uefi/src/ending.rs`: the lines, the ending, and the types that keep the order.

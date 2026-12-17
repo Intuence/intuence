@@ -632,6 +632,9 @@ impl<T> HandleTable<T> {
             (r == Err::<(), Error>(Error::Limit)) <==> old(self).reserve_refused(count),
             r is Err ==> r->Err_0 == Error::Limit || r->Err_0 == Error::NoMemory,
     {
+        proof {
+            lemma_constants();
+        }
         if count > self.free_slots() {
             return Err(Error::Limit);
         }

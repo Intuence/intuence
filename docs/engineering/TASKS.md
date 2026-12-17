@@ -1482,8 +1482,9 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Report 9, done on 2026-12-17** ([`QA_REPORT_ALPHA_9.md`](QA_REPORT_ALPHA_9.md); lane D's hand-over `t258-r9-handover.md`, SHA-256 `9c36817f…`, checked by the coordinating session and accepted by the Founder session under owner item 440):
       - **The file:** SHA-256 `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593`, built twice from `abaacae9` with the same bytes. Both pinned images matched before any test ran.
       - **The answer:** no test of the package failed on macOS, with no FAILED in the tool's 11 runs, counted by script. It is not a pass by rule 3:
-        - 15 tests were not run: D4's page 1 marks in 9 starts, B3 with a real QEMU of the oldest and of the newest version, D9 at 640 by 360, full screen in another window than the Mac's, and D7;
-        - nine tests are for a person.
+        - three were not run in full: B3 with a real QEMU of the oldest version the page allows and of today's newest; D4 for page 1's marks; and D9 below 640 by 400;
+        - D7 was not run (screen locked);
+        - nine are a person's.
       - **D7, not run (screen locked):** never a pass. The basis is the Founder session's check of the batch's diff, an inference and not a measurement: it changes no window argument, and the loader's new ending runs only on a refusal. D7 goes to the Founder session's step 2 on this file, and to the owner's step 3 if the screen is still locked then.
       - **Report 8's faults are gone:**
         - in a window, a refused processor and a changed kernel each leave their reason and two closing lines on the screen, unchanged from 2 to 60 s, with no firmware shell;

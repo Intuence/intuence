@@ -27,7 +27,7 @@ Intuence Operating System is a new operating system for 64-bit x86 computers, wr
 - **Two editions of one release:** Intuence Desktop and Intuence Server. Both share one kernel, one SDK and the same native desktop ([ADR-0014](docs/adr/ADR-0014-server-edition.md)).
 - **Modern hardware only:** 64-bit x86 started by UEFI. That means Intel platforms introduced in 2026 or later, and AMD platforms introduced in 2026 or later with Zen 5 or newer cores ([ADR-0009](docs/adr/ADR-0009-hardware-targets.md)).
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is a one-page map of how the pieces fit together.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is a one-page map of how the pieces fit together, with two diagrams: [the layers and their trust boundaries](docs/ARCHITECTURE.md#the-layers), and [how it starts up](docs/ARCHITECTURE.md#starting-up-in-order).
 
 ## Why Intuence Operating System
 

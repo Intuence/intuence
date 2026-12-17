@@ -13,7 +13,7 @@ NEVER use it for real data.
   S40-02 not-started
   S40-12 not-started
 
-Use it only in a virtual machine. It has never fully started elsewhere.
+Use it only in QEMU. It has never fully started elsewhere.
   S74-18 built
   S76-13 not-started
 

@@ -1520,7 +1520,8 @@ eddd5daf8fbc22a4917990e45cf1e785
 ee09ec3f7f15b071fc663b0cf9463ffc
 ee0a3a6aee793f5753cee02c399adb1c
 ee10926e52f7f8051b1ad219d19b9e91
-ee13f8416fb9f609ffbeb14cb740f57c
+# Changed by hand once (TASKS item 363): TASKS item 83's heading, its status corrected; the line's other words as written.
+58ddbd50125af9d822e0e02e13d75982
 ee756fc458602b5184771530c44145e3
 eeec99b46516d48412f38a452584568f
 eef8aa8f16f8c4270ee8f0e926c14dbe

@@ -1,6 +1,11 @@
 //! The readers held against what one real start gave (TASKS item 302's real run, on `main`'s
 //! package at `2d89ec5a`): a piece of a picture of page 1, both pages as they were read, and the
 //! record's lines that the groups read. None holds a value of the computer it was made on (C6).
+//!
+//! One row is hand-made: row 5 of `fixtures/page1.txt`, page 1's limit line, was changed by hand
+//! to "Use it only in QEMU. It has never fully started elsewhere." for TASKS item 376, which
+//! changes that line on page 1 and on the screens' page. It stays hand-made until report 9's real
+//! run replaces it with the row as it was read.
 
 use alpha_qa::letters::Letters;
 use alpha_qa::ppm;

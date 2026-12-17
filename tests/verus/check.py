@@ -3,25 +3,32 @@
 development Mac (owner item 366).
 
     python3 -I tests/verus/check.py COPY CONTROLS OUT
+    python3 -I tests/verus/check.py survey PROBES OUT
 
-1. **No silent trust.** Verus can be told to skip a proof. The copy is refused if it holds any way
-   to: `assume`, `admit`, `assume_specification`, a `verifier` attribute outside [`ALLOWED`], an
-   `external_body` outside [`CLOSED`] (each entry with its reason), a `cfg` or `cfg_attr`, a macro
-   of its own, an `include`, an out-of-line module, `unsafe` or `extern`.
-2. **Nothing skipped.** Verus runs on the copy with `--no-cheating`. Its summary must report no
-   error, and exactly as many verified functions as the copy holds functions to verify: each `fn`
-   but the `spec` ones and those of [`CLOSED`]. A function outside the `verus!` block is one Verus
-   does not see, and the count then differs. Each name of [`REQUIRED`] must be one of them.
+1. **No silent trust.** Verus runs with `--no-cheating`, which refuses any assumption outside code
+   marked `#[verus::trusted]`. This scan adds its own refusal, so that nothing is trusted that the
+   closed list [`CLOSED`] does not name, with its kind and its reason: it refuses `assume` and
+   `admit`; an `external_body`, `uninterp` or `assume_specification` item that is not on the list
+   as that kind or lacks the trusted mark; an `external` item off the list; a trusted mark on any
+   other item, or one it cannot read; a `verifier` attribute outside [`ALLOWED`]; and a `cfg` or
+   `cfg_attr`, a macro of the copy's own, an `include`, an out-of-line module, `unsafe` or `extern`.
+2. **Nothing skipped.** Verus's summary must report no error, and exactly as many verified units as
+   the copy holds: each function but the spec ones and the closed list's, each const, and each loop
+   (Verus counts each of these: survey runs 49973166177 and 49976055482, probes 18, 19b, 23, 28 and
+   30). A function outside the `verus!` block is one Verus does not see, and the count then differs.
+   Each name of [`REQUIRED`] must be one of them.
 3. **The controls.** Each control in CONTROLS is a list of exact edits, each of whose old text must
    occur exactly once in the copy. The edited copy must fail as the control says: `trust` (refused
-   by step 1), `count` (step 2's count differs, with no error), or `verify` (Verus reached its
-   summary and reported at least one error). A control that fails in another way, a parse error
-   for one, proves nothing and fails this check.
+   by step 1), `cheat` (refused by step 1, and by Verus under `--no-cheating` too), `count` (step
+   2's count differs, with no error), or `verify` (Verus reached its summary and reported at least
+   one error). A control that fails in another way, a parse error for one, proves nothing and fails
+   this check.
 
 Every Verus run's output is kept under OUT, and a summary goes to $GITHUB_STEP_SUMMARY when set.
 """
 
 import concurrent.futures
+import json
 import os
 import re
 import subprocess
@@ -38,14 +45,26 @@ ALLOWED = {
     "spinoff_prover": "proves one function in a solver process of its own",
 }
 
-# Items whose body Verus does not verify, each with its reason (the coordinating session's
-# condition 1). The drift test compares each body with the real one.
+# What Verus does not prove, each with its kind and its reason: the closed list (the coordinating
+# session's condition 1, and the Founder session's rulings on D1 and D2 of 2026-12-17, under owner
+# items 440 and 561). Each but the `external` ones must carry `#[verus::trusted]`, which
+# `--no-cheating` requires of an assumption. The drift test compares each body with the real one.
 CLOSED = {
-    "allocatable": "stage 1 takes A(f) as an assumption (TASKS item 149's specification, section 2); "
-    "its own proof is stage 2",
-    "kept": "called only from `allocatable`'s trusted body; stage 2",
-    "reserved_frames": "called only from `allocatable`'s trusted body; stage 2",
+    "allocatable": (
+        "external_body",
+        "stage 1 takes A(f) as an assumption (TASKS item 149's specification, section 2); "
+        "stage 2 proves it",
+    ),
+    "owned": ("uninterp", "A's unknown part in stage 1: a predicate with no axiom about it"),
+    "u64::div_ceil": (
+        "assume_specification",
+        "the standard library's u64::div_ceil, as its documentation states it (D1); the drift "
+        "test's host test checks it against the real function",
+    ),
+    "kept": ("external", "called only from allocatable's trusted body; stage 2"),
+    "reserved_frames": ("external", "called only from allocatable's trusted body; stage 2"),
 }
+TRUSTED_KINDS = ("external_body", "uninterp", "assume_specification")
 
 # The functions of stage 1 that must be verified (the specification, section 3).
 REQUIRED = [
@@ -60,13 +79,26 @@ REQUIRED = [
     "free",
 ]
 
-KINDS = ("trust", "count", "verify")
+KINDS = ("trust", "cheat", "count", "verify")
 # Verus's flags: a library has no `main`; nothing may be assumed; and the time each step took.
 FLAGS = ("--crate-type=lib", "--no-cheating", "--time")
 # The ones a run may go without, if this Verus refuses them: never `--no-cheating`.
 OPTIONAL_FLAGS = ("--time",)
 SUMMARY = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+errors?")
+NO_CHEATING = re.compile(r"not allowed with `--no-cheating`")
 RUN_TIMEOUT = 900
+
+# One item of the copy, with the attributes before it: a function of any mode, or an
+# `assume_specification`, whose name is then its path in brackets.
+ITEM = re.compile(
+    r"(?P<attrs>(?:#\s*\[[^\]]*\]\s*)*)"
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?"
+    r"(?P<quals>(?:(?:open|closed|uninterp|broadcast|const)\s+)*)"
+    r"(?P<kind>spec\s+fn|proof\s+fn|fn|assume_specification)\b\s*"
+    r"(?:<[^\[(]*>\s*)?"
+    r"(?P<name>\[[^\]]*\]|\w+)"
+)
+TRUSTED = re.compile(r"#\s*\[\s*verus\s*::\s*trusted\s*\]")
 
 
 def code_only(text):
@@ -112,30 +144,70 @@ def line_of(text, at):
     return text.count("\n", 0, at) + 1
 
 
+def items(code):
+    """Each item of `code` (already `code_only`): (name, kind of trust or None, trusted, mode,
+    match). The kind of trust is the closed list's: `external_body`, `external`, `uninterp`,
+    `assume_specification`, or None for an item Verus proves."""
+    out = []
+    for m in ITEM.finditer(code):
+        attrs = m.group("attrs")
+        name = re.sub(r"\s+", "", m.group("name")).strip("[]")
+        mode = re.sub(r"\s+", " ", m.group("kind"))
+        if re.search(r"#\s*\[\s*verifier\s*(?:::|\()\s*external_body\b", attrs):
+            trust = "external_body"
+        elif re.search(r"#\s*\[\s*verifier\s*(?:::|\()\s*external\b(?!_)", attrs):
+            trust = "external"
+        elif "uninterp" in m.group("quals"):
+            trust = "uninterp"
+        elif mode == "assume_specification":
+            trust = "assume_specification"
+        else:
+            trust = None
+        out.append((name, trust, TRUSTED.search(attrs) is not None, mode, m))
+    return out
+
+
 def trust_problems(text):
-    """Why the copy would make Verus skip a proof: nothing, if it would not."""
+    """Why the copy would make Verus skip a proof that the closed list does not name: nothing, if
+    it would not."""
     code = code_only(text)
     problems = []
 
     def found(what, m):
         problems.append(f"line {line_of(code, m.start())}: {what}")
 
-    for m in re.finditer(r"\b(assume|admit|assume_specification|assume_new)\b", code):
+    for m in re.finditer(r"\b(assume|admit|assume_new)\b", code):
         found(f"`{m.group(1)}` takes a fact without proof", m)
-    for m in re.finditer(r"#!?\s*\[\s*verifier\s*(?:::|\()\s*(\w+)", code):
+    for m in re.finditer(r"#\s*!\s*\[\s*(?:verus|verifier)\b", code):
+        found("a `verus` or `verifier` attribute for a whole module or file", m)
+    for m in re.finditer(r"#\s*\[\s*verus\s*::\s*(\w+)", code):
+        if m.group(1) != "trusted":
+            found(f"the attribute `verus::{m.group(1)}`", m)
+    for m in re.finditer(r"#\s*\[\s*verifier\s*(?:::|\()\s*(\w+)", code):
         name = m.group(1)
-        if name in ("external_body", "external"):
-            after = re.match(
-                r"[^\]]*\]\s*(?:#\s*\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?fn\s+(\w+)",
-                code[m.end() :],
-            )
-            item = after.group(1) if after else None
-            if code[m.start() : m.start() + 2] == "#!":
-                found(f"`{name}` for a whole module or crate", m)
-            elif item not in CLOSED:
-                found(f"`{name}` on `{item}`, which is not on the closed list", m)
-        elif name not in ALLOWED:
+        if name not in ALLOWED and name not in ("external_body", "external"):
             found(f"the attribute `verifier::{name}` is not one that skips nothing", m)
+    marked = 0
+    seen = set()
+    for name, trust, trusted, mode, m in items(code):
+        marked += trusted
+        if trust is None:
+            if trusted:
+                found(f"`{name}` is marked trusted, and is not on the closed list", m)
+            continue
+        entry = CLOSED.get(name)
+        if entry is None or entry[0] != trust:
+            found(f"`{name}` is {trust}, which the closed list does not hold", m)
+            continue
+        if trust in TRUSTED_KINDS and not trusted:
+            found(f"`{name}` is {trust} without `#[verus::trusted]`", m)
+        seen.add(name)
+    marks = len(TRUSTED.findall(code))
+    if marks != marked:
+        problems.append(f"{marks} `#[verus::trusted]` marks, {marked} of them on items the scan reads")
+    for name in CLOSED:
+        if name not in seen:
+            problems.append(f"the closed list's `{name}` is not in the copy as its kind")
     for pattern, what in [
         (r"#!?\s*\[\s*cfg(?:_attr)?\b", "a `cfg` attribute could hide code from Verus"),
         (r"\bmacro_rules\s*!", "a macro of the copy's own"),
@@ -153,32 +225,38 @@ def trust_problems(text):
     return problems
 
 
-def functions(text):
-    """Each `fn` of the copy, in order: (name, is_spec, line)."""
+def units(text):
+    """What Verus must report as verified: (functions, consts, loops). The functions are each but
+    the spec ones and the closed list's; the loops are each `while`, `for` and `loop`."""
     code = code_only(text)
-    out = []
-    for m in re.finditer(r"\bfn\s+(\w+)", code):
-        head = code[max(0, m.start() - 80) : m.start()]
-        # The qualifiers just before `fn`: `spec`, `open spec`, `closed spec`, `uninterp spec`.
-        is_spec = re.search(r"\bspec\s*$", head) is not None
-        out.append((m.group(1), is_spec, line_of(code, m.start())))
-    return out
+    names = [
+        name
+        for name, trust, _, mode, _ in items(code)
+        if trust is None and mode in ("fn", "proof fn")
+    ]
+    consts = re.findall(r"\bconst\s+(\w+)\s*:", code)
+    loops = (
+        len(re.findall(r"\bwhile\b", code))
+        + len(re.findall(r"\bfor\s+[\w(),\s&]+?\s+in\b", code))
+        + len(re.findall(r"\bloop\s*\{", code))
+    )
+    return names, consts, loops
 
 
-def to_verify(text):
-    """The names of the functions Verus must report as verified."""
-    return [name for name, is_spec, _ in functions(text) if not is_spec and name not in CLOSED]
+def expected_count(text):
+    names, consts, loops = units(text)
+    return len(names) + len(consts) + loops
 
 
-def run_verus(path, log, cheating_allowed=False):
-    """Verus on `path`: (verified, errors, seconds, exit), with (None, None, …) if it printed no
-    summary. Its whole output goes to `log`. `cheating_allowed` drops `--no-cheating`: for a probe
-    of the survey that asks for it, never for the copy or a control."""
+def run_verus(path, log, cheating_allowed=False, extra=()):
+    """Verus on `path`: (verified, errors, seconds, exit, output), with (None, None, …) if it
+    printed no summary. Its whole output goes to `log`. `cheating_allowed` drops `--no-cheating`:
+    for a probe of the survey that asks for it, never for the copy or a control."""
     verus = os.environ.get("VERUS")
     if not verus:
         raise SystemExit("check.py: VERUS is not set (install-verus.sh writes it)")
     started = time.monotonic()
-    flags = [f for f in FLAGS if not (cheating_allowed and f == "--no-cheating")]
+    flags = [f for f in FLAGS if not (cheating_allowed and f == "--no-cheating")] + list(extra)
     tried = []
     while True:
         # Outside the checkout, so that its rust-toolchain.toml chooses nothing for Verus.
@@ -206,9 +284,9 @@ def run_verus(path, log, cheating_allowed=False):
     log.write_text("\n\n---- again, without a flag this Verus refused\n\n".join(tried))
     found = SUMMARY.findall(proc.stdout)
     if len(found) != 1:
-        return None, None, seconds, proc.returncode
+        return None, None, seconds, proc.returncode, proc.stdout
     verified, errors = (int(x) for x in found[0])
-    return verified, errors, seconds, proc.returncode
+    return verified, errors, seconds, proc.returncode, proc.stdout
 
 
 def read_controls(path):
@@ -264,14 +342,13 @@ def edited(text, edits, name):
 
 def survey(probes, out):
     """What Verus makes of each probe in `probes` (one construct or one form each): its summary,
-    or the first lines of what it refused. It decides nothing: the job passes or fails on `main`'s
-    checks alone."""
+    or what it refused. It decides nothing."""
     out.mkdir(parents=True, exist_ok=True)
     rows = []
     for probe in sorted(probes.glob("*.rs")):
         log = out / f"probe-{probe.stem}.txt"
         first = probe.read_text().splitlines()[0].lstrip("/! ").strip()
-        v, e, s, code = run_verus(probe, log, cheating_allowed=first.startswith("[cheating allowed]"))
+        v, e, s, code, _ = run_verus(probe, log, cheating_allowed=first.startswith("[cheating allowed]"))
         text = log.read_text()
         # A failed probe's whole message, up to Verus's own report of its build and times, so that
         # the job's log shows what was refused and why; a passing one's messages and pointers.
@@ -315,20 +392,35 @@ def main():
     if problems:
         print("The copy is refused (no silent trust):\n  " + "\n  ".join(problems))
         sys.exit(1)
-    names = to_verify(text)
+    names, consts, loops = units(text)
     missing = [r for r in REQUIRED if r not in names]
     if missing:
         print(f"The copy does not verify these functions of stage 1: {missing}")
         sys.exit(1)
-    print(f"Trust: clean. Closed list: {sorted(CLOSED)}. To verify: {len(names)} functions: {names}")
+    expected = len(names) + len(consts) + loops
+    print(f"Trust: clean. Closed list: {', '.join(f'{n} ({k})' for n, (k, _) in CLOSED.items())}.")
+    print(f"To verify: {expected} units: {len(names)} functions {names}, {len(consts)} consts {consts}, {loops} loops")
 
-    verified, errors, seconds, code = run_verus(copy, out / "copy.txt")
+    verified, errors, seconds, code, _ = run_verus(copy, out / "copy.txt", extra=("--expand-errors",))
     print((out / "copy.txt").read_text())
-    line = f"The copy: {verified} verified, {errors} errors, {seconds:.0f} s (exit {code}); expected {len(names)} verified"
+    line = f"The copy: {verified} verified, {errors} errors, {seconds:.0f} s (exit {code}); expected {expected} verified"
     print(line)
-    report.append(f"| the copy | {verified} | {errors} | {seconds:.0f} s | {len(names)} expected |")
-    if verified is None or errors != 0 or verified != len(names) or code != 0:
+    report.append(f"| the copy | {verified} verified | {errors} errors | {seconds:.0f} s | {expected} expected |")
+    if verified is None or errors != 0 or verified != expected or code != 0:
         failed.append("the copy")
+
+    # Verus's own account of what it verified, by name, for the count's next form.
+    *_, raw = run_verus(copy, out / "copy-json.txt", extra=("--output-json",))
+    start = raw.find("{")
+    try:
+        account = json.loads(raw[start : raw.rfind("}") + 1]) if start >= 0 else None
+    except ValueError:
+        account = None
+    if isinstance(account, dict):
+        print("Verus's JSON account: top-level keys " + ", ".join(account))
+        print(json.dumps(account, indent=1)[:4000])
+    else:
+        print("Verus's JSON account could not be read; its output is in copy-json.txt")
 
     controls = read_controls(controls_path)
     jobs = []
@@ -342,16 +434,23 @@ def main():
         c, changed, path = job
         refused = trust_problems(changed)
         if c["kind"] == "trust":
-            return c, bool(refused), "refused: " + "; ".join(refused) if refused else "not refused", 0.0
+            return c, bool(refused), ("refused: " + "; ".join(refused)) if refused else "not refused", 0.0
+        if c["kind"] == "cheat":
+            v, e, s, _, said = run_verus(path, out / f"{c['name']}.txt")
+            verus_refused = (v is None and NO_CHEATING.search(said) is not None) or (e or 0) >= 1
+            what = ("scan refused" if refused else "scan did NOT refuse") + "; " + (
+                "Verus refused" if verus_refused else "Verus did NOT refuse"
+            )
+            return c, bool(refused) and verus_refused, what, s
         if refused:
             return c, False, "refused by the trust check, not by " + c["kind"] + ": " + "; ".join(refused), 0.0
-        expected = len(to_verify(changed))
-        v, e, s, _ = run_verus(path, out / f"{c['name']}.txt")
+        want = expected_count(changed)
+        v, e, s, _, _ = run_verus(path, out / f"{c['name']}.txt")
         if v is None:
             return c, False, "Verus printed no summary (a parse or type error proves nothing)", s
         if c["kind"] == "count":
-            ok = e == 0 and v != expected
-            return c, ok, f"{v} verified of {expected} expected, {e} errors", s
+            ok = e == 0 and v != want
+            return c, ok, f"{v} verified of {want} expected, {e} errors", s
         return c, e >= 1, f"{v} verified, {e} errors", s
 
     workers = int(os.environ.get("VERUS_CONTROL_WORKERS", "2"))

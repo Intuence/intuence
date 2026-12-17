@@ -348,7 +348,7 @@ echo @LOG@, for @QUIET_WORDS@, so the start file ended it.
 echo The last line it wrote there was:
 setlocal EnableDelayedExpansion
 if not "!last:~@FAULT_WIDTH@!"=="" set "last=!last:~0,@FAULT_CUT@!..."
-echo(  !last!
+echo(  %last%
 endlocal
 echo Please keep @LOG@, which says how far it came, and try
 echo again: each start is a new one.

@@ -1672,24 +1672,24 @@ fn drill_and_report(
 ) -> bool {
     match drill(lapic, index, apic_id, tsc_hz, start_up) {
         Ok(d) => {
-            let parked = d.after == 0;
+            let still = d.after == 0;
             // The late processors' boot says how long it watched (TASKS item 380).
             #[cfg(intuence_late_ap)]
             late::report_drill(com1, index, d.at_init, d.after);
             #[cfg(not(intuence_late_ap))]
             let _ = writeln!(
                 com1,
-                "intuence-kernel: SMP: park drill: {} ran a counting loop from the trampoline (count {} at INIT); 10 ms after INIT, its count moved {} in {STILL_MICROS} us: parked {parked}{}",
+                "intuence-kernel: SMP: park drill: {} ran a counting loop from the trampoline (count {} at INIT); 10 ms after INIT, its count moved {} in {STILL_MICROS} us: {}",
                 index.named(),
                 d.at_init,
                 d.after,
-                if parked {
-                    ""
+                if still {
+                    "it stood still for 1000 us"
                 } else {
-                    "; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed"
+                    "it did not stand still; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed"
                 }
             );
-            parked
+            still
         }
         Err(why) => {
             let (why, start) = match why {

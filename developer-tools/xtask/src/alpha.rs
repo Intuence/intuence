@@ -1321,7 +1321,8 @@ mod tests {
             "UEFI Interactive Shell v2.2\n",
             "Shell> \n",
             // Anything at all after the closing lines.
-            "intuence-boot: the firmware's watchdog could not be stopped (EFI_DEVICE_ERROR), so the machine goes back to the firmware\n",
+            // The loader's line when it goes back to the firmware (`ending::HAND_BACK`): no stay.
+            "This start has stopped, for the reason above. The firmware's own lines follow.\n",
         ] {
             assert!(
                 refused_before_the_kernel(&format!("{refusal}{after}")).is_err(),

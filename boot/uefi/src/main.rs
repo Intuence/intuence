@@ -151,23 +151,27 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
 /// reason from the screen. So the loader disarms the watchdog that the boot manager armed for it
 /// (UEFI 2.11 §3.1.2, §7.5.1), writes [`ending::CLOSING`] under the reason, and halts: nothing of the
 /// firmware runs again. If the watchdog cannot be disarmed it would reset the machine within 5
-/// minutes and the loader would refuse again in a circle, so it says so and returns the refusal's
-/// status, as before. A `Refusal` is made only where its reason was written ([`fail`]), so the
-/// closing lines always stand under one. Only an error is a refusal; anything else is returned as
-/// it is.
+/// minutes and the loader would refuse again in a circle; and if the reason could not be written,
+/// staying would leave nothing on the screen. Then it writes [`ending::HAND_BACK`] under the reason
+/// and returns the refusal's status, as before. A `Refusal` is made only where its reason was
+/// written ([`fail`]), so the closing lines always stand under one. Only an error is a refusal;
+/// anything else is returned as it is.
 #[cfg(not(intuence_bench))]
 fn refused(st: &SystemTable, out: &mut ConOut, refusal: Refusal) -> Status {
     if !refusal.status().is_error() {
         return refusal.status();
     }
-    let answer = disarm_watchdog(boot_services(st).ok().map(|bs| bs.misc[2]));
-    match ending::ending(answer) {
-        Ending::Stay(disarmed) => {
-            ending::close(out, refusal.said(), &disarmed);
+    let set_watchdog_timer = boot_services(st).ok().map(|bs| bs.misc[2]);
+    // SAFETY: `misc[2]` of a boot-services table that `boot_services` validated just now, while
+    // boot services run: a refusal comes before any `ExitBootServices` call.
+    let answer = unsafe { disarm_watchdog(set_watchdog_timer) };
+    match (ending::ending(answer), refusal.said()) {
+        (Ending::Stay(disarmed), Some(said)) => {
+            ending::close(out, said, &disarmed);
             halt()
         }
-        Ending::HandBack => {
-            let _ = writeln!(out, "intuence-boot: {}", ending::HandedBack(answer));
+        _ => {
+            let _ = writeln!(out, "{}", ending::HAND_BACK);
             refusal.status()
         }
     }
@@ -181,17 +185,21 @@ fn refused(_: &SystemTable, _: &mut ConOut, refusal: Refusal) -> Status {
 
 /// `SetWatchdogTimer(0, …)` through `set_watchdog_timer`, the boot-services table's `misc[2]`, and
 /// what it returned; `None` where there is no table or no such member to call.
+///
+/// # Safety
+///
+/// `set_watchdog_timer` is `None`, or the `misc[2]` member, `SetWatchdogTimer`, of a boot-services
+/// table that [`boot_services`] validated (UEFI 2.11 §4.4, whose `HeaderSize` covers it), and boot
+/// services are still running: no `ExitBootServices` call has been made.
 #[cfg(not(intuence_bench))]
-fn disarm_watchdog(set_watchdog_timer: Option<*const c_void>) -> Option<Status> {
-    // SAFETY: `misc[2]` is `SetWatchdogTimer` in a boot-services table that `boot_services`
-    // validated (UEFI 2.11 §4.4, whose `HeaderSize` covers it), read while boot services run: a
-    // refusal comes before `ExitBootServices`, and the panic handler's copy is cleared before that
-    // call. A raw pointer and an optional function pointer have the same size, and null is `None`.
+unsafe fn disarm_watchdog(set_watchdog_timer: Option<*const c_void>) -> Option<Status> {
+    // SAFETY: a raw pointer and an optional function pointer have the same size, null is `None`,
+    // and by the caller's contract a non-null one is `SetWatchdogTimer` (§7.5.1's prototype).
     let f = unsafe {
         core::mem::transmute::<*const c_void, Option<SetWatchdogTimerFn>>(set_watchdog_timer?)
     }?;
-    // SAFETY: a valid `SetWatchdogTimer` of the active boot services. A timeout of 0 disables the
-    // timer; no data is passed, so its size is 0 and its pointer null (§7.5.1).
+    // SAFETY: a valid `SetWatchdogTimer` of the running boot services, by the caller's contract. A
+    // timeout of 0 disables the timer; no data is passed, so its size is 0 and its pointer null.
     Some(unsafe { f(0, ending::DISARM_CODE, 0, ptr::null()) })
 }
 
@@ -781,14 +789,12 @@ fn boot(
             .unwrap_or(0);
         let direct_slide = generator.next_u64();
         let kaslr = kernel_slide.is_some() && direct_slide.is_some();
-        let (direct, _) = layout::place(direct_slide.unwrap_or(0), max_physical, span)
-            .ok_or_else(|| {
+        let (direct, _) =
+            layout::place(direct_slide.unwrap_or(0), max_physical, span).ok_or_else(|| {
                 fail(
                     out,
                     Status::OUT_OF_RESOURCES,
-                    format_args!(
-                        "no place for the direct map of {max_physical:#x} bytes of memory beside the kernel"
-                    ),
+                    format_args!("no place for the direct map of {max_physical:#x} bytes"),
                 )
             })?;
         let framebuffer_map = layout::framebuffer_mapping(&framebuffer).filter(|m| {
@@ -2639,20 +2645,30 @@ fn nx_supported() -> bool {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    let p = PANIC_CONSOLE.load(Ordering::Acquire);
+    // Taken, not read (TASKS item 373): a panic inside what follows finds both null, and only
+    // spins, so the handler never runs inside itself.
+    let p = PANIC_CONSOLE.swap(ptr::null_mut(), Ordering::AcqRel);
+    #[cfg(not(intuence_bench))]
+    let watchdog = PANIC_WATCHDOG.swap(ptr::null_mut(), Ordering::AcqRel);
     // SAFETY: `p` is null or the console stored from the validated system table; it is
     // cleared before `ExitBootServices`, so it is only non-null while boot services run.
     if let Some(mut out) = unsafe { ConOut::new(p) } {
         let said = Said::write(&mut out, format_args!("\nintuence-boot: panic: {info}"));
         // ADR-0002 Amendment 9: while boot services run, a refusal's ending, under the panic's own
-        // words. If the watchdog cannot be disarmed, the spin below stays as it was.
+        // words, once they were written. If they were not, or the watchdog cannot be disarmed, the
+        // spin below stays as it was.
         #[cfg(not(intuence_bench))]
         {
-            let watchdog = PANIC_WATCHDOG.load(Ordering::Acquire);
-            let answer = disarm_watchdog((!watchdog.is_null()).then_some(watchdog.cast_const()));
-            if let Ending::Stay(disarmed) = ending::ending(answer) {
-                ending::close(&mut out, &said, &disarmed);
-                halt()
+            if let Some(said) = &said {
+                let set_watchdog_timer = (!watchdog.is_null()).then_some(watchdog.cast_const());
+                // SAFETY: `watchdog` is null or the validated boot-services table's `misc[2]`,
+                // stored with `PANIC_CONSOLE` and cleared with it before `ExitBootServices`; `p`
+                // was not null, so boot services still run.
+                let answer = unsafe { disarm_watchdog(set_watchdog_timer) };
+                if let Ending::Stay(disarmed) = ending::ending(answer) {
+                    ending::close(&mut out, said, &disarmed);
+                    halt()
+                }
             }
         }
         #[cfg(intuence_bench)]

@@ -1,0 +1,16 @@
+# The controls of the copy's proofs (TASKS item 149; tests/verus/check.py reads them). Each is a
+# list of exact edits of tests/verus/frames/frames.rs, each old text found there exactly once, and
+# the edited copy must fail as its kind says:
+#   trust  refused before Verus runs: a way to skip a proof
+#   count  Verus reports no error but verifies a different number of functions
+#   verify Verus reaches its summary and reports at least one error
+#
+#   === NAME KIND
+#   why: what the edit plants
+#   --- old
+#   (the exact text)
+#   --- new
+#   (what replaces it)
+#   --- end
+#
+# The controls are written with the proofs; this first form of the copy has none.

@@ -67,6 +67,7 @@ jobs:
     outputs:
       documents: ${{ steps.kind.outputs.documents }}
       site: ${{ steps.kind.outputs.site }}
+      verus: ${{ steps.kind.outputs.verus }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -849,10 +850,45 @@ jobs:
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
+  # Verus's proofs of the copy of the frame allocator's bitmap operations, for every size, and their
+  # controls (CLAUDE.md §73; owner items 366 and 561, TASKS item 149). Verus and its solver are
+  # installed here only, never on the development Mac (owner item 366), each pinned by its digest.
+  # The job runs only when a file the proofs rest on changed (VERUS_PATHS in
+  # developer-tools/xtask/src/merge_rule.rs): `changes` answers `verus`, and the merge rule refuses
+  # a skip when one did. The copy is held to the real code by `check`'s drift test, on every change.
+  verus:
+    name: Verus's proofs and controls
+    needs: changes
+    if: ${{ needs.changes.outputs.verus != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Verus
+        run: bash .github/ci/install-verus.sh
+      - run: bash .github/ci/verus.sh
+      # Each run's whole output, the copy's and each control's. Kept when the job fails too; this
+      # step never decides whether the job passes.
+      - name: Keep Verus's output
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verus-output
+          path: target/verus
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
   # The one check for `main`'s branch protection to require (owner item 439, part 3(c)). It passes
   # for a documents-only change when `changes` and `check` did, for a change of the public index's
   # files alone when `changes` and `site` did, and for any other only when every job did, `site`
-  # apart: a job that was skipped, cancelled or failed never counts as passed. `always()`, since
+  # apart, and `verus` when no file its proofs rest on changed: a job that was skipped, cancelled
+  # or failed never counts as passed. `always()`, since
   # GitHub counts a required job that was skipped as passed, and skips a job when one it needs
   # fails. So it also runs, for a minute or two, in a run that was cancelled, and refuses it.
   #
@@ -877,6 +913,7 @@ jobs:
       - supply-chain
       - audits
       - aml-oracle
+      - verus
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

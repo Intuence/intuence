@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 use std::{env, thread};
 
 use alpha_package::contents::{LOG, LOG_BEFORE, RUN_FOLDER};
-use alpha_package::launcher::{QEMU_FOLDERS, QUIET_MINUTES, TESTED, X2APIC_SINCE};
+use alpha_package::launcher::{FAULT_WIDTH, QEMU_FOLDERS, QUIET_MINUTES, TESTED, X2APIC_SINCE};
 use alpha_package::machine::MEMORY_MIB;
 use alpha_package::manifest;
 use framekernel::alpha_page::{
@@ -156,6 +156,102 @@ fn each_processor(name: &str, to: impl Fn(&str) -> String) -> Vec<(String, Strin
         changes.push((line("host"), line(&to("host"))));
     }
     changes
+}
+
+/// After the system's first word, the line whose special characters, to `sh` and to `cmd.exe`, the start file must
+/// say as text where it quotes the record's last line (TASKS item 374, the Founder session's condition).
+const SPECIAL: &str = "a & b | c < d > e ^ f % g ! h";
+
+/// Another, longer than the start file says whole, with quotes, and special characters on each side of its cut.
+const SPECIAL_CUT: &str = "a & b | c < d > e ^ f % g ! h, and \"on\": i & j | k < l > m ^ n % o ! p, past the cut: \"q\" & r | s < t > u ^ v % w ! x";
+
+/// The changes for [`Tester::quotes_its_last_line_as_text`] in the start file `name`, each in that file's own form: the
+/// bound of the record's quiet becomes 3 seconds, the record that is there is kept, and QEMU writes its own into
+/// `run`, so the record the start reads is the one that case wrote.
+fn quiet_record(name: &str) -> Vec<(String, String)> {
+    let quiet = QUIET_MINUTES * 60;
+    if name == "start.cmd" {
+        vec![
+            (
+                format!("if %quiet% geq {quiet} "),
+                "if %quiet% geq 3 ".into(),
+            ),
+            (
+                format!("if exist {LOG} move /y {LOG} {LOG_BEFORE} >nul"),
+                "rem package-test keeps the record.".into(),
+            ),
+            (
+                format!("-monitor stdio -serial file:{LOG}"),
+                format!("-monitor stdio -serial file:{RUN_FOLDER}\\serial.txt"),
+            ),
+        ]
+    } else {
+        vec![
+            (format!("[ $quiet -lt {quiet} ]"), "[ $quiet -lt 3 ]".into()),
+            (
+                format!("[ ! -f {LOG} ] || mv -f {LOG} {LOG_BEFORE}"),
+                ": package-test keeps the record.".into(),
+            ),
+            (
+                format!("-serial file:{LOG}"),
+                format!("-serial file:{RUN_FOLDER}/serial.txt"),
+            ),
+        ]
+    }
+}
+
+/// Writes, in `folder`, a program for each letter that marks in `marks` that it ran, in the form this computer's
+/// command interpreter runs: a file named the letter for `sh`, and the letter with `.cmd` for `cmd.exe`.
+fn letters(folder: &Path, marks: &Path) -> Result {
+    for place in [folder, marks] {
+        if place.exists() {
+            fs::remove_dir_all(place).map_err(|e| format!("{}: {e}", place.display()))?;
+        }
+        fs::create_dir_all(place).map_err(|e| format!("{}: {e}", place.display()))?;
+    }
+    for letter in 'a'..='z' {
+        let mark = marks.join(letter.to_string());
+        let mark = mark.to_str().ok_or("a folder whose name is not UTF-8")?;
+        let (name, text) = if cfg!(windows) {
+            (
+                format!("{letter}.cmd"),
+                format!("@echo off\r\n(echo ran)>\"{mark}\"\r\n"),
+            )
+        } else {
+            (letter.to_string(), format!("#!/bin/sh\n: >'{mark}'\n"))
+        };
+        let path = folder.join(name);
+        fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Every file under `folder` but those in its `run`, by its path.
+fn files_beside(folder: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(&next).map_err(|e| format!("{}: {e}", next.display()))? {
+            let path = entry
+                .map_err(|e| format!("{}: {e}", next.display()))?
+                .path();
+            if path.is_dir() {
+                if path != folder.join(RUN_FOLDER) {
+                    folders.push(path);
+                }
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// How long after the loader's refusal the window case looks for the firmware's lines: past the 2 s after which the
@@ -340,9 +436,11 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_without_smap()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.quotes_its_last_line_as_text()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; a record's last line with the special characters of sh and cmd.exe was said as text, whole and cut, and made no file and ran nothing; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -365,12 +463,13 @@ impl Tester<'_> {
 
     /// Starts the package, with no window.
     fn start(&self, options: &[&str]) -> Result<Start> {
-        self.begin(options, None)
+        self.begin(options, false, None)
     }
 
-    /// A start with `options`: without a window where `window` is none, as every start here but one is; or in a
-    /// window, with `window`, the folder of a stand-in for QEMU ([`stand_in`]), first in `PATH` (TASKS item 373).
-    fn begin(&self, options: &[&str], window: Option<&Path>) -> Result<Start> {
+    /// A start with `options`: without a window, as every start here but one is, or in a window (TASKS item 373);
+    /// with `first`, where there is one, first in `PATH`: the folder of a stand-in for QEMU ([`stand_in`]), or of
+    /// programs that must not run ([`Tester::quotes_its_last_line_as_text`]).
+    fn begin(&self, options: &[&str], window: bool, first: Option<&Path>) -> Result<Start> {
         // Never an earlier start's record.
         let record = self.folder.join(LOG);
         let words = File::create(&self.said).map_err(|e| format!("the start's words: {e}"))?;
@@ -378,11 +477,12 @@ impl Tester<'_> {
             .try_clone()
             .map_err(|e| format!("the start's words: {e}"))?;
         let (mut command, shown) = system::opened(&self.folder);
-        if let Some(bin) = window {
+        if let Some(bin) = first {
             let path = env::var_os("PATH").unwrap_or_default();
             let paths = std::iter::once(bin.to_path_buf()).chain(env::split_paths(&path));
             command.env("PATH", env::join_paths(paths).map_err(|e| e.to_string())?);
-        } else {
+        }
+        if !window {
             command.arg("--headless");
         }
         let child = command
@@ -847,7 +947,7 @@ impl Tester<'_> {
         let what = format!("in a window, QEMU's processor {BELOW_THE_BASELINE}");
         self.with_start_file(&below_the_baseline(START_FILE), || {
             println!("xtask: package-test: starting the package: {what}");
-            let mut start = self.begin(&[], Some(&bin))?;
+            let mut start = self.begin(&[], true, Some(&bin))?;
             let held = (|| -> Result {
                 start.says(STOP_LOADER_BASELINE)?;
                 let refused = Instant::now();
@@ -914,6 +1014,71 @@ impl Tester<'_> {
             "xtask: package-test: not run: a refusal held in a window, whose stand-in for QEMU is a POSIX shell script"
         );
         Ok(())
+    }
+
+    /// The Founder session's condition on TASKS item 374: the record's last line of the system's own, which the start
+    /// file quotes where nothing new came in the record for its bound, is only text to it. A line with the special
+    /// characters of `sh` and of `cmd.exe` ([`SPECIAL`]) is said as it is, two spaces in, and a longer one with quotes
+    /// ([`SPECIAL_CUT`]) as cut by the rows' rule. Neither makes a file beside the package's, and neither runs a
+    /// program: one for each letter, first in `PATH` ([`letters`]), must not run. The start file is changed for this
+    /// alone ([`quiet_record`]). On Windows it is `start.cmd`, whose quoting nothing else shows.
+    fn quotes_its_last_line_as_text(&self) -> Result {
+        let programs = self.said.with_file_name("letters");
+        let marks = self.said.with_file_name("letters-ran");
+        self.with_start_file(&quiet_record(START_FILE), || {
+            for (how, line) in [("whole", SPECIAL), ("cut", SPECIAL_CUT)] {
+                letters(&programs, &marks)?;
+                let written = format!("{}{line}", package::STOPS.kernel_prefix);
+                let said = if written.len() > FAULT_WIDTH {
+                    format!("{}...", &written[..FAULT_WIDTH - 3])
+                } else {
+                    written.clone()
+                };
+                let record = self.folder.join(LOG);
+                fs::write(
+                    &record,
+                    format!("{}firmware\r\n{written}\r\n", package::STOPS.loader_prefix),
+                )
+                .map_err(|e| format!("{}: {e}", record.display()))?;
+                let before = files_beside(&self.folder)?;
+                let what = format!(
+                    "a record whose last line has the special characters of sh and cmd.exe, {how}"
+                );
+                println!("xtask: package-test: starting the package: {what}");
+                let mut start = self.begin(&[], false, Some(&programs))?;
+                let ended = start.ends().and_then(|status| {
+                    if status.code() != Some(1) {
+                        return Err(format!(
+                            "it ended with {status}, and not as a start that stopped early"
+                        ));
+                    }
+                    let rows = format!("The last line it wrote there was:\n  {said}\nPlease keep ");
+                    if !start.words().contains(&rows) {
+                        return Err(format!("it did not say {rows:?}"));
+                    }
+                    let mut ran = Vec::new();
+                    for entry in fs::read_dir(&marks).map_err(|e| format!("{}: {e}", marks.display()))? {
+                        let entry = entry.map_err(|e| format!("{}: {e}", marks.display()))?;
+                        ran.push(entry.file_name().to_string_lossy().into_owned());
+                    }
+                    if !ran.is_empty() {
+                        ran.sort();
+                        return Err(format!("the line ran the programs {}", ran.join(", ")));
+                    }
+                    let after = files_beside(&self.folder)?;
+                    if let Some(made) = after.iter().find(|path| !before.contains(path)) {
+                        return Err(format!("the line made a file: {}", made.display()));
+                    }
+                    start.left_nothing("it ended by itself")
+                });
+                ended.map_err(|e| start.failed(e))?;
+                println!(
+                    "xtask: package-test: {what}: it ended by itself in {:.1} s, said the line as text, made no file and ran nothing",
+                    start.began.elapsed().as_secs_f64()
+                );
+            }
+            Ok(())
+        })
     }
 
     /// Runs `then` with the start file that this computer runs ([`START_FILE`]) changed as `changes` say, each of them

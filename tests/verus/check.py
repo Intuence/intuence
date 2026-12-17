@@ -66,6 +66,17 @@ CLOSED = {
 }
 TRUSTED_KINDS = ("external_body", "uninterp", "assume_specification")
 
+# Items marked trusted only because a trusted item names them: Verus requires trusted code to be
+# closed ("trusted code may not reference an untrusted item in the same crate", the first proof run,
+# 49979735537). Each assumes nothing: the scan refuses any of them that carries an attribute or a
+# mode that skips a proof, and the drift test compares the copied ones with the real code.
+TRUSTED_ONLY = {
+    "MemoryRegion": ("struct", "the stub type `owned`'s parameters name; data only"),
+    "RegionKind": ("enum", "the stub type `allocatable`'s trusted body names; data only"),
+    "FRAME": ("const", "the constant `allocatable`'s trusted body names"),
+    "a": ("spec fn", "A, which `allocatable`'s trusted promise names; checked word for word"),
+}
+
 # The functions of stage 1 that must be verified (the specification, section 3).
 REQUIRED = [
     "set_free",
@@ -94,7 +105,7 @@ ITEM = re.compile(
     r"(?P<attrs>(?:#\s*\[[^\]]*\]\s*)*)"
     r"(?:pub(?:\s*\([^)]*\))?\s+)?"
     r"(?P<quals>(?:(?:open|closed|uninterp|broadcast|const)\s+)*)"
-    r"(?P<kind>spec\s+fn|proof\s+fn|fn|assume_specification)\b\s*"
+    r"(?P<kind>spec\s+fn|proof\s+fn|fn|assume_specification|struct|enum|const(?=\s+\w+\s*:))\b\s*"
     r"(?:<[^\[(]*>\s*)?"
     r"(?P<name>\[[^\]]*\]|\w+)"
 )
@@ -167,11 +178,68 @@ def items(code):
     return out
 
 
+def body_span(code, at):
+    """The span of the body of the function whose name ends at `at`: from its first `{` after the
+    parameters to the matching `}`. A clause holds no `{` (the drift test's rule), so the first one
+    is the body's."""
+    open_ = code.find("{", at)
+    if open_ < 0:
+        return None
+    depth = 0
+    for i in range(open_, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return (open_, i + 1)
+    return None
+
+
+# The three texts the trust in A rests on (the specification's section 2; the Founder session's
+# conditions on `owned`, 2026-12-17), each compared with its whitespace taken out:
+# - `owned`: A's unknown part, a ghost function with no body, so no fact about it but these;
+OWNED_DECL = (
+    "pub uninterp spec fn owned(regions: Seq<MemoryRegion>, reclaimed: u32, "
+    "reserved: Seq<(u64, u64)>, kept: Seq<(u64, u64)>, kept_count: usize, frame: int,) -> bool;"
+)
+# - A itself: false at frame 0 by its first conjunct, fact (a); a function of the fields `owned`
+#   reads, which every stage-1 method is proved to leave as it found them (`fixed_as`), fact (b);
+A_DEF = (
+    "pub open spec fn a(&self, f: int) -> bool { f != 0 && owned(self.regions@, self.reclaimed, "
+    "self.reserved@, self.kept@, self.kept_count, f) }"
+)
+# - and `allocatable`'s trusted promise, which relates its answer to A and says nothing more.
+ALLOCATABLE_HEAD = "fn allocatable(&self, frame: u64) -> (r: bool) ensures r == self.a(frame as int),"
+
+
+def squeezed(s):
+    return re.sub(r"\s+", "", s)
+
+
+def a_problems(code):
+    """Why the copy's trust in A is not exactly the reviewed one: nothing, if it is."""
+    problems = []
+    found = re.findall(r"pub\s+uninterp\s+spec\s+fn\s+owned\s*\(.*?\)\s*->\s*bool\s*;", code, re.S)
+    if [squeezed(f) for f in found] != [squeezed(OWNED_DECL)]:
+        problems.append(f"`owned` is not declared once, exactly as reviewed, with no body: {len(found)} found")
+    if re.search(r"(?<!spec )\bfn\s+owned\b", code.replace("spec fn owned", "")):
+        problems.append("an executable `fn owned`, beside the ghost one")
+    starts = [m.start() for m in re.finditer(r"pub\s+open\s+spec\s+fn\s+a\s*\(", code)]
+    spans = [body_span(code, s) for s in starts]
+    if len(starts) != 1 or spans[0] is None or squeezed(code[starts[0] : spans[0][1]]) != squeezed(A_DEF):
+        problems.append("A's definition, `a`, is not once and exactly as reviewed")
+    heads = [m.start() for m in re.finditer(r"\bfn\s+allocatable\s*\(", code)]
+    if len(heads) != 1 or squeezed(code[heads[0] : code.find("{", heads[0])]) != squeezed(ALLOCATABLE_HEAD):
+        problems.append("`allocatable`'s trusted promise is not once and exactly `r == self.a(frame as int)`")
+    return problems
+
+
 def trust_problems(text):
     """Why the copy would make Verus skip a proof that the closed list does not name: nothing, if
     it would not."""
     code = code_only(text)
-    problems = []
+    problems = a_problems(code)
 
     def found(what, m):
         problems.append(f"line {line_of(code, m.start())}: {what}")
@@ -192,8 +260,9 @@ def trust_problems(text):
     for name, trust, trusted, mode, m in items(code):
         marked += trusted
         if trust is None:
-            if trusted:
-                found(f"`{name}` is marked trusted, and is not on the closed list", m)
+            only = TRUSTED_ONLY.get(name)
+            if trusted and (only is None or only[0] != mode):
+                found(f"`{name}` is marked trusted, and is on neither list as a {mode}", m)
             continue
         entry = CLOSED.get(name)
         if entry is None or entry[0] != trust:
@@ -205,6 +274,22 @@ def trust_problems(text):
     marks = len(TRUSTED.findall(code))
     if marks != marked:
         problems.append(f"{marks} `#[verus::trusted]` marks, {marked} of them on items the scan reads")
+    # An `external` item is unverified code: only a trusted body may call it (the Founder session's
+    # addition of 2026-12-17), so that none quietly joins a proved path.
+    trusted_bodies = [
+        body
+        for name, trust, _, _, m in items(code)
+        if trust == "external_body" and (body := body_span(code, m.end())) is not None
+    ]
+    for name, (kind, _) in CLOSED.items():
+        if kind != "external":
+            continue
+        for m in re.finditer(r"(?<![\w])" + re.escape(name) + r"\s*\(", code):
+            before = code[max(0, m.start() - 8) : m.start()]
+            if re.search(r"\bfn\s+$", before):
+                continue
+            if not any(lo <= m.start() < hi for lo, hi in trusted_bodies):
+                found(f"a call of the external `{name}` outside a trusted body", m)
     for name in CLOSED:
         if name not in seen:
             problems.append(f"the closed list's `{name}` is not in the copy as its kind")

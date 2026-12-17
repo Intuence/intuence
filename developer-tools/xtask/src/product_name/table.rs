@@ -1655,13 +1655,7 @@ pub(super) struct ByteKeep {
 }
 
 /// The byte views' false matches, each with its reason. One that keeps nothing is stale.
-pub(super) const BYTE_KEEPS: &[ByteKeep] = &[ByteKeep {
-    // Round 15 (the coordinator's ruling of 2026-12-10): `verify.sh` now expects CTRL's bytes.
-    name: "a dated record of an observed verify.sh run, whose kept crash input began with the fuzz control's old magic: it stays as observed",
-    form: "ORGN",
-    files: &["docs/toolchain/VERIFICATION.md"],
-    line: "its first four bytes 4f52474e (4f52474e is ORGN)",
-}];
+pub(super) const BYTE_KEEPS: &[ByteKeep] = &[];
 
 /// The header that holds the container's magic: every other spelling of it must equal this one
 /// (check B, the Founder session's, 2026-12-10).

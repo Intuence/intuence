@@ -1,54 +1,61 @@
-# The units Verus verifies in the copy (TASKS item 382), by name: check.py compares them with
-# Verus's own account and with the copy's text, and Verus's count with their number. A unit
-# added to the copy or taken from it changes this file in the same commit.
+# The units Verus verifies in the handle table's copy (TASKS item 382), by name: check.py compares
+# them with Verus's own account and with the copy's text, and Verus's count with their number. A
+# unit added to the copy or taken from it changes this file in the same commit.
 #
-# A first form, from the copy's text, before Verus's account names them; the first run's
-# names replace it.
+# Read from control run 50034602411 (Verus 0.2026.12.13.c2ee748): the 40 units its account names,
+# and the copy's 8 bit-vector queries, 48 in all. A `by (compute)` assertion is no unit, and no
+# loop is (each is a `for` over a range); nor is the closed list's `nospec::index`.
 
-# An exec function: Verus proves it meets its specification, with no overflow and no failed assertion.
-exec rights
-exec split
+# An exec function, a derived method among them: Verus proves it meets its specification, with no overflow and no failed assertion.
+exec HandleTable::check_all
+exec HandleTable::duplicate
+exec HandleTable::ensure_free_room
+exec HandleTable::free_slots
+exec HandleTable::get
+exec HandleTable::insert
+exec HandleTable::is_empty
+exec HandleTable::len
+exec HandleTable::new
+exec HandleTable::remove
+exec HandleTable::reserve
+exec HandleTable::take_all
+exec Need::assert_fields_are_eq
+exec Need::clone
+exec Need::eq
+exec Need::fmt
+exec Need::rights
+exec intuence_abi::Error::clone
+exec intuence_abi::Error::eq
+exec intuence_abi::Error::fmt
 exec join
-exec new
-exec len
-exec is_empty
-exec free_slots
-exec reserve
-exec ensure_free_room
-exec insert
-exec get
-exec remove
-exec check_all
-exec take_all
-exec duplicate
+exec split
 
 # A proof function, a lemma: Verus proves its ensures from its requires.
 proof lemma_constants
-proof lemma_split_bits
-proof lemma_join_split
-proof lemma_split_join
-proof lemma_join_spec
-proof lemma_same_split
-proof lemma_count_update
-proof lemma_count_prefix
-proof lemma_count_pos
 proof lemma_count_bound
+proof lemma_count_pos
+proof lemma_count_prefix
+proof lemma_count_update
+proof lemma_join_spec
+proof lemma_join_split
+proof lemma_same_split
+proof lemma_split_bits
+proof lemma_split_join
+proof lemma_stepped_kept
 proof lemma_valid_distinct_slots
 
 # A const: Verus checks its value against its type.
-const SLOT_BITS
 const GENERATION_BITS
 const LAST_GENERATION
 const MAX_HANDLES
-const NOTHING
+const SLOT_BITS
+const impl&%7::NOTHING
 
 # A spec function with a `decreases`: Verus proves that its recursion ends.
 spec count_full
 
-# A query of its own inside a function's body: an `assert … by (…)`, by its function and its place there, counted from 1.
-query lemma_constants 1
-query lemma_constants 2
-query lemma_constants 3
+# A query of its own inside a function's body, which Verus's account does not name: an
+# `assert … by (bit_vector)`, by its function and its place there, counted from 1.
 query lemma_split_bits 1
 query lemma_split_bits 2
 query lemma_split_bits 3

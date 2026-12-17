@@ -277,18 +277,25 @@ def trust_problems(text):
     return problems
 
 
-# What Verus 0.2026.12.13 counts as verified (control run 49989518699, at 550435d7): 45 units,
-# of which its account names 34, each function it checks:
+# What Verus 0.2026.12.13 counts as verified (control run 49989518699, at 550435d7, for the frames
+# copy; run 50034602411, at 0abc8790, for the handle table's): each function its account names:
 # - an exec or proof function not on the closed list;
+# - a method a `derive` writes: `fmt` for Debug, `clone` for Clone, `eq` for PartialEq, and
+#   `assert_fields_are_eq` for Eq on a struct with named fields (the handle table's `Need` and
+#   `Error`, run 50034602411; Copy writes none, nor Eq on a fieldless enum);
 # - a const, whose value it checks against its type;
 # - a spec function with a `decreases`, whose termination it proves;
-# and 11 it does not name, each a query of its own inside a function's body: an `assert … by
-# (nonlinear_arith)` (or another prover's `by`). A loop is a unit of its own in a function without
-# `loop_isolation(false)` (survey runs 49973166177 and 49976055482); the copy's loops are each in
-# a function with it, and none is.
+# and each it does not name, a query of its own inside a function's body: an `assert … by
+# (nonlinear_arith)` or `by (bit_vector)`. An `assert … by (compute)` is no unit (run 50034602411:
+# lemma_constants' three are not counted). A loop is a unit of its own in a function without
+# `loop_isolation(false)` (survey runs 49973166177 and 49976055482); the copies' loops are each in a
+# function with it, or in a `for` over a range, and none is.
 UNIT_KINDS = ("exec", "proof", "const", "spec", "query", "loop")
 NAMED = {"exec": "exec", "proof": "proof", "const": "spec", "spec": "spec"}
-QUERY = re.compile(r"\bby\s*\(\s*(?:nonlinear_arith|bit_vector|integer_ring|compute|compute_only)\s*\)")
+QUERY = re.compile(r"\bby\s*\(\s*(?:nonlinear_arith|bit_vector|integer_ring)\s*\)")
+DERIVE = re.compile(
+    r"#\s*\[\s*derive\s*\(([^)]*)\)\s*\]\s*(?:#\s*\[[^\]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?(struct|enum)\s+(\w+)"
+)
 LOOP = re.compile(r"\bwhile\b|\bfor\s+[\w(),\s&]+?\s+in\b|\bloop\s*\{")
 NO_LOOP_ISOLATION = re.compile(r"#\s*\[\s*verifier\s*::\s*loop_isolation\s*\(\s*false\s*\)\s*\]")
 
@@ -298,6 +305,18 @@ def units(text):
     a query or a loop named by its function and its place there, counted from 1."""
     code = code_only(text)
     out = []
+    # The methods a `derive` writes, each a unit of its own.
+    for m in DERIVE.finditer(code):
+        traits = {w.strip() for w in m.group(1).split(",")}
+        kind, name, after = m.group(2), m.group(3), code[m.end() :].lstrip()
+        if "Debug" in traits:
+            out.append(("exec", f"{name}::fmt"))
+        if "Clone" in traits:
+            out.append(("exec", f"{name}::clone"))
+        if "PartialEq" in traits:
+            out.append(("exec", f"{name}::eq"))
+        if "Eq" in traits and kind == "struct" and after.startswith("{"):
+            out.append(("exec", f"{name}::assert_fields_are_eq"))
     for name, trust, _, mode, m in items(code):
         if mode == "const":
             out.append(("const", name))

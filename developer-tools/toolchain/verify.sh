@@ -24,6 +24,11 @@ set -u
 EXPECTED="1.100.1"
 TARGETS="x86_64-unknown-none x86_64-unknown-uefi x86_64-unknown-linux-gnu"
 COMPONENTS="rustfmt clippy rust-src llvm-tools"
+# The host triples whose signer code `cargo xtask check` reads in its signer overflow check (TASKS item 339).
+# rust-toolchain.toml names the three targets above and no more (CLAUDE.md §8), so --install adds these beside
+# them and check mode reports them, at INFO when one is missing: `check` refuses at that step until it is added
+# (TASKS item 372, after the first check on Rust 1.100.1 stopped there).
+CHECK_TARGETS="x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc"
 
 usage() { echo "usage: $0 [--install] [--report FILE]" >&2; exit 2; }
 
@@ -331,6 +336,13 @@ if [ "$MODE" = "install" ]; then
   else
     record FAIL "rustup installed $EXPECTED with components [$COMPONENTS] and targets [$TARGETS]" "$out"
   fi
+  # The targets `check` also needs. rustup fetches only those missing: the host's own is always there.
+  out="$WORK/install-check-targets.txt"
+  if rustup target add --toolchain "$EXPECTED" $CHECK_TARGETS > "$out" 2>&1; then
+    record PASS "rustup added the targets cargo xtask check also needs, for its signer overflow check (TASKS item 339): [$CHECK_TARGETS]" "$out"
+  else
+    record FAIL "rustup added the targets cargo xtask check also needs, for its signer overflow check (TASKS item 339): [$CHECK_TARGETS]" "$out"
+  fi
 fi
 
 # The version is written in three places; an upgrade that changes one must change all three.
@@ -440,6 +452,16 @@ if [ -z "$missing" ]; then
 else
   echo "missing:$missing (run with --install)" >> "$out"
   record FAIL "Targets installed: $TARGETS" "$out"
+fi
+# The targets `check` also needs (CHECK_TARGETS above), from the same list. Never a failure here: CI's toolchain job
+# runs this script without them, and `check` itself refuses loudly at its signer overflow check until they are added.
+missing=""
+for t in $CHECK_TARGETS; do [ "$t" = "$HOST" ] || grep -qx "$t" "$out" || missing="$missing $t"; done
+if [ -z "$missing" ]; then
+  record PASS "Targets cargo xtask check also needs, for its signer overflow check (TASKS item 339), installed: $CHECK_TARGETS" "$out"
+else
+  echo "missing:$missing (run with --install)" >> "$out"
+  record INFO "Targets cargo xtask check also needs are missing:$missing. Its signer overflow check (TASKS item 339) refuses until they are added: run this script with --install" "$out"
 fi
 
 out="$WORK/components.txt"

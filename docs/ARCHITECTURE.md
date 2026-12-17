@@ -16,64 +16,11 @@ Some parts below are planned rather than built. [`PROGRESS.md`](../PROGRESS.md) 
 | Services | System services, each an SDK client like any program | [ADR-0011](adr/ADR-0011-native-sdk.md) | [`services/`](../services) |
 | Desktop | The native UI toolkit, the compositor and the desktop, in both editions. Planned for M8 | [ADR-0021](adr/ADR-0021-graphics-path.md) (the first pixels) | not yet |
 
-The diagram draws the same layers. It shows how the parts are arranged and where the trust boundaries lie. A dashed box or arrow is decided in an ADR but not built yet, and each dashed box names the milestone it is planned for. How far each built part has come is on [`PROGRESS.md`](../PROGRESS.md).
+The diagram draws the same layers, and how they reach one another. A dashed box or arrow is decided in an ADR but not built yet, and names the milestone it is planned for. How far each built part has come is on [`PROGRESS.md`](../PROGRESS.md).
 
-```mermaid
-flowchart TB
-  accTitle: The layers of Intuence Operating System and their trust boundaries
-  accDescr: In user mode each process has its own address space. Programs reach the kernel only through the SDK's lowest layer and system.core's system calls, and send one another messages over kernel channels. System services, the ACPI service, third-party drivers and the desktop are planned, each for a named milestone. The Framekernel's safe part sits on frame/, which holds the kernel's only unsafe Rust. The boot loader checks both signatures on the kernel image before entering it. Devices reach memory only through the IOMMU.
+![The layers of Intuence Operating System, top to bottom. Planned and dashed: Intuence Desktop and Intuence Server, the native GUI, desktop shell, compositor and applications, for milestone M8. User mode, ring 3, one address space per process: programs, with no ambient authority; system services and third-party drivers, both planned; each reaching the native SDK, and through it system.core, the system libraries' C interface. A thick arrow, system calls, crosses the user-kernel trust boundary into the Framekernel in ring 0, where safe Rust components reach the privileged framework frame/, outlined in orange, the kernel's only unsafe Rust, through typed, safe interfaces. From frame/, arrows go to ACPI's tables, to the devices' registers and to the IOMMU, which checks the devices' DMA. At the bottom, the UEFI firmware starts the boot loader, which checks both signatures, Ed25519 and ML-DSA, and then enters the kernel.](assets/architecture-layers.svg)
 
-  subgraph USER["User mode, ring 3: one address space per process"]
-    PROG["Programs: today the example and test programs<br/>carried in the kernel's image"]
-    SVC["System services<br/>planned (M6)"]
-    ACPISVC["The ACPI service, which runs the firmware's AML<br/>planned (M5)"]
-    DRV3["Third-party drivers:<br/>their devices' DMA confined by the IOMMU<br/>planned (M7)"]
-    DESK["Desktop and compositor<br/>planned (M8)"]
-    SDK["The SDK's lowest layer, in each process:<br/>bindings generated from VIDL"]
-    CORE["system.core:<br/>the system libraries' C interface"]
-  end
-
-  subgraph KERNEL["Kernel mode, ring 0: the Framekernel"]
-    SAFE["The rest of the kernel, in safe Rust:<br/>scheduler, processes, IPC, system calls<br/>and the first-party drivers"]
-    FRAME["frame/: the privileged framework,<br/>the kernel's only unsafe Rust, in the files a gate lists"]
-  end
-
-  subgraph BOOT["Boot loader, a UEFI program"]
-    LDR["Checks both signatures on the kernel image,<br/>Ed25519 and ML-DSA, before it runs it"]
-  end
-
-  subgraph FIRMWARE["Firmware"]
-    UEFI["UEFI"]
-    ACPI["ACPI: tables and AML"]
-  end
-
-  subgraph HARDWARE["Hardware"]
-    DEV["Devices"]
-    IOMMU["IOMMU: Intel VT-d or AMD-Vi"]
-  end
-
-  PROG ==>|"messages over kernel channels, to another program"| PROG
-  PROG -.->|"requests, as typed messages over kernel channels"| SVC
-  PROG --> SDK
-  SVC -.-> SDK
-  ACPISVC -.-> SDK
-  DRV3 -.->|"the Driver SDK, planned (M5)"| SDK
-  DESK -.-> SDK
-  SDK --> CORE
-  CORE ==>|"system calls"| SAFE
-  SAFE -->|"its typed, safe interfaces"| FRAME
-  FRAME ---|"the loader enters the kernel,<br/>with the memory map and ACPI's address"| LDR
-  LDR ---|"UEFI starts the loader"| UEFI
-  FRAME -->|"reads ACPI's tables"| ACPI
-  FRAME -->|"programs it"| IOMMU
-  FRAME -->|"device registers"| DEV
-  DEV ==>|"DMA, checked by"| IOMMU
-
-  classDef planned stroke-dasharray: 6 4
-  class SVC,ACPISVC,DRV3,DESK planned
-```
-
-A thick arrow crosses a trust boundary, as the planned requests to a service will. The threat models that cover them: [system calls](engineering/THREAT_MODEL_SYSCALLS.md), [address spaces](engineering/THREAT_MODEL_ADDRESS_SPACES.md), [devices' access to memory](engineering/THREAT_MODEL_IOMMU.md), and [the system as a whole](engineering/THREAT_MODEL_SYSTEM.md), which also covers the boot chain.
+A thick arrow crosses a trust boundary. The threat models that cover them: [system calls](engineering/THREAT_MODEL_SYSCALLS.md), [address spaces](engineering/THREAT_MODEL_ADDRESS_SPACES.md), [devices' access to memory](engineering/THREAT_MODEL_IOMMU.md), and [the system as a whole](engineering/THREAT_MODEL_SYSTEM.md), which also covers the boot chain.
 
 ## Inside the kernel
 
@@ -113,17 +60,4 @@ A thick arrow crosses a trust boundary, as the planned requests to a service wil
 
 The same steps as a diagram:
 
-```mermaid
-flowchart TB
-  accTitle: How Intuence Operating System starts up
-  accDescr: Six steps in order. The firmware starts the boot loader. The loader checks the kernel image's signatures, loads it and leaves the firmware's boot services. The kernel sets up its memory, interrupts and clock, reads ACPI's tables and starts the other processors, then starts its first programs in user mode. Every boot ends with a verdict on the kernel's own checks.
-
-  S1["1. The firmware starts the boot loader"]
-  S2["2. The loader checks the kernel image's signatures, loads it,<br/>and leaves the firmware's boot services"]
-  S3["3. The kernel sets up its memory, interrupts and clock"]
-  S4["4. It reads ACPI's tables and starts the other processors"]
-  S5["5. It starts its first programs in user mode"]
-  S6["6. Every boot ends with a verdict on the kernel's own checks.<br/>They run from step 3 on, and each reports its result<br/>on the serial console and on the screen"]
-
-  S1 --> S2 --> S3 --> S4 --> S5 --> S6
-```
+![How Intuence Operating System starts up, in six steps. 1, the firmware starts the boot loader. 2, the loader checks the kernel image's signatures, loads it, and leaves the firmware's boot services. 3, the kernel sets up its memory, interrupts and clock. 4, it reads ACPI's tables and starts the other processors. 5, it starts its first programs in user mode. 6, every boot ends with a verdict on the kernel's own checks, which run from step 3 on.](assets/architecture-startup.svg)

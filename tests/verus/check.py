@@ -273,14 +273,22 @@ def survey(probes, out):
         first = probe.read_text().splitlines()[0].lstrip("/! ").strip()
         v, e, s, code = run_verus(probe, log, cheating_allowed=first.startswith("[cheating allowed]"))
         text = log.read_text()
-        # Each message and where it points, so that the job's log shows what was refused.
-        said = [
-            l.strip()
-            for l in text.splitlines()
-            if l.startswith("error") or l.startswith("warning") or l.lstrip().startswith("-->")
-        ][:12]
+        # A failed probe's whole message, up to Verus's own report of its build and times, so that
+        # the job's log shows what was refused and why; a passing one's messages and pointers.
+        lines = text.splitlines()
+        if code != 0 or e or v is None:
+            stop = next((i for i, l in enumerate(lines) if l.startswith("verus-build-info")), len(lines))
+            said = [l.rstrip() for l in lines[:stop] if l.strip()][1:60]
+        else:
+            said = [
+                l.strip()
+                for l in lines
+                if l.startswith("error") or l.startswith("warning") or l.lstrip().startswith("-->")
+            ][:12]
         result = f"{v} verified, {e} errors" if v is not None else "no summary"
-        rows.append(f"| {probe.stem} | {result} | exit {code} | {' / '.join(said)} | {first} |")
+        brief = " / ".join(l.strip() for l in said if l.lstrip().startswith(("error", "warning")))
+        brief = brief.replace("|", "\\|")
+        rows.append(f"| {probe.stem} | {result} | exit {code} | {brief} | {first} |")
         print(f"probe {probe.stem}: {result}, exit {code}, {s:.0f} s; {first}")
         for line in said:
             print(f"    {line}")

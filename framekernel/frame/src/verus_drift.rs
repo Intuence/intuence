@@ -62,7 +62,10 @@ const OUT_OF_SCOPE: &[(&str, &str)] = &[
     ("new", "it establishes the invariant: stage 2"),
     ("reclaim", "it takes a kind of region over: stage 2"),
     ("reclaim_except", "it takes a kind of region over: stage 2"),
-    ("keeps", "it reads the kept ranges, which no stage-1 method does: stage 2"),
+    (
+        "keeps",
+        "it reads the kept ranges, which no stage-1 method does: stage 2",
+    ),
 ];
 
 /// The constants the compared items name.
@@ -600,7 +603,15 @@ fn difference(what: &str, real: &[&str], copy: &[&str]) -> Option<String> {
         return None;
     }
     let at = real.iter().zip(copy).take_while(|(r, c)| r == c).count();
-    let show = |v: &[&str]| v.get(at..).unwrap_or_default().iter().take(8).copied().collect::<Vec<_>>().join(" ");
+    let show = |v: &[&str]| {
+        v.get(at..)
+            .unwrap_or_default()
+            .iter()
+            .take(8)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     Some(format!(
         "{what}: the copy differs from the real code at token {at}: `{}` in the real code, `{}` in the copy",
         show(real),
@@ -655,9 +666,21 @@ fn drift_or_unreadable(
         ));
     }
     for (pattern, original, file) in [
-        (&["struct", "MemoryRegion"][..], &boot_tokens, "boot/info/src/lib.rs"),
-        (&["enum", "RegionKind"][..], &boot_tokens, "boot/info/src/lib.rs"),
-        (&["const", "MAX_CIT_ROOTS", ":"][..], &cit_tokens, "boot/info/src/cit.rs"),
+        (
+            &["struct", "MemoryRegion"][..],
+            &boot_tokens,
+            "boot/info/src/lib.rs",
+        ),
+        (
+            &["enum", "RegionKind"][..],
+            &boot_tokens,
+            "boot/info/src/lib.rs",
+        ),
+        (
+            &["const", "MAX_CIT_ROOTS", ":"][..],
+            &cit_tokens,
+            "boot/info/src/cit.rs",
+        ),
     ] {
         problems.extend(difference(
             &format!("the stub `{}`", pattern[1]),
@@ -678,7 +701,17 @@ fn drift_or_unreadable(
     ));
 
     // The methods.
-    let header = ["impl", "<", "'a", ">", "FrameAllocator", "<", "'a", ">", "{"];
+    let header = [
+        "impl",
+        "<",
+        "'a",
+        ">",
+        "FrameAllocator",
+        "<",
+        "'a",
+        ">",
+        "{",
+    ];
     let real_impl = find_one(&real_tokens, &header, "frames.rs")? + header.len() - 1;
     let copy_impl = find_one(&copy_tokens, &header, "the copy")? + header.len() - 1;
     let real_methods = functions_of(&real_tokens, real_impl)?;
@@ -742,11 +775,18 @@ fn drift_or_unreadable(
             "frames.rs: what can set or change the fields `allocatable` reads is {written:?}, not WRITERS ({expected:?}): assumption (b) of TASKS item 149's specification, section 2"
         ));
     }
-    for method in real_methods.iter().filter(|m| COMPARED.contains(&m.name.as_str())) {
-        let body = real_tokens.get(method.start..=method.end).unwrap_or_default();
+    for method in real_methods
+        .iter()
+        .filter(|m| COMPARED.contains(&m.name.as_str()))
+    {
+        let body = real_tokens
+            .get(method.start..=method.end)
+            .unwrap_or_default();
         let mut after_path = false;
         for token in body {
-            if matches!(token.text, "reclaim" | "reclaim_except") || (token.text == "new" && after_path) {
+            if matches!(token.text, "reclaim" | "reclaim_except")
+                || (token.text == "new" && after_path)
+            {
                 problems.push(format!(
                     "frames.rs: the method `{}` names `{}`, which changes what `allocatable` reads (line {})",
                     method.name, token.text, token.line
@@ -774,9 +814,7 @@ mod tests {
 
     /// The one that holds every one of `words`.
     fn holds(problems: &[String], words: &[&str]) -> bool {
-        problems
-            .iter()
-            .any(|p| words.iter().all(|w| p.contains(w)))
+        problems.iter().any(|p| words.iter().all(|w| p.contains(w)))
     }
 
     #[test]
@@ -813,7 +851,10 @@ mod tests {
             "    pub fn spare(&self) -> u64 {\n        self.free\n    }\n\n    /// Returns the frame at `addr` to the allocator.",
         );
         let found = problems(&real, COPY);
-        assert!(holds(&found, &["`spare`", "neither compared"]), "{found:#?}");
+        assert!(
+            holds(&found, &["`spare`", "neither compared"]),
+            "{found:#?}"
+        );
     }
 
     /// Control (the Founder session's): a new writer of what `allocatable` reads, in `free`.
@@ -825,7 +866,10 @@ mod tests {
             "        self.set_free(frame, true);\n        self.kept_count += 1;\n        Ok(())",
         );
         let found = problems(&real, COPY);
-        assert!(holds(&found, &["\"free\"", "\"kept_count\"", "assumption (b)"]), "{found:#?}");
+        assert!(
+            holds(&found, &["\"free\"", "\"kept_count\"", "assumption (b)"]),
+            "{found:#?}"
+        );
     }
 
     /// Control: a compared method that calls a writer.
@@ -867,7 +911,11 @@ mod tests {
     /// Control: a constant of the copy.
     #[test]
     fn a_changed_constant_is_found() {
-        let copy = edited(COPY, "pub const FRAME: u64 = 4096;", "pub const FRAME: u64 = 4097;");
+        let copy = edited(
+            COPY,
+            "pub const FRAME: u64 = 4096;",
+            "pub const FRAME: u64 = 4097;",
+        );
         let found = problems(REAL, &copy);
         assert!(holds(&found, &["the constant `FRAME`"]), "{found:#?}");
     }
@@ -875,7 +923,11 @@ mod tests {
     /// Control: `allocatable`'s trusted body in the copy.
     #[test]
     fn a_changed_trusted_body_is_found() {
-        let copy = edited(COPY, "        frame != 0\n            && self", "        frame != 1\n            && self");
+        let copy = edited(
+            COPY,
+            "        frame != 0\n            && self",
+            "        frame != 1\n            && self",
+        );
         let found = problems(REAL, &copy);
         assert!(holds(&found, &["the method `allocatable`"]), "{found:#?}");
     }
@@ -883,7 +935,11 @@ mod tests {
     /// Control: a stub of the boot-info crate.
     #[test]
     fn a_changed_stub_is_found() {
-        let copy = edited(COPY, "        pub reserved: u32,", "        pub reserved: u64,");
+        let copy = edited(
+            COPY,
+            "        pub reserved: u32,",
+            "        pub reserved: u64,",
+        );
         let found = problems(REAL, &copy);
         assert!(holds(&found, &["the stub `MemoryRegion`"]), "{found:#?}");
     }
@@ -897,7 +953,10 @@ mod tests {
             "    fn extra(&self) -> u64 {\n        self.free\n    }\n\n    /// Returns the frame at `addr` to the allocator.",
         );
         let found = problems(REAL, &copy);
-        assert!(holds(&found, &["`extra`", "not one the drift test compares"]), "{found:#?}");
+        assert!(
+            holds(&found, &["`extra`", "not one the drift test compares"]),
+            "{found:#?}"
+        );
     }
 
     /// The rule takes out Verus's clauses, a named return, `proof` blocks, ghost bindings, loop
@@ -913,7 +972,10 @@ mod tests {
         assert_eq!(rm.len(), 1);
         assert_eq!(cm.iter().filter(|m| m.exec).count(), 1, "{cm:?}");
         let f = cm.iter().find(|m| m.exec).unwrap();
-        assert_eq!(texts(&r, rm[0].start, rm[0].end), stripped_fn(&c, f.start, f.end).unwrap());
+        assert_eq!(
+            texts(&r, rm[0].start, rm[0].end),
+            stripped_fn(&c, f.start, f.end).unwrap()
+        );
         // A binding named `ghost` is executable, and stays.
         let plain = lex("fn g() { let ghost = 1; ghost }").unwrap();
         let end = fn_end(&plain, 0).unwrap();
@@ -924,13 +986,31 @@ mod tests {
     #[test]
     fn the_writers_search_finds_writes_and_not_reads() {
         for (code, field) in [
-            ("fn w(&mut self) { self.kept_count += 1; }", Some("kept_count")),
+            (
+                "fn w(&mut self) { self.kept_count += 1; }",
+                Some("kept_count"),
+            ),
             ("fn w(&mut self) { self.kept[0] = (1, 1); }", Some("kept")),
-            ("fn w(&mut self) { self.reserved.fill((0, 0)); }", Some("reserved")),
-            ("fn w(&mut self) { core::mem::swap(&mut self.reclaimed, &mut x); }", Some("reclaimed")),
-            ("fn w(&mut self) { (self.kept, self.kept_count) = (k, n); }", Some("kept")),
-            ("fn w(r: &'a [u64]) -> Self { Self { regions: r, free: 0 } }", Some("regions")),
-            ("fn r(&self) -> bool { self.regions.iter().any(|x| x.kind == 1) }", None),
+            (
+                "fn w(&mut self) { self.reserved.fill((0, 0)); }",
+                Some("reserved"),
+            ),
+            (
+                "fn w(&mut self) { core::mem::swap(&mut self.reclaimed, &mut x); }",
+                Some("reclaimed"),
+            ),
+            (
+                "fn w(&mut self) { (self.kept, self.kept_count) = (k, n); }",
+                Some("kept"),
+            ),
+            (
+                "fn w(r: &'a [u64]) -> Self { Self { regions: r, free: 0 } }",
+                Some("regions"),
+            ),
+            (
+                "fn r(&self) -> bool { self.regions.iter().any(|x| x.kind == 1) }",
+                None,
+            ),
             ("fn r(&self) -> u32 { self.reclaimed & 1 }", None),
             ("fn r(&self) -> bool { self.kept_count == 0 }", None),
         ] {

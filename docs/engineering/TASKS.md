@@ -1499,6 +1499,21 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - The CTO session then checked the batch's three new behaviours against the guide (`guide-vs-r9.md`, SHA-256 `eb415cdb…`). Its findings 16 to 18, ruled by the Founder session, join findings 1 to 15 in TASKS item 370; finding 19 needs no change.
       - **A script read files outside QA's results** during this work. Report 9's figures come only from QA's results, the package's members and CI's logs. TASKS item 164 records the details.
       - **Whether report 9 is enough** is the Founder session's call after its step 2 (owner item 440).
+    - **The Founder session's step 2, on 2026-12-17,** from 21:22:20 to 21:23:43Z under the turn lock, on this file: its hash was checked and it unpacked to 11 members. The screen was locked.
+      - **Without a window** (`sh start.sh --headless`): it ended by itself after about 38 s, with status 0. The first window said "86 of 87 checks passed. 1 FAILED, as expected here." and "FAILED: speculation controls". The record has 632 lines, and both examples read true.
+      - **In a window** (`sh start.sh`): the same result, with status 0 and a 632-line record. The earlier record was kept whole as `intuence-log-before.txt`.
+      - **A flaw in its own script,** recorded by the Founder session itself:
+        - the window start was meant to be closed 10 s after its result line;
+        - the script matched that line in the headless start's record, which was still there;
+        - so the start was ended by a TERM to QEMU at about 46 s, after its last page (about 37 s). The start file then gave the whole result, as closing the window does.
+        
+        The window's own size and look were not seen.
+      - **Fairness:** CPU 0 read 170,953,000 and 163,033,000, then 164,704,000 and 173,639,000. CPU 1 read 250,245,000 and 244,670,000, then 254,253,000 and 240,394,000. All pass.
+    - **The Founder session's decision under rule 3** (owner item 440): report 9 and its own two starts are enough for the owner's own start of this file, step 3.
+      - **Why:** no test of the package failed, report 8's two faults are gone, and each "not run" has a stated reason that does not hide a fault on the tester's path.
+      - **What goes to step 3:** D7 and the nine tests for a person, since the screen was locked for step 2 as well.
+      - **What it is not:** a decision to publish.
+      - **Before the owner starts:** TASKS item 370's guide changes are to be merged, so that the testers' page matches the package.
 259. **The HCI Architect: how people and Arnava work together (item 456; CLAUDE.md §1, §22, §23, §50 to §53). Numbered by the coordinating session on 2026-12-03; a session of its own, documents only.**
     - **First, the alpha's screens,** on one page, before lane B builds item 255: the first page, the progress while it starts, the last page, and what is shown when something fails. In words, at a given size in characters. They must be possible with what exists: one font of 8 by 16 pixels with the printable ASCII characters, in text rows on the kernel's screen. **Written on 2026-12-03** (`docs/design/ALPHA_SCREENS.md`), and accepted the same day by the coordinating session and, for what it claims in public, by the Founder session. Nobody has tried it with people, and it is not built (item 255).
       **Seen as built on 2026-12-04** (`ALPHA_SCREENS.md`, "Seen on the screen"): page 1's row 18 now reads "A dot means passed. An X means FAILED: see the result.", in the document and in the kernel.

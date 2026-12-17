@@ -621,9 +621,21 @@ fn start_group(
         ),
     )?;
     timing(cx, &seens)?;
-    pages(cx, &headless, ", without a window", true)?;
+    pages(
+        cx,
+        &headless,
+        ", without a window",
+        true,
+        Examples::AS_BUILT,
+    )?;
     for (n, seen) in seens.iter().enumerate() {
-        pages(cx, seen, &format!(", start {}", n + 1), false)?;
+        pages(
+            cx,
+            seen,
+            &format!(", start {}", n + 1),
+            false,
+            Examples::AS_BUILT,
+        )?;
     }
     record_checks(cx, first)?;
     host_safety(cx, first)?;
@@ -686,10 +698,10 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
         "B1, in a window",
         said_window && seen.first_page.is_some() && seen.last_page.is_some(),
         format!(
-            "sh start.sh: the terminal {} that it runs in its own window; page 1 after {}, the last page after {}",
+            "sh start.sh: the terminal {} that it runs in its own window; page 1 after {}, the last page {}",
             if said_window { "says" } else { "does not say" },
             secs(seen.first_page),
-            secs(seen.last_page)
+            page_time(seen.last_page, seen.record.finished())
         ),
     )?;
     match &seen.window {
@@ -725,7 +737,7 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             if seen.qemu_left { "QEMU was still there" } else { "no QEMU of ours is left" }
         ),
     )?;
-    pages(cx, &seen, ", in a window", false)?;
+    pages(cx, &seen, ", in a window", false, Examples::AS_BUILT)?;
     // F2: ended while it starts, by its window and by Control+C.
     let mut broken_off = 0;
     for (label, how, words) in [
@@ -1146,9 +1158,9 @@ fn b7(cx: &mut Context<'_>, at: &Unpacked, baseline: &str) -> Result<()> {
         "B7",
         seen.record.finished() && seen.record.result() == Some(baseline),
         format!(
-            "with no network allowed to the start's own processes (the computer's settings untouched): {}, after {}",
+            "with no network allowed to the start's own processes (the computer's settings untouched): {}; the last page {}",
             ended_words(&seen),
-            secs(seen.last_page)
+            page_time(seen.last_page, seen.record.finished())
         ),
     )
 }
@@ -1299,7 +1311,8 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         let mut plan = Plan::headless();
         plan.change = Change::Cpu(cpu.to_owned());
         plan.limit = Duration::from_secs(60);
-        // A start the kernel refuses never ends by itself: Control+C ends it, as a tester would.
+        // Since TASKS item 22 the loader refuses, and the start ends by itself. One that has not
+        // ended at the limit is ended by Control+C, as a tester would (TASKS item 375).
         plan.at_limit = Some(Ending::Interrupt);
         let seen = cx.start(at, &plan, &format!("e3-{cpu}"))?;
         let banners = seen
@@ -1332,7 +1345,7 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
     }
     let mut plan = Plan::headless();
     plan.change = Change::Cpu("max,smap=off".to_owned());
-    plan.limit = Duration::from_secs(90);
+    plan.limit = E4_LIMIT;
     let seen = cx.start(at, &plan, "e4")?;
     let on_screen = seen
         .final_screen
@@ -1345,7 +1358,24 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
     cx.check(
         "E4",
         on_screen && !calm && seen.record.kernel().any(|l| l.contains("SMAP")),
-        format!("without SMAP: {}", describe_end(&seen)),
+        format!(
+            "without SMAP: {}; {}; the terminal's last words, quoted and not judged: {:?}",
+            describe_end(&seen),
+            if seen.timed_out {
+                format!(
+                    "it was still running at its limit of {} s",
+                    E4_LIMIT.as_secs()
+                )
+            } else {
+                format!(
+                    "it ended by itself, with status {}",
+                    seen.status
+                        .and_then(|s| s.code())
+                        .map_or("unknown".to_owned(), |c| c.to_string())
+                )
+            },
+            last_words(&seen.terminal)
+        ),
     )?;
     let says = |text: &str| {
         let text = text.to_ascii_lowercase();
@@ -1488,7 +1518,13 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         )?;
         return Ok(());
     }
-    pages(cx, &seen, &format!(", {label}"), false)?;
+    pages(
+        cx,
+        &seen,
+        &format!(", {label}"),
+        false,
+        Examples::planted(&names),
+    )?;
     let Some(last) = seen
         .last
         .as_ref()
@@ -1670,9 +1706,100 @@ fn d2(rows_there: bool, last_page_seen: bool, raced: bool) -> (Outcome, &'static
     }
 }
 
+/// What each example program's row on the last page should read (TASKS item 375). The package
+/// as it is shows both working. A file built with `fail-seven`, `fail-isolation` or
+/// `fail-messages` shows the example that its plant makes fail as failed, and D5 holds it to that
+/// (report 8: D5 said FAILED there, where E6, the test for those files, passed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Examples {
+    /// The isolation example's check is planted to fail.
+    isolation_fails: bool,
+    /// The messages example's check is planted to fail.
+    messages_fails: bool,
+}
+
+impl Examples {
+    /// The package as it is: neither example is planted to fail.
+    const AS_BUILT: Self = Self {
+        isolation_fails: false,
+        messages_fails: false,
+    };
+
+    /// What the plants named make the examples show.
+    fn planted(names: &[String]) -> Self {
+        let has = |n: &str| names.iter().any(|m| m == n);
+        Self {
+            isolation_fails: has("fail-seven") || has("fail-isolation"),
+            messages_fails: has("fail-seven") || has("fail-messages"),
+        }
+    }
+}
+
+/// An example's row on the last page when its check failed, in the screens' page's words.
+const EXAMPLE_FAILED: &str = "FAILED. It did not show what it should. The system went on.";
+/// The isolation example's row when it worked.
+const ISOLATION_WORKED: &str = "Worked. One example program could not change another's memory.";
+/// The messages example's row when it worked.
+const MESSAGES_WORKED: &str = "Worked. Two example programs talked, and every answer was right.";
+
+/// D5 for one start: the two example programs' results, each whole and once in the record and
+/// saying "works", and their rows on the last page as the file was built to show. A plant changes
+/// only the tally, not the programs, so the record says "works" either way (report 8's
+/// `fail-isolation` record). Gives whether D5 passed, and its words.
+fn d5(log: &Record, rows: &[(String, String)], want: Examples) -> (bool, String) {
+    let isolation = log.count(record::ISOLATION);
+    let messages = log.count(record::MESSAGES);
+    let works = |prefix: &str| {
+        log.last_after(prefix)
+            .is_some_and(|w| w.starts_with("works"))
+    };
+    let row = |name: &str| {
+        rows.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, t)| t.as_str())
+            .unwrap_or("")
+    };
+    let expected = |fails: bool, worked: &'static str| if fails { EXAMPLE_FAILED } else { worked };
+    let passed = isolation == 1
+        && messages == 1
+        && works(record::ISOLATION)
+        && works(record::MESSAGES)
+        && row("Isolation") == expected(want.isolation_fails, ISOLATION_WORKED)
+        && row("Messages") == expected(want.messages_fails, MESSAGES_WORKED);
+    let planted: Vec<&str> = [
+        (want.isolation_fails, "Isolation"),
+        (want.messages_fails, "Messages"),
+    ]
+    .iter()
+    .filter(|(fails, _)| *fails)
+    .map(|(_, name)| *name)
+    .collect();
+    let words = format!(
+        "in the record {isolation} isolation result and {messages} messages result; on the last page Isolation {:?}, Messages {:?}{}",
+        row("Isolation"),
+        row("Messages"),
+        if planted.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; as this file was built to show: {} planted to fail",
+                planted.join(" and ")
+            )
+        }
+    );
+    (passed, words)
+}
+
 /// D1 to D5 for one start. `ends_by_itself` says it is a headless start, whose last page
-/// stands less than a second before the start file ends QEMU.
-fn pages(cx: &mut Context<'_>, seen: &Seen, label: &str, ends_by_itself: bool) -> Result<()> {
+/// stands less than a second before the start file ends QEMU. `want` says what the examples'
+/// rows should read (D5).
+fn pages(
+    cx: &mut Context<'_>,
+    seen: &Seen,
+    label: &str,
+    ends_by_itself: bool,
+    want: Examples,
+) -> Result<()> {
     let first = seen.first.as_ref().map(|s| cx.screens.check_first(&s.rows));
     let last = seen.last.as_ref().map(|s| cx.screens.check_last(&s.rows));
     match &first {
@@ -1754,27 +1881,8 @@ fn pages(cx: &mut Context<'_>, seen: &Seen, label: &str, ends_by_itself: bool) -
         let rows = seen.first.as_ref().map_or(&[][..], |s| &s.rows[..]);
         let (outcome, words) = page_one_marks(&seen.record, rows, marks);
         cx.add(&format!("D4, page 1's marks{label}"), outcome, words)?;
-        let isolation = seen.record.count(record::ISOLATION);
-        let messages = seen.record.count(record::MESSAGES);
-        let works = |prefix: &str| {
-            seen.record
-                .last_after(prefix)
-                .is_some_and(|w| w.starts_with("works"))
-        };
-        let row = |name: &str| {
-            page.rows
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, t)| t.as_str())
-                .unwrap_or("")
-        };
-        cx.check(
-            &format!("D5{label}"),
-            isolation == 1 && messages == 1 && works(record::ISOLATION) && works(record::MESSAGES)
-                && row("Isolation") == "Worked. One example program could not change another's memory."
-                && row("Messages") == "Worked. Two example programs talked, and every answer was right.",
-            format!("in the record {isolation} isolation result and {messages} messages result; on the last page Isolation {:?}, Messages {:?}", row("Isolation"), row("Messages")),
-        )?;
+        let (passed, words) = d5(&seen.record, &page.rows, want);
+        cx.check(&format!("D5{label}"), passed, words)?;
     } else {
         for test in ["D4", "D4, page 1's marks"] {
             cx.add(
@@ -2205,9 +2313,9 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
         .filter(|l| l.starts_with("APIC timer: run "))
         .count();
     format!(
-        "{}; {rate}{calibration}; {runs} runs of the timer's check; the last page after {}{}; {}{}",
+        "{}; {rate}{calibration}; {runs} runs of the timer's check; the last page {}{}; {}{}",
         seen.held.as_deref().unwrap_or("not held back"),
-        secs(seen.last_page),
+        page_time(seen.last_page, seen.record.finished()),
         if seen.last.is_some() {
             format!(", which {}", ok_words(reads))
         } else {
@@ -2502,9 +2610,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
                 seen.interrupted,
                 asked && first_ok && last_ok && result && !seen.qemu_left,
                 format!(
-                    "{asked_words}; page 1 {}; the last page after {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}. {LAST_PAGE_SHOWS}",
+                    "{asked_words}; page 1 {}; the last page {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}. {LAST_PAGE_SHOWS}",
                     if seen.first.is_some() { ok_words(first_ok) } else { "never came" },
-                    secs(seen.last_page),
+                    page_time(seen.last_page, seen.record.finished()),
                     if seen.last.is_some() { ok_words(last_ok) } else { "never came" },
                     if result { "then gave" } else { "did not give" }
                 ),
@@ -2538,14 +2646,14 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             qemu_left: seen.qemu_left,
         };
         let words = format!(
-            "{}; page 1 {}; the last page after {}, {}; {}; the terminal {} the result; QEMU's own error output, quoted and not judged: {}; {}",
+            "{}; page 1 {}; the last page {}, {}; {}; the terminal {} the result; QEMU's own error output, quoted and not judged: {}; {}",
             asked_words(asked),
             if seen.first.is_some() {
                 ok_words(first_ok)
             } else {
                 "never came"
             },
-            secs(seen.last_page),
+            page_time(seen.last_page, seen.record.finished()),
             if seen.last.is_some() {
                 ok_words(last_ok)
             } else {
@@ -2665,6 +2773,28 @@ fn start_here_names(folder: &Path, name: &str) -> bool {
 
 fn secs(d: Option<Duration>) -> String {
     d.map_or("never".to_owned(), |d| format!("{:.1} s", d.as_secs_f64()))
+}
+
+/// E4's time limit (TASKS item 375), an upper bound. Since TASKS item 374 the kernel's SMAP stop
+/// has a stop line of its own, and a headless start ends about 3 s after it (TASKS item 338): that
+/// ending comes first, with the stop on the screen for a dozen readings. The limit stays longer
+/// than the start file's own 2 minutes without a new line in the record, so a start file without
+/// that stop line still ends by itself first, as report 8's start by script did after 124.9 s.
+/// The start file's words are quoted, not judged.
+const E4_LIMIT: Duration = Duration::from_secs(180);
+
+/// When the last page came, for the words "the last page …" (TASKS item 375). Without a time, a
+/// start whose record has its last line had a last page that no reading of the screen fell on,
+/// such as a headless start that ends within a second of it: its time is not measured. Only a
+/// start whose record never finished had no last page (report 8: B7 said "after never").
+fn page_time(at: Option<Duration>, finished: bool) -> String {
+    match at {
+        Some(d) => format!("after {:.1} s", d.as_secs_f64()),
+        None if finished => {
+            "came, with its time not measured: no reading of the screen fell on it".to_owned()
+        }
+        None => "never came".to_owned(),
+    }
 }
 
 fn ok_words(ok: bool) -> &'static str {
@@ -3274,5 +3404,84 @@ mod tests {
         );
         assert!(MANIFEST[at..].starts_with("a3da613e"));
         assert_eq!(manifest_flip("# comments only\n"), None);
+    }
+
+    /// The rows of a last page's two examples, as `screens::Last` holds them.
+    fn example_rows(isolation: &str, messages: &str) -> Vec<(String, String)> {
+        vec![
+            ("Isolation".to_owned(), isolation.to_owned()),
+            ("Messages".to_owned(), messages.to_owned()),
+        ]
+    }
+
+    #[test]
+    fn d5_holds_each_example_to_what_the_file_was_built_to_show() {
+        // Report 8 (TASKS item 375): a file built with `fail-isolation` keeps the programs' own
+        // "works" lines in its record, as its record showed, and its last page shows the planted
+        // example as failed. D5 said FAILED there, where E6, the test for that file, passed.
+        let record = Record::parse(
+            concat!(
+                "intuence-kernel: user mode: write: isolation: result: works. B could not change A's number, and A went on.\n",
+                "intuence-kernel: user mode: write: messages: result: works. 3 messages went out, and 3 right answers came back.\n",
+            )
+            .as_bytes(),
+        );
+        let planted = example_rows(EXAMPLE_FAILED, MESSAGES_WORKED);
+        let isolation = Examples::planted(&["fail-isolation".to_owned()]);
+        let (passed, words) = d5(&record, &planted, isolation);
+        assert!(passed, "{words}");
+        assert!(words.contains("Isolation planted to fail"), "{words}");
+        // A control: the package as it is never passes with a FAILED row.
+        assert!(!d5(&record, &planted, Examples::AS_BUILT).0);
+        // A control: a plant that did not take, both rows "Worked", fails.
+        let as_built = example_rows(ISOLATION_WORKED, MESSAGES_WORKED);
+        assert!(!d5(&record, &as_built, isolation).0);
+        assert!(d5(&record, &as_built, Examples::AS_BUILT).0);
+        // `fail-seven` plants both, `fail-messages` the other, and no other plant either.
+        let both = Examples::planted(&["fail-seven".to_owned()]);
+        assert!(d5(&record, &example_rows(EXAMPLE_FAILED, EXAMPLE_FAILED), both).0);
+        assert!(!d5(&record, &planted, both).0);
+        let messages = Examples::planted(&["fail-messages".to_owned()]);
+        assert!(
+            d5(
+                &record,
+                &example_rows(ISOLATION_WORKED, EXAMPLE_FAILED),
+                messages
+            )
+            .0
+        );
+        assert_eq!(
+            Examples::planted(&["fail-one".to_owned()]),
+            Examples::AS_BUILT
+        );
+        // The record must still say "works", whole and once, either way.
+        let missing = Record::parse(
+            b"intuence-kernel: user mode: write: messages: result: works. 3 messages went out.\n",
+        );
+        assert!(!d5(&missing, &planted, isolation).0);
+    }
+
+    #[test]
+    fn a_last_page_no_reading_fell_on_is_not_measured_not_never() {
+        // Report 8 (TASKS item 375): B7's headless start finished, its record had its result, and
+        // no reading of the screen fell on its last page; the tool wrote "after never".
+        let missed = page_time(None, true);
+        assert!(missed.contains("not measured"), "{missed}");
+        assert!(!missed.contains("never"), "{missed}");
+        // A start whose record never finished had no last page: report 8's timer start held back
+        // 55 ms of every 60, which stopped at its limit.
+        assert_eq!(page_time(None, false), "never came");
+        assert_eq!(
+            page_time(Some(Duration::from_millis(36_100)), true),
+            "after 36.1 s"
+        );
+    }
+
+    #[test]
+    fn e4_is_given_longer_than_the_start_files_own_two_minutes() {
+        // Report 8 (TASKS item 375): at 90 s the tool, not the start file, ended E4's start. The
+        // start file ends a headless start after 120 s without a new record line (TASKS item
+        // 338), counted from the kernel's refusal a few seconds in.
+        assert!(E4_LIMIT > Duration::from_secs(120 + 30));
     }
 }

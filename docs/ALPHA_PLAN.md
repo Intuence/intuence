@@ -30,6 +30,9 @@ TASKS item 252, 2026-12-03, by an AI session, from `main` at `1e653aa3` and batc
 2. **The Founder session starts it** from the tester's page alone.
 3. **The owner starts it,** in under ten minutes, and can then say what it did and cannot do.
 
+
+**README's screens** (owner item 556): once the owner has started the package, its pages go into README. They are QEMU's screendumps, taken with the repository's own screen tool from that exact file, unedited, and named by the file's SHA-256 and its commit. When a later package's pages change, they are taken again.
+
 CI shows that it starts and what it concludes, never what a person sees. A changed package begins again at 1.
 
 **Before QA's next run** (the Founder session, 2026-12-11, under owner item 440, which also narrowed step 1 to what it says above): TASKS items 261 and 264 land first, since QA cannot pass while E2 fails and a tester's report needs the record to name what was running when a start stopped. QA then runs from its own tool in the repository (TASKS item 302), on the package `main` builds after them.

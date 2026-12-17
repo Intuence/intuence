@@ -46,8 +46,9 @@
 //!   An issue of the bot's whose title starts `TASKS ` but whose marker is gone refuses the plan,
 //!   rather than being taken for a person's and doubled.
 //! - **Idempotent.** A body holds only the item's text and the generator's fixed lines: no
-//!   commit, date, line number or repository name (the link to `TASKS.md` is relative). So a
-//!   second run against what the first wrote plans nothing, and `--apply` checks that it does:
+//!   commit, date or line number, and no repository name but in an outside report's link (the
+//!   link to `TASKS.md` is relative). So a second run against what the first wrote plans
+//!   nothing, and `--apply` checks that it does:
 //!   it reads GitHub back up to [`READINGS`] times, [`PACE`] apart, and fails if a write it made is
 //!   still missing from the last reading (TASKS item 271: GitHub's list can lag behind a write).
 //!   A write the list still leaves out is read again directly, by its issue's number, which is
@@ -58,6 +59,13 @@
 //!   seconds before, so each live run first reads directly the numbers past the highest the list
 //!   shows, until [`NOT_FOUND_IN_A_ROW`] in a row do not exist ([`read_past_the_list`]; TASKS
 //!   item 283).
+//! - **Outside reports** (TASKS item 364). An item that came from an outside report may link to
+//!   it in one bullet under its numbered line ([`REPORT_BULLET`], [`outside_report`]), this
+//!   repository's issue address alone: the one issue reference the scan allows. GitHub then puts
+//!   a cross-reference on the report, which may notify its participants, as the item intends.
+//!   The live modes read each report first and refuse, sending nothing, unless it exists, is no
+//!   pull request, was opened by a person, is not locked and answers at its own address
+//!   ([`check_reports`]).
 //! - **One run at a time, the newest.** The workflow runs one at a time, and `--apply` writes
 //!   only while its commit is still `main`'s tip, so an older run can never undo a newer one.
 //! - **Paced:** one write every [`PACE`], at most [`CAP`] a run, stopping at the first error. The
@@ -90,6 +98,16 @@ const MARKER_END: &str = " -->";
 
 /// The author of every issue the CI job writes with the workflow's own token.
 pub(crate) const BOT: &str = "github-actions[bot]";
+
+/// This repository, `owner/name`: the only one whose issue an item may link to, as the outside
+/// report the item came from (TASKS item 364). Its address is public already (the issue forms,
+/// the README, `SECURITY.md`). The gate holds a link to it at pull-request time, and the live
+/// modes refuse to plan one when the run's repository is another.
+pub(crate) const THIS_REPOSITORY: &str = "vighnesha-os/intuence";
+
+/// The bullet, under an item's numbered line, that links to the outside report the item came
+/// from (TASKS item 364). It and this repository's address for the report are the whole line.
+pub(crate) const REPORT_BULLET: &str = "    - **From an outside report:** ";
 
 /// The labels this tool may set: labels that exist on GitHub (owner item 371). Every generated
 /// issue carries `task` alone (ruling Q6). A label joins this list in the change that creates it
@@ -697,8 +715,14 @@ fn segments<'a>(line: &'a str, fence: &mut Option<(u8, usize)>) -> Vec<(bool, &'
 /// the item, the kind of match and its line in `TASKS.md`, never the matched text.
 pub(crate) fn private_text(number: u32, item: &Item) -> Vec<String> {
     let mut problems = Vec::new();
-    for (at, line) in item.block.iter().chain(item.entries.iter()) {
+    // Only a line under the numbered line may be an outside report's bullet (TASKS item 364).
+    let block = item.block.iter().enumerate().map(|(i, line)| (i > 0, line));
+    for (under, (at, line)) in block.chain(item.entries.iter().map(|line| (false, line))) {
+        let report = under && outside_report(line).is_some();
         for what in private_kinds(line) {
+            if report && what == REFERENCE {
+                continue;
+            }
             problems.push(format!(
                 "TASKS item {number}'s text names {what} (TASKS.md line {at}); its issue would be public"
             ));
@@ -740,7 +764,7 @@ pub(crate) fn private_kinds(line: &str) -> Vec<&'static str> {
         kinds.push("an `@` mention, which notifies a person");
     }
     if reference(line) {
-        kinds.push("a reference GitHub links to an issue or pull request");
+        kinds.push(REFERENCE);
     }
     if entity(&lower) {
         kinds.push(
@@ -970,6 +994,39 @@ fn reference(line: &str) -> bool {
         path.contains("/issues/") || path.contains("/pull/")
     });
     hash || gh || url
+}
+
+/// The kind [`reference`] finds, which an outside report's bullet alone is spared.
+const REFERENCE: &str = "a reference GitHub links to an issue or pull request";
+
+/// The issue number an outside report's bullet links to (TASKS item 364): the line is exactly
+/// [`REPORT_BULLET`] and this repository's address for an issue, `https://github.com/`,
+/// [`THIS_REPOSITORY`], `/issues/` and a number from 1, with no leading zero and nothing after it.
+/// Any other line is no such bullet, and a reference on it stays refused.
+pub(crate) fn outside_report(line: &str) -> Option<u64> {
+    let number = line
+        .strip_prefix(REPORT_BULLET)?
+        .strip_prefix("https://github.com/")?
+        .strip_prefix(THIS_REPOSITORY)?
+        .strip_prefix("/issues/")?;
+    strict_number(number).filter(|n| *n > 0).map(u64::from)
+}
+
+/// Every outside report's bullet in `text` (`TASKS.md`), as (item, issue number), in order. A
+/// backlog it cannot read has none: [`desired`] refuses it first.
+pub(crate) fn outside_reports(text: &str) -> Vec<(u32, u64)> {
+    let Ok(items) = read_backlog(text) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .flat_map(|(&item, it)| {
+            it.block
+                .iter()
+                .skip(1)
+                .filter_map(move |(_, line)| outside_report(line).map(|n| (item, n)))
+        })
+        .collect()
 }
 
 /// An HTML character reference that can stand for `@` or `#`: any numeric one (`&#64;`,
@@ -1668,10 +1725,89 @@ fn read_back(
     Ok(unkept)
 }
 
+/// What is wrong with TASKS item `item`'s link to issue `number` of `repository`, as the outside
+/// report it came from (TASKS item 364), if anything. The issue must:
+/// - exist and not have been deleted (GitHub answers 404 and 410);
+/// - answer as issue `number` of `repository` at the bullet's own address, which an issue moved
+///   to another repository does not, though its old address leads to it;
+/// - be an issue, not a pull request;
+/// - have been opened by a person: its author's `type` is `User`, so no bot's issue counts;
+/// - not be locked.
+///
+/// A link to a gone or locked report would mislead its reader.
+fn report_problem(
+    api: &mut dyn Api,
+    repository: &str,
+    item: u32,
+    number: u64,
+) -> Result<Option<String>> {
+    let what = format!("TASKS item {item}'s outside report, issue {number},");
+    let text = match api.find(&format!("repos/{repository}/issues/{number}"))? {
+        Lookup::Found(text) => text,
+        Lookup::NotFound => return Ok(Some(format!("{what} does not exist"))),
+        Lookup::Gone => return Ok(Some(format!("{what} was deleted"))),
+    };
+    let Some(issue) = one_issue(&text, number, repository)? else {
+        return Ok(Some(format!(
+            "{what} answers as another repository's issue or another number, as an issue moved away does"
+        )));
+    };
+    let address = format!("https://github.com/{repository}/issues/{number}");
+    if issue.get("html_url").and_then(Json::as_str) != Some(address.as_str()) {
+        return Ok(Some(format!(
+            "{what} is not at {address}, as an issue moved away is not"
+        )));
+    }
+    if issue.get("pull_request").is_some() {
+        return Ok(Some(format!("{what} is a pull request")));
+    }
+    let author = issue
+        .get("user")
+        .and_then(|user| user.get("type"))
+        .and_then(Json::as_str);
+    if author != Some("User") {
+        return Ok(Some(format!(
+            "{what} was not opened by a person (its author's type is {})",
+            author.unwrap_or("not given")
+        )));
+    }
+    if issue.get("locked").and_then(Json::as_bool) != Some(false) {
+        return Ok(Some(format!("{what} is locked, or does not say it is not")));
+    }
+    Ok(None)
+}
+
+/// The outside reports `text` links to, each read from GitHub and held to [`report_problem`]'s
+/// rules, before anything else is read or written (TASKS item 364). A link when the run's
+/// repository is not [`THIS_REPOSITORY`] refuses at once.
+fn check_reports(api: &mut dyn Api, repository: &str, text: &str) -> Result {
+    let reports = outside_reports(text);
+    if reports.is_empty() {
+        return Ok(());
+    }
+    if repository != THIS_REPOSITORY {
+        return Err(format!(
+            "issues: TASKS.md links to outside reports at {THIS_REPOSITORY}'s address, and this run's repository is {repository}; nothing was sent (TASKS item 364)"
+        ));
+    }
+    let mut problems = Vec::new();
+    for (item, number) in reports {
+        if let Some(problem) = report_problem(api, repository, item, number)? {
+            problems.push(problem);
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(refused(problems))
+    }
+}
+
 /// The live modes' whole sequence over `api`: plan `text` against GitHub's issues, refuse a
 /// listing it cannot trust and labels GitHub lacks, and with `head` (the run's commit, `--apply`)
 /// write the plan while `head` is still `main`'s tip, then read and plan again ([`read_back`])
-/// and fail if a write did not stick.
+/// and fail if a write did not stick. An outside report's link is checked first
+/// ([`check_reports`]).
 pub(crate) fn live_with(
     api: &mut dyn Api,
     repository: &str,
@@ -1679,6 +1815,7 @@ pub(crate) fn live_with(
     head: Option<&str>,
 ) -> Result<Report> {
     let desired = desired(text).map_err(refused)?;
+    check_reports(api, repository, text)?;
     let (mut listing, labels) = read_live(api, repository)?;
     let past = read_past_the_list(api, repository, &mut listing)?;
     if !past.is_empty() {
@@ -2094,6 +2231,15 @@ fn step_summary(report: &Report) {
     }
 }
 
+/// The gate's count of outside reports' bullets, in words that agree with it.
+fn reports_in_bullets(n: usize) -> String {
+    if n == 1 {
+        "1 outside report in its own bullet".to_string()
+    } else {
+        format!("{n} outside reports in their own bullets")
+    }
+}
+
 /// `cargo xtask check`'s gate (ruling Q4): the dry run's planner on the tree's `TASKS.md`, so
 /// that `main` never holds a backlog CI cannot plan, or text a public issue must not hold; and
 /// the workflow held to its rules.
@@ -2114,8 +2260,9 @@ pub(crate) fn gate() -> Result {
         .iter()
         .filter(|d| matches!(d.state, State::Closed(_)))
         .count();
+    let reports = reports_in_bullets(outside_reports(&text).len());
     println!(
-        "xtask: issues gate (TASKS item 150): {} items in TASKS.md, {closed} closed by `{CLOSED}` and {} open; every title and body under GitHub's limits, with labels that exist, and naming no home folder's path, notes folder, address or key, nor any person or issue; {WORKFLOW} holds its triggers, permissions and conditions",
+        "xtask: issues gate (TASKS item 150): {} items in TASKS.md, {closed} closed by `{CLOSED}` and {} open; every title and body under GitHub's limits, with labels that exist, and naming no home folder's path, notes folder, address or key, nor any person, nor any issue but {reports} (TASKS item 364); {WORKFLOW} holds its triggers, permissions and conditions",
         desired.len(),
         desired.len() - closed
     );

@@ -1354,26 +1354,40 @@ pub(super) const MAP_FILE: &str = "docs/engineering/EARLIER_NAMES.md";
 /// The dated records' head line.
 const DATED_NOTE: &str = "> 2026-12-09: the product's name became Intuence Operating System (owner items 519 to 522), and its formats took new names (owner items 523 and 526 to 529). Entries written before the rename keep the earlier names; [EARLIER_NAMES.md](EARLIER_NAMES.md) gives each one's new form.";
 
+/// When a note of [`NOTES`] applies to a file its pattern matches (TASKS item 363).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum When {
+    /// Always: the note says nothing of any other file, so it is true of every file it is on.
+    Always,
+    /// Only where the log beside the record, its name with `.log` for `.md` and among the files
+    /// read, holds an earlier name: the note says that log keeps one. A record written after the
+    /// rename with no such log takes no note, and the gate refuses the note on it.
+    LogKeepsAnEarlierName,
+}
+
 /// Part 14's dated note, added once after a kept document's first line, and the dated records'
-/// head line (item 528 (4)).
-pub(super) const NOTES: &[(&str, &str)] = &[
+/// head line (item 528 (4)), each with when it applies (TASKS item 363).
+pub(super) const NOTES: &[(&str, &str, When)] = &[
     (
         "docs/engineering/CLAUDE-v7.*.md",
         "> The product's name has been Intuence Operating System since 2026-12-09 (owner items 519 to 522). This archived revision keeps the names it was written with.",
+        When::Always,
     ),
     (
         "docs/hardware/records/*.md",
         "> The product's name has been Intuence Operating System since 2026-12-09 (owner items 519 to 522). The console log beside this record keeps the earlier name as the machine printed it.",
+        When::LogKeepsAnEarlierName,
     ),
-    (DATED[0], DATED_NOTE),
-    (DATED[1], DATED_NOTE),
-    (DATED[2], DATED_NOTE),
+    (DATED[0], DATED_NOTE, When::Always),
+    (DATED[1], DATED_NOTE, When::Always),
+    (DATED[2], DATED_NOTE, When::Always),
     // The research note whose command block stays as written, in a marked region (the Founder
     // session's reading of 2026-12-10, round 14's third question): it takes the dated records' head
     // line too.
     (
         "docs/research/2026-11-12-first-bare-metal-boot.md",
         DATED_NOTE,
+        When::Always,
     ),
 ];
 

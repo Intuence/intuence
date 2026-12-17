@@ -16,6 +16,12 @@ Some parts below are planned rather than built. [`PROGRESS.md`](../PROGRESS.md) 
 | Services | System services, each an SDK client like any program | [ADR-0011](adr/ADR-0011-native-sdk.md) | [`services/`](../services) |
 | Desktop | The native UI toolkit, the compositor and the desktop, in both editions. Planned for M8 | [ADR-0021](adr/ADR-0021-graphics-path.md) (the first pixels) | not yet |
 
+The diagram draws the same layers, and how they reach one another. A dashed box or arrow is decided in an ADR but not built yet, and names the milestone it is planned for. How far each built part has come is on [`PROGRESS.md`](../PROGRESS.md).
+
+![The layers of Intuence Operating System, top to bottom. Planned and dashed: Intuence Desktop and Intuence Server, the native GUI, desktop shell, compositor and applications, for milestone M8. User mode, ring 3, one address space per process: programs, with no ambient authority; system services and third-party drivers, both planned; each reaching the native SDK, and through it system.core, the system libraries' C interface. A thick arrow, system calls, crosses the user-kernel trust boundary into the Framekernel in ring 0, where safe Rust components reach the privileged framework frame/, outlined in orange, the kernel's only unsafe Rust, through typed, safe interfaces. From frame/, arrows go to ACPI's tables, to the devices' registers and to the IOMMU, which checks the devices' DMA. At the bottom, the UEFI firmware starts the boot loader, which checks both signatures, Ed25519 and ML-DSA, and then enters the kernel.](assets/architecture-layers.svg)
+
+A thick arrow crosses a trust boundary. The threat models that cover them: [system calls](engineering/THREAT_MODEL_SYSCALLS.md), [address spaces](engineering/THREAT_MODEL_ADDRESS_SPACES.md), [devices' access to memory](engineering/THREAT_MODEL_IOMMU.md), and [the system as a whole](engineering/THREAT_MODEL_SYSTEM.md), which also covers the boot chain.
+
 ## Inside the kernel
 
 - **Memory.** Physical frames, page tables, a higher-half kernel and a randomised layout: [ADR-0003](adr/ADR-0003-kernel-m2-m3.md) and [ADR-0004](adr/ADR-0004-address-space-layout.md).
@@ -50,4 +56,8 @@ Some parts below are planned rather than built. [`PROGRESS.md`](../PROGRESS.md) 
 3. The kernel sets up its memory, interrupts and clock.
 4. It reads ACPI's tables and starts the other processors.
 5. It starts its first programs in user mode.
-6. In a test build, it then runs its own checks and reports each result on the serial console and on the screen.
+6. Every boot ends with a verdict on the kernel's own checks. They run from step 3 on, and each reports its result on the serial console and on the screen.
+
+The same steps as a diagram:
+
+![How Intuence Operating System starts up, in six steps. 1, the firmware starts the boot loader. 2, the loader checks the kernel image's signatures, loads it, and leaves the firmware's boot services. 3, the kernel sets up its memory, interrupts and clock. 4, it reads ACPI's tables and starts the other processors. 5, it starts its first programs in user mode. 6, every boot ends with a verdict on the kernel's own checks, which run from step 3 on.](assets/architecture-startup.svg)

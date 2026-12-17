@@ -152,7 +152,10 @@ jobs:
           name: reproducible-gate-files
           path: target/xtask/reproducible/files
           if-no-files-found: warn
-          retention-days: 14
+          # Kept 7 days (TASKS item 368). A `--failed` rerun of the macOS job below fetches these
+          # files from the run's first attempt, and reruns have done so about two days after the
+          # run. A comparison that fails is also read afterwards, byte by byte.
+          retention-days: 7
           # A re-run of the job replaces the files of the attempt before it (the review of TASKS
           # item 52, finding 9).
           overwrite: true
@@ -232,7 +235,9 @@ jobs:
           name: reproducible-gate-files-macos
           path: target/xtask/reproducible/files
           if-no-files-found: warn
-          retention-days: 14
+          # Kept 7 days, as the Linux job's files are (TASKS item 368): a failed comparison is
+          # read afterwards from both.
+          retention-days: 7
           # A re-run of the job replaces the files of the attempt before it (the review of TASKS
           # item 52, finding 9).
           overwrite: true

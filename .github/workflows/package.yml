@@ -187,6 +187,10 @@ jobs:
       - name: Start the package as a tester would
         id: package
         run: bash .github/ci/package-test.sh
+      # TASKS item 373 (ADR-0002 Amendment 9): a start the loader refuses stays as it is past the
+      # firmware's 5-minute watchdog, here alone, where the loader changes (about 6 minutes).
+      - name: A refused start stays past the firmware's watchdog
+        run: cargo --locked xtask boot-loader-hold
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 

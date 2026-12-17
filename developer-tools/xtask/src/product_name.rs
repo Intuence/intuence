@@ -1838,19 +1838,13 @@ fn change_text(
         };
         used.fixes.insert(fix.why);
     }
-    if let Some(note) = table::NOTES
-        .iter()
-        .find(|(pattern, _)| matches_path(pattern, path))
-        .map(|(_, note)| *note)
-    {
+    // A note that applies always goes in here; one that depends on another file is the pass's,
+    // which reads the files beside this one ([`log_note`]; TASKS item 363).
+    if let Some((note, table::When::Always)) = note_for(path) {
         let text = String::from_utf8(out).map_err(|_| format!("{path}: not UTF-8"))?;
-        out = if text.contains(note) {
-            text.into_bytes()
-        } else {
-            change.noted = true;
-            let first = text.find('\n').map_or(text.len(), |n| n + 1);
-            format!("{}\n{note}\n{}", &text[..first], &text[first..]).into_bytes()
-        };
+        let (text, added) = with_note(text, note);
+        change.noted |= added;
+        out = text.into_bytes();
     }
     if kept_whole(path).is_none() {
         // What the views still find once the set's letters and the hand fixes are in.
@@ -1892,6 +1886,74 @@ fn change_text(
         change.new = Some(out);
     }
     Ok(change)
+}
+
+/// The note of [`table::NOTES`] for the file at `path`, and when it applies: the first entry
+/// whose pattern matches.
+fn note_for(path: &str) -> Option<(&'static str, table::When)> {
+    table::NOTES
+        .iter()
+        .find(|(pattern, _, _)| matches_path(pattern, path))
+        .map(|(_, note, when)| (*note, *when))
+}
+
+/// `text` with `note` after its first line, unless it holds the note already; and whether the
+/// note was added.
+fn with_note(text: String, note: &str) -> (String, bool) {
+    if text.contains(note) {
+        return (text, false);
+    }
+    let first = text.find('\n').map_or(text.len(), |n| n + 1);
+    (
+        format!("{}\n{note}\n{}", &text[..first], &text[first..]),
+        true,
+    )
+}
+
+/// Whether the log beside the record at `path` keeps an earlier name (TASKS item 363): the file
+/// of the same name with `.log` for `.md`, among `paths` (the files the pass reads, so a
+/// checkout's tracked files), holding either name's six letters in any case. A record with no
+/// such file, an unread one, or one without an earlier name does not.
+fn log_keeps_an_earlier_name(root: &Path, paths: &BTreeSet<&str>, path: &str) -> Result<bool> {
+    let Some(stem) = path.strip_suffix(".md") else {
+        return Ok(false);
+    };
+    let log = format!("{stem}.log");
+    if !paths.contains(log.as_str()) {
+        return Ok(false);
+    }
+    let full = root.join(&log);
+    if !full.is_file() {
+        return Ok(false);
+    }
+    Ok(!occurrences(&read_file(&full)?).is_empty())
+}
+
+/// The note of `path` that depends on the log beside it (TASKS item 363), applied to `change`:
+/// where the log keeps an earlier name, the note goes in as [`change_text`] puts in the others;
+/// where it does not, the note is not added, and `Some(true)` says the file carries it anyway,
+/// which the gate refuses. `None` when no such note is `path`'s.
+fn log_note(
+    root: &Path,
+    paths: &BTreeSet<&str>,
+    path: &str,
+    bytes: &[u8],
+    change: &mut FileChange,
+) -> Result<Option<bool>> {
+    let Some((note, table::When::LogKeepsAnEarlierName)) = note_for(path) else {
+        return Ok(None);
+    };
+    let now = change.new.clone().unwrap_or_else(|| bytes.to_vec());
+    let text = String::from_utf8(now).map_err(|_| format!("{path}: not UTF-8"))?;
+    if log_keeps_an_earlier_name(root, paths, path)? {
+        let (text, added) = with_note(text, note);
+        if added {
+            change.noted = true;
+            change.new = Some(text.into_bytes());
+        }
+        return Ok(Some(false));
+    }
+    Ok(Some(text.contains(note)))
 }
 
 /// What the tool prints for a line of a file it never shows ([`table::UNSHOWN`]).
@@ -2105,6 +2167,9 @@ struct Pass {
     /// What is left for a person, as (path, line, why, the line's text).
     judged: Vec<(String, usize, &'static str, String)>,
     notes: Vec<String>,
+    /// Records that carry the note about the log beside them where no log beside them keeps an
+    /// earlier name (TASKS item 363): the gate refuses each.
+    false_notes: Vec<String>,
     regions: Vec<(String, usize)>,
     /// What cannot be renamed: binary files' occurrences outside the table, as (path, offset, kind).
     binary: Vec<(String, usize, Kind)>,
@@ -2190,6 +2255,7 @@ fn pass(
     };
     let mut used = Used::default();
     let magic = header_magic(root)?;
+    let listed: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
     for path in paths {
         let full = root.join(path);
         if !full.is_file() {
@@ -2266,7 +2332,10 @@ fn pass(
                 }
             }
         }
-        let change = change_text(path, &bytes, &mut used, set, kept.get(path))?;
+        let mut change = change_text(path, &bytes, &mut used, set, kept.get(path))?;
+        if log_note(root, &listed, path, &bytes, &mut change)? == Some(true) {
+            p.false_notes.push(path.clone());
+        }
         if !(change.renamed.is_empty() && change.kept.is_empty() && change.judged.is_empty()) {
             count_bytes(&mut p.bytes, path, &bytes);
         }
@@ -3102,6 +3171,11 @@ pub(crate) fn gate(args: &[&str]) -> Result {
                 "{path}: rename-product would still change it (an archive, a hand fix or a note)"
             ));
         }
+    }
+    for path in &p.false_notes {
+        findings.push(format!(
+            "{path}: its note says the console log beside it keeps the earlier name, and no log beside it that the gate reads holds one; take the note out (TASKS item 363)"
+        ));
     }
     findings.extend(stale(&p.used));
     if !findings.is_empty() {

@@ -315,6 +315,25 @@ given_row() {
     [ "$given" = @GIVEN_MIB@ ] ||
         say "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged."
 }
+# The rows for a processor that lacks what the system needs, whose names are "$1", each after a space (QA's E3,
+# TASKS items 22, 338 and 374). The version is this computer's.
+lacking() {
+    say "$ended Its record, @LOG@," "says the processor it was given lacks what @NAME@ needs:$1."
+    if [ $processor = kvm ]; then
+        say "That is your computer's own processor, through KVM. Start it again as before, with --software" \
+            "after start.sh. If that ends so too, please keep @LOG@ and report it. START-HERE.txt says how."
+    else
+        say "It was given QEMU's software processor, which should have all that @NAME@" \
+            "needs. Please keep @LOG@ and report it, with your QEMU's version, $version." \
+            "START-HERE.txt says how."
+    fi
+}
+# The rows for a check that failed which the system cannot go on without, whose names are "$1" (ADR-0013, TASKS items
+# 338 and 374).
+refusing() {
+    say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $1. So it stopped." \
+        "Please keep @LOG@ and report it. START-HERE.txt says how."
+}
 # For whoever left a start that had not finished: whether something went wrong, and what to keep then.
 unfinished() {
     ended="It ended before @NAME@ had finished."
@@ -345,22 +364,29 @@ unfinished() {
         lead "$1"
         lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\(.*\)@BASELINE@.*$/\1/p' \
             -e 's/^.*missing:\(.*\)@LOADER_BASELINE@.*$/\1/p' @LOG@ | head -n 1)
-        say "$ended Its record, @LOG@," "says the processor it was given lacks what @NAME@ needs:$lacks."
-        if [ $processor = kvm ]; then
-            say "That is your computer's own processor, through KVM. Start it again as before, with --software" \
-                "after start.sh. If that ends so too, please keep @LOG@ and report it. START-HERE.txt says how."
+        lacking "$lacks"
+        return
+    fi
+    # The system cannot keep itself from user pages (TASKS item 374). Where the line before names a feature of the
+    # processor as false, the rows are the processor's, naming it; where the processor has them all and a test of them
+    # failed, they are those of a check that failed, named as the record names it.
+    if recorded '@ISOLATION@'; then
+        lead "$1"
+        lacks=
+        for feature in @ISOLATION_FEATURES@; do
+            LC_ALL=C grep -F '@ISOLATION_INCOMPLETE@' @LOG@ 2>/dev/null | LC_ALL=C grep -q -F "$feature false" &&
+                lacks="$lacks $feature"
+        done
+        if [ -n "$lacks" ]; then
+            lacking "$lacks"
         else
-            say "It was given QEMU's software processor, which should have all that @NAME@" \
-                "needs. Please keep @LOG@ and report it, with your QEMU's version, $version." \
-                "START-HERE.txt says how."
+            refusing "$(LC_ALL=C sed -n 's/^.*@ISOLATION@: \(.*\) failed.*$/\1/p' @LOG@ | head -n 1)"
         fi
         return
     fi
     if recorded '@REFUSED@'; then
         lead "$1"
-        checks=$(LC_ALL=C sed -n 's/^.*@REFUSED@: \(.*\) failed; .*$/\1/p' @LOG@ | head -n 1)
-        say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $checks. So it stopped." \
-            "Please keep @LOG@ and report it. START-HERE.txt says how."
+        refusing "$(LC_ALL=C sed -n 's/^.*@REFUSED@: \(.*\) failed; .*$/\1/p' @LOG@ | head -n 1)"
         return
     fi
     if recorded '@PANIC@' || recorded '@EXCEPTION@'; then
@@ -397,10 +423,31 @@ unfinished() {
     fi
     if [ -n "${silent:-}" ]; then
         lead "$1"
-        say "${ended%.}: nothing new came in its record," \
-            "@LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@," \
-            "which says how far it came, and try again: each start is a new one." \
-            "If it happens again, please report it. START-HERE.txt says how."
+        # The last line of the system's or its loader's own in the record, whole with its first word, two spaces in, as
+        # printable ASCII and cut to @FAULT_WIDTH@ characters with "..." (TASKS item 374), so that a stop without its
+        # own rows does not end bare.
+        last=$(LC_ALL=C awk -v width=@FAULT_WIDTH@ -v kernel='@KERNEL_PREFIX@' -v loader='@LOADER_PREFIX@' '
+            { sub(/\r$/, "") }
+            index($0, kernel) == 1 || index($0, loader) == 1 { line = $0 }
+            END {
+                if (line == "") exit
+                gsub(/[^ -~]/, "?", line)
+                if (length(line) > width) line = substr(line, 1, width - 3) "..."
+                print "  " line
+            }' @LOG@ 2>/dev/null)
+        if [ -n "$last" ]; then
+            say "${ended%.}: nothing new came in its record," \
+                "@LOG@, for @QUIET_WORDS@, so the start file ended it." \
+                "The last line it wrote there was:" "$last" \
+                "Please keep @LOG@, which says how far it came, and try" \
+                "again: each start is a new one." \
+                "If it happens again, please report it. START-HERE.txt says how."
+        else
+            say "${ended%.}: nothing new came in its record," \
+                "@LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@," \
+                "which says how far it came, and try again: each start is a new one." \
+                "If it happens again, please report it. START-HERE.txt says how."
+        fi
         return
     fi
     # Ctrl+C without a window: the person chose to leave, and saw no dots or page to ask about.

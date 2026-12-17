@@ -410,8 +410,14 @@ fn report_range(com1: &mut dyn Write, r: &ReservedRange, devices: &dyn core::fmt
             r.offset
         ),
     });
-    let span = core::fmt::from_fn(|f| match r.range {
-        Some(Reserved { span, .. }) => write!(f, "{:#x}-{:#x}", span.base, span.end - 1),
+    // The range's last address is worked out here, where the line is made, and the value below
+    // only prints it: a formatting value's own code is reached wherever formatting is (TASKS
+    // item 350's list).
+    let bounds = r
+        .range
+        .map(|Reserved { span, .. }| (span.base, span.end - 1));
+    let span = core::fmt::from_fn(|f| match bounds {
+        Some((first, last)) => write!(f, "{first:#x}-{last:#x}"),
         None => f.write_str("(empty)"),
     });
     let used = r.range.map(|x| x.use_);

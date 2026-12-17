@@ -129,11 +129,23 @@ pub(crate) fn texts() -> Texts {
     }
 }
 
+/// The kernel's line after which it stops, as it cannot keep itself from user pages, up to the colon before what
+/// failed (TASKS item 374). It is here and not beside the other stop lines, since no boot scenario compares with it.
+pub(crate) const STOP_ISOLATION: &str =
+    "intuence-kernel: supervisor protection from user pages is not in force";
+/// How the kernel's line ends, before that one, that names [`ISOLATION_FEATURES`], each `true` or `false`.
+pub(crate) const ISOLATION_INCOMPLETE: &str = ": supervisor isolation from user pages incomplete";
+/// The processor's features that the line names, in its order.
+pub(crate) const ISOLATION_FEATURES: [&str; 2] = ["SMEP", "SMAP"];
+
 /// The lines after which the alpha's kernel or its loader never goes on, as every boot fails on them (TASKS item 338).
 pub(crate) const STOPS: Stops = Stops {
     refused: STOP_REFUSED,
     baseline: STOP_BASELINE,
     loader_baseline: STOP_LOADER_BASELINE,
+    isolation: STOP_ISOLATION,
+    isolation_incomplete: ISOLATION_INCOMPLETE,
+    isolation_features: &ISOLATION_FEATURES,
     panic: STOP_PANIC,
     exception: STOP_EXCEPTION,
     exception_named: EXCEPTION_NAMED,
@@ -405,7 +417,7 @@ mod tests {
     /// [`every_refusal_of_the_frame_allocator_is_a_stop_line`].
     #[test]
     fn the_stop_lines_are_the_ones_written() {
-        let written_in: [(&str, &str, &[&str]); 12] = [
+        let written_in: [(&str, &str, &[&str]); 14] = [
             (
                 STOP_REFUSED,
                 "framekernel/src/bootproof.rs",
@@ -422,6 +434,22 @@ mod tests {
                 STOP_LOADER_BASELINE,
                 "boot/uefi/src/baseline.rs",
                 &["missing:\"", "\"; the kernel is not started\""],
+            ),
+            // TASKS item 374: the stop where the kernel cannot keep itself from user pages, and the line before it
+            // that names what the processor lacks.
+            (
+                STOP_ISOLATION,
+                "framekernel/src/kernel.rs",
+                &[
+                    "\"intuence-kernel: supervisor protection from user pages is not in force: user isolation failed\"",
+                ],
+            ),
+            (
+                ISOLATION_INCOMPLETE,
+                "framekernel/frame/src/early.rs",
+                &[
+                    "\"intuence-kernel: SMEP {smep}, SMAP {smap}: supervisor isolation from user pages incomplete\"",
+                ],
             ),
             (
                 STOP_PANIC,
@@ -491,6 +519,13 @@ mod tests {
                 line.contains(stop),
                 "{path} writes {line:?}, which does not have {stop:?}"
             );
+        }
+        // TASKS item 374: the kernel writes each feature that the start files look for in that line as they read it,
+        // its name and then `true` or `false`.
+        let early = source("framekernel/frame/src/early.rs");
+        for feature in ISOLATION_FEATURES {
+            let named = format!("{feature} {{{}}}", feature.to_lowercase());
+            assert!(early.contains(&named), "early.rs does not write {named}");
         }
         // The kernel's own constants, where it has them.
         assert!(framekernel::report::PANIC.starts_with(STOP_PANIC));

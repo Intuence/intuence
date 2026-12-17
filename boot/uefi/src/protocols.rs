@@ -193,6 +193,13 @@ pub type LocateHandleFn = unsafe extern "efiapi" fn(
 ) -> Status;
 /// `EFI_EXIT_BOOT_SERVICES`.
 pub type ExitBootServicesFn = unsafe extern "efiapi" fn(image: Handle, map_key: usize) -> Status;
+/// `EFI_SET_WATCHDOG_TIMER` (§7.5.1): `BootServices::misc[2]`. A timeout of 0 disables the timer.
+pub type SetWatchdogTimerFn = unsafe extern "efiapi" fn(
+    timeout: usize,
+    watchdog_code: u64,
+    data_size: usize,
+    watchdog_data: *const u16,
+) -> Status;
 
 /// `EFI_BOOT_SERVICES` up to `SetWatchdogTimer` (§4.4). The table is longer; the loader
 /// checks that `HeaderSize` covers at least these members.

@@ -3098,6 +3098,19 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What happened.** `boot-late-ap` on 9 processors under QEMU's software CPU failed with "the first three have set up nothing: false". Lane A's reading, checked against the serial output by the coordinating session and the Founder session: the drill's 1000-µs window took a virtual processor's lack of host time for a park, so CPU 1 was started properly and came online, while only CPUs 2, 3 and 7 were given up on, each stopping by itself. It was not a race: the kernel's belief matched the machine.
     - **The plan** (`plan.md`, SHA-256 `00502cc3…`) was accepted with seven conditions: in the late build only, the drill waits up to 10 s for the count to move; the failing line names what `given_up()` holds; the release and alpha kernels stay byte-identical; and three controls, C1 reproducing CI's failure by its four parts, C2 a given-up processor that sets itself up, and C3 a count that never moves. It lands in the first kernel batch with TASKS items 373, 374 and 376, before report 9, since it changes only the late build; TASKS item 350's piece 2 follows after report 9.
     - **The rerun** (attempt 2 of run 49960892554) waited from 05:03:22Z, had no job start, and was cancelled at 05:33:06Z by main's concurrency when `0badabd3`'s runs began, so it has no result. The evidence is lane A's C1 on the Mac, which reproduces CI's line by all four of its parts without the fix.
+    - **The serial output behind the reading** (job 154022145163, an Intel Xeon Platinum 8370C runner): "count 99 at INIT; 10 ms after INIT, its count moved 0 in 1000 us: parked true"; "CPU 1 (APIC ID 1) online after 24691 us"; "start-up slots: 3 retired"; 6 of 9 online, CPU 8 among them. The three green late boots on `main` moved 29, 176 and 1363 in that window (runs 49952469823, 49354415912 and 49342798683). No kernel or loader file changed between `8dd890ec` and `0c567011`.
+    - **The change** (`07379606`, with `18aa0988` for the kernel target's Clippy), on `claude/lane-a-t380`, cut from `main` at `f9349fd1` and merged with `main` at `71e6025f`:
+      - in the late build, the drill watches the processor it sends no INIT until its count moves, for at most 10 s (`late::watch`), and its line says how long (`late::report_drill`);
+      - a processor whose count never moves is given up on all the same, and the boot fails with a line that says so (`late::NEVER_MOVED`);
+      - `framekernel/src/late_ap.rs`'s line, when the boot is not what it must be, names the processors given up on, and those of CPUs 1, 2, 3 and 7 that set themselves up, each marked "(online)" if it is. Its pass/fail expression (`sound`) is unchanged, and its passing line, xtask's marker, is byte-identical: when `sound` holds the new suffix writes nothing, as the old one wrote "".
+    - **Confined to the late build.** Every change is under `cfg(intuence_late_ap)` or in `framekernel/src/late_ap.rs`, a module declared only under that cfg. The normal images' panic locations in `smp.rs` are all at line 1328 or above, and every changed line is below them. `main` changed no input of the images between `f9349fd1` and `71e6025f`.
+    - **Controls,** each through `cargo xtask boot-late-ap` on the development Mac (QEMU 11.1.3 under TCG, Rust 1.100.0):
+      - **C1,** a planted 50-ms pause in the drill's loop. Without the fix, at `f9349fd1`, it failed by CI's four parts: "count 21 at INIT; 10 ms after INIT, its count moved 0 in 1000 us: parked true"; "CPU 1 (APIC ID 1) online after 12480 us"; "start-up slots: 3 retired"; "the first three have set up nothing: false; 6 processors are online; late processor boot failed". With the fix, at `18aa0988`, it passed: "its count moved 10 in the 49969 us that the boot processor watched it, until it moved or 10 s had passed (TASKS item 380): parked false".
+      - **C2,** CPU 2 skipping its first check after the give-up, failed: "the first three have set up nothing: false; 4 processors are online; given up on: CPU 1, CPU 2, CPU 3, CPU 7 (this boot gives up on CPUs 1, 2, 3 and 7); of those four, set up: CPU 2, CPU 7 (only CPU 7 may be); late processor boot failed".
+      - **C3,** a count that never moves, failed: "park drill: CPU 1 (APIC ID 1): it was sent no INIT, and its count did not move in the 10 s the boot processor watched it: given up on, with its start-up slot; late processor boot failed".
+      - **The clean late boot** with the fix passed in 74 s (its boot 44.0 s): "its count moved 60 in the 31 us that the boot processor watched it … parked false", 4 retired, "the first three have set up nothing: true".
+    - **`git merge-tree`** with TASKS item 350's piece 2 was clean, and so was each with `main`. The alpha batch holds TASKS items 373, 374, 376 and 380.
+    - **Limits.** The drill's other windows are the 200-ms start-up windows every boot shares, unchanged. A normal image's drill still reads a still count as "parked": TASKS item 381, after the alpha. The failed boot's artifact was not downloaded; the serial output in the job's log carries the reading. No person has reviewed this change.
 381. **In a normal image, the park drill's line says what it saw (low; CLAUDE.md §1; TASKS item 380). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440), from lane A's reading for TASKS item 380; lane A, plan first, after the alpha.**
     - **What.** The drill's line says the processor "stood still for 1000 us", not that it was "parked", which claims more than 1 ms of stillness shows. It is truthful reporting, not safety: `wake` sends INIT again, and the handshake gives up on silence. It changes a normal image's line and xtask's marker, so it is kept apart from TASKS item 380, which leaves normal images byte-identical.
 382. **Verus proofs of the handle table's capability checks (Medium; CLAUDE.md §73, row S73-07; owner item 571). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440), the first of the next targets after TASKS item 149; lane B, plan first.**
@@ -20193,3 +20206,30 @@ Numbered by the coordinating session; moved up by the Founder session on 2026-12
   - A sources file whose stanzas are split by a line of spaces is read by the helper as one stanza; on the shapes the Founder session tried, it refuses rather than passes.
   - A stanza's `Architectures` or `Components` could narrow a pocket the helper counts as read; no image does so today.
   - No person has reviewed the change.
+
+### 380. The late processors' boot judges its drill by what the processor did, not by a window the host can leave empty
+
+Written by lane A for the coordinating session. The plan (`plan.md`, SHA-256 `00502cc3…`) was accepted by the coordinating session and the Founder session under owner item 440 on 2026-12-17, with the seven conditions below. No person has reviewed this contract.
+
+| Field | |
+|---|---|
+| Task ID | TASKS item 380, on branch `claude/lane-a-t380`, cut from `main` at `f9349fd1` |
+| Objective | Say from the code and the record whether a processor given up on can set up state after the give-up. Fix what the answer calls for, with controls |
+| Source ownership | `framekernel/frame/src/smp.rs` (`drill`, `drill_and_report`, the `late` module) and `framekernel/src/late_ap.rs`, all under `cfg(intuence_late_ap)` or only in that build |
+| Architecture contract | ADR-0008 C7 and its correction; TASKS items 250 and 276 |
+| Relevant specifications | None new: the MP initialization protocol's INIT and start-up IPIs (Intel SDM Vol. 3A), as TASKS item 250 cites them |
+| Required dependencies | None beyond `main` |
+| Security invariants | A processor given up on never joins, and its slot, stack and tables are never given to another. The late boot fails unless that is what it shows. No image a normal build makes changes |
+| Performance constraints | The late boot waits at most 10 s more, and only when the drill's processor gets no host time; its time stays far below xtask's 600-s limit for the boot |
+| Required tests | Controls C1 to C3 through `cargo xtask boot-late-ap`; the batch's `boot-matrix`; `cargo xtask build` and `cargo xtask check` for the images' hashes |
+| Actual deliverables | The branch's commits and these records |
+| Acceptance | The seven conditions |
+
+**The seven conditions:**
+1. C1, a planted pause in the drill, reproduces CI's failure by its four parts without the fix ("parked true" on CPU 1; CPU 1 online; "3 retired"; "set up nothing: false"), and passes with it; the lines are quoted.
+2. The verdict is not loosened: in `late_ap.rs`'s diff only the failing line's text changes, and the passing line, xtask's marker, stays byte-identical.
+3. The longer wait exists only in the late build, `cfg(intuence_late_ap)`: the release kernel, the alpha's kernel and the loader have the same SHA-256 before and after, taken at the branch's final head.
+4. C2, a processor given up on that sets itself up, fails with a line naming CPU 2 as given up on and set up; C3, a count that never moves, fails.
+5. The late boot's time, before and after, from the batch's `boot-matrix`.
+6. The rerun of the failed run is recorded, whatever its result.
+7. `git merge-tree` with TASKS item 350's piece 2 is clean.

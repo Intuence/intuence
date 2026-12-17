@@ -1,0 +1,124 @@
+# The controls of the handle table copy's proofs (TASKS item 382; tests/verus/check.py reads them),
+# in the form tests/verus/frames/controls.txt gives: each a list of exact edits of
+# tests/verus/handles/handles.rs, each old text found there exactly once, and the edited copy must
+# fail as its kind says.
+
+# ---------------------------------------------------------------- faults past Kani's bounds
+# Each passes Kani's harnesses on the real handles.rs (tables of at most 2 slots, batches and
+# reservations of at most 2), as a local Kani turn shows after the alpha batch is cut, and Verus must
+# refuse it here.
+
+=== C382-HB1 verify
+why: remove moves the generation on only for slots 0 and 1, so from slot 2 on a freed slot is reused at the same generation and a stale handle names the new object
+--- old
+        if slot.generation < LAST_GENERATION {
+            slot.generation += 1;
+--- new
+        if slot.generation < LAST_GENERATION {
+            if index < 2 {
+                slot.generation += 1;
+            }
+--- end
+
+=== C382-HB2 verify
+why: check_all compares each handle only with the one after it, so a batch of 3 with a handle twice, two apart, passes
+--- old
+            for j in i + 1..list.len()
+--- new
+            for j in i + 1..(i + 1).saturating_add(1).min(list.len())
+--- end
+
+=== C382-HB3 verify
+why: take_all checks a batch only when it holds at most two handles, so the third of three is taken unchecked
+--- old
+        self.check_all(list, need)?;
+        let mut taken = Vec::new();
+--- new
+        if list.len() <= 2 {
+            self.check_all(list, need)?;
+        }
+        let mut taken = Vec::new();
+--- end
+
+=== C382-HB4 verify
+why: reserve counts at most 2 of the slots it must make room for, so for 3 or more it answers as if fewer were wanted
+--- old
+        let fresh = count.saturating_sub(self.free.len());
+--- new
+        let fresh = count.saturating_sub(self.free.len()).min(2);
+--- end
+
+# ---------------------------------------------------------------- one per method, within Kani's bounds
+
+=== C382-01 verify
+why: get answers for a slot at any generation, so a stale handle names a reused slot
+--- old
+            Some((object, r)) if slot.generation == generation => {
+--- new
+            Some((object, r)) => {
+--- end
+
+=== C382-02 verify
+why: insert lets the count reach one past the quota
+--- old
+        if self.live >= self.limit {
+--- new
+        if self.live > self.limit {
+--- end
+
+=== C382-03 verify
+why: remove moves a slot at its last generation on too, past the last
+--- old
+        if slot.generation < LAST_GENERATION {
+            slot.generation += 1;
+--- new
+        if slot.generation <= LAST_GENERATION {
+            slot.generation += 1;
+--- end
+
+=== C382-04 verify
+why: duplicate adds a right unless every right is asked for
+--- old
+        if new_rights & !old != 0 {
+--- new
+        if new_rights & !old == u32::MAX {
+--- end
+
+=== C382-05 verify
+why: check_all looks each handle up without the rights and type asked for
+--- old
+            self.get(handle, need)?;
+--- new
+            self.get(handle, Need::NOTHING)?;
+--- end
+
+=== C382-06 verify
+why: take_all moves a batch without checking it first
+--- old
+        self.check_all(list, need)?;
+--- new
+--- end
+
+=== C382-07 verify
+why: split reads a handle whose slot field is 0 as slot 0
+--- old
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- new
+    let index = (handle >> GENERATION_BITS).saturating_sub(1);
+--- end
+
+=== C382-08 verify
+why: join leaves out the one added to the slot, so slot 0 at any generation is a handle that names no slot
+--- old
+    ((index as u64 + 1) << GENERATION_BITS) | (generation & LAST_GENERATION)
+--- new
+    ((index as u64) << GENERATION_BITS) | (generation & LAST_GENERATION)
+--- end
+
+=== C382-09 verify
+why: get takes any one right asked for as all of them
+--- old
+                } else if r & need.rights == need.rights {
+--- new
+                } else if r & need.rights != 0 || need.rights == 0 {
+--- end

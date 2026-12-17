@@ -698,10 +698,10 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
         "B1, in a window",
         said_window && seen.first_page.is_some() && seen.last_page.is_some(),
         format!(
-            "sh start.sh: the terminal {} that it runs in its own window; page 1 after {}, the last page after {}",
+            "sh start.sh: the terminal {} that it runs in its own window; page 1 after {}, the last page {}",
             if said_window { "says" } else { "does not say" },
             secs(seen.first_page),
-            secs(seen.last_page)
+            page_time(seen.last_page, seen.record.finished())
         ),
     )?;
     match &seen.window {
@@ -1158,9 +1158,9 @@ fn b7(cx: &mut Context<'_>, at: &Unpacked, baseline: &str) -> Result<()> {
         "B7",
         seen.record.finished() && seen.record.result() == Some(baseline),
         format!(
-            "with no network allowed to the start's own processes (the computer's settings untouched): {}, after {}",
+            "with no network allowed to the start's own processes (the computer's settings untouched): {}; the last page {}",
             ended_words(&seen),
-            secs(seen.last_page)
+            page_time(seen.last_page, seen.record.finished())
         ),
     )
 }
@@ -2295,9 +2295,9 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
         .filter(|l| l.starts_with("APIC timer: run "))
         .count();
     format!(
-        "{}; {rate}{calibration}; {runs} runs of the timer's check; the last page after {}{}; {}{}",
+        "{}; {rate}{calibration}; {runs} runs of the timer's check; the last page {}{}; {}{}",
         seen.held.as_deref().unwrap_or("not held back"),
-        secs(seen.last_page),
+        page_time(seen.last_page, seen.record.finished()),
         if seen.last.is_some() {
             format!(", which {}", ok_words(reads))
         } else {
@@ -2592,9 +2592,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
                 seen.interrupted,
                 asked && first_ok && last_ok && result && !seen.qemu_left,
                 format!(
-                    "{asked_words}; page 1 {}; the last page after {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}. {LAST_PAGE_SHOWS}",
+                    "{asked_words}; page 1 {}; the last page {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}. {LAST_PAGE_SHOWS}",
                     if seen.first.is_some() { ok_words(first_ok) } else { "never came" },
-                    secs(seen.last_page),
+                    page_time(seen.last_page, seen.record.finished()),
                     if seen.last.is_some() { ok_words(last_ok) } else { "never came" },
                     if result { "then gave" } else { "did not give" }
                 ),
@@ -2628,14 +2628,14 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             qemu_left: seen.qemu_left,
         };
         let words = format!(
-            "{}; page 1 {}; the last page after {}, {}; {}; the terminal {} the result; QEMU's own error output, quoted and not judged: {}; {}",
+            "{}; page 1 {}; the last page {}, {}; {}; the terminal {} the result; QEMU's own error output, quoted and not judged: {}; {}",
             asked_words(asked),
             if seen.first.is_some() {
                 ok_words(first_ok)
             } else {
                 "never came"
             },
-            secs(seen.last_page),
+            page_time(seen.last_page, seen.record.finished()),
             if seen.last.is_some() {
                 ok_words(last_ok)
             } else {
@@ -2755,6 +2755,20 @@ fn start_here_names(folder: &Path, name: &str) -> bool {
 
 fn secs(d: Option<Duration>) -> String {
     d.map_or("never".to_owned(), |d| format!("{:.1} s", d.as_secs_f64()))
+}
+
+/// When the last page came, for the words "the last page …" (TASKS item 375). Without a time, a
+/// start whose record has its last line had a last page that no reading of the screen fell on,
+/// such as a headless start that ends within a second of it: its time is not measured. Only a
+/// start whose record never finished had no last page (report 8: B7 said "after never").
+fn page_time(at: Option<Duration>, finished: bool) -> String {
+    match at {
+        Some(d) => format!("after {:.1} s", d.as_secs_f64()),
+        None if finished => {
+            "came, with its time not measured: no reading of the screen fell on it".to_owned()
+        }
+        None => "never came".to_owned(),
+    }
 }
 
 fn ok_words(ok: bool) -> &'static str {
@@ -3419,5 +3433,21 @@ mod tests {
             b"intuence-kernel: user mode: write: messages: result: works. 3 messages went out.\n",
         );
         assert!(!d5(&missing, &planted, isolation).0);
+    }
+
+    #[test]
+    fn a_last_page_no_reading_fell_on_is_not_measured_not_never() {
+        // Report 8 (TASKS item 375): B7's headless start finished, its record had its result, and
+        // no reading of the screen fell on its last page; the tool wrote "after never".
+        let missed = page_time(None, true);
+        assert!(missed.contains("not measured"), "{missed}");
+        assert!(!missed.contains("never"), "{missed}");
+        // A start whose record never finished had no last page: report 8's timer start held back
+        // 55 ms of every 60, which stopped at its limit.
+        assert_eq!(page_time(None, false), "never came");
+        assert_eq!(
+            page_time(Some(Duration::from_millis(36_100)), true),
+            "after 36.1 s"
+        );
     }
 }

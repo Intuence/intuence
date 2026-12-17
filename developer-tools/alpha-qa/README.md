@@ -36,7 +36,10 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   the stand-in keeping QEMU's window off the screen (`-display none`). A headless start ends
   within a second of its last page; this one stays on it until the tool ends it through the
   monitor. When none of a headless start's readings falls on its last page, D2 to D5 are "not
-  run" for it, not failed.
+  run" for it, not failed. Wherever a result gives the last page's time, a start whose record
+  has its last line but whose last page no reading fell on says that its time was not measured,
+  and only a start whose record never finished says that its last page never came (TASKS item
+  375).
 - **It never fills the screen.** Whenever the start file asks QEMU for `full-screen=on`, the
   stand-in gives QEMU `-display none` instead, whatever its group asked for. The `fullscreen`
   group runs the start file in a terminal of its own, made by the system's `script`, and

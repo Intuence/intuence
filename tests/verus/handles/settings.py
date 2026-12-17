@@ -41,8 +41,8 @@ REQUIRED = [
 # The two texts the trust rests on, each compared with its whitespace taken out:
 # - `nospec::index`'s trusted promise, which says nothing but its answer on the right path;
 INDEX_HEAD = (
-    "pub fn index(index: usize, len: usize) -> (r: Option<usize>) ensures index < len ==> "
-    "r == Some(index), index >= len ==> r is None,"
+    "pub fn index(i: usize, len: usize) -> (r: Option<usize>) ensures i < len ==> r == Some(i), "
+    "i >= len ==> r is None,"
 )
 # - and the `Typed` trait, whose promise is the assumption 2(a): `object_type` answers `spec_type`,
 #   a function of the object alone. A check over every kernel implementation guards it.

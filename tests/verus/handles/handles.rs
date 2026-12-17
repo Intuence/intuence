@@ -55,20 +55,23 @@ mod intuence_abi {
 /// The part of `intuence-frame` that the copied lines name (framekernel/frame/src/nospec.rs).
 mod intuence_frame {
     pub mod nospec {
+        use vstd::prelude::*;
+
         /// `index` if it is below `len`, and nothing if it is not: the result on the path the
         /// processor takes when its guess is right, which is all this specification states. The
         /// real function is another crate's, and its Fence form is assembly on the target, so this
         /// is trusted; a host test checks the real function in both forms against it. This body
-        /// stands in for the real one and is not compared with it.
+        /// stands in for the real one and is not compared with it, and its first parameter is
+        /// `i`, not the real `index`, which Verus cannot take beside a function of that name.
         #[verus::trusted]
         #[verifier::external_body]
-        pub fn index(index: usize, len: usize) -> (r: Option<usize>)
+        pub fn index(i: usize, len: usize) -> (r: Option<usize>)
             ensures
-                index < len ==> r == Some(index),
-                index >= len ==> r is None,
+                i < len ==> r == Some(i),
+                i >= len ==> r is None,
         {
-            if index < len {
-                Some(index)
+            if i < len {
+                Some(i)
             } else {
                 None
             }
@@ -116,7 +119,7 @@ pub open spec fn spec_split(h: u64) -> Option<(usize, u64)> {
 
 /// What `join` makes of a slot and a generation.
 pub open spec fn spec_join(i: usize, g: u64) -> u64 {
-    (((i as u64) + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64)
+    ((((i as u64) + 1) as u64) << 40u64) | (g & 0xFF_FFFF_FFFFu64)
 }
 
 /// The slot a handle names, as an integer (-1 for none).
@@ -136,26 +139,26 @@ proof fn lemma_split_bits(h: u64)
     assert(h < 0x100_0000_0000u64 ==> (h >> 40u64) == 0) by (bit_vector);
 }
 
-/// E1: a joined handle is never 0 and splits back into what made it.
-proof fn lemma_join_split(i: u64, g: u64)
+/// E1: a joined handle is never 0 and splits back into what made it, for a slot field `j` (the
+/// slot plus one) from 1 to 2^24 - 1.
+proof fn lemma_join_split(j: u64, g: u64)
     requires
-        i < 0xFF_FFFFu64,
+        1 <= j <= 0xFF_FFFFu64,
         1 <= g <= 0xFF_FFFF_FFFFu64,
     ensures
-        ((i + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64) != 0,
-        (((i + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64)) >> 40u64 == i + 1,
-        (((i + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64)) & 0xFF_FFFF_FFFFu64 == g,
+        (j << 40u64) | (g & 0xFF_FFFF_FFFFu64) != 0,
+        ((j << 40u64) | (g & 0xFF_FFFF_FFFFu64)) >> 40u64 == j,
+        ((j << 40u64) | (g & 0xFF_FFFF_FFFFu64)) & 0xFF_FFFF_FFFFu64 == g,
 {
-    assert(((i + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64) != 0) by (bit_vector)
+    assert((j << 40u64) | (g & 0xFF_FFFF_FFFFu64) != 0) by (bit_vector)
         requires
-            i < 0xFF_FFFFu64,
-            1 <= g <= 0xFF_FFFF_FFFFu64,
+            1 <= j <= 0xFF_FFFFu64,
     ;
-    assert((((i + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64)) >> 40u64 == i + 1) by (bit_vector)
+    assert(((j << 40u64) | (g & 0xFF_FFFF_FFFFu64)) >> 40u64 == j) by (bit_vector)
         requires
-            i < 0xFF_FFFFu64,
+            j <= 0xFF_FFFFu64,
     ;
-    assert((((i + 1) << 40u64) | (g & 0xFF_FFFF_FFFFu64)) & 0xFF_FFFF_FFFFu64 == g) by (bit_vector)
+    assert(((j << 40u64) | (g & 0xFF_FFFF_FFFFu64)) & 0xFF_FFFF_FFFFu64 == g) by (bit_vector)
         requires
             g <= 0xFF_FFFF_FFFFu64,
     ;
@@ -182,7 +185,7 @@ proof fn lemma_join_spec(i: usize, g: u64)
         spec_split(spec_join(i, g)) == Some((i, g)),
         slot_of(spec_join(i, g)) == i as int,
 {
-    lemma_join_split(i as u64, g);
+    lemma_join_split(((i as u64) + 1) as u64, g);
 }
 
 /// Two handles that split to the same slot and generation are one handle.

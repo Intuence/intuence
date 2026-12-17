@@ -959,6 +959,63 @@ mod tests {
         );
     }
 
+    /// The copy's trusted specification of `u64::div_ceil` (TASKS item 149, D1; the Founder
+    /// session's condition) is the one reviewed, word for word, and the real function meets it: on
+    /// the edge values the Founder session named, every pair of them, and a sample of 100,000 pairs.
+    #[test]
+    fn div_ceil_meets_the_copy_s_trusted_specification() {
+        let copy = lex(COPY).unwrap();
+        let path = ["assume_specification", "[", "u64", "::", "div_ceil", "]"];
+        let at = find_one(&copy, &path, "the copy").unwrap();
+        let end = next_of(&copy, at, &[";"]).unwrap();
+        let reviewed = lex(
+            "assume_specification[ u64::div_ceil ](x: u64, y: u64) -> (r: u64) \
+             requires y > 0, ensures r as int == (x as int + y as int - 1) / (y as int), ;",
+        )
+        .unwrap();
+        let reviewed: Vec<&str> = reviewed.iter().map(|t| t.text).collect();
+        assert_eq!(texts(&copy, at, end), reviewed);
+        // The specification's value, in 128 bits so that x + y - 1 does not overflow.
+        let spec = |x: u64, y: u64| {
+            u64::try_from((u128::from(x) + u128::from(y) - 1) / u128::from(y)).unwrap()
+        };
+        let edges = [
+            0,
+            1,
+            2,
+            63,
+            64,
+            65,
+            4095,
+            4096,
+            4097,
+            u64::MAX / 2,
+            u64::MAX - 64,
+            u64::MAX - 63,
+            u64::MAX - 1,
+            u64::MAX,
+        ];
+        for x in edges {
+            for y in edges.into_iter().filter(|&y| y > 0) {
+                assert_eq!(x.div_ceil(y), spec(x, y), "{x}.div_ceil({y})");
+            }
+        }
+        let mut s = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        for _ in 0..100_000 {
+            let x = next();
+            let r = next();
+            // Divisors of every size, from 1 up.
+            let y = (r >> (r % 64)).max(1);
+            assert_eq!(x.div_ceil(y), spec(x, y), "{x}.div_ceil({y})");
+        }
+    }
+
     /// The rule takes out Verus's clauses, a named return, `proof` blocks, ghost bindings, loop
     /// clauses, `#[verifier::…]` attributes and spec and proof functions, and nothing else.
     #[test]

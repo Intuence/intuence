@@ -95,6 +95,18 @@ impl SecondMonitor {
     }
 }
 
+impl SecondMonitor {
+    /// Asks QEMU to end, as closing its window does (TASKS item 373). QEMU closes the connection as it ends, so no
+    /// answer is waited for.
+    pub(crate) fn quit(&self) -> Result {
+        let mut socket = system::connect(&self.0)
+            .map_err(|e| format!("cannot reach QEMU's second monitor: {e}"))?;
+        socket
+            .write_all(b"quit\n")
+            .map_err(|e| format!("cannot send \"quit\" to QEMU's second monitor: {e}"))
+    }
+}
+
 impl Drop for SecondMonitor {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);

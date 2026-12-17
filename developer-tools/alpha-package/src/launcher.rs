@@ -17,7 +17,7 @@ pub const TESTED: &str = "11.1.3";
 
 /// Where else than in the person's `PATH` QEMU is looked for: Homebrew's two folders, and
 /// MacPorts'. A window opened by a double-click may know none of them.
-const QEMU_FOLDERS: &str = "/opt/homebrew/bin /usr/local/bin /opt/local/bin";
+pub const QEMU_FOLDERS: &str = "/opt/homebrew/bin /usr/local/bin /opt/local/bin";
 
 /// The first QEMU whose software processor has x2APIC, which the kernel needs: its first number.
 /// (QEMU's commit `774204cf9874`, which is in 9.0.0 and not in 8.2; the research ledger of

@@ -265,7 +265,7 @@ QA's sixth report found two faults:
 
 In a window, closing it gave the right rows. The record's last line had the reason in both cases.
 
-- **Why it did not end.** The system never turns the machine off. Where it stops early, it writes why in the record and halts, and QEMU goes on running. Where the loader refuses, it hands the machine back to the firmware, which goes on to its next way to start.
+- **Why it did not end.** The system never turns the machine off. Where it stops early, it writes why in the record and halts, and QEMU goes on running. Where the loader refuses before the system starts, it writes why and two closing lines, and holds the machine (TASKS item 373). QEMU goes on running there too.
 - **How the start file knows now.** It looks in the record, once a second, for a line after which neither the system nor its loader goes on. Three seconds after one comes, it ends QEMU, prints the rows below, and ends with status 1. The lines are these, each also a failure of every boot test, so no start that passes has one:
 
 | What happened | The line |
@@ -287,7 +287,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **On this Mac,** an Apple M1 Max with QEMU 11.1.3's software processor, it was 7 seconds, against the 2 minutes.
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
-- **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, the firmware goes on, and its own screens may take the place of the loader's line. After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
+- **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
 - **Ctrl+C,** in start.sh, without a window as in a full screen: the result, if the start had one, or else "Stopped." and the rows below. Its status is 130. start.cmd is written to do the same, and has never been run on Windows.
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
@@ -351,6 +351,19 @@ If it ends so again, please report it. START-HERE.txt says how.
 ```
 
 A fault in the loader's own code: as for the system's, with "It ended before Intuence Operating System had started: its loader stopped on an error in its own code."
+
+Under the reason for a refusal before the system starts, on the screen and in the record, the loader writes two closing lines, and then nothing more (TASKS item 373, in the HCI Architect's words). They are no stop lines, and they do not begin with the loader's first word, so a start that goes quiet after them quotes the refusal's reason:
+
+```
+This start has stopped, for the reason above. Nothing more will happen here.
+Close this window, or leave full screen. The start file then says what to do.
+```
+
+Where the loader cannot stay, because the firmware's watchdog could not be turned off or the reason could not be written, it writes one line in their place, also without its first word, and gives the machine back to the firmware, as before TASKS item 373:
+
+```
+This start has stopped, for the reason above. The firmware's own lines follow.
+```
 
 Nothing new for 2 minutes, without a window only. Where the record has a line of the system's or its loader's own, the last of them is said whole, with its first word, two spaces in and cut to 76 characters with "...", so that a stop without rows of its own does not end bare (TASKS item 374, in the HCI Architect's words). `start.sh` says it as printable ASCII:
 

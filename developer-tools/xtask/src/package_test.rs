@@ -31,13 +31,13 @@
 use std::cell::RefCell;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{env, thread};
 
 use alpha_package::contents::{LOG, LOG_BEFORE, RUN_FOLDER};
-use alpha_package::launcher::{QUIET_MINUTES, TESTED, X2APIC_SINCE};
+use alpha_package::launcher::{QEMU_FOLDERS, QUIET_MINUTES, TESTED, X2APIC_SINCE};
 use alpha_package::machine::MEMORY_MIB;
 use alpha_package::manifest;
 use framekernel::alpha_page::{
@@ -46,6 +46,7 @@ use framekernel::alpha_page::{
 
 use crate::package::{self, Package};
 use crate::process_tree::{self, Running};
+use crate::second_monitor::SecondMonitor;
 use crate::settings::Settings;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, IOAPIC_FAILED, LATE_TIMER, NOT_MEASURED,
@@ -157,6 +158,100 @@ fn each_processor(name: &str, to: impl Fn(&str) -> String) -> Vec<(String, Strin
     changes
 }
 
+/// How long after the loader's refusal the window case looks for the firmware's lines: past the 2 s after which the
+/// firmware's shell took the screen in QA's report 8 (TASKS item 373).
+#[cfg(unix)]
+const HELD: Duration = Duration::from_secs(15);
+/// How far apart its two pictures of the screen are.
+#[cfg(unix)]
+const APART: Duration = Duration::from_secs(10);
+
+/// TASKS item 373: writes a stand-in for QEMU in `folder`'s `bin`, as alpha-qa's is, and gives that folder:
+/// - it answers `-display help` as the real QEMU does, with `sdl` added where that lists no window of its own, so
+///   that the start file takes its window's path;
+/// - it gives QEMU `-display none` in place of the window the start file chose, and `monitor` in place of
+///   `-monitor none`;
+/// - it becomes the real QEMU, whose number is then its own.
+///
+/// Beside it, `share/qemu/firmware` is the real QEMU's firmware lists, where the start file looks first. The real
+/// QEMU is the one the start file would take: the first in `PATH`, or else in the folders it names.
+#[cfg(unix)]
+fn stand_in(folder: &Path, monitor: &[String; 2]) -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt as _;
+    const NAME: &str = "qemu-system-x86_64";
+    let path = env::var_os("PATH").unwrap_or_default();
+    let real = env::split_paths(&path)
+        .chain(QEMU_FOLDERS.split(' ').map(PathBuf::from))
+        .map(|dir| dir.join(NAME))
+        .find(|qemu| qemu.is_file())
+        .ok_or("no qemu-system-x86_64 in PATH or in the start file's folders")?
+        .canonicalize()
+        .map_err(|e| format!("QEMU: {e}"))?;
+    if folder.exists() {
+        fs::remove_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    let bin = folder.join("bin");
+    fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+    let quoted = |text: &str| format!("'{}'", text.replace('\'', "'\\''"));
+    let real_text = real.to_str().ok_or("QEMU's path is not UTF-8")?;
+    let [flag, socket] = monitor;
+    if flag.as_str() != "-monitor" {
+        return Err(format!(
+            "the stand-in was given {flag:?} for QEMU's monitor"
+        ));
+    }
+    let script = format!(
+        r#"#!/bin/sh
+# package-test's stand-in for QEMU (TASKS item 373), written by xtask: not part of the package.
+real={real}
+if [ $# -eq 2 ] && [ "$1" = -display ] && [ "$2" = help ]; then
+    shown=$("$real" -display help) || exit
+    printf '%s\n' "$shown"
+    printf '%s\n' "$shown" | grep -q -E '^(cocoa|gtk|sdl)$' || echo sdl
+    exit 0
+fi
+count=$#
+before=
+while [ $count -gt 0 ]; do
+    word=$1
+    shift
+    count=$((count - 1))
+    given=$word
+    case $before in
+    -display) word=none ;;
+    -monitor) [ "$word" != none ] || word={socket} ;;
+    esac
+    set -- "$@" "$word"
+    before=$given
+done
+exec "$real" "$@"
+"#,
+        real = quoted(real_text),
+        socket = quoted(socket),
+    );
+    let stand_in = bin.join(NAME);
+    fs::write(&stand_in, script).map_err(|e| format!("{}: {e}", stand_in.display()))?;
+    fs::set_permissions(&stand_in, fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("{}: {e}", stand_in.display()))?;
+    if stand_in.canonicalize().ok().as_deref() == Some(real.as_path()) {
+        return Err("the stand-in would run itself".into());
+    }
+    if let Some(lists) = real
+        .parent()
+        .map(|dir| dir.join("../share/qemu/firmware"))
+        .filter(|lists| lists.is_dir())
+    {
+        let share = folder.join("share/qemu");
+        fs::create_dir_all(&share).map_err(|e| format!("{}: {e}", share.display()))?;
+        let lists = lists
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", lists.display()))?;
+        std::os::unix::fs::symlink(&lists, share.join("firmware"))
+            .map_err(|e| format!("{}: {e}", share.display()))?;
+    }
+    Ok(bin)
+}
+
 /// `text` with each of `changes` made in turn, each where the text has it once. One that the text has nowhere, or more
 /// than once, is refused: a change that misses must never start a machine as it was (TASKS item 338, after its first
 /// run on Windows).
@@ -241,11 +336,13 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_below_the_baseline()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.holds_a_refusal_in_a_window()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_without_smap()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -268,6 +365,12 @@ impl Tester<'_> {
 
     /// Starts the package, with no window.
     fn start(&self, options: &[&str]) -> Result<Start> {
+        self.begin(options, None)
+    }
+
+    /// A start with `options`: without a window where `window` is none, as every start here but one is; or in a
+    /// window, with `window`, the folder of a stand-in for QEMU ([`stand_in`]), first in `PATH` (TASKS item 373).
+    fn begin(&self, options: &[&str], window: Option<&Path>) -> Result<Start> {
         // Never an earlier start's record.
         let record = self.folder.join(LOG);
         let words = File::create(&self.said).map_err(|e| format!("the start's words: {e}"))?;
@@ -275,8 +378,14 @@ impl Tester<'_> {
             .try_clone()
             .map_err(|e| format!("the start's words: {e}"))?;
         let (mut command, shown) = system::opened(&self.folder);
+        if let Some(bin) = window {
+            let path = env::var_os("PATH").unwrap_or_default();
+            let paths = std::iter::once(bin.to_path_buf()).chain(env::split_paths(&path));
+            command.env("PATH", env::join_paths(paths).map_err(|e| e.to_string())?);
+        } else {
+            command.arg("--headless");
+        }
         let child = command
-            .arg("--headless")
             .args(options)
             .stdin(Stdio::null())
             .stdout(words)
@@ -655,11 +764,13 @@ impl Tester<'_> {
         refused.map_err(|e| start.failed(e))?;
 
         self.renumber(&whole, &kernel)?;
-        // The loader hands the machine back to the firmware, which goes on: the start file ends it (TASKS item 338).
+        // The loader writes why, then its closing lines, and holds the machine: the start file ends it (TASKS items
+        // 338 and 373).
         self.ends_early(
             "a kernel with one byte changed and its number in the manifest",
             &[],
             &[STOP_REJECTED],
+            &alpha::LOADER_CLOSING,
             &["its loader refused the kernel\nit was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n"],
         )?;
         println!(
@@ -677,6 +788,7 @@ impl Tester<'_> {
                 &[],
                 // Whichever stops the system: a refused check, or the memory map.
                 &package::STOPS.all(),
+                &[],
                 &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again from the start file, unchanged.\n")],
             )
         })
@@ -684,13 +796,15 @@ impl Tester<'_> {
 
     /// A start whose processor lacks what the system needs (QA's E3): it ends by itself, and names what is missing
     /// (TASKS item 338). The loader refuses the processor before it reads the kernel (TASKS item 22), so its line is
-    /// the one the record must have, and the kernel's never comes.
+    /// the one the record must have, and the kernel's never comes. Its closing lines follow, and the firmware's never
+    /// do (TASKS item 373).
     fn ends_on_a_processor_below_the_baseline(&self) -> Result {
         self.with_start_file(&below_the_baseline(START_FILE), || {
             self.ends_early(
                 &format!("QEMU's processor {BELOW_THE_BASELINE}"),
                 &[],
                 &[STOP_LOADER_BASELINE],
+                &alpha::LOADER_CLOSING,
                 &["says the processor it was given lacks what "],
             )
         })
@@ -707,6 +821,7 @@ impl Tester<'_> {
                     "QEMU's processor without SMAP",
                     &[],
                     &[package::STOP_ISOLATION],
+                    &[],
                     &[
                         "says the processor it was given lacks what ",
                         " needs: SMAP.",
@@ -714,6 +829,85 @@ impl Tester<'_> {
                 )
             },
         )
+    }
+
+    /// TASKS item 373: in a window, a processor that the loader refuses before the system starts keeps the loader's
+    /// reason on the screen, and the firmware never comes back after it. [`HELD`] after the refusal, the record has
+    /// the loader's two closing lines and none of the firmware's after-return lines, and two pictures of the screen
+    /// [`APART`] apart are the same and of more than one colour. Closing the window, as `quit` on QEMU's monitor does,
+    /// then gives the processor's rows, with nothing left running. The window is QEMU's `-display none`, which a
+    /// stand-in first in `PATH` gives QEMU in place of the one the start file chose ([`stand_in`]), so the case runs
+    /// where no window can be shown.
+    #[cfg(unix)]
+    fn holds_a_refusal_in_a_window(&self) -> Result {
+        let monitor = SecondMonitor::new();
+        let bin = stand_in(&self.said.with_file_name("stand-in"), &monitor.args()?)?;
+        let what = format!("in a window, QEMU's processor {BELOW_THE_BASELINE}");
+        self.with_start_file(&below_the_baseline(START_FILE), || {
+            println!("xtask: package-test: starting the package: {what}");
+            let mut start = self.begin(&[], Some(&bin))?;
+            let held = (|| -> Result {
+                start.says(STOP_LOADER_BASELINE)?;
+                let refused = Instant::now();
+                while refused.elapsed() < HELD {
+                    if let Some(status) = start.ended()? {
+                        return Err(format!("it ended with {status} before its window was closed"));
+                    }
+                    start.look()?;
+                    thread::sleep(Duration::from_millis(200));
+                }
+                let log = start.log();
+                if let Some(line) = alpha::LOADER_CLOSING.iter().find(|line| !log.contains(**line)) {
+                    return Err(format!("{} s after the refusal, its record does not have {line:?}", HELD.as_secs()));
+                }
+                if let Some(line) = alpha::FIRMWARE_AFTER.iter().find(|line| log.contains(**line)) {
+                    return Err(format!("the firmware came back after the refusal: its record has {line:?}"));
+                }
+                let pictures = [self.said.with_file_name("held-1.ppm"), self.said.with_file_name("held-2.ppm")];
+                let image = monitor.look(&pictures[0], |_| Ok(()))?;
+                thread::sleep(APART);
+                monitor.look(&pictures[1], |_| Ok(()))?;
+                if read_file(&pictures[0])? != read_file(&pictures[1])? {
+                    return Err(format!("the screen changed in the {} s after the refusal", APART.as_secs()));
+                }
+                let corner = image.pixel(0, 0);
+                if !(0..image.height).any(|y| (0..image.width).any(|x| image.pixel(x, y) != corner)) {
+                    return Err("the screen is of one colour".into());
+                }
+                Ok(())
+            })();
+            let ended = held.and_then(|()| {
+                monitor.quit()?;
+                let status = start.ends()?;
+                if status.code() != Some(0) {
+                    return Err(format!("it ended with {status} once its window was closed"));
+                }
+                if !start.words().contains("says the processor it was given lacks what ") {
+                    return Err("it did not give the processor's rows".into());
+                }
+                start.left_nothing("its window was closed")
+            });
+            if ended.is_err() && start.ended()?.is_none() {
+                // QEMU must not outlive a case that failed.
+                let _ = monitor.quit();
+                let _ = start.ends();
+            }
+            ended.map_err(|e| start.failed(e))?;
+            println!(
+                "xtask: package-test: {what}: the loader's reason and closing lines stayed on the screen for {} s, the firmware did not come back, and closing the window gave the processor's rows",
+                HELD.as_secs() + APART.as_secs()
+            );
+            Ok(())
+        })
+    }
+
+    /// The window case where the stand-in, a POSIX shell script, cannot run (TASKS item 373).
+    #[cfg(not(unix))]
+    fn holds_a_refusal_in_a_window(&self) -> Result {
+        println!(
+            "xtask: package-test: not run: a refusal held in a window, whose stand-in for QEMU is a POSIX shell script"
+        );
+        Ok(())
     }
 
     /// Runs `then` with the start file that this computer runs ([`START_FILE`]) changed as `changes` say, each of them
@@ -738,7 +932,14 @@ impl Tester<'_> {
 
     /// One start that must end by itself without a result, a few seconds after the record has one of `lines`, with
     /// each of `rows` among its words and nothing of it left running (TASKS item 338).
-    fn ends_early(&self, what: &str, options: &[&str], lines: &[&str], rows: &[&str]) -> Result {
+    fn ends_early(
+        &self,
+        what: &str,
+        options: &[&str],
+        lines: &[&str],
+        closing: &[&str],
+        rows: &[&str],
+    ) -> Result {
         println!("xtask: package-test: starting the package: {what}");
         let mut start = self.start(options)?;
         let ended = start.ends().and_then(|status| {
@@ -754,6 +955,16 @@ impl Tester<'_> {
             let log = start.log();
             if !lines.iter().any(|line| log.contains(line)) {
                 return Err(format!("its record has none of {lines:?}"));
+            }
+            // TASKS item 373: where the loader refused, its closing lines, and never the firmware's after them.
+            if let Some(line) = closing.iter().find(|line| !log.contains(**line)) {
+                return Err(format!("its record does not have {line:?}"));
+            }
+            if let Some(line) = alpha::FIRMWARE_AFTER
+                .iter()
+                .find(|line| log.contains(**line))
+            {
+                return Err(format!("the firmware went on: its record has {line:?}"));
             }
             if let Some(row) = rows.iter().find(|row| !words.contains(**row)) {
                 return Err(format!("it did not say {row:?}"));

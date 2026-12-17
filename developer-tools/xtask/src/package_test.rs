@@ -261,6 +261,9 @@ const HELD: Duration = Duration::from_secs(15);
 /// How far apart its two pictures of the screen are.
 #[cfg(unix)]
 const APART: Duration = Duration::from_secs(10);
+/// How soon the start file must end once QEMU has, as it does when a person closes the window.
+#[cfg(unix)]
+const CLOSED: Duration = Duration::from_secs(30);
 
 /// TASKS item 373: writes a stand-in for QEMU in `folder`'s `bin`, as alpha-qa's is, and gives that folder:
 /// - it answers `-display help` as the real QEMU does, with `sdl` added where that lists no window of its own, so
@@ -983,8 +986,22 @@ impl Tester<'_> {
                 Ok(())
             })();
             let ended = held.and_then(|()| {
+                // QEMU's own way to end, as a closed window is: `quit` waits until QEMU has ended.
                 monitor.quit()?;
-                let status = start.ends()?;
+                // Then the start file must end, as it does for a person who closes the window, and soon.
+                let quit = Instant::now();
+                let status = loop {
+                    if let Some(status) = start.ended()? {
+                        break status;
+                    }
+                    if quit.elapsed() > CLOSED {
+                        return Err(format!(
+                            "QEMU ended on \"quit\", and the start file had not ended {} s after",
+                            CLOSED.as_secs()
+                        ));
+                    }
+                    thread::sleep(Duration::from_millis(100));
+                };
                 if status.code() != Some(0) {
                     return Err(format!("it ended with {status} once its window was closed"));
                 }
@@ -994,9 +1011,9 @@ impl Tester<'_> {
                 start.left_nothing("its window was closed")
             });
             if ended.is_err() && start.ended()?.is_none() {
-                // QEMU must not outlive a case that failed.
+                // QEMU must not outlive a case that failed: it is asked to end, and what is left of the start is
+                // stopped when `start` is dropped.
                 let _ = monitor.quit();
-                let _ = start.ends();
             }
             ended.map_err(|e| start.failed(e))?;
             println!(

@@ -292,8 +292,8 @@ const LOADER_REFUSES: &str = "intuence-boot: this processor is below the x86-64-
 
 /// The two lines the loader writes under a refusal before it halts (ADR-0002 Amendment 9; TASKS item 373), as
 /// `intuence_boot_uefi::ending::CLOSING` has them, with no prefix. [`tests::the_closing_lines_are_the_loader_s`] holds
-/// them to the loader's source.
-const LOADER_CLOSING: [&str; 2] = [
+/// them to the loader's source. xtask's one copy of the words: `package_test`'s cases read them here.
+pub(crate) const LOADER_CLOSING: [&str; 2] = [
     "This start has stopped, for the reason above. Nothing more will happen here.",
     "Close this window, or leave full screen. The start file then says what to do.",
 ];
@@ -303,7 +303,7 @@ const LOADER_BANNER: &str = " UEFI loader (build ";
 
 /// What the firmware writes when it goes on after its boot option returned: its boot manager's line, and its own
 /// shell's (QA's report 8, fault 1). After the loader's refusal none may come (TASKS item 373).
-const FIRMWARE_AFTER: [&str; 3] = ["BdsDxe: failed to start", "UEFI Interactive Shell", "Shell>"];
+pub(crate) const FIRMWARE_AFTER: [&str; 3] = ["BdsDxe: failed to start", "UEFI Interactive Shell", "Shell>"];
 
 /// How long a refused boot is read on after its last line: in QA's report 8 the firmware's shell began 2 s after the
 /// loader returned, and this is many times that (TASKS item 373).

@@ -16,19 +16,20 @@ Some parts below are planned rather than built. [`PROGRESS.md`](../PROGRESS.md) 
 | Services | System services, each an SDK client like any program | [ADR-0011](adr/ADR-0011-native-sdk.md) | [`services/`](../services) |
 | Desktop | The native UI toolkit, the compositor and the desktop, in both editions. Planned for M8 | [ADR-0021](adr/ADR-0021-graphics-path.md) (the first pixels) | not yet |
 
-The diagram draws the same layers. It shows how the parts are arranged and where the trust boundaries lie, not how far each is built: [`PROGRESS.md`](../PROGRESS.md) says that. The dashed box and its arrow are planned for milestone M8.
+The diagram draws the same layers. It shows how the parts are arranged and where the trust boundaries lie. A dashed box or arrow is decided in an ADR but not built yet, and each dashed box names the milestone it is planned for. How far each built part has come is on [`PROGRESS.md`](../PROGRESS.md).
 
 ```mermaid
 flowchart TB
   accTitle: The layers of Intuence Operating System and their trust boundaries
-  accDescr: Programs, system services, third-party drivers and the planned desktop run in user mode, each process in its own address space, and reach the kernel only through the SDK and system.core's system calls. The Framekernel's safe part sits on frame/, which holds the kernel's only unsafe Rust. The boot loader checks both signatures on the kernel image before entering it. Devices reach memory only through the IOMMU.
+  accDescr: In user mode each process has its own address space. Programs reach the kernel only through the SDK's lowest layer and system.core's system calls, and send one another messages over kernel channels. System services, the ACPI service, third-party drivers and the desktop are planned, each for a named milestone. The Framekernel's safe part sits on frame/, which holds the kernel's only unsafe Rust. The boot loader checks both signatures on the kernel image before entering it. Devices reach memory only through the IOMMU.
 
   subgraph USER["User mode, ring 3: one address space per process"]
-    PROG["Programs"]
-    SVC["System services, among them the ACPI service,<br/>which runs the firmware's AML"]
-    DRV3["Third-party drivers:<br/>their devices' DMA confined by the IOMMU"]
+    PROG["Programs: today the example and test programs<br/>carried in the kernel's image"]
+    SVC["System services<br/>planned (M6)"]
+    ACPISVC["The ACPI service, which runs the firmware's AML<br/>planned (M5)"]
+    DRV3["Third-party drivers:<br/>their devices' DMA confined by the IOMMU<br/>planned (M7)"]
     DESK["Desktop and compositor<br/>planned (M8)"]
-    SDK["The SDK, a library in each process:<br/>bindings generated from VIDL"]
+    SDK["The SDK's lowest layer, in each process:<br/>bindings generated from VIDL"]
     CORE["system.core:<br/>the system libraries' C interface"]
   end
 
@@ -51,10 +52,12 @@ flowchart TB
     IOMMU["IOMMU: Intel VT-d or AMD-Vi"]
   end
 
-  PROG ==>|"requests, as typed messages over kernel channels"| SVC
+  PROG ==>|"messages over kernel channels, to another program"| PROG
+  PROG -.->|"requests, as typed messages over kernel channels"| SVC
   PROG --> SDK
-  SVC --> SDK
-  DRV3 -->|"the Driver SDK"| SDK
+  SVC -.-> SDK
+  ACPISVC -.-> SDK
+  DRV3 -.->|"the Driver SDK, planned (M5)"| SDK
   DESK -.-> SDK
   SDK --> CORE
   CORE ==>|"system calls"| SAFE
@@ -67,10 +70,10 @@ flowchart TB
   DEV ==>|"DMA, checked by"| IOMMU
 
   classDef planned stroke-dasharray: 6 4
-  class DESK planned
+  class SVC,ACPISVC,DRV3,DESK planned
 ```
 
-A thick arrow crosses a trust boundary. The threat models that cover them: [system calls](engineering/THREAT_MODEL_SYSCALLS.md), [address spaces](engineering/THREAT_MODEL_ADDRESS_SPACES.md), [devices' access to memory](engineering/THREAT_MODEL_IOMMU.md), and [the system as a whole](engineering/THREAT_MODEL_SYSTEM.md), which also covers the boot chain.
+A thick arrow crosses a trust boundary, as the planned requests to a service will. The threat models that cover them: [system calls](engineering/THREAT_MODEL_SYSCALLS.md), [address spaces](engineering/THREAT_MODEL_ADDRESS_SPACES.md), [devices' access to memory](engineering/THREAT_MODEL_IOMMU.md), and [the system as a whole](engineering/THREAT_MODEL_SYSTEM.md), which also covers the boot chain.
 
 ## Inside the kernel
 

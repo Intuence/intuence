@@ -134,8 +134,15 @@ fn less_memory(name: &str) -> Vec<(String, String)> {
 }
 
 /// The changes that give the machine [`BELOW_THE_BASELINE`] in place of each processor that the start file `name` can
-/// give it, each line in that file's own form: QEMU's software one, and in `start.sh` also KVM's (QA's E3).
+/// give it (QA's E3).
 fn below_the_baseline(name: &str) -> Vec<(String, String)> {
+    processors(name, |_| BELOW_THE_BASELINE.into())
+}
+
+/// The changes that give the machine `to` of each processor that the start file `name` can give it, in place of that
+/// processor, each line in that file's own form: QEMU's software one, and in `start.sh` also KVM's (TASKS items 338
+/// and 374).
+fn processors(name: &str, to: impl Fn(&str) -> String) -> Vec<(String, String)> {
     let line = |cpu: &str| {
         if name == "start.cmd" {
             format!(" -cpu {cpu} ^\r\n")
@@ -143,9 +150,9 @@ fn below_the_baseline(name: &str) -> Vec<(String, String)> {
             format!("        -cpu {cpu}\n")
         }
     };
-    let mut changes = vec![(line("max"), line(BELOW_THE_BASELINE))];
+    let mut changes = vec![(line("max"), line(&to("max")))];
     if name == "start.sh" {
-        changes.push((line("host"), line(BELOW_THE_BASELINE)));
+        changes.push((line("host"), line(&to("host"))));
     }
     changes
 }
@@ -234,9 +241,11 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_below_the_baseline()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.ends_on_a_processor_without_smap()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory and with a processor below the baseline it ended by itself and said why; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -685,6 +694,26 @@ impl Tester<'_> {
                 &["says the processor it was given lacks what "],
             )
         })
+    }
+
+    /// A start whose processor has no SMAP, which the system needs to keep itself from user pages (QA's report 8): it
+    /// ends by itself a few seconds after the kernel's stop, and names SMAP as what the processor lacks (TASKS item
+    /// 374). The loader's baseline does not hold SMAP, so the kernel starts and stops on it itself.
+    fn ends_on_a_processor_without_smap(&self) -> Result {
+        self.with_start_file(
+            &processors(START_FILE, |cpu| format!("{cpu},smap=off")),
+            || {
+                self.ends_early(
+                    "QEMU's processor without SMAP",
+                    &[],
+                    &[package::STOP_ISOLATION],
+                    &[
+                        "says the processor it was given lacks what ",
+                        " needs: SMAP.",
+                    ],
+                )
+            },
+        )
     }
 
     /// Runs `then` with the start file that this computer runs ([`START_FILE`]) changed as `changes` say, each of them

@@ -234,6 +234,7 @@ if defined interrupted echo Stopped.
 rem The other lines after which the system or its loader stops, each with rows of its own (TASKS item 338).
 "%system%\findstr.exe" /l /c:"@BASELINE@" @LOG@ >nul 2>nul && goto below
 "%system%\findstr.exe" /l /c:"@LOADER_BASELINE@" @LOG@ >nul 2>nul && goto loader_below
+"%system%\findstr.exe" /l /c:"@ISOLATION@" @LOG@ >nul 2>nul && goto unprotected
 "%system%\findstr.exe" /l /c:"@REFUSED@" @LOG@ >nul 2>nul && goto refused
 "%system%\findstr.exe" /l /c:"@PANIC@" @LOG@ >nul 2>nul && goto panicked
 "%system%\findstr.exe" /l /c:"@EXCEPTION@" @LOG@ >nul 2>nul && goto excepted
@@ -273,10 +274,23 @@ echo It was given QEMU's software processor, which should have all that @NAME@
 echo needs. Please keep @LOG@ and report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
 goto told_early
+rem The system cannot keep itself from user pages (TASKS item 374). Where the line before names a feature of the
+rem processor as false, the rows are the processor's, naming it; where the processor has them all and a test of them
+rem failed, they are those of a check that failed, named as the record names it.
+:unprotected
+set "lacks="
+call :line "@ISOLATION_INCOMPLETE@"
+if defined line for %%f in (@ISOLATION_FEATURES@) do call :lacking %%f
+if defined lacks goto lacks
+call :line "@ISOLATION@"
+set "checks=%line:*@ISOLATION@: =%"
+call :strip_end checks " failed"
+goto checks
 :refused
 call :line "@REFUSED@"
 set "checks=%line:*@REFUSED@: =%"
 call :strip_end checks " failed; "
+:checks
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
 setlocal EnableDelayedExpansion
@@ -321,9 +335,26 @@ echo code. Its record, @LOG@, says:
 call :panic_row "@LOADER_PANIC@"
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
+rem The record stayed the same for the bound. Its last line of the system's or its loader's own is said whole, two
+rem spaces in and cut to @FAULT_WIDTH@ characters with "...", so that a stop without its own rows does not end bare
+rem (TASKS item 374).
 :quiet
+set "last="
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished: nothing new came in its record,
+if not defined last goto quiet_bare
+echo @LOG@, for @QUIET_WORDS@, so the start file ended it.
+echo The last line it wrote there was:
+setlocal EnableDelayedExpansion
+if not "!last:~@FAULT_WIDTH@!"=="" set "last=!last:~0,@FAULT_CUT@!..."
+echo(  !last!
+endlocal
+echo Please keep @LOG@, which says how far it came, and try
+echo again: each start is a new one.
+echo If it happens again, please report it. START-HERE.txt says how.
+goto told_early
+:quiet_bare
 echo @LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@,
 echo which says how far it came, and try again: each start is a new one.
 echo If it happens again, please report it. START-HERE.txt says how.
@@ -362,6 +393,14 @@ set "given="
 for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
 if defined given set "given=%given:M=%"
 if not "%given%"=="@GIVEN_MIB@" echo It was started with %given% MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged.
+exit /b
+
+rem lacks with %1 after it, where line names that feature of the processor as false (TASKS item 374).
+:lacking
+setlocal EnableDelayedExpansion
+set "value=!line:%~1 false=`!"
+if "!value!"=="!line!" (endlocal & exit /b)
+endlocal & set "lacks=%lacks% %~1"
 exit /b
 
 rem The first line of the record that has %1, in line.

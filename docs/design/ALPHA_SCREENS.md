@@ -273,6 +273,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
 | A check the system cannot go on without failed, its memory or its timer among them | `intuence-kernel: boot refused: ` |
 | The processor lacks what the system needs (E3) | `: CPU baseline failed` |
 | The processor, refused by the loader before the system starts (TASKS item 22) | `; the kernel is not started`, the end of the loader's line, which names what is missing after `missing:` as the system's does |
+| The system cannot keep itself from user pages: the processor lacks SMEP or SMAP, or a test of that protection failed (TASKS item 374) | `intuence-kernel: supervisor protection from user pages is not in force`. Where the processor lacks one, the line before it is `intuence-kernel: SMEP false, SMAP true: supervisor isolation from user pages incomplete`, with each `true` or `false` |
 | A fault in the system's own code | `intuence-kernel: panic: `, and an exception's `intuence-kernel: rsp ` |
 | The memory map, or the start-up information, that the loader handed it could not be used | `intuence-kernel: the memory map needs more page tables than can be counted`, `intuence-kernel: no usable region can hold the `, `intuence-kernel: frame allocator: TooManyReserved`, `intuence-kernel: frame allocator: BitmapTooSmall`, `intuence-kernel: invalid boot info: ` |
 | The loader refused the kernel | `intuence-boot: kernel rejected` |
@@ -307,6 +308,8 @@ It was given QEMU's software processor, which should have all that Intuence Oper
 needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0.
 START-HERE.txt says how.
 ```
+
+Where the system cannot keep itself from user pages (TASKS item 374), the rows are ones above or below, with no new words. Where the line before its stop names SMEP or SMAP as `false`, they are the processor's, naming what it lacks: "…needs: SMAP.". Where the processor has both and a test of the protection failed, they are those of another check it cannot go on without, naming "user isolation".
 
 Another check it cannot go on without:
 
@@ -349,7 +352,19 @@ If it ends so again, please report it. START-HERE.txt says how.
 
 A fault in the loader's own code: as for the system's, with "It ended before Intuence Operating System had started: its loader stopped on an error in its own code."
 
-Nothing new for 2 minutes, without a window only:
+Nothing new for 2 minutes, without a window only. Where the record has a line of the system's or its loader's own, the last of them is said whole, with its first word, two spaces in and cut to 76 characters with "...", so that a stop without rows of its own does not end bare (TASKS item 374, in the HCI Architect's words). `start.sh` says it as printable ASCII:
+
+```
+It ended before Intuence Operating System had finished: nothing new came in its record,
+intuence-log.txt, for 2 minutes, so the start file ended it.
+The last line it wrote there was:
+  intuence-kernel: begins: memory objects
+Please keep intuence-log.txt, which says how far it came, and try
+again: each start is a new one.
+If it happens again, please report it. START-HERE.txt says how.
+```
+
+Where the record has no such line:
 
 ```
 It ended before Intuence Operating System had finished: nothing new came in its record,

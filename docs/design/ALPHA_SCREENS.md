@@ -27,7 +27,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 
   This is an early test version of a new operating system, not a product.
   * NEVER use it for real data.
-  * Use it only in a virtual machine. It has never fully started elsewhere.
+  * Use it only in QEMU. It has never fully started elsewhere.
   * AI tools wrote almost all of it. No person has reviewed it line by line.
   * Its signature uses a test key that anyone can use. To check your copy,
     compare the file's SHA-256 with the published one.
@@ -61,6 +61,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 
 - **In case (c)** there is no note. If page 1 had one and something else fails as well, the last page is that of case (c).
 - **The note promises one X and no more.** It goes once another check of its row has failed, once the check that it means has passed, and once any check has ended not checked. So it never stands beside an X that it does not mean, and never promises what the last page will not say.
+- **The second limit says "only in QEMU"** (TASKS item 376, 2026-12-17), in place of "only in a virtual machine", so that page 1 agrees with START-HERE.txt and the guide since TASKS item 334. Its second sentence stays: it has never fully started outside QEMU.
 
 ## The last page: the result, which stays until the window is closed
 

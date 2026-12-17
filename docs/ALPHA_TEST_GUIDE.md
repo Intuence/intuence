@@ -100,10 +100,10 @@ If something is missing, the start file says what it is and does not start the s
 
 ### If it does not get that far
 
-- **Small technical lines take the page's place, and stay.** Then it could not go on.
+- **Small technical lines take the page's place, and stay,** or the window says "This start has stopped, for the reason above." Then it could not go on.
 - **No new dot comes for 2 minutes.** Then it is stuck. This figure comes from the same Mac.
 
-In both cases close the window, copy `intuence-log.txt` to another folder, and [report it](#report-a-fault). Then you can start it again: each start is a new try.
+In both cases close the window. **The first window then says why it stopped, where its record says, and what to do: please do that.** Before you start it again, copy `intuence-log.txt` to another folder, because the next start renames it. [Report it](#report-a-fault) if the first window asks you to, or if it stops the same way again.
 
 ### Is a FAILED line normal?
 
@@ -113,6 +113,8 @@ In both cases close the window, copy `intuence-log.txt` to another folder, and [
 - **On Linux,** look at the line "Processor:" in the terminal. With KVM, a normal start shows one X in the row "Disk and network", and the last page has the line `FAILED: remapped I/O APIC (expected here)`. It can show a second X in the row "Processors", with the line `FAILED: speculation controls (expected here)`. Without KVM it is as on a Mac.
 
 The result line then ends "as expected here." Then there is nothing to report.
+
+**If the first window says that your computer's own processor lacks something,** start it again with `sh start.sh --software`. It then uses QEMU's software processor, which is slower. Report it only if that ends the same way.
 
 **The "speculation controls"** keep one program from learning another's secrets by timing. QEMU's software processor, which every Mac and every Windows PC uses here, has none of them, so the check always fails there.
 
@@ -136,8 +138,8 @@ If the first window says under the result that your computer was probably busy o
 
 Please report it if:
 
-- it did not start, or could not go on;
-- no new dot came for 2 minutes;
+- it did not start, or could not go on, and the first window asked you to report it;
+- it stopped in the same way twice, or no new dot came for 2 minutes twice;
 - you saw an X that is not explained above;
 - a page was cut off or could not be read;
 - a step on this page did not work, or you did not understand it.
@@ -162,20 +164,20 @@ Please report it if:
 
 The project has one maintainer. Each report is welcome, and no answer by a certain date is promised.
 
-## What has been tried, as of 4 December 2026
+## What has been tried, as of 17 December 2026
+
+The file tested last is the package whose SHA-256 is `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593`, made from the project's source at commit `abaacae9`. [QA's report 9](engineering/QA_REPORT_ALPHA_9.md) is the full account.
 
 | Where | What |
 |---|---|
-| A Mac with an Apple M1 Max, QEMU 11.1.3 | An AI session tested the package with scripts. Started as this page says, it came to the result described above each time. **It has not passed yet.** Four tests failed, none of them on such a start, and others wait for a person. The window was too small to read in the first package, and now opens larger |
-| The same Mac | One person, the project's owner, downloaded a package with Safari on that Mac on 4 December 2026 and started it twice in Terminal. Both starts came to the result described above. A double-click on `start.command` did not start it, and full screen left the page small. A click in the window took the mouse pointer away: pressing Control, Option and G together gives it back |
-| GitHub's Mac, macOS 26, QEMU 11.1.3 | [An automatic test](https://github.com/vighnesha-os/intuence/actions/runs/47297710429/job/144921260305) ended with the result described above |
-| Windows Server 2025, QEMU 11.1.0 | [An automatic test](https://github.com/vighnesha-os/intuence/actions/runs/47297710429/job/144921260319) ended with the result described above. An earlier package was also started there with its window. **Windows 10 and 11 have not been tried** |
-| Ubuntu 24.04 | Two automatic tests ended with the result described above: [one with QEMU 11.1.3](https://github.com/vighnesha-os/intuence/actions/runs/47297710429/job/144921260437), with KVM and with QEMU's software processor, and [one with Ubuntu's own QEMU 8.2.2](https://github.com/vighnesha-os/intuence/actions/runs/47297710429/job/144921260482), with KVM. **On Linux its window has not been opened yet, and no other Linux has been tried** |
+| A Mac with an Apple M1 Max, macOS 27.0.1, QEMU 11.1.3 | On 17 December 2026 an AI session ran the project's whole list of tests on that file, with its tool and scripts. No test failed, and **that is not a pass:** a pass needs every test of the list to pass, and three were not run in full, the window's size was not run because the Mac's screen was locked, and nine are for a person. Started as this page says, it came to the result described above each time, after 35.5 to 37.6 seconds. The two faults that the test before it found, on starts that are refused on purpose, are gone, and no new fault was found |
+| The same Mac | One person, the project's owner, downloaded an earlier package with Safari on that Mac on 4 December 2026 and started it twice in Terminal. Both starts came to the result described above. What that person met has changed the package since (owner item 472): the window says beside the dots which X is expected, `start.command` is gone, the mouse pointer can leave the window or the first window names the keys that free it, and a larger window is easier to get |
+| GitHub's Mac, macOS 26, QEMU 11.1.4 from Homebrew | An automatic test made the same file and came to the last page after 42.4 seconds, on QEMU's software processor |
+| Windows Server 2025, QEMU 11.1.0 | An automatic test made Windows's own file, whose SHA-256 is another one, `5c2e901a…` (owner item 517), and came to the last page after 40.4 seconds. **Windows 10 and 11 have not been tried** |
+| Ubuntu 24.04 | Two automatic tests made the same file: one with QEMU 11.1.3, which came to the last page after 38.2 seconds with KVM and after 36.1 seconds with QEMU's software processor, and one with Ubuntu's own QEMU 8.2.2, which runs it only with KVM, after 38.9 seconds. **No person has started it on Linux, and no other Linux has been tried** |
 
-**The automatic tests ran on GitHub's computers, not on a tester's.** Each made the package itself from the same source code, and started it with its start file and without its window. A start took 36 to 49 seconds. They are in one run, number 47297710429.
+**The automatic tests ran on GitHub's computers, not on a tester's.** Each made the package itself from the same source code, and started it with its start file. The times above are of starts without the window. They are in one run, [number 50124240782](https://github.com/vighnesha-os/intuence/actions/runs/50124240782).
 
-**Not tried by a person yet:** a start on Windows or on Linux, and this page from its first line to its last. The project's own test comes first, and nobody outside is asked before it has passed.
-
-**The package will change before it can be downloaded,** because of what its owner met (owner item 472): the window will say beside the dots which X is normal, `start.command` goes, a click will not take the mouse pointer away or the window will say how to get it back, and a larger window will be easier to get. This page changes with it.
+**Not tried by a person yet:** this file, on any system; a start on Windows or on Linux; and this page from its first line to its last. The project's own test comes first, and nobody outside is asked before it has passed.
 
 An AI session wrote this page. No person has reviewed it yet.

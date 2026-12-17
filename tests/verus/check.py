@@ -90,7 +90,7 @@ REQUIRED = [
     "free",
 ]
 
-KINDS = ("trust", "cheat", "count", "verify")
+KINDS = ("trust", "cheat", "miss", "count", "verify")
 # Verus's flags: a library has no `main`; nothing may be assumed; and the time each step took.
 FLAGS = ("--crate-type=lib", "--no-cheating", "--time")
 # The ones a run may go without, if this Verus refuses them: never `--no-cheating`.
@@ -388,10 +388,12 @@ def read_controls(path):
             parts = line[4:].split()
             if len(parts) != 2 or parts[1] not in KINDS:
                 raise SystemExit(f"{path}:{number}: `=== NAME KIND`, KIND one of {KINDS}")
-            current = {"name": parts[0], "kind": parts[1], "why": "", "edits": []}
+            current = {"name": parts[0], "kind": parts[1], "why": "", "expect": None, "edits": []}
             controls.append(current)
         elif line.startswith("why: ") and current is not None:
             current["why"] = line[5:]
+        elif line.startswith("expect: ") and current is not None:
+            current["expect"] = line[8:]
         elif line == "--- old" and current is not None:
             current["edits"].append([[], None])
             block = current["edits"][-1][0]
@@ -409,6 +411,8 @@ def read_controls(path):
     for c in controls:
         if not c["edits"] or not c["why"]:
             raise SystemExit(f"{path}: control {c['name']} has no edit or no reason")
+        if c["kind"] in ("cheat", "miss") and not c["expect"]:
+            raise SystemExit(f"{path}: control {c['name']} names no `expect:`, the error its plant must draw")
         c["edits"] = [("\n".join(old), "\n".join(new or [])) for old, new in c["edits"]]
     names = [c["name"] for c in controls]
     if len(set(names)) != len(names):
@@ -417,12 +421,37 @@ def read_controls(path):
 
 
 def edited(text, edits, name):
+    """`text` with each edit made, and the lines (first, last) that the last edit's new text holds
+    in the result: where the plant is."""
+    lines = (0, 0)
     for old, new in edits:
         count = text.count(old)
         if count != 1:
             raise SystemExit(f"control {name}: its old text occurs {count} times in the copy, not once:\n{old}")
+        at = text.index(old)
         text = text.replace(old, new)
-    return text
+        lines = (line_of(text, at), line_of(text, at + max(len(new) - 1, 0)))
+    return text, lines
+
+
+def points_at(output, name, lines, expect):
+    """Whether one of Verus's errors in `output` says `expect` (a regular expression) and points
+    into `lines` of the control file `name`: the plant's own refusal, and no other."""
+    first, last = lines
+    pointer = re.compile(r"-->\s+\S*" + re.escape(name) + r"\.rs:(\d+):\d+")
+    message = None
+    for line in output.splitlines():
+        if line.startswith("error"):
+            message = line
+        elif message is not None and (m := pointer.search(line)):
+            if re.search(expect, message) and first <= int(m.group(1)) <= last:
+                return True
+            message = None
+    return False
+
+
+def first_errors(output, n=3):
+    return [l.strip() for l in output.splitlines() if l.startswith("error")][:n]
 
 
 def survey(probes, out):
@@ -491,7 +520,8 @@ def main():
     line = f"The copy: {verified} verified, {errors} errors, {seconds:.0f} s (exit {code}); expected {expected} verified"
     print(line)
     report.append(f"| the copy | {verified} verified | {errors} errors | {seconds:.0f} s | {expected} expected |")
-    if verified is None or errors != 0 or verified != expected or code != 0:
+    copy_ok = not (verified is None or errors != 0 or verified != expected or code != 0)
+    if not copy_ok:
         failed.append("the copy")
 
     # Verus's own account of what it verified, by name, for the count's next form.
@@ -510,33 +540,45 @@ def main():
     controls = read_controls(controls_path)
     jobs = []
     for c in controls:
-        changed = edited(text, c["edits"], c["name"])
+        changed, lines = edited(text, c["edits"], c["name"])
         path = out / f"{c['name']}.rs"
         path.write_text(changed)
-        jobs.append((c, changed, path))
+        jobs.append((c, changed, lines, path))
 
+    # A control that runs Verus judges a change of a copy that Verus passed: on a copy that fails,
+    # every change fails too, whatever it plants (the coordinating session's finding on run
+    # 49986312234). So none is caught unless the clean copy passed in this run.
     def judge(job):
-        c, changed, path = job
+        c, changed, lines, path = job
         refused = trust_problems(changed)
         if c["kind"] == "trust":
             return c, bool(refused), ("refused: " + "; ".join(refused)) if refused else "not refused", 0.0
-        if c["kind"] == "cheat":
+        if c["kind"] in ("cheat", "miss"):
             v, e, s, _, said = run_verus(path, out / f"{c['name']}.txt")
-            verus_refused = (v is None and NO_CHEATING.search(said) is not None) or (e or 0) >= 1
-            what = ("scan refused" if refused else "scan did NOT refuse") + "; " + (
-                "Verus refused" if verus_refused else "Verus did NOT refuse"
+            own = points_at(said, c["name"], lines, c["expect"])
+            caught = bool(refused) and copy_ok and own
+            what = "; ".join(
+                [
+                    "scan refused" if refused else "scan did NOT refuse",
+                    "the clean copy passed" if copy_ok else "the clean copy did NOT pass",
+                    f"Verus's `{c['expect']}` points at the plant (lines {lines[0]}-{lines[1]})" if own else f"no Verus `{c['expect']}` points at the plant (lines {lines[0]}-{lines[1]})",
+                ]
+                + first_errors(said)
             )
-            return c, bool(refused) and verus_refused, what, s
+            # A `miss` control is the judge's own: a plant the judge must not count as caught.
+            return c, caught if c["kind"] == "cheat" else not caught, what, s
         if refused:
             return c, False, "refused by the trust check, not by " + c["kind"] + ": " + "; ".join(refused), 0.0
         want = expected_count(changed)
-        v, e, s, _, _ = run_verus(path, out / f"{c['name']}.txt")
+        v, e, s, _, said = run_verus(path, out / f"{c['name']}.txt")
+        if not copy_ok:
+            return c, False, "the clean copy did NOT pass, so this change proves nothing", s
         if v is None:
-            return c, False, "Verus printed no summary (a parse or type error proves nothing)", s
+            return c, False, "Verus printed no summary (a parse or type error proves nothing): " + "; ".join(first_errors(said)), s
         if c["kind"] == "count":
             ok = e == 0 and v != want
             return c, ok, f"{v} verified of {want} expected, {e} errors", s
-        return c, e >= 1, f"{v} verified, {e} errors", s
+        return c, e >= 1, f"{v} verified, {e} errors: " + "; ".join(first_errors(said)), s
 
     workers = int(os.environ.get("VERUS_CONTROL_WORKERS", "2"))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:

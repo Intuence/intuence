@@ -2,7 +2,9 @@
 # list of exact edits of tests/verus/frames/frames.rs, each old text found there exactly once, and
 # the edited copy must fail as its kind says:
 #   trust   refused by check.py's scan before Verus runs: a way to skip a proof off the closed list
-#   cheat   refused by check.py's scan, and refused by Verus under --no-cheating as well
+#   cheat   refused by check.py's scan, and by Verus with the error its `expect:` names, pointing
+#           at the plant, in a run whose clean copy passed
+#   miss    the judge's own control: a plant the cheat rule must NOT count as caught
 #   count   Verus reports no error but verifies a different number of units
 #   verify  Verus reaches its summary and reports at least one error
 #
@@ -151,6 +153,7 @@ why: free_run checks allocatable only on frames below 16
 
 === C149-T1 cheat
 why: an assume(false) in set_free's proof, which proves anything
+expect: not allowed with `--no-cheating`
 --- old
             lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
             if self.is_free_spec(frame as int) {
@@ -172,6 +175,7 @@ why: a second trusted body: is_free taken out of verification with the trusted m
 
 === C149-T3 cheat
 why: allocatable's body trusted without the trusted mark
+expect: not allowed with `--no-cheating`
 --- old
     #[verus::trusted]
     #[verifier::external_body]
@@ -195,6 +199,7 @@ fn outside() -> u64 {
 
 === C149-T4 cheat
 why: a verified method, claim, calls the external kept(), which only allocatable's trusted body may
+expect: external|not supported|cannot call
 --- old
         self.set_free(addr / FRAME, false);
         true
@@ -206,6 +211,7 @@ why: a verified method, claim, calls the external kept(), which only allocatable
 
 === C149-T5 cheat
 why: a verified method, free, calls the external reserved_frames(), which only allocatable's trusted body may
+expect: external|not supported|cannot call
 --- old
         if frame >= self.frames || frame == 0 {
             return Err(FrameError::OutOfRange(addr));
@@ -241,4 +247,17 @@ const BITS: u64 = 64;
 --- new
 #[verus::trusted]
 const BITS: u64 = 64;
+--- end
+
+=== C149-J1 miss
+why: T1's assume(false) beside a type error, which fails the copy for another reason: the cheat rule must not count it as caught
+expect: not allowed with `--no-cheating`
+--- old
+            lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
+            if self.is_free_spec(frame as int) {
+--- new
+            let broken: u64 = true;
+            assume(false);
+            lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
+            if self.is_free_spec(frame as int) {
 --- end

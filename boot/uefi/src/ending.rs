@@ -164,8 +164,14 @@ mod tests {
                 CLOSING[0], CLOSING[1]
             )
         );
-        let last_prefixed = out.lines().filter(|l| l.starts_with("intuence-boot: ")).last();
-        assert_eq!(last_prefixed, Some("intuence-boot: kernel rejected: bad signature"));
+        let last_prefixed = out
+            .lines()
+            .filter(|l| l.starts_with("intuence-boot: "))
+            .last();
+        assert_eq!(
+            last_prefixed,
+            Some("intuence-boot: kernel rejected: bad signature")
+        );
     }
 
     /// Check 2 of TASKS item 373: after a panic, the closing lines come after the panic's own

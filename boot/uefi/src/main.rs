@@ -42,14 +42,16 @@ use intuence_boot_uefi::baseline;
 #[cfg(intuence_bench)]
 use intuence_boot_uefi::bench;
 use intuence_boot_uefi::console::ConOut;
-use intuence_boot_uefi::ending::{Refusal, Said};
 #[cfg(not(intuence_bench))]
 use intuence_boot_uefi::ending::{self, Ending};
+use intuence_boot_uefi::ending::{Refusal, Said};
 #[cfg(intuence_bench)]
 use intuence_boot_uefi::fch;
 use intuence_boot_uefi::file::{self, FileError, Source, WholeFile};
 #[cfg(not(intuence_bench))]
 use intuence_boot_uefi::program::{self, ProgramError};
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::protocols::SetWatchdogTimerFn;
 use intuence_boot_uefi::protocols::{
     ACPI_20_TABLE, ALLOCATE_ANY_PAGES, BOOT_SERVICES_SIGNATURE, BootServices, CONSOLE_OUT_DEVICE,
     ConfigurationTable, FILE_INFO, FILE_INFO_FILE_SIZE_OFFSET, FILE_MODE_READ, FileProtocol,
@@ -57,8 +59,6 @@ use intuence_boot_uefi::protocols::{
     LOCATE_BY_PROTOCOL, LoadedImageProtocol, SIMPLE_FILE_SYSTEM_PROTOCOL, SimpleFileSystemProtocol,
     memory_type,
 };
-#[cfg(not(intuence_bench))]
-use intuence_boot_uefi::protocols::SetWatchdogTimerFn;
 use intuence_boot_uefi::uefi::{
     self, ExitOutcome, Handle, Revision, SimpleTextOutputProtocol, Status, SystemTable, TableHeader,
 };
@@ -477,13 +477,16 @@ fn boot(
     // slot is chosen now, because the relocations depend on it; the direct-map slot waits for
     // the memory map.
     let kernel_slide = generator.next_u64();
-    let (_, kernel_virtual) = layout::place(kernel_slide.unwrap_or(0), 0, span).ok_or_else(|| {
-        fail(
-            out,
-            Status::LOAD_ERROR,
-            format_args!("no place for the kernel's {span} bytes in the kernel's address range"),
-        )
-    })?;
+    let (_, kernel_virtual) =
+        layout::place(kernel_slide.unwrap_or(0), 0, span).ok_or_else(|| {
+            fail(
+                out,
+                Status::LOAD_ERROR,
+                format_args!(
+                    "no place for the kernel's {span} bytes in the kernel's address range"
+                ),
+            )
+        })?;
     let relocations = place::place(&v.image, dest, kernel_virtual).map_err(|e| {
         fail(
             out,
@@ -495,13 +498,15 @@ fn boot(
         out,
         "intuence-boot: kernel placed at {base:#x}, virtual {kernel_virtual:#x} ({span_pages} pages, {relocations} relocations)"
     );
-    let entry = kernel_virtual.checked_add(v.manifest.entry).ok_or_else(|| {
-        fail(
-            out,
-            Status::LOAD_ERROR,
-            format_args!("the kernel's entry point is past the end of the address range"),
-        )
-    })?;
+    let entry = kernel_virtual
+        .checked_add(v.manifest.entry)
+        .ok_or_else(|| {
+            fail(
+                out,
+                Status::LOAD_ERROR,
+                format_args!("the kernel's entry point is past the end of the address range"),
+            )
+        })?;
 
     #[cfg(intuence_stack_measure)]
     measure::phase_end(measure::Phase::Place, out);

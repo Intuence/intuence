@@ -303,7 +303,11 @@ const LOADER_BANNER: &str = " UEFI loader (build ";
 
 /// What the firmware writes when it goes on after its boot option returned: its boot manager's line, and its own
 /// shell's (QA's report 8, fault 1). After the loader's refusal none may come (TASKS item 373).
-pub(crate) const FIRMWARE_AFTER: [&str; 3] = ["BdsDxe: failed to start", "UEFI Interactive Shell", "Shell>"];
+pub(crate) const FIRMWARE_AFTER: [&str; 3] = [
+    "BdsDxe: failed to start",
+    "UEFI Interactive Shell",
+    "Shell>",
+];
 
 /// How long a refused boot is read on after its last line: in QA's report 8 the firmware's shell began 2 s after the
 /// loader returned, and this is many times that (TASKS item 373).
@@ -1342,9 +1346,16 @@ mod tests {
         let path = "boot/uefi/src/ending.rs";
         let source = std::fs::read_to_string(crate::repo_root().join(path)).expect(path);
         for line in LOADER_CLOSING {
-            assert!(source.contains(&format!("    \"{line}\",\n")), "{path} does not have {line:?}");
+            assert!(
+                source.contains(&format!("    \"{line}\",\n")),
+                "{path} does not have {line:?}"
+            );
         }
-        assert!(!LOADER_CLOSING.iter().any(|line| line.contains(LOADER_BANNER)));
+        assert!(
+            !LOADER_CLOSING
+                .iter()
+                .any(|line| line.contains(LOADER_BANNER))
+        );
     }
 
     /// The hold's check: the refused boot's, once a reset is seen by a second start of the loader.

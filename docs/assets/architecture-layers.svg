@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="1100" viewBox="0 0 1040 1100" role="img" aria-labelledby="layers-title layers-desc">
+  <title id="layers-title">The layers of Intuence Operating System</title>
+  <desc id="layers-desc">Stacked layers, top to bottom. Planned, dashed: Intuence Desktop and Intuence Server, the native GUI, desktop shell, compositor and applications, for milestone M8. User mode, ring 3, with one address space per process: programs, which have no ambient authority; system services, planned, which take typed messages over channels; and third-party drivers, planned, whose DMA the IOMMU confines. A thick dashed arrow runs from programs to services. Each reaches the native SDK, a library in each process with its interfaces defined once in VIDL, and the SDK reaches system.core, the system libraries' C interface. A thick arrow, system calls, crosses the user-kernel trust boundary into the Framekernel, in kernel mode, ring 0: safe Rust kernel components, which reach the privileged framework frame/ through typed, safe interfaces. frame/, outlined in orange, holds the kernel's only unsafe Rust. From frame/, arrows go to ACPI's firmware tables, to the devices' registers and to the IOMMU, in the hardware, where a thick arrow shows devices' DMA checked by the IOMMU. At the bottom, the UEFI firmware starts the boot loader, which checks both signatures, Ed25519 and ML-DSA, and then enters the kernel, by a thick arrow up the right side.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .h { font: 600 18px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #1f2328; }
+    .t { font: 600 15px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #1f2328; }
+    .l { font: 400 13px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #424a53; }
+    .m { font: 400 12.5px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #59636e; }
+    .a { font: 600 12.5px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #1f2328; }
+    .cap { font: 600 13px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.03em; fill: #0b5cad; }
+    .capk { font: 600 13px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.03em; fill: #5b3fb5; }
+    .caph { font: 600 13px system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.03em; fill: #59636e; }
+    .card { fill: #f6f8fa; stroke: #d0d7de; stroke-width: 1; }
+    .user { fill: #f0f6fd; stroke: #9cc3ec; stroke-width: 1.5; }
+    .kern { fill: #f6f3fd; stroke: #bba9e8; stroke-width: 1.5; }
+    .hw { fill: #f6f8fa; stroke: #afb8c1; stroke-width: 1.5; }
+    .safe { fill: #eaeef2; stroke: #b6bec8; stroke-width: 1; }
+    .priv { fill: #fff4e5; stroke: #d1640d; stroke-width: 2.5; }
+    .plan { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 7 5; }
+    .link { stroke: #59636e; stroke-width: 1.5; fill: none; }
+    .linkp { stroke: #8c959f; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+    .trust { stroke: #1f2328; stroke-width: 3.5; fill: none; }
+    .trustp { stroke: #1f2328; stroke-width: 3.5; fill: none; stroke-dasharray: 8 5; }
+    .head { fill: #59636e; }
+    .headt { fill: #1f2328; }
+  </style>
+  <defs>
+    <marker id="lay-head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="head" d="M 0 0 L 10 5 L 0 10 z"/>
+    </marker>
+    <marker id="lay-headt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse">
+      <path class="headt" d="M 0 0 L 10 5 L 0 10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="bg" x="0" y="0" width="1040" height="1100" rx="12"/>
+  <text class="h" x="32" y="36">Intuence Operating System: its layers</text>
+
+  <!-- The editions' desktop: planned (M8) -->
+  <rect class="plan" x="32" y="54" width="936" height="82" rx="10"/>
+  <text class="t" x="52" y="80">Intuence Desktop and Intuence Server</text>
+  <text class="l" x="52" y="101">Native GUI · desktop shell · compositor · applications, each an SDK client in user mode</text>
+  <text class="l" x="52" y="121">Planned for milestone M8 · both editions share one kernel, one SDK and the same desktop</text>
+
+  <!-- User mode -->
+  <rect class="user" x="32" y="154" width="936" height="336" rx="14"/>
+  <text class="cap" x="52" y="179">User mode · ring 3 · one address space per process</text>
+
+  <rect class="card" x="56" y="194" width="260" height="86" rx="10"/>
+  <text class="t" x="74" y="220">Programs</text>
+  <text class="l" x="74" y="242">No ambient authority</text>
+  <text class="l" x="74" y="262">Own address space</text>
+
+  <rect class="plan" x="366" y="194" width="260" height="86" rx="10"/>
+  <text class="t" x="384" y="220">System services</text>
+  <text class="l" x="384" y="242">Typed messages over channels</text>
+  <text class="l" x="384" y="262">Planned (M6); ACPI service (M5)</text>
+
+  <rect class="plan" x="676" y="194" width="268" height="86" rx="10"/>
+  <text class="t" x="694" y="220">Third-party drivers</text>
+  <text class="l" x="694" y="242">Planned (M7, ADR-0001)</text>
+  <text class="l" x="694" y="262">DMA confined by the IOMMU</text>
+
+  <line class="trustp" x1="318" y1="237" x2="362" y2="237" marker-end="url(#lay-headt)"/>
+
+  <line class="link" x1="186" y1="280" x2="186" y2="308" marker-end="url(#lay-head)"/>
+  <line class="linkp" x1="496" y1="280" x2="496" y2="308" marker-end="url(#lay-head)"/>
+  <line class="linkp" x1="810" y1="280" x2="810" y2="308" marker-end="url(#lay-head)"/>
+
+  <rect class="card" x="56" y="310" width="888" height="70" rx="10"/>
+  <text class="t" x="74" y="333">Native SDK, a library in each process</text>
+  <text class="l" x="74" y="354">Interfaces defined once in VIDL · bindings generated · so far the kernel's and the service directory's</text>
+  <text class="l" x="74" y="372">The only way a program reaches the operating system · the Driver SDK is planned (M5)</text>
+
+  <line class="link" x1="186" y1="380" x2="186" y2="402" marker-end="url(#lay-head)"/>
+
+  <rect class="card" x="56" y="404" width="888" height="70" rx="10"/>
+  <text class="t" x="74" y="427">system.core</text>
+  <text class="l" x="74" y="448">The system libraries' C interface: the one binary interface kept stable, from its version 1</text>
+  <text class="l" x="74" y="466">System-call numbers stay private to each release</text>
+
+  <!-- System calls: the user-kernel trust boundary -->
+  <line class="trust" x1="500" y1="476" x2="500" y2="550" marker-end="url(#lay-headt)"/>
+  <text class="t" x="516" y="519">System calls: the user–kernel trust boundary</text>
+
+  <!-- The Framekernel -->
+  <rect class="kern" x="32" y="554" width="936" height="230" rx="14"/>
+  <text class="capk" x="52" y="579">Framekernel · kernel mode, ring 0</text>
+
+  <rect class="safe" x="56" y="592" width="888" height="70" rx="10"/>
+  <text class="t" x="74" y="615">Safe Rust kernel components</text>
+  <text class="l" x="74" y="636">Scheduler · processes and threads · IPC · capability handles · address spaces</text>
+  <text class="l" x="74" y="654">First-party drivers: PCIe, NVMe, virtio-net and the PS/2 keyboard</text>
+
+  <line class="link" x1="186" y1="662" x2="186" y2="694" marker-end="url(#lay-head)"/>
+  <text class="a" x="198" y="683">Typed, safe interfaces</text>
+
+  <rect class="priv" x="56" y="696" width="888" height="70" rx="10"/>
+  <text class="t" x="74" y="719">Privileged framework (frame/)</text>
+  <text class="l" x="74" y="740">The kernel's only unsafe Rust, in the files a gate lists</text>
+  <text class="l" x="74" y="758">Loading page tables · traps, interrupts and system-call entry · processor start-up · device access, DMA, the IOMMU</text>
+
+  <!-- From frame/ down -->
+  <line class="link" x1="172" y1="767" x2="172" y2="820" marker-end="url(#lay-head)"/>
+  <text class="m" x="182" y="806">reads its tables</text>
+  <line class="link" x1="495" y1="767" x2="495" y2="838" marker-end="url(#lay-head)"/>
+  <text class="m" x="505" y="806">sets their registers</text>
+  <line class="link" x1="808" y1="767" x2="808" y2="838" marker-end="url(#lay-head)"/>
+  <text class="m" x="818" y="806">programs it</text>
+
+  <rect class="card" x="32" y="822" width="280" height="80" rx="10"/>
+  <text class="t" x="50" y="846">ACPI</text>
+  <text class="l" x="50" y="867">Firmware tables and AML</text>
+  <text class="l" x="50" y="886">The kernel reads the tables</text>
+
+  <rect class="hw" x="336" y="822" width="632" height="112" rx="14"/>
+  <rect class="card" x="356" y="840" width="276" height="62" rx="10"/>
+  <text class="t" x="374" y="864">Devices</text>
+  <text class="l" x="374" y="886">Registers set by frame/</text>
+  <rect class="card" x="672" y="840" width="276" height="62" rx="10"/>
+  <text class="t" x="690" y="864">IOMMU</text>
+  <text class="l" x="690" y="886">Intel VT-d or AMD-Vi</text>
+  <line class="trust" x1="633" y1="878" x2="670" y2="878" marker-end="url(#lay-headt)"/>
+  <text class="a" x="636" y="866">DMA</text>
+  <text class="caph" x="356" y="924">Hardware · target: Intel and AMD platforms from 2026, AMD with Zen 5 or newer</text>
+
+  <!-- The boot path -->
+  <rect class="card" x="32" y="956" width="440" height="66" rx="10"/>
+  <text class="t" x="50" y="981">UEFI firmware</text>
+  <text class="l" x="50" y="1003">Starts the boot loader</text>
+  <line class="link" x1="472" y1="989" x2="526" y2="989" marker-end="url(#lay-head)"/>
+  <rect class="card" x="528" y="956" width="440" height="66" rx="10"/>
+  <text class="t" x="546" y="981">Boot loader</text>
+  <text class="l" x="546" y="1003">Checks both signatures, then enters the kernel</text>
+  <path class="trust" d="M 968 989 H 1004 V 731 H 948" marker-end="url(#lay-headt)"/>
+  <text class="a" transform="translate(1024 860) rotate(-90)" text-anchor="middle">enters the kernel</text>
+
+  <!-- Legend -->
+  <line class="trust" x1="32" y1="1050" x2="62" y2="1050" marker-end="url(#lay-headt)"/>
+  <text class="m" x="72" y="1055">A thick arrow crosses a trust boundary</text>
+  <rect class="plan" x="352" y="1041" width="30" height="18" rx="4"/>
+  <text class="m" x="392" y="1055">Dashed: planned, not built yet</text>
+  <rect class="priv" x="32" y="1067" width="30" height="18" rx="4"/>
+  <text class="m" x="72" y="1081">Orange: the kernel's only unsafe Rust</text>
+  <text class="m" x="352" y="1081">The boot loader's two signatures: Ed25519 and ML-DSA</text>
+</svg>

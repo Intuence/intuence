@@ -26,11 +26,17 @@ MANIFEST = "developer-tools/public-index/files.json"
 GITHUB = "https://github.com/" + REPOSITORY
 SPONSORS = "https://github.com/sponsors/vighnesha-os"
 MAX_BYTES = 2 * 1024 * 1024
-# The two images of the site, by the name each is published under, and the bytes each must begin with.
-# files.json says which committed file each one is.
-IMAGES = {"intuence-wordmark.png": b"\x89PNG\r\n\x1a\n", "intuence-icon.png": b"\x89PNG\r\n\x1a\n"}
+# The images of the site, by the name each is published under, and the bytes each must begin with.
+# files.json says which committed file each one is: the two architecture diagrams are docs/assets/'s own
+# files, published as they are, with no second copy in the repository (TASKS item 377).
+IMAGES = {"intuence-wordmark.png": b"\x89PNG\r\n\x1a\n", "intuence-icon.png": b"\x89PNG\r\n\x1a\n",
+          "architecture-layers.svg": b"<svg ", "architecture-startup.svg": b"<svg "}
+# What an SVG image may not hold. A reader can open one on its own, where no page's policy reaches, so it
+# must load and run nothing: no script, no handler, no foreign markup, and no reference but to itself.
+SVG_REFUSED = re.compile(rb"<script|<foreignObject|javascript:|@import|\son[a-zA-Z]+\s*=|href\s*=\s*[\"'](?!#)|url\(\s*[\"']?(?!#)",
+                         re.IGNORECASE)
 MAX_IMAGE_BYTES = 256 * 1024
-# The home page's budget: its HTML, the stylesheet and the two images together, as bytes before any
+# The home page's budget: its HTML, the stylesheet and its images together, as bytes before any
 # compression. A build over it says so in a warning and still publishes, as a file that grew too large does.
 HOME_BUDGET = 100 * 1024
 MAX_STYLE_BYTES = 20 * 1024
@@ -148,6 +154,9 @@ border-radius:999px;background:var(--brand-2);font-size:.88rem;font-weight:600}
 .hero .btn.primary:hover{border-color:#fff;background:#fff}
 .hero :focus-visible{outline-color:var(--cream)}
 .edge{position:absolute;inset:auto 0 -1px;display:block;width:100%;height:clamp(1.5rem,4vw,3rem);fill:var(--page)}
+@media(prefers-color-scheme:light){.hero{--band:clamp(1.5rem,4vw,3rem)}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:var(--band);background:#000}
+.edge{bottom:calc(var(--band) - 1px);fill:#000}}
 @media(max-width:60rem){.hero-grid{grid-template-columns:minmax(0,1fr)}}
 
 .snap{padding:1.4rem 1.5rem;border:1px solid var(--brand-line);border-radius:1.25rem;background:var(--brand-2);
@@ -174,6 +183,9 @@ border-radius:999px;background:var(--brand-2);font-size:.88rem;font-weight:600}
 .lead{color:var(--soft);font-size:1.15rem}
 .grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));margin-top:2rem}
 .grid.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+.diagrams{display:grid;gap:1.5rem;margin-top:2rem}
+.diagrams figure{margin:0}
+.diagrams img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:1.15rem}
 .card{padding:clamp(1.25rem,2.5vw,1.75rem);border:1px solid var(--line);border-radius:1.15rem;background:var(--raised)}
 .card>:last-child{margin-bottom:0}
 .card h2{margin-bottom:.3rem;font-size:1.35rem}
@@ -238,7 +250,7 @@ a.card:hover{box-shadow:0 .9rem 2rem -1.2rem var(--link)}
 .card{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 60%}
 @keyframes rise{from{opacity:0;transform:translateY(1.25rem)}to{opacity:1;transform:none}}}}
 @media print{.top,.skip,.actions,.edge,footer nav{display:none}body{font-size:11pt}.hero,.snap{background:none;color:#000}
-.hero::before{display:none}pre{padding:0;border:0}}
+.hero::before,.hero::after{display:none}pre{padding:0;border:0}}
 """)
 STYLE_NAME = "site-" + hashlib.sha256(STYLE.encode("utf-8")).hexdigest()[:10] + ".css"
 # What each page lets itself load: its own stylesheet and its own images, and nothing else. GitHub Pages
@@ -386,6 +398,8 @@ def read_image(root, name, path, inventory):
     raw = git(root, "cat-file", "blob", sha)
     if not raw.startswith(IMAGES[name]):
         raise ValueError(f"Publication refused: {name} is not the kind of image its name says")
+    if name.endswith(".svg") and SVG_REFUSED.search(raw):
+        raise ValueError(f"Publication refused: {name} could load or run something")
     return raw
 
 
@@ -437,13 +451,15 @@ def page(title, description, url, body, revision, verification="", noindex=False
 <link rel="icon" type="image/png" href="{BASE_URL}intuence-icon.png"><link rel="stylesheet" href="{BASE_URL}{STYLE_NAME}">
 {card}{tag}{robots}</head><body><a class="skip" href="#main">Skip to content</a>
 <header class="top"><nav class="wrap" aria-label="Main navigation"><a class="brand" href="{BASE_URL}">{MARK}<span>Intuence Operating System</span></a>
-<a class="plain" href="{BASE_URL}#files">Files</a><a class="plain" href="{doc}PROGRESS.md">Progress</a>
+<a class="plain" href="{BASE_URL}#architecture">Architecture</a><a class="plain" href="{BASE_URL}#files">Files</a>
+<a class="plain" href="{doc}PROGRESS.md">Progress</a>
 <a class="plain" href="{GITHUB}">GitHub</a><a class="btn" href="{SPONSORS}">Sponsor</a></nav></header>
 <main id="main" class="{"home" if home else "wrap " + kind}">{body}</main>
 <footer><div class="wrap foot"><div><h2>Intuence Operating System</h2><p>Intuence Operating System is in early development. Its source and
 documents keep their own licences: MIT or Apache 2.0 for the project's own.</p></div>
 <nav aria-label="Project"><h2>Project</h2><ul><li><a href="{GITHUB}">Source on GitHub</a></li>
 <li><a href="{doc}PROGRESS.md">Progress</a></li><li><a href="{doc}docs/ROADMAP.md">Roadmap</a></li>
+<li><a href="{doc}docs/ARCHITECTURE.md">Architecture</a></li>
 <li><a href="{BASE_URL}#files">Files</a></li></ul></nav>
 <nav aria-label="Take part"><h2>Take part</h2><ul><li><a href="{GITHUB}/discussions">Discussions</a></li>
 <li><a href="{doc}CONTRIBUTING.md">Contributing</a></li><li><a href="{doc}SECURITY.md">Security reports</a></li>
@@ -475,8 +491,9 @@ def size(count):
 
 
 def home_page(figures, count, files):
-    """The home page's body. Each claim in it is one that the README, docs/STATUS.md, docs/AUTHORSHIP.md
-    or ADR-0009 makes, and the figures are PROGRESS.md's own."""
+    """The home page's body. Each claim in it is one that the README, docs/STATUS.md, docs/AUTHORSHIP.md,
+    docs/ARCHITECTURE.md or ADR-0009 makes, and the figures are PROGRESS.md's own. The two diagrams are
+    docs/ARCHITECTURE.md's own files (TASKS item 377)."""
     doc = GITHUB + "/blob/main/"
     counted = ""
     if figures:
@@ -541,7 +558,15 @@ kernel. Work on deployments and rollback has not begun.</p></div>
 begun.</p></div>
 </div></div></section>
 
-<section id="made" class="alt"><div class="wrap"><div class="grid"><div class="card"><h2>What it is being built for</h2>
+<section id="architecture" class="alt"><div class="wrap"><div class="split"><div><p class="eyebrow">Architecture</p><h2>How it fits together</h2></div>
+<div><p class="lead">Its layers, from the hardware to the programs, and how it starts up. A dashed part is planned and not built yet.
+The <a href="{doc}docs/ARCHITECTURE.md">architecture page</a> says where each part is decided and built.</p></div></div>
+<div class="diagrams"><figure><img src="{BASE_URL}architecture-layers.svg" width="1040" height="1100" loading="lazy"
+alt="The layers of Intuence Operating System, top to bottom. Planned and dashed: Intuence Desktop and Intuence Server, the native GUI, desktop shell, compositor and applications, for milestone M8. User mode, ring 3, one address space per process: programs, with no ambient authority; system services and third-party drivers, both planned; each reaching the native SDK, and through it system.core, the system libraries&#x27; C interface. A thick arrow, system calls, crosses the user-kernel trust boundary into the Framekernel in ring 0, where safe Rust components reach the privileged framework frame/, outlined in orange, the kernel&#x27;s only unsafe Rust, through typed, safe interfaces. From frame/, arrows go to ACPI&#x27;s tables, to the devices&#x27; registers and to the IOMMU, which checks the devices&#x27; DMA. At the bottom, the UEFI firmware starts the boot loader, which checks both signatures, Ed25519 and ML-DSA, and then enters the kernel."></figure>
+<figure><img src="{BASE_URL}architecture-startup.svg" width="1000" height="730" loading="lazy"
+alt="How Intuence Operating System starts up, in six steps. 1, the firmware starts the boot loader. 2, the loader checks the kernel image&#x27;s signatures, loads it, and leaves the firmware&#x27;s boot services. 3, the kernel sets up its memory, interrupts and clock. 4, it reads ACPI&#x27;s tables and starts the other processors. 5, it starts its first programs in user mode. 6, every boot ends with a verdict on the kernel&#x27;s own checks, which run from step 3 on."></figure></div></div></section>
+
+<section id="made"><div class="wrap"><div class="grid"><div class="card"><h2>What it is being built for</h2>
 <p>Two editions are planned, Desktop and Server, with one kernel, one set of programming interfaces and one native desktop.</p>
 <p>64-bit Intel and AMD computers of a generation introduced in 2026 or later. The
 <a href="{doc}docs/adr/ADR-0009-hardware-targets.md">hardware decision</a> says exactly which.</p></div>
@@ -552,7 +577,7 @@ Anthropic's Claude models, wrote almost all of the code and the documents, under
 <a href="{doc}docs/AUTHORSHIP.md">statement of authorship</a> says who wrote what, what was compared, and what that cannot
 prove.</p></div></div></div></section>
 
-<section id="take-part"><div class="wrap"><p class="eyebrow">In the open</p><h2>Take part</h2>
+<section id="take-part" class="alt"><div class="wrap"><p class="eyebrow">In the open</p><h2>Take part</h2>
 <div class="grid four">
 <a class="card" href="{GITHUB}/discussions"><h3>Ask a question or share an idea</h3><p>In the discussions.</p></a>
 <a class="card" href="{doc}CONTRIBUTING.md"><h3>Contribute</h3><p>What a change needs before it can be taken.</p></a>
@@ -562,7 +587,7 @@ prove.</p></div></div></div></section>
 <p class="muted note">The project was first called Origin OS, then ORIGINS, and its public pages used Arnava OS. Records written
 before the rename keep those names, and the rest of the repository carries the new ones.</p></div></section>
 
-<section id="files" class="alt"><div class="wrap"><p class="eyebrow">Files</p><h2>Browse the files</h2>
+<section id="files"><div class="wrap"><p class="eyebrow">Files</p><h2>Browse the files</h2>
 <p>{count:,} public files of the project, as plain pages that need no JavaScript: source, design decisions, specifications and
 engineering notes. New files are reviewed before they are added. Keys, raw logs, binary files and test vectors are left out.</p>
 {files}</div></section>'''

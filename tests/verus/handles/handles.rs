@@ -103,7 +103,6 @@ proof fn lemma_constants()
         LAST_GENERATION == 0xFF_FFFF_FFFFu64,
         MAX_HANDLES == 0xFF_FFFFusize,
 {
-    assert(GENERATION_BITS == 40) by (compute);
     assert(LAST_GENERATION == 0xFF_FFFF_FFFFu64) by (compute);
     assert(MAX_HANDLES == 0xFF_FFFFusize) by (compute);
 }

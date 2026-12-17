@@ -153,15 +153,9 @@ struct Slot<T> {
 
 # ---------------------------------------------------------------- the compute queries, which the count does not see
 # An `assert … by (compute)` is no unit, so removing one leaves the count as it was (the coordinating
-# session's check, 2026-12-17). Each of lemma_constants' three must be needed: removing it must fail
-# a proof.
-
-=== C382-K1 verify
-why: lemma_constants without its computation of GENERATION_BITS
---- old
-    assert(GENERATION_BITS == 40) by (compute);
---- new
---- end
+# session's check, 2026-12-17). Each of lemma_constants' must be needed: removing it must fail a
+# proof. A third, for GENERATION_BITS, was not (run 50036450021: K1, its removal, verified 48 with
+# no error, since 64 - 24 needs no computation), and it came out of the copy with its control.
 
 === C382-K2 verify
 why: lemma_constants without its computation of LAST_GENERATION

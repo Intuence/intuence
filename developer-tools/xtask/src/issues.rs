@@ -2231,6 +2231,15 @@ fn step_summary(report: &Report) {
     }
 }
 
+/// The gate's count of outside reports' bullets, in words that agree with it.
+fn reports_in_bullets(n: usize) -> String {
+    if n == 1 {
+        "1 outside report in its own bullet".to_string()
+    } else {
+        format!("{n} outside reports in their own bullets")
+    }
+}
+
 /// `cargo xtask check`'s gate (ruling Q4): the dry run's planner on the tree's `TASKS.md`, so
 /// that `main` never holds a backlog CI cannot plan, or text a public issue must not hold; and
 /// the workflow held to its rules.
@@ -2251,9 +2260,9 @@ pub(crate) fn gate() -> Result {
         .iter()
         .filter(|d| matches!(d.state, State::Closed(_)))
         .count();
-    let reports = outside_reports(&text).len();
+    let reports = reports_in_bullets(outside_reports(&text).len());
     println!(
-        "xtask: issues gate (TASKS item 150): {} items in TASKS.md, {closed} closed by `{CLOSED}` and {} open; every title and body under GitHub's limits, with labels that exist, and naming no home folder's path, notes folder, address or key, nor any person, nor any issue but {reports} outside reports in their own bullets (TASKS item 364); {WORKFLOW} holds its triggers, permissions and conditions",
+        "xtask: issues gate (TASKS item 150): {} items in TASKS.md, {closed} closed by `{CLOSED}` and {} open; every title and body under GitHub's limits, with labels that exist, and naming no home folder's path, notes folder, address or key, nor any person, nor any issue but {reports} (TASKS item 364); {WORKFLOW} holds its triggers, permissions and conditions",
         desired.len(),
         desired.len() - closed
     );

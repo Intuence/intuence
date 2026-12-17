@@ -2093,3 +2093,16 @@ fn a_link_from_a_run_in_another_repository_refuses_before_any_read() {
     assert!(err.contains("nothing was sent"), "{err}");
     assert!(github.finds.is_empty() && github.gets.is_empty() && github.writes == 0);
 }
+
+#[test]
+fn the_gates_count_of_reports_agrees_in_number() {
+    assert_eq!(
+        reports_in_bullets(0),
+        "0 outside reports in their own bullets"
+    );
+    assert_eq!(reports_in_bullets(1), "1 outside report in its own bullet");
+    assert_eq!(
+        reports_in_bullets(2),
+        "2 outside reports in their own bullets"
+    );
+}

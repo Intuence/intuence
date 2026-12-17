@@ -23,7 +23,8 @@
 //! no panic, and every loop ending.
 use vstd::prelude::*;
 use vstd::arithmetic::div_mod::{
-    lemma_fundamental_div_mod, lemma_mod_bound, lemma_mod_multiples_vanish, lemma_small_mod,
+    lemma_fundamental_div_mod, lemma_mod_bound, lemma_mod_multiples_basic, lemma_mod_multiples_vanish,
+    lemma_small_mod,
 };
 use vstd::arithmetic::mul::{lemma_mul_inequality, lemma_mul_strict_inequality_converse};
 
@@ -135,6 +136,11 @@ pub open spec fn bits_set(a: Seq<u64>, b: Seq<u64>, lo: int, hi: int, used: bool
 /// Word `j` holds no free frame.
 pub open spec fn no_free_word(w: Seq<u64>, frames: int, j: int) -> bool {
     forall|f: int| f / 64 == j ==> !#[trigger] free_in(w, frames, f)
+}
+
+/// The word index a scan of `m` words reaches at its `k`th step from word `start`.
+pub open spec fn rot(start: int, k: int, m: int) -> int {
+    (start + k) % m
 }
 
 /// Every frame of `s..s + c` is free.
@@ -291,7 +297,7 @@ proof fn lemma_rotation(start: int, m: int, j: int) -> (k: int)
         0 <= j < m,
     ensures
         0 <= k < m,
-        (start + k) % m == j,
+        rot(start, k, m) == j,
 {
     let q = start / m;
     let s = start % m;
@@ -312,28 +318,52 @@ proof fn lemma_rotation(start: int, m: int, j: int) -> (k: int)
     }
 }
 
-/// A multiple of `a` below the first multiple of `a` above `u` is at most `u`; and that first
-/// multiple, `ceil((u + 1) / a) * a`, is above `u` and at most `u + a`.
+/// The first multiple of `a` above `u`, `ceil((u + 1) / a) * a`, is above `u` and at most `u + a`;
+/// it is `a` itself when `a` is above `u`.
 proof fn lemma_next_aligned(u: int, a: int)
     requires
         0 <= u,
         1 <= a,
     ensures
         u < (u + a) / a * a <= u + a,
-        forall|s: int| 0 <= s && s % a == 0 && s < (u + a) / a * a ==> s <= u,
+        u < a ==> (u + a) / a * a == a,
+{
+    let n = (u + a) / a;
+    let r = (u + a) % a;
+    lemma_fundamental_div_mod(u + a, a);
+    lemma_mod_bound(u + a, a);
+    assert(n * a == a * n) by (nonlinear_arith);
+    if u < a {
+        assert(n == 1) by (nonlinear_arith)
+            requires
+                u + a == a * n + r,
+                0 <= r < a,
+                0 <= u < a,
+        ;
+    }
+}
+
+/// A multiple of `a` below the first multiple of `a` above `u` is at most `u`.
+proof fn lemma_aligned_below(u: int, a: int, s: int)
+    requires
+        0 <= u,
+        1 <= a,
+        0 <= s,
+        s % a == 0,
+        s < (u + a) / a * a,
+    ensures
+        s <= u,
 {
     let n = (u + a) / a;
     lemma_fundamental_div_mod(u + a, a);
     lemma_mod_bound(u + a, a);
+    lemma_fundamental_div_mod(s, a);
+    let t = s / a;
+    assert(t * a == a * t) by (nonlinear_arith);
     assert(n * a == a * n) by (nonlinear_arith);
-    assert forall|s: int| 0 <= s && s % a == 0 && s < n * a implies s <= u by {
-        lemma_fundamental_div_mod(s, a);
-        let t = s / a;
-        assert(t * a == a * t) by (nonlinear_arith);
-        lemma_mul_strict_inequality_converse(t, n, a);
-        lemma_mul_inequality(t, n - 1, a);
-        assert((n - 1) * a == n * a - a) by (nonlinear_arith);
-    }
+    lemma_mul_strict_inequality_converse(t, n, a);
+    lemma_mul_inequality(t, n - 1, a);
+    assert((n - 1) * a == n * a - a) by (nonlinear_arith);
 }
 
 /// `free_in` after a change of bits `lo..hi`.
@@ -733,9 +763,12 @@ impl<'a> FrameAllocator<'a> {
                 words as int <= self.bitmap@.len(),
                 self.frames as int <= words as int * 64,
                 start == old(self).next / 64,
-                forall|k: int| 0 <= k < i ==> #[trigger] no_free_word(self.bitmap@, self.frames as int, (start as int + k) % (words as int)),
+                forall|k: int| 0 <= k < i ==> #[trigger] no_free_word(self.bitmap@, self.frames as int, rot(start as int, k, words as int)),
         {
             let index = (start + i) % words;
+            proof {
+                assert(rot(start as int, i as int, words as int) == index as int);
+            }
             let Some(&word) = self.bitmap.get(index as usize) else {
                 continue;
             };
@@ -757,7 +790,7 @@ impl<'a> FrameAllocator<'a> {
                 assert(tz < 64);
                 lemma_not_bits(word, tz);
                 assert(((!word) >> tz) & 1u64 == 1u64);
-                assert forall|j: u64| j < tz implies word & (1u64 << j) != 0u64 by {
+                assert forall|j: u64| j < tz implies #[trigger] (word & (1u64 << j)) != 0u64 by {
                     assert(((!word) >> j) & 1u64 == 0u64);
                     lemma_not_bits(word, j);
                 }
@@ -781,7 +814,7 @@ impl<'a> FrameAllocator<'a> {
             assert forall|f: int| !#[trigger] old(self).is_free_spec(f) by {
                 if free_in(self.bitmap@, self.frames as int, f) {
                     let k = lemma_rotation(start as int, words as int, f / 64);
-                    assert(no_free_word(self.bitmap@, self.frames as int, (start as int + k) % (words as int)));
+                    assert(no_free_word(self.bitmap@, self.frames as int, rot(start as int, k, words as int)));
                 }
             }
         }
@@ -913,7 +946,7 @@ impl<'a> FrameAllocator<'a> {
         let align = align.max(1);
         let mut start = align;
         proof {
-            assert forall|s: int| 0 < s < start && s % (align as int) == 0 implies false by {
+            assert forall|s: int| 0 < s < start && s % (align as int) == 0 && s + count as int <= self.frames as int implies !#[trigger] run_free(self.bitmap@, self.frames as int, s, count as int) by {
                 lemma_small_mod(s as nat, align as nat);
             }
         }
@@ -981,9 +1014,14 @@ impl<'a> FrameAllocator<'a> {
                 assert forall|s: int| 0 < s < (used as int + align as int) / (align as int) * (align as int) && s % (align as int) == 0 && s + count as int <= self.frames as int implies !#[trigger] run_free(self.bitmap@, self.frames as int, s, count as int) by {
                     if s >= start as int {
                         // s <= used < start + count <= s + count: the used frame is in s's run.
+                        lemma_aligned_below(used as int, align as int, s);
                         assert(!free_in(self.bitmap@, self.frames as int, used as int));
                     }
                 }
+                // The new start fits in 64 bits: `align` itself when it is above `used`, else at
+                // most `used + align`, both below 2^53.
+                assert((used as int + align as int) / (align as int) * (align as int) <= u64::MAX as int);
+                lemma_mod_multiples_basic((used as int + align as int) / (align as int), align as int);
             }
             // Restart after the used frame, rounded up to the alignment.
             start = (used + 1).div_ceil(align) * align;

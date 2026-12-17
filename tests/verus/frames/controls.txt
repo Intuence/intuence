@@ -262,3 +262,27 @@ expect: not allowed with `--no-cheating`
             lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
             if self.is_free_spec(frame as int) {
 --- end
+
+=== C149-C2 count
+why: a proof function taken away, lemma_full, its one use proved inline: the proof still holds, and one unit is gone
+--- old
+/// A word with every bit set has none clear.
+proof fn lemma_full(c: u64)
+    by (bit_vector)
+    requires
+        c < 64,
+    ensures
+        u64::MAX & (1u64 << c) != 0u64,
+{
+}
+--- new
+--- end
+--- old
+                            lemma_full((f % 64) as u64);
+--- new
+                            let c = (f % 64) as u64;
+                            assert(u64::MAX & (1u64 << c) != 0u64) by (bit_vector)
+                                requires
+                                    c < 64,
+                            ;
+--- end

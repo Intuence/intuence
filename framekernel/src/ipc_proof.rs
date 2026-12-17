@@ -552,7 +552,7 @@ fn check_groups(com1: &mut Console, groups: &[Group], reports: &[u64]) -> bool {
     let mut at = 0;
     let mut ok = true;
     for group in groups {
-        let mut text = alloc::string::String::new();
+        let mut named = alloc::vec::Vec::new();
         let mut group_ok = true;
         for s in &group.steps {
             let got = match s.want {
@@ -560,12 +560,16 @@ fn check_groups(com1: &mut Console, groups: &[Group], reports: &[u64]) -> bool {
                 _ => reports.get(at).copied(),
             };
             at += 1;
-            let shown = match (s.want, got) {
-                (Want::Status(_), Some(v)) => alloc::string::String::from(status_name(v as i64)),
-                (Want::Value(_), Some(v)) => alloc::format!("{v:#x}"),
-                (_, None) => alloc::string::String::from("nothing"),
+            let status = match (s.want, got) {
+                (Want::Status(_), Some(v)) => Some(status_name(v as i64)),
+                (Want::Value(_), Some(_)) | (_, None) => None,
                 (Want::Nothing, _) => continue,
             };
+            let shown = core::fmt::from_fn(|f| match (status, got) {
+                (Some(name), _) => f.write_str(name),
+                (None, Some(v)) => write!(f, "{v:#x}"),
+                (None, None) => f.write_str("nothing"),
+            });
             let right = match s.want {
                 Want::Status(w) => got == Some(w as u64),
                 Want::Value(w) => got == Some(w),
@@ -573,13 +577,7 @@ fn check_groups(com1: &mut Console, groups: &[Group], reports: &[u64]) -> bool {
             };
             group_ok &= right;
             if !s.name.is_empty() {
-                let _ = write!(
-                    text,
-                    "{}{} -> {}",
-                    if text.is_empty() { "" } else { ", " },
-                    s.name,
-                    shown
-                );
+                named.push((s.name, status, got));
             } else if !right {
                 let _ = writeln!(
                     com1,
@@ -589,6 +587,18 @@ fn check_groups(com1: &mut Console, groups: &[Group], reports: &[u64]) -> bool {
             }
         }
         ok &= group_ok;
+        // Each named step as `{name} -> {shown}`, joined by ", ": as the line had them.
+        let text = core::fmt::from_fn(|f| {
+            for (i, &(name, status, got)) in named.iter().enumerate() {
+                let shown = core::fmt::from_fn(|f| match (status, got) {
+                    (Some(name), _) => f.write_str(name),
+                    (None, Some(v)) => write!(f, "{v:#x}"),
+                    (None, None) => f.write_str("nothing"),
+                });
+                write!(f, "{}{name} -> {shown}", if i == 0 { "" } else { ", " })?;
+            }
+            Ok(())
+        });
         let _ = writeln!(
             com1,
             "intuence-kernel: ipc: {}: {text}{}",
@@ -3455,13 +3465,14 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
     // ring 3, where a fallback status stands in for it.
     let (undeclared, first) = syscall::undeclared_statuses();
     let declared = undeclared == 0;
+    let first = first.map(|(call, status)| (call, status.name()));
     let _ = writeln!(
         com1,
         "intuence-kernel: ipc: a status its call does not declare reached the system-call boundary {undeclared} times{}{}",
-        match first {
-            Some((call, status)) => alloc::format!(" (the first: {} from {call})", status.name()),
-            None => alloc::string::String::new(),
-        },
+        core::fmt::from_fn(|f| match first {
+            Some((call, name)) => write!(f, " (the first: {name} from {call})"),
+            None => Ok(()),
+        }),
         if declared { "" } else { ": ipc failed" }
     );
     ok && back && unready == 0 && declared

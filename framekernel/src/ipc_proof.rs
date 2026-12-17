@@ -1147,6 +1147,10 @@ const HOSTILE_NO_MAP: u64 = 60;
 const HOSTILE_NO_WRITE: u64 = 61;
 /// Where the hostile process maps its object, and where the kernel tells it.
 const HOSTILE_FIXED: u64 = 0x0000_0007_0000_0000;
+/// The two-page object of the user half's top (TASKS item 350's probe, owner item 440).
+const HOSTILE_EDGE_OBJECT: u64 = 62;
+/// The user half's highest page: a run of one page here ends exactly at `USER_END`.
+const HOSTILE_HIGHEST: u64 = crate::usercopy::USER_END - PAGE;
 const HOSTILE_OUT: u64 = DATA + 0x2800;
 
 /// Where the hostile process keeps request `k`.
@@ -1155,7 +1159,7 @@ const fn hostile_request(k: u64) -> u64 {
 }
 
 /// The hostile process's memory requests, each at `hostile_request(k)`.
-fn hostile_requests() -> [Vec<u8>; 20] {
+fn hostile_requests() -> [Vec<u8>; 23] {
     use intuence_abi::{map_flags::FIXED, object_request as object};
     const SIZE: u32 = intuence_abi::map_request::SIZE;
     const READ: u32 = intuence_abi::map_access::READ;
@@ -1182,6 +1186,11 @@ fn hostile_requests() -> [Vec<u8>; 20] {
         map_request(SIZE, READ, FIXED, 0, PAGE, crate::usercopy::USER_END),
         map_request(SIZE, READ, 0, 0, PAGE, HOSTILE_FIXED),
         map_request(SIZE, READ | WRITE, 0, 0, PAGE, 0),
+        // The user half's top (TASKS item 350's probe): a two-page object, two pages from the
+        // highest page, which run one page past `USER_END`, and the highest page alone.
+        object_request(object::SIZE, 2 * PAGE),
+        map_request(SIZE, READ | WRITE, FIXED, 0, 2 * PAGE, HOSTILE_HIGHEST),
+        map_request(SIZE, READ | WRITE, FIXED, 0, PAGE, HOSTILE_HIGHEST),
     ]
 }
 
@@ -1349,6 +1358,14 @@ fn memory_map_steps(kernel: u64) -> Vec<Step> {
 
 /// Unmapping and protecting it: without WRITE, anything but the whole mapping, accesses that
 /// are malformed or add something; then reduced, refused an increase, unmapped, and gone.
+///
+/// Then the user half's top (TASKS item 350's probe, owner item 440). With the object closed and
+/// a two-page one made:
+/// - two pages from its highest page, one page past `USER_END`, are refused with `invalid_args`,
+///   `memory_map`'s status for a malformed request, and the unmap that finds no mapping there
+///   says nothing was mapped;
+/// - the highest page alone is mapped, its first and last words are written in ring 3 and read
+///   back, and it is unmapped.
 fn memory_change_steps() -> Vec<Step> {
     use intuence_abi::map_access::{EXECUTE, READ, WRITE};
     let invalid = Error::InvalidArgs.raw();
@@ -1417,6 +1434,65 @@ fn memory_change_steps() -> Vec<Step> {
         ),
         unmap("unmap", own, HOSTILE_FIXED, PAGE, OK),
         unmap("unmap again", own, HOSTILE_FIXED, PAGE, invalid),
+        close("", h(HOSTILE_OBJECT), OK),
+        step(
+            "",
+            sys::MEMORY_OBJECT_CREATE,
+            &[
+                Imm(hostile_request(20)),
+                Imm(slot_addr(HOSTILE_EDGE_OBJECT))
+            ],
+            OK
+        ),
+        step(
+            "map one page past the highest user page",
+            sys::MEMORY_MAP,
+            &[
+                own,
+                h(HOSTILE_EDGE_OBJECT),
+                Imm(hostile_request(21)),
+                Imm(HOSTILE_OUT)
+            ],
+            invalid
+        ),
+        unmap(
+            "unmap finds nothing at the highest user page",
+            own,
+            HOSTILE_HIGHEST,
+            PAGE,
+            invalid
+        ),
+        step(
+            "map the highest user page",
+            sys::MEMORY_MAP,
+            &[
+                own,
+                h(HOSTILE_EDGE_OBJECT),
+                Imm(hostile_request(22)),
+                Imm(HOSTILE_OUT)
+            ],
+            OK
+        ),
+        copy32(hostile_request(22), HOSTILE_HIGHEST),
+        copy32(hostile_request(22), crate::usercopy::USER_END - 4),
+        value_at(
+            "its first word",
+            HOSTILE_HIGHEST,
+            u64::from(intuence_abi::map_request::SIZE)
+        ),
+        value_at(
+            "its last word",
+            crate::usercopy::USER_END - 4,
+            u64::from(intuence_abi::map_request::SIZE)
+        ),
+        unmap(
+            "unmap the highest user page",
+            own,
+            HOSTILE_HIGHEST,
+            PAGE,
+            OK
+        ),
+        close("", h(HOSTILE_EDGE_OBJECT), OK),
     ]
 }
 

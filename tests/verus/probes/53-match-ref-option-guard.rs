@@ -8,7 +8,7 @@ pub struct Slot<T> {
 fn rights_at<T>(slot: &Slot<T>, generation: u64) -> (r: Option<u32>)
     ensures
         r is Some <==> (slot.entry is Some && slot.generation == generation),
-        r is Some ==> r->0 == slot.entry->0.1,
+        r is Some ==> r->0 == (slot.entry->0).1,
 {
     match &slot.entry {
         Some((_object, rights)) if slot.generation == generation => Some(*rights),

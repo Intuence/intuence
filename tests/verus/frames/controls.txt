@@ -286,3 +286,22 @@ proof fn lemma_full(c: u64)
                                     c < 64,
                             ;
 --- end
+
+=== C149-C3 count
+why: an extra proof function that Verus verifies, which the list does not hold: nothing joins the proof unreviewed
+--- old
+/// A word with every bit set has none clear.
+proof fn lemma_full(c: u64)
+--- new
+/// A lemma the list does not hold.
+proof fn lemma_unlisted(c: u64)
+    requires
+        c < 64,
+    ensures
+        c + 1 <= 64,
+{
+}
+
+/// A word with every bit set has none clear.
+proof fn lemma_full(c: u64)
+--- end

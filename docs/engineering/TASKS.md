@@ -3068,6 +3068,23 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 373. **A start refused in a window leaves the firmware's shell on the screen, and its reason only in the terminal (Medium for the alpha; CLAUDE.md §2's P2 and §21; QA report 8). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440); lane A, plan first.**
     - **What must hold:** in a window, the refusal's reason is shown on the screen and the machine does not fall to the firmware's shell; headless, the reason is in the terminal and the record. A test for each, through the start file's real entry, with a QEMU processor that lacks the feature.
     - **It lands in the first kernel batch,** before report 9.
+    - **The plan** (`t373-plan.md`, SHA-256 `e2b7424c…`) was accepted by the coordinating session and the Founder session (owner item 440), its six questions answered (a), and ADR-0002 Amendment 9 with it. The amendment carries the Founder session's clause: the hold is the development snapshot's ending only, for QEMU; before any build meant for a real computer, a refusal waits for a key with the watchdog disarmed and returns to the firmware (TASKS item 384).
+    - **Why it fell to the shell** (UEFI 2.11, read in the local copy): a boot option that returns sends the boot manager to the next one (§3.1.1), under QEMU its shell. The boot manager arms a 5-minute watchdog before it starts the loader (§3.1.2), so a loader that only stayed would be reset and refuse again in a circle. `SetWatchdogTimer` with a timeout of 0 disables it (§7.5.1).
+    - **The loader's side** (lane A; `claude/lane-a-t373`, cut from `main` at `f50232be` and merged with `main` at `71e6025f`):
+      - every refusal with a usable console and boot services, and a panic while they run, disarms the watchdog (code 0x0001_0000, above the 0x0000 to 0xFFFF that §7.5.1 reserves for the firmware). On `EFI_SUCCESS` or `EFI_UNSUPPORTED`, once its reason was written, it writes two unprefixed lines right under the reason and halts with `cli` and `hlt` repeated, so no firmware code runs again. Otherwise it writes one unprefixed line, "This start has stopped, for the reason above. The firmware's own lines follow.", and returns as before. The lines are the HCI Architect session's words, accepted by the Founder session;
+      - the order is held by types: a `Said` only from a line that was written, a `Refusal` only with one, a `Disarmed` only from `SetWatchdogTimer`'s answer, and the closing lines take both. Seven paths that returned a bare status with no line now say why. Under `cli; hlt` no boot under QEMU can show a lost disarm, so the type holds it (the coordinating session's ruling, accepted by the Founder session);
+      - `cargo xtask boot-loader-hold` reads a refusal on for 330 s, past the watchdog, and `package.yml` runs it in its pinned-QEMU Linux job alone. `boot-alpha`'s two refused boots require the closing lines under the reason and nothing after them for 15 s. Four doctest controls show each `compile_fail` refusal's reason, and the requirements matrix has Amendment 9's row.
+    - **The start files' side** is lane C's, with TASKS items 374 and 376: the window and headless cases of `package-test` and the screens page's section for TASKS item 338, against `alpha::LOADER_CLOSING`.
+    - **An independent read-only review** of the loader's change found four defects, fixed before the final head: the hand-back line was prefixed, so TASKS item 374's fallback would have quoted it instead of the reason; a reason the console refused would have held a blank screen; the disarm took an unchecked pointer in a safe function; the panic handler could run inside itself.
+    - **Controls** (`cargo xtask boot-loader-hold`, the development Mac, QEMU 11.1.3 under TCG):
+      - **C1,** the old return to the firmware: failed at once on "BdsDxe: failed to start";
+      - **C3,** the processor's reason removed: failed on the missing refusal line;
+      - **C2,** the disarm dropped with the hold as built: passed, which is why the disarm is held by the type;
+      - **C2′,** the hold with interrupts on and no disarm: failed when QEMU exited by itself, a reset under `-no-reboot`, about 5 minutes in, so the firmware's watchdog is real;
+      - **C2″,** the hold with interrupts on and the disarm: passed, 330 s with no reset, so the disarm works; again at `d57adbf8`.
+    - **At `d57adbf8`,** the code as it lands but for the gates' commit after it: the loader's 154 host tests and its 8 doctests (4 `compile_fail`); xtask's 14 `alpha` tests; `boot-alpha` in 241 s, its two refused boots 17.2 s each, against about 2 s before, so about 26 s more in the boot matrix; `boot-loader-hold` in 338 s; `package-test` in 102 s. Every `hlt` of the built loader is `cli`, `hlt`, then a `jmp` back to the `cli`: 4 of each.
+    - **In a window,** QEMU halted by the hold used 0.83 s of processor time in 30 s, about 2.8%.
+    - **Limits.** `ending()` can still be called with an answer that no call gave, which would fake it in plain sight. On a real computer the hold stops the firmware's other boot options, until TASKS item 384. QA's tool's expectations of a refusal (the firmware's lines, QEMU exiting) are lane D's to check before report 9. No person has reviewed this change.
 374. **A headless start refused for a missing processor feature ends with "try again" and no reason (Medium for the alpha; CLAUDE.md §2's P2; QA report 8). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440); lane C, plan first.**
     - **What must hold:** a refused processor feature gets its own message, naming the feature, in the terminal and the record; the start files' "slow or busy… try again" wording stays for the slow-timer case only. A test through the start file's real entry, with a QEMU processor that lacks the feature.
     - **The plan** (`t374-lane-c-plan.md`, SHA-256 `46958ba8…`) was accepted on 2026-12-17: the kernel's SMAP and SMEP stop becomes a tenth known stop line, its constant in the packer's code, tied by a host test to the kernel's own line byte for byte, so a headless start ends seconds after it with the existing rows that name the feature. Report 8's words were the start files' "nothing new for 2 minutes" rows.
@@ -20193,3 +20210,37 @@ Numbered by the coordinating session; moved up by the Founder session on 2026-12
   - A sources file whose stanzas are split by a line of spaces is read by the helper as one stanza; on the shapes the Founder session tried, it refuses rather than passes.
   - A stanza's `Architectures` or `Components` could narrow a pocket the helper counts as read; no image does so today.
   - No person has reviewed the change.
+
+### 373. A refused start stays, with its reason on the screen, instead of falling to the firmware's shell
+
+Written by lane A for the coordinating session. The plan (`t373-plan.md`, SHA-256 `e2b7424c…`) was accepted by the coordinating session and then by the Founder session under owner item 440 on 2026-12-17, with the answers and conditions below, and ADR-0002 Amendment 9 with it. No person has reviewed this contract.
+
+| Field | |
+|---|---|
+| Task ID | TASKS item 373, on branch `claude/lane-a-t373`, cut from `main` at `f50232be` |
+| Objective | In a window, a refusal's reason stays on the screen, and the machine does not fall to the firmware's shell. Headless, the reason is in the terminal and the record, as it was. Lane A builds the loader's side; lane C builds the start files' side, with TASKS items 374 and 376 |
+| Source ownership | `boot/uefi/src/ending.rs` (new), `boot/uefi/src/main.rs` (`efi_main`'s endings, `refused`, `disarm_watchdog`, `fail`, the panic handler, and the reasons of the paths that had none), `boot/uefi/src/protocols.rs` (`SetWatchdogTimerFn`); `developer-tools/xtask/src/alpha.rs`, `developer-tools/xtask/src/doctests.rs` (four controls), one dispatch line in xtask's `main.rs`, and one step of `.github/workflows/package.yml`; ADR-0002 Amendment 9 and its row in `docs/requirements/adr-0002.md` |
+| Architecture contract | ADR-0002 B5 and Amendment 9; Amendments 2 to 6 unchanged |
+| Relevant specifications | UEFI 2.11, read in the local copy on 2026-12-17: §3.1.1 (the boot manager after a boot option returns), §3.1.2 (the 5-minute watchdog it arms), §7.5.1 (`SetWatchdogTimer`, its codes and statuses) |
+| Required dependencies | None beyond `main` |
+| Security invariants | After a refusal's reason, the loader calls the firmware once (`SetWatchdogTimer`) and then halts with interrupts masked: no firmware code runs, and no `ResetSystem` outside bench builds. If the disarm fails, the loader says so and returns to the firmware as before. Every refusal has written its reason before the closing lines. A rejected kernel starts nothing |
+| Performance constraints | ADR-0018 V3: nothing on any path that does not end in a refusal. The boot matrix's two refused boots read on 15 s each instead of 2 |
+| Required tests | Host tests and compile-fail doctests of `ending`, with their controls; `boot-alpha`'s two refused boots; `boot-loader-hold` (330 s) in `package.yml`'s pinned-QEMU Linux job; controls C1 (the old return), C3 (a reason removed), C2 (the disarm dropped), C2′ and C2″ (interrupts on, without and with the disarm); the hold loop's disassembly; the CPU measure in a window; an independent read-only review of the loader's change; `package-test`; the quick gates and `check` |
+| Actual deliverables | The branch's commits, ADR-0002 Amendment 9, and these records |
+| Acceptance | The accepted answers (Q1 to Q6, all (a)) and conditions below |
+
+**The answers (owner item 440):**
+- **Q1 (a):** the hold lasts until the machine is turned off or its window closed.
+- **Q2 (a):** every refusal with a valid console and boot services holds; bench builds do not.
+- **Q3:** the closing lines are the HCI Architect session's words, accepted by the Founder session, written with no `intuence-boot: ` before them.
+- **Q4 (a):** the panic handler gets the same ending, only while boot services are valid; after `ExitBootServices` it is unchanged.
+- **Q5 (a):** in a window the terminal does not speak at once.
+- **Q6 (a):** ADR-0002 Amendment 9, which names TASKS item 384 for builds meant for real computers.
+
+**The conditions:**
+1. A lost disarm is caught by construction: the closing lines take a `Disarmed` that only `SetWatchdogTimer`'s answer gives (the coordinating session's ruling (b), accepted by the Founder session), since under `cli; hlt` no boot under QEMU can show it. `boot-loader-hold`, a hold past the watchdog's 5 minutes in `package.yml`'s pinned-QEMU Linux job, catches the hold being lost for any reason. C2′ (interrupts on, no disarm) and C2″ (interrupts on, the disarm kept) show the watchdog real and the disarm working.
+2. The CPU measure shows the halted QEMU near idle in a window, with the figure.
+3. No firmware code runs after the hold, and no `ResetSystem` outside bench builds. If the disarm fails, a line says so and the loader returns as before.
+4. Every path to the halt writes its reason line first, and after a panic the lines come after the panic's own words: one test each, and a control in which a refusal path's reason is removed.
+5. The hold is a loop, `cli` then `hlt` repeated, never one `hlt` that could fall through after an NMI or SMI: shown in the code and in the built loader's disassembly.
+6. When the loader goes back to the firmware it writes one unprefixed line, the HCI Architect session's, right under the reason, so the record's last prefixed line stays the reason; and the watchdog's code is above the firmware's reserved 0x0000 to 0xFFFF.

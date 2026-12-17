@@ -2775,10 +2775,12 @@ fn secs(d: Option<Duration>) -> String {
     d.map_or("never".to_owned(), |d| format!("{:.1} s", d.as_secs_f64()))
 }
 
-/// E4's time limit (TASKS item 375). It is longer than the start file's own 2 minutes without a
-/// new line in the record (TASKS item 338), which begin a few seconds in, when the kernel refuses,
-/// so that ending comes first: report 8's start by script ended so after 124.9 s. The start file's
-/// words are quoted, not judged: TASKS item 374 changes them.
+/// E4's time limit (TASKS item 375), an upper bound. Since TASKS item 374 the kernel's SMAP stop
+/// has a stop line of its own, and a headless start ends about 3 s after it (TASKS item 338): that
+/// ending comes first, with the stop on the screen for a dozen readings. The limit stays longer
+/// than the start file's own 2 minutes without a new line in the record, so a start file without
+/// that stop line still ends by itself first, as report 8's start by script did after 124.9 s.
+/// The start file's words are quoted, not judged.
 const E4_LIMIT: Duration = Duration::from_secs(180);
 
 /// When the last page came, for the words "the last page …" (TASKS item 375). Without a time, a

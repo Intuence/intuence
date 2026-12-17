@@ -42,6 +42,10 @@ browser.
   own setting chooses the scheme. A test computes the contrast of every pair `pairs` gives, by WCAG 2.2's
   formula: at least 4.5 to 1 for text, and 3 to 1 for the focus ring. The brand's blue is `#2804FB` and
   its cream `#FFF8A6`.
+- **The hero's lower edge, in the light scheme** (owner item 568; TASKS item 377): the wave under the blue is pure
+  black, `#000000`, and a pure-black band as tall as the wave runs on below it to the top of "Status". Both sit in
+  the hero's own bottom padding, so nothing below moves; nothing is written on them, and they are not printed. The
+  dark scheme keeps its wave in the page's colour. A test holds all of this.
 - **Motion only when asked for.** Page transitions, the cards' rise as they scroll into view, hover
   movement and smooth scrolling all sit inside `prefers-reduced-motion: no-preference`, and a test holds
   that. A browser without those features shows the page without them.
@@ -52,8 +56,9 @@ browser.
   build over the budget says so in a warning and still publishes, as a file that grew too large does.
   Measured on 2026-12-14 at `dc22ec21`: 72,468 bytes (HTML 15,006, stylesheet 11,028, the wordmark
   43,567 and the icon 2,867).
-  With the architecture diagrams (TASKS item 377), built on 2026-12-17 from this item's commit: 91,017
-  bytes (HTML 17,396, stylesheet 11,209, the wordmark 43,567, the icon 2,867, and the diagrams 10,643 and 5,335).
+  With the architecture diagrams (TASKS item 377), built on 2026-12-17 from this item's commit, with the light
+  scheme's black band: 91,244 bytes (HTML 17,396, stylesheet 11,436, the wordmark 43,567, the icon 2,867, and the diagrams
+  10,643 and 5,335).
 - **Seen, not measured by a tool:** the pages were looked at in one browser engine (Chromium, in the
   Claude desktop app's browser pane) at 1280 and 375 CSS pixels wide, in both colour schemes. No screen
   reader and no other browser was tried, and no person has reviewed the design.

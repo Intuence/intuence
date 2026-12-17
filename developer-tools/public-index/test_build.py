@@ -401,6 +401,46 @@ class BuildTest(unittest.TestCase):
         sources = " ".join(builder.home_page.__doc__.split()).split("Each claim in it is one that ", 1)[1].split(" makes", 1)[0]
         self.assertIn("docs/ARCHITECTURE.md", sources)
 
+    def test_in_the_light_scheme_the_hero_ends_in_pure_black_and_the_dark_scheme_is_untouched(self):
+        """TASKS item 377, owner item 568: in the light scheme the wave's lower part is pure black, and a pure-black band
+        of the wave's own height runs on to the top of the next section, inside the hero's bottom padding, so nothing on
+        the page moves. The dark scheme keeps its wave in the page's colour, and nothing is written on the band."""
+        style = builder.STYLE
+
+        def blocks(prefix):
+            found, start = [], 0
+            while (i := style.find(prefix, start)) != -1:
+                depth, j = 0, style.index("{", i)
+                for k in range(j, len(style)):
+                    depth += {"{": 1, "}": -1}.get(style[k], 0)
+                    if depth == 0:
+                        found.append(style[j + 1:k])
+                        break
+                start = j + 1
+            return found
+
+        def rule(text, selector):
+            i = text.index(selector + "{") + len(selector) + 1
+            return text[i:text.index("}", i)]
+
+        light = blocks("@media(prefers-color-scheme:light)")
+        self.assertEqual(len(light), 1)
+        light = light[0]
+        base_edge = rule(style, "\n.edge")
+        wave = base_edge.split("height:", 1)[1].split(";", 1)[0]
+        self.assertIn("fill:var(--page)", base_edge)  # outside the light scheme, the wave stays in the page's colour
+        self.assertIn("--band:" + wave, rule(light, ".hero"))  # the band is as tall as the wave
+        band = rule(light, ".hero::after")
+        for part in ['content:""', "position:absolute", "inset:auto 0 0", "height:var(--band)", "background:#000"]:
+            self.assertIn(part, band)
+        edge = rule(light, ".edge")
+        self.assertIn("fill:#000", edge)
+        self.assertIn("bottom:calc(var(--band) - 1px)", edge)  # raised by the band, overlapping it by a pixel
+        for dark in blocks("@media(prefers-color-scheme:dark)"):
+            self.assertNotIn(".edge", dark)
+            self.assertNotIn("::after", dark)
+        self.assertIn(".hero::after{display:none}", style.replace(".hero::before,", ""))  # not printed
+
     def test_a_home_page_over_its_budget_says_so_and_is_still_published(self):
         self.write("README.md", "public")
         self.commit(["README.md"])

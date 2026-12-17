@@ -154,6 +154,9 @@ border-radius:999px;background:var(--brand-2);font-size:.88rem;font-weight:600}
 .hero .btn.primary:hover{border-color:#fff;background:#fff}
 .hero :focus-visible{outline-color:var(--cream)}
 .edge{position:absolute;inset:auto 0 -1px;display:block;width:100%;height:clamp(1.5rem,4vw,3rem);fill:var(--page)}
+@media(prefers-color-scheme:light){.hero{--band:clamp(1.5rem,4vw,3rem)}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:var(--band);background:#000}
+.edge{bottom:calc(var(--band) - 1px);fill:#000}}
 @media(max-width:60rem){.hero-grid{grid-template-columns:minmax(0,1fr)}}
 
 .snap{padding:1.4rem 1.5rem;border:1px solid var(--brand-line);border-radius:1.25rem;background:var(--brand-2);
@@ -247,7 +250,7 @@ a.card:hover{box-shadow:0 .9rem 2rem -1.2rem var(--link)}
 .card{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 60%}
 @keyframes rise{from{opacity:0;transform:translateY(1.25rem)}to{opacity:1;transform:none}}}}
 @media print{.top,.skip,.actions,.edge,footer nav{display:none}body{font-size:11pt}.hero,.snap{background:none;color:#000}
-.hero::before{display:none}pre{padding:0;border:0}}
+.hero::before,.hero::after{display:none}pre{padding:0;border:0}}
 """)
 STYLE_NAME = "site-" + hashlib.sha256(STYLE.encode("utf-8")).hexdigest()[:10] + ".css"
 # What each page lets itself load: its own stylesheet and its own images, and nothing else. GitHub Pages

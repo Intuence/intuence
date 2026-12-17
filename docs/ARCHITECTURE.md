@@ -16,6 +16,62 @@ Some parts below are planned rather than built. [`PROGRESS.md`](../PROGRESS.md) 
 | Services | System services, each an SDK client like any program | [ADR-0011](adr/ADR-0011-native-sdk.md) | [`services/`](../services) |
 | Desktop | The native UI toolkit, the compositor and the desktop, in both editions. Planned for M8 | [ADR-0021](adr/ADR-0021-graphics-path.md) (the first pixels) | not yet |
 
+The diagram draws the same layers. It shows how the parts are arranged and where the trust boundaries lie, not how far each is built: [`PROGRESS.md`](../PROGRESS.md) says that. The dashed box and its arrow are planned for milestone M8.
+
+```mermaid
+flowchart TB
+  accTitle: The layers of Intuence Operating System and their trust boundaries
+  accDescr: Programs, system services, third-party drivers and the planned desktop run in user mode, each process in its own address space, and reach the kernel only through the SDK and system.core's system calls. The Framekernel's safe part sits on frame/, which holds the kernel's only unsafe Rust. The boot loader checks both signatures on the kernel image before entering it. Devices reach memory only through the IOMMU.
+
+  subgraph USER["User mode, ring 3: one address space per process"]
+    PROG["Programs"]
+    SVC["System services, among them the ACPI service,<br/>which runs the firmware's AML"]
+    DRV3["Third-party drivers:<br/>their devices' DMA confined by the IOMMU"]
+    DESK["Desktop and compositor<br/>planned (M8)"]
+    SDK["The SDK, a library in each process:<br/>bindings generated from VIDL"]
+    CORE["system.core:<br/>the system libraries' C interface"]
+  end
+
+  subgraph KERNEL["Kernel mode, ring 0: the Framekernel"]
+    SAFE["The rest of the kernel, in safe Rust:<br/>scheduler, processes, IPC, system calls<br/>and the first-party drivers"]
+    FRAME["frame/: the privileged framework,<br/>the kernel's only unsafe Rust, in the files a gate lists"]
+  end
+
+  subgraph BOOT["Boot loader, a UEFI program"]
+    LDR["Checks both signatures on the kernel image,<br/>Ed25519 and ML-DSA, before it runs it"]
+  end
+
+  subgraph FIRMWARE["Firmware"]
+    UEFI["UEFI"]
+    ACPI["ACPI: tables and AML"]
+  end
+
+  subgraph HARDWARE["Hardware"]
+    DEV["Devices"]
+    IOMMU["IOMMU: Intel VT-d or AMD-Vi"]
+  end
+
+  PROG ==>|"requests, as typed messages over kernel channels"| SVC
+  PROG --> SDK
+  SVC --> SDK
+  DRV3 -->|"the Driver SDK"| SDK
+  DESK -.-> SDK
+  SDK --> CORE
+  CORE ==>|"system calls"| SAFE
+  SAFE -->|"its typed, safe interfaces"| FRAME
+  FRAME ---|"the loader enters the kernel,<br/>with the memory map and ACPI's address"| LDR
+  LDR ---|"UEFI starts the loader"| UEFI
+  FRAME -->|"reads ACPI's tables"| ACPI
+  FRAME -->|"programs it"| IOMMU
+  FRAME -->|"device registers"| DEV
+  DEV ==>|"DMA, checked by"| IOMMU
+
+  classDef planned stroke-dasharray: 6 4
+  class DESK planned
+```
+
+A thick arrow crosses a trust boundary. The threat models that cover them: [system calls](engineering/THREAT_MODEL_SYSCALLS.md), [address spaces](engineering/THREAT_MODEL_ADDRESS_SPACES.md), [devices' access to memory](engineering/THREAT_MODEL_IOMMU.md), and [the system as a whole](engineering/THREAT_MODEL_SYSTEM.md), which also covers the boot chain.
+
 ## Inside the kernel
 
 - **Memory.** Physical frames, page tables, a higher-half kernel and a randomised layout: [ADR-0003](adr/ADR-0003-kernel-m2-m3.md) and [ADR-0004](adr/ADR-0004-address-space-layout.md).
@@ -51,3 +107,20 @@ Some parts below are planned rather than built. [`PROGRESS.md`](../PROGRESS.md) 
 4. It reads ACPI's tables and starts the other processors.
 5. It starts its first programs in user mode.
 6. In a test build, it then runs its own checks and reports each result on the serial console and on the screen.
+
+The same steps as a diagram:
+
+```mermaid
+flowchart TB
+  accTitle: How Intuence Operating System starts up
+  accDescr: Six steps in order. The firmware starts the boot loader. The loader checks the kernel image's signatures, loads it and leaves the firmware's boot services. The kernel sets up its memory, interrupts and clock, reads ACPI's tables and starts the other processors, then starts its first programs in user mode. Every boot ends with a verdict on the kernel's own checks.
+
+  S1["1. The firmware starts the boot loader"]
+  S2["2. The loader checks the kernel image's signatures, loads it,<br/>and leaves the firmware's boot services"]
+  S3["3. The kernel sets up its memory, interrupts and clock"]
+  S4["4. It reads ACPI's tables and starts the other processors"]
+  S5["5. It starts its first programs in user mode"]
+  S6["6. Every boot ends with a verdict on the kernel's own checks.<br/>They run from step 3 on, and each reports its result<br/>on the serial console and on the screen"]
+
+  S1 --> S2 --> S3 --> S4 --> S5 --> S6
+```

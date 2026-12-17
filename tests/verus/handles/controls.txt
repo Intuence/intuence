@@ -150,3 +150,29 @@ fn outside_verus(h: u64) -> bool {
 
 struct Slot<T> {
 --- end
+
+# ---------------------------------------------------------------- the compute queries, which the count does not see
+# An `assert … by (compute)` is no unit, so removing one leaves the count as it was (the coordinating
+# session's check, 2026-12-17). Each of lemma_constants' three must be needed: removing it must fail
+# a proof.
+
+=== C382-K1 verify
+why: lemma_constants without its computation of GENERATION_BITS
+--- old
+    assert(GENERATION_BITS == 40) by (compute);
+--- new
+--- end
+
+=== C382-K2 verify
+why: lemma_constants without its computation of LAST_GENERATION
+--- old
+    assert(LAST_GENERATION == 0xFF_FFFF_FFFFu64) by (compute);
+--- new
+--- end
+
+=== C382-K3 verify
+why: lemma_constants without its computation of MAX_HANDLES
+--- old
+    assert(MAX_HANDLES == 0xFF_FFFFusize) by (compute);
+--- new
+--- end

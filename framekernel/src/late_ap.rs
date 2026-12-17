@@ -10,6 +10,9 @@
 //! **What happens** (`intuence_frame::smp::late`), on nine processors:
 //!
 //! - **CPU 1** counts in the park drill's loop, and the INIT that ends the drill is lost. It is told to stop.
+//!   The boot processor watches its count until it moves, for at most 10 s, since under TCG a window of a
+//!   millisecond may give its processor no host time, and a still count would read as parked (TASKS item
+//!   380).
 //! - **CPU 2** waits in real mode, before it has read its start-up data. It goes on once two processors that
 //!   were started after it are online, while the next is being started.
 //! - **CPU 3** waits there until this module lets it go on, after the last start-up.
@@ -80,11 +83,24 @@ pub(crate) fn run(flow: Pinned<'_>, com1: &mut Console, online: &smp::Online, ts
         "{LINE} (TASKS item 250): {} processors were given up on and no INIT reached them: CPU 1 in the park drill's loop, CPU 2 and CPU 3 before they had read their start-up data, CPU 7 at its answer; {before} of them had stopped by themselves while CPU 3 was still held, and {after} have now that it was let go on; the first three have set up nothing: {untouched}; {} processors are online{}",
         smp::given_up().count(),
         online.cpus().len(),
-        if sound {
-            ""
-        } else {
-            "; late processor boot failed"
-        }
+        // When this boot is not what it must be, what it was (TASKS item 380): the processors given up
+        // on, and those of the four that set themselves up, each said to be online if it is.
+        core::fmt::from_fn(|f| {
+            if sound {
+                return Ok(());
+            }
+            f.write_str("; given up on:")?;
+            for (i, (index, _, _, _)) in smp::given_up().enumerate() {
+                write!(f, "{} CPU {index}", if i == 0 { "" } else { "," })?;
+            }
+            f.write_str(" (this boot gives up on CPUs 1, 2, 3 and 7); of those four, set up:")?;
+            for (i, index) in LATE.iter().filter(|index| set_up(*index)).enumerate() {
+                let is_online = online.cpus().iter().any(|cpu| cpu.get() as u64 == *index);
+                let mark = if is_online { " (online)" } else { "" };
+                write!(f, "{} CPU {index}{mark}", if i == 0 { "" } else { "," })?;
+            }
+            f.write_str(" (only CPU 7 may be); late processor boot failed")
+        })
     );
     // TASKS item 276: an NMI to each of them, which each must record as vector 2 and nothing else.
     let sent = smp::late::nmi_the_stopped(flow);

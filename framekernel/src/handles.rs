@@ -309,7 +309,10 @@ impl<T: Typed> HandleTable<T> {
         if taken.try_reserve_exact(list.len()).is_err() {
             return Err(Error::NoMemory);
         }
-        for &handle in list {
+        for i in 0..list.len() {
+            let Some(&handle) = list.get(i) else {
+                break;
+            };
             taken.push(self.remove(handle, need)?);
         }
         Ok(taken)

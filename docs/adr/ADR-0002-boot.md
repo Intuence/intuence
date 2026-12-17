@@ -425,23 +425,32 @@ F4's words are unchanged. The coordinating session accepted the three on 2026-12
 **Change to how a refusal ends before `ExitBootServices`.** Until now every refusal before the call returned its status to the firmware. In every loader that is not a bench build, a refusal now ends so:
 
 1. Its reason is written, as before (`intuence-boot: …`).
-2. The loader disarms the firmware's watchdog: `SetWatchdogTimer` with a timeout of 0, no data, and a code of its own above 0xFFFF.
-3. If that returns `EFI_SUCCESS`, or `EFI_UNSUPPORTED` (the system has no watchdog), the loader writes two lines under the reason and halts with interrupts masked (`cli; hlt`). No firmware code runs again.
-4. If not, or if the boot-services table or that member is missing, it writes one line naming what it got and returns the refusal's status, as before.
+2. The loader disarms the firmware's watchdog: `SetWatchdogTimer` with a timeout of 0, no data, and the code 0x0001_0000, one of its own. UEFI 2.11 §7.5.1 reserves 0x0000 to 0xFFFF for the firmware, and a strict firmware could refuse one of those from an image.
+3. If that returns `EFI_SUCCESS`, or `EFI_UNSUPPORTED` (the system has no watchdog), and the reason was written, the loader writes two lines under the reason and halts with interrupts masked (`cli; hlt`). No firmware code runs again.
+4. If not, or if the boot-services table or that member is missing, or if the console refused the reason, it writes one line right under the reason and returns the refusal's status, as before.
 
-The two lines are the HCI Architect session's words, accepted by the Founder session:
+The two closing lines, and the one line when it returns, are the HCI Architect session's words, accepted by the Founder session:
 
 ```text
 This start has stopped, for the reason above. Nothing more will happen here.
 Close this window, or leave full screen. The start file then says what to do.
 ```
 
-They have no `intuence-boot: ` before them. So the record's last line of the loader's own is still the reason, which the start files quote (TASKS item 374), and they hold no stop line's words.
+```text
+This start has stopped, for the reason above. The firmware's own lines follow.
+```
+
+None has `intuence-boot: ` before it, and nothing comes between the reason and them. So the record's last line of the loader's own is still the reason, which the start files quote (TASKS item 374), and they hold no stop line's words.
 
 - **Every refusal has written its reason.** The loader makes a refusal only through the function that writes its line, and writes the closing lines only under a line already written. Seven paths returned a status with no line before; each now says why.
 - **The closing lines come only after the disarm.** Writing them takes a `Disarmed`, which only the function that reads `SetWatchdogTimer`'s answer makes, on success or "unsupported". Dropping the call would mean faking its answer in plain sight. This is how the watchdog's disarm is held, by construction and not by a boot: under `cli; hlt` a firmware whose watchdog is a timer event cannot fire it, so no boot under QEMU can show a lost disarm (the coordinating session's ruling, accepted by the Founder session under owner item 440).
 - **The hold is a loop,** `cli` and `hlt` repeated for good. `hlt` returns after an NMI or an SMI even with interrupts masked, so the processor never falls through to what follows.
-- **A panic before `ExitBootServices`** ends the same way, under the panic's own words. After the call, the panic handler is unchanged.
+- **A panic before `ExitBootServices`** ends the same way, under the panic's own words. After the call, the panic handler is unchanged. It takes the console's and the watchdog's pointers on entry, so a panic inside its own writing finds them gone and only spins, and never runs inside itself.
+- **An independent read-only review** of the loader's change found four defects, all fixed before it landed:
+  - the hand-back line, prefixed and under the reason, would have been quoted in its place;
+  - a reason the console refused would have held a blank screen;
+  - the disarm call took an unchecked pointer in a safe function;
+  - the panic handler could run inside itself.
 - **Unchanged:**
   - a system table or a console that cannot be used still returns at once, since there is nothing to show the reason on;
   - bench builds return as before (Amendments 3 to 6);

@@ -170,14 +170,15 @@ def to_verify(text):
     return [name for name, is_spec, _ in functions(text) if not is_spec and name not in CLOSED]
 
 
-def run_verus(path, log):
-    """Verus on `path`: (verified, errors, seconds), with (None, None, …) if it printed no
-    summary. Its whole output goes to `log`."""
+def run_verus(path, log, cheating_allowed=False):
+    """Verus on `path`: (verified, errors, seconds, exit), with (None, None, …) if it printed no
+    summary. Its whole output goes to `log`. `cheating_allowed` drops `--no-cheating`: for a probe
+    of the survey that asks for it, never for the copy or a control."""
     verus = os.environ.get("VERUS")
     if not verus:
         raise SystemExit("check.py: VERUS is not set (install-verus.sh writes it)")
     started = time.monotonic()
-    flags = list(FLAGS)
+    flags = [f for f in FLAGS if not (cheating_allowed and f == "--no-cheating")]
     tried = []
     while True:
         # Outside the checkout, so that its rust-toolchain.toml chooses nothing for Verus.
@@ -269,10 +270,15 @@ def survey(probes, out):
     rows = []
     for probe in sorted(probes.glob("*.rs")):
         log = out / f"probe-{probe.stem}.txt"
-        v, e, s, code = run_verus(probe, log)
-        text = log.read_text()
-        said = [l.strip() for l in text.splitlines() if l.startswith("error") or l.startswith("warning")][:3]
         first = probe.read_text().splitlines()[0].lstrip("/! ").strip()
+        v, e, s, code = run_verus(probe, log, cheating_allowed=first.startswith("[cheating allowed]"))
+        text = log.read_text()
+        # Each message and where it points, so that the job's log shows what was refused.
+        said = [
+            l.strip()
+            for l in text.splitlines()
+            if l.startswith("error") or l.startswith("warning") or l.lstrip().startswith("-->")
+        ][:12]
         result = f"{v} verified, {e} errors" if v is not None else "no summary"
         rows.append(f"| {probe.stem} | {result} | exit {code} | {' / '.join(said)} | {first} |")
         print(f"probe {probe.stem}: {result}, exit {code}, {s:.0f} s; {first}")

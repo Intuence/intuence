@@ -668,6 +668,11 @@ impl<T> HandleTable<T> {
                 });
                 proof {
                     lemma_count_prefix(before.slots@, self.slots@, before.slots@.len() as int);
+                    // The new slot is empty, so the count is the old one.
+                    assert(count_full(self.slots@, self.slots@.len() as int) == count_full(
+                        self.slots@,
+                        before.slots@.len() as int,
+                    ));
                 }
                 self.slots.len() - 1
             },
@@ -682,35 +687,41 @@ impl<T> HandleTable<T> {
             assert(self.slots@[index as int].entry is None);
         }
         let ghost mid = *self;
+        let ghost filled = Slot { generation: mid.slots@[index as int].generation, entry: Some((object, rights)) };
+        proof {
+            // The table once the slot is filled, proved before the slot is borrowed (no proof may
+            // read the slots while `get_mut`'s borrow lives): its count, its free list, and the
+            // handle's encoding.
+            let after = mid.slots@.update(index as int, filled);
+            lemma_count_update(mid.slots@, index as int, filled, mid.slots@.len() as int);
+            lemma_count_bound(after, after.len() as int);
+            assert forall|k: int| 0 <= k < mid.free@.len() implies (#[trigger] mid.free@[k] as int) < after.len()
+                && after[mid.free@[k] as int].entry is None by {
+                if before.free@.len() > 0 {
+                    assert(mid.free@[k] == before.free@[k]);
+                    assert(before.free@[k] != before.free@[before.free@.len() - 1]);
+                }
+            }
+            assert forall|i: int| 0 <= i < after.len() && (#[trigger] after[i]).entry is None
+                && after[i].generation < LAST_GENERATION implies mid.free@.contains(i as u32) by {
+                assert(i != index as int);
+                assert(i < before.slots@.len());
+                assert(before.slots@[i] == mid.slots@[i]);
+                assert(after[i] == mid.slots@[i]);
+                assert(before.free@.contains(i as u32));
+                let k = choose|k: int| 0 <= k < before.free@.len() && before.free@[k] == i as u32;
+                if before.free@.len() > 0 {
+                    assert(k != before.free@.len() - 1);
+                    assert(mid.free@[k] == i as u32);
+                }
+            }
+            lemma_join_spec(index, filled.generation);
+        }
         let Some(slot) = self.slots.get_mut(index) else {
             return Err((Error::Limit, object));
         };
         slot.entry = Some((object, rights));
         self.live += 1;
-        proof {
-            lemma_count_update(mid.slots@, index as int, self.slots@[index as int], mid.slots@.len() as int);
-            assert(self.slots@ == mid.slots@.update(index as int, self.slots@[index as int]));
-            lemma_count_bound(self.slots@, self.slots@.len() as int);
-            assert forall|k: int| 0 <= k < self.free@.len() implies (#[trigger] self.free@[k] as int)
-                < self.slots@.len() && self.slots@[self.free@[k] as int].entry is None by {
-                if before.free@.len() > 0 {
-                    assert(self.free@[k] == before.free@[k]);
-                    assert(before.free@[k] != before.free@[before.free@.len() - 1]);
-                }
-            }
-            assert forall|i: int| 0 <= i < self.slots@.len() && (#[trigger] self.slots@[i]).entry is None
-                && self.slots@[i].generation < LAST_GENERATION implies self.free@.contains(i as u32) by {
-                assert(i != index as int);
-                assert(before.slots@[i] == self.slots@[i]);
-                assert(before.free@.contains(i as u32));
-                let k = choose|k: int| 0 <= k < before.free@.len() && before.free@[k] == i as u32;
-                if before.free@.len() > 0 {
-                    assert(k != before.free@.len() - 1);
-                    assert(self.free@[k] == i as u32);
-                }
-            }
-            lemma_join_spec(index, self.slots@[index as int].generation);
-        }
         Ok(join(index, slot.generation))
     }
 }

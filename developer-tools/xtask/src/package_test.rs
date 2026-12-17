@@ -136,13 +136,13 @@ fn less_memory(name: &str) -> Vec<(String, String)> {
 /// The changes that give the machine [`BELOW_THE_BASELINE`] in place of each processor that the start file `name` can
 /// give it (QA's E3).
 fn below_the_baseline(name: &str) -> Vec<(String, String)> {
-    processors(name, |_| BELOW_THE_BASELINE.into())
+    each_processor(name, |_| BELOW_THE_BASELINE.into())
 }
 
 /// The changes that give the machine `to` of each processor that the start file `name` can give it, in place of that
 /// processor, each line in that file's own form: QEMU's software one, and in `start.sh` also KVM's (TASKS items 338
 /// and 374).
-fn processors(name: &str, to: impl Fn(&str) -> String) -> Vec<(String, String)> {
+fn each_processor(name: &str, to: impl Fn(&str) -> String) -> Vec<(String, String)> {
     let line = |cpu: &str| {
         if name == "start.cmd" {
             format!(" -cpu {cpu} ^\r\n")
@@ -701,7 +701,7 @@ impl Tester<'_> {
     /// 374). The loader's baseline does not hold SMAP, so the kernel starts and stops on it itself.
     fn ends_on_a_processor_without_smap(&self) -> Result {
         self.with_start_file(
-            &processors(START_FILE, |cpu| format!("{cpu},smap=off")),
+            &each_processor(START_FILE, |cpu| format!("{cpu},smap=off")),
             || {
                 self.ends_early(
                     "QEMU's processor without SMAP",

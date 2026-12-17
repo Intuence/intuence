@@ -37,7 +37,12 @@
 //! **Two more boots** are of a kernel with the panic boot's flag too ([`crate::panic_boot::boot_alpha`]): the first
 //! page is there, the kernel panics, and the report must be on the screen and not the page.
 //!
-//! `boot-matrix` runs it.
+//! **Two boots on processors below the baseline** ([`refused`]): the loader refuses each before it reads the kernel,
+//! and stays (ADR-0002 Amendment 9; TASKS item 373): its two closing lines come right under its reason, and for 15 s
+//! nothing comes after them, the firmware's shell least of all.
+//!
+//! `boot-matrix` runs it. `cargo xtask boot-loader-hold` ([`hold`]) reads such a refusal on past the firmware's
+//! 5-minute watchdog, in one job of `package.yml`.
 
 use alpha_package::emulator::Argument;
 use alpha_package::machine::{Processor, arguments};
@@ -168,7 +173,7 @@ pub(crate) fn boot(base: &Settings) -> Result {
     }
     crate::panic_boot::boot_alpha(base).map_err(|e| format!("boot-alpha: {e}"))?;
     println!(
-        "xtask: boot-alpha passed: the first page was on the screen with the checks that had ended; after the verdict a program's picture stayed for 8 s, with every pixel of the frame; then the last page said what the verdict says, and asked for a report under a hypervisor that does not say who it is; on a screen of 1920 by 1080 the record said that result and why each check failed; a processor without AVX2 and one without BMI2 were refused by the loader before it read the kernel; and a panic and a report that failed in its turn left the log on the screen"
+        "xtask: boot-alpha passed: the first page was on the screen with the checks that had ended; after the verdict a program's picture stayed for 8 s, with every pixel of the frame; then the last page said what the verdict says, and asked for a report under a hypervisor that does not say who it is; on a screen of 1920 by 1080 the record said that result and why each check failed; a processor without AVX2 and one without BMI2 were refused by the loader before it read the kernel, and it stayed, with its two closing lines under the reason and nothing after them for 15 s; and a panic and a report that failed in its turn left the log on the screen"
     );
     Ok(())
 }
@@ -285,9 +290,34 @@ const REFUSED_PROCESSORS: [(&str, &str); 2] = [("-avx2", "AVX2"), ("-bmi2", "BMI
 /// What the loader prints when it refuses a processor, up to what it lacks (`intuence_boot_uefi::baseline`).
 const LOADER_REFUSES: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing:";
 
+/// The two lines the loader writes under a refusal before it halts (ADR-0002 Amendment 9; TASKS item 373), as
+/// `intuence_boot_uefi::ending::CLOSING` has them, with no prefix. [`tests::the_closing_lines_are_the_loader_s`] holds
+/// them to the loader's source.
+const LOADER_CLOSING: [&str; 2] = [
+    "This start has stopped, for the reason above. Nothing more will happen here.",
+    "Close this window, or leave full screen. The start file then says what to do.",
+];
+
+/// How the loader's first line goes on after the product's name and version: once a start.
+const LOADER_BANNER: &str = " UEFI loader (build ";
+
+/// What the firmware writes when it goes on after its boot option returned: its boot manager's line, and its own
+/// shell's (QA's report 8, fault 1). After the loader's refusal none may come (TASKS item 373).
+const FIRMWARE_AFTER: [&str; 3] = ["BdsDxe: failed to start", "UEFI Interactive Shell", "Shell>"];
+
+/// How long a refused boot is read on after its last line: in QA's report 8 the firmware's shell began 2 s after the
+/// loader returned, and this is many times that (TASKS item 373).
+const REFUSED_QUIET: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How long `boot-loader-hold` reads on after its last line: the firmware's 5-minute watchdog (UEFI 2.11 §3.1.2), and
+/// 30 s more (TASKS item 373).
+const HOLD_QUIET: std::time::Duration = std::time::Duration::from_secs(330);
+
 /// The boot on a processor below the baseline, without `named`: the loader refuses it before it reads the kernel,
 /// so no line of the kernel's comes. The screen holds the firmware's console, which is not checked. The end of the
 /// loader's line is a stop line that every other boot fails on (TASKS item 338), and this one alone takes it out.
+/// The loader then stays (ADR-0002 Amendment 9; TASKS item 373): its two closing lines come right under its reason,
+/// and for [`REFUSED_QUIET`] nothing more comes, of the firmware's ([`FIRMWARE_AFTER`]) or of anyone's.
 fn refused(settings: &Settings, named: &'static str) -> Scenario {
     let mut scenario = boot_scenario(settings);
     scenario
@@ -298,26 +328,81 @@ fn refused(settings: &Settings, named: &'static str) -> Scenario {
         "intuence-boot: exiting boot services",
         "intuence-kernel: ",
     ]);
+    scenario.failures.extend(FIRMWARE_AFTER);
     Scenario {
         label: "the alpha's kernel on a processor the loader refuses",
         markers: vec![
             LOADER_REFUSES.into(),
             format!(" {named}"),
             STOP_LOADER_BASELINE.into(),
+            LOADER_CLOSING[0].into(),
+            LOADER_CLOSING[1].into(),
         ],
-        check: Some(|done, _| refused_before_the_kernel(&done.serial)),
-        quiet: Some(std::time::Duration::from_secs(2)),
+        check: Some(|done, _| refused_and_stayed(done)),
+        quiet: Some(REFUSED_QUIET),
         built: Some(target()),
         ..scenario
     }
 }
 
-/// Fails unless the loader said it refused the processor and nothing after it came from the kernel: no line of the
-/// kernel's, and the loader never read its image or left the firmware.
-fn refused_before_the_kernel(log: &str) -> Result {
-    if !log.contains(LOADER_REFUSES) {
-        return Err("the loader did not say it refused the processor".into());
+/// `cargo xtask boot-loader-hold` (TASKS item 373; ADR-0002 Amendment 9): the loader's refusal of a processor without
+/// AVX2, read on for [`HOLD_QUIET`], past the firmware's 5-minute watchdog. The machine must stay as the refusal left it:
+/// no reset, which under `-no-reboot` ends QEMU, so no second start of the loader, and nothing after its two closing
+/// lines. A loader that no longer disarms the watchdog fails here (the control C2). `package.yml` runs it in one job,
+/// where the loader changes; `boot-matrix` does not, for its time.
+pub(crate) fn hold(base: &Settings) -> Result {
+    let kernel = build()?;
+    let (missing, named) = REFUSED_PROCESSORS[0];
+    let old = Settings {
+        cpu: format!("{},{missing}", base.cpu),
+        ..base.clone()
+    };
+    let held = Scenario {
+        label: "the loader's refusal, held past the firmware's 5-minute watchdog",
+        quiet: Some(HOLD_QUIET),
+        check: Some(|done, _| held_past_the_watchdog(done)),
+        ..refused(base, named)
+    };
+    let began = std::time::Instant::now();
+    run_scenario(&held, &kernel, &old, None).map_err(|e| format!("boot-loader-hold: {e}"))?;
+    println!(
+        "xtask: boot-loader-hold passed: the loader refused a processor without {named}, wrote its two closing lines under the reason, and the machine stayed as it was for {} s after them, past the firmware's 5-minute watchdog, with no reset and no second start, in {:.0} s",
+        HOLD_QUIET.as_secs(),
+        began.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+/// The refused boot: QEMU did not reset the machine, which under `-no-reboot` ends it, and
+/// [`refused_before_the_kernel`] on its log.
+fn refused_and_stayed(done: &Completed) -> Result {
+    if done.exited {
+        return Err("QEMU exited by itself: under -no-reboot that is the machine resetting".into());
     }
+    refused_before_the_kernel(&done.serial)
+}
+
+/// [`refused_and_stayed`], and the loader started once: a second start is a reset that QEMU did not end.
+fn held_past_the_watchdog(done: &Completed) -> Result {
+    refused_and_stayed(done)?;
+    let starts = done.serial.matches(LOADER_BANNER).count();
+    if starts != 1 {
+        return Err(format!(
+            "the loader started {starts} times: the machine was reset"
+        ));
+    }
+    Ok(())
+}
+
+/// Fails unless the loader said it refused the processor and nothing after it came from the kernel: no line of the
+/// kernel's, and the loader never read its image or left the firmware. And it stayed (ADR-0002 Amendment 9; TASKS
+/// item 373): its two closing lines are the next ones after the line that refused, so "the reason above" is that
+/// line, and nothing but blank lines follows them, the firmware's own lines ([`FIRMWARE_AFTER`]) least of all.
+fn refused_before_the_kernel(log: &str) -> Result {
+    let lines: Vec<&str> = log.lines().map(str::trim_end).collect();
+    let Some(at) = lines.iter().position(|line| line.contains(LOADER_REFUSES)) else {
+        return Err("the loader did not say it refused the processor".into());
+    };
     for never in [
         "intuence-boot: read ",
         "intuence-boot: exiting boot services",
@@ -328,6 +413,22 @@ fn refused_before_the_kernel(log: &str) -> Result {
                 "the loader refused the processor, and the log still holds `{never}`"
             ));
         }
+    }
+    if let Some(after) = FIRMWARE_AFTER.iter().find(|after| log.contains(**after)) {
+        return Err(format!(
+            "the firmware went on after the loader's refusal: the log holds `{after}`"
+        ));
+    }
+    let rest: Vec<&str> = lines
+        .iter()
+        .skip(at + 1)
+        .copied()
+        .filter(|line| !line.is_empty())
+        .collect();
+    if rest != LOADER_CLOSING {
+        return Err(format!(
+            "after the loader's refusal the log has {rest:?}, and not its two closing lines alone"
+        ));
     }
     Ok(())
 }
@@ -1177,9 +1278,12 @@ mod tests {
                 [
                     LOADER_REFUSES.to_string(),
                     format!(" {named}"),
-                    STOP_LOADER_BASELINE.to_string()
+                    STOP_LOADER_BASELINE.to_string(),
+                    LOADER_CLOSING[0].to_string(),
+                    LOADER_CLOSING[1].to_string(),
                 ]
             );
+            assert_eq!(refused.quiet, Some(REFUSED_QUIET));
             // Every other boot fails on the loader's refusal; this one ends on it.
             assert!(!refused.failures.contains(&STOP_LOADER_BASELINE));
             assert!(
@@ -1192,19 +1296,71 @@ mod tests {
                 "intuence-boot: read ",
                 "intuence-boot: exiting boot services",
                 "intuence-kernel: ",
-            ] {
+            ]
+            .into_iter()
+            .chain(FIRMWARE_AFTER)
+            {
                 assert!(refused.failures.contains(&failure), "{failure}");
             }
         }
-        let refusal =
-            format!("{LOADER_REFUSES} AVX2; the kernel is not started\nBdsDxe: failed to start\n");
+        let reason = format!("{LOADER_REFUSES} AVX2; the kernel is not started\n");
+        let closing = format!("{}\n{}\n", LOADER_CLOSING[0], LOADER_CLOSING[1]);
+        let refusal = format!("{reason}{closing}");
         assert_eq!(refused_before_the_kernel(&refusal), Ok(()));
+        assert_eq!(refused_before_the_kernel(&format!("{refusal}\n\n")), Ok(()));
         assert!(refused_before_the_kernel("BdsDxe: failed to start\n").is_err());
         for after in [
             "intuence-boot: read \\EFI\\INTUENCE\\KERNEL.VNBF (1 bytes)\n",
             "intuence-kernel: anything\n",
+            // The firmware going on, as it did before TASKS item 373 (QA's report 8).
+            "BdsDxe: failed to start Boot0001\n",
+            "UEFI Interactive Shell v2.2\n",
+            "Shell> \n",
+            // Anything at all after the closing lines.
+            "intuence-boot: the firmware's watchdog could not be stopped (EFI_DEVICE_ERROR), so the machine goes back to the firmware\n",
         ] {
-            assert!(refused_before_the_kernel(&format!("{refusal}{after}")).is_err());
+            assert!(
+                refused_before_the_kernel(&format!("{refusal}{after}")).is_err(),
+                "{after}"
+            );
         }
+        // The control of check 1 (TASKS item 373): a refusal whose reason line was not written, with the closing lines
+        // under the loader's earlier lines, fails; so do the closing lines out of order, or one of them alone.
+        let no_reason = format!("intuence-boot: firmware EDK II, revision 0x00010000\n{closing}");
+        assert!(refused_before_the_kernel(&no_reason).is_err());
+        let between = format!("{reason}intuence-boot: something else\n{closing}");
+        assert!(refused_before_the_kernel(&between).is_err());
+        let swapped = format!("{reason}{}\n{}\n", LOADER_CLOSING[1], LOADER_CLOSING[0]);
+        assert!(refused_before_the_kernel(&swapped).is_err());
+        assert!(refused_before_the_kernel(&format!("{reason}{}\n", LOADER_CLOSING[0])).is_err());
+    }
+
+    /// The closing lines that the refused boots look for are the loader's own, as its source writes them (TASKS item 373),
+    /// so a change of words in the loader fails here and not in a boot.
+    #[test]
+    fn the_closing_lines_are_the_loader_s() {
+        let path = "boot/uefi/src/ending.rs";
+        let source = std::fs::read_to_string(crate::repo_root().join(path)).expect(path);
+        for line in LOADER_CLOSING {
+            assert!(source.contains(&format!("    \"{line}\",\n")), "{path} does not have {line:?}");
+        }
+        assert!(!LOADER_CLOSING.iter().any(|line| line.contains(LOADER_BANNER)));
+    }
+
+    /// The hold's check: the refused boot's, once a reset is seen by a second start of the loader.
+    #[test]
+    fn a_hold_fails_on_a_second_start_of_the_loader() {
+        let banner = format!("Intuence Operating System 0.1.0-dev{LOADER_BANNER}0)\n");
+        let once = format!(
+            "{banner}{LOADER_REFUSES} AVX2; the kernel is not started\n{}\n{}\n",
+            LOADER_CLOSING[0], LOADER_CLOSING[1]
+        );
+        assert_eq!(once.matches(LOADER_BANNER).count(), 1);
+        assert!(HOLD_QUIET > std::time::Duration::from_secs(5 * 60));
+        assert!(REFUSED_QUIET < HOLD_QUIET);
+        let twice = format!("{once}{once}");
+        assert_eq!(twice.matches(LOADER_BANNER).count(), 2);
+        // A second start puts its lines after the closing ones, which the refused boot's check refuses on its own.
+        assert!(refused_before_the_kernel(&twice).is_err());
     }
 }

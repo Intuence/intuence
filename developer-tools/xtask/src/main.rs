@@ -6637,6 +6637,7 @@ fn main() -> ExitCode {
         ["boot-late-ap"] => in_turn_with_settings("boot-late-ap", late_ap::boot),
         ["boot-typed-keys"] => in_turn_with_settings("boot-typed-keys", typed_keys::boot),
         ["boot-alpha"] => in_turn_with_settings("boot-alpha", alpha::boot),
+        ["boot-loader-hold"] => in_turn_with_settings("boot-loader-hold", alpha::hold),
         ["package"] => in_turn("package", package::run),
         ["package-test"] => in_turn_with_settings("package-test", package_test::run),
         ["run"] => in_turn_with_settings("run", run),

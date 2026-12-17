@@ -1,17 +1,17 @@
-# The control branch of TASKS item 149, `ci-control/t149` (the coordinating session's ruling and
-# the Founder session's, 2026-12-17, under owner item 440): Verus's job alone, started by a push to
-# this branch alone. The branch never lands and is never deleted, and its commits never enter the
-# draft pull request's branch. No other workflow file on it starts on a push to it.
+# The control branch of TASKS item 382, `ci-control/t382`, cut from `ci-control/t149` and on its
+# terms (the coordinating session's ruling of 2026-12-17, under owner items 440 and 571): Verus's
+# job alone, started by a push to this branch alone. The branch never lands and is never deleted,
+# and its commits never enter the work branch. No other workflow file on it starts on a push to it.
 #
 # The job is the draft pull request's `verus` job, with the same pinned actions, the same
 # `install-verus.sh` (Verus, Z3 and Verus's Rust by their pinned releases and digests) and the same
 # `verus.sh`, and with the probes' survey on (VERUS_SURVEY=1), which decides nothing. It reads the
 # repository only and uses no secrets.
-name: Verus control (TASKS item 149)
+name: Verus control (TASKS item 382)
 
 on:
   push:
-    branches: [ci-control/t149]
+    branches: [ci-control/t382]
 
 permissions:
   contents: read

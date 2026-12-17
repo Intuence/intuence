@@ -176,3 +176,151 @@ why: lemma_constants without its computation of MAX_HANDLES
     assert(MAX_HANDLES == 0xFF_FFFFusize) by (compute);
 --- new
 --- end
+
+# ---------------------------------------------------------------- trust, count and judge, as item 149's
+
+=== C382-T3 cheat
+why: an assume(false) in split's proof, which proves anything
+expect: not allowed with `--no-cheating`
+--- old
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+    }
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- new
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+        assume(false);
+    }
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- end
+
+=== C382-T4 cheat
+why: nospec::index's trusted body without the trusted mark
+expect: not allowed with `--no-cheating`
+--- old
+        #[verus::trusted]
+        #[verifier::external_body]
+        pub fn index(i: usize, len: usize) -> (r: Option<usize>)
+--- new
+        #[verifier::external_body]
+        pub fn index(i: usize, len: usize) -> (r: Option<usize>)
+--- end
+
+=== C382-T5 trust
+why: a second trusted body: an extra fact about the encoding, given without proof
+--- old
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- new
+#[verus::trusted]
+#[verifier::external_body]
+proof fn lemma_free_fact(h: u64)
+    ensures
+        h != 0,
+{
+}
+
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- end
+
+=== C382-T6 trust
+why: a new trusted-only item, SLOT_BITS, that the closed trusted-only list does not name
+--- old
+pub const SLOT_BITS: u32 = 24;
+--- new
+#[verus::trusted]
+pub const SLOT_BITS: u32 = 24;
+--- end
+
+=== C382-T7 trust
+why: nospec::index's trusted promise widened, so that it answers Some for every index
+--- old
+                i < len ==> r == Some(i),
+                i >= len ==> r is None,
+--- new
+                r == Some(i),
+--- end
+
+=== C382-T8 trust
+why: the Typed trait's promise, assumption 2(a), taken away, so that object_type may answer anything
+--- old
+    fn object_type(&self) -> (r: u32)
+        ensures
+            r == self.spec_type(),
+    ;
+--- new
+    fn object_type(&self) -> (r: u32);
+--- end
+
+=== C382-C1 count
+why: a function outside the verus! block, which Verus never sees
+--- old
+} // verus!
+--- new
+} // verus!
+
+pub fn outside(h: u64) -> bool {
+    h != 0
+}
+--- end
+
+=== C382-C2 count
+why: a proof function taken away, lemma_split_join, its two uses proved inline: the proof still holds, and the total stays 48, one lemma and its query gone and two queries come
+--- old
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+/// split name different slots, or different generations.
+proof fn lemma_split_join(h: u64)
+    requires
+        (h >> 40u64) != 0,
+    ensures
+        h == (((h >> 40u64) << 40u64) | (h & 0xFF_FFFF_FFFFu64)),
+{
+    assert(h == (((h >> 40u64) << 40u64) | (h & 0xFF_FFFF_FFFFu64))) by (bit_vector);
+}
+--- new
+--- end
+--- old
+    lemma_split_join(h1);
+    lemma_split_join(h2);
+--- new
+    assert(h1 == (((h1 >> 40u64) << 40u64) | (h1 & 0xFF_FFFF_FFFFu64))) by (bit_vector);
+    assert(h2 == (((h2 >> 40u64) << 40u64) | (h2 & 0xFF_FFFF_FFFFu64))) by (bit_vector);
+--- end
+
+=== C382-C3 count
+why: an extra proof function that Verus verifies, which the list does not hold: nothing joins the proof unreviewed
+--- old
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- new
+/// A lemma the list does not hold.
+proof fn lemma_unlisted(c: u64)
+    requires
+        c < 64,
+    ensures
+        c + 1 <= 64,
+{
+}
+
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- end
+
+=== C382-J1 miss
+why: T3's assume(false) beside a type error, which fails the copy for another reason: the cheat rule must not count it as caught
+expect: not allowed with `--no-cheating`
+--- old
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+    }
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- new
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+        assume(false);
+    }
+    let broken: u64 = true;
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- end

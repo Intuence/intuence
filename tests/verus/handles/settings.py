@@ -57,11 +57,13 @@ def pinned(code, c):
     problems = []
     heads = [m.start() for m in re.finditer(r"\bpub\s+fn\s+index\s*\(", code)]
     if len(heads) != 1 or c.squeezed(code[heads[0] : code.find("{", heads[0])]) != c.squeezed(INDEX_HEAD):
-        problems.append("`nospec::index`'s trusted promise is not once and exactly as reviewed")
+        at = ", ".join(f"line {c.line_of(code, h)}" for h in heads) or "nowhere"
+        problems.append(f"`nospec::index`'s trusted promise is not once and exactly as reviewed ({at})")
     starts = [m.start() for m in re.finditer(r"\bpub\s+trait\s+Typed\s*\{", code)]
     spans = [c.body_span(code, s) for s in starts]
     if len(starts) != 1 or spans[0] is None or c.squeezed(code[starts[0] : spans[0][1]]) != c.squeezed(TYPED):
-        problems.append("the `Typed` trait, assumption 2(a), is not once and exactly as reviewed")
+        at = ", ".join(f"line {c.line_of(code, s)}" for s in starts) or "nowhere"
+        problems.append(f"the `Typed` trait, assumption 2(a), is not once and exactly as reviewed ({at})")
     if re.search(r"\btrait\s+(?!Typed\b)\w+", code):
         problems.append("a trait other than `Typed`, whose promises would be assumptions too")
     return problems

@@ -202,12 +202,16 @@ impl<'a> FrameAllocator<'a> {
     }
 
     /// Whether `frame` is free.
+    ///
+    /// Here and in [`Self::allocate_run`] and [`Self::free_run`] the code tests options with
+    /// `matches!` and searches with loops, not with `is_some_and` or `find`: Verus, which proves a
+    /// copy of these methods, knows nothing of what those return (TASKS item 149, D1).
     fn is_free(&self, frame: u64) -> bool {
         frame < self.frames
-            && self
-                .bitmap
-                .get((frame / BITS) as usize)
-                .is_some_and(|w| w & (1 << (frame % BITS)) == 0)
+            && matches!(
+                self.bitmap.get((frame / BITS) as usize),
+                Some(w) if w & (1 << (frame % BITS)) == 0
+            )
     }
 
     /// Whether the frame at `addr` is allocatable and free right now.
@@ -234,20 +238,20 @@ impl<'a> FrameAllocator<'a> {
         }
         let align = align.max(1);
         let mut start = align;
-        while start
-            .checked_add(count)
-            .is_some_and(|end| end <= self.frames)
-        {
-            match (start..start + count).find(|&f| !self.is_free(f)) {
-                None => {
-                    for frame in start..start + count {
-                        self.set_free(frame, false);
-                    }
-                    return Some(start * FRAME);
-                }
-                // Restart after the used frame, rounded up to the alignment.
-                Some(used) => start = (used + 1).div_ceil(align) * align,
+        while matches!(start.checked_add(count), Some(end) if end <= self.frames) {
+            // The run's first used frame, or its end if every frame is free.
+            let mut used = start;
+            while used < start + count && self.is_free(used) {
+                used += 1;
             }
+            if used == start + count {
+                for frame in start..start + count {
+                    self.set_free(frame, false);
+                }
+                return Some(start * FRAME);
+            }
+            // Restart after the used frame, rounded up to the alignment.
+            start = (used + 1).div_ceil(align) * align;
         }
         None
     }
@@ -268,11 +272,16 @@ impl<'a> FrameAllocator<'a> {
         if first == 0 || end > self.frames {
             return Err(FrameError::OutOfRange(addr));
         }
-        if let Some(frame) = (first..end).find(|&f| !self.allocatable(f)) {
-            return Err(FrameError::NotAllocatable(frame * FRAME));
+        // Every frame is checked for each fault, the lowest named, before any is freed.
+        for frame in first..end {
+            if !self.allocatable(frame) {
+                return Err(FrameError::NotAllocatable(frame * FRAME));
+            }
         }
-        if let Some(frame) = (first..end).find(|&f| self.is_free(f)) {
-            return Err(FrameError::DoubleFree(frame * FRAME));
+        for frame in first..end {
+            if self.is_free(frame) {
+                return Err(FrameError::DoubleFree(frame * FRAME));
+            }
         }
         for frame in first..end {
             self.set_free(frame, true);

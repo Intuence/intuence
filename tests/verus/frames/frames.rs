@@ -573,10 +573,13 @@ impl<'a> FrameAllocator<'a> {
         f != 0 && owned(self.regions@, self.reclaimed, self.reserved@, self.kept@, self.kept_count, f)
     }
 
-    /// I1, cover: a bit for every frame, and every frame's address within 64 bits.
+    /// I1, cover: a bit for every frame, and every frame's address within 64 bits. The bitmap's
+    /// length fits a `usize`, as every slice's does, so that a word's index cast to `usize` is
+    /// exact.
     pub closed spec fn cover(&self) -> bool {
         &&& self.frames as int * 4096 <= u64::MAX as int
         &&& self.frames as int <= self.bitmap@.len() * 64
+        &&& self.bitmap@.len() <= usize::MAX as int
     }
 
     /// I1 and I2, accounting: `free` counts the free frames.
@@ -963,7 +966,7 @@ impl<'a> FrameAllocator<'a> {
                 align <= start,
                 start % align == 0,
                 forall|s: int| 0 < s < start && s % (align as int) == 0 && s + count as int <= self.frames as int ==> !#[trigger] run_free(self.bitmap@, self.frames as int, s, count as int),
-            decreases self.frames as int - start as int,
+            decreases self.frames as int + align as int - start as int,
         {
             // The run's first used frame, or its end if every frame is free.
             let mut used = start;
@@ -980,6 +983,9 @@ impl<'a> FrameAllocator<'a> {
             if used == start + count {
                 proof {
                     lemma_bits_none(self.bitmap@, start as int, true);
+                    assert forall|f: int| start as int <= f < start as int + count as int implies #[trigger] free_in(old(self).bitmap@, self.frames as int, f) by {
+                        assert(self.is_free_spec(f));
+                    }
                 }
                 for frame in start..start + count
                     invariant
@@ -1127,6 +1133,9 @@ impl<'a> FrameAllocator<'a> {
             proof {
                 lemma_free_after(old(self).bitmap@, self.bitmap@, self.frames as int, first as int, frame as int, false, frame as int);
                 assert(!old(self).is_free_spec(frame as int));
+                assert(old(self).a(frame as int));
+                assert(self.a(frame as int));
+                assert(!self.is_free_spec(frame as int));
             }
             let ghost before = self.bitmap@;
             self.set_free(frame, true);

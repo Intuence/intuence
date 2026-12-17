@@ -524,11 +524,19 @@ def main():
     if not copy_ok:
         failed.append("the copy")
 
-    # Verus's own account of what it verified, by name, for the count's next form.
-    *_, raw = run_verus(copy, out / "copy-json.txt", extra=("--output-json",))
-    start = raw.find("{")
+    # Verus's own account of what it verified, by name, for the count's next form: its standard
+    # output alone, which holds the JSON, apart from its messages.
+    proc = subprocess.run(
+        [os.environ["VERUS"], "--crate-type=lib", "--no-cheating", "--output-json", str(copy)],
+        cwd=os.environ.get("RUNNER_TEMP", "/tmp"),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=RUN_TIMEOUT,
+    )
+    (out / "copy-json.txt").write_text(proc.stdout + "\n---- stderr\n" + proc.stderr)
     try:
-        account = json.loads(raw[start : raw.rfind("}") + 1]) if start >= 0 else None
+        account = json.loads(proc.stdout)
     except ValueError:
         account = None
     if isinstance(account, dict):

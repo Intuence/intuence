@@ -199,7 +199,7 @@ fn outside() -> u64 {
 
 === C149-T4 cheat
 why: a verified method, claim, calls the external kept(), which only allocatable's trusted body may
-expect: external|not supported|cannot call
+expect: cannot use function `\S*::FrameAllocator::kept` which is ignored because it is either declared outside the verus! macro or it is marked as `external`
 --- old
         self.set_free(addr / FRAME, false);
         true
@@ -211,13 +211,14 @@ expect: external|not supported|cannot call
 
 === C149-T5 cheat
 why: a verified method, free, calls the external reserved_frames(), which only allocatable's trusted body may
-expect: external|not supported|cannot call
+expect: cannot use function `\S*::reserved_frames` which is ignored because it is either declared outside the verus! macro or it is marked as `external`
 --- old
         if frame >= self.frames || frame == 0 {
             return Err(FrameError::OutOfRange(addr));
         }
 --- new
-        if frame >= self.frames || frame == 0 || reserved_frames(frame, 1).is_empty() {
+        let _ = reserved_frames(frame, 1);
+        if frame >= self.frames || frame == 0 {
             return Err(FrameError::OutOfRange(addr));
         }
 --- end

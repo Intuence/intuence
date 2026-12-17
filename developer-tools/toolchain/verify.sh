@@ -21,7 +21,7 @@
 
 set -u
 
-EXPECTED="1.100.0"
+EXPECTED="1.100.1"
 TARGETS="x86_64-unknown-none x86_64-unknown-uefi x86_64-unknown-linux-gnu"
 COMPONENTS="rustfmt clippy rust-src llvm-tools"
 

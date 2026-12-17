@@ -104,7 +104,7 @@ default-members = [
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.100.1"
 publish = false
 # No `version` here or in any member, on purpose: the release identity lives only in
 # `intuence-version.toml` and reaches code through the generated `intuence-version` crate

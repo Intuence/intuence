@@ -86,7 +86,7 @@ A first test build, for anyone with QEMU on a Mac, Linux or Windows computer, is
 ## Build it from source
 
 You need:
-- **rustup.** [`rust-toolchain.toml`](rust-toolchain.toml) selects the pinned toolchain, Rust 1.100.0.
+- **rustup.** [`rust-toolchain.toml`](rust-toolchain.toml) selects the pinned toolchain, Rust 1.100.1.
 - **QEMU with its EDK2 x86-64 firmware.** CI builds QEMU 11.1.3, and the boot checks are written against what that version prints. On macOS, `brew install qemu`.
 
 The project is developed on macOS on Apple Silicon. CI builds and boots it on Linux, and compares the images a macOS host builds with the Linux host's.

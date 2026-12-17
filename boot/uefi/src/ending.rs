@@ -116,16 +116,9 @@ impl Refusal {
 }
 
 /// Writes [`CLOSING`] under the reason that `said` shows was written, once `disarmed` shows that
-/// nothing is left to reset the machine.
-///
-/// ```
-/// // With both: a reason written, and the call's answer.
-/// use intuence_boot_uefi::{ending::{Ending, Said, close, ending}, uefi::Status};
-/// let mut out = String::new();
-/// let said = Said::write(&mut out, format_args!("intuence-boot: a reason")).unwrap();
-/// let Ending::Stay(disarmed) = ending(Some(Status::SUCCESS)) else { unreachable!() };
-/// close(&mut out, &said, &disarmed);
-/// ```
+/// nothing is left to reset the machine. Its refusal below is shown by the control
+/// `closing-lines-without-the-disarm` (`cargo xtask doctest-controls`), which takes the third
+/// argument away and so would break any doctest that passes one.
 ///
 /// ```compile_fail
 /// // Not without a `Disarmed`, which only `ending` makes.

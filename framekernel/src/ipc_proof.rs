@@ -1434,7 +1434,11 @@ fn memory_change_steps() -> Vec<Step> {
         ),
         unmap("unmap", own, HOSTILE_FIXED, PAGE, OK),
         unmap("unmap again", own, HOSTILE_FIXED, PAGE, invalid),
+        // The object's three handles, so that its page comes back to the quota of two pages
+        // before the two-page object of the user half's top is made.
         close("", h(HOSTILE_OBJECT), OK),
+        close("", h(HOSTILE_NO_MAP), OK),
+        close("", h(HOSTILE_NO_WRITE), OK),
         step(
             "",
             sys::MEMORY_OBJECT_CREATE,

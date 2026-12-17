@@ -4140,7 +4140,7 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 
 | # | Question | Answer |
 |---|---|---|
-| 559, answered | Keep MIT OR Apache-2.0 for now, and revisit the licence, with copyright registration in India, before the first public release, with your attorney? | **"Keep MIT/Apache"** |
+| 559, answered | Keep MIT OR Apache-2.0 for now, and take the copyright questions to your attorney? | **"Keep MIT/Apache"** |
 
 - **What it records:** item 21's choice stands, reaffirmed. Copyright in AI-written code is uncertain and differs by country; the licence and an Indian copyright registration are reviewed with your attorney around the first public release, together with the trademark and the signing key. You reply to the sponsor personally.
 - **Checked against:** `CLAUDE.md`'s header and §6; items 21 and 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.

@@ -1,6 +1,6 @@
 # Try Intuence Operating System's alpha: a guide for testers
 
-**There is nothing to download yet,** and no date is set. When there is, the address and the file's checksum will stand here.
+**There is nothing to download yet,** and no date is set. When there is, the address, the file's SHA-256 and the lines that fetch and check it will stand here.
 
 With QEMU already on your computer, the whole test should take less than ten minutes. If you need longer, please tell us, because then this page has a fault. Read only the lines for your own system, and "Report a fault" only if you have one.
 
@@ -12,7 +12,7 @@ A **development snapshot, build 0**, of a new operating system: an early test ve
 
 - **Use it only in QEMU.** It has never fully started elsewhere.
 - **Keep its files in the folder you unpack them to.** Never copy them to the partition a computer starts from, its EFI system partition. Copied over that computer's own `EFI\BOOT\BOOTX64.EFI`, this version's boot file could start it on that computer, or stop the computer from starting its own system.
-- **Start it only with its start file, and do not change QEMU's command,** for example to connect the machine to your own network. Its network is QEMU's own private one, and nothing outside QEMU takes part in it. The system's network check runs inside its kernel, so with another command it would talk to a real network from there.
+- **Start it only with its start file, and do not change QEMU's command,** for example to connect the machine to your own network. Its network is QEMU's own private one, and nothing outside QEMU takes part in it. Its network check runs only on QEMU's own network. On any other, the last page says of it: "Not checked. Not QEMU's own network, so it sent nothing more."
 - **Never use it for real data.**
 - **AI tools wrote almost all of it. No person has reviewed the code line by line.** The [statement of authorship](AUTHORSHIP.md) says more.
 - **It trusts a test key that anyone can sign with.** The key's secret part is public, in the project's repository, so anyone could make a file that this build accepts. That is why it is a development snapshot and not a release: a release waits for the project's own keys. To check your copy, compare the file's SHA-256 with the published one.
@@ -50,27 +50,30 @@ On another Linux the packages have other names. You need QEMU for x86-64 with it
 
 ## Start it
 
-### 1. Check the ZIP file
+### 1. Get it, and let your computer check it
 
-Work out its SHA-256, and compare it with the one at the top of this page. A different number means a damaged or different file: do not start it.
+The lines to paste will stand here once the file is published: for macOS in Terminal, for Linux in a terminal, and for Windows in PowerShell. With them your computer makes a folder `intuence-test` in your home folder, fetches the ZIP file, compares its SHA-256 with the published one, and unpacks it only if they are the same. They end with one of two lines:
+
+- "This is the published file, and it is unpacked. You can start it."
+- "Do NOT start it. This is not the published file, or it did not arrive whole." Then do not start it.
+
+**If macOS asks whether Terminal may access a folder,** such as Downloads, you can allow it, here and in step 2. The start file changes nothing outside its own folder. If you do not want that, or have already refused, move the ZIP file or the unpacked folder into your home folder and go on there.
+
+**A folder and no ZIP file?** Your browser may have unpacked it after the download, as Safari does. For a folder that your browser unpacked, there is one line for macOS and Linux. It compares `MANIFEST.txt` with its published SHA-256, and each file that `MANIFEST.txt` names with it. It ends with "The published files are all here and unchanged, so you can start it. Nothing else in the folder was checked." or with "Do NOT start it. A file in this folder is missing, damaged or not the published one."
+
+**A ZIP file you got another way:** work out its SHA-256, and compare it with the published one. A different number means a damaged or different file: do not start it.
 
 - **On a Mac,** open the Terminal app. Type `shasum -a 256` and a space, drag the ZIP file into the window, click in that window and press Enter.
 - **On Linux,** do the same with `sha256sum`.
 - **On Windows,** open Command Prompt. Type `certutil -hashfile` and a space, drag the ZIP file into the window, and click in that window. Type a space and `SHA256`, and press Enter.
 
-**If macOS asks whether Terminal may access a folder,** such as Downloads, you can allow it, here and in step 3. The start file changes nothing outside its own folder. If you do not want that, or have already refused, move the ZIP file or the unpacked folder into your home folder and go on there.
+Then unpack the whole ZIP file: it does not start from inside it. On Windows, right-click the file and choose Extract All.
 
-**A folder and no ZIP file?** [Safari unpacks ZIP files](https://support.apple.com/guide/safari/download-items-from-the-web-sfri40598/mac) after it downloads them. To keep the ZIP file, choose Safari > Settings, click General, and turn off [Open "safe" files after downloading](https://support.apple.com/guide/safari/general-ibrw1072/mac). Then download it again. You can turn the setting on again afterwards.
+### 2. Start it
 
-### 2. Unpack the whole ZIP file
-
-It does not start from inside it. On Windows, right-click the file and choose Extract All.
-
-### 3. Start it
+**If you used the lines above,** paste the line for your system under "start it". It starts the package in the folder that they unpacked: with `sh start.sh` on macOS and Linux, and with `start.cmd` in PowerShell. Otherwise, start it as follows.
 
 **On a Mac,** open the Terminal app. Type `sh` and a space, drag the file `start.sh` into the window, click in that window and press Enter.
-
-**You can leave `start.command` alone.** A double-click on it does the same, but macOS will probably refuse it, because it does not know who made the file. Then use the Terminal, and change no setting of macOS for it. If macOS offers to move the file to the Bin, do not: without it the package counts as damaged.
 
 **On Linux,** open a terminal in the folder, type `sh start.sh` and press Enter.
 
@@ -83,19 +86,17 @@ If something is missing, the start file says what it is and does not start the s
 
 ## What you will see
 
-1. **A few lines of text in the first window:** the limits above, your QEMU's version, and which processor is used. Leave that window open, because the result comes there too.
+1. **A few lines of text in the first window:** its own four limits, your QEMU's version, and which processor is used. Leave that window open, because the result comes there too.
 2. **A second window opens.** After some technical lines, it shows the first page: what this is, and how to leave.
-   - **On a Mac** you can make it larger: choose Zoom To Fit in its View menu, and then change its size.
-   - **On Linux and Windows,** with the QEMU named above, it is about 1280 by 825 pixels. If your screen is smaller, click in the window and press Ctrl, Alt and the minus key together: each time it gets smaller. The lines at the bottom, with the dots, must be in sight.
-3. **Six rows of dots grow under the text.** Each dot is a check that passed. An X is one that failed. A question mark is a check that could not be measured, because the computer had too much else to do at the time. It is not counted as passed, and the last page asks you to report it. The window can go black for a moment while a check uses the screen.
+   - **On a Mac,** to see it fill your screen, close that window and start it again, with `--full-screen` after `start.sh`. In full screen, a Mac hides the window's buttons, so the start file first says how to leave: press Command and Tab to come back to Terminal, and then Control and C. Please do not click the window's green button: it does not make the page larger, and it hides the window's buttons.
+   - **On Linux and Windows,** with the QEMU named above, it is about 1280 by 825 pixels inside. Click in the window and press Ctrl, Alt and the plus key together to make it larger, or the minus key to make it smaller: a screen of 1366 by 768 needs it smaller. The first window says so where that works. The lines at the bottom, with the dots, must be in sight.
+3. **Six rows of dots grow under the text.** Each dot is a check that passed. An X is one that failed. A question mark means not measured or not checked. A check is not measured when the computer had too much else to do at the time, and not checked when the network was not QEMU's own. Neither is counted as passed, and the last page asks you to report it. A start on an idle computer may measure it. The window can go black for a moment while a check uses the screen.
 4. **A sunset over water fills the window for about 8 seconds.** It is a test picture, and nothing in it can be clicked.
 5. **The last page is the result, and it stays.** Read it, then close the window. The first window then shows the result once more.
 
 **That is the whole test.** If it went as this page says, you need not report anything.
 
 **How long it takes:** half a minute to a minute on the Mac where it was measured, with an Apple M1 Max. A slower computer needs longer.
-
-This build still shows the project's earlier names: Intuence Operating System on its pages and in the name of its log file, and Intuence Operating System in the technical lines, the full record and the report form. They are the same system.
 
 ### If it does not get that far
 
@@ -108,8 +109,10 @@ In both cases close the window, copy `intuence-log.txt` to another folder, and [
 
 **One is, and with KVM on Linux there can be two.**
 
-- **On a Mac and on Windows,** a normal start shows one X, in the row "Processors", and the last page has the line `FAILED: speculation controls`.
-- **On Linux,** look at the line "Processor:" in the terminal. With KVM, a normal start shows one X in the row "Disk and network", and the last page has the line `FAILED: remapped I/O APIC`. It can show a second X in the row "Processors", with the line `FAILED: speculation controls`. Without KVM it is as on a Mac.
+- **On a Mac and on Windows,** a normal start shows one X, in the row "Processors", and the last page has the line `FAILED: speculation controls (expected here)`.
+- **On Linux,** look at the line "Processor:" in the terminal. With KVM, a normal start shows one X in the row "Disk and network", and the last page has the line `FAILED: remapped I/O APIC (expected here)`. It can show a second X in the row "Processors", with the line `FAILED: speculation controls (expected here)`. Without KVM it is as on a Mac.
+
+The result line then ends "as expected here." Then there is nothing to report.
 
 **The "speculation controls"** keep one program from learning another's secrets by timing. QEMU's software processor, which every Mac and every Windows PC uses here, has none of them, so the check always fails there.
 
@@ -117,9 +120,9 @@ In both cases close the window, copy `intuence-log.txt` to another folder, and [
 
 With either, the full record calls the result "degraded".
 
-**Please report any other X,** also `FAILED: network card`. The start file makes its own network inside QEMU, and yours has no part in it. Only a start on another network setup, with a QEMU command of your own, shows that check as failed, and that is expected for now. This page asks you not to start it that way. Without KVM, so on every Mac and every Windows PC, please report `FAILED: remapped I/O APIC` too: there it should pass.
+**Please report any other X,** also `FAILED: network card`. The start file makes its own network inside QEMU, and yours has no part in it. A start on another network, with a QEMU command of your own, shows a ? in the row "Disk and network", and the last page has the line `NOT CHECKED: network card`: "Not checked. Not QEMU's own network, so it sent nothing more." This page asks you not to start it that way. Without KVM, so on every Mac and every Windows PC, please report `FAILED: remapped I/O APIC` too: there it should pass.
 
-If the first window says that your computer was probably busy or slow, you need not report that.
+If the first window says under the result that your computer was probably busy or slow, so some checks took longer, you need not report that: it is no fault. If it says so of a start that ended early, close other programs and start it again: each start is a new one. Report it only if it happens again, and keep `intuence-log.txt` for that.
 
 ## Leave it, and remove it
 
@@ -141,7 +144,7 @@ Please report it if:
 
 **Keep the file `intuence-log.txt`.** It is in the folder you unpacked, and says how far the start came. The next start renames it to `intuence-log-before.txt`, and the one after that replaces it. So copy it to another folder before you try again.
 
-**What is in it:** what the system said while it started, the date and time, and which processor it was given. On Linux that can be your computer's own: its maker, its model numbers and its speed. Its network addresses are QEMU's own, and can stay. It should hold no name and no file of yours. Please look through it before you send it, because **a report is public.**
+**What is in it:** what the system said while it started, the date and time, and which processor it was given. On Linux that can be your computer's own: its maker, its model numbers and its speed. The form asks you to leave out network addresses. The ones in this log are QEMU's own, the same on every computer, so you can leave them in. It should hold no name and no file of yours. Please look through it before you send it, because **a report is public.**
 
 **Where:** the [bug report form](https://github.com/vighnesha-os/intuence/issues/new?template=bug_report.yml) on GitHub, for which you need a free account. The form was made for programmers, so this is what to write:
 
@@ -149,9 +152,9 @@ Please report it if:
 |---|---|
 | Title | A few words after "Bug:" |
 | What happened | What you saw, and what you expected. **Then drag `intuence-log.txt` into this field** |
-| How to reproduce it | "Double-click", or "sh start.sh". Leave out the folders before the file's name: they can hold your own name |
+| How to reproduce it | "sh start.sh", or on Windows "double-click start.cmd". Leave out the folders before the file's name: they can hold your own name |
 | Source revision | The long number after "commit" in the second line of `MANIFEST.txt` |
-| Where it ran | "QEMU, software processor (TCG)" on a Mac and on Windows. On Linux, the line "Processor:" in the terminal says which: KVM or software |
+| Where it ran | "QEMU, software processor (TCG)" on a Mac and on Windows. On Linux, the line "Processor:" in the terminal says which: choose "QEMU under KVM" or "QEMU, software processor (TCG)" |
 | Environment details | Your system and its version, and your QEMU's version, which the first window shows. Leave out `rustc` |
 | Output | If it did not start, the text in the first window. It can name your folders, and so your user name: take that out first |
 

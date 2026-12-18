@@ -13,6 +13,11 @@
 //!   own tests and the gates that read the folder or decide the run, [`SITE_STEPS`]. That list is
 //!   the gates' own account of what reads the folder. A gate added later that reads it must be
 //!   added to the list by hand: nothing here can see that it reads the folder.
+//! - **Verus's job** ([`VERUS_JOB`]; TASKS item 149, the Founder session's ruling of 2026-12-17
+//!   under owner item 440) runs only when a file its proofs rest on changed ([`VERUS_PATHS`]),
+//!   whatever the kind: `changes` answers `verus`. It may be skipped only when none did; a skip when
+//!   one did is refused ([`verus_refusals`]). What it cannot be told apart from a skipped change of
+//!   those files is a change it cannot list, so then it must run.
 //! - **On a pull request the judge is built from the tip of the branch merged into**
 //!   (`.github/ci/merge-rule.sh`), so a change to this file judges the next pull request, not its
 //!   own.
@@ -97,6 +102,20 @@ fn kind(change: Change<'_>, git: Git<'_>) -> Kind {
 /// The kind of `change`, if it is documents only or the public index's files only; or why that
 /// cannot be said.
 fn short_kind(change: Change<'_>, git: Git<'_>) -> Result<Kind> {
+    files_kind(&changed_files(change, git)?)
+}
+
+/// Whether `change` holds a file Verus's proofs rest on ([`VERUS_PATHS`]). A change that cannot
+/// be listed is taken to hold one, so that the proofs run.
+fn verus(change: Change<'_>, git: Git<'_>) -> bool {
+    changed_files(change, git)
+        .and_then(|raw| holds_verus_path(&raw))
+        .unwrap_or(true)
+}
+
+/// The files `change` changed since its merge base, `git diff-tree --raw -z`'s output; or why
+/// they cannot be listed.
+fn changed_files(change: Change<'_>, git: Git<'_>) -> Result<Vec<u8>> {
     let Change {
         event,
         into,
@@ -142,7 +161,7 @@ fn short_kind(change: Change<'_>, git: Git<'_>) -> Result<Kind> {
     }
     // `--no-renames`: a renamed file is then a deletion and an addition, and both paths are
     // judged. `diff-tree` reads no setting of the user's that could change the list.
-    let raw = git(&[
+    git(&[
         "diff-tree",
         "-r",
         "--raw",
@@ -152,8 +171,47 @@ fn short_kind(change: Change<'_>, git: Git<'_>) -> Result<Kind> {
         from,
         head,
     ])
-    .ok_or_else(|| format!("git could not list the files changed from {from} to {head}"))?;
-    files_kind(&raw)
+    .ok_or_else(|| format!("git could not list the files changed from {from} to {head}"))
+}
+
+/// The files Verus's proofs rest on (TASKS item 149): the copy and its checks, the real code the
+/// copy is of, the job's two scripts, and the workflow that holds the job. A path that ends in `/`
+/// names the files under it.
+const VERUS_PATHS: &[&str] = &[
+    "tests/verus/",
+    "framekernel/frame/src/frames.rs",
+    ".github/ci/install-verus.sh",
+    ".github/ci/verus.sh",
+    CI,
+];
+
+/// Whether `path` is one of [`VERUS_PATHS`].
+fn is_verus_path(path: &str) -> bool {
+    VERUS_PATHS.iter().any(|p| match p.strip_suffix('/') {
+        Some(folder) => path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.len() > 1 && rest.starts_with('/')),
+        None => path == *p,
+    })
+}
+
+/// Whether `raw`, `git diff-tree --raw -z`'s output, lists a file of [`VERUS_PATHS`]; or what
+/// cannot be read.
+fn holds_verus_path(raw: &[u8]) -> Result<bool> {
+    const CUT: &str = "git's list of the changed files is cut short";
+    if raw.is_empty() {
+        return Ok(false);
+    }
+    let mut fields = raw.strip_suffix(b"\0").ok_or(CUT)?.split(|byte| *byte == 0);
+    while let Some(entry) = fields.next() {
+        std::str::from_utf8(entry).map_err(|_| "git's list is not text")?;
+        let path = fields.next().ok_or(CUT)?;
+        let path = std::str::from_utf8(path).map_err(|_| "a changed file's path is not UTF-8")?;
+        if is_verus_path(path) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `text` is a commit's name in full.
@@ -252,18 +310,22 @@ enum Runs {
     UnlessSite,
     /// On the public index's files alone (TASKS item 358).
     ForSite,
+    /// On a change that holds a file of [`VERUS_PATHS`], whatever its kind (TASKS item 149). By
+    /// kind alone it may be skipped; [`verus_refusals`] holds it to the paths.
+    ForVerus,
     /// After every other job, whatever they did: the required check.
     Last,
 }
 
 impl Runs {
-    /// Whether a job that runs so runs on a change of `kind`.
+    /// Whether a job that runs so runs on a change of `kind`, whatever files it holds.
     fn on(self, kind: &Kind) -> bool {
         match self {
             Runs::Always | Runs::Last => true,
             Runs::UnlessShort => matches!(kind, Kind::Code(_)),
             Runs::UnlessSite => !matches!(kind, Kind::Site(_)),
             Runs::ForSite => matches!(kind, Kind::Site(_)),
+            Runs::ForVerus => false,
         }
     }
 }
@@ -289,8 +351,12 @@ const JOBS: &[(&str, Runs)] = &[
     ("supply-chain", Runs::UnlessShort),
     ("audits", Runs::UnlessShort),
     ("aml-oracle", Runs::UnlessShort),
+    (VERUS_JOB, Runs::ForVerus),
     (LAST, Runs::Last),
 ];
+
+/// The id of Verus's job (TASKS item 149).
+const VERUS_JOB: &str = "verus";
 
 /// The id of the required check's job.
 const LAST: &str = "merge-rule";
@@ -352,6 +418,17 @@ fn refusals(kind: &Kind, results: &[(String, String)]) -> Vec<String> {
     refused
 }
 
+/// Why Verus's job does not pass, when `verus` says whether the change holds a file of
+/// [`VERUS_PATHS`]: skipped when one changed. [`refusals`] refuses any result but `success` and
+/// `skipped`.
+fn verus_refusals(verus: bool, results: &[(String, String)]) -> Vec<String> {
+    results
+        .iter()
+        .filter(|(job, result)| verus && job == VERUS_JOB && result == "skipped")
+        .map(|(job, _)| format!("job `{job}`: skipped, though a file its proofs rest on changed"))
+        .collect()
+}
+
 // ------------------------------------------------------------------ the commands
 
 /// What `merge-rule` says of a change's kind, on standard error: "1 file" or "N files".
@@ -396,12 +473,22 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
         head,
     };
     let kind = kind(change, &|arguments| documents::git(&root, arguments));
+    let verus = verus(change, &|arguments| documents::git(&root, arguments));
     eprintln!("{}", kind_line(&kind));
+    eprintln!(
+        "xtask: merge-rule: {}",
+        if verus {
+            "a file Verus's proofs rest on changed, or the change cannot be listed: `verus` runs"
+        } else {
+            "no file Verus's proofs rest on changed"
+        }
+    );
     if *what == "kind" {
-        // Standard output holds these two lines alone: the workflow keeps them as the job's
+        // Standard output holds these three lines alone: the workflow keeps them as the job's
         // outputs.
         println!("documents={}", matches!(kind, Kind::Documents(_)));
         println!("site={}", matches!(kind, Kind::Site(_)));
+        println!("verus={verus}");
         return Ok(());
     }
     let needs = std::env::var("NEEDS").map_err(|e| format!("merge-rule: NEEDS: {e}"))?;
@@ -409,7 +496,8 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
     for (job, result) in &results {
         println!("xtask: merge-rule: {job}: {result}");
     }
-    let refused = refusals(&kind, &results);
+    let mut refused = refusals(&kind, &results);
+    refused.extend(verus_refusals(verus, &results));
     if refused.is_empty() {
         println!("xtask: merge-rule: passed");
         Ok(())
@@ -440,6 +528,11 @@ const CHECK_CONDITION: &str = "${{ needs.changes.outputs.site != 'true' }}";
 /// any other change only when the answer is "the public index's files only". The judge after it
 /// lets the job be skipped on any other kind, and passes it there if it ran and succeeded.
 const SITE_CONDITION: &str = "${{ needs.changes.outputs.site != 'false' }}";
+
+/// Verus's job's condition (TASKS item 149): `!= 'false'`, as [`SITE_CONDITION`], so that the job
+/// runs on the pull request that adds it, which a judge with no `verus` answer judges, and on any
+/// other change only when a file of [`VERUS_PATHS`] changed or the change cannot be listed.
+const VERUS_CONDITION: &str = "${{ needs.changes.outputs.verus != 'false' }}";
 
 /// What the `site` job runs, in order (TASKS item 358; the Founder session's ruling of
 /// 2026-12-14, under owner item 440), between installing the pinned toolchain and the check that
@@ -476,6 +569,7 @@ const HELD_LINES: &[(&str, &[&str])] = &[
         &[
             "      documents: ${{ steps.kind.outputs.documents }}",
             "      site: ${{ steps.kind.outputs.site }}",
+            "      verus: ${{ steps.kind.outputs.verus }}",
             "        id: kind",
             "        run: bash .github/ci/merge-rule.sh kind",
         ],
@@ -717,13 +811,14 @@ fn job_problems(job: &Job<'_>, runs: Runs, jobs: &[Job<'_>]) -> Vec<String> {
                 );
             }
         }
-        Runs::UnlessShort | Runs::UnlessSite | Runs::ForSite => {
+        Runs::UnlessShort | Runs::UnlessSite | Runs::ForSite | Runs::ForVerus => {
             if !needs.contains(&"changes") {
                 problem("does not need `changes`".to_string());
             }
             let conditions: &[&str] = match runs {
                 Runs::UnlessShort => CONDITIONS,
                 Runs::UnlessSite => &[CHECK_CONDITION],
+                Runs::ForVerus => &[VERUS_CONDITION],
                 _ => &[SITE_CONDITION],
             };
             if !condition.is_some_and(|condition| conditions.contains(&condition)) {
@@ -732,6 +827,7 @@ fn job_problems(job: &Job<'_>, runs: Runs, jobs: &[Job<'_>]) -> Vec<String> {
                     match runs {
                         Runs::UnlessShort => "code alone",
                         Runs::UnlessSite => "every change but the public index's files alone",
+                        Runs::ForVerus => "a change of the files Verus's proofs rest on",
                         _ => "the public index's files alone",
                     },
                     conditions.join(" or ")

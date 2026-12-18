@@ -917,8 +917,10 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "batch-reversed",
         file: HANDLES,
-        from: "        for &handle in list {\n            taken.push(self.remove(handle, need)?);\n",
-        to: "        for &handle in list.iter().rev() {\n            taken.push(self.remove(handle, need)?);\n",
+        // The fault as before, on `take_all`'s index loop since TASKS item 382: the list taken
+        // from its last handle to its first.
+        from: "            let Some(&handle) = list.get(i) else {\n                break;\n            };\n            taken.push(self.remove(handle, need)?);\n",
+        to: "            let Some(&handle) = list.get(list.len() - 1 - i) else {\n                break;\n            };\n            taken.push(self.remove(handle, need)?);\n",
         harnesses: &["handles::proofs::a_batch_moves_entirely_or_not_at_all_at_2_of_2"],
         expect: &["P2: each moved entry is the one named, in the list's order"],
     },

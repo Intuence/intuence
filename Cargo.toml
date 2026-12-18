@@ -104,7 +104,11 @@ default-members = [
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.100.1"
+# The floor, not the pin: the oldest compiler that builds this workspace. rust-toolchain.toml pins
+# 1.100.1, but Kani 0.68.0 builds the proofs with its own compiler, a 1.100.0 nightly, and Cargo
+# holds that compiler to this field too (TASKS item 372). `developer-tools/toolchain/verify.sh`
+# holds it to its FLOOR.
+rust-version = "1.100.0"
 publish = false
 # No `version` here or in any member, on purpose: the release identity lives only in
 # `intuence-version.toml` and reaches code through the generated `intuence-version` crate

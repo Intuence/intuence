@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**51 of 1,740 requirements are done (2.9%).** Done is the only state that counts as complete.
+**52 of 1,740 requirements are done (3.0%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -8,10 +8,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | State | Requirements | Share |
 |---|--:|--:|
-| Done | 51 | 2.9% |
+| Done | 52 | 3.0% |
 | Built | 409 | 23.5% |
-| In progress | 293 | 16.9% |
-| Not started | 987 | 56.7% |
+| In progress | 293 | 16.8% |
+| Not started | 986 | 56.7% |
 | **Total** | **1,740** | **100.0%** |
 
 ## What the states mean
@@ -27,11 +27,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 241 |
+| The development host | 242 |
 | An emulator (QEMU) | 188 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,027 |
+| No evidence yet | 1,026 |
 
 ## By milestone
 
@@ -43,7 +43,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
 | M3. SMP and scheduler | partial | 109 | 1 (0.9%) | 46.8% | 30.3% | 22.0% |
-| M4. Processes and IPC | partial | 141 | 1 (0.7%) | 69.5% | 17.0% | 12.8% |
+| M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.0% | 12.1% |
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
@@ -75,8 +75,8 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
-| Testing, hardware qualification and release | §72 to §76 | 69 | 1 (1.4%) | 14.5% | 11.6% | 72.5% |
-| **All fourteen areas** | | 834 | 14 (1.7%) | 15.5% | 12.2% | 70.6% |
+| Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
+| **All fourteen areas** | | 834 | 15 (1.8%) | 15.5% | 12.2% | 70.5% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -285,7 +285,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §72. Required testing methods | 16 | 1 (6.3%) | 25.0% | 25.0% | 43.7% |
-| §73. Formal methods | 11 | 0 (0.0%) | 36.3% | 27.3% | 36.4% |
+| §73. Formal methods | 11 | 1 (9.1%) | 36.3% | 27.3% | 27.3% |
 | §74. Hardware test matrix | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §75. Reproducibility | 9 | 0 (0.0%) | 22.2% | 11.1% | 66.7% |
 | §76. Release qualification | 16 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -1742,7 +1742,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
 | M3. SMP and scheduler | 109 | 1 | 51 | 33 | 24 |
-| M4. Processes and IPC | 141 | 1 | 98 | 24 | 18 |
+| M4. Processes and IPC | 141 | 2 | 98 | 24 | 17 |
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 20 | 42 | 81 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
@@ -1768,8 +1768,8 @@ The milestone, feature-area and specification tables, with the number of require
 | Versions, updates and recovery | §62 to §65 | 48 | 2 | 6 | 0 | 40 |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
-| Testing, hardware qualification and release | §72 to §76 | 69 | 1 | 10 | 8 | 50 |
-| **All fourteen areas** | | 834 | 14 | 129 | 102 | 589 |
+| Testing, hardware qualification and release | §72 to §76 | 69 | 2 | 10 | 8 | 49 |
+| **All fourteen areas** | | 834 | 15 | 129 | 102 | 588 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|

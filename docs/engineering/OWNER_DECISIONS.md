@@ -3696,6 +3696,13 @@ Its reply box asked "Will you update the repo description, topic and project boa
 - **Performance cost** (ADR-0018 V3): none, by construction. These are settings of names.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions"); items 440, 522 and 524; the board's rename of 2026-11-30, on your words "Yes, rename them". The coordinating session asked you, and read your answer where you gave it. The words are yours, quoted word for word; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+- **Completed on 2026-12-18: the milestones.** Your words in the Founder session: "We have https://github.com/vighnesha-os/intuence/milestones can it be updated?", and then "Yes, update them".
+  - **What was wrong:** the descriptions of milestones 1 to 15 (M0 to M13, and "The Server edition") still linked the repository by its old name twice and said "Origin OS has no schedule". This item's rename had missed them.
+  - **What each says now:** "Exit tests: …/docs/ROADMAP.md#<anchor> — progress: …/PROGRESS.md. No due date: Intuence Operating System has no schedule (decision item 369)."
+  - **How:** the Founder session's script ran once at 20:04:01Z, with status 0. Read back: 15 of 15 matched, and no old name was left. Every anchor exists in `main`'s `docs/ROADMAP.md`.
+  - **Unchanged:** the titles, the states (all open) and the due dates (none).
+  - **No item number of its own** (the coordinating session's judgment): it completes this item's rename, so it is recorded here, with your words.
+  - **Not done:** no issue is filed under a milestone. Filing them is a task of its own, after the alpha work.
 
 ### The cloud threads read the rest of areas A, C and E (item 539): your words, 2026-12-11
 
@@ -4113,6 +4120,9 @@ The Founder session did not merge it. It told you the domain forwards every path
 - **What it records:** once you have started the alpha's package, its pages go into README, as QEMU's screendumps taken with the repository's own screen tool from that exact file, unedited, and named by its SHA-256 and commit (`docs/ALPHA_PLAN.md`).
 - **Checked against:** `CLAUDE.md` §1; item 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; `docs/ALPHA_PLAN.md`.
+- **Carried out,** 2026-12-18, in PR 520, after the alpha was reached (TASKS item 258). Your words in the Founder session: "Update the README boot screens now", and after you saw the preview, "Yes, push and merge".
+  - **The pictures:** QA report 9's own screendumps of the file whose SHA-256 is `d49cd4d2…8593`, converted losslessly to PNG, pixel-equal, with only the PNG chunks IHDR, IDAT and IEND.
+  - **The merge:** the merge rule counts the pictures as code, so the Founder session gave its word under item 441, not 430. The first run lost its macOS images job to the runners' capacity, and one rerun of the failed jobs passed: 44 jobs passed and 1 was skipped, as expected. Merged at 18:41:52Z as `2697e7f4`.
 
 ### The signing run checks its own code first (item 557): your words, 2026-12-17
 
@@ -4276,3 +4286,18 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 - **What it decides:** revision 7.13, dated 2026-12-18. Rust 1.100.1 stable is the mandatory compiler, in place of 1.100.0. The 7.12 text is kept at `docs/engineering/CLAUDE-v7.12.md`. Until TASKS item 372 lands, `main` still pins 1.100.0, so the requirement rows that ask for 1.100.1 are `partial` and say so.
 - **Checked against:** `CLAUDE.md` §8, §12, §15 and §79; items 106, 440, 562 and 563. The first answer was given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed; the second was given in the coordinating session. The words are yours, quoted word for word; no person has reviewed this entry.
 - **Where it is written:** this sheet; `CLAUDE.md`'s revision line; the list of items without rows in `docs/requirements/README.md`; the requirement rows H-04, H-05, S1-05, S8-01, S8-02, S12-01, S12-04 to S12-11, S14-15, S17-03, S82-01, S84-02 and F-01.
+- **Carried out,** 2026-12-18: TASKS item 372 landed in PR 522, the kernel batch b34 (merge `34651c33`), so `main` pins Rust 1.100.1. CI's run on the batch's head ran `verify.sh` on 1.100.1, and rows S82-01 and S84-02 name it.
+
+### ALPHA_PLAN's alphas by build (item 573): your words, 2026-12-18
+
+| # | Question | Answer |
+|---|---|---|
+| 573, your question | — (your question) | **"Can we have ALPHA_PLAN.md like Alpha 0, Alpha 1, Alpha 2 ...etc. each have what are part of each Alpha build, what do you think?"** |
+| 573, answered | Write it as recommended? | **"Yes, write it"** |
+| 573, after the preview | Push and merge it? | **"Yes, push and merge"** |
+
+- **What you were told first:** the Founder session's recommendation. Alpha N is the page's "build N", so this build is Alpha 0. Every alpha passes the same three steps. Only the next alpha is listed in detail, with no dates for later ones, and Alpha 1 is the queued fixes. Its first draft put typing first, then files, then an installer; the page follows `AFTER_THE_ALPHA.md` instead, with text and controls before the installer, and you were told so.
+- **What it decides:** `docs/ALPHA_PLAN.md` names the alphas by build, as written in PR 521 (merge `b09cf4fe`, 2026-12-18).
+- **When it was written:** `CLAUDE.md` §79 asks for a decision's record as soon as you accept it. This one followed PR 521 by some hours: the kernel batch also changed the end of `docs/requirements/README.md`'s list, where this item's line goes, and the development Mac's turns (M1 and M2) held the records. The Founder session agreed, and asked for no pull request of its own.
+- **Checked against:** `CLAUDE.md` §1 and §79; items 252 and 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; `docs/ALPHA_PLAN.md`.

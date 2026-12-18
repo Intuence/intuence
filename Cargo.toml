@@ -61,6 +61,9 @@ members = [
     "tests/vnbf-nversion/compare",
     "tests/vnbf-nversion/first",
     "tests/vnbf-nversion/second",
+    # The drift tests of Verus's copies (TASKS item 382): a test crate that no image crate depends
+    # on, which reads the files it compares when its tests run.
+    "tests/verus/drift",
 ]
 # The fuzz workspace (TASKS item 144) is a workspace of its own, with its own lock, so that no
 # build of this workspace resolves `libfuzzer-sys` or `arbitrary` (CLAUDE.md §5).
@@ -100,6 +103,7 @@ default-members = [
     "security/random",
     "tests/vnbf-nversion/compare",
     "tests/vnbf-nversion/second",
+    "tests/verus/drift",
 ]
 
 [workspace.package]

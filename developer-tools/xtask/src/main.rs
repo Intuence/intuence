@@ -1890,7 +1890,8 @@ fn boot_scenario(settings: &Settings) -> Scenario {
             );
             scenario.markers.insert(
                 at + 2,
-                "; 10 ms after INIT, its count moved 0 in 1000 us: it stood still for 1000 us".into(),
+                "; 10 ms after INIT, its count moved 0 in 1000 us: it stood still for 1000 us"
+                    .into(),
             );
         }
     }

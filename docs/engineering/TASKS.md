@@ -718,6 +718,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - pull request 501 stays a draft and is never merged (owner item 366); the same commits land through the kernel batch after QA's report 9, and pull request 501 closes then;
       - the next targets, each its own item with its plan first: TASKS items 382 and 383, then the page tables, `Image::parse` and `lend`.
     - **A lesson:** pull request 501's first full run failed `check` on the package's path gate, since the drift test read the copy with `include_str!`. By the Founder session's ruling (owner item 440), it reads the copy at run time instead, with the gate unchanged; and every turn on a branch that adds an `include_str!` or a `#[path]` runs xtask's full tests.
+    - **The scripts and the copy it added,** `tests/verus/`, `.github/ci/install-verus.sh` and `.github/ci/verus.sh`, are recorded in xtask's provenance entry (`149-verus-job-in-the-merge-rule.md`).
 150. **GitHub issues generated from `TASKS.md` (owner items 367 and 368). Numbered by the coordinating session on 2026-11-26; batch 12, lane C; built on 2026-11-29 on `claude/b12-lane-c-tools-f03f10`, to the contract the coordinating session ruled on (Q1 to Q10; its entry, below); landed on 2026-11-30 in dry-run mode, and live on `main` since 2026-12-05 (below).**
     - **The rule:** `TASKS.md`, the requirements matrix and `docs/ROADMAP.md` stay authoritative (CLAUDE.md §79). GitHub's issues are a view of them, and nobody edits a generated issue's title or body by hand.
     - **What it builds:**

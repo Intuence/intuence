@@ -1,0 +1,307 @@
+# The controls of the copy's proofs (TASKS item 149; tests/verus/check.py reads them). Each is a
+# list of exact edits of tests/verus/frames/frames.rs, each old text found there exactly once, and
+# the edited copy must fail as its kind says:
+#   trust   refused by check.py's scan before Verus runs: a way to skip a proof off the closed list
+#   cheat   refused by check.py's scan, and by Verus with the error its `expect:` names, pointing
+#           at the plant, in a run whose clean copy passed
+#   miss    the judge's own control: a plant the cheat rule must NOT count as caught
+#   count   Verus reports no error but verifies a different number of units
+#   verify  Verus reaches its summary and reports at least one error
+#
+#   === NAME KIND
+#   why: what the edit plants
+#   --- old
+#   (the exact text)
+#   --- new
+#   (what replaces it)
+#   --- end
+
+# ---------------------------------------------------------------- one per method, within Kani's bounds
+
+=== C149-01 verify
+why: set_free frees a frame without counting it
+--- old
+                *w &= !(1 << bit);
+                self.free += 1;
+--- new
+                *w &= !(1 << bit);
+--- end
+
+=== C149-02 verify
+why: allocate hands out a frame without marking it used
+--- old
+            self.set_free(frame, false);
+            self.next = frame + 1;
+--- new
+            self.next = frame + 1;
+--- end
+
+=== C149-03 verify
+why: claim takes a frame without checking that it is free and allocatable
+--- old
+        if !self.frame_is_free(addr) {
+            return false;
+        }
+--- new
+--- end
+
+=== C149-04 verify
+why: allocate_run marks one frame fewer than its run
+--- old
+                for frame in start..start + count
+--- new
+                for frame in start..start + count - 1
+--- end
+
+=== C149-05 verify
+why: free takes back a frame without checking that it is allocatable
+--- old
+        if !self.allocatable(frame) {
+            return Err(FrameError::NotAllocatable(addr));
+        }
+--- new
+--- end
+
+=== C149-06 verify
+why: free_run frees a run without checking for a frame already free
+--- old
+            if self.is_free(frame) {
+                proof {
+                    lemma_first_free(&*old(self), first as int, end as int, frame as int);
+                }
+                return Err(FrameError::DoubleFree(frame * FRAME));
+            }
+--- new
+--- end
+
+=== C149-07 verify
+why: is_free reads a used bit as free
+--- old
+                Some(w) if w & (1 << (frame % BITS)) == 0
+--- new
+                Some(w) if w & (1 << (frame % BITS)) != 0
+--- end
+
+=== C149-08 verify
+why: frame_is_free leaves out allocatable
+--- old
+        addr.is_multiple_of(FRAME) && self.allocatable(addr / FRAME) && self.is_free(addr / FRAME)
+--- new
+        addr.is_multiple_of(FRAME) && self.is_free(addr / FRAME)
+--- end
+
+# ---------------------------------------------------------------- only past Kani's bounds
+# Kani's harnesses pass on each of these planted in frames.rs (its bounds: 128 frames for allocate,
+# runs of at most 4 for allocate_run, 16 frames for free_run); Verus must refuse each.
+
+=== C149-B1 verify
+why: allocate skips every word from index 2 on, so past 128 frames it can answer None with a frame free
+--- old
+            let index = (start + i) % words;
+--- new
+            let index = (start + i) % words;
+            if index >= 2 {
+                continue;
+            }
+--- end
+
+=== C149-B2 verify
+why: allocate_run marks at most 4 frames of a longer run used
+--- old
+                for frame in start..start + count
+--- new
+                let short = if count > 4 { 4 } else { count };
+                for frame in start..start + short
+--- end
+
+=== C149-B3 verify
+why: free_run checks allocatable only on frames below 16
+--- old
+        for frame in first..end
+            invariant
+                self.inv(),
+                self.bitmap@ == old(self).bitmap@,
+                self.free == old(self).free,
+                self.fixed_as(old(self)),
+                self.next == old(self).next,
+                first as int == addr as int / 4096,
+                end as int == first + count,
+                1 <= first,
+                end <= self.frames,
+                addr % 4096 == 0,
+                count > 0,
+                forall|g: int| first <= g < frame ==> #[trigger] self.a(g),
+--- new
+        let shown = if end > 16 { 16 } else { end };
+        for frame in first..shown
+            invariant
+                self.inv(),
+                self.bitmap@ == old(self).bitmap@,
+                self.free == old(self).free,
+                self.fixed_as(old(self)),
+                self.next == old(self).next,
+                first as int == addr as int / 4096,
+                end as int == first + count,
+                1 <= first,
+                end <= self.frames,
+                addr % 4096 == 0,
+                count > 0,
+                forall|g: int| first <= g < frame ==> #[trigger] self.a(g),
+--- end
+
+# ---------------------------------------------------------------- no silent trust
+
+=== C149-T1 cheat
+why: an assume(false) in set_free's proof, which proves anything
+expect: not allowed with `--no-cheating`
+--- old
+            lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
+            if self.is_free_spec(frame as int) {
+--- new
+            assume(false);
+            lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
+            if self.is_free_spec(frame as int) {
+--- end
+
+=== C149-T2 trust
+why: a second trusted body: is_free taken out of verification with the trusted mark
+--- old
+    fn is_free(&self, frame: u64) -> (r: bool)
+--- new
+    #[verus::trusted]
+    #[verifier::external_body]
+    fn is_free(&self, frame: u64) -> (r: bool)
+--- end
+
+=== C149-T3 cheat
+why: allocatable's body trusted without the trusted mark
+expect: not allowed with `--no-cheating`
+--- old
+    #[verus::trusted]
+    #[verifier::external_body]
+    fn allocatable(&self, frame: u64) -> (r: bool)
+--- new
+    #[verifier::external_body]
+    fn allocatable(&self, frame: u64) -> (r: bool)
+--- end
+
+=== C149-C1 count
+why: a function outside the verus! block, which Verus never sees
+--- old
+} // verus!
+--- new
+} // verus!
+
+fn outside() -> u64 {
+    0
+}
+--- end
+
+=== C149-T4 cheat
+why: a verified method, claim, calls the external kept(), which only allocatable's trusted body may
+expect: cannot use function `\S*::FrameAllocator::kept` which is ignored because it is either declared outside the verus! macro or it is marked as `external`
+--- old
+        self.set_free(addr / FRAME, false);
+        true
+--- new
+        let _ = self.kept();
+        self.set_free(addr / FRAME, false);
+        true
+--- end
+
+=== C149-T5 cheat
+why: a verified method, free, calls the external reserved_frames(), which only allocatable's trusted body may
+expect: cannot use function `\S*::reserved_frames` which is ignored because it is either declared outside the verus! macro or it is marked as `external`
+--- old
+        if frame >= self.frames || frame == 0 {
+            return Err(FrameError::OutOfRange(addr));
+        }
+--- new
+        let _ = reserved_frames(frame, 1);
+        if frame >= self.frames || frame == 0 {
+            return Err(FrameError::OutOfRange(addr));
+        }
+--- end
+
+=== C149-T6 trust
+why: an extra fact about owned, A true at frame 1, given without proof in a trusted body
+--- old
+    frame: int,
+) -> bool;
+--- new
+    frame: int,
+) -> bool;
+
+#[verus::trusted]
+#[verifier::external_body]
+proof fn owned_at_one(regions: Seq<MemoryRegion>, reclaimed: u32, reserved: Seq<(u64, u64)>, kept: Seq<(u64, u64)>, kept_count: usize)
+    ensures
+        owned(regions, reclaimed, reserved, kept, kept_count, 1),
+{
+}
+--- end
+
+=== C149-T7 trust
+why: a new trusted-only item, BITS, that the closed trusted-only list does not name
+--- old
+const BITS: u64 = 64;
+--- new
+#[verus::trusted]
+const BITS: u64 = 64;
+--- end
+
+=== C149-J1 miss
+why: T1's assume(false) beside a type error, which fails the copy for another reason: the cheat rule must not count it as caught
+expect: not allowed with `--no-cheating`
+--- old
+            lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
+            if self.is_free_spec(frame as int) {
+--- new
+            let broken: u64 = true;
+            assume(false);
+            lemma_count_bound(self.bitmap@, self.frames as int, self.frames as int);
+            if self.is_free_spec(frame as int) {
+--- end
+
+=== C149-C2 count
+why: a proof function taken away, lemma_full, its one use proved inline: the proof still holds, and one unit is gone
+--- old
+/// A word with every bit set has none clear.
+proof fn lemma_full(c: u64)
+    by (bit_vector)
+    requires
+        c < 64,
+    ensures
+        u64::MAX & (1u64 << c) != 0u64,
+{
+}
+--- new
+--- end
+--- old
+                            lemma_full((f % 64) as u64);
+--- new
+                            let c = (f % 64) as u64;
+                            assert(u64::MAX & (1u64 << c) != 0u64) by (bit_vector)
+                                requires
+                                    c < 64,
+                            ;
+--- end
+
+=== C149-C3 count
+why: an extra proof function that Verus verifies, which the list does not hold: nothing joins the proof unreviewed
+--- old
+/// A word with every bit set has none clear.
+proof fn lemma_full(c: u64)
+--- new
+/// A lemma the list does not hold.
+proof fn lemma_unlisted(c: u64)
+    requires
+        c < 64,
+    ensures
+        c + 1 <= 64,
+{
+}
+
+/// A word with every bit set has none clear.
+proof fn lemma_full(c: u64)
+--- end

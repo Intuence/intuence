@@ -73,6 +73,10 @@ pub mod vtd;
 
 #[cfg(test)]
 mod testing;
+/// The drift test of Verus's copy of `frames` (TASKS item 149): the copy's executable code is the
+/// real code's.
+#[cfg(test)]
+mod verus_drift;
 
 #[cfg(all(intuence_bench, target_os = "none"))]
 pub mod bench;

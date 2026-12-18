@@ -251,7 +251,6 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 568 | none | "Pure black", the owner's answer in the Founder session on 2026-12-17 to "Which dark should the band under the blue wave be?", after the owner's request that the light site be pure dark between the hero's blue and the white page. TASKS item 377. |
 | 569 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-17 to "May lane C download Rust 1.100.1's Windows standard library (23 MB, official)?": that one file, through rustup from the official manifest. TASKS item 372. |
 | 570 | none | "Yes, publish", the owner's answer in the Founder session on 2026-12-17 to "Publish the website with the black band and the Architecture section?", after the owner saw the screenshots. TASKS items 371 and 377. |
-| 571 | none | "Yes, adopt it", the owner's answer in the Founder session on 2026-12-17 to "Adopt Verus: land the proofs, require them, and continue to the next targets?", after TASKS item 149's report. The copy approach with its drift test, `verus` a required check, the next targets each an item of its own (TASKS items 382 and 383 first). |
 
 ## Scope changes
 

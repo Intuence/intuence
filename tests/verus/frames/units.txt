@@ -1,0 +1,65 @@
+# The units Verus verifies in the copy (TASKS item 149), by name: check.py compares them with
+# Verus's own account and with the copy's text, and Verus's count with their number. A unit
+# added to the copy or taken from it changes this file in the same commit.
+#
+# Read from control run 49989518699 (Verus 0.2026.12.13.c2ee748): 45 verified, the 34 named
+# units in its account, and the 11 queries the copy's text holds. Neither a loop (each is in a
+# function marked `loop_isolation(false)`) nor a spec function without a `decreases` is a unit;
+# nor is an item of the closed list: allocatable, owned, u64::div_ceil, kept, reserved_frames.
+
+# An exec function: Verus proves it meets its specification (requires, ensures), with no
+# overflow and no failed assertion.
+exec FrameAllocator::set_free
+exec FrameAllocator::free_frames
+exec FrameAllocator::allocate
+exec FrameAllocator::is_free
+exec FrameAllocator::frame_is_free
+exec FrameAllocator::claim
+exec FrameAllocator::allocate_run
+exec FrameAllocator::free_run
+exec FrameAllocator::free
+
+# A proof function, a lemma: Verus proves its ensures from its requires.
+proof lemma_bit_change
+proof lemma_full
+proof lemma_not_bits
+proof lemma_not_full
+proof lemma_count_one
+proof lemma_count_bound
+proof lemma_count_pos
+proof lemma_count_zero
+proof lemma_count_run
+proof lemma_rotation
+proof lemma_next_aligned
+proof lemma_aligned_below
+proof lemma_free_after
+proof lemma_bits_join
+proof lemma_bits_none
+proof lemma_first_not_owned
+proof lemma_first_free
+
+# A const: Verus checks its value against its type.
+const intuence_boot_info::MAX_CIT_ROOTS
+const FRAME
+const BITS
+const MAX_RESERVED
+const MAX_KEPT
+
+# A spec function with a `decreases`: Verus proves that its recursion ends.
+spec count_free
+spec first_not_owned
+spec first_free
+
+# A query of its own inside a function's body, which Verus's account does not name: an
+# `assert … by (nonlinear_arith)`, by its function and its place there, counted from 1.
+query lemma_rotation 1
+query lemma_next_aligned 1
+query lemma_next_aligned 2
+query lemma_aligned_below 1
+query lemma_aligned_below 2
+query lemma_aligned_below 3
+query set_free 1
+query allocate 1
+query allocate 2
+query is_free 1
+query allocate_run 1

@@ -1200,3 +1200,119 @@ fn a_document_compiled_in_is_found() {
         .map(|(line, document)| (line, document.to_string()))
     );
 }
+
+// ------------------------------------------------------------------ Verus's job (TASKS item 149)
+
+/// What `verus` says of a pull request that changes these files.
+fn verus_for(files: &[(&str, &str, &str)]) -> bool {
+    verus(PULL, &|arguments| match arguments.first() {
+        Some(&"merge-base") => Some(format!("{BASE}\n").into_bytes()),
+        Some(&"diff-tree") => Some(raw(files)),
+        _ => panic!("git {arguments:?}"),
+    })
+}
+
+#[test]
+fn verus_runs_only_when_a_file_its_proofs_rest_on_changed() {
+    const PLAIN: &str = "100644 100644";
+    for path in [
+        "tests/verus/frames/frames.rs",
+        "tests/verus/check.py",
+        "framekernel/frame/src/frames.rs",
+        ".github/ci/install-verus.sh",
+        ".github/ci/verus.sh",
+        ".github/workflows/ci.yml",
+    ] {
+        assert!(verus_for(&[(PLAIN, "M", path)]), "{path}");
+        // Beside another file, and added.
+        assert!(
+            verus_for(&[(PLAIN, "M", "docs/STATUS.md"), ("000000 100644", "A", path)]),
+            "{path}"
+        );
+    }
+    for path in [
+        "framekernel/frame/src/frames/proofs.rs",
+        "framekernel/frame/src/frames.rs.bk",
+        "tests/verus",
+        "tests/verusx/a.rs",
+        "docs/engineering/TASKS.md",
+        "developer-tools/public-index/index.html",
+        ".github/ci/verus.sh.old",
+    ] {
+        assert!(!verus_for(&[(PLAIN, "M", path)]), "{path}");
+    }
+    // Nothing changed is no file of the proofs'.
+    assert!(!verus_for(&[]));
+}
+
+/// A change that cannot be listed runs the proofs.
+#[test]
+fn verus_runs_when_the_change_cannot_be_listed() {
+    assert!(verus(PULL, &|_| None));
+    assert!(verus(PULL, &|arguments| match arguments.first() {
+        Some(&"merge-base") => Some(format!("{BASE}\n").into_bytes()),
+        Some(&"diff-tree") => Some(b":100644 100644 cut short".to_vec()),
+        _ => panic!("git {arguments:?}"),
+    }));
+    let elsewhere = Change {
+        into: "elsewhere",
+        ..PULL
+    };
+    assert!(verus(elsewhere, &|arguments| panic!("git {arguments:?}")));
+}
+
+/// The Founder session's ruling of 2026-12-17: Verus's job may be skipped only when no file of its
+/// changed, a skip when one did is refused, and a failure is refused on every kind.
+#[test]
+fn verus_may_be_skipped_only_when_no_file_of_its_changed() {
+    let skip_refused =
+        format!("job `{VERUS_JOB}`: skipped, though a file its proofs rest on changed");
+    for kind in [code("a reason"), Kind::Documents(1), Kind::Site(1)] {
+        let skipped = results(&needs(&skipped_for(&kind, &[]))).unwrap();
+        let ran = results(&needs(&skipped_for(&kind, &[(VERUS_JOB, "success")]))).unwrap();
+        let failed = results(&needs(&skipped_for(&kind, &[(VERUS_JOB, "failure")]))).unwrap();
+        assert!(refusals(&kind, &skipped).is_empty(), "{kind:?}");
+        assert!(verus_refusals(false, &skipped).is_empty());
+        assert_eq!(
+            verus_refusals(true, &skipped),
+            std::slice::from_ref(&skip_refused)
+        );
+        for changed in [false, true] {
+            assert!(refusals(&kind, &ran).is_empty(), "{kind:?}");
+            assert!(verus_refusals(changed, &ran).is_empty());
+            assert_eq!(
+                refusals(&kind, &failed),
+                [format!("job `{VERUS_JOB}`: failure")]
+            );
+        }
+    }
+}
+
+/// Verus's job holds its condition and is needed by the last job, and `changes` answers `verus`.
+#[test]
+fn verus_s_job_is_held_to_its_condition() {
+    for other in [
+        CONDITIONS[0],
+        SITE_CONDITION,
+        "${{ needs.changes.outputs.verus == 'true' }}",
+    ] {
+        only(
+            &edited(&[(
+                &format!("    if: {VERUS_CONDITION}\n"),
+                &format!("    if: {other}\n"),
+            )]),
+            "job `verus` must have one of these conditions, as a job that runs on a change of the files Verus's proofs rest on",
+        );
+    }
+    only(
+        &edited(&[("      verus: ${{ steps.kind.outputs.verus }}\n", "")]),
+        "job `changes` must hold `verus: ${{ steps.kind.outputs.verus }}` once, and does 0 times",
+    );
+    only(
+        &edited(&[(
+            "      - aml-oracle\n      - verus\n",
+            "      - aml-oracle\n",
+        )]),
+        "must need `verus` once, and does 0 times",
+    );
+}

@@ -128,7 +128,9 @@ Two cells move the figure by themselves. A row marked `info` leaves the count, a
 
 | List | Rows |
 |---|---|
-| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-04, S8-06, S9-11, S10-04, S10-06, S11-01, S11-02, S13-01, S13-12, S13-14, S13-15, S17-26, S18-16, S18-17, S59-03, S59-13, S60-03, S60-11, S62-01, S62-16, S62-17, S72-08, S79-04, S82-19, S84-07, S84-11, S84-12 |
+| done | H-05 |
+| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S60-03, S60-11, S62-01, S62-16, S62-17, S72-08, S73-03, S79-04, S82-19, S84-07, S84-11, S84-12 |
+| done | F-01 |
 | done | A08-D5, A15-D8, A18-V2, A18-V3, A18-V5, A18-V8 |
 | info | H-01, H-02, H-03, H-04, H-09, H-10 |
 | info | S1-01, S1-02, S1-07, S1-75, S1-102, S4-01, S4-02, S4-03, S4-04, S4-05, S4-06, S4-07, S4-08, S4-09, S4-10, S4-11, S4-12, S4-13, S4-14, S4-15, S5-02, S7-01, S12-03, S14-12, S17-24, S49-30, S63-07, S71-12, S77-01, S79-01, S80-02, S82-18 |
@@ -251,7 +253,6 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 568 | none | "Pure black", the owner's answer in the Founder session on 2026-12-17 to "Which dark should the band under the blue wave be?", after the owner's request that the light site be pure dark between the hero's blue and the white page. TASKS item 377. |
 | 569 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-17 to "May lane C download Rust 1.100.1's Windows standard library (23 MB, official)?": that one file, through rustup from the official manifest. TASKS item 372. |
 | 570 | none | "Yes, publish", the owner's answer in the Founder session on 2026-12-17 to "Publish the website with the black band and the Architecture section?", after the owner saw the screenshots. TASKS items 371 and 377. |
-| 571 | none | "Yes, adopt it", the owner's answer in the Founder session on 2026-12-17 to "Adopt Verus: land the proofs, require them, and continue to the next targets?", after TASKS item 149's report. The copy approach with its drift test, `verus` a required check, the next targets each an item of its own (TASKS items 382 and 383 first). |
 
 ## Scope changes
 

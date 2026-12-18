@@ -14,16 +14,33 @@
 # Exit status: 0 if no check failed, 1 if any failed, 2 on usage errors.
 # Written for the bash 3.2 that ships with macOS; also runs on Linux bash.
 #
-# A compiler upgrade (CLAUDE.md §15) changes four places together: `channel` in
-# rust-toolchain.toml, `rust-version` in Cargo.toml, EXPECTED below, and the commit in
-# developer-tools/toolchain/rustc-commit-hash. This script fails until all four agree: it compares
-# the first three as text, and the fourth with what the compiler reports.
+# A compiler upgrade (CLAUDE.md §15) changes three places together: `channel` in
+# rust-toolchain.toml, EXPECTED below, and the commit in developer-tools/toolchain/rustc-commit-hash.
+# This script fails until all three agree: it compares the first two as text, and the third with
+# what the compiler reports. `rust-version` in Cargo.toml is not one of them. It is the floor,
+# FLOOR below: the oldest compiler that builds the workspace, which must equal FLOOR, and FLOOR
+# may not be above EXPECTED (TASKS item 372).
+#
+# Before its batch's pull request, an upgrade also runs one Kani harness of each of CI's Kani jobs
+# on the development Mac, with `cargo xtask kani --harness`. Kani builds the workspace with its
+# own compiler, which Cargo holds to `rust-version` too, and CI runs those jobs only on a pull
+# request (TASKS item 372).
 
 set -u
 
-EXPECTED="1.100.0"
+EXPECTED="1.100.1"
+# The floor: Cargo.toml's `rust-version`, not the pin. Kani 0.68.0 (.github/ci/install-kani.sh)
+# builds the proofs with its own compiler, nightly-2026-08-21, which is a 1.100.0 nightly, and
+# cargo-kani cannot ignore `rust-version`: a floor of 1.100.1 stopped every Kani job (TASKS item
+# 372). FLOOR follows Kani's compiler and is never above EXPECTED.
+FLOOR="1.100.0"
 TARGETS="x86_64-unknown-none x86_64-unknown-uefi x86_64-unknown-linux-gnu"
 COMPONENTS="rustfmt clippy rust-src llvm-tools"
+# The host triples whose signer code `cargo xtask check` reads in its signer overflow check (TASKS item 339).
+# rust-toolchain.toml names the three targets above and no more (CLAUDE.md §8), so --install adds these beside
+# them and check mode reports them, at INFO when one is missing: `check` refuses at that step until it is added
+# (TASKS item 372, after the first check on Rust 1.100.1 stopped there).
+CHECK_TARGETS="x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc"
 
 usage() { echo "usage: $0 [--install] [--report FILE]" >&2; exit 2; }
 
@@ -331,21 +348,60 @@ if [ "$MODE" = "install" ]; then
   else
     record FAIL "rustup installed $EXPECTED with components [$COMPONENTS] and targets [$TARGETS]" "$out"
   fi
+  # The targets `check` also needs. rustup fetches only those missing: the host's own is always there.
+  out="$WORK/install-check-targets.txt"
+  if rustup target add --toolchain "$EXPECTED" $CHECK_TARGETS > "$out" 2>&1; then
+    record PASS "rustup added the targets cargo xtask check also needs, for its signer overflow check (TASKS item 339): [$CHECK_TARGETS]" "$out"
+  else
+    record FAIL "rustup added the targets cargo xtask check also needs, for its signer overflow check (TASKS item 339): [$CHECK_TARGETS]" "$out"
+  fi
 fi
 
-# The version is written in three places; an upgrade that changes one must change all three.
+# release_not_above A B: A and B are each a release written as three numbers (1.100.0), and A is
+# not above B.
+release_not_above() {
+  local r a1 a2 a3 b1 b2 b3
+  for r in "$1" "$2"; do
+    case "$r" in [0-9]*.[0-9]*.[0-9]*) ;; *) return 1 ;; esac
+    case "$r" in *[!0-9.]*|*.*.*.*|*..*) return 1 ;; esac
+  done
+  a1=${1%%.*}; r=${1#*.}; a2=${r%%.*}; a3=${r#*.}
+  b1=${2%%.*}; r=${2#*.}; b2=${r%%.*}; b3=${r#*.}
+  if [ "$a1" -ne "$b1" ]; then [ "$a1" -lt "$b1" ]; return; fi
+  if [ "$a2" -ne "$b2" ]; then [ "$a2" -lt "$b2" ]; return; fi
+  [ "$a3" -le "$b3" ]
+}
+
+# The pin is written in two places as text, and an upgrade that changes one must change both. The
+# floor is not the pin: Cargo.toml's `rust-version` must equal FLOOR, and FLOOR may not be above
+# the pin.
 out="$WORK/pin.txt"
 CHANNEL=$(sed -n 's/^channel = "\(.*\)"$/\1/p' "$REPO/rust-toolchain.toml" 2>/dev/null)
 MSRV=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' "$REPO/Cargo.toml" 2>/dev/null)
 {
   echo "rust-toolchain.toml, channel:    ${CHANNEL:-not found}"
-  echo "Cargo.toml, rust-version:        ${MSRV:-not found}"
   echo "verify.sh, EXPECTED:             $EXPECTED"
 } > "$out"
-if [ "$CHANNEL" = "$EXPECTED" ] && [ "$MSRV" = "$EXPECTED" ]; then
-  record PASS "The pin is written the same in rust-toolchain.toml, Cargo.toml and this script ($EXPECTED)" "$out"
+if [ "$CHANNEL" = "$EXPECTED" ]; then
+  record PASS "The pin is written the same in rust-toolchain.toml and this script ($EXPECTED)" "$out"
 else
-  record FAIL "The pin is written the same in rust-toolchain.toml, Cargo.toml and this script" "$out"
+  record FAIL "The pin is written the same in rust-toolchain.toml and this script" "$out"
+fi
+out="$WORK/floor.txt"
+{
+  echo "Cargo.toml, rust-version:        ${MSRV:-not found}"
+  echo "verify.sh, FLOOR:                $FLOOR"
+  echo "verify.sh, EXPECTED:             $EXPECTED"
+} > "$out"
+if [ "$MSRV" = "$FLOOR" ]; then
+  record PASS "Cargo.toml's rust-version is the floor, this script's FLOOR ($FLOOR)" "$out"
+else
+  record FAIL "Cargo.toml's rust-version is the floor, this script's FLOOR ($FLOOR; found ${MSRV:-none})" "$out"
+fi
+if release_not_above "$FLOOR" "$EXPECTED"; then
+  record PASS "The floor is not above the pin ($FLOOR, $EXPECTED)" "$out"
+else
+  record FAIL "The floor is not above the pin, or one of them is not a release ($FLOOR, $EXPECTED)" "$out"
 fi
 
 # rustup names the toolchain it chose and why, as one line. The check passes only if that line
@@ -440,6 +496,16 @@ if [ -z "$missing" ]; then
 else
   echo "missing:$missing (run with --install)" >> "$out"
   record FAIL "Targets installed: $TARGETS" "$out"
+fi
+# The targets `check` also needs (CHECK_TARGETS above), from the same list. Never a failure here: CI's toolchain job
+# runs this script without them, and `check` itself refuses loudly at its signer overflow check until they are added.
+missing=""
+for t in $CHECK_TARGETS; do [ "$t" = "$HOST" ] || grep -qx "$t" "$out" || missing="$missing $t"; done
+if [ -z "$missing" ]; then
+  record PASS "Targets cargo xtask check also needs, for its signer overflow check (TASKS item 339), installed: $CHECK_TARGETS" "$out"
+else
+  echo "missing:$missing (run with --install)" >> "$out"
+  record INFO "Targets cargo xtask check also needs are missing:$missing. Its signer overflow check (TASKS item 339) refuses until they are added: run this script with --install" "$out"
 fi
 
 out="$WORK/components.txt"
@@ -906,6 +972,7 @@ out="$WORK/kani.txt"
     # Under the home directory, named as `~`: the report is committed, and the account's name is not.
     echo "bundle: ~/.kani/kani-$kani_version"
     echo "bundle's compiler: $(cat "$kani_dir/rust-toolchain-version"), $(cat "$kani_dir/rustc-version")"
+    echo "the floor it must meet, Cargo.toml's rust-version (FLOOR): $FLOOR"
     echo "used only by cargo kani, to verify; nothing it builds ships"
     sed -n '/^kani:/,/^License/p;/^cbmc:/,/^License/p' "$kani_dir/license-notes.txt"
   else

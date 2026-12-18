@@ -7,7 +7,10 @@
 //! to the real code, so that what Verus proves is what the kernel runs:
 //!
 //! - **The compared items** must be the same token for token, once comments are taken out of both
-//!   files and Verus's ghost code out of the copy by the fixed rule ([`crate::source`]). They are
+//!   files and Verus's ghost code out of the copy by the fixed rule ([`crate::source`]). Two commas
+//!   that Rust makes optional are left out of both sides, and no other: the one after a match
+//!   arm's block, and the one that may end a function's parameter list
+//!   ([`without_parameter_comma`]). They are
 //!   the constants of [`CONSTS`], the structs of [`STRUCTS`], `Need`'s `impl`, the `Typed` trait,
 //!   `split` and `join`, and the methods of [`COMPARED`], each in an `impl` with the same header.
 //! - **Every item** at the top of `handles.rs`, outside its `#[cfg(test)]` and `#[cfg(kani)]`
@@ -305,8 +308,8 @@ fn drift_or_unreadable(
         let c_end = fn_end(&copy_tokens, c_at).ok_or("the copy: a function not closed")?;
         problems.extend(difference(
             &format!("the function `{name}`"),
-            &without_arm_commas(&texts(&real_tokens, item_start(&real_tokens, r_at), r_end)),
-            &without_arm_commas(&stripped_fn(
+            &as_compared(&texts(&real_tokens, item_start(&real_tokens, r_at), r_end)),
+            &as_compared(&stripped_fn(
                 &copy_tokens,
                 item_start(&copy_tokens, c_at),
                 c_end,
@@ -359,8 +362,8 @@ fn drift_or_unreadable(
                 }
                 problems.extend(difference(
                     &format!("the method `{name}`"),
-                    &without_arm_commas(&texts(&real_tokens, r.start, r.end)),
-                    &without_arm_commas(&stripped_fn(&copy_tokens, c.start, c.end)?),
+                    &as_compared(&texts(&real_tokens, r.start, r.end)),
+                    &as_compared(&stripped_fn(&copy_tokens, c.start, c.end)?),
                 ));
             }
             (None, _) => problems.push(format!("handles.rs: no method `{name}`")),
@@ -396,7 +399,8 @@ fn drift_or_unreadable(
 
 /// The block whose keyword stands at `at` and whose `{` is `open_after` tokens later: its header,
 /// and each item, a function with its ghost code taken out if `copy` (and a ghost one left out), a
-/// constant as it stands. Attributes inside it are left out of both sides.
+/// constant as it stands. Attributes inside it are left out of both sides. Each function is read
+/// by [`without_parameter_comma`], as [`as_compared`] reads one.
 fn block<'a>(
     tokens: &[Token<'a>],
     at: usize,
@@ -407,14 +411,111 @@ fn block<'a>(
     let close = closing(tokens, open).ok_or("a block not closed")?;
     let mut out = texts(tokens, item_start(tokens, at), open);
     for member in members_of(tokens, open)? {
-        match (member.kind, copy) {
-            (Kind::Ghost, _) => {}
-            (Kind::Exec, true) => out.extend(stripped_fn(tokens, member.start, member.end)?),
-            _ => out.extend(texts(tokens, member.start, member.end)),
-        }
+        let member_texts = match (member.kind, copy) {
+            (Kind::Ghost, _) => continue,
+            (Kind::Exec, true) => stripped_fn(tokens, member.start, member.end)?,
+            _ => texts(tokens, member.start, member.end),
+        };
+        out.extend(without_parameter_comma(&member_texts));
     }
     out.push(tokens[close].text);
     Ok(without_arm_commas(&out))
+}
+
+/// A compared function's texts, from its first qualifier, as the comparison reads them on either
+/// side: without the `,` that may end its parameter list ([`without_parameter_comma`]), then
+/// without the `,` after a match arm's block ([`without_arm_commas`]).
+fn as_compared<'a>(texts: &[&'a str]) -> Vec<&'a str> {
+    without_arm_commas(&without_parameter_comma(texts))
+}
+
+/// `texts`, a function's tokens from its first qualifier, without the `,` that may end its
+/// parameter list: `(a: u32,)` and `(a: u32)` are one list in Rust, and `rustfmt` writes the
+/// comma when it breaks a signature over lines. No other comma is left out: not one in the
+/// generics, a parameter's own type, the return type, the body, a call, a tuple or an arm.
+/// Anything that is not a function, or that the rule cannot read, is left as it stands.
+fn without_parameter_comma<'a>(texts: &[&'a str]) -> Vec<&'a str> {
+    let mut out = texts.to_vec();
+    if let Some(comma) = parameter_comma(texts) {
+        out.remove(comma);
+    }
+    out
+}
+
+/// Where the `,` that ends a function's parameter list stands, if one does: the last token inside
+/// the parentheses that open right after the function's name and, if it has them, its whole
+/// generics ([`generics_end`]), found by bracket matching. The function's `fn` is the first at
+/// bracket depth 0, so not one inside an attribute.
+fn parameter_comma(texts: &[&str]) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut fn_at = None;
+    for (k, &text) in texts.iter().enumerate() {
+        match text {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.checked_sub(1)?,
+            "fn" if depth == 0 => {
+                fn_at = Some(k);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let name = fn_at? + 1;
+    if !texts.get(name).copied().is_some_and(is_word) {
+        return None;
+    }
+    let mut open = name + 1;
+    if texts.get(open) == Some(&"<") {
+        open = generics_end(texts, open)? + 1;
+    }
+    if texts.get(open) != Some(&"(") {
+        return None;
+    }
+    let last = parenthesis_end(texts, open)?.checked_sub(1)?;
+    (last > open && texts[last] == ",").then_some(last)
+}
+
+/// The index of the token that closes the generics whose `<` stands at `open`: `<` and `<<` open
+/// one and two, `>` and `>>` close one and two, each counted only outside the brackets inside the
+/// generics. A `->` is one token, so its `>` closes nothing, and a tuple or an `Fn(…)` inside the
+/// generics is inside their brackets.
+fn generics_end(texts: &[&str], open: usize) -> Option<usize> {
+    let mut angles = 0usize;
+    let mut brackets = 0usize;
+    for (k, &text) in texts.iter().enumerate().skip(open) {
+        match text {
+            "(" | "[" | "{" => brackets += 1,
+            ")" | "]" | "}" => brackets = brackets.checked_sub(1)?,
+            _ if brackets > 0 => {}
+            "<" => angles += 1,
+            "<<" => angles += 2,
+            ">" => angles = angles.checked_sub(1)?,
+            ">>" => angles = angles.checked_sub(2)?,
+            _ => {}
+        }
+        if angles == 0 {
+            return Some(k);
+        }
+    }
+    None
+}
+
+/// The index of the `)` that closes the `(` at `open`.
+fn parenthesis_end(texts: &[&str], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (k, &text) in texts.iter().enumerate().skip(open) {
+        match text {
+            "(" => depth += 1,
+            ")" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Each item of the real file's `impl`s of `HandleTable` (not a trait's), with its `impl`'s header.

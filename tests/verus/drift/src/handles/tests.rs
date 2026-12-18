@@ -60,6 +60,124 @@ fn a_comma_that_is_not_an_arm_s_is_compared() {
     assert!(holds(&found, &["the method `insert`"]), "{found:#?}");
 }
 
+/// How the comparison reads `real`, one function as the kernel would write it, against `copy`, the
+/// same function as the copy would: the calls [`drift`] makes for a compared method, on planted
+/// text.
+fn compared(real: &str, copy: &str) -> Option<String> {
+    let real = lex(real).unwrap();
+    let copy = lex(copy).unwrap();
+    difference(
+        "the planted function",
+        &as_compared(&texts(&real, 0, real.len() - 1)),
+        &as_compared(&stripped_fn(&copy, 0, copy.len() - 1).unwrap()),
+    )
+}
+
+/// That the comparison finds `real` and `copy` the same.
+fn same(real: &str, copy: &str) {
+    assert_eq!(compared(real, copy), None, "{real:?} against {copy:?}");
+}
+
+/// That the comparison finds `real` and `copy` different.
+fn differ(real: &str, copy: &str) {
+    assert!(compared(real, copy).is_some(), "{real:?} against {copy:?}");
+}
+
+/// Control 1 (the coordinating session's, on the parameter comma): the `,` that `rustfmt` writes
+/// at the end of a parameter list it breaks over lines is no difference, on either side.
+#[test]
+fn the_comma_that_ends_a_parameter_list_is_left_out() {
+    same(
+        "fn duplicate(&self, h: Handle, new_rights: u32,\n) {}",
+        "fn duplicate(&self, h: Handle, new_rights: u32) {}",
+    );
+    same(
+        "fn duplicate(&self, h: Handle, new_rights: u32) {}",
+        "fn duplicate(&self, h: Handle, new_rights: u32,\n) {}",
+    );
+}
+
+/// Control 2 (the coordinating session's): a parameter dropped is still found, in planted text and
+/// in the real `duplicate`.
+#[test]
+fn a_dropped_parameter_is_found() {
+    differ("fn f(a: u32, b: u32,) {}", "fn f(a: u32,) {}");
+    let [real, ..] = files();
+    let found = with_real(&edited(
+        &real,
+        "        need: Need,\n        new_rights: u32,\n    ) ->",
+        "        new_rights: u32,\n    ) ->",
+    ));
+    assert!(holds(&found, &["the method `duplicate`"]), "{found:#?}");
+}
+
+/// Control 3 (the coordinating session's): a return type's comma is compared, `(T,)` and `(T)`
+/// being different types.
+#[test]
+fn a_return_type_s_comma_is_compared() {
+    differ("fn f() -> (T,) {}", "fn f() -> (T) {}");
+    differ("fn f(a: u32,) -> (T,) {}", "fn f(a: u32) -> (T) {}");
+}
+
+/// Control 4 (the coordinating session's): a comma in a parameter's own type is compared.
+#[test]
+fn a_parameter_type_s_comma_is_compared() {
+    differ("fn f(a: (u32,)) {}", "fn f(a: (u32)) {}");
+    differ("fn f(a: (u32,),) {}", "fn f(a: (u32)) {}");
+}
+
+/// Control 5 (the coordinating session's): in a body, a tuple's comma and a call's trailing comma
+/// are compared.
+#[test]
+fn a_body_s_tuple_and_call_commas_are_compared() {
+    differ("fn f() { let t = (x,); }", "fn f() { let t = (x); }");
+    differ("fn f() { g(a, b,); }", "fn f() { g(a, b); }");
+}
+
+/// Control 6 (the coordinating session's): a comma in the generics is compared.
+#[test]
+fn a_comma_in_the_generics_is_compared() {
+    differ("fn f<T,>() {}", "fn f<T>() {}");
+}
+
+/// Control 7 (the Founder session's): the parameter list is found past the whole generics, a
+/// tuple and a `>>` in them included, so the tuple's comma is compared and the list's left out.
+#[test]
+fn the_parameter_list_is_found_past_a_tuple_in_the_generics() {
+    differ(
+        "fn f<X: Into<(u32,)>>(a: u32,) {}",
+        "fn f<X: Into<(u32)>>(a: u32) {}",
+    );
+    same(
+        "fn f<X: Into<(u32,)>>(a: u32,) {}",
+        "fn f<X: Into<(u32,)>>(a: u32) {}",
+    );
+}
+
+/// Control 7b (the Founder session's, and the coordinating session's second case): an `Fn(…)`
+/// bound in the generics keeps its comma, and only the parameter list's is left out.
+#[test]
+fn an_fn_bound_s_comma_in_the_generics_is_compared() {
+    let no_list_comma = "fn f<F: Fn(u32,)>(a: u32) {}";
+    same("fn f<F: Fn(u32,)>(a: u32,) {}", no_list_comma);
+    differ(no_list_comma, "fn f<F: Fn(u32)>(a: u32) {}");
+}
+
+/// Control 8 (the coordinating session's): the `>` of a `->` inside the generics does not close
+/// them. The second case is what shows it: were the generics closed at the `->`, no parameter
+/// list would be found and the list's comma would stand.
+#[test]
+fn an_arrow_in_the_generics_does_not_close_them() {
+    differ(
+        "fn f<F: Fn(u32) -> (u8,)>(a: u32,) {}",
+        "fn f<F: Fn(u32) -> (u8)>(a: u32) {}",
+    );
+    same(
+        "fn f<F: Fn(u32) -> (u8,)>(a: u32,) {}",
+        "fn f<F: Fn(u32) -> (u8,)>(a: u32) {}",
+    );
+}
+
 /// Control: a field's type.
 #[test]
 fn a_changed_field_type_is_found() {

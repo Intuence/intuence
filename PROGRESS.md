@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**51 of 1,740 requirements are done (2.9%).** Done is the only state that counts as complete.
+**58 of 1,740 requirements are done (3.3%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -8,10 +8,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | State | Requirements | Share |
 |---|--:|--:|
-| Done | 51 | 2.9% |
-| Built | 409 | 23.5% |
-| In progress | 293 | 16.9% |
-| Not started | 987 | 56.7% |
+| Done | 58 | 3.3% |
+| Built | 411 | 23.6% |
+| In progress | 284 | 16.3% |
+| Not started | 987 | 56.8% |
 | **Total** | **1,740** | **100.0%** |
 
 ## What the states mean
@@ -39,7 +39,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | built | 107 | 37 (34.6%) | 32.7% | 16.8% | 15.9% |
+| M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
 | M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
 | M3. SMP and scheduler | partial | 109 | 1 (0.9%) | 46.8% | 30.3% | 22.0% |
@@ -62,7 +62,7 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| Toolchain, build and CI | §8 to §15 | 53 | 8 (15.1%) | 43.4% | 11.3% | 30.2% |
+| Toolchain, build and CI | §8 to §15 | 53 | 11 (20.8%) | 43.4% | 5.6% | 30.2% |
 | Boot, installer and first-run setup | §19 to §23 | 57 | 0 (0.0%) | 19.3% | 0.0% | 80.7% |
 | Kernel core | §24 to §30 | 92 | 0 (0.0%) | 53.2% | 28.3% | 18.5% |
 | Devices | §31 to §38 | 110 | 0 (0.0%) | 15.4% | 5.5% | 79.1% |
@@ -76,7 +76,7 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 1 (1.4%) | 14.5% | 11.6% | 72.5% |
-| **All fourteen areas** | | 834 | 14 (1.7%) | 15.5% | 12.2% | 70.6% |
+| **All fourteen areas** | | 834 | 17 (2.0%) | 15.5% | 11.9% | 70.6% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -88,7 +88,7 @@ Each specification, standard and protocol the project relies on, with the requir
 |---|--:|--:|--:|--:|--:|
 | Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 (0.0%) | 58.8% | 0.0% | 41.2% |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 (0.0%) | 30.0% | 10.0% | 60.0% |
-| Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 11 (12.5%) | 42.1% | 13.6% | 31.8% |
+| Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 15 (17.0%) | 42.1% | 9.1% | 31.8% |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
 | AMD64 Architecture Programmer's Manual current | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
 | PCI Express Base 6.4 and 7.0 | 11 | 0 (0.0%) | 45.4% | 9.1% | 45.5% |
@@ -158,7 +158,7 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §8. Compiler version | 10 | 2 (20.0%) | 50.0% | 30.0% | 0.0% |
+| §8. Compiler version | 10 | 5 (50.0%) | 50.0% | 0.0% | 0.0% |
 | §9. Compiler verification | 11 | 1 (9.1%) | 90.9% | 0.0% | 0.0% |
 | §10. Rust 1.99.1 regression coverage | 5 | 2 (40.0%) | 60.0% | 0.0% | 0.0% |
 | §11. Separate compilation targets | 5 | 2 (40.0%) | 0.0% | 20.0% | 40.0% |
@@ -331,7 +331,7 @@ Rules on how the work is done, of `CLAUDE.md` and of the ADRs. They hold at ever
 
 | | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Standing rules | 396 | 10 (2.5%) | 10.6% | 21.2% | 65.7% |
+| Standing rules | 396 | 14 (3.5%) | 10.6% | 20.2% | 65.7% |
 
 </details>
 
@@ -433,14 +433,14 @@ Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 
 | Requirement | State |
 |---|---|
-| S8-01: Rust 1.100.1 is the mandatory production compiler. | in progress |
-| S8-02: Require: Rust 1.100.1. | in progress |
+| S8-01: Rust 1.100.1 is the mandatory production compiler. | done |
+| S8-02: Require: Rust 1.100.1. | done |
 | S8-03: Require: Rust edition 2024. | built |
 | S8-04: Require: Cargo corresponding to the pinned toolchain. | done |
 | S8-05: Require: Verified Rust installation. | built |
 | S8-06: Require: Pinned toolchain configuration. | done |
 | S8-07: Require: Consistent compiler usage across all first-party build environments. | built |
-| S8-08: Use `rust-toolchain.toml`: | in progress |
+| S8-08: Use `rust-toolchain.toml`: | done |
 | S8-09: Verify target installation rather than assuming it succeeded. | built |
 | S8-10: Use an exact compiler version in CI. | built |
 | S8-11: Do not silently upgrade Rust. | built |
@@ -469,7 +469,7 @@ Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 | S11-05: Pursue an upstream Intuence Operating System target in Rust as the stable route to `std` (§44). | not started |
 | S11-06: Develop a formal Intuence Operating System userspace target definition as the ABI stabilizes. | not started |
 | S11-07: Do not assume that a custom Intuence Operating System target automatically provides `std`, threading, dynamic linking or operating-system services. | not started |
-| S12-01: Stable Rust 1.100.1 is mandatory for the standard release build. | in progress |
+| S12-01: Stable Rust 1.100.1 is mandatory for the standard release build. | done |
 | S12-02: Avoid unstable features unless technically required. | built |
 | S12-04: If a feature cannot be implemented using stable 1.100.1: 1. Identify the exact limitation. | not started |
 | S12-05: If a feature cannot be implemented using stable 1.100.1: 2. Verify the Rust documentation. | not started |
@@ -1738,7 +1738,7 @@ The milestone, feature-area and specification tables, with the number of require
 
 | Milestone | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | 107 | 37 | 35 | 18 | 17 |
+| M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
 | M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
 | M3. SMP and scheduler | 109 | 1 | 51 | 33 | 24 |
@@ -1755,7 +1755,7 @@ The milestone, feature-area and specification tables, with the number of require
 
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| Toolchain, build and CI | §8 to §15 | 53 | 8 | 23 | 6 | 16 |
+| Toolchain, build and CI | §8 to §15 | 53 | 11 | 23 | 3 | 16 |
 | Boot, installer and first-run setup | §19 to §23 | 57 | 0 | 11 | 0 | 46 |
 | Kernel core | §24 to §30 | 92 | 0 | 49 | 26 | 17 |
 | Devices | §31 to §38 | 110 | 0 | 17 | 6 | 87 |
@@ -1769,13 +1769,13 @@ The milestone, feature-area and specification tables, with the number of require
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 1 | 10 | 8 | 50 |
-| **All fourteen areas** | | 834 | 14 | 129 | 102 | 589 |
+| **All fourteen areas** | | 834 | 17 | 129 | 99 | 589 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 | 30 | 0 | 21 |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 | 6 | 2 | 12 |
-| Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 11 | 37 | 12 | 28 |
+| Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 15 | 37 | 8 | 28 |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 | 62 | 11 | 6 |
 | AMD64 Architecture Programmer's Manual current | 80 | 1 | 62 | 11 | 6 |
 | PCI Express Base 6.4 and 7.0 | 11 | 0 | 5 | 1 | 5 |

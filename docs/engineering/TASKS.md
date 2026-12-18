@@ -3183,11 +3183,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - the reproducible gate passed on each compiler, with 1.100.0 at main `e75b8da1`.
       - **The images,** compared function by function with main's on 1.100.0: no instruction differs. What they refer to differs only in four ways (the note's §7.2): the toolchain's commit in panic locations' file paths; one location in `core`'s `iter/range.rs` that moved from line 549 to 548; padding; and which copy of identical code a reference reaches. The unsafe gate's files are among them: no function there changed an instruction.
       - **The product-name table:** the regenerated record left its byte keep for the fuzz control's old magic keeping nothing, so the keep is removed.
+      - **The rows after CLAUDE.md 7.13** (owner item 572), which reached `main` on 2026-12-18 and was merged here at `1f8d374a`. 7.13 had marked the toolchain's rows partial until this item lands; on this branch they move with 1.100.1's evidence, `VERIFICATION.md` of `fef136aa` and the research note:
+        - H-05, S8-01, S8-02, S8-08, S12-01, S17-03 and F-01 are done again, and back in the README's done lists;
+        - S82-01 and S84-02 are built again. Their CI run on 1.100.1 is owed (below);
+        - S14-15 stays partial for what it lacked before 7.13: shadow stacks are not built, and nothing checks RELRO or reads a built image for frame pointers. `VERIFICATION.md` is added to its evidence, and 7.13's sentence is removed;
+        - VNBF.md's toolchain row names 1.100.1, and 1.100.0 until 7.13 (decision items 562 and 572).
     - **Owed:**
-      - CI's jobs on the pull request, among them `fuzz`, `vnbf-nversion --full` and `kani`, which run only there;
+      - CI's jobs on the pull request, among them `fuzz`, `vnbf-nversion --full` and `kani`, which run only there, and the toolchain job's `verify.sh` on 1.100.1, whose run rows S82-01 and S84-02 will name;
       - CI's Linux digests of the reproducible gate's files, which must equal the Mac's (§15's macOS against Linux);
-      - the image comparison on the kernel batch's trees once the keeper cuts them, and the extra matrix after the alpha, with the owner first on the Mac ("How it is compared" above);
-      - the CLAUDE.md revision 7.13, with VNBF.md's toolchain row, and, on its merge, the requirement rows' own cells.
+      - the image comparison on the kernel batch's trees once the keeper cuts them, and the extra matrix after the alpha, with the owner first on the Mac ("How it is compared" above).
 373. **A start refused in a window leaves the firmware's shell on the screen, and its reason only in the terminal (Medium for the alpha; CLAUDE.md §2's P2 and §21; QA report 8). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440); lane A, plan first.**
     - **What must hold:** in a window, the refusal's reason is shown on the screen and the machine does not fall to the firmware's shell; headless, the reason is in the terminal and the record. A test for each, through the start file's real entry, with a QEMU processor that lacks the feature.
     - **It lands in the first kernel batch,** before report 9.

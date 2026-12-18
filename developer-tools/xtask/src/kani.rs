@@ -37,9 +37,10 @@
 //! - **`cargo xtask kani-gate`**, part of `check`, needs no Kani: the harnesses the proof files
 //!   define and the controls name agree, each harness has a control, each control's text is in
 //!   its file exactly once, the word `kani` appears outside xtask and the proof files only in
-//!   the parents' `#[cfg(kani)]` before `mod proofs;`, each proof file forbids `unsafe`, the CI
-//!   job installs this version, its matrix lists exactly the jobs of [`PROOF_FILES`] and one step
-//!   runs one of them for each CI job, and each control's harnesses are in its own package.
+//!   the parents' `#[cfg(kani)]` before `mod proofs;` and in the string literals of the files
+//!   [`STRING_KANI`] lists, each proof file forbids `unsafe`, the CI job installs this version,
+//!   its matrix lists exactly the jobs of [`PROOF_FILES`] and one step runs one of them for each
+//!   CI job, and each control's harnesses are in its own package.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -48,7 +49,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::process_tree::Running;
-use crate::{Result, collect_files, repo_root, scratch, target_dir};
+use crate::{Result, collect_files, lex, repo_root, scratch, target_dir};
 
 /// The Kani release the proofs are checked with, read on 2026-11-26 (owner item 358).
 pub(crate) const VERSION: &str = "0.68.0";
@@ -146,6 +147,29 @@ const PROOF_FILES: &[ProofFile] = &[
 
 /// The line a parent declares its proof module with, after `#[cfg(kani)]`.
 const MOD_LINE: &str = "mod proofs;";
+
+/// The files, outside the proof modules' parents, that may hold the word `kani`, each with the
+/// exact number of times it does outside its comments: the drift tests of TASKS item 382, which
+/// name `cfg(kani)` as text to leave Kani's proof modules out of what they compare. Each
+/// occurrence must stand inside a string literal, plain or raw, that opens and closes on its
+/// line and is not in an attribute, as [`crate::lex`] reads the file
+/// ([`string_kani_problems`]): never in code, so never in a `cfg` (the coordinating session's
+/// ruling of 2026-12-18 on the drift tests' finding, with the Founder session's control 5). Only
+/// files under [`STRING_KANI_FOLDER`] may be listed, and each must be in the tree.
+///
+/// What this does not catch: the gate reads each file's text as it is written, not what a macro
+/// makes of it, so a listed literal handed to a macro that puts it into an attribute passes; and
+/// it reads `.rs` files only. Both are accepted for these files. They are the drift tests' own,
+/// all of whose code is built only for their host tests, and Kani never checks them:
+/// `cargo xtask kani` runs only on the packages of [`PROOF_FILES`], theirs is not one of them,
+/// and no crate depends on theirs.
+const STRING_KANI: &[(&str, usize)] = &[
+    ("tests/verus/drift/src/handles.rs", 1),
+    ("tests/verus/drift/src/source.rs", 2),
+];
+
+/// The one folder whose files [`STRING_KANI`] may list.
+const STRING_KANI_FOLDER: &str = "tests/verus/drift/src/";
 
 /// One deliberate bug, and the harnesses that must report it.
 struct Control {
@@ -2374,7 +2398,7 @@ pub(crate) fn gate() -> Result {
         fs::read_to_string(root.join(file)).ok()
     }));
     // The word `kani` only where the proof modules are declared, outside xtask and the proof
-    // files themselves.
+    // files themselves, and in the string literals of the files STRING_KANI lists.
     let mut files = Vec::new();
     collect_files(
         &root,
@@ -2389,13 +2413,12 @@ pub(crate) fn gate() -> Result {
             continue;
         }
         let text = fs::read_to_string(&file).unwrap_or_default();
-        let allowed = PROOF_FILES.iter().any(|p| Path::new(p.parent) == relative);
-        problems.extend(cfg_problems(
-            &relative.display().to_string(),
-            &text,
-            allowed,
-        ));
+        let name = relative.display().to_string();
+        problems.extend(kani_problems(&name, &text));
     }
+    problems.extend(string_kani_list_problems(STRING_KANI, &|file| {
+        root.join(file).is_file()
+    }));
     problems.extend(private_pin_problems(&|file| {
         fs::read_to_string(root.join(file)).ok()
     }));
@@ -2411,11 +2434,12 @@ pub(crate) fn gate() -> Result {
     problems.extend(control_package_problems(&defined));
     if problems.is_empty() {
         println!(
-            "xtask: kani-gate: {} harnesses in {} proof files, {} controls, each harness controlled and each control in its own package; CI's matrix lists the {} jobs; `kani` only on the proof modules' declarations",
+            "xtask: kani-gate: {} harnesses in {} proof files, {} controls, each harness controlled and each control in its own package; CI's matrix lists the {} jobs; `kani` only on the proof modules' declarations and in the string literals of the {} files STRING_KANI lists",
             names.len(),
             PROOF_FILES.len(),
             CONTROLS.len(),
-            proof_jobs().len()
+            proof_jobs().len(),
+            STRING_KANI.len()
         );
         Ok(())
     } else {
@@ -2624,11 +2648,98 @@ fn cfg_problems(name: &str, text: &str, allowed: bool) -> Vec<String> {
 
 /// Whether `code` holds `kani` as a word: with no letter, digit or `_` either side.
 fn names_kani(code: &str) -> bool {
+    kani_words(code).next().is_some()
+}
+
+/// Where `kani` stands in `code` as a word, by the rule [`names_kani`] states.
+fn kani_words(code: &str) -> impl Iterator<Item = usize> {
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    code.match_indices("kani").any(|(at, found)| {
-        !code[..at].chars().next_back().is_some_and(word)
-            && !code[at + found.len()..].chars().next().is_some_and(word)
+    code.match_indices("kani").filter_map(move |(at, found)| {
+        let before = code[..at].chars().next_back();
+        let after = code[at + found.len()..].chars().next();
+        let whole = !before.is_some_and(word) && !after.is_some_and(word);
+        whole.then_some(at)
     })
+}
+
+/// Problems with the word `kani` in `text`, the file `name` from the repository's root: by
+/// [`string_kani_problems`] if [`STRING_KANI`] lists it, else by [`cfg_problems`], which allows
+/// the declaration on the proof modules' parents.
+fn kani_problems(name: &str, text: &str) -> Vec<String> {
+    let path = Path::new(name);
+    if let Some(&(_, count)) = STRING_KANI.iter().find(|(f, _)| Path::new(f) == path) {
+        return string_kani_problems(name, text, count);
+    }
+    let allowed = PROOF_FILES.iter().any(|p| Path::new(p.parent) == path);
+    cfg_problems(name, text, allowed)
+}
+
+/// Problems with the word `kani` in `text`, the file `name` that [`STRING_KANI`] lists with
+/// `count`, read by [`crate::lex`], which tells code from comments and from string and character
+/// literals, raw strings among them. Outside its comments the word stands exactly `count` times,
+/// each time inside a string literal that opens and closes on its line and is not in an
+/// attribute (`#[…]` or `#![…]`). Anywhere else, as an identifier among them, it is refused, as
+/// it is everywhere outside the proof modules' declarations.
+fn string_kani_problems(name: &str, text: &str, count: usize) -> Vec<String> {
+    let tokens = lex::tokens(text);
+    // Each token inside an attribute, from its `#` to its closing `]`, or to the end if none.
+    let mut in_attribute = vec![false; tokens.len()];
+    for (i, token) in tokens.iter().enumerate() {
+        if !token.is_punct('#') {
+            continue;
+        }
+        let open = i + 1 + usize::from(tokens.get(i + 1).is_some_and(|t| t.is_punct('!')));
+        if tokens.get(open).is_some_and(|t| t.is_punct('[')) {
+            let close = lex::closing(&tokens, open).unwrap_or(tokens.len() - 1);
+            in_attribute[i..=close].fill(true);
+        }
+    }
+    let mut problems = Vec::new();
+    let mut found = 0;
+    for (token, &attribute) in tokens.iter().zip(&in_attribute) {
+        // Where the token's text starts in `text`, of which it is a slice: for a literal, what
+        // lies between its quotes.
+        let from = token.text.as_ptr().addr() - text.as_ptr().addr();
+        let literal_on_its_line = matches!(token.kind, lex::Kind::Str { .. })
+            && !attribute
+            && !text[token.start..from + token.text.len()].contains('\n');
+        for at in kani_words(token.text) {
+            found += 1;
+            if !literal_on_its_line {
+                problems.push(format!(
+                    "{name}:{}: `kani` outside a string literal on its line, in a file STRING_KANI lists",
+                    lex::line_of(text, from + at)
+                ));
+            }
+        }
+    }
+    if found != count {
+        problems.push(format!(
+            "{name}: `kani` stands {found} times outside its comments, not the {count} STRING_KANI lists"
+        ));
+    }
+    problems
+}
+
+/// Problems with `list`, [`STRING_KANI`] or a test's: each entry a `.rs` file under
+/// [`STRING_KANI_FOLDER`], listed once, that `held` says the tree holds.
+fn string_kani_list_problems(list: &[(&str, usize)], held: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (k, &(file, _)) in list.iter().enumerate() {
+        if !file.starts_with(STRING_KANI_FOLDER) || !file.ends_with(".rs") || file.contains("..") {
+            problems.push(format!(
+                "STRING_KANI lists {file}, which is not a .rs file under {STRING_KANI_FOLDER}"
+            ));
+        } else if !held(file) {
+            problems.push(format!(
+                "STRING_KANI lists {file}, which the tree does not hold"
+            ));
+        }
+        if list[..k].iter().any(|&(other, _)| other == file) {
+            problems.push(format!("STRING_KANI lists {file} more than once"));
+        }
+    }
+    problems
 }
 
 #[cfg(test)]
@@ -2873,6 +2984,148 @@ warning: trailing semicolon in macro used in expression position
         }
         // A longer identifier is not the word.
         assert!(cfg_problems("p.rs", "let kani_like = 1; let pekani = 2;\n", false).is_empty());
+    }
+
+    /// The text of a file [`STRING_KANI`] lists, as the tree holds it.
+    fn listed_text(file: &str) -> String {
+        fs::read_to_string(repo_root().join(file)).unwrap()
+    }
+
+    /// The problems in `text` read as the listed `handles.rs`, whose count is 1.
+    fn as_listed_handles(text: &str) -> Vec<String> {
+        kani_problems("tests/verus/drift/src/handles.rs", text)
+    }
+
+    /// What the gate says of the word outside a literal on `line` of the listed `handles.rs`.
+    fn refused_at(line: usize) -> Vec<String> {
+        let file = "tests/verus/drift/src/handles.rs";
+        let why = "`kani` outside a string literal on its line, in a file STRING_KANI lists";
+        vec![format!("{file}:{line}: {why}")]
+    }
+
+    /// Control (i) (the coordinating session's): the word in a file STRING_KANI does not list is
+    /// refused, inside a string literal too, beside the listed files and elsewhere.
+    #[test]
+    fn kani_in_an_unlisted_file_is_refused() {
+        let text = "const K: &str = \"cfg ( kani )\";\n";
+        for file in ["tests/verus/drift/src/lib.rs", "runtime/abi/src/lib.rs"] {
+            assert_eq!(kani_problems(file, text).len(), 1, "{file}");
+        }
+    }
+
+    /// Control (ii) (the coordinating session's): one occurrence more than a listed file's count
+    /// is refused, though it stands in a string literal on its line.
+    #[test]
+    fn one_kani_more_in_a_listed_file_is_refused() {
+        for &(file, count) in STRING_KANI {
+            let mut text = listed_text(file);
+            text.push_str("const MORE: &str = \"kani\";\n");
+            let expected = format!(
+                "{file}: `kani` stands {} times outside its comments, not the {count} STRING_KANI lists",
+                count + 1
+            );
+            assert_eq!(kani_problems(file, &text), vec![expected]);
+        }
+    }
+
+    /// Control (iii) (the coordinating session's): a real `#[cfg(kani)]` in a listed file is
+    /// refused with the count kept, a string literal's occurrence swapped for the attribute.
+    #[test]
+    fn an_attribute_in_a_listed_file_is_refused_with_the_count_kept() {
+        let file = "tests/verus/drift/src/handles.rs";
+        let real = listed_text(file);
+        assert_eq!(real.matches("\"cfg ( kani )\"").count(), 1);
+        let mut swapped = real.replacen("\"cfg ( kani )\"", "\"cfg ( none )\"", 1);
+        swapped.push_str("#[cfg(kani)]\nfn sneaky() {}\n");
+        let line = swapped.lines().count() - 1;
+        assert_eq!(kani_problems(file, &swapped), refused_at(line));
+    }
+
+    /// Control (iv) (the coordinating session's): each listed file passes as the tree holds it,
+    /// and the list is sound: each file under its folder, in the tree, and listed once.
+    #[test]
+    fn the_listed_files_pass() {
+        for &(file, _) in STRING_KANI {
+            assert_eq!(
+                kani_problems(file, &listed_text(file)),
+                Vec::<String>::new(),
+                "{file}"
+            );
+        }
+        let root = repo_root();
+        let present = |file: &str| root.join(file).is_file();
+        assert_eq!(
+            string_kani_list_problems(STRING_KANI, &present),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Control 5(a) (the Founder session's): a `'"'` character literal, on the line or on the
+    /// line before, opens no string, so a real attribute after it is refused, the count kept.
+    #[test]
+    fn a_quote_in_a_character_literal_opens_no_string() {
+        let same_line = "let q = '\"'; #[cfg(kani)] let t = \"y\";\n";
+        assert_eq!(as_listed_handles(same_line), refused_at(1));
+        let before = "let q = '\"';\nlet s = \"x\"; #[cfg(kani)] let t = \"y\";\n";
+        assert_eq!(as_listed_handles(before), refused_at(2));
+    }
+
+    /// Control 5(b) (the Founder session's): a lone `"` in a line comment opens no string.
+    #[test]
+    fn a_quote_in_a_line_comment_opens_no_string() {
+        let text = "// a lone \" here\nlet s = \"x\"; #[cfg(kani)] let t = \"y\";\n";
+        assert_eq!(as_listed_handles(text), refused_at(2));
+    }
+
+    /// Control 5(c) (the Founder session's): a raw string holding a quote ends only at its own
+    /// closing delimiter, so a real attribute after it is refused.
+    #[test]
+    fn a_quote_in_a_raw_string_opens_no_string() {
+        let text = "let r = r#\"a \")\"#; #[cfg(kani)] let t = \"y\";\n";
+        assert_eq!(as_listed_handles(text), refused_at(1));
+    }
+
+    /// Control 5(d) (the Founder session's): listed occurrences inside raw strings on their
+    /// lines pass. The drift tests use none today.
+    #[test]
+    fn listed_occurrences_in_raw_strings_pass() {
+        let text = "const A: &str = r#\"cfg ( kani )\"#;\nconst B: &[u8] = br\"kani\";\n";
+        assert_eq!(
+            kani_problems("tests/verus/drift/src/source.rs", text),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Controls of the literal rule beyond the rulings': a literal that spans two lines, one in an
+    /// attribute and the identifier are refused; a block comment's word, like a line comment's,
+    /// is a comment's and not counted.
+    #[test]
+    fn only_a_literal_on_its_line_outside_an_attribute_holds_a_listed_kani() {
+        let two_lines = "let s = \"a\nkani\";\n";
+        assert_eq!(as_listed_handles(two_lines), refused_at(2));
+        let attribute = "#[doc = \"kani\"]\nfn f() {}\n";
+        assert_eq!(as_listed_handles(attribute), refused_at(1));
+        let identifier = "fn f() { kani::assume(true); }\n";
+        assert_eq!(as_listed_handles(identifier), refused_at(1));
+        let commented = "/* kani */ let s = \"kani\"; // kani\n";
+        assert_eq!(as_listed_handles(commented), Vec::<String>::new());
+    }
+
+    /// The list itself: an entry outside its folder or climbing out of it, one the tree does not
+    /// hold, and one listed twice are each refused.
+    #[test]
+    fn the_list_holds_only_present_files_of_its_folder_once() {
+        let problems = |list: &[(&str, usize)], exists: bool| {
+            string_kani_list_problems(list, &|_| exists).len()
+        };
+        let outside = ("framekernel/src/handles.rs", 1);
+        let climbing = ("tests/verus/drift/src/../x.rs", 1);
+        let gone = ("tests/verus/drift/src/gone.rs", 1);
+        let once = ("tests/verus/drift/src/handles.rs", 1);
+        assert_eq!(problems(&[outside], true), 1);
+        assert_eq!(problems(&[climbing], true), 1);
+        assert_eq!(problems(&[gone], false), 1);
+        assert_eq!(problems(&[once, once], true), 1);
     }
 
     /// A control's plant, then its restore, leave its file as it was before, and newer than the

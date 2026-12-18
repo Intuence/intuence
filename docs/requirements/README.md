@@ -253,6 +253,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 568 | none | "Pure black", the owner's answer in the Founder session on 2026-12-17 to "Which dark should the band under the blue wave be?", after the owner's request that the light site be pure dark between the hero's blue and the white page. TASKS item 377. |
 | 569 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-17 to "May lane C download Rust 1.100.1's Windows standard library (23 MB, official)?": that one file, through rustup from the official manifest. TASKS item 372. |
 | 570 | none | "Yes, publish", the owner's answer in the Founder session on 2026-12-17 to "Publish the website with the black band and the Architecture section?", after the owner saw the screenshots. TASKS items 371 and 377. |
+| 573 | none | "Yes, write it", the owner's answer in the Founder session on 2026-12-18 to the Founder session's recommendation on the owner's own question, "Can we have ALPHA_PLAN.md like Alpha 0, Alpha 1, Alpha 2 ...etc. each have what are part of each Alpha build, what do you think?"; then "Yes, push and merge" after the preview. `docs/ALPHA_PLAN.md`, PR 521. |
 
 ## Scope changes
 

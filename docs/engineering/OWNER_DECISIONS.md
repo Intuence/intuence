@@ -4264,3 +4264,15 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 - **What it decides:** the copy approach with its drift test, and no runtime dependency on Verus (`CLAUDE.md` §5); `verus` a required check, as built; pull request 501 stays a draft and is never merged (item 366), and the same commits land through the first kernel batch; the next targets, each an item of its own with its plan first: TASKS items 382 (the handle table's capability checks) and 383 (the frame allocator's stage 2), then the page tables, `Image::parse` and `lend`.
 - **Checked against:** `CLAUDE.md` §5 and §73; items 366, 440 and 561. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 149, 382 and 383.
+
+### CLAUDE.md revision 7.13 (item 572): your words, 2026-12-18
+
+| # | Question | Answer |
+|---|---|---|
+| 572, answered | Accept CLAUDE.md revision 7.13, making Rust 1.100.1 the required compiler? | **"Yes, accept 7.13"** |
+
+- **What you were told first:** every "Rust 1.100.0" in the directive becomes "1.100.1", a short revision note is added, and nothing else changes; it lands as its own small pull request, dated the day you accept, with the old text kept beside it; the upgrade itself lands later, with the kernel batch, after its tests.
+- **Asked again in the coordinating session the same day:** "Should I prepare the pull request for CLAUDE.md revision 7.13? …". Your answer: **"Yes, prepare 7.13 (Recommended)"**.
+- **What it decides:** revision 7.13, dated 2026-12-18. Rust 1.100.1 stable is the mandatory compiler, in place of 1.100.0. The 7.12 text is kept at `docs/engineering/CLAUDE-v7.12.md`. Until TASKS item 372 lands, `main` still pins 1.100.0, so the requirement rows that ask for 1.100.1 are `partial` and say so.
+- **Checked against:** `CLAUDE.md` §8, §12, §15 and §79; items 106, 440, 562 and 563. The first answer was given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed; the second was given in the coordinating session. The words are yours, quoted word for word; no person has reviewed this entry.
+- **Where it is written:** this sheet; `CLAUDE.md`'s revision line; the list of items without rows in `docs/requirements/README.md`; the requirement rows H-04, H-05, S1-05, S8-01, S8-02, S12-01, S12-04 to S12-11, S14-15, S17-03, S82-01, S84-02 and F-01.

@@ -4,7 +4,9 @@
   "google_site_verification": "LI2zyaIgnqjC1hZTWv2XV95zyuA7vX8fZyUaPDtycVM",
   "images": {
     "intuence-icon.png": "assets/branding/intuence-icon.png",
-    "intuence-wordmark.png": "assets/branding/intuence-wordmark.png"
+    "intuence-wordmark.png": "assets/branding/intuence-wordmark.png",
+    "architecture-layers.svg": "docs/assets/architecture-layers.svg",
+    "architecture-startup.svg": "docs/assets/architecture-startup.svg"
   },
   "files": [
     ".cargo/config.toml",

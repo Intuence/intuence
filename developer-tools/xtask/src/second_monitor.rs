@@ -95,8 +95,173 @@ impl SecondMonitor {
     }
 }
 
+impl SecondMonitor {
+    /// Asks QEMU to end, as closing its window does (TASKS item 373), and waits until it has: until it closes the
+    /// connection as it ends, within [`ANSWERED`].
+    pub(crate) fn quit(&self) -> Result {
+        quit_on(&self.0, ANSWERED)
+    }
+}
+
+/// Sends `quit` to the monitor at `path` once it has given its prompt, and then keeps the connection open until the
+/// monitor closes it, within `within`. A command whose connection closes at once can be lost, as [`SecondMonitor::send`]
+/// says: Ubuntu's QEMU 8.2.2 lost one so on CI, and its machine ran on.
+fn quit_on(path: &Path, within: Duration) -> Result {
+    let mut socket =
+        system::connect(path).map_err(|e| format!("cannot reach QEMU's second monitor: {e}"))?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .map_err(|e| format!("QEMU's second monitor: {e}"))?;
+    let deadline = Instant::now() + within;
+    let mut answer = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut sent = false;
+    loop {
+        if !sent && String::from_utf8_lossy(&answer).contains(PROMPT) {
+            socket
+                .write_all(b"quit\n")
+                .map_err(|e| format!("cannot send \"quit\" to QEMU's second monitor: {e}"))?;
+            sent = true;
+        }
+        if Instant::now() > deadline {
+            return Err(if sent {
+                format!(
+                    "QEMU had not ended {} s after \"quit\" on its second monitor",
+                    within.as_secs()
+                )
+            } else {
+                format!(
+                    "QEMU's second monitor gave no prompt in {} s",
+                    within.as_secs()
+                )
+            });
+        }
+        match socket.read(&mut chunk) {
+            Ok(0) if sent => return Ok(()),
+            Ok(0) => {
+                return Err("QEMU's second monitor closed the connection before its prompt".into());
+            }
+            Ok(n) => answer.extend_from_slice(chunk.get(..n).unwrap_or_default()),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            // A QEMU that ends may reset the connection rather than close it.
+            Err(e)
+                if sent
+                    && matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::BrokenPipe) =>
+            {
+                return Ok(());
+            }
+            Err(e) => return Err(format!("QEMU's second monitor: {e}")),
+        }
+    }
+}
+
 impl Drop for SecondMonitor {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::io::{ErrorKind, Read as _, Write as _};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+    use std::{env, fs, process, thread};
+
+    use super::{PROMPT, quit_on};
+
+    /// A socket of its own for each test, as [`super::SecondMonitor::new`] makes one.
+    fn socket(name: &str) -> (PathBuf, UnixListener) {
+        let path = env::temp_dir().join(format!("xtask-{}-{name}.monitor", process::id()));
+        let _ = fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).expect("a socket");
+        (path, listener)
+    }
+
+    /// What `stream` sends within `time`.
+    fn read_for(stream: &mut UnixStream, time: Duration) -> Vec<u8> {
+        stream
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .expect("a timeout");
+        let end = Instant::now() + time;
+        let mut got = Vec::new();
+        let mut chunk = [0u8; 256];
+        while Instant::now() < end {
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => got.extend_from_slice(&chunk[..n]),
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                Err(e) => panic!("{e}"),
+            }
+        }
+        got
+    }
+
+    /// A monitor as QEMU's is: it prompts a moment after the connection opens, and on `quit` it ends after
+    /// `ending`, which closes the connection. What came before its prompt is returned, and whether `quit` came.
+    fn qemu(listener: UnixListener, ending: Duration) -> thread::JoinHandle<(Vec<u8>, bool)> {
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a connection");
+            let early = read_for(&mut stream, Duration::from_millis(300));
+            stream
+                .write_all(
+                    format!("QEMU 8.2.2 monitor - type 'help' for more information\r\n{PROMPT} ")
+                        .as_bytes(),
+                )
+                .expect("its prompt");
+            let after = read_for(&mut stream, Duration::from_secs(1));
+            let quit = String::from_utf8_lossy(&after).contains("quit\n");
+            thread::sleep(ending);
+            (early, quit)
+        })
+    }
+
+    /// TASKS item 373, after Ubuntu's QEMU 8.2.2 lost a `quit` whose connection closed at once: `quit` is sent only
+    /// after the monitor's prompt, and the connection is kept until QEMU closes it as it ends.
+    #[test]
+    fn quit_waits_for_the_prompt_and_for_qemu_to_end() {
+        let (path, listener) = socket("quit");
+        let monitor = qemu(listener, Duration::from_millis(700));
+        let began = Instant::now();
+        quit_on(&path, Duration::from_secs(10)).expect("QEMU ended");
+        let took = began.elapsed();
+        let (early, quit) = monitor.join().expect("the monitor");
+        let _ = fs::remove_file(&path);
+        assert!(early.is_empty(), "sent before the prompt: {early:?}");
+        assert!(quit, "no quit came");
+        assert!(
+            took >= Duration::from_millis(900),
+            "it did not wait for QEMU to end: {took:?}"
+        );
+    }
+
+    /// A QEMU that does not end on `quit` is a failure, which says so.
+    #[test]
+    fn quit_fails_where_qemu_does_not_end() {
+        let (path, listener) = socket("stays");
+        let monitor = qemu(listener, Duration::from_secs(1));
+        let error = quit_on(&path, Duration::from_secs(1)).expect_err("QEMU did not end");
+        let _ = monitor.join();
+        let _ = fs::remove_file(&path);
+        assert!(
+            error.contains("had not ended 1 s after \"quit\""),
+            "{error}"
+        );
+    }
+
+    /// A monitor that gives no prompt is never sent `quit`, and that is a failure too.
+    #[test]
+    fn quit_fails_without_a_prompt() {
+        let (path, listener) = socket("silent");
+        let monitor = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a connection");
+            read_for(&mut stream, Duration::from_secs(2))
+        });
+        let error = quit_on(&path, Duration::from_secs(1)).expect_err("no prompt");
+        let sent = monitor.join().expect("the monitor");
+        let _ = fs::remove_file(&path);
+        assert!(error.contains("gave no prompt in 1 s"), "{error}");
+        assert!(sent.is_empty(), "sent without a prompt: {sent:?}");
     }
 }

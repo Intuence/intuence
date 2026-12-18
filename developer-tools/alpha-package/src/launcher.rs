@@ -17,7 +17,7 @@ pub const TESTED: &str = "11.1.3";
 
 /// Where else than in the person's `PATH` QEMU is looked for: Homebrew's two folders, and
 /// MacPorts'. A window opened by a double-click may know none of them.
-const QEMU_FOLDERS: &str = "/opt/homebrew/bin /usr/local/bin /opt/local/bin";
+pub const QEMU_FOLDERS: &str = "/opt/homebrew/bin /usr/local/bin /opt/local/bin";
 
 /// The first QEMU whose software processor has x2APIC, which the kernel needs: its first number.
 /// (QEMU's commit `774204cf9874`, which is in 9.0.0 and not in 8.2; the research ledger of
@@ -85,6 +85,14 @@ pub struct Stops {
     /// How the loader's line ends in which it refuses that processor before it starts the system, which it names
     /// after "missing:" too (TASKS item 22). Where the loader refuses it, the system's own line never comes.
     pub loader_baseline: &'static str,
+    /// The system cannot keep itself from user pages, and stops (TASKS item 374). What failed follows it, after ": ",
+    /// and " failed" follows that.
+    pub isolation: &'static str,
+    /// How the line ends, before that one, in which the system names each of [`Stops::isolation_features`] with
+    /// `true` or `false`. A feature that is `false` is one the processor lacks.
+    pub isolation_incomplete: &'static str,
+    /// The processor's features that line names, each a plain word.
+    pub isolation_features: &'static [&'static str],
     /// A fault in the system's own code: Rust's place follows it, and its words are on the next line.
     pub panic: &'static str,
     /// The last line of the system's report of an exception, which has only registers.
@@ -111,6 +119,7 @@ impl Stops {
             self.refused,
             self.baseline,
             self.loader_baseline,
+            self.isolation,
             self.panic,
             self.exception,
         ];
@@ -232,6 +241,15 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@REFUSED@", texts.stops.refused.into()),
         ("@BASELINE@", texts.stops.baseline.into()),
         ("@LOADER_BASELINE@", texts.stops.loader_baseline.into()),
+        ("@ISOLATION@", texts.stops.isolation.into()),
+        (
+            "@ISOLATION_INCOMPLETE@",
+            texts.stops.isolation_incomplete.into(),
+        ),
+        (
+            "@ISOLATION_FEATURES@",
+            words(texts.stops.isolation_features),
+        ),
         ("@PANIC@", texts.stops.panic.into()),
         ("@EXCEPTION@", texts.stops.exception.into()),
         ("@EXCEPTION_NAMED@", texts.stops.exception_named.into()),
@@ -463,6 +481,9 @@ pub(crate) const EXAMPLE_STOPS: Stops = Stops {
     refused: "intuence-kernel: boot refused",
     baseline: ": CPU baseline failed",
     loader_baseline: "; the kernel is not started",
+    isolation: "intuence-kernel: supervisor protection from user pages is not in force",
+    isolation_incomplete: ": supervisor isolation from user pages incomplete",
+    isolation_features: &["SMEP", "SMAP"],
     panic: "intuence-kernel: panic:",
     exception: "intuence-kernel: rsp ",
     exception_named: "intuence-kernel: exception ",
@@ -875,7 +896,7 @@ goto stopped
     fn a_processor_the_loader_refused_has_the_processor_s_rows_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
-            "\"%system%\\findstr.exe\" /l /c:\": CPU baseline failed\" intuence-log.txt >nul 2>nul && goto below\n\"%system%\\findstr.exe\" /l /c:\"; the kernel is not started\" intuence-log.txt >nul 2>nul && goto loader_below\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: boot refused\"",
+            "\"%system%\\findstr.exe\" /l /c:\": CPU baseline failed\" intuence-log.txt >nul 2>nul && goto below\n\"%system%\\findstr.exe\" /l /c:\"; the kernel is not started\" intuence-log.txt >nul 2>nul && goto loader_below\n",
             "\n:loader_below\ncall :line \"; the kernel is not started\"\nset \"lacks=%line:*missing:=%\"\ncall :strip_end lacks \"; the kernel is not started\"\ngoto lacks\n:below\ncall :line \": CPU baseline failed\"\nset \"lacks=%line:*missing:=%\"\ncall :strip_end lacks \": CPU baseline failed\"\n:lacks\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\nsetlocal EnableDelayedExpansion\necho says the processor it was given lacks what The System needs:!lacks!.\n",
         ];
         let mut rest = windows.as_str();
@@ -883,11 +904,68 @@ goto stopped
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
         assert_eq!(windows.matches(":loader_below\n").count(), 1);
-        assert_eq!(windows.matches("goto lacks\n").count(), 1);
+        // From the loader's line, and from user isolation's where the processor lacks a feature (TASKS item 374).
+        assert_eq!(windows.matches("goto lacks\n").count(), 2);
         let script = text("start.sh");
         assert!(script.contains(
-            "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' intuence-log.txt | head -n 1)\n        say \"$ended Its record, intuence-log.txt,\" \"says the processor it was given lacks what The System needs:$lacks.\"\n"
+            "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' intuence-log.txt | head -n 1)\n        lacking \"$lacks\"\n"
         ), "{script}");
+        assert!(script.contains(
+            "\nlacking() {\n    say \"$ended Its record, intuence-log.txt,\" \"says the processor it was given lacks what The System needs:$1.\"\n"
+        ), "{script}");
+    }
+
+    /// TASKS item 374: where the system stops as it cannot keep itself from user pages, both start files give the
+    /// processor's rows, naming each feature that the line before names as false, or else, where none is, the rows
+    /// of a check that failed, named by the stop line after its colon. `start.sh`'s rows are run by the start-file
+    /// tests; `start.cmd`'s are held to its text here.
+    #[test]
+    fn a_stop_for_user_isolation_has_the_processor_s_or_a_check_s_rows_in_both_files() {
+        let windows = text("start.cmd").replace("\r\n", "\n");
+        let order = [
+            "goto loader_below\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: supervisor protection from user pages is not in force\" intuence-log.txt >nul 2>nul && goto unprotected\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: boot refused\"",
+            "\n:unprotected\nset \"lacks=\"\ncall :line \": supervisor isolation from user pages incomplete\"\nif defined line for %%f in (SMEP SMAP) do call :lacking %%f\nif defined lacks goto lacks\ncall :line \"intuence-kernel: supervisor protection from user pages is not in force\"\nset \"checks=%line:*intuence-kernel: supervisor protection from user pages is not in force: =%\"\ncall :strip_end checks \" failed\"\ngoto checks\n:refused\n",
+            "call :strip_end checks \" failed; \"\n:checks\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\nsetlocal EnableDelayedExpansion\necho says what failed that it cannot go on without: !checks!. So it stopped.\n",
+            "\n:lacking\nsetlocal EnableDelayedExpansion\nset \"value=!line:%~1 false=`!\"\nif \"!value!\"==\"!line!\" (endlocal & exit /b)\nendlocal & set \"lacks=%lacks% %~1\"\nexit /b\n",
+        ];
+        let mut rest = windows.as_str();
+        for part in order {
+            rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
+        }
+        for label in [":unprotected\n", ":lacking\n", ":checks\n", "goto checks\n"] {
+            assert_eq!(windows.matches(label).count(), 1, "{label}");
+        }
+        // The features are words that both files take as themselves.
+        assert!(
+            EXAMPLE_STOPS
+                .isolation_features
+                .iter()
+                .all(|feature| plain(feature))
+        );
+        let script = text("start.sh");
+        assert!(script.contains(
+            "    if recorded 'intuence-kernel: supervisor protection from user pages is not in force'; then\n        lead \"$1\"\n        lacks=\n        for feature in SMEP SMAP; do\n            LC_ALL=C grep -F ': supervisor isolation from user pages incomplete' intuence-log.txt 2>/dev/null | LC_ALL=C grep -q -F \"$feature false\" &&\n                lacks=\"$lacks $feature\"\n        done\n"
+        ), "{script}");
+    }
+
+    /// TASKS item 374: at the quiet ending, `start.cmd` says the record's last line of the system's or its loader's
+    /// own, whole, two spaces in and cut to [`FAULT_WIDTH`] characters with "...", as `start.sh` does, and its four
+    /// rows as before where the record has none. `start.sh`'s rows are run by the start-file tests; `start.cmd`'s are
+    /// held to its text here.
+    #[test]
+    fn the_quiet_rows_say_the_last_line_the_system_wrote_in_both_files() {
+        let windows = text("start.cmd").replace("\r\n", "\n");
+        assert!(
+            windows.contains(
+                ":quiet\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: nothing new came in its record,\nif not defined last goto quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\necho Please keep intuence-log.txt, which says how far it came, and try\necho again: each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n:quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,\necho which says how far it came, and try again: each start is a new one.\n"
+            ),
+            "{windows}"
+        );
+        let script = text("start.sh");
+        assert!(
+            script.contains("\"The last line it wrote there was:\" \"$last\""),
+            "{script}"
+        );
     }
 
     #[test]
@@ -915,7 +993,7 @@ goto stopped
         let script = text("start.sh");
         let batch = text("start.cmd").replace("\r\n", "\n");
         let all = EXAMPLE_STOPS.all();
-        assert_eq!(all.len(), 12);
+        assert_eq!(all.len(), 13);
         let grep: Vec<String> = all.iter().map(|line| format!("-e '{line}'")).collect();
         assert!(
             script.contains(&format!(

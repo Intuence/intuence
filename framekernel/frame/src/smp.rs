@@ -1631,10 +1631,22 @@ fn drill(
     // reaches `sched::run_ap`.
     unsafe { park(lapic, index, apic_id, tsc_hz) };
     let parked_at = count();
+    #[cfg(not(intuence_late_ap))]
     delay(STILL_MICROS, tsc_hz);
+    // In the late processors' boot (TASKS item 380), a processor sent no INIT is watched until its count
+    // moves, not for a window in which the host may give it no time at all.
+    #[cfg(intuence_late_ap)]
+    late::watch(index, tsc_hz, || count() != parked_at);
     let after = count().wrapping_sub(parked_at);
     // An AP that took the INIT never reads this. One that did not, or that comes only now, stops.
     DRILL_OVER.store(true, Ordering::Release);
+    // One that was sent no INIT and never moved is not parked either: it is given up on, and the late
+    // processors' boot fails, since it did not happen as it must (TASKS item 380).
+    #[cfg(intuence_late_ap)]
+    if running && after == 0 && late::loses_init(index) {
+        start_up.give_up(slot, index, apic_id);
+        return Err(NoDrill::GivenUp(late::NEVER_MOVED));
+    }
     if !running || after != 0 {
         start_up.give_up(slot, index, apic_id);
     }
@@ -1661,6 +1673,10 @@ fn drill_and_report(
     match drill(lapic, index, apic_id, tsc_hz, start_up) {
         Ok(d) => {
             let parked = d.after == 0;
+            // The late processors' boot says how long it watched (TASKS item 380).
+            #[cfg(intuence_late_ap)]
+            late::report_drill(com1, index, d.at_init, d.after);
+            #[cfg(not(intuence_late_ap))]
             let _ = writeln!(
                 com1,
                 "intuence-kernel: SMP: park drill: {} ran a counting loop from the trampoline (count {} at INIT); 10 ms after INIT, its count moved {} in {STILL_MICROS} us: parked {parked}{}",
@@ -1722,6 +1738,49 @@ pub mod late {
     /// Whether the INIT that would stop CPU `index` is lost.
     pub(super) fn loses_init(index: CpuIndex) -> bool {
         index.get() <= LAST || index.get() == AT_ITS_ANSWER
+    }
+
+    /// The longest the boot processor watches the park drill's processor, once it has been sent no INIT,
+    /// for its count to move: the bound this boot gives a processor to say that it stopped.
+    const WATCH_MICROS: u64 = 10_000_000;
+    /// How long it watched, in microseconds: until the count moved, or [`WATCH_MICROS`].
+    static WATCHED: AtomicU64 = AtomicU64::new(0);
+
+    /// Why the park drill's processor is given up on when it was sent no INIT and its count never moved.
+    pub(super) const NEVER_MOVED: &str = "it was sent no INIT, and its count did not move in the 10 s the boot processor watched it: given up on, with its start-up slot; late processor boot failed";
+
+    /// The park drill's wait once it has sent CPU `index` its INIT (TASKS item 380). One that is sent no
+    /// INIT runs on, and is watched until `moved`: a window of [`STILL_MICROS`], under TCG, may be one in
+    /// which its processor is given no host time, and its count then stands still as if it were parked.
+    /// Any other is watched for that window, as in every other boot.
+    pub(super) fn watch(index: CpuIndex, tsc_hz: u64, moved: impl Fn() -> bool) {
+        let begin = rdtsc();
+        if loses_init(index) {
+            let _ = within(WATCH_MICROS, tsc_hz, moved);
+        } else {
+            delay(STILL_MICROS, tsc_hz);
+        }
+        let micros = rdtsc().wrapping_sub(begin) / (tsc_hz / 1_000_000).max(1);
+        WATCHED.store(micros, Ordering::Relaxed);
+    }
+
+    /// The park drill's line in this boot: as in every other, with how long the boot processor watched
+    /// in place of the window it watches there (TASKS item 380).
+    pub(super) fn report_drill(com1: &mut dyn Write, index: CpuIndex, at_init: u64, after: u64) {
+        let parked = after == 0;
+        let _ = writeln!(
+            com1,
+            "intuence-kernel: SMP: park drill: {} ran a counting loop from the trampoline (count {} at INIT); its count moved {} in the {} us that the boot processor watched it, until it moved or 10 s had passed (TASKS item 380): parked {parked}{}",
+            index.named(),
+            at_init,
+            after,
+            WATCHED.load(Ordering::Relaxed),
+            if parked {
+                ""
+            } else {
+                "; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed"
+            }
+        );
     }
 
     /// Holds CPU 7 just before its answer until it has been given up on, and lets any other through.

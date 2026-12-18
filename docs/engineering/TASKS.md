@@ -3230,6 +3230,37 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Limits.** The drill's other windows are the 200-ms start-up windows every boot shares, unchanged. A normal image's drill still reads a still count as "parked": TASKS item 381, after the alpha. The failed boot's artifact was not downloaded; the serial output in the job's log carries the reading. No person has reviewed this change.
 381. **In a normal image, the park drill's line says what it saw (low; CLAUDE.md §1; TASKS item 380). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440), from lane A's reading for TASKS item 380; lane A, plan first, after the alpha.**
     - **What.** The drill's line says the processor "stood still for 1000 us", not that it was "parked", which claims more than 1 ms of stillness shows. It is truthful reporting, not safety: `wake` sends INIT again, and the handshake gives up on silence. It changes a normal image's line and xtask's marker, so it is kept apart from TASKS item 380, which leaves normal images byte-identical.
+    - **The plan** (`t381-plan.md`, SHA-256 `3b028137…`) was accepted by the coordinating session and the Founder session under owner item 440 on 2026-12-17, with (a) for each of its three questions:
+      - the words "it stood still for 1000 us" and "it did not stand still";
+      - a dated note beside ADR-0008 C7's quote, as for TASKS item 250's words;
+      - with TASKS items 350 and 367's piece 2, in the kernel batch after QA report 9, on a branch of its own, merged after piece 2.
+
+      Its terms: xtask's marker changed by one guard read and an Edit of that line alone; C1 and C2 each failing by name; `boot-late-ap` unchanged; the loader's SHA-256 the same before and after, and the release kernel's change said; if the walk of the kernel's stops refuses, its tables regenerated and compared byte for byte, never a digest substituted by hand; no turn before report 9's last.
+    - **The change** (`dc742d56`, on `claude/lane-a-t381`, cut from TASKS item 380's head `5eb92c7c`, merged with piece 2 at `6c87ae53` as `c62bf628`, which holds `main` at `abaacae9`):
+      - `framekernel/frame/src/smp.rs`, `drill_and_report`, normal builds only: the line's end is "its count moved 0 in 1000 us: it stood still for 1000 us" when the count stood still, and "it did not stand still; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed" when it moved. The local `parked` is now `still`. What the function returns, and every decision, are unchanged. No line is added or removed (1967 lines before and after), so no panic location in the file moves;
+      - xtask's marker, line 1893 of its main file, the only reader that requires the words: `"; 10 ms after INIT, its count moved 0 in 1000 us: it stood still for 1000 us"`. It was read through the guard (1881 to 1895, hash checked) and changed with the Edit tool on that line alone, with the coordinating session's leave;
+      - ADR-0008 C7: a dated note beside the quote. The decision is unchanged.
+    - **Left as they are:** the late build's drill line and `late_ap.rs`'s marker (TASKS item 380), which say "parked false" for a processor sent no INIT, and that is true there; `docs/STATUS.md` and two handoffs, which quote the old words as history.
+    - **The walk of the kernel's stops** (TASKS items 350 and 367) holds the new line's function, `drill_and_report`, by digest, so the change moved its rows. After piece 2's merge (`40f3fbf9`), piece 2's pipeline regenerated the tables alone, 2026-12-17 21:31:38Z to 21:35:10Z, and `619e255d` holds them, compared byte for byte with the pipeline's output:
+      - the stops' and the digests' tables are unchanged;
+      - 16 rows of the sites' table moved: 12 of `bring_up_all`'s, in the RIP displacement each reason names only, with the image's layout; and `drill_and_report`'s two sites in each kernel, whose operand, holder digest and named slot moved (`[rbp-0x50]` to `[rbp-0x58]`, `r10` to `r12`).
+    - **Controls,** each through `cargo xtask boot-test` on the development Mac (QEMU 11.1.3 under TCG, Rust 1.100.0), planted in a scratch worktree at `619e255d` and never committed, 2026-12-18:
+      - **C1,** the old words back: the drill printed "… its count moved 0 in 1000 us: parked true", and the boot was refused on the first missing marker, "; 10 ms after INIT, its count moved 0 in 1000 us: it stood still for 1000 us";
+      - **C2,** the drill's INIT not sent: the drill printed "… its count moved 5075 in 1000 us: it did not stand still; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed", and the boot was refused on ": AP start-up failed".
+    - **The boots:**
+      - `boot-test`: passed at `619e255d`, in 163 s, and at the branch's head `3816e781`, in 132 s, with the new line in every drill boot;
+      - `boot-matrix`: passed twice at `619e255d` (3,765 s and 3,595 s), the after-matrices of the comparison in TASKS item 350's entry. The drill's line is given to this item by exact text in all 36 normal boots of each;
+      - `boot-late-ap`: passed at `619e255d` in 53 s, with TASKS item 380's line ("parked false") and marker as they were.
+    - **The comparison:** TASKS item 381 is cleared on a reading, after seeing the data; the blind test is pending in the next kernel batch's matrices under v3, as TASKS item 350's entry says.
+    - **The images:**
+      - the loader: `fe38dbf534963991…` after `cargo xtask package`, at piece 2's tip and at this branch's, the same; `1e4983fe9b509d62…` before packaging, at both;
+      - the release kernel: `92becea33bd845b4…` at piece 2's tip, `4b78e707698b6f34…` here, which differs by this line's bytes;
+      - the alpha's kernel: `a00c0ff51ada59fc…` at piece 2's tip, `b96ebfb44d5e0715…` here;
+      - at `3816e781`, against `619e255d`'s build: the release kernel was rebuilt to the same bytes, the loader and the alpha's kernel were kept by cargo, and the unsigned kernel pack (`90ab91d182902699…`) was remade equal by the changed xtask. The package's kernel was signed again with the same test key and came out equal. The boot tests' signed kernel, signed with that key from the equal unsigned pack, differs at the same size; why is not determined from the artifacts, and the signer's source is read for it in TASKS item 366's comparison step.
+    - **rustfmt** (`3816e781`). The longer marker made its line wider than rustfmt allows, so `cargo fmt --check`, `check`'s first step and the quick gates' fmt gate, refused it. Neither had reached a commit of this item before: `dc742d56` was committed unbuilt, and the turns that followed stopped at the comparison before their `check` and gates. `3816e781` moves `.into()` to a line of its own and changes nothing else. Since then, `cargo fmt --check` runs before every commit, outside the lock. That commit's Edit tool checked that its old text occurred once in the whole file, which is a yes or no over closed bodies; it was disclosed, accepted by the Founder session, and is listed under TASKS item 354.
+    - **Gates** at `3816e781` (2026-12-18, 02:31 to 03:02 UTC): `cargo xtask check` passed in 1,503 s, with its 18 doctest controls caught; `boot-test` and `package-test` passed; the 31 quick gates passed.
+    - **Commits:** `dc742d56` the words, the marker and C7's note; `c62bf628` piece 2 merged; `40f3fbf9` piece 2's regenerated tables merged; `619e255d` this item's regenerated tables; `3816e781` rustfmt; then piece 2's records merged, and these records.
+    - **Limits.** The drill still watches for 1000 us; this item changes what the line claims, not what the drill does. No person has reviewed this change.
 382. **Verus proofs of the handle table's capability checks (Medium; CLAUDE.md §73, row S73-07; owner item 571). Numbered by the coordinating session on 2026-12-17 at the Founder session's word (owner item 440), the first of the next targets after TASKS item 149; lane B, plan first.**
     - **What it proves,** for every table size and batch length, where Kani's harnesses stop at 2 slots:
       - the handle encoding and the table's invariant;
@@ -20448,3 +20479,30 @@ Written by lane A for the coordinating session. The plan (`t367-plan.md`) and it
 **The plan's two conditions:**
 - a check before a stop counts only if the checked value cannot change between its check and its stop: the same lock, a local copy, or the only writer's thread; and an invariant stop's invariant must hold across processors;
 - "program-shaped" is transitive.
+
+### 381. In a normal image, the park drill's line says what it saw
+
+Written by lane A for the coordinating session. The plan (`t381-plan.md`, SHA-256 `3b028137…`) was accepted by the coordinating session and the Founder session under owner item 440 on 2026-12-17, with the terms below. No person has reviewed this contract.
+
+| Field | |
+|---|---|
+| Task ID | TASKS item 381, on branch `claude/lane-a-t381`, cut from TASKS item 380's head `5eb92c7c` and merged with TASKS items 350 and 367's piece 2 (which holds `main` at `abaacae9`) |
+| Objective | The normal image's park drill line says what the drill saw, that the count stood still for 1000 us, and not that the INIT parked the processor |
+| Source ownership | `framekernel/frame/src/smp.rs` (`drill_and_report`'s normal-build line); xtask's marker for that line; ADR-0008 C7's quote |
+| Architecture contract | ADR-0008 C7; TASKS items 250 and 380 |
+| Relevant specifications | None new: the MP initialization protocol's INIT (Intel SDM Vol. 3A), as TASKS item 250 cites it |
+| Required dependencies | TASKS items 350 and 367's piece 2, whose walk of the kernel's stops holds `drill_and_report`'s digest |
+| Security invariants | None changed: `wake` sends INIT again before the real start, and the handshake gives up on silence. What the drill returns, and every decision, are unchanged, and no panic location moves |
+| Performance constraints | None: the drill's windows are unchanged |
+| Required tests | Controls C1 and C2 through `cargo xtask boot-test`; `boot-matrix`; `boot-late-ap`; `cargo xtask build`, `package` and `check` for the images' hashes; `package-test` |
+| Actual deliverables | The branch's commits and these records |
+| Acceptance | The terms below |
+
+**The terms:**
+1. The words are "it stood still for 1000 us" and, when the count moved, "it did not stand still; …"; ADR-0008 C7 gains a dated note, and its decision is unchanged.
+2. xtask's marker is changed by one guard read and an Edit of that line alone.
+3. C1 (the old words back) and C2 (the drill's INIT not sent) each fail, by name.
+4. `boot-late-ap` passes unchanged, with its line and marker as TASKS item 380 left them.
+5. The loader's SHA-256 is the same before and after; the release kernel's and the alpha's kernel's changes are said, with both hashes.
+6. If the walk of the kernel's stops refuses, its tables are regenerated and compared byte for byte; no digest is substituted by hand.
+7. No turn runs before QA report 9's last; the branch merges after piece 2.

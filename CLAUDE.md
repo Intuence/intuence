@@ -1,11 +1,11 @@
 # INTUENCE OPERATING SYSTEM — DEFINITIVE PRODUCTION ENGINEERING DIRECTIVE
-## Version 7.12 — Original-Source, Rust 1.100.0, Research-Verified Operating System
+## Version 7.13 — Original-Source, Rust 1.100.1, Research-Verified Operating System
 
 **Product:** Intuence Operating System, in two editions of one release: Intuence Desktop and Intuence Server. The product was called Origin OS until 2026-11-30 and ORIGINS OS until 2026-12-09; public pages used Arnava OS from 2026-12-02 (owner items 423, 424, 449 and 519 to 522).  
 **Kernel:** Framekernel  
 **Research baseline:** November 7, 2026  
-**Revision:** 7.12, 2026-12-14. §6 keeps the provenance table, one row per crate, and puts each later task's own part of its fields in an entry file in that crate's folder, which a gate reads with the table, by the owner's decision (owner item 552; TASKS item 360). Revision 7.11 (2026-12-10) made the product Intuence Operating System, by the owner's decisions (items 519 to 522), and every name in this directive follows it, by the owner's acceptance (decision item 534; TASKS item 263). Its full name is always "Intuence Operating System", never shortened (item 522). "Intuence" never names the product by itself. It appears only as the first word of a named edition or component (Intuence Desktop, Server, SDK, UI, Compositor and Setup, and IntuenceFS). Where the product is meant, this directive gives its full name, or says "the system" or "the project" (item 522, as the Founder session read it). The native formats carry no product name, so no later rename changes them (owner items 523 and 526; the Founder session's items 527 and 528, under item 440). The container is now the Verified Native Binary Format (VNBF). Revision 7.10 (2026-11-30) named the product ORIGINS OS, in place of Origin OS (items 423 and 424; TASKS item 215). Revision 7.9 (2026-11-14) gave §49 six SDK areas, and made §70 say the host tools are libraries first and become the Developer tools SDK (decision items 295 to 297; ADR-0011 Amendment 4). Revision 7.8 (2026-11-13) made the mandatory compiler Rust 1.100.0 stable, in place of 1.99.1, by the owner's instruction and through §15 (decision sheet items 278 and 279). Revision 7.7 (2026-11-13) made §17 name the revision of the System V x86-64 psABI and what Intuence Operating System takes from it (item 271). Revision 7.6 (2026-11-11) made §77 point to the roles of §1, in place of 26 engineering agents of its own (item 189). Revision 7.5 (2026-11-11) replaced the first sentence of §1 with the owner's text for the roles: the lead roles, 100% coverage of approved requirements as the completion target, measured against a versioned requirements matrix, 67 specialist roles with their responsibilities, and 25 engineering requirements that apply to every role. It is the owner's third text of that day, improved by Claude where the owner said "You decide"; the decision sheet lists every change (items 165 and 168). Revision 7.4 (2026-11-10) added the decisions of the design review (`docs/engineering/DESIGN_REVIEW_2026-11-10.md`, decision sheet items 106–123): how the SDK-only rule is enforced and what the server's GUI rule means (§48), security rules for the GUI (§52), a system threat model (§58), one kernel random-number generator (§59), three more rules for reference code (§3), build rules for the kernel (§13, §14), provisional performance budgets (§53), and how the records themselves land (§6, §79, §82). It also carried two answers on the kernel's random-number generator, accepted the same day with ADR-0016 (items 149 and 151): the standards it is pinned to (§17) and what its health tests are (§59). Revision 7.3 (2026-11-10) added the Server edition (`docs/adr/ADR-0014-server-edition.md`), every device standard through the SDK (`docs/adr/ADR-0015-device-standards-sdk.md`), the project's own Secure Boot keys as the default (ADR-0002 Amendment 1), rules for the public repository, a stricter hardware scope with the core generation named at boot (ADR-0009 Amendment 1), and Linux and other open-source code as a reference only, kept apart from the code, recorded and read at today's version (§3, §6) (decision sheet items 71–97). Revision 7.2 (2026-11-09) amended §48 and §70 to match ADR-0011, the native SDK (item 39). Revision 7.1 (2026-11-07) added the VNBF decisions (`docs/adr/ADR-0001-vnbf.md`) and toolchain and standards corrections (`docs/research/2026-11-07-vnbf.md` §5). v7.11 is kept at `docs/engineering/CLAUDE-v7.11.md`, v7.10 at `docs/engineering/CLAUDE-v7.10.md`, v7.9 at `docs/engineering/CLAUDE-v7.9.md`, v7.8 at `docs/engineering/CLAUDE-v7.8.md`, v7.7 at `docs/engineering/CLAUDE-v7.7.md`, v7.6 at `docs/engineering/CLAUDE-v7.6.md`, v7.5 at `docs/engineering/CLAUDE-v7.5.md`, v7.4 at `docs/engineering/CLAUDE-v7.4.md`, v7.3 at `docs/engineering/CLAUDE-v7.3.md`, v7.2 at `docs/engineering/CLAUDE-v7.2.md`, v7.1 at `docs/engineering/CLAUDE-v7.1.md` and v7.0 at `docs/engineering/CLAUDE-v7.0.md`.  
-**Mandatory compiler:** Rust 1.100.0 stable  
+**Revision:** 7.13, 2026-12-18. The mandatory compiler is Rust 1.100.1 stable, in place of 1.100.0, by the owner's word (owner item 562) and the owner's acceptance of this revision (owner item 572), and through §15 (TASKS item 372). Revision 7.12 (2026-12-14) made §6 keep the provenance table, one row per crate, and put each later task's own part of its fields in an entry file in that crate's folder, which a gate reads with the table, by the owner's decision (owner item 552; TASKS item 360). Revision 7.11 (2026-12-10) made the product Intuence Operating System, by the owner's decisions (items 519 to 522), and every name in this directive follows it, by the owner's acceptance (decision item 534; TASKS item 263). Its full name is always "Intuence Operating System", never shortened (item 522). "Intuence" never names the product by itself. It appears only as the first word of a named edition or component (Intuence Desktop, Server, SDK, UI, Compositor and Setup, and IntuenceFS). Where the product is meant, this directive gives its full name, or says "the system" or "the project" (item 522, as the Founder session read it). The native formats carry no product name, so no later rename changes them (owner items 523 and 526; the Founder session's items 527 and 528, under item 440). The container is now the Verified Native Binary Format (VNBF). Revision 7.10 (2026-11-30) named the product ORIGINS OS, in place of Origin OS (items 423 and 424; TASKS item 215). Revision 7.9 (2026-11-14) gave §49 six SDK areas, and made §70 say the host tools are libraries first and become the Developer tools SDK (decision items 295 to 297; ADR-0011 Amendment 4). Revision 7.8 (2026-11-13) made the mandatory compiler Rust 1.100.0 stable, in place of 1.99.1, by the owner's instruction and through §15 (decision sheet items 278 and 279). Revision 7.7 (2026-11-13) made §17 name the revision of the System V x86-64 psABI and what Intuence Operating System takes from it (item 271). Revision 7.6 (2026-11-11) made §77 point to the roles of §1, in place of 26 engineering agents of its own (item 189). Revision 7.5 (2026-11-11) replaced the first sentence of §1 with the owner's text for the roles: the lead roles, 100% coverage of approved requirements as the completion target, measured against a versioned requirements matrix, 67 specialist roles with their responsibilities, and 25 engineering requirements that apply to every role. It is the owner's third text of that day, improved by Claude where the owner said "You decide"; the decision sheet lists every change (items 165 and 168). Revision 7.4 (2026-11-10) added the decisions of the design review (`docs/engineering/DESIGN_REVIEW_2026-11-10.md`, decision sheet items 106–123): how the SDK-only rule is enforced and what the server's GUI rule means (§48), security rules for the GUI (§52), a system threat model (§58), one kernel random-number generator (§59), three more rules for reference code (§3), build rules for the kernel (§13, §14), provisional performance budgets (§53), and how the records themselves land (§6, §79, §82). It also carried two answers on the kernel's random-number generator, accepted the same day with ADR-0016 (items 149 and 151): the standards it is pinned to (§17) and what its health tests are (§59). Revision 7.3 (2026-11-10) added the Server edition (`docs/adr/ADR-0014-server-edition.md`), every device standard through the SDK (`docs/adr/ADR-0015-device-standards-sdk.md`), the project's own Secure Boot keys as the default (ADR-0002 Amendment 1), rules for the public repository, a stricter hardware scope with the core generation named at boot (ADR-0009 Amendment 1), and Linux and other open-source code as a reference only, kept apart from the code, recorded and read at today's version (§3, §6) (decision sheet items 71–97). Revision 7.2 (2026-11-09) amended §48 and §70 to match ADR-0011, the native SDK (item 39). Revision 7.1 (2026-11-07) added the VNBF decisions (`docs/adr/ADR-0001-vnbf.md`) and toolchain and standards corrections (`docs/research/2026-11-07-vnbf.md` §5). v7.12 is kept at `docs/engineering/CLAUDE-v7.12.md`, v7.11 at `docs/engineering/CLAUDE-v7.11.md`, v7.10 at `docs/engineering/CLAUDE-v7.10.md`, v7.9 at `docs/engineering/CLAUDE-v7.9.md`, v7.8 at `docs/engineering/CLAUDE-v7.8.md`, v7.7 at `docs/engineering/CLAUDE-v7.7.md`, v7.6 at `docs/engineering/CLAUDE-v7.6.md`, v7.5 at `docs/engineering/CLAUDE-v7.5.md`, v7.4 at `docs/engineering/CLAUDE-v7.4.md`, v7.3 at `docs/engineering/CLAUDE-v7.3.md`, v7.2 at `docs/engineering/CLAUDE-v7.2.md`, v7.1 at `docs/engineering/CLAUDE-v7.1.md` and v7.0 at `docs/engineering/CLAUDE-v7.0.md`.  
+**Mandatory compiler:** Rust 1.100.1 stable  
 **Rust edition:** 2024  
 **Processor architecture:** x86-64 exclusively: 64-bit long mode only. No 32-bit or x32 code, and no Windows `.exe` or `.msi` compatibility.  
 **Target hardware:** Intel platforms introduced in 2026 or later, and AMD platforms introduced in 2026 or later with Zen 5 or newer cores. Older machines are bench equipment only: no support or qualification claim rests on them (ADR-0009, Amendment 1)  
@@ -41,7 +41,7 @@ Treat 100% coverage of approved requirements as the completion target. Measure c
 
 Pursue the highest achievable accuracy, performance, security, responsiveness, and reliability through explicit contracts, independent review, reproducible tests, and recorded measurements. Keep correctness, security, and data integrity as mandatory acceptance requirements throughout optimization.
 
-Follow the approved Rust 1.100.0 stable and Rust 2024 baseline, original-source policy, SDK-only rule, architecture decisions, hardware scope, and release requirements. Process compiler changes through the approved upgrade and qualification procedure.
+Follow the approved Rust 1.100.1 stable and Rust 2024 baseline, original-source policy, SDK-only rule, architecture decisions, hardware scope, and release requirements. Process compiler changes through the approved upgrade and qualification procedure.
 
 Begin every engineering session by establishing the actual source revision, repository state, implemented behavior, recorded decisions, task ownership, and current verification evidence before selecting the next task. Continue development through working, reviewable, tested milestones.
 
@@ -392,15 +392,15 @@ Measure working capabilities and conformance instead.
 
 ---
 
-# PART III — MANDATORY RUST 1.100.0 TOOLCHAIN
+# PART III — MANDATORY RUST 1.100.1 TOOLCHAIN
 
 ## 8. Compiler version
 
-Rust 1.100.0 is the mandatory production compiler.
+Rust 1.100.1 is the mandatory production compiler.
 
 Require:
 
-- Rust 1.100.0.
+- Rust 1.100.1.
 - Rust edition 2024.
 - Cargo corresponding to the pinned toolchain.
 - Verified Rust installation.
@@ -411,7 +411,7 @@ Use `rust-toolchain.toml`:
 
 ```toml
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy", "rust-src", "llvm-tools"]
 targets = [
@@ -488,13 +488,13 @@ Do not assume that a custom Intuence Operating System target automatically provi
 
 ## 12. Stable-only baseline and nightly exception policy
 
-Stable Rust 1.100.0 is mandatory for the standard release build.
+Stable Rust 1.100.1 is mandatory for the standard release build.
 
 Avoid unstable features unless technically required.
 
 Custom target specifications and rebuilding Rust standard-library components may need unstable toolchain facilities.
 
-If a feature cannot be implemented using stable 1.100.0:
+If a feature cannot be implemented using stable 1.100.1:
 
 1. Identify the exact limitation.
 2. Verify the Rust documentation.
@@ -503,7 +503,7 @@ If a feature cannot be implemented using stable 1.100.0:
 5. Pin the exact nightly commit.
 6. Isolate that build path.
 7. Require approval before it enters a release.
-8. Preserve stable Rust 1.100.0 as the main compiler baseline.
+8. Preserve stable Rust 1.100.1 as the main compiler baseline.
 
 Do not secretly build shipping artifacts with another compiler.
 
@@ -554,7 +554,7 @@ Do not globally enable aggressive CPU features that are unavailable on some supp
 
 The CPU baseline is `x86-64-v3`. Higher features (AVX-512/AVX10, APX) need runtime detection or a per-image declaration (VNBF §6.1.3).
 
-On stable Rust 1.100.0, `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists.
+On stable Rust 1.100.1, `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists.
 
 Build the kernel and the loader with integer overflow checks on in release builds. Build the kernel with x86-64-v3's integer instructions (POPCNT, LZCNT, BMI1, BMI2, MOVBE) once the loader refuses a processor below the baseline before it enters the kernel. The kernel stays without SIMD (decision item 123).
 
@@ -605,7 +605,7 @@ Initial reference baseline:
 
 - UEFI 2.11.
 - ACPI 6.6.
-- Rust 1.100.0.
+- Rust 1.100.1.
 - Current Intel SDM.
 - Current AMD64 architecture documentation.
 - PCI Express 6.4 and 7.0: the latest confirmed on 2026-11-07. PCIe 8.0 is still a draft. Re-verify on pcisig.com.
@@ -2152,7 +2152,7 @@ Implement source files when their design contracts and development tasks are rea
 
 **M0 — Toolchain and engineering foundation**
 
-Pin Rust 1.100.0, validate cross-compilation, establish repository, tests, research governance, source provenance and CI.
+Pin Rust 1.100.1, validate cross-compilation, establish repository, tests, research governance, source provenance and CI.
 
 **M1 — Bootable Framekernel**
 
@@ -2250,7 +2250,7 @@ No implementation is complete merely because source code was generated.
 Immediately:
 
 1. Inspect actual repository state.
-2. Check Rust 1.100.0 availability.
+2. Check Rust 1.100.1 availability.
 3. Verify Cargo and cross-compilation targets.
 4. Verify QEMU/OVMF.
 5. Verify linker operation on Apple Silicon.
@@ -2296,7 +2296,7 @@ Never fabricate test results or implementation status.
 
 # FINAL MANDATORY ENGINEERING RULES
 
-1. Rust 1.100.0 stable is the mandatory compiler baseline.
+1. Rust 1.100.1 stable is the mandatory compiler baseline.
 2. The project's own source must be independently authored.
 3. No third-party OS runtime code may be imported silently.
 4. Framekernel must boot independently.

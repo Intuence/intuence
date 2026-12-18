@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**58 of 1,739 requirements are done (3.3%).** Done is the only state that counts as complete.
+**59 of 1,740 requirements are done (3.4%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -8,11 +8,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | State | Requirements | Share |
 |---|--:|--:|
-| Done | 58 | 3.3% |
-| Built | 410 | 23.6% |
+| Done | 59 | 3.4% |
+| Built | 411 | 23.6% |
 | In progress | 284 | 16.3% |
-| Not started | 987 | 56.8% |
-| **Total** | **1,739** | **100.0%** |
+| Not started | 986 | 56.7% |
+| **Total** | **1,740** | **100.0%** |
 
 ## What the states mean
 
@@ -27,11 +27,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 241 |
-| An emulator (QEMU) | 187 |
+| The development host | 242 |
+| An emulator (QEMU) | 188 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,027 |
+| No evidence yet | 1,026 |
 
 ## By milestone
 
@@ -40,10 +40,10 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
 | M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
-| M1. Bootable Framekernel | built | 55 | 1 (1.8%) | 92.7% | 3.7% | 1.8% |
+| M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
 | M3. SMP and scheduler | partial | 109 | 1 (0.9%) | 46.8% | 30.3% | 22.0% |
-| M4. Processes and IPC | partial | 141 | 1 (0.7%) | 69.5% | 17.0% | 12.8% |
+| M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.0% | 12.1% |
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
@@ -75,8 +75,8 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
-| Testing, hardware qualification and release | §72 to §76 | 69 | 1 (1.4%) | 14.5% | 11.6% | 72.5% |
-| **All fourteen areas** | | 834 | 17 (2.0%) | 15.5% | 11.9% | 70.6% |
+| Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
+| **All fourteen areas** | | 834 | 18 (2.2%) | 15.4% | 11.9% | 70.5% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -86,9 +86,9 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 50 | 0 (0.0%) | 58.0% | 0.0% | 42.0% |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 (0.0%) | 58.8% | 0.0% | 41.2% |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 (0.0%) | 30.0% | 10.0% | 60.0% |
-| Rust language, compiler and Cargo 1.100.0 stable, edition 2024 | 88 | 15 (17.0%) | 42.1% | 9.1% | 31.8% |
+| Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 15 (17.0%) | 42.1% | 9.1% | 31.8% |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
 | AMD64 Architecture Programmer's Manual current | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
 | PCI Express Base 6.4 and 7.0 | 11 | 0 (0.0%) | 45.4% | 9.1% | 45.5% |
@@ -285,7 +285,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §72. Required testing methods | 16 | 1 (6.3%) | 25.0% | 25.0% | 43.7% |
-| §73. Formal methods | 11 | 0 (0.0%) | 36.3% | 27.3% | 36.4% |
+| §73. Formal methods | 11 | 1 (9.1%) | 36.3% | 27.3% | 27.3% |
 | §74. Hardware test matrix | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §75. Reproducibility | 9 | 0 (0.0%) | 22.2% | 11.1% | 66.7% |
 | §76. Release qualification | 16 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -300,7 +300,7 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | ADR-0001: Verified Native Binary Format (VNBF) | 28 | 0 (0.0%) | 3.6% | 21.4% | 75.0% |
-| ADR-0002: Boot path from UEFI to the Framekernel (M1) | 20 | 0 (0.0%) | 90.0% | 0.0% | 10.0% |
+| ADR-0002: Boot path from UEFI to the Framekernel (M1) | 21 | 0 (0.0%) | 90.5% | 0.0% | 9.5% |
 | ADR-0003: Framekernel memory, interrupts, SMP start-up, first scheduler and first user mode (M2, M3, M4 groundwork) | 7 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
 | ADR-0004: Virtual address-space layout, higher-half kernel and KASLR | 11 | 0 (0.0%) | 81.8% | 18.2% | 0.0% |
 | ADR-0005: Process ABI, capability handles and IPC | 89 | 0 (0.0%) | 67.4% | 10.1% | 22.5% |
@@ -336,7 +336,7 @@ Rules on how the work is done, of `CLAUDE.md` and of the ADRs. They hold at ever
 </details>
 
 <details>
-<summary>SP-01. Unified Extensible Firmware Interface (UEFI) 2.11: 50 requirements</summary>
+<summary>SP-01. Unified Extensible Firmware Interface (UEFI) 2.11: 51 requirements</summary>
 
 Named in CLAUDE.md §17, §19; ADR-0002. §17 baseline: S17-01. Implemented in: `intuence-boot-uefi`, `intuence-boot-info`.
 
@@ -362,6 +362,7 @@ Named in CLAUDE.md §17, §19; ADR-0002. §17 baseline: S17-01. Implemented in: 
 | A02-F3: What a failed verification does | built |
 | A02-F4: The boot information, version 0.9 | built |
 | A02-F5: The CIT is never extended at run time | built |
+| A02-Am9: a refused start stays, with its reason on the screen | built |
 | S19-01: Implement a real x86-64 UEFI bootloader. | built |
 | S19-02: Required: Kernel image loading. | built |
 | S19-03: Required: Boot-image validation. | built |
@@ -426,14 +427,14 @@ Named in CLAUDE.md §17; ADR-0019. §17 baseline: S17-02. Implemented in: `intue
 </details>
 
 <details>
-<summary>SP-03. Rust language, compiler and Cargo 1.100.0 stable, edition 2024: 88 requirements</summary>
+<summary>SP-03. Rust language, compiler and Cargo 1.100.1 stable, edition 2024: 88 requirements</summary>
 
 Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 
 | Requirement | State |
 |---|---|
-| S8-01: Rust 1.100.0 is the mandatory production compiler. | done |
-| S8-02: Require: Rust 1.100.0. | done |
+| S8-01: Rust 1.100.1 is the mandatory production compiler. | done |
+| S8-02: Require: Rust 1.100.1. | done |
 | S8-03: Require: Rust edition 2024. | built |
 | S8-04: Require: Cargo corresponding to the pinned toolchain. | done |
 | S8-05: Require: Verified Rust installation. | built |
@@ -468,16 +469,16 @@ Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 | S11-05: Pursue an upstream Intuence Operating System target in Rust as the stable route to `std` (§44). | not started |
 | S11-06: Develop a formal Intuence Operating System userspace target definition as the ABI stabilizes. | not started |
 | S11-07: Do not assume that a custom Intuence Operating System target automatically provides `std`, threading, dynamic linking or operating-system services. | not started |
-| S12-01: Stable Rust 1.100.0 is mandatory for the standard release build. | done |
+| S12-01: Stable Rust 1.100.1 is mandatory for the standard release build. | done |
 | S12-02: Avoid unstable features unless technically required. | built |
-| S12-04: If a feature cannot be implemented using stable 1.100.0: 1. Identify the exact limitation. | not started |
-| S12-05: If a feature cannot be implemented using stable 1.100.0: 2. Verify the Rust documentation. | not started |
-| S12-06: If a feature cannot be implemented using stable 1.100.0: 3. Evaluate a stable-compatible alternative. | not started |
-| S12-07: If a feature cannot be implemented using stable 1.100.0: 4. Document the nightly dependency if unavoidable. | not started |
-| S12-08: If a feature cannot be implemented using stable 1.100.0: 5. Pin the exact nightly commit. | not started |
-| S12-09: If a feature cannot be implemented using stable 1.100.0: 6. Isolate that build path. | not started |
-| S12-10: If a feature cannot be implemented using stable 1.100.0: 7. Require approval before it enters a release. | not started |
-| S12-11: If a feature cannot be implemented using stable 1.100.0: 8. Preserve stable Rust 1.100.0 as the main compiler baseline. | not started |
+| S12-04: If a feature cannot be implemented using stable 1.100.1: 1. Identify the exact limitation. | not started |
+| S12-05: If a feature cannot be implemented using stable 1.100.1: 2. Verify the Rust documentation. | not started |
+| S12-06: If a feature cannot be implemented using stable 1.100.1: 3. Evaluate a stable-compatible alternative. | not started |
+| S12-07: If a feature cannot be implemented using stable 1.100.1: 4. Document the nightly dependency if unavoidable. | not started |
+| S12-08: If a feature cannot be implemented using stable 1.100.1: 5. Pin the exact nightly commit. | not started |
+| S12-09: If a feature cannot be implemented using stable 1.100.1: 6. Isolate that build path. | not started |
+| S12-10: If a feature cannot be implemented using stable 1.100.1: 7. Require approval before it enters a release. | not started |
+| S12-11: If a feature cannot be implemented using stable 1.100.1: 8. Preserve stable Rust 1.100.1 as the main compiler baseline. | not started |
 | S12-12: Do not secretly build shipping artifacts with another compiler. | not started |
 | S13-01: Use: `#![no_std]` for the kernel. | done |
 | S13-02: Use: `alloc` only after a real allocator exists. | built |
@@ -507,7 +508,7 @@ Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 | S14-11: Review: Build reproducibility. | not started |
 | S14-13: Do not globally enable aggressive CPU features that are unavailable on some supported processors. | not started |
 | S14-14: The CPU baseline is `x86-64-v3`. Higher features (AVX-512/AVX10, APX) need runtime detection or a per-image declaration (VNBF §6.1.3). | in progress |
-| S14-15: On stable Rust 1.100.0, `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists. | in progress |
+| S14-15: On stable Rust 1.100.1, `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists. | in progress |
 | S14-16: Build the kernel and the loader with integer overflow checks on in release builds. Build the kernel with x86-64-v3's integer instructions (POPCNT, LZCNT, BMI1, BMI2, MOVBE) once the loader refuses a processor below the baseline before it enters the kernel. The kernel stays without SIMD (decision item 123). | built |
 | S15-01: Future Rust versions must be evaluated through a dedicated toolchain-upgrade task. | built |
 | S15-02: Require: Compiler release-note analysis. | built |
@@ -1738,10 +1739,10 @@ The milestone, feature-area and specification tables, with the number of require
 | Milestone | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
-| M1. Bootable Framekernel | 55 | 1 | 51 | 2 | 1 |
+| M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
 | M3. SMP and scheduler | 109 | 1 | 51 | 33 | 24 |
-| M4. Processes and IPC | 141 | 1 | 98 | 24 | 18 |
+| M4. Processes and IPC | 141 | 2 | 98 | 24 | 17 |
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 20 | 42 | 81 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
@@ -1767,14 +1768,14 @@ The milestone, feature-area and specification tables, with the number of require
 | Versions, updates and recovery | §62 to §65 | 48 | 2 | 6 | 0 | 40 |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
-| Testing, hardware qualification and release | §72 to §76 | 69 | 1 | 10 | 8 | 50 |
-| **All fourteen areas** | | 834 | 17 | 129 | 99 | 589 |
+| Testing, hardware qualification and release | §72 to §76 | 69 | 2 | 10 | 8 | 49 |
+| **All fourteen areas** | | 834 | 18 | 129 | 99 | 588 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 50 | 0 | 29 | 0 | 21 |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 | 30 | 0 | 21 |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 | 6 | 2 | 12 |
-| Rust language, compiler and Cargo 1.100.0 stable, edition 2024 | 88 | 15 | 37 | 8 | 28 |
+| Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 15 | 37 | 8 | 28 |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 | 62 | 11 | 6 |
 | AMD64 Architecture Programmer's Manual current | 80 | 1 | 62 | 11 | 6 |
 | PCI Express Base 6.4 and 7.0 | 11 | 0 | 5 | 1 | 5 |

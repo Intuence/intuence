@@ -27,7 +27,7 @@ Intuence Operating System is a new operating system for 64-bit x86 computers, wr
 - **Two editions of one release:** Intuence Desktop and Intuence Server. Both share one kernel, one SDK and the same native desktop ([ADR-0014](docs/adr/ADR-0014-server-edition.md)).
 - **Modern hardware only:** 64-bit x86 started by UEFI. That means Intel platforms introduced in 2026 or later, and AMD platforms introduced in 2026 or later with Zen 5 or newer cores ([ADR-0009](docs/adr/ADR-0009-hardware-targets.md)).
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is a one-page map of how the pieces fit together.
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is a one-page map of how the pieces fit together, with two diagrams: [the layers and their trust boundaries](docs/ARCHITECTURE.md#the-layers), and [how it starts up](docs/ARCHITECTURE.md#starting-up-in-order).
 
 ## Why Intuence Operating System
 
@@ -83,10 +83,26 @@ It has not yet fully started on a physical computer. A result from QEMU, or from
 
 A first test build, for anyone with QEMU on a Mac, Linux or Windows computer, is being prepared. **There is nothing to download yet.** [`docs/ALPHA_TEST_GUIDE.md`](docs/ALPHA_TEST_GUIDE.md) is the guide for testers, and it will give the address when there is one.
 
+### What it shows
+
+These are the test build's own screens, from the project's QA run of it on 2026-12-17 ([`docs/engineering/QA_REPORT_ALPHA_9.md`](docs/engineering/QA_REPORT_ALPHA_9.md)). They are QEMU's screen dumps at 1280 by 800, converted to PNG without changing a pixel. The file is `intuence-operating-system-0.1.0-dev-abaacae9c54d-not-for-publication.zip`, SHA-256 `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593`, built from commit `abaacae9`, and it ran on QEMU's software processor.
+
+**The first page** says what the build is and what it is not, then shows its 87 checks as they run.
+
+![The first page of Intuence Operating System 0.1.0-dev, build 0, a development snapshot. It says never to use it for real data, to use it only in QEMU, that AI tools wrote almost all of it and no person has reviewed it line by line, and that its signature uses a test key. Below, 87 checks run in six rows, with one X expected in the processors row.](docs/assets/alpha/d49cd4d2-abaacae9-page-1.png)
+
+**The picture** a test program draws for about 8 seconds, before the result.
+
+![A sunset drawn in flat bands: a pale sun half below the horizon, the sky shading from deep blue through violet and pink to gold, and the sun's reflection in broken bars on a dark blue sea.](docs/assets/alpha/d49cd4d2-abaacae9-picture.png)
+
+**The last page**, the result: 86 of 87 checks passed. The one failure is expected: QEMU's software processor has none of the guards against timing attacks between programs that the speculation controls check looks for.
+
+![The result page: 86 of 87 checks passed, and 1 failed, as expected here. Programs, isolation, messages, the disk, the network and the picture all worked. The speculation controls check failed, as it always does on QEMU's software processor.](docs/assets/alpha/d49cd4d2-abaacae9-result.png)
+
 ## Build it from source
 
 You need:
-- **rustup.** [`rust-toolchain.toml`](rust-toolchain.toml) selects the pinned toolchain, Rust 1.100.0.
+- **rustup.** [`rust-toolchain.toml`](rust-toolchain.toml) selects the pinned toolchain, Rust 1.100.1.
 - **QEMU with its EDK2 x86-64 firmware.** CI builds QEMU 11.1.3, and the boot checks are written against what that version prints. On macOS, `brew install qemu`.
 
 The project is developed on macOS on Apple Silicon. CI builds and boots it on Linux, and compares the images a macOS host builds with the Linux host's.

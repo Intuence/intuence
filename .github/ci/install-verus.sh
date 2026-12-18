@@ -6,7 +6,8 @@
 #   from GitHub, checked against the SHA-256 GitHub publishes for that asset before anything in it
 #   runs (CLAUDE.md §60).
 # - The Rust toolchain that release was built for, 1.100.1 (the release tag's rust-toolchain.toml),
-#   through rustup. It checks proofs and builds nothing: every build stays on the pinned 1.100.0.
+#   through rustup. It checks proofs and builds nothing: every build stays on the workspace's
+#   pinned toolchain (rust-toolchain.toml).
 # - Z3 4.16.0, the solver the release asks for (its BUILD.md): the bundle's own if it holds one,
 #   otherwise Z3's own release for Ubuntu 24.04's glibc, by its digest too (read 2026-12-17).
 #

@@ -17,6 +17,7 @@ pub mod baseline;
 #[cfg(any(test, intuence_bench))]
 pub mod bench;
 pub mod console;
+pub mod ending;
 #[cfg(any(test, intuence_bench))]
 pub mod fch;
 pub mod file;

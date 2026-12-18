@@ -194,6 +194,23 @@ impl Plan {
     }
 }
 
+/// How long a start is given to end once its ending is reached, before the tool ends its group.
+const GRACE: Duration = Duration::from_secs(20);
+
+/// The words for a start that had not ended [`GRACE`] after its ending was reached, so that the
+/// tool ended its group. `asked` is what was asked of it. A start that reached its time limit with
+/// nothing to ask, as E4's does, was asked nothing (TASKS item 375: report 8's words said it was).
+fn not_ended(asked: Option<Ending>, limit: Duration) -> String {
+    match asked {
+        Some(_) => "the start did not end when asked: its group was ended".to_owned(),
+        None => format!(
+            "the start was still running at its time limit of {} s, and {} s after, and nothing had been asked of it: its group was ended",
+            limit.as_secs(),
+            GRACE.as_secs()
+        ),
+    }
+}
+
 /// How a start is ended from outside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ending {
@@ -586,10 +603,9 @@ fn watched(
                 }
                 None => {}
             }
-            seen.status = started.wait(Duration::from_secs(20))?;
+            seen.status = started.wait(GRACE)?;
             if seen.status.is_none() {
-                seen.trouble
-                    .push("the start did not end when asked: its group was ended".to_owned());
+                seen.trouble.push(not_ended(ending, plan.limit));
                 seen.ended_by_tool = true;
                 seen.status = started.end()?;
             }
@@ -1098,6 +1114,19 @@ fn describe(screen: &Screen) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_start_ended_at_its_limit_without_being_asked_says_so() {
+        // Report 8 (TASKS item 375): E4's start reached its limit of 90 s with nothing to ask,
+        // and the words said "the start did not end when asked".
+        let words = not_ended(None, Duration::from_secs(90));
+        assert!(!words.contains("when asked"), "{words}");
+        assert!(words.contains("time limit of 90 s"), "{words}");
+        assert!(words.contains("nothing had been asked"), "{words}");
+        for asked in [Ending::Quit, Ending::Interrupt, Ending::StartFileOnly] {
+            assert!(not_ended(Some(asked), Duration::from_secs(90)).contains("when asked"));
+        }
+    }
 
     #[test]
     fn a_screen_larger_than_the_pages_is_read_less_often() {

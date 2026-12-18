@@ -27,7 +27,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 
   This is an early test version of a new operating system, not a product.
   * NEVER use it for real data.
-  * Use it only in a virtual machine. It has never fully started elsewhere.
+  * Use it only in QEMU. It has never fully started elsewhere.
   * AI tools wrote almost all of it. No person has reviewed it line by line.
   * Its signature uses a test key that anyone can use. To check your copy,
     compare the file's SHA-256 with the published one.
@@ -61,6 +61,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 
 - **In case (c)** there is no note. If page 1 had one and something else fails as well, the last page is that of case (c).
 - **The note promises one X and no more.** It goes once another check of its row has failed, once the check that it means has passed, and once any check has ended not checked. So it never stands beside an X that it does not mean, and never promises what the last page will not say.
+- **The second limit says "only in QEMU"** (TASKS item 376, 2026-12-17), in place of "only in a virtual machine", so that page 1 agrees with START-HERE.txt and the guide since TASKS item 334. Its second sentence stays: it has never fully started outside QEMU.
 
 ## The last page: the result, which stays until the window is closed
 
@@ -264,7 +265,7 @@ QA's sixth report found two faults:
 
 In a window, closing it gave the right rows. The record's last line had the reason in both cases.
 
-- **Why it did not end.** The system never turns the machine off. Where it stops early, it writes why in the record and halts, and QEMU goes on running. Where the loader refuses, it hands the machine back to the firmware, which goes on to its next way to start.
+- **Why it did not end.** The system never turns the machine off. Where it stops early, it writes why in the record and halts, and QEMU goes on running. Where the loader refuses before the system starts, it writes why and two closing lines, and holds the machine (TASKS item 373). QEMU goes on running there too.
 - **How the start file knows now.** It looks in the record, once a second, for a line after which neither the system nor its loader goes on. Three seconds after one comes, it ends QEMU, prints the rows below, and ends with status 1. The lines are these, each also a failure of every boot test, so no start that passes has one:
 
 | What happened | The line |
@@ -272,6 +273,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
 | A check the system cannot go on without failed, its memory or its timer among them | `intuence-kernel: boot refused: ` |
 | The processor lacks what the system needs (E3) | `: CPU baseline failed` |
 | The processor, refused by the loader before the system starts (TASKS item 22) | `; the kernel is not started`, the end of the loader's line, which names what is missing after `missing:` as the system's does |
+| The system cannot keep itself from user pages: the processor lacks SMEP or SMAP, or a test of that protection failed (TASKS item 374) | `intuence-kernel: supervisor protection from user pages is not in force`. Where the processor lacks one, the line before it is `intuence-kernel: SMEP false, SMAP true: supervisor isolation from user pages incomplete`, with each `true` or `false` |
 | A fault in the system's own code | `intuence-kernel: panic: `, and an exception's `intuence-kernel: rsp ` |
 | The memory map, or the start-up information, that the loader handed it could not be used | `intuence-kernel: the memory map needs more page tables than can be counted`, `intuence-kernel: no usable region can hold the `, `intuence-kernel: frame allocator: TooManyReserved`, `intuence-kernel: frame allocator: BitmapTooSmall`, `intuence-kernel: invalid boot info: ` |
 | The loader refused the kernel | `intuence-boot: kernel rejected` |
@@ -285,7 +287,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **On this Mac,** an Apple M1 Max with QEMU 11.1.3's software processor, it was 7 seconds, against the 2 minutes.
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
-- **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, the firmware goes on, and its own screens may take the place of the loader's line. After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
+- **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
 - **Ctrl+C,** in start.sh, without a window as in a full screen: the result, if the start had one, or else "Stopped." and the rows below. Its status is 130. start.cmd is written to do the same, and has never been run on Windows.
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
@@ -306,6 +308,8 @@ It was given QEMU's software processor, which should have all that Intuence Oper
 needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0.
 START-HERE.txt says how.
 ```
+
+Where the system cannot keep itself from user pages (TASKS item 374), the rows are ones above or below, with no new words. Where the line before its stop names SMEP or SMAP as `false`, they are the processor's, naming what it lacks: "…needs: SMAP.". Where the processor has both and a test of the protection failed, they are those of another check it cannot go on without, naming "user isolation".
 
 Another check it cannot go on without:
 
@@ -348,7 +352,32 @@ If it ends so again, please report it. START-HERE.txt says how.
 
 A fault in the loader's own code: as for the system's, with "It ended before Intuence Operating System had started: its loader stopped on an error in its own code."
 
-Nothing new for 2 minutes, without a window only:
+Under the reason for a refusal before the system starts, on the screen and in the record, the loader writes two closing lines, and then nothing more (TASKS item 373, in the HCI Architect's words). They are no stop lines, and they do not begin with the loader's first word, so a start that goes quiet after them quotes the refusal's reason:
+
+```
+This start has stopped, for the reason above. Nothing more will happen here.
+Close this window, or leave full screen. The start file then says what to do.
+```
+
+Where the loader cannot stay, because the firmware's watchdog could not be turned off or the reason could not be written, it writes one line in their place, also without its first word, and gives the machine back to the firmware, as before TASKS item 373:
+
+```
+This start has stopped, for the reason above. The firmware's own lines follow.
+```
+
+Nothing new for 2 minutes, without a window only. Where the record has a line of the system's or its loader's own, the last of them is said whole, with its first word, two spaces in and cut to 76 characters with "...", so that a stop without rows of its own does not end bare (TASKS item 374, in the HCI Architect's words). `start.sh` says it as printable ASCII:
+
+```
+It ended before Intuence Operating System had finished: nothing new came in its record,
+intuence-log.txt, for 2 minutes, so the start file ended it.
+The last line it wrote there was:
+  intuence-kernel: begins: memory objects
+Please keep intuence-log.txt, which says how far it came, and try
+again: each start is a new one.
+If it happens again, please report it. START-HERE.txt says how.
+```
+
+Where the record has no such line:
 
 ```
 It ended before Intuence Operating System had finished: nothing new came in its record,

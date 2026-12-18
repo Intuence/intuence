@@ -94,6 +94,13 @@ const TARGETS: [Target; 3] = [
     },
 ];
 
+/// The triples of [`TARGETS`], for the test in `toolchain` that holds `verify.sh`'s
+/// `CHECK_TARGETS`, the targets its `--install` adds, to this list (TASKS item 372).
+#[cfg(test)]
+pub(crate) fn target_triples() -> Vec<&'static str> {
+    TARGETS.iter().map(|target| target.triple).collect()
+}
+
 /// A place where an overflow check stays, on a public value, with the reason it is public, and
 /// the targets it is pinned on: on each it must be found, and on any other it is refused.
 #[derive(Debug)]

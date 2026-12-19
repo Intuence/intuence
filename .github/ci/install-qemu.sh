@@ -25,3 +25,23 @@ make install
 echo "$HOME/qemu/bin" >> "$GITHUB_PATH"
 banner=$("$HOME/qemu/bin/qemu-system-x86_64" --version)
 echo "${banner%%$'\n'*}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+# TASKS item 389: the package carries QEMU 11.1.3's own template for its x86-64 firmware's variables, EDK2's data
+# (developer-tools/alpha-package/edk2/). This build makes the same file from QEMU's release, so it is compared here
+# byte for byte, with the two sections of EDK2's licences that the package carries; any difference stops this step.
+# A move of the pin to a QEMU whose build makes no such file (11.2.0 makes none) has to decide what replaces this.
+carried=$GITHUB_WORKSPACE/developer-tools/alpha-package/edk2
+made=$HOME/qemu/share/qemu
+sha256sum "$made/edk2-i386-vars.fd" | sed "s#$HOME#~#" | tee -a "$GITHUB_STEP_SUMMARY"
+if ! cmp "$made/edk2-i386-vars.fd" "$carried/edk2-i386-vars.fd"; then
+  echo "::error::this build's edk2-i386-vars.fd is not the one the package carries (TASKS item 389)" >&2
+  exit 1
+fi
+licences=$made/edk2-licenses.txt
+if ! { echo edk2/License.txt; sed -n '2,52p' "$licences"; echo; echo edk2/OvmfPkg/License.txt
+  sed -n '599,649p' "$licences"; } | cmp - "$carried/LICENSE"; then
+  echo "::error::this build's EDK2 licences are not the ones the package carries (TASKS item 389)" >&2
+  exit 1
+fi
+echo "edk2-i386-vars.fd and EDK2's licence: the same as the package carries (TASKS item 389)" |
+  tee -a "$GITHUB_STEP_SUMMARY"

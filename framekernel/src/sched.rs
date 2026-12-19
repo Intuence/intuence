@@ -210,25 +210,26 @@ fn say_tick_phases(com1: &mut Console, cpus: &[CpuIndex], tsc_hz: u64) {
         phases.push((go != 0 && first != 0).then(|| micros(first.wrapping_sub(go) % period)));
         every_first &= phase.is_some() && first != 0 && read(|p| &p.ticks_before) == 0;
     }
-    let listed = |values: &[Option<u64>]| {
-        let mut text = alloc::string::String::from("[");
-        for (i, value) in values.iter().enumerate() {
-            let _ = match value {
-                Some(value) => write!(text, "{}{value}", if i == 0 { "" } else { ", " }),
-                None => write!(text, "{}?", if i == 0 { "" } else { ", " }),
-            };
-        }
-        text.push(']');
-        text
+    let listed = |values: alloc::vec::Vec<Option<u64>>| {
+        core::fmt::from_fn(move |f| {
+            f.write_str("[")?;
+            for (i, value) in values.iter().enumerate() {
+                match value {
+                    Some(value) => write!(f, "{}{value}", if i == 0 { "" } else { ", " })?,
+                    None => write!(f, "{}?", if i == 0 { "" } else { ", " })?,
+                }
+            }
+            f.write_str("]")
+        })
     };
     let n = cpus.len();
     let _ = writeln!(
         com1,
         "intuence-kernel: scheduler: tick phases: {n} processor{}, the one at place k starting its timer k/{n} of a period after it saw GO, the boot processor at place 0 (TASKS item 203); on each one's own counter, for the online processors in index order: from seeing GO to its timer's start, its wait and start-up, {} us, its first tick's phase from its own GO, modulo the period of {} us, {} us; each of those ticks its processor's first since its timer started: {every_first}; they show the stagger as each processor applied it, not the processors' phases relative to one another (a trend, judged by nothing)",
         if n == 1 { "" } else { "s" },
-        listed(&waits),
+        listed(waits),
         micros(period),
-        listed(&phases),
+        listed(phases),
     );
 }
 
@@ -1612,22 +1613,16 @@ pub(crate) fn last_tick_here() -> (u64, u64) {
 /// a hand-off is in flight from a thread that is stuck where it is (the coordinating session's
 /// ruling on the second stop, 2026-11-22). No address. Read only, under the queue's lock; no path
 /// but a failing proof's calls it.
-pub(crate) fn describe_thread(thread: ThreadRef) -> alloc::string::String {
-    let Some(record) = threads::record(thread.record) else {
-        return alloc::format!("record {} none", thread.record);
-    };
-    let at = record.location();
-    let mut out = alloc::format!(
-        "record {} generation {} (named {}), movable {}, pins {}, hard {:?}",
-        thread.record,
-        record.generation(),
-        thread.generation,
-        record.movable(),
-        record.pins(),
-        crate::affinity::Hard::unpack(record.hard())
-    );
-    match at {
-        Some(at) => {
+pub(crate) fn describe_thread(thread: ThreadRef) -> impl core::fmt::Display {
+    let read = threads::record(thread.record).map(|record| {
+        let at = record.location();
+        let fields = (
+            record.generation(),
+            record.movable(),
+            record.pins(),
+            crate::affinity::Hard::unpack(record.hard()),
+        );
+        let located = at.map(|at| {
             let slot = QUEUES
                 .get(usize::try_from(at.cpu()).unwrap_or(usize::MAX))
                 .map(|queue| {
@@ -1636,52 +1631,64 @@ pub(crate) fn describe_thread(thread: ThreadRef) -> alloc::string::String {
                         let slot = usize::from(at.slot());
                         (queue.describe(slot), queue.held(slot))
                     })
+                })
+                .map(|(s, held)| {
+                    let held = held
+                        .map(|placed| (core::ptr::eq(placed.record(), record), placed.number()));
+                    (s, held)
                 });
-            match slot {
-                Some((s, held)) => {
-                    out.push_str(&alloc::format!(
-                        ", on CPU {} slot {}: {}, pending {}, woken {}, pass {}, floor {}, current slot {}",
-                        at.cpu(),
-                        at.slot(),
-                        s.state,
-                        s.pending,
-                        s.woken,
-                        s.pass,
-                        s.floor,
-                        s.current
-                    ));
-                    match held {
-                        Some(placed) if core::ptr::eq(placed.record(), record) => {
-                            out.push_str(", held matches");
-                        }
-                        Some(placed) => {
-                            out.push_str(&alloc::format!(", held is {}", placed.number()));
-                        }
-                        None => out.push_str(", held none"),
-                    }
+            (at.cpu(), at.slot(), slot)
+        });
+        (fields, located)
+    });
+    core::fmt::from_fn(move |f| {
+        let Some(((generation, movable, pins, hard), located)) = &read else {
+            return write!(f, "record {} none", thread.record);
+        };
+        write!(
+            f,
+            "record {} generation {} (named {}), movable {}, pins {}, hard {:?}",
+            thread.record, generation, thread.generation, movable, pins, hard
+        )?;
+        match located {
+            Some((cpu, slot, Some((s, held)))) => {
+                write!(
+                    f,
+                    ", on CPU {} slot {}: {}, pending {}, woken {}, pass {}, floor {}, current slot {}",
+                    cpu, slot, s.state, s.pending, s.woken, s.pass, s.floor, s.current
+                )?;
+                match held {
+                    Some((true, _)) => f.write_str(", held matches"),
+                    Some((false, number)) => write!(f, ", held is {number}"),
+                    None => f.write_str(", held none"),
                 }
-                None => out.push_str(&alloc::format!(", on CPU {} (no such queue)", at.cpu())),
             }
+            Some((cpu, _, None)) => write!(f, ", on CPU {cpu} (no such queue)"),
+            None => f.write_str(", located nowhere"),
         }
-        None => out.push_str(", located nowhere"),
-    }
-    out
+    })
 }
 
 /// Every processor's run queue, for the same lines ([`describe_thread`]): its ready slots, its
 /// current slot, whether slot 0 is its idle flow, and the contexts it holds. Read only.
-pub(crate) fn describe_cpus() -> alloc::string::String {
-    let mut out = alloc::string::String::new();
+pub(crate) fn describe_cpus() -> impl core::fmt::Display {
+    let mut read = alloc::vec::Vec::new();
     for cpu in 0..QUEUES.indexes() {
         if let Some(queue) = QUEUES.get(cpu) {
             let (ready, current, idle, live) = without_interrupts(|| queue.lock().describe_queue());
-            out.push_str(&alloc::format!(
-                "{}CPU {cpu}: {ready} ready, current slot {current}, idle {idle}, {live} contexts",
-                if out.is_empty() { "" } else { "; " }
-            ));
+            read.push((cpu, ready, current, idle, live));
         }
     }
-    out
+    core::fmt::from_fn(move |f| {
+        for (i, (cpu, ready, current, idle, live)) in read.iter().enumerate() {
+            write!(
+                f,
+                "{}CPU {cpu}: {ready} ready, current slot {current}, idle {idle}, {live} contexts",
+                if i == 0 { "" } else { "; " }
+            )?;
+        }
+        Ok(())
+    })
 }
 
 /// Whether the thread `thread` names is alive and queued on processor `cpu`: the capacity phase's

@@ -154,7 +154,6 @@
 //! failure ends its line ": scheduler failed", as the migration proofs' do; no machine forgives it.
 #![forbid(unsafe_code)]
 
-use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::Write;
@@ -494,19 +493,33 @@ fn counted() -> Counted {
 
 impl Counted {
     /// What happened since `before`, for the case's line (reported, not judged).
-    fn since(self, before: Self) -> String {
-        alloc::format!(
-            "pulls {} ({} cache-hot), looks skipped as busy {}, kicks {} at ticks, {} at reschedule upcalls, {} at wake-ups or spawns, not sent: {} over the rate, {} with nobody idle; asks {}",
-            self.pulls.wrapping_sub(before.pulls),
-            self.pulls_hot.wrapping_sub(before.pulls_hot),
-            self.contended.wrapping_sub(before.contended),
-            self.kicks_tick.wrapping_sub(before.kicks_tick),
-            self.kicks_upcall.wrapping_sub(before.kicks_upcall),
-            self.kicks_here.wrapping_sub(before.kicks_here),
-            self.over_rate.wrapping_sub(before.over_rate),
-            self.nobody_idle.wrapping_sub(before.nobody_idle),
-            self.asks.wrapping_sub(before.asks),
-        )
+    fn since(self, before: Self) -> impl core::fmt::Display {
+        let since = Counted {
+            pulls: self.pulls.wrapping_sub(before.pulls),
+            pulls_hot: self.pulls_hot.wrapping_sub(before.pulls_hot),
+            contended: self.contended.wrapping_sub(before.contended),
+            kicks_tick: self.kicks_tick.wrapping_sub(before.kicks_tick),
+            kicks_upcall: self.kicks_upcall.wrapping_sub(before.kicks_upcall),
+            kicks_here: self.kicks_here.wrapping_sub(before.kicks_here),
+            over_rate: self.over_rate.wrapping_sub(before.over_rate),
+            nobody_idle: self.nobody_idle.wrapping_sub(before.nobody_idle),
+            asks: self.asks.wrapping_sub(before.asks),
+        };
+        core::fmt::from_fn(move |f| {
+            write!(
+                f,
+                "pulls {} ({} cache-hot), looks skipped as busy {}, kicks {} at ticks, {} at reschedule upcalls, {} at wake-ups or spawns, not sent: {} over the rate, {} with nobody idle; asks {}",
+                since.pulls,
+                since.pulls_hot,
+                since.contended,
+                since.kicks_tick,
+                since.kicks_upcall,
+                since.kicks_here,
+                since.over_rate,
+                since.nobody_idle,
+                since.asks,
+            )
+        })
     }
 }
 
@@ -601,32 +614,34 @@ fn end(shared: &Shared, tsc_hz: u64) -> bool {
 }
 
 /// `[a, b, ?]`: each value in order, `?` for none.
-fn listed(values: impl Iterator<Item = Option<u64>>) -> String {
-    let mut text = String::from("[");
-    for (i, value) in values.enumerate() {
-        if i > 0 {
-            text.push_str(", ");
-        }
-        match value {
-            Some(value) => {
-                let _ = write!(text, "{value}");
+fn listed(values: Vec<Option<u64>>) -> impl core::fmt::Display {
+    core::fmt::from_fn(move |f| {
+        f.write_str("[")?;
+        for (i, value) in values.iter().enumerate() {
+            if i > 0 {
+                f.write_str(", ")?;
             }
-            None => text.push('?'),
+            match value {
+                Some(value) => {
+                    write!(f, "{value}")?;
+                }
+                None => f.write_str("?")?,
+            }
         }
-    }
-    text.push(']');
-    text
+        f.write_str("]")
+    })
 }
 
 fn millis(ticks: u64, tsc_hz: u64) -> u64 {
     u64::try_from(u128::from(ticks) * 1000 / u128::from(tsc_hz.max(1))).unwrap_or(u64::MAX)
 }
 
-fn after_ms(ticks: Option<u64>, tsc_hz: u64) -> String {
-    ticks.map_or_else(
-        || alloc::format!("no, in {PATIENCE} s"),
-        |t| alloc::format!("yes, after {} ms", millis(t, tsc_hz)),
-    )
+fn after_ms(ticks: Option<u64>, tsc_hz: u64) -> impl core::fmt::Display {
+    let ms = ticks.map(|t| millis(t, tsc_hz));
+    core::fmt::from_fn(move |f| match ms {
+        None => write!(f, "no, in {PATIENCE} s"),
+        Some(ms) => write!(f, "yes, after {ms} ms"),
+    })
 }
 
 /// How a case ended: judged and held, judged and failed, or not run, which its line says with why
@@ -674,11 +689,15 @@ fn all_equal(capacities: &[u16]) -> bool {
 }
 
 /// The capacities on a line: "all N" where they are equal, or each one.
-fn said(capacities: &[u16]) -> String {
-    match capacities.first() {
-        Some(&first) if all_equal(capacities) => alloc::format!("all {first}"),
-        _ => alloc::format!("{capacities:?}"),
-    }
+fn said(capacities: &[u16]) -> impl core::fmt::Display {
+    let all = match capacities.first() {
+        Some(&first) if all_equal(capacities) => Some(first),
+        _ => None,
+    };
+    core::fmt::from_fn(move |f| match all {
+        Some(first) => write!(f, "all {first}"),
+        None => write!(f, "{capacities:?}"),
+    })
 }
 
 /// The hot-only case's thread: yields at once, again and again, so that it and the other two
@@ -839,19 +858,22 @@ fn spread(com1: &mut Console, cpus: &[CpuIndex], tsc_hz: u64) -> (bool, Outcome)
     } else {
         Outcome::judged(ok && evened.is_some())
     };
+    let reached = after_ms(evened, tsc_hz);
     let _ = writeln!(
         com1,
         "intuence-kernel: scheduler: load balancing: each held two: {spawned} threads on {count} processors, every processor holding {lowest_wanted} to {highest_wanted} of them (within one of their mean) and no two but CPU {} more than one apart, the boot flow counted in neither; capacities {} at its start and {} at its end; reached: {}, from when every processor held one (budget B24's 100 ms, a trend); held by processor then {lie_even:?}, CPU {} holding {} of them, {} with its boot flow, against a bound of {} (one above the most another holds; within {}, close {}, bounded {}); {}{}",
         CpuIndex::BOOT,
         said(&capacities_at_start),
         said(&capacities_at_end),
-        if !equal {
-            String::from("capacities differ: not judged, as not run")
-        } else if every.is_some() {
-            after_ms(evened, tsc_hz)
-        } else {
-            String::from("not judged: not every processor held one")
-        },
+        core::fmt::from_fn(|f| {
+            if !equal {
+                f.write_str("capacities differ: not judged, as not run")
+            } else if every.is_some() {
+                write!(f, "{reached}")
+            } else {
+                f.write_str("not judged: not every processor held one")
+            }
+        }),
         CpuIndex::BOOT,
         on_boot(&lie_even),
         on_boot(&lie_even) + 1,
@@ -1065,15 +1087,22 @@ fn kick(com1: &mut Console, online: &Online, cpus: &[CpuIndex], tsc_hz: u64) -> 
     let micros = |ticks: u64| {
         u64::try_from(u128::from(ticks) * 1_000_000 / u128::from(tsc_hz.max(1))).unwrap_or(u64::MAX)
     };
-    let offsets = listed(shared.threads.iter().map(|t| {
-        let offset = t.offset.load(Ordering::Acquire);
-        (offset != 0).then(|| micros(offset))
-    }));
+    let offsets = listed(
+        shared
+            .threads
+            .iter()
+            .map(|t| {
+                let offset = t.offset.load(Ordering::Acquire);
+                (offset != 0).then(|| micros(offset))
+            })
+            .collect(),
+    );
     let ran_on = listed(
         shared
             .threads
             .iter()
-            .map(|t| t.ran_on.load(Ordering::Acquire).checked_sub(1)),
+            .map(|t| t.ran_on.load(Ordering::Acquire).checked_sub(1))
+            .collect(),
     );
     // Read before the offsets, so that every wake-up whose thread is counted as run has its
     // offset stored (its review's R213-6).
@@ -1086,7 +1115,7 @@ fn kick(com1: &mut Console, online: &Online, cpus: &[CpuIndex], tsc_hz: u64) -> 
     // (R213-7).
     let period = tsc_hz / crate::timer::HZ;
     let (from, to) = phase::verdict_window(period);
-    let mut outside = String::new();
+    let mut outside = alloc::vec::Vec::new();
     for (i, thread) in shared.threads.iter().take(WAKEES).enumerate() {
         let offset = thread.offset.load(Ordering::Acquire);
         let crossed = match phase::placed(offset, period) {
@@ -1095,19 +1124,24 @@ fn kick(com1: &mut Console, online: &Online, cpus: &[CpuIndex], tsc_hz: u64) -> 
             phase::Placed::Early => "before a tenth of a period",
             phase::Placed::Late => "past half a period",
         };
-        let gap = if outside.is_empty() { "" } else { ", " };
-        let _ = write!(
-            outside,
-            "{gap}wake-up {i} at {} us ({offset} ticks, the window {from} to {to}), {crossed}",
-            micros(offset)
-        );
+        outside.push((i, micros(offset), offset, crossed));
     }
     let placed = outside.is_empty();
-    let refused = if placed {
-        String::new()
-    } else {
-        alloc::format!(": outside it {outside}")
-    };
+    // Each wake-up outside as the line had it, joined by ", ".
+    let refused = core::fmt::from_fn(|f| {
+        if placed {
+            return Ok(());
+        }
+        f.write_str(": outside it ")?;
+        for (k, &(i, us, offset, crossed)) in outside.iter().enumerate() {
+            let gap = if k == 0 { "" } else { ", " };
+            write!(
+                f,
+                "{gap}wake-up {i} at {us} us ({offset} ticks, the window {from} to {to}), {crossed}"
+            )?;
+        }
+        Ok(())
+    });
     let kicked = after.kicks_here.wrapping_sub(before.kicks_here);
     let ended = end(&shared, tsc_hz);
     // Where each wake-up ended against the same tick (TASKS item 213, the ruling Q2): reported,
@@ -1378,76 +1412,72 @@ fn pair_case(com1: &mut Console, cpus: &[CpuIndex], tsc_hz: u64, case: Pair) -> 
     let ended = end(&shared, tsc_hz);
     drop(shared);
     let equal = all_equal(&capacities_at_start) && all_equal(&capacities_at_end);
-    let (judged, ok) = match case {
+    let ok = match case {
         Pair::UnevenByTwo | Pair::Beside => {
-            let ok = started && evened.is_some() && periodic.pulls >= 1 && ended;
-            (
-                alloc::format!(
-                    "each held two: {}; held then {lie_start:?}, {SHARE_SECONDS} s after {lie_after:?}",
-                    after_ms(evened, tsc_hz)
-                ),
-                ok,
-            )
+            started && evened.is_some() && periodic.pulls >= 1 && ended
         }
         // R99-5: every thread here weighs 8, so S7.3's rule on the published word finds no
         // victim worth a look on any busy processor: 16 less 8 is not more than 8. A move, or a
         // look, is the rule's fault, whatever the cold rule would then refuse.
         Pair::UnevenByOne => {
-            let ok = started
+            started
                 && lie_start == [2, 1]
                 && lie_after == [2, 1]
                 && moved == 0
                 && periodic.chosen == 0
-                && ended;
-            (
-                alloc::format!(
-                    "over {SHARE_SECONDS} s ({} ticks at {} Hz) the threads saw themselves on another processor {moved} times, and the periodic pull found a victim worth a look {} times (S7.3's rule moves none and looks at none: the difference is one thread's weight); held then {lie_start:?}, at the end {lie_after:?}",
-                    SHARE_SECONDS * crate::timer::HZ,
-                    crate::timer::HZ,
-                    periodic.chosen
-                ),
-                ok,
-            )
+                && ended
         }
         // As uneven by one, with a waiting thread on `b` judged cold at each of its ticks: S7.3's
         // rule alone keeps the difference of one weight as it is, where uneven by one's pair has
         // the cold rule too (R98-1) and its cold bit keeps every look away. The boot processor may
         // look at `a`, and finds only threads outside their affinity: only moves are judged.
         Pair::ThreeAndTwo => {
-            let ok = started && lie_start == [2, 3] && lie_after == [2, 3] && moved == 0 && ended;
-            (
-                alloc::format!(
-                    "CPU {b}, idle, took one of the three started on CPU {a}, and then two more started on CPU {b}; over {SHARE_SECONDS} s the threads saw themselves on another processor {moved} times (S7.3's rule moves none: the difference is one thread's weight, and a waiting thread on CPU {b} is cold); held then {lie_start:?}, at the end {lie_after:?}"
-                ),
-                ok,
-            )
+            started && lie_start == [2, 3] && lie_after == [2, 3] && moved == 0 && ended
         }
         // R99-7: every thread on `a` ran within the window at each of its ticks, so the periodic
         // pull has no thread it may take there; one taken is a fault in its cold rule.
-        Pair::HotOnly => {
-            let ok = started && hot_taken == 0 && ended;
-            (
-                alloc::format!(
-                    "every thread on CPU {a} yields at once, so none is judged cold there; periodic pulls of a cache-hot thread meanwhile {hot_taken}; held then {lie_start:?}, at the end {lie_after:?}"
-                ),
-                ok,
-            )
-        }
+        Pair::HotOnly => started && hot_taken == 0 && ended,
     };
-    let beside_said = if case == Pair::Beside {
+    let reached = after_ms(evened, tsc_hz);
+    let judged = core::fmt::from_fn(|f| match case {
+        Pair::UnevenByTwo | Pair::Beside => write!(
+            f,
+            "each held two: {reached}; held then {lie_start:?}, {SHARE_SECONDS} s after {lie_after:?}"
+        ),
+        Pair::UnevenByOne => write!(
+            f,
+            "over {SHARE_SECONDS} s ({} ticks at {} Hz) the threads saw themselves on another processor {moved} times, and the periodic pull found a victim worth a look {} times (S7.3's rule moves none and looks at none: the difference is one thread's weight); held then {lie_start:?}, at the end {lie_after:?}",
+            SHARE_SECONDS * crate::timer::HZ,
+            crate::timer::HZ,
+            periodic.chosen
+        ),
+        Pair::ThreeAndTwo => write!(
+            f,
+            "CPU {b}, idle, took one of the three started on CPU {a}, and then two more started on CPU {b}; over {SHARE_SECONDS} s the threads saw themselves on another processor {moved} times (S7.3's rule moves none: the difference is one thread's weight, and a waiting thread on CPU {b} is cold); held then {lie_start:?}, at the end {lie_after:?}"
+        ),
+        Pair::HotOnly => write!(
+            f,
+            "every thread on CPU {a} yields at once, so none is judged cold there; periodic pulls of a cache-hot thread meanwhile {hot_taken}; held then {lie_start:?}, at the end {lie_after:?}"
+        ),
+    });
+    let idle_beside = if case == Pair::Beside {
         let across = beside
             .iter()
             .filter(|cpu| {
                 pull::reach(cpu.get(), a_index).is_some_and(|(step, _)| !step.shares_cache)
             })
             .count();
-        alloc::format!(
-            "; {} idle processors beside the pair (the boot processor not counted), which no case thread's affinity allows, {across} of them sharing no last-level cache with it",
-            beside.len()
-        )
+        Some((beside.len(), across))
     } else {
-        String::new()
+        None
     };
+    let beside_said = core::fmt::from_fn(|f| match idle_beside {
+        Some((idle, across)) => write!(
+            f,
+            "; {idle} idle processors beside the pair (the boot processor not counted), which no case thread's affinity allows, {across} of them sharing no last-level cache with it"
+        ),
+        None => Ok(()),
+    });
     // Its threads must start and end whatever the capacities: only the balancing condition is
     // not judged where they differ (the delta review's D2).
     let outcome = if !(started && ended) {
@@ -1480,11 +1510,13 @@ fn pair_case(com1: &mut Console, cpus: &[CpuIndex], tsc_hz: u64, case: Pair) -> 
             "sharing no last-level cache"
         },
         step.period,
-        if equal {
-            judged
-        } else {
-            String::from("capacities differ: not judged, as not run")
-        },
+        core::fmt::from_fn(|f| {
+            if equal {
+                write!(f, "{judged}")
+            } else {
+                f.write_str("capacities differ: not judged, as not run")
+            }
+        }),
         after.since(before),
         if outcome.passes() {
             ""

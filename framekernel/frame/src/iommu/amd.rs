@@ -713,28 +713,28 @@ pub(super) fn init(
         .collect();
     super::note_writable(&mut reserved);
     for (r, m) in reserved.iter().zip(ivrs.memory()) {
-        let devices = match m.kind {
+        let never_mapped = m.kind == ivrs::kind::IVMD_ALL && m.never_mapped();
+        let at = address(m.device_id);
+        let devices = core::fmt::from_fn(|f| match m.kind {
             // A never-map range for every peripheral keeps its pages from every device, on
             // every IOMMU (ADR-0007 Amendment 2, R6).
-            ivrs::kind::IVMD_ALL if m.never_mapped() => {
-                alloc::string::String::from("every device in the system, on every IOMMU")
+            ivrs::kind::IVMD_ALL if never_mapped => {
+                f.write_str("every device in the system, on every IOMMU")
             }
             ivrs::kind::IVMD_ALL => {
-                alloc::format!("every device of the IOMMU at {:#x}", m.unit_base)
+                write!(f, "every device of the IOMMU at {:#x}", m.unit_base)
             }
-            ivrs::kind::IVMD_DEVICE => alloc::format!(
+            ivrs::kind::IVMD_DEVICE => write!(
+                f,
                 "for DeviceID {:#06x} ({}) in segment {}",
-                m.device_id,
-                address(m.device_id),
-                m.segment
+                m.device_id, at, m.segment
             ),
-            _ => alloc::format!(
+            _ => write!(
+                f,
                 "for DeviceIDs {:#06x}-{:#06x} in segment {}",
-                m.device_id,
-                m.last_device_id,
-                m.segment
+                m.device_id, m.last_device_id, m.segment
             ),
-        };
+        });
         super::report_range(com1, r, &devices);
     }
     // Every IOMMU is probed before any is enabled: all of them must read IRTEs of one size
@@ -792,10 +792,10 @@ pub(super) fn init(
                     n.capability.not_present_cached,
                     n.efr,
                     n.efr_register,
-                    match n.efr_image {
-                        Some(v) => alloc::format!("{v:#x}"),
-                        None => alloc::string::String::from("none"),
-                    },
+                    core::fmt::from_fn(|out| match n.efr_image {
+                        Some(v) => write!(out, "{v:#x}"),
+                        None => out.write_str("none"),
+                    }),
                     f.x2apic,
                     f.guest_apic,
                     f.invalidate_all,

@@ -159,17 +159,27 @@ const MOD_LINE: &str = "mod proofs;";
 ///
 /// What this does not catch: the gate reads each file's text as it is written, not what a macro
 /// makes of it, so a listed literal handed to a macro that puts it into an attribute passes; and
-/// it reads `.rs` files only. Both are accepted for these files. They are the drift tests' own,
-/// all of whose code is built only for their host tests, and Kani never checks them:
-/// `cargo xtask kani` runs only on the packages of [`PROOF_FILES`], theirs is not one of them,
-/// and no crate depends on theirs.
+/// it reads `.rs` files only. Both are accepted for these files. They are framekernel's test
+/// module, which [`STRING_KANI_PARENT`] must declare exactly `#[cfg(test)]`
+/// ([`string_kani_module_problems`]), so they are built only for framekernel's own tests, and
+/// they hold no harness. framekernel is a package Kani checks, but `cargo xtask kani` asks for its
+/// library alone (`--lib`), not its tests.
 const STRING_KANI: &[(&str, usize)] = &[
-    ("tests/verus/drift/src/handles.rs", 1),
-    ("tests/verus/drift/src/source.rs", 2),
+    ("framekernel/src/verus_drift/handles.rs", 1),
+    ("framekernel/src/verus_drift/source.rs", 2),
 ];
 
-/// The one folder whose files [`STRING_KANI`] may list.
-const STRING_KANI_FOLDER: &str = "tests/verus/drift/src/";
+/// The one folder whose files [`STRING_KANI`] may list: the folder of the module
+/// [`STRING_KANI_MODULE`], beside [`STRING_KANI_PARENT`].
+const STRING_KANI_FOLDER: &str = "framekernel/src/verus_drift/";
+
+/// The file that declares the module whose files [`STRING_KANI`] lists.
+const STRING_KANI_PARENT: &str = "framekernel/src/lib.rs";
+
+/// That module's name. [`STRING_KANI_PARENT`] must declare it once, as a file module, under the
+/// one attribute `#[cfg(test)]` and nothing else (the Founder session's ruling of 2026-12-18,
+/// under owner item 440).
+const STRING_KANI_MODULE: &str = "verus_drift";
 
 /// One deliberate bug, and the harnesses that must report it.
 struct Control {
@@ -2419,6 +2429,8 @@ pub(crate) fn gate() -> Result {
     problems.extend(string_kani_list_problems(STRING_KANI, &|file| {
         root.join(file).is_file()
     }));
+    let parent = fs::read_to_string(root.join(STRING_KANI_PARENT)).unwrap_or_default();
+    problems.extend(string_kani_module_problems(&parent));
     problems.extend(private_pin_problems(&|file| {
         fs::read_to_string(root.join(file)).ok()
     }));
@@ -2434,7 +2446,7 @@ pub(crate) fn gate() -> Result {
     problems.extend(control_package_problems(&defined));
     if problems.is_empty() {
         println!(
-            "xtask: kani-gate: {} harnesses in {} proof files, {} controls, each harness controlled and each control in its own package; CI's matrix lists the {} jobs; `kani` only on the proof modules' declarations and in the string literals of the {} files STRING_KANI lists",
+            "xtask: kani-gate: {} harnesses in {} proof files, {} controls, each harness controlled and each control in its own package; CI's matrix lists the {} jobs; `kani` only on the proof modules' declarations and in the string literals of the {} files STRING_KANI lists, in a module declared only `#[cfg(test)]`",
             names.len(),
             PROOF_FILES.len(),
             CONTROLS.len(),
@@ -2742,6 +2754,56 @@ fn string_kani_list_problems(list: &[(&str, usize)], held: &dyn Fn(&str) -> bool
     problems
 }
 
+/// Problems with how `text`, [`STRING_KANI_PARENT`]'s, declares [`STRING_KANI_MODULE`], as
+/// [`crate::lex`] reads it: once, and exactly `#[cfg(test)] mod verus_drift;`. A declaration
+/// missing, given twice, inline, with a visibility, or under any attribute but that one, a wider
+/// `cfg` among them, is refused.
+fn string_kani_module_problems(text: &str) -> Vec<String> {
+    let tokens = lex::tokens(text);
+    let declared: Vec<usize> = tokens
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| names_the_module(pair))
+        .map(|(at, _)| at + 1)
+        .collect();
+    let &[name] = declared.as_slice() else {
+        return vec![format!(
+            "{STRING_KANI_PARENT}: `mod {STRING_KANI_MODULE}` is declared {} times, not once",
+            declared.len()
+        )];
+    };
+    if declared_exactly(&tokens, name) {
+        Vec::new()
+    } else {
+        vec![format!(
+            "{STRING_KANI_PARENT}:{}: `mod {STRING_KANI_MODULE}` is not declared exactly `#[cfg(test)] mod {STRING_KANI_MODULE};`",
+            lex::line_of(text, tokens[name].start)
+        )]
+    }
+}
+
+/// Whether `pair` is `mod` and [`STRING_KANI_MODULE`].
+fn names_the_module(pair: &[lex::Token<'_>]) -> bool {
+    pair[0].is_ident("mod") && pair[1].is_ident(STRING_KANI_MODULE)
+}
+
+/// Whether the module named at `name` in `tokens` is declared exactly `#[cfg(test)] mod …;`: the
+/// eight tokens before its name are `#`, `[`, `cfg`, `(`, `test`, `)`, `]` and `mod`, no
+/// attribute's `]` stands just before them, and `;` follows the name.
+fn declared_exactly(tokens: &[lex::Token<'_>], name: usize) -> bool {
+    let Some(start) = name.checked_sub(8) else {
+        return false;
+    };
+    let form = &tokens[start..name];
+    let words: Vec<&str> = form.iter().map(|t| t.text).collect();
+    let plain = form
+        .iter()
+        .all(|t| matches!(t.kind, lex::Kind::Ident | lex::Kind::Punct));
+    let attribute_before = start > 0 && tokens[start - 1].is_punct(']');
+    let ended = tokens.get(name + 1).is_some_and(|t| t.is_punct(';'));
+    words.join(" ") == "# [ cfg ( test ) ] mod" && plain && !attribute_before && ended
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2993,12 +3055,12 @@ warning: trailing semicolon in macro used in expression position
 
     /// The problems in `text` read as the listed `handles.rs`, whose count is 1.
     fn as_listed_handles(text: &str) -> Vec<String> {
-        kani_problems("tests/verus/drift/src/handles.rs", text)
+        kani_problems("framekernel/src/verus_drift/handles.rs", text)
     }
 
     /// What the gate says of the word outside a literal on `line` of the listed `handles.rs`.
     fn refused_at(line: usize) -> Vec<String> {
-        let file = "tests/verus/drift/src/handles.rs";
+        let file = "framekernel/src/verus_drift/handles.rs";
         let why = "`kani` outside a string literal on its line, in a file STRING_KANI lists";
         vec![format!("{file}:{line}: {why}")]
     }
@@ -3008,7 +3070,8 @@ warning: trailing semicolon in macro used in expression position
     #[test]
     fn kani_in_an_unlisted_file_is_refused() {
         let text = "const K: &str = \"cfg ( kani )\";\n";
-        for file in ["tests/verus/drift/src/lib.rs", "runtime/abi/src/lib.rs"] {
+        let beside = "framekernel/src/verus_drift.rs";
+        for file in [beside, "runtime/abi/src/lib.rs"] {
             assert_eq!(kani_problems(file, text).len(), 1, "{file}");
         }
     }
@@ -3032,7 +3095,7 @@ warning: trailing semicolon in macro used in expression position
     /// refused with the count kept, a string literal's occurrence swapped for the attribute.
     #[test]
     fn an_attribute_in_a_listed_file_is_refused_with_the_count_kept() {
-        let file = "tests/verus/drift/src/handles.rs";
+        let file = "framekernel/src/verus_drift/handles.rs";
         let real = listed_text(file);
         assert_eq!(real.matches("\"cfg ( kani )\"").count(), 1);
         let mut swapped = real.replacen("\"cfg ( kani )\"", "\"cfg ( none )\"", 1);
@@ -3091,7 +3154,7 @@ warning: trailing semicolon in macro used in expression position
     fn listed_occurrences_in_raw_strings_pass() {
         let text = "const A: &str = r#\"cfg ( kani )\"#;\nconst B: &[u8] = br\"kani\";\n";
         assert_eq!(
-            kani_problems("tests/verus/drift/src/source.rs", text),
+            kani_problems("framekernel/src/verus_drift/source.rs", text),
             Vec::<String>::new()
         );
     }
@@ -3119,13 +3182,129 @@ warning: trailing semicolon in macro used in expression position
             string_kani_list_problems(list, &|_| exists).len()
         };
         let outside = ("framekernel/src/handles.rs", 1);
-        let climbing = ("tests/verus/drift/src/../x.rs", 1);
-        let gone = ("tests/verus/drift/src/gone.rs", 1);
-        let once = ("tests/verus/drift/src/handles.rs", 1);
+        let climbing = ("framekernel/src/verus_drift/../x.rs", 1);
+        let gone = ("framekernel/src/verus_drift/gone.rs", 1);
+        let once = ("framekernel/src/verus_drift/handles.rs", 1);
         assert_eq!(problems(&[outside], true), 1);
         assert_eq!(problems(&[climbing], true), 1);
         assert_eq!(problems(&[gone], false), 1);
         assert_eq!(problems(&[once, once], true), 1);
+    }
+
+    /// The parent's declaration of the module passes as the tree holds it, and the listed files'
+    /// folder is that module's, beside its parent.
+    #[test]
+    fn the_module_is_declared_exactly_under_cfg_test() {
+        let parent = listed_text(STRING_KANI_PARENT);
+        let problems = string_kani_module_problems(&parent);
+        assert_eq!(problems, Vec::<String>::new());
+        let beside = Path::new(STRING_KANI_PARENT).parent().unwrap();
+        let folder = format!("{}/{STRING_KANI_MODULE}/", beside.display());
+        assert_eq!(STRING_KANI_FOLDER, folder);
+    }
+
+    /// The module's declaration line, with no attribute.
+    fn module_line() -> String {
+        format!("mod {STRING_KANI_MODULE};\n")
+    }
+
+    /// The parent's text with its declaration of the module replaced by `form`, and what the gate
+    /// says of it.
+    fn with_declaration(form: &str) -> Vec<String> {
+        let real = listed_text(STRING_KANI_PARENT);
+        let declaration = format!("#[cfg(test)]\n{}", module_line());
+        assert_eq!(real.matches(&declaration).count(), 1);
+        string_kani_module_problems(&real.replacen(&declaration, form, 1))
+    }
+
+    /// What the gate says of a parent that declares the module `count` times.
+    fn declared_times(count: usize) -> Vec<String> {
+        let what = format!("`mod {STRING_KANI_MODULE}` is declared {count} times");
+        vec![format!("{STRING_KANI_PARENT}: {what}, not once")]
+    }
+
+    /// Whether the gate refuses `form` as not exactly the declaration, and says nothing else.
+    fn refused_form(form: &str) -> bool {
+        let problems = with_declaration(form);
+        problems.len() == 1 && problems[0].contains("is not declared exactly `#[cfg(test)]")
+    }
+
+    /// Controls of the declaration (the Founder session's ruling of 2026-12-18): missing, it is
+    /// refused.
+    #[test]
+    fn a_missing_declaration_is_refused() {
+        assert_eq!(with_declaration(""), declared_times(0));
+    }
+
+    /// Declared twice, each time exactly, it is refused.
+    #[test]
+    fn a_doubled_declaration_is_refused() {
+        let twice = format!("#[cfg(test)]\n{}", module_line()).repeat(2);
+        assert_eq!(with_declaration(&twice), declared_times(2));
+    }
+
+    /// Only in a comment, it is not declared, and is refused.
+    #[test]
+    fn a_declaration_in_a_comment_is_none() {
+        let commented = format!("// #[cfg(test)] mod {STRING_KANI_MODULE};\n");
+        assert_eq!(with_declaration(&commented), declared_times(0));
+    }
+
+    /// With no attribute, it is refused.
+    #[test]
+    fn a_declaration_with_no_attribute_is_refused() {
+        assert!(refused_form(&module_line()));
+    }
+
+    /// Under a wider `cfg`, one that holds in more builds than the tests, it is refused.
+    #[test]
+    fn a_wider_cfg_is_refused() {
+        let form = format!("#[cfg(any(test, debug_assertions))]\n{}", module_line());
+        assert!(refused_form(&form));
+    }
+
+    /// Under `cfg(not(test))`, it is refused.
+    #[test]
+    fn a_negated_cfg_is_refused() {
+        let form = format!("#[cfg(not(test))]\n{}", module_line());
+        assert!(refused_form(&form));
+    }
+
+    /// Under `cfg_attr`, which leaves it in every build, it is refused.
+    #[test]
+    fn a_cfg_attr_is_refused() {
+        let form = format!("#[cfg_attr(test, allow(dead_code))]\n{}", module_line());
+        assert!(refused_form(&form));
+    }
+
+    /// With another attribute before `#[cfg(test)]`, it is refused.
+    #[test]
+    fn another_attribute_before_is_refused() {
+        let form = format!("#[allow(dead_code)]\n#[cfg(test)]\n{}", module_line());
+        assert!(refused_form(&form));
+    }
+
+    /// With another attribute after `#[cfg(test)]`, a `path` that could take a file from
+    /// elsewhere among them, it is refused.
+    #[test]
+    fn another_attribute_after_is_refused() {
+        let path = "#[path = \"elsewhere.rs\"]";
+        let form = format!("#[cfg(test)]\n{path}\n{}", module_line());
+        assert!(refused_form(&form));
+    }
+
+    /// With a visibility, it is refused.
+    #[test]
+    fn a_visibility_is_refused() {
+        let form = format!("#[cfg(test)]\npub(crate) {}", module_line());
+        assert!(refused_form(&form));
+    }
+
+    /// As an inline module, not a file module, it is refused.
+    #[test]
+    fn an_inline_module_is_refused() {
+        let form = format!("#[cfg(test)]\nmod {STRING_KANI_MODULE} {{}}\n");
+        assert!(refused_form(&form));
     }
 
     /// A control's plant, then its restore, leave its file as it was before, and newer than the

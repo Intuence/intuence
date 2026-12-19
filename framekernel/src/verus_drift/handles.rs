@@ -7,7 +7,7 @@
 //! to the real code, so that what Verus proves is what the kernel runs:
 //!
 //! - **The compared items** must be the same token for token, once comments are taken out of both
-//!   files and Verus's ghost code out of the copy by the fixed rule ([`crate::source`]). Two commas
+//!   files and Verus's ghost code out of the copy by the fixed rule ([`super::source`]). Two commas
 //!   that Rust makes optional are left out of both sides, and no other: the one after a match
 //!   arm's block, and the one that may end a function's parameter list
 //!   ([`without_parameter_comma`]). They are
@@ -29,7 +29,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::source::{
+use super::source::{
     ASSIGN, Kind, Member, Token, TopItem, closing, difference, find, find_one, fn_end, is_word,
     item, item_start, lex, members_of, next_of, read, semicolon_end, stripped_fn, texts, top_items,
     without_arm_commas, without_verifier_attributes,
@@ -214,7 +214,7 @@ fn drift_or_unreadable(
     for item in &found {
         if !named.contains(item) {
             problems.push(format!(
-                "handles.rs: the {} `{}` is neither compared nor listed (REAL_ITEMS in tests/verus/drift/src/handles.rs)",
+                "handles.rs: the {} `{}` is neither compared nor listed (REAL_ITEMS in framekernel/src/verus_drift/handles.rs)",
                 item.0, item.1
             ));
         }
@@ -344,7 +344,7 @@ fn drift_or_unreadable(
         let name = method.name.as_str();
         if !COMPARED.contains(&name) && !OUT_OF_SCOPE.iter().any(|(n, _)| *n == name) {
             problems.push(format!(
-                "handles.rs: the item `{name}` of HandleTable is neither compared nor listed as out of the copy (COMPARED and OUT_OF_SCOPE in tests/verus/drift/src/handles.rs)"
+                "handles.rs: the item `{name}` of HandleTable is neither compared nor listed as out of the copy (COMPARED and OUT_OF_SCOPE in framekernel/src/verus_drift/handles.rs)"
             ));
         }
     }
@@ -889,7 +889,7 @@ fn slot_writer_problems(tokens: &[Token<'_>], items: &[TopItem]) -> Result<Vec<S
     for ((function, site), line) in &found {
         if !expected.contains(&(function.clone(), site.clone())) {
             problems.push(format!(
-                "handles.rs: `{function}` (line {line}): {site}, a path that may empty or rewrite a slot, which 3.12's table does not name (SLOT_WRITERS in tests/verus/drift/src/handles.rs; TASKS item 382's specification, 3.12)"
+                "handles.rs: `{function}` (line {line}): {site}, a path that may empty or rewrite a slot, which 3.12's table does not name (SLOT_WRITERS in framekernel/src/verus_drift/handles.rs; TASKS item 382's specification, 3.12)"
             ));
         }
     }

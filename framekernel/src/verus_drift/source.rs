@@ -47,13 +47,12 @@ pub(crate) const ASSIGN: &[&str] = &[
     "=", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "<<=", ">>=",
 ];
 
-/// The text of `path`, from the repository's root, read when a test runs. These files are only
-/// read by a test, and nothing is built from them, so no package names them. A file that is
-/// missing or cannot be read fails the test that reads it, naming its path.
+/// The text of `path`, from the repository's root, framekernel's parent folder, read when a test
+/// runs. These files are only read by a test, and nothing is built from them, so no package names
+/// them. A file that is missing or cannot be read fails the test that reads it, naming its path.
 pub(crate) fn read(path: &str) -> String {
-    let full = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .join(path);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let full = root.join(path);
     fs::read_to_string(&full)
         .unwrap_or_else(|e| panic!("the drift test cannot read {}: {e}", full.display()))
 }

@@ -237,10 +237,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "verus-drift"
-version = "0.0.0"
-
-[[package]]
 name = "vidl"
 version = "0.0.0"
 dependencies = [

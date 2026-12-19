@@ -519,7 +519,7 @@ stated limits were revised by the Founder session under owner item 440 on 2026-1
   Amendment 9 says.
 - **With it, the loader does not disarm the watchdog before its wait.** Where Amendment 9 disarms, it arms it for
   the wait plus 60 seconds, 360 s, with its own code (UEFI 2.11 §7.5.1, printed p205). A refusal disarms it after
-  the wait, before it returns (review (d2), issue A).
+  its last line, on every path, before it returns (review (d2), issue A).
 - **With it, a refusal ends so:**
   1. Its reason is written, as in step 1 above, and the watchdog is armed for 360 s.
   2. If the arm returned `EFI_SUCCESS` or `EFI_UNSUPPORTED` and the reason was written, the loader discards any key
@@ -633,6 +633,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **After a reset,** the same panic can come again if this boot option is still the first. The firmware menu's key,
   with which a person can choose another, differs between computers.
 - **No usability test** of the key lines has been run.
+- **The `test-trust-store` loader image** changed with this revision at the same size, and was not compared byte by
+  byte as the release and bench images were (lane A's c9c): built from the same sources, the same cause, moved
+  panic-site line numbers, is expected but not shown.
 - **No person** has reviewed the new unsafe code. Reviews (d) and (d2) were by a separate AI session. Each
   revision's interdiff goes back to that reviewer.
 
@@ -656,8 +659,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
   - A key typed before the loader starts is discarded and does not end the wait.
 - **Controls,** each a plant in the loader, booted with `boot-loader-wait` once and restored by lane A's script c8w.
   What each is expected to show (review (d2), issue J):
-  - **with no arm and no timer event** (W1), the boot manager's watchdog resets QEMU 240 to 299 s after the key
-    lines, before anything else could end the wait;
+  - **with no arm and no timer event** (W1), the boot manager's watchdog resets QEMU 240 to 301 s after the key
+    lines: the boot manager's 5 minutes from the option's start (§3.1.2), less the loader's run to its key lines,
+    ±1 s (§7.5.1), before anything else could end the wait;
   - **with a spin after a wait that ran out** (W2), the loader's arm resets QEMU 301 to 365 s after the key lines;
   - **with no `Reset`** (W3), the early key ends the wait at once;
   - **with no timer event** (W4), nothing returns, and the loader's arm resets QEMU 301 to 365 s after the key
@@ -684,7 +688,9 @@ without it nothing of the wait is on a start's path.
   clear them before `ExitBootServices`.
 - In every other build, the refusal's ending, its two traits' use and the console's two methods for it are not
   emitted: the traits' one implementation in the library, on `Consoles`, is inline, and `refusal_close` is
-  generic. The release loader's bytes are checked to be unchanged by this revision (lane A's pre-check script c9).
+  generic. The release and bench loaders' `.text`, headers and relocations are byte-identical to C4's; their `.rdata`
+  differs only in 12 panic-site line numbers, each moved by −8 lines (c9c, pe-diff.py 50356c1e…). The
+  `test-trust-store` image was not compared (a stated limit above).
 
 **Threat model (§58).**
 - The wait runs while boot services run, with the watchdog armed for 360 s; a refusal disarms it before it returns.

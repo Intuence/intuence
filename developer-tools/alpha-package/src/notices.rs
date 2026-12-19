@@ -1,9 +1,17 @@
-//! `THIRD-PARTY.txt`: the notices of the code in the package that this project did not write.
+//! `THIRD-PARTY.txt`: the notices of the code and data in the package that this project did not
+//! write.
 //!
-//! That code is the part of Rust's own library that the loader and the kernel link, and its
+//! The code is the part of Rust's own library that the loader and the kernel link, and its
 //! notices are named by the toolchain itself, in `share/doc/rust/COPYRIGHT-library.html` of Rust
 //! 1.100.1. The texts are copies of the toolchain's files, and `cargo xtask package` compares
-//! them with the installed toolchain's. No lawyer has looked at this list.
+//! them with the installed toolchain's.
+//!
+//! The data is one file: the firmware's settings file, `firmware-variables/528k.fd`, which is
+//! QEMU 11.1.3's `edk2-i386-vars.fd`, from EDK2, under BSD-2-Clause-Patent (TASKS item 389). Its
+//! notice is `edk2/LICENSE`, edk2's and OvmfPkg's `License.txt` word for word from QEMU 11.1.3's
+//! own `share/qemu/edk2-licenses.txt`. It is not the toolchain's, so it is not compared with the
+//! toolchain's files: CI's build of the pinned QEMU compares it with its own
+//! (`.github/ci/install-qemu.sh`). No lawyer has looked at this list.
 
 use std::fmt::Write as _;
 
@@ -49,26 +57,44 @@ pub const NOTICES: &[Notice] = &[
     },
 ];
 
-/// The whole file.
+/// What EDK2's notice is for: the one data file in the package that this project did not write (TASKS item 389).
+pub const EDK2_SUBJECT: &str = "the firmware's settings file, firmware-variables/528k.fd";
+
+/// EDK2's notice: edk2's and OvmfPkg's `License.txt`, each under its path, word for word from QEMU 11.1.3's
+/// `share/qemu/edk2-licenses.txt`, and nothing else of that file (TASKS item 389).
+pub const EDK2_NOTICE: &str = include_str!("../edk2/LICENSE");
+
+/// The whole file. Its opening is the HCI Architect's (TASKS item 389). It says that the settings file "is" QEMU
+/// 11.1.3's `edk2-i386-vars.fd`, which is true while the package's file is a byte-for-byte copy, as a test of
+/// `contents` holds it.
 #[must_use]
 pub fn write() -> String {
     let mut text = String::from(
-        "Code in this package that its project did not write\n\
+        "Code and data in this package that its project did not write\n\
          \n\
          The loader and the kernel hold compiled parts of Rust's own library, at the\n\
-         version that MANIFEST.txt names. Rust's project offers its library under the MIT\n\
-         licence or the Apache licence 2.0, and this package uses it under the MIT licence.\n\
-         Some parts have other terms. Every notice is below, as the Rust project ships it.\n\
-         QEMU and its firmware are not in this package.\n",
+         version that MANIFEST.txt names. Rust's project offers its library under the\n\
+         MIT licence or the Apache licence 2.0, and this package uses it under the MIT\n\
+         licence. Some parts have other terms.\n\
+         Each of its notices is below, as the Rust project ships it.\n\
+         \n\
+         QEMU itself and the code of its firmware are not in this package. Only one of\n\
+         the firmware's data files is: firmware-variables/528k.fd, which is\n\
+         QEMU 11.1.3's edk2-i386-vars.fd, the empty file for the firmware's settings.\n\
+         It comes from EDK2, the project that QEMU's UEFI firmware is built from.\n\
+         Its licence is BSD-2-Clause-Patent, and its notice is below too.\n",
     );
-    for notice in NOTICES {
+    let notices = NOTICES
+        .iter()
+        .map(|notice| (notice.subject, notice.text))
+        .chain([(EDK2_SUBJECT, EDK2_NOTICE)]);
+    for (subject, notice) in notices {
         let line = "-".repeat(78);
         // Writing to a `String` cannot fail.
         let _ = write!(
             text,
-            "\n{line}\nFor {}:\n{line}\n\n{}\n",
-            notice.subject,
-            notice.text.trim_end()
+            "\n{line}\nFor {subject}:\n{line}\n\n{}\n",
+            notice.trim_end()
         );
     }
     text
@@ -93,5 +119,40 @@ mod tests {
         ] {
             assert!(file.contains(said), "{said}");
         }
+    }
+
+    /// TASKS item 389: EDK2's notice is in the file whole, last, under the HCI Architect's heading; it is edk2's and
+    /// OvmfPkg's `License.txt`, each under its path, with both copyright lines and BSD-2-Clause-Patent, and none of
+    /// the other licences of QEMU's `edk2-licenses.txt`; and the opening's rows are at most 80 columns.
+    #[test]
+    fn edk2_s_notice_is_the_last_and_whole() {
+        let file = write();
+        let heading = "For the firmware's settings file, firmware-variables/528k.fd:\n";
+        let at = file.find(heading).expect("EDK2's heading");
+        assert!(file[at..].contains(EDK2_NOTICE.trim_end()));
+        assert!(file.ends_with(&format!("{}\n", EDK2_NOTICE.trim_end())));
+        for said in [
+            "edk2/License.txt\nCopyright (c) 2019, TianoCore and contributors.  All rights reserved.\n",
+            "edk2/OvmfPkg/License.txt\nCopyright (c) 2012 - 2019, Intel Corporation. All rights reserved.\n",
+            "SPDX-License-Identifier: BSD-2-Clause-Patent\n",
+        ] {
+            assert!(EDK2_NOTICE.contains(said), "{said}");
+        }
+        assert_eq!(EDK2_NOTICE.matches("SPDX-License-Identifier:").count(), 2);
+        for other in [
+            "SPDX-License-Identifier: MIT",
+            "SoftFloat",
+            "OpenSSL",
+            "Xen",
+        ] {
+            assert!(!EDK2_NOTICE.contains(other), "{other}");
+        }
+        assert_eq!(EDK2_NOTICE.lines().count(), 105);
+        let opening = &file[..file.find("\n---").unwrap()];
+        assert!(opening.lines().all(|row| row.len() <= 80 && row.is_ascii()));
+        assert!(
+            opening
+                .contains("firmware-variables/528k.fd, which is\nQEMU 11.1.3's edk2-i386-vars.fd,")
+        );
     }
 }

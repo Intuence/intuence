@@ -117,4 +117,4 @@ How to check your copy
   can change the file can change the number beside it.
 
 LICENSE-MIT and LICENSE-APACHE are this project's licences, and you may choose
-either. THIRD-PARTY.txt has the notices of the other code in it.
+either. THIRD-PARTY.txt has the notices of the other code and data in it.

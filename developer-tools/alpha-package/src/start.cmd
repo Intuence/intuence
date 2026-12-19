@@ -115,15 +115,38 @@ goto not_started
 rem QEMU's firmware: the files that QEMU itself comes with.
 for %%q in ("%qemu%") do set "home=%%~dpq"
 set "firmware="
-if exist "%home%share\@CODE@" if exist "%home%share\@VARIABLES@" set "firmware=%home%share"
+if exist "%home%share\@CODE@" set "firmware=%home%share"
 if defined firmware goto complete
 echo(
 echo QEMU is here, but not its UEFI firmware for x86-64, which @NAME@ starts from. This folder
-echo does not have both @CODE@ and @VARIABLES@:
+echo does not have @CODE@:
 echo   "%home%share"
 echo START-HERE.txt says how to get it.
 goto not_started
 :complete
+rem QEMU's own template for the firmware's variables, where it has one. Where it has none, as QEMU 11.2 has none, the
+rem package's one store, QEMU 11.1.3's own empty template, for a code file of @STORE_CODE@ bytes; a code file of any
+rem other length is refused (TASKS item 389). Either is copied into run\ for each start, and named there by its name,
+rem never its path, which can hold the person's own name.
+set "variables=%firmware%\@VARIABLES@"
+set "from=QEMU's own template, @VARIABLES@"
+if exist "%variables%" goto stored
+set "length="
+for %%f in ("%firmware%\@CODE@") do set "length=%%~zf"
+set "store="
+@CMD_LAYOUTS@
+if defined store goto empty_store
+echo(
+echo QEMU's UEFI firmware for x86-64 is here, but not the file for its settings.
+echo This folder has one of its own, but only for firmware of @STORE_CODE@ bytes,
+echo and yours is %length% bytes. Please get QEMU the way START-HERE.txt says.
+echo If yours came that way, please report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
+goto not_started
+:empty_store
+set "variables=%store%"
+set "from=%store:\=/%"
+:stored
 
 rem The window that this QEMU has.
 set "display=none"
@@ -136,12 +159,15 @@ goto not_started
 :shown
 
 del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\status run\quiet run\asked 2>nul
-copy /b /y @TEST_DISK@ run\@TEST_DISK@ >nul && copy /b /y "%firmware%\@VARIABLES@" run\@OWN_VARIABLES@ >nul && goto copied
+copy /b /y @TEST_DISK@ run\@TEST_DISK@ >nul && copy /b /y "%variables%" run\@OWN_VARIABLES@ >nul && goto copied
 echo(
 echo The files that the machine writes to could not be copied into run\. Is the disk full?
 goto not_started
 :copied
 "%system%\attrib.exe" -r run\@OWN_VARIABLES@
+setlocal EnableDelayedExpansion
+>run\@VARIABLES_FROM@ echo(!from!
+endlocal
 if exist @LOG@ move /y @LOG@ @LOG_BEFORE@ >nul
 
 rem The machine. A comma inside a path is written twice for QEMU.

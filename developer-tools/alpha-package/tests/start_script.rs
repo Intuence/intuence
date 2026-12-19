@@ -15,7 +15,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use alpha_package::contents::{self, Parts};
-use alpha_package::launcher::{FAULT_WIDTH, PROCESSOR_NEEDS, Stops, TESTED, Texts};
+use alpha_package::launcher::{
+    FAULT_WIDTH, FIRMWARE_LAYOUT, PROCESSOR_NEEDS, Stops, TESTED, Texts,
+};
 use alpha_package::manifest::{self, Identity};
 use alpha_package::zip::Entry;
 
@@ -580,6 +582,12 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         // What the machine writes is a copy, which it can write to whatever the first one's mode is.
         assert_eq!(tester.file("run/firmware-variables.fd"), b"variables");
         assert_eq!(tester.file("run/test-disk.img"), b"disk");
+        // QEMU's template was there, so that is what was copied, and the start file says so in run/, by its name
+        // (TASKS item 389).
+        assert_eq!(
+            tester.file("run/firmware-variables-from.txt"),
+            b"QEMU's own template, variables.fd\n"
+        );
         for name in ["firmware-variables.fd", "test-disk.img"] {
             let copy = fs::metadata(tester.folder().join("run").join(name)).expect("the copy");
             assert_ne!(copy.permissions().mode() & 0o200, 0, "{name}");
@@ -589,6 +597,144 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         let first = tester.file("intuence-log.txt");
         assert_eq!(tester.starts(&["--headless"]).status, Some(0));
         assert_eq!(tester.file("intuence-log-before.txt"), first);
+    });
+}
+
+/// TASKS item 389, choice 2b: a QEMU whose list names a template it does not have, as QEMU 11.2's does, gets the
+/// package's one store, QEMU 11.1.3's own template, for a code file of the one length it carries a store for. Each start
+/// copies it afresh: what the machine wrote to the copy is gone at the next start, and the package's own store is never
+/// written to.
+#[test]
+fn a_qemu_without_a_template_gets_the_package_s_store() {
+    in_each_shell("no-template", |tester| {
+        let files = tester.root.join("firmware");
+        fs::remove_file(files.join("variables.fd")).expect("the template");
+        let (code, store) = FIRMWARE_LAYOUT;
+        let length = usize::try_from(code).expect("a length");
+        write(&files.join("code, 1.fd"), &vec![0x5A; length], 0o444);
+        let name = format!("firmware-variables/{}", contents::empty_store(store));
+        let packaged = tester.file(&name);
+        assert_eq!(packaged.len(), usize::try_from(store).unwrap());
+        assert!(packaged.iter().any(|&b| b != 0xFF), "the store is erased");
+        for start in ["first", "second"] {
+            let ended = tester.starts(&["--headless", "--software"]);
+            assert_eq!(ended.status, Some(0), "{start}: {}", ended.said);
+            assert_eq!(
+                tester.file("run/firmware-variables.fd"),
+                packaged,
+                "{start}"
+            );
+            assert_eq!(
+                tester.file("run/firmware-variables-from.txt"),
+                format!("{name}\n").into_bytes()
+            );
+            // What a machine writes to its copy, which the next start must not find.
+            fs::write(
+                tester.folder().join("run/firmware-variables.fd"),
+                b"written by the machine",
+            )
+            .expect("the copy");
+            assert_eq!(tester.file(&name), packaged, "{name} was written to");
+        }
+        let given = tester.given();
+        let code_given = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
+        assert!(
+            code_given.ends_with("/firmware/code,, 1.fd"),
+            "{code_given}"
+        );
+    });
+}
+
+/// TASKS item 389, choice 2b: a code file of any length but the one the package carries a store for is refused, in the
+/// HCI Architect's words (`t389-2b-size-refusal-2.md`) with its length and QEMU's version, and the machine is not
+/// started: the README's 1 and 2 MB layouts, one block short of the 4 MB one, one block over, one byte over, and a file
+/// of four bytes.
+#[test]
+fn a_code_file_of_another_length_is_refused_with_its_length() {
+    in_each_shell("other-length", |tester| {
+        let files = tester.root.join("firmware");
+        fs::remove_file(files.join("variables.fd")).expect("the template");
+        let four_mb = usize::try_from(FIRMWARE_LAYOUT.0).unwrap();
+        for length in [
+            917_504,
+            1_966_080,
+            four_mb - 4096,
+            four_mb + 4096,
+            four_mb + 1,
+            4,
+        ] {
+            write(&files.join("code, 1.fd"), &vec![0x5A; length], 0o444);
+            let ended = tester.starts(&["--headless", "--software"]);
+            assert_eq!(ended.status, Some(1), "{length}: {}", ended.said);
+            let rows = format!(
+                "\nQEMU's UEFI firmware for x86-64 is here, but not the file for its settings.\nThis folder has one of its own, but only for firmware of {four_mb} bytes,\nand yours is {length} bytes. Please get QEMU the way START-HERE.txt says.\nIf yours came that way, please report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n\nThe System was not started.\n"
+            );
+            assert!(ended.said.ends_with(&rows), "{length}: {}", ended.said);
+            assert_eq!(tester.given(), [""; 0], "{length}: QEMU was started");
+            assert!(!tester.folder().join("run/firmware-variables.fd").exists());
+        }
+    });
+}
+
+/// TASKS item 389, the coordinating session's condition: what a start copied for the firmware's variables is named in
+/// run/ by its name alone, never its path, since a path can hold the person's own name and a report is public. The
+/// firmware here lies in a folder like a person's home, and nothing of that folder's path is in the file: neither with
+/// QEMU's template, nor with the package's empty store where the template is gone.
+#[test]
+fn what_was_copied_is_named_and_never_by_its_path() {
+    in_each_shell("named", |tester| {
+        let home = tester.root.join("home").join("a-person").join("qemu");
+        let code = usize::try_from(FIRMWARE_LAYOUT.0).expect("a length");
+        write(&home.join("code, 1.fd"), &vec![0x5A; code], 0o444);
+        write(&home.join("variables.fd"), b"variables", 0o444);
+        // Named to come before the other list, as QEMU's documents say lists are read.
+        let listed =
+            list("code, 1.fd", "split", "").replace("@ROOT@", home.to_str().expect("UTF-8"));
+        write(
+            &tester.lists().join("10-home.json"),
+            listed.as_bytes(),
+            0o644,
+        );
+        let mut said = Vec::new();
+        for (how, expected) in [
+            ("with its template", "QEMU's own template, variables.fd\n"),
+            ("without it", "firmware-variables/528k.fd\n"),
+        ] {
+            if how == "without it" {
+                fs::remove_file(home.join("variables.fd")).expect("the template");
+            }
+            let ended = tester.starts(&["--headless", "--software"]);
+            assert_eq!(ended.status, Some(0), "{how}: {}", ended.said);
+            let code_given = value(
+                &tester.given(),
+                "-drive",
+                "if=pflash,format=raw,readonly=on,file=",
+            )
+            .to_string();
+            assert!(
+                code_given.contains("/a-person/qemu/code,, 1.fd"),
+                "{code_given}"
+            );
+            let named =
+                String::from_utf8(tester.file("run/firmware-variables-from.txt")).expect("UTF-8");
+            assert_eq!(named, expected, "{how}");
+            said.push(named);
+        }
+        for named in said {
+            for path in [
+                "a-person",
+                "/home",
+                "/Users",
+                "C:\\",
+                tester.root.to_str().expect("UTF-8"),
+            ] {
+                assert!(!named.contains(path), "{named:?} has {path:?}");
+            }
+            assert!(
+                !named.starts_with('/') && !named.contains('\\'),
+                "{named:?}"
+            );
+        }
     });
 }
 

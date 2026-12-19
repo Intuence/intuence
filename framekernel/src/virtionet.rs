@@ -1217,41 +1217,48 @@ fn timed_out(step: u64, detail: u64) {
 }
 
 /// The note a report line carries when the wait for `step` timed out (else empty).
-fn timeout_note(step: u64) -> alloc::string::String {
+fn timeout_note(step: u64) -> impl core::fmt::Display {
     let t = TIMED_OUT.load(Ordering::Relaxed);
-    if t >> 32 != step {
-        return alloc::string::String::new();
-    }
-    let detail = t & 0xFFFF_FFFF;
-    let what = match step {
-        waiting::ARP => alloc::string::String::from("the gateway's ARP reply"),
-        waiting::DHCP => {
-            return alloc::format!(
-                "; timed out after {DHCP_ATTEMPTS} attempts of {} ms waiting for a DHCP reply",
-                DHCP_ATTEMPT_NS / 1_000_000
-            );
+    core::fmt::from_fn(move |f| {
+        if t >> 32 != step {
+            return Ok(());
         }
-        waiting::ECHO => alloc::format!("the reply to echo request {detail}"),
-        waiting::NO_RANDOM => {
-            return alloc::string::String::from("; no random value for a transaction ID or port");
-        }
-        waiting::DHCP_REFUSED => {
-            return alloc::format!(
-                "; the DHCP server refused the lease through {} restarts",
-                crate::dhcp::MAX_RESTARTS
-            );
-        }
-        _ => {
-            return alloc::format!(
-                "; timed out after {TFTP_ATTEMPTS} attempts of {} ms waiting for TFTP block {detail}",
-                TFTP_ATTEMPT_NS / 1_000_000
-            );
-        }
-    };
-    alloc::format!(
-        "; timed out after {} ms waiting for {what}",
-        REPLY_TIMEOUT_NS / 1_000_000
-    )
+        let detail = t & 0xFFFF_FFFF;
+        let echo = core::fmt::from_fn(|f| write!(f, "the reply to echo request {detail}"));
+        let what: &dyn core::fmt::Display = match step {
+            waiting::ARP => &"the gateway's ARP reply",
+            waiting::DHCP => {
+                return write!(
+                    f,
+                    "; timed out after {DHCP_ATTEMPTS} attempts of {} ms waiting for a DHCP reply",
+                    DHCP_ATTEMPT_NS / 1_000_000
+                );
+            }
+            waiting::ECHO => &echo,
+            waiting::NO_RANDOM => {
+                return f.write_str("; no random value for a transaction ID or port");
+            }
+            waiting::DHCP_REFUSED => {
+                return write!(
+                    f,
+                    "; the DHCP server refused the lease through {} restarts",
+                    crate::dhcp::MAX_RESTARTS
+                );
+            }
+            _ => {
+                return write!(
+                    f,
+                    "; timed out after {TFTP_ATTEMPTS} attempts of {} ms waiting for TFTP block {detail}",
+                    TFTP_ATTEMPT_NS / 1_000_000
+                );
+            }
+        };
+        write!(
+            f,
+            "; timed out after {} ms waiting for {what}",
+            REPLY_TIMEOUT_NS / 1_000_000
+        )
+    })
 }
 
 /// Transmits a UDP datagram from `src`:`sport` to `dst`:`dport` (with its checksum), unicast
@@ -2022,14 +2029,21 @@ pub(crate) fn prove(
     let dhcp_retransmits = DHCP_RETRANSMITS.load(Ordering::Relaxed);
     let irqs = NET_IRQS.load(Ordering::Relaxed);
     let on = NET_IRQ_CPU.load(Ordering::Relaxed).saturating_sub(1);
-    let last = if irqs == 0 {
-        alloc::string::String::from("none arrived")
+    let last_on = if irqs == 0 {
+        None
     } else {
-        match usize::try_from(on).ok().and_then(crate::cpu::CpuIndex::new) {
-            Some(c) => alloc::format!("the last on {}", c.named()),
-            None => alloc::string::String::from("the last on a processor without a CPU index"),
-        }
+        Some(
+            usize::try_from(on)
+                .ok()
+                .and_then(crate::cpu::CpuIndex::new)
+                .map(|c| c.named()),
+        )
     };
+    let last = core::fmt::from_fn(|f| match &last_on {
+        None => f.write_str("none arrived"),
+        Some(Some(named)) => write!(f, "the last on {named}"),
+        Some(None) => f.write_str("the last on a processor without a CPU index"),
+    });
 
     let mac_ok = mac == EXPECTED_MAC;
     let consistent = features_ok
@@ -2055,13 +2069,16 @@ pub(crate) fn prove(
     } else {
         ""
     };
-    let rx_note = alloc::format!(
-        "{}{}{}{}{fault_note}",
-        timeout_note(waiting::ARP),
-        timeout_note(waiting::DHCP),
-        timeout_note(waiting::DHCP_REFUSED),
-        timeout_note(waiting::NO_RANDOM)
-    );
+    let arp_note = timeout_note(waiting::ARP);
+    let dhcp_note = timeout_note(waiting::DHCP);
+    let refused_note = timeout_note(waiting::DHCP_REFUSED);
+    let random_note = timeout_note(waiting::NO_RANDOM);
+    let rx_note = core::fmt::from_fn(|f| {
+        write!(
+            f,
+            "{arp_note}{dhcp_note}{refused_note}{random_note}{fault_note}"
+        )
+    });
     let ip = (lease as u32).to_be_bytes();
     let _ = writeln!(
         com1,
@@ -2170,15 +2187,17 @@ pub(crate) fn prove(
         && frames > N_RX as u64
         && recycled > 0;
     let tftp_note = timeout_note(waiting::TFTP);
-    let outcome = if identical {
-        alloc::string::String::from("identical to the embedded image")
-    } else if server_error != 0 {
-        alloc::format!("server error {}", server_error - 1)
-    } else if complete {
-        alloc::string::String::from("differs from the embedded image")
-    } else {
-        alloc::string::String::from("incomplete")
-    };
+    let outcome = core::fmt::from_fn(|f| {
+        if identical {
+            f.write_str("identical to the embedded image")
+        } else if server_error != 0 {
+            write!(f, "server error {}", server_error - 1)
+        } else if complete {
+            f.write_str("differs from the embedded image")
+        } else {
+            f.write_str("incomplete")
+        }
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: virtio-net TFTP: {TFTP_FILE} from 10.0.2.2: {bytes} bytes in {blocks} blocks{}, {outcome}; {retransmits} retransmitted after a {} ms timeout (the first read request is dropped on purpose); the receive ring's {N_RX} buffers carried {frames} frames ({recycled} recycled){tftp_note}; consistent {}{}",

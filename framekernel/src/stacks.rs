@@ -433,7 +433,7 @@ fn cost(com1: &mut Console, tsc_hz: u64) -> bool {
         nanos_each(kept, stack::IDLE, tsc_hz),
         nanos_each(freed, ROUNDS, tsc_hz),
         nanos_each(reclaiming, alone, tsc_hz),
-        interrupts / alone.max(1) as u32,
+        interrupts / alone.max(1) as u64,
         stack::IDLE
     );
     ok

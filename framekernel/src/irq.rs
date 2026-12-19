@@ -780,8 +780,9 @@ fn routed_amd(
     let table_ok = device.is_ok_and(|d| d.dma_blocked && d.remaps_through_table);
     let pass_ok = device.is_ok_and(|d| d.setting == d.firmware);
     let dev = route.source_id;
-    let read = match device {
-        Ok(d) => alloc::format!(
+    let read = core::fmt::from_fn(|f| match &device {
+        Ok(d) => write!(
+            f,
             "DeviceID {dev:#06x}'s device table entry blocks DMA and remaps fixed interrupts through that table: {table_ok}; its pass bits read back INITPass {}, EIntPass {}, NMIPass {}, Lint0Pass {}, Lint1Pass {} and SysMgt {}, as the IVRS's DTE setting {:#04x} asks: {pass_ok}",
             d.setting & 1,
             d.setting >> 1 & 1,
@@ -792,9 +793,12 @@ fn routed_amd(
             d.firmware
         ),
         Err(why) => {
-            alloc::format!("DeviceID {dev:#06x}'s device table entry was not read back: {why}")
+            write!(
+                f,
+                "DeviceID {dev:#06x}'s device table entry was not read back: {why}"
+            )
         }
-    };
+    });
     let ok = entry_ok && irte_ok && table_ok && pass_ok;
     let _ = writeln!(
         com1,
@@ -837,14 +841,17 @@ fn probes_vtd(
         a.arrived,
         Recorded(a.fault),
         if a.lost { " (a fault was lost)" } else { "" },
-        if carries_none {
-            alloc::format!(
-                ", from a message without a requester ID (the DMAR names {:#06x})",
-                route.source_id
-            )
-        } else {
-            alloc::string::String::new()
-        },
+        core::fmt::from_fn(|f| {
+            if carries_none {
+                write!(
+                    f,
+                    ", from a message without a requester ID (the DMAR names {:#06x})",
+                    route.source_id
+                )
+            } else {
+                Ok(())
+            }
+        }),
         a.resumed,
         if a_ok { "" } else { ": I/O APIC failed" }
     );
@@ -986,10 +993,10 @@ fn probes_amd(com1: &mut Console, route: &PinRoute, at: &Target<'_>) -> ([Probe;
         b.arrived,
         Recorded(b.fault),
         if b.lost { " (a fault was lost)" } else { "" },
-        match back {
-            Ok(_) => alloc::string::String::new(),
-            Err(why) => alloc::format!(" (not read back: {why})"),
-        },
+        core::fmt::from_fn(|f| match &back {
+            Ok(_) => Ok(()),
+            Err(why) => write!(f, " (not read back: {why})"),
+        }),
         route.index,
         if b_ok { "" } else { ": I/O APIC failed" }
     );

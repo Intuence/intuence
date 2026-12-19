@@ -1891,7 +1891,8 @@ fn boot_scenario(settings: &Settings) -> Scenario {
             );
             scenario.markers.insert(
                 at + 2,
-                "; 10 ms after INIT, its count moved 0 in 1000 us: parked true".into(),
+                "; 10 ms after INIT, its count moved 0 in 1000 us: it stood still for 1000 us"
+                    .into(),
             );
         }
     }
@@ -6005,8 +6006,8 @@ fn ipc_markers(boot: String, far: String) -> Vec<String> {
         // N14 step 3, S3-5b: the memory calls' corpus, in a process of its own.
         "intuence-kernel: ipc: memory objects: a request in the kernel -> FAULT, a request of the wrong size -> INVALID_ARGS, no bytes -> INVALID_ARGS, not whole pages -> INVALID_ARGS, past the quota -> LIMIT, its handle into the kernel -> FAULT, one page -> OK, wait on it -> ACCESS_DENIED, give it EXECUTE -> INVALID_ARGS".into(),
         "intuence-kernel: ipc: memory maps: a bad process handle -> BAD_HANDLE, a channel for the process -> WRONG_TYPE, a process handle without WRITE -> ACCESS_DENIED, a channel for the object -> WRONG_TYPE, an object handle without MAP -> ACCESS_DENIED, a request in the kernel -> FAULT, the address into the kernel -> FAULT, a request of the wrong size -> INVALID_ARGS, an undefined access -> INVALID_ARGS, an undefined flag -> INVALID_ARGS, write without read -> INVALID_ARGS, write and execute -> INVALID_ARGS, execute -> ACCESS_DENIED, write without WRITE -> ACCESS_DENIED, a misaligned offset -> INVALID_ARGS, no length -> INVALID_ARGS, past the object -> INVALID_ARGS, in the kernel half -> INVALID_ARGS, at address 0 -> INVALID_ARGS, at the top page -> INVALID_ARGS, an address without FIXED -> INVALID_ARGS, mapped -> OK, over it -> INVALID_ARGS".into(),
-        "intuence-kernel: ipc: memory unmap and protect: unmap without WRITE -> ACCESS_DENIED, unmap where nothing is -> INVALID_ARGS, unmap none of it -> INVALID_ARGS, unmap more than it -> INVALID_ARGS, unmap not whole pages -> INVALID_ARGS, protect to nothing -> INVALID_ARGS, protect with an undefined bit -> INVALID_ARGS, protect to execute -> ACCESS_DENIED, protect where nothing is -> INVALID_ARGS, protect to read-only -> OK, protect back to writable -> ACCESS_DENIED, unmap -> OK, unmap again -> INVALID_ARGS".into(),
-        "intuence-kernel: ipc: every hostile memory call returned its status and the process exited by itself (49 calls)".into(),
+        "intuence-kernel: ipc: memory unmap and protect: unmap without WRITE -> ACCESS_DENIED, unmap where nothing is -> INVALID_ARGS, unmap none of it -> INVALID_ARGS, unmap more than it -> INVALID_ARGS, unmap not whole pages -> INVALID_ARGS, protect to nothing -> INVALID_ARGS, protect with an undefined bit -> INVALID_ARGS, protect to execute -> ACCESS_DENIED, protect where nothing is -> INVALID_ARGS, protect to read-only -> OK, protect back to writable -> ACCESS_DENIED, unmap -> OK, unmap again -> INVALID_ARGS, map one page past the highest user page -> INVALID_ARGS, unmap finds nothing at the highest user page -> INVALID_ARGS, map the highest user page -> OK, its first word -> 0x28, its last word -> 0x28, unmap the highest user page -> OK".into(),
+        "intuence-kernel: ipc: every hostile memory call returned its status and the process exited by itself (60 calls)".into(),
     ]);
     for how in ["exits", "faults"] {
         markers.extend([
@@ -6133,7 +6134,7 @@ fn core_pin_markers() -> Vec<String> {
         " import slots holds the address of its export in its own system.core, on a page it cannot write: true; and each of first_program's ".into(),
         "intuence-kernel: core: a Rust program made every one of system.kernel's 22 calls through system.core: 22 calls of its script, each reported through debug_report, each with the status it must give, then thread_exit: true".into(),
         "intuence-kernel: core: the hostile scripts of \"IPC and handles\", made through the stubs, gave call for call the statuses they give directly, and each process exited by itself: ".into(),
-        " IPC calls (the one call number no method has is left out: no stub can ask it): true; 49 memory calls: true".into(),
+        " IPC calls (the one call number no method has is left out: no stub can ask it): true; 60 memory calls: true".into(),
         "intuence-kernel: core: one call through system.core, as it is pinned: ".into(),
         "intuence-kernel: core: the per-call pin: a syscall in the program's own code stopped the thread, its ending naming call 1 and the address the program reported for that instruction: true; a jump to debug_report's syscall with channel_create's number stopped it, naming call 5 and the stub's address: true; a number no stub has, 9999, stopped it there too: true; and debug_report's own number with bit 32 set, 0x100000001, there too: true".into(),
         "intuence-kernel: core: the kernel's proof processes keep their range: a call from outside it was refused with a status and the process went on to its own fault: true; a call number no method has answered NOT_SUPPORTED: true".into(),

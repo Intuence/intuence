@@ -153,12 +153,12 @@ pub fn judge(
 pub fn not_settled(
     before: Result<(), Unsettled>,
     after: Result<(), Unsettled>,
-) -> alloc::string::String {
-    match (before, after) {
-        (Ok(()), Ok(())) => alloc::string::String::new(),
-        (Err(e), _) => alloc::format!("; not settled before its first count: {e}"),
-        (Ok(()), Err(e)) => alloc::format!("; not settled before its compare: {e}"),
-    }
+) -> impl core::fmt::Display {
+    core::fmt::from_fn(move |f| match (before, after) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(e), _) => write!(f, "; not settled before its first count: {e}"),
+        (Ok(()), Err(e)) => write!(f, "; not settled before its compare: {e}"),
+    })
 }
 
 /// What the whole machine holds, as a proof reads it before and after itself (TASKS item 249).
@@ -187,28 +187,34 @@ impl Held {
 
     /// What a proof's line adds, whether or not the counts are back: each of them now, and what
     /// it was at `before`.
-    pub fn since(&self, before: &Held) -> alloc::string::String {
-        let memory = match (self.memory, before.memory) {
-            (Some((heap, frames)), Some((heap_was, frames_was))) => alloc::format!(
+    pub fn since(&self, before: &Held) -> impl core::fmt::Display + use<> {
+        let (this, before) = (*self, *before);
+        let memory = core::fmt::from_fn(move |f| match (this.memory, before.memory) {
+            (Some((heap, frames)), Some((heap_was, frames_was))) => write!(
+                f,
                 "heap {heap} bytes (was {heap_was}), {frames} free frames (was {frames_was})"
             ),
-            (now, was) => alloc::format!(
+            (now, was) => write!(
+                f,
                 "heap and free frames read {} (was {})",
                 now.is_some(),
                 was.is_some()
             ),
-        };
-        alloc::format!(
-            "; {memory}, kernel stacks held {} (was {}), kept for reuse {} (was {}), retired {} (was {}), lost {} (was {})",
-            self.stacks,
-            before.stacks,
-            self.kept,
-            before.kept,
-            self.retired,
-            before.retired,
-            self.lost,
-            before.lost
-        )
+        });
+        core::fmt::from_fn(move |f| {
+            write!(
+                f,
+                "; {memory}, kernel stacks held {} (was {}), kept for reuse {} (was {}), retired {} (was {}), lost {} (was {})",
+                this.stacks,
+                before.stacks,
+                this.kept,
+                before.kept,
+                this.retired,
+                before.retired,
+                this.lost,
+                before.lost
+            )
+        })
     }
 }
 
@@ -269,11 +275,11 @@ mod tests {
             ..before
         };
         assert_eq!(
-            after.since(&before),
+            after.since(&before).to_string(),
             "; heap 54304 bytes (was 54304), 128019 free frames (was 128035), kernel stacks held 3 (was 3), kept for reuse 4 (was 0), retired 0 (was 0), lost 0 (was 0)"
         );
         assert_eq!(
-            Held::default().since(&before),
+            Held::default().since(&before).to_string(),
             "; heap and free frames read false (was true), kernel stacks held 0 (was 3), kept for reuse 0 (was 0), retired 0 (was 0), lost 0 (was 0)"
         );
     }
@@ -398,13 +404,13 @@ mod tests {
     #[test]
     fn a_line_says_where_the_settle_failed() {
         let waiting = judge(0, 0, 1, Some(3), 0, 0, 0, 0, 0);
-        assert_eq!(not_settled(Ok(()), Ok(())), "");
+        assert_eq!(not_settled(Ok(()), Ok(())).to_string(), "");
         assert_eq!(
-            not_settled(waiting, Ok(())),
+            not_settled(waiting, Ok(())).to_string(),
             "; not settled before its first count: 1 kernel stacks retired (one withheld since CPU 3 did not answer its shootdown)"
         );
         assert_eq!(
-            not_settled(Ok(()), waiting),
+            not_settled(Ok(()), waiting).to_string(),
             "; not settled before its compare: 1 kernel stacks retired (one withheld since CPU 3 did not answer its shootdown)"
         );
     }

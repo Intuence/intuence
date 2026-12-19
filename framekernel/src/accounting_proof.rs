@@ -67,7 +67,6 @@
 //! program in ring 3 (the ruling's Q3). Nothing here prints an address.
 #![forbid(unsafe_code)]
 
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -530,32 +529,32 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> Outcome
     };
     let w = window.unwrap_or_default();
     let ms = |ticks: u64| millis(ticks, tsc_hz);
-    let mut busy_words = String::new();
-    if alone {
-        let _ = write!(
-            busy_words,
-            "its processor's busy time in that window their runs within a tick {busy_ok} ({} and {} ms)",
-            ms(w.busy),
-            ms(window_runs)
-        );
-    } else {
-        let [first, second] = [0, 1].map(|i| ms(w.run[i].saturating_add(w.waited[i])));
-        let _ = write!(
-            busy_words,
-            "its processor's busy time in that window each one's run and wait within a tick ({TICK_NS} ns) {busy_ok} ({first} and {second} ms of {} ms)",
-            ms(w.busy)
-        );
-    }
-    let mut moved_words = String::new();
-    if two {
-        let _ = write!(moved_words, "moved {made} times, counted {counted}");
-    } else {
-        let _ = write!(
-            moved_words,
-            "moves need two processors taking part ({}): not run",
-            movers.len()
-        );
-    }
+    let (busy_ms, runs_ms) = (ms(w.busy), ms(window_runs));
+    let [first, second] = [0, 1].map(|i| ms(w.run[i].saturating_add(w.waited[i])));
+    let busy_words = core::fmt::from_fn(|f| {
+        if alone {
+            write!(
+                f,
+                "its processor's busy time in that window their runs within a tick {busy_ok} ({busy_ms} and {runs_ms} ms)"
+            )
+        } else {
+            write!(
+                f,
+                "its processor's busy time in that window each one's run and wait within a tick ({TICK_NS} ns) {busy_ok} ({first} and {second} ms of {busy_ms} ms)"
+            )
+        }
+    });
+    let movers_len = movers.len();
+    let moved_words = core::fmt::from_fn(|f| {
+        if two {
+            write!(f, "moved {made} times, counted {counted}")
+        } else {
+            write!(
+                f,
+                "moves need two processors taking part ({movers_len}): not run"
+            )
+        }
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: scheduler: CPU accounting: two equal threads on CPU {} for {SECONDS} s: each one's wait the other's run within 1% and a tick {shared} (ran {} and {} ms, waited {} and {} ms), each one's run its own measure within 10% {} ({} and {} ms of {} and {} ms in window {} of {WINDOWS}, time it ran unseen {} and {} ms, at most a twentieth of its run), {busy_words}, both preempted {preempted}; a thread that yielded {YIELDS} times gave the processor up {voluntary} times; {moved_words}; every processor's busy, idle and running stretch its clock since its start on {whole} of {}; accounting at a switch {cost} ns (B25's 20 ns, a trend, judging nothing); ended {ended}{}{}",

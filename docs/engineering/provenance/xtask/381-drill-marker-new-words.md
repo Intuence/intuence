@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged
 - **Code review:** the coordinating session and the Founder session read the plan and the evidence (owner item 441); no person has reviewed it
 - **Licensing status:** unchanged
-- **Test evidence:** C1, the old words planted back in the kernel, was refused by this marker in `cargo xtask boot-test` (2026-12-18); `boot-test` and two `boot-matrix` runs passed with it at `619e255d`, and `check`, `boot-test`, `package-test` and the quick gates at `3816e781`. TASKS item 381's entry has them
+- **Test evidence:** C1, the old words planted back in the kernel, was refused by this marker in `cargo xtask boot-test` (2026-12-18); `boot-test` and two `boot-matrix` runs passed with it at `619e255d`, and `check`, `boot-test`, `package-test` and the quick gates at `3816e781`. TASKS item 381's entry has them On Rust 1.100.1, after merging piece 2 at `8a9d4b8a`: the tables were regenerated from both kernels built by Rust 1.100.1, the comparison found only what the Founder session's rulings allow, and `cargo xtask check` passed (TASKS item 381's entry).
 - **Known external firmware/data dependencies:** none
 - **Open-source references consulted (§3):** none
 

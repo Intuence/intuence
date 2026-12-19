@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged
 - **Code review:** the coordinating session and the Founder session read the plan and the evidence (owner item 441); no person has reviewed it
 - **Licensing status:** unchanged
-- **Test evidence:** on the development Mac under `cargo xtask exclusive`, Rust 1.100.0, 2026-12-17 and 2026-12-18: C1 (the old words planted back) and C2 (the drill's INIT not sent) each refused by `cargo xtask boot-test` by name; `boot-test`, two `boot-matrix` runs and `boot-late-ap` passed at `619e255d`; `check`, `boot-test`, `package-test` and the quick gates passed at `3816e781`. The comparison with `main`'s boot matrices clears it on a reading, after seeing the data; the blind test is pending in the next kernel batch's matrices under v3. TASKS item 381's entry has the figures and the images' hashes
+- **Test evidence:** on the development Mac under `cargo xtask exclusive`, Rust 1.100.0, 2026-12-17 and 2026-12-18: C1 (the old words planted back) and C2 (the drill's INIT not sent) each refused by `cargo xtask boot-test` by name; `boot-test`, two `boot-matrix` runs and `boot-late-ap` passed at `619e255d`; `check`, `boot-test`, `package-test` and the quick gates passed at `3816e781`. The comparison with `main`'s boot matrices clears it on a reading, after seeing the data; the blind test is pending in the next kernel batch's matrices under v3. TASKS item 381's entry has the figures and the images' hashes On Rust 1.100.1, after merging piece 2 at `8a9d4b8a` (which holds `main` at `34651c33`): `cargo xtask check` passed with the regenerated tables (TASKS item 381's entry).
 - **Known external firmware/data dependencies:** none
 - **Open-source references consulted (§3):** none
 

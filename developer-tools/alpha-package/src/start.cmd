@@ -133,9 +133,6 @@ set "from=QEMU's own template, @VARIABLES@"
 if exist "%variables%" goto stored
 set "length="
 for %%f in ("%firmware%\@CODE@") do set "length=%%~zf"
-set "store="
-@CMD_LAYOUTS@
-if defined store goto empty_store
 echo(
 echo QEMU's UEFI firmware for x86-64 is here, but not the file for its settings.
 echo This folder has one of its own, but only for firmware of @STORE_CODE@ bytes,
@@ -143,9 +140,6 @@ echo and yours is %length% bytes. Please get QEMU the way START-HERE.txt says.
 echo If yours came that way, please report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
 goto not_started
-:empty_store
-set "variables=%store%"
-set "from=%store:\=/%"
 :stored
 
 rem The window that this QEMU has.

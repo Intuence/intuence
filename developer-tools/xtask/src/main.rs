@@ -477,7 +477,8 @@ environment:
   them to another (TASKS item 61); they set each machine's topology, bridge, reserved memory
   and ACPI tables themselves, so INTUENCE_QEMU_TOPOLOGY, _BRIDGE, _RESERVED and _ACPI are refused
   there (boot-test, boot-console and run take them).
-  INTUENCE_OVMF_CODE, INTUENCE_OVMF_VARS  firmware code image and NVRAM template, both or neither
+  INTUENCE_OVMF_CODE, INTUENCE_OVMF_VARS  firmware code image and its NVRAM template, or the code
+                                      alone for an empty store of its layout (TASKS item 389)
                                       (default: the EDK2 files installed next to QEMU)
   INTUENCE_BOOT_MATRIX_ANY_COUNT        on or off: in CI (GITHUB_ACTIONS=true), whether
                                       boot-matrix runs the 3- and 65-processor machines, the
@@ -9710,6 +9711,14 @@ fn pack_kernel(elf: &Path) -> Result<PathBuf> {
     pack_kernel_to(elf, &target_dir().join("xtask").join(KERNEL_IMAGE))
 }
 
+/// The boot partition's two files as [`lay_out_boot_partition`] writes them, each by its folders and its name from the
+/// partition's root: the loader, and the KRN image. The package's test of its names takes them from here, so that the
+/// two cannot drift apart (TASKS item 389).
+const BOOT_FILES: [[&str; 3]; 2] = [
+    ["EFI", "BOOT", "BOOTX64.EFI"],
+    ["EFI", "INTUENCE", "KERNEL.VNBF"],
+];
+
 /// The file name of the converted kernel, under a target directory's `xtask/`.
 const KERNEL_IMAGE: &str = "KERNEL.VNBF";
 
@@ -9982,7 +9991,9 @@ fn substituted(krn: &[u8]) -> Result<Vec<u8>> {
 /// An EDK2 x86-64 firmware code image and the NVRAM template that belongs to it.
 struct Firmware {
     code: PathBuf,
-    vars_template: PathBuf,
+    /// `None` where QEMU has no template, as QEMU 11.2 has none: the code is then given an empty
+    /// store of its layout (TASKS item 389).
+    vars_template: Option<PathBuf>,
 }
 
 /// Everything one QEMU boot needs, staged under `target/xtask/`.
@@ -9994,15 +10005,17 @@ struct Staged {
     nvme: PathBuf,
 }
 
-/// The firmware a boot uses: the two files `settings` name (`INTUENCE_OVMF_CODE` and
-/// `INTUENCE_OVMF_VARS`, read with the other settings), or EDK2's beside QEMU.
+/// The firmware a boot uses: the files `settings` name (`INTUENCE_OVMF_CODE`, and
+/// `INTUENCE_OVMF_VARS` if it is set, read with the other settings), or EDK2's beside QEMU, its
+/// template only if QEMU has one (TASKS item 389).
 fn find_firmware(settings: &Settings) -> Result<Firmware> {
     let (code, vars) = match &settings.ovmf {
         Some((code, vars)) => (code.clone(), vars.clone()),
         None => {
             // Homebrew (and a QEMU source install) keep EDK2 firmware in <prefix>/share/qemu,
             // beside bin/. The x86_64 descriptor there (firmware/60-edk2-x86_64.json) pairs
-            // edk2-x86_64-code.fd with the edk2-i386-vars.fd NVRAM template.
+            // edk2-x86_64-code.fd with the edk2-i386-vars.fd NVRAM template, which QEMU 11.2
+            // names and no longer has (TASKS item 389).
             let qemu = find_on_path(QEMU).ok_or_else(|| format!("{QEMU} is not on PATH"))?;
             let real = fs::canonicalize(&qemu).map_err(|e| format!("{}: {e}", qemu.display()))?;
             let share = real
@@ -10010,16 +10023,17 @@ fn find_firmware(settings: &Settings) -> Result<Firmware> {
                 .and_then(Path::parent)
                 .map(|prefix| prefix.join("share").join("qemu"))
                 .ok_or_else(|| format!("cannot derive the QEMU prefix from {}", real.display()))?;
+            let vars = share.join("edk2-i386-vars.fd");
             (
                 share.join("edk2-x86_64-code.fd"),
-                share.join("edk2-i386-vars.fd"),
+                vars.is_file().then_some(vars),
             )
         }
     };
-    for p in [&code, &vars] {
+    for p in std::iter::once(&code).chain(vars.as_ref()) {
         if !p.is_file() {
             return Err(format!(
-                "firmware file not found: {} (set INTUENCE_OVMF_CODE and INTUENCE_OVMF_VARS)",
+                "firmware file not found: {} (set INTUENCE_OVMF_CODE, and INTUENCE_OVMF_VARS for its template)",
                 p.display()
             ));
         }
@@ -10048,10 +10062,32 @@ fn stage(kernel: &[u8], loader: Loader, settings: &Settings) -> Result<Staged> {
         first_program::put(&esp.join("EFI").join("INTUENCE"))?;
     }
     let firmware = find_firmware(settings)?;
-    // A fresh NVRAM copy for every boot, so no run inherits variables from an earlier one.
+    // A fresh NVRAM copy for every boot, so no run inherits variables from an earlier one: of the
+    // template, or an empty store of the size the code's layout has where there is none, a length
+    // no layout has refused (TASKS item 389).
     let vars = work.join("ovmf-vars.fd");
-    fs::copy(&firmware.vars_template, &vars)
-        .map_err(|e| format!("copy {}: {e}", firmware.vars_template.display()))?;
+    match &firmware.vars_template {
+        Some(template) => {
+            fs::copy(template, &vars).map_err(|e| format!("copy {}: {e}", template.display()))?;
+        }
+        None => {
+            let code = &firmware.code;
+            let length = fs::metadata(code)
+                .map_err(|e| format!("{}: {e}", code.display()))?
+                .len();
+            let store = alpha_package::contents::empty_store_bytes(length).ok_or_else(|| {
+                format!(
+                    "{}: {length} bytes, a length that no layout of EDK2's has, so no empty store is made for it (TASKS item 389)",
+                    code.display()
+                )
+            })?;
+            println!(
+                "xtask: the firmware's variables: an empty store of {} bytes, for its code of {length} bytes (TASKS item 389)",
+                store.len()
+            );
+            fs::write(&vars, store).map_err(|e| format!("{}: {e}", vars.display()))?;
+        }
+    }
     // A fresh NVMe test disk for every boot, too.
     let nvme = nvme_image(&work);
     disk::write_image(&nvme)?;
@@ -10076,18 +10112,22 @@ fn lay_out_boot_partition(
     if esp.exists() {
         fs::remove_dir_all(esp).map_err(|e| format!("{}: {e}", esp.display()))?;
     }
+    let [
+        [loader_efi, boot, loader_file],
+        [kernel_efi, intuence, kernel_file],
+    ] = BOOT_FILES;
     // The removable-media default boot path for x64 (UEFI 2.11 §3.5.1.1).
-    let boot_dir = esp.join("EFI").join("BOOT");
+    let boot_dir = esp.join(loader_efi).join(boot);
     fs::create_dir_all(&boot_dir).map_err(|e| format!("{}: {e}", boot_dir.display()))?;
     // Where the loader looks for the Framekernel (ADR-0002 B1).
-    let intuence_dir = esp.join("EFI").join("INTUENCE");
+    let intuence_dir = esp.join(kernel_efi).join(intuence);
     fs::create_dir_all(&intuence_dir).map_err(|e| format!("{}: {e}", intuence_dir.display()))?;
     if settings.reserved || settings.shape.is_on() {
         // TEST ONLY (TASKS items 40 and 83): the application that plants firmware-reserved
         // memory, and shapes the tables as rental B's board has them, starts first, and starts
         // the unchanged loader from \EFI\INTUENCE\LOADER.EFI.
         let fixture = build_reserved_fixture()?;
-        fs::copy(&fixture, boot_dir.join("BOOTX64.EFI"))
+        fs::copy(&fixture, boot_dir.join(loader_file))
             .map_err(|e| format!("copy {}: {e}", fixture.display()))?;
         fs::copy(&efi, intuence_dir.join("LOADER.EFI"))
             .map_err(|e| format!("copy {}: {e}", efi.display()))?;
@@ -10114,10 +10154,10 @@ fn lay_out_boot_partition(
         fs::write(intuence_dir.join("RESERVED.CFG"), &config[..len])
             .map_err(|e| format!("write RESERVED.CFG: {e}"))?;
     } else {
-        fs::copy(&efi, boot_dir.join("BOOTX64.EFI"))
+        fs::copy(&efi, boot_dir.join(loader_file))
             .map_err(|e| format!("copy {}: {e}", efi.display()))?;
     }
-    fs::write(intuence_dir.join("KERNEL.VNBF"), kernel)
+    fs::write(intuence_dir.join(kernel_file), kernel)
         .map_err(|e| format!("write KERNEL.VNBF: {e}"))?;
     Ok(())
 }

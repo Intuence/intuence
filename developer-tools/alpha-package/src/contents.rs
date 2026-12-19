@@ -19,6 +19,45 @@ pub const NETWORK_FOLDER: &str = "net";
 pub const RUN_FOLDER: &str = "run";
 /// The firmware's variables, in [`RUN_FOLDER`].
 pub const FIRMWARE_VARIABLES: &str = "firmware-variables.fd";
+/// Where the start file says, in [`RUN_FOLDER`], which file it copied to [`FIRMWARE_VARIABLES`]: QEMU's own template,
+/// or one of the package's empty stores (TASKS item 389).
+pub const FIRMWARE_VARIABLES_FROM: &str = "firmware-variables-from.txt";
+/// The folder of the package's empty variables stores, one for each size of [`launcher::FIRMWARE_LAYOUTS`], for a
+/// QEMU that has no template of its own for x86-64, as QEMU 11.2 has none (TASKS item 389). They are copied, never
+/// written to.
+pub const EMPTY_STORES: &str = "firmware-variables";
+
+/// The name of the package's empty store of `size` bytes, in [`EMPTY_STORES`]: its size in KiB (the HCI Architect's
+/// names of 2026-12-19, short enough for the ZIP's limit under the package's folder; TASKS item 389).
+#[must_use]
+pub fn empty_store(size: u64) -> String {
+    format!("{}k.fd", size / 1024)
+}
+
+/// An empty store of `size` bytes: every byte 0xFF, the state of erased flash, which the firmware formats on its first
+/// start. It holds nothing of EDK2's: only its size comes from EDK2's layouts.
+fn erased(size: u64) -> Vec<u8> {
+    vec![0xFF; usize::try_from(size).unwrap_or(0)]
+}
+
+/// The empty store that a firmware code file of `code` bytes needs, by [`launcher::FIRMWARE_LAYOUTS`], or `None` for a
+/// length no layout has: the store `xtask`'s boots are given where QEMU has no template (TASKS item 389).
+#[must_use]
+pub fn empty_store_bytes(code: u64) -> Option<Vec<u8>> {
+    launcher::store_size(code).map(erased)
+}
+
+/// The package's empty stores, named from its folder.
+fn empty_stores() -> Vec<Entry> {
+    launcher::store_sizes()
+        .into_iter()
+        .map(|size| Entry {
+            name: format!("{EMPTY_STORES}/{}", empty_store(size)),
+            bytes: erased(size),
+            executable: false,
+        })
+        .collect()
+}
 /// The record of the last start: what the machine said on its serial port.
 pub const LOG: &str = "intuence-log.txt";
 /// The record of the start before that.
@@ -72,6 +111,7 @@ pub fn files(parts: &Parts) -> Vec<Entry> {
         executable: false,
     });
     entries.extend(below(NETWORK_FOLDER, &parts.network));
+    entries.extend(empty_stores());
     entries.extend_from_slice(&parts.licences);
     entries.push(Entry {
         name: notices::NAME.into(),
@@ -180,6 +220,8 @@ mod tests {
                 "p/boot/EFI/BOOT/BOOTX64.EFI",
                 "p/test-disk.img",
                 "p/net/initramfs.tar",
+                "p/firmware-variables/128k.fd",
+                "p/firmware-variables/528k.fd",
                 "p/LICENSE-MIT",
                 "p/THIRD-PARTY.txt",
             ]
@@ -190,6 +232,47 @@ mod tests {
             let line = format!("  {}\n", name.strip_prefix("p/").unwrap());
             assert!(text.contains(&line), "{line:?}");
         }
+    }
+
+    /// TASKS item 389: one empty store for each size of the firmware's layouts, named by the HCI Architect, every byte
+    /// 0xFF, and listed in the manifest like every other file.
+    #[test]
+    fn the_empty_stores_are_erased_flash_of_each_layout_s_size() {
+        let files = files(&parts());
+        let stores: Vec<&Entry> = files
+            .iter()
+            .filter(|file| file.name.starts_with("firmware-variables/"))
+            .collect();
+        let named: Vec<(&str, usize)> = stores
+            .iter()
+            .map(|file| (file.name.as_str(), file.bytes.len()))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("firmware-variables/128k.fd", 131_072),
+                ("firmware-variables/528k.fd", 540_672),
+            ]
+        );
+        for store in &stores {
+            assert!(store.bytes.iter().all(|&b| b == 0xFF), "{}", store.name);
+            assert!(!store.executable);
+        }
+        let manifest = String::from_utf8(files[0].bytes.clone()).unwrap();
+        for store in &stores {
+            assert!(
+                manifest.contains(&format!("  {}\n", store.name)),
+                "{}",
+                store.name
+            );
+        }
+        // Every layout's store is one of them, and the one xtask's boots are given is the same bytes.
+        for (code, store) in launcher::FIRMWARE_LAYOUTS {
+            let name = format!("firmware-variables/{}", empty_store(store));
+            let packaged = stores.iter().find(|file| file.name == name).expect(&name);
+            assert_eq!(empty_store_bytes(code).as_ref(), Some(&packaged.bytes));
+        }
+        assert_eq!(empty_store_bytes(3_653_633), None);
     }
 
     #[test]

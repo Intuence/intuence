@@ -33,6 +33,15 @@ use crate::{
 /// The name of the system in the package's file name and manifest.
 const PRODUCT: &str = intuence_version::PUBLIC_NAME;
 
+/// The files QEMU's network serves, by the names they have in the package's network folder and in the repository's
+/// `framekernel/assets`: the one file the kernel asks for, and not the folder, so nothing uncommitted comes along. The
+/// package and its names' test take them from here (TASKS item 389).
+const NETWORK_FILES: [&str; 1] = ["initramfs.tar"];
+
+/// This project's licences, by the names they have in the repository and in the package. The package and its names'
+/// test take them from here (TASKS item 389).
+const LICENCES: [&str; 2] = ["LICENSE-MIT", "LICENSE-APACHE"];
+
 /// `cargo xtask package`: [`build`].
 pub(crate) fn run() -> Result {
     build().map(|_| ())
@@ -178,14 +187,11 @@ pub(crate) fn build() -> Result<Package> {
         boot: boot_partition()?,
         test_disk: disk::image_with(disk::Variant::Marked),
         // The one file the kernel asks for, and not the folder: nothing uncommitted comes along.
-        network: vec![file(
-            "initramfs.tar",
-            &root
-                .join("framekernel")
-                .join("assets")
-                .join("initramfs.tar"),
-        )?],
-        licences: ["LICENSE-MIT", "LICENSE-APACHE"]
+        network: NETWORK_FILES
+            .iter()
+            .map(|name| file(name, &root.join("framekernel").join("assets").join(name)))
+            .collect::<Result<_>>()?,
+        licences: LICENCES
             .iter()
             .map(|name| file(name, &root.join(name)))
             .collect::<Result<_>>()?,
@@ -658,5 +664,124 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    /// The package's folder as [`build`] names it: the real product name, the version from `intuence-version.toml`
+    /// (`intuence_version`), and a commit as git gives it, of which the name keeps 12 hex digits, as it keeps of every
+    /// commit (TASKS item 389).
+    fn folder() -> String {
+        contents::name(
+            PRODUCT,
+            intuence_version::VERSION,
+            "0123456789abcdef0123456789abcdef01234567",
+        )
+    }
+
+    /// How many bytes more `full` could take before the ZIP's own check (`zip::check_name`) refuses it: the room left
+    /// below its limit, found by the check itself and not by a copy of its number. `None` if it refuses `full` already.
+    /// The bytes added are `a`s at the end, which the check could refuse for the length alone: they make no device's
+    /// name, and leave no part ending with a dot.
+    fn room_in(full: &str) -> Option<usize> {
+        let fits = |name: &str| alpha_package::zip::check_name(name).is_ok();
+        fits(full).then(|| {
+            (1..=4096)
+                .take_while(|more| fits(&format!("{full}{}", "a".repeat(*more))))
+                .count()
+        })
+    }
+
+    /// Each of `names` under `folder`, as the package's ZIP names it, through the ZIP's own check: the smallest room
+    /// left and the name that has it, or the ZIP's refusal of the first name it refuses (TASKS item 389).
+    fn smallest_room(
+        folder: &str,
+        names: &[String],
+    ) -> std::result::Result<(usize, String), String> {
+        let mut smallest: Option<(usize, String)> = None;
+        for name in names {
+            let full = format!("{folder}/{name}");
+            alpha_package::zip::check_name(&full).map_err(|refused| refused.to_string())?;
+            let room = room_in(&full).ok_or_else(|| format!("{full}: no room found"))?;
+            if smallest.as_ref().is_none_or(|(least, _)| room < *least) {
+                smallest = Some((room, name.clone()));
+            }
+        }
+        smallest.ok_or_else(|| "no name to check".to_string())
+    }
+
+    /// Every name in the package as [`contents::files`] gives it, from the package's own texts and every other file
+    /// named as [`build`] names it, each empty: the boot partition's from `BOOT_FILES`, by which
+    /// `lay_out_boot_partition` writes them, the network's from [`NETWORK_FILES`] and the licences from [`LICENCES`]
+    /// (TASKS item 389).
+    fn names() -> Vec<String> {
+        let empty = |name: String| Entry {
+            name,
+            bytes: Vec::new(),
+            executable: false,
+        };
+        let parts = Parts {
+            identity: Identity {
+                release: String::new(),
+                commit: String::new(),
+                compiler: String::new(),
+            },
+            texts: texts(),
+            boot: crate::BOOT_FILES
+                .iter()
+                .map(|path| empty(path.join("/")))
+                .collect(),
+            test_disk: Vec::new(),
+            network: NETWORK_FILES
+                .iter()
+                .map(|name| empty((*name).into()))
+                .collect(),
+            licences: LICENCES.iter().map(|name| empty((*name).into())).collect(),
+        };
+        contents::files(&parts)
+            .into_iter()
+            .map(|file| file.name)
+            .collect()
+    }
+
+    /// TASKS item 389, on the Founder session's word (owner item 441): every name in the package fits the ZIP's limit
+    /// under the folder the package is given, both built by the package's own functions ([`folder`], [`names`]), with
+    /// the real product name and the version from `intuence-version.toml`. The margin is 0: the ZIP's own limit. It
+    /// prints the smallest room left and the name that has it: 2 bytes, at the kernel's, on 2026-12-19 (what to do
+    /// about so little is TASKS item 393's). Its control is [`today_s_store_names_are_refused`].
+    #[test]
+    fn every_name_in_the_package_fits_the_zip_under_its_folder() {
+        let names = names();
+        for folder in [contents::BOOT_FOLDER, contents::EMPTY_STORES] {
+            assert!(
+                names
+                    .iter()
+                    .any(|name| name.starts_with(&format!("{folder}/"))),
+                "no name in {folder}: {names:?}"
+            );
+        }
+        let (room, at) =
+            smallest_room(&folder(), &names).unwrap_or_else(|refused| panic!("{refused}"));
+        println!("the smallest room left: {room} bytes, at {at}");
+    }
+
+    /// TASKS item 389: the stores' names that its first turns had, 32 bytes, do not fit under the folder of a package
+    /// with the real name and version, as `turn389d` found: 101 bytes against the ZIP's 100. The control of
+    /// [`every_name_in_the_package_fits_the_zip_under_its_folder`].
+    #[test]
+    fn today_s_store_names_are_refused() {
+        for size in ["128k", "528k"] {
+            let first = format!("firmware-variables/empty-{size}.fd");
+            let refused =
+                smallest_room(&folder(), &[first]).expect_err("the first names must not fit");
+            assert!(refused.contains("longer than 100 bytes"), "{refused}");
+        }
+        // And the room is counted to the byte, by the ZIP's check alone: a name as long as one byte and its room has
+        // none left, and one byte more is refused.
+        let (room, _) = smallest_room(&folder(), &["a".to_string()]).expect("one byte fits");
+        let filling = "a".repeat(1 + room);
+        assert_eq!(
+            smallest_room(&folder(), std::slice::from_ref(&filling)),
+            Ok((0, filling))
+        );
+        assert!(smallest_room(&folder(), &["a".repeat(2 + room)]).is_err());
     }
 }

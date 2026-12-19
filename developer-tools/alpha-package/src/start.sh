@@ -137,8 +137,8 @@ firmware=$(
         [ -s "$list" ] || continue
         files=$(named "$list")
         code=$(printf '%s\n' "$files" | sed -n 1p)
-        variables=$(printf '%s\n' "$files" | sed -n 2p)
-        if [ -r "$code" ] && [ -r "$variables" ]; then
+        # The list's template need not be there: QEMU 11.2's names one it does not have (TASKS item 389).
+        if [ -r "$code" ]; then
             printf '%s\n' "$files"
             break
         fi
@@ -150,6 +150,24 @@ firmware=$(
     "START-HERE.txt says how to get it."
 code=$(printf '%s\n' "$firmware" | sed -n 1p)
 variables=$(printf '%s\n' "$firmware" | sed -n 2p)
+# QEMU's own template for the firmware's variables, where it has one. Where it has none, as QEMU 11.2 has none for
+# x86-64, the package's empty store of the size that the code file's layout has, by the code file's length; a length
+# that no layout has is refused, never guessed (TASKS item 389). Either is copied into run/ for each start, and named
+# there by its name, never its path, which can hold the person's own name.
+from="QEMU's own template, ${variables##*/}"
+if [ ! -r "$variables" ]; then
+    length=$(($(wc -c <"$code")))
+    store=
+    case $length in
+@LAYOUTS@
+    esac
+    [ -n "$store" ] || stop \
+        "QEMU's UEFI firmware for x86-64 has a size that this start file does not know:" \
+        "$length bytes. Please report it, with your QEMU's version, $version." \
+        "START-HERE.txt says how."
+    variables=$store
+    from=$store
+fi
 
 # The processor: the computer's own where Linux lends it and it has what @NAME@ needs.
 processor=software
@@ -229,7 +247,8 @@ fi
 
 rm -f run/test-disk.img run/firmware-variables.fd
 cp test-disk.img run/test-disk.img && cp "$variables" run/firmware-variables.fd &&
-    chmod u+w run/test-disk.img run/firmware-variables.fd ||
+    chmod u+w run/test-disk.img run/firmware-variables.fd &&
+    printf '%s\n' "$from" >run/@VARIABLES_FROM@ ||
     stop "The files that the machine writes to could not be copied into run/. Is the disk full?"
 [ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@
 

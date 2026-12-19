@@ -406,6 +406,26 @@ All three are written on top of PR 396's change to that file.
 - **(A)** That a fault's one row is enough for a report, since the record has the rest.
 - **(A)** That a person whose start was ended after 2 minutes tries again before reporting it.
 
+### A QEMU with no template for the firmware's variables (TASKS item 389)
+
+QEMU 11.2 has the firmware's code for x86-64, and no template for its variables, though its list of firmware still names one (`docs/research/2026-12-19-qemu-11-2-firmware.md`). The start files refused such a QEMU, with "QEMU is here, but not its UEFI firmware". Homebrew gives 11.2 to anyone who installs QEMU now.
+
+- **Where QEMU has a template,** nothing changes.
+- **Where it has none,** the start file copies the package's empty store of the size the code file's layout has (`firmware-variables/128k.fd` or `firmware-variables/528k.fd`, the HCI Architect's names) into `run/`, for each start. The firmware formats it at its first start.
+  - The terminal says nothing of it: the start is like any other.
+  - `run/firmware-variables-from.txt` names what was copied, for a report: `QEMU's own template, ` and its file's name, or the empty store's name in the package. It is a name and never a path, since a path can hold the person's own name (the coordinating session's condition).
+- **A code file of a length that no layout has** is refused. The words are the HCI Architect's, accepted by the Founder session on 2026-12-19. Here they are with QEMU 11.2.0 and a code file one block longer than the 4 MB layout's:
+
+```
+QEMU's UEFI firmware for x86-64 has a size that this start file does not know:
+3657728 bytes. Please report it, with your QEMU's version, 11.2.0.
+START-HERE.txt says how.
+
+Intuence Operating System was not started.
+```
+
+- **On Windows,** the refusal for a missing firmware said the folder "does not have both edk2-x86_64-code.fd and edk2-i386-vars.fd". It now names the code file alone, since only that is needed. That is a change of words for the HCI Architect to read.
+
 ## What the kernel fills in. Every other word is fixed
 
 | On the page | From |

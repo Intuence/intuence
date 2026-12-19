@@ -6,7 +6,8 @@
 //! the lists here, so that the machine they make and the one the boot tests know are one.
 
 use crate::contents::{
-    BOOT_FOLDER, FIRMWARE_VARIABLES, LOG, LOG_BEFORE, NETWORK_FOLDER, RUN_FOLDER, TEST_DISK,
+    self, BOOT_FOLDER, EMPTY_STORES, FIRMWARE_VARIABLES, FIRMWARE_VARIABLES_FROM, LOG, LOG_BEFORE,
+    NETWORK_FOLDER, RUN_FOLDER, TEST_DISK,
 };
 use crate::emulator::{Argument, Place, path_value};
 use crate::machine::{self, Processor};
@@ -43,8 +44,41 @@ const WINDOWS_QEMU_FOLDER: &str = r"%ProgramFiles%\qemu";
 
 /// The UEFI firmware that comes with QEMU itself: its code for x86-64 without Secure Boot, and the
 /// variables to copy. On Windows, where nobody else gives a QEMU its firmware, it is looked for by
-/// these names.
+/// these names. QEMU 11.2 has the code and no such template (TASKS item 389): the start files then
+/// copy the package's empty store of the code's layout ([`FIRMWARE_LAYOUTS`]).
 const QEMUS_FIRMWARE: [&str; 2] = ["edk2-x86_64-code.fd", "edk2-i386-vars.fd"];
+
+/// The x86-64 firmware layouts that EDK2's own `OvmfPkg/README` describes, under "OVMF Flash Layout" (its blob
+/// `1dbcaad1`, the same at QEMU 11.2.0's EDK2 submodule `2970e569`): for a flash of 1, 2 or 4 MB, the length in bytes of
+/// the firmware's code file, and of the variables store that lies below the code in the flash (TASKS item 389). A code
+/// file of any other length is refused, and its store never guessed.
+pub const FIRMWARE_LAYOUTS: [(u64, u64); 3] = [
+    // 1 MB: the store is the variables, the event log, the FTW work block and the FTW spare blocks, 128 KiB.
+    (0xE_0000, 0x2_0000),
+    // 2 MB: the same store.
+    (0x1E_0000, 0x2_0000),
+    // 4 MB: 256 KiB of variables, the event log and the FTW work block, and 264 KiB of FTW spare blocks.
+    (0x37_C000, 0x8_4000),
+];
+
+/// The length of the variables store that a firmware code file of `code` bytes needs, by [`FIRMWARE_LAYOUTS`], or
+/// `None` for a length they do not have.
+#[must_use]
+pub fn store_size(code: u64) -> Option<u64> {
+    FIRMWARE_LAYOUTS
+        .iter()
+        .find(|(length, _)| *length == code)
+        .map(|(_, store)| *store)
+}
+
+/// Each store length of [`FIRMWARE_LAYOUTS`] once, the smallest first: the package's empty stores.
+#[must_use]
+pub fn store_sizes() -> Vec<u64> {
+    let mut sizes: Vec<u64> = FIRMWARE_LAYOUTS.iter().map(|(_, store)| *store).collect();
+    sizes.sort_unstable();
+    sizes.dedup();
+    sizes
+}
 
 /// What the kernel refuses to start without (`framekernel::features`, x86-64-v3), by the kernel's
 /// name for it and the name Linux has for it in `/proc/cpuinfo`.
@@ -291,6 +325,9 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@CODE@", QEMUS_FIRMWARE[0].into()),
         ("@VARIABLES@", QEMUS_FIRMWARE[1].into()),
         ("@OWN_VARIABLES@", FIRMWARE_VARIABLES.into()),
+        ("@VARIABLES_FROM@", FIRMWARE_VARIABLES_FROM.into()),
+        ("@LAYOUTS@", layouts_for_sh()),
+        ("@CMD_LAYOUTS@", layouts_for_cmd()),
         ("@TEST_DISK@", TEST_DISK.into()),
         ("@RESULT_LENGTH@", texts.result.len().to_string()),
         ("@PARTS_LENGTH@", texts.parts.len().to_string()),
@@ -310,6 +347,35 @@ fn fill(template: &str, texts: &Texts) -> String {
         }
         None => filled,
     }
+}
+
+/// [`FIRMWARE_LAYOUTS`] as the arms of `start.sh`'s `case` on the code file's length, each setting `store` to the
+/// package's empty store of that layout.
+fn layouts_for_sh() -> String {
+    FIRMWARE_LAYOUTS
+        .iter()
+        .map(|(code, store)| {
+            format!(
+                "    {code}) store={EMPTY_STORES}/{} ;;",
+                contents::empty_store(*store)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The same for `start.cmd`: a line for each layout, setting `store` where `length` is its code file's.
+fn layouts_for_cmd() -> String {
+    FIRMWARE_LAYOUTS
+        .iter()
+        .map(|(code, store)| {
+            format!(
+                "if \"%length%\"==\"{code}\" set \"store={EMPTY_STORES}\\{}\"",
+                contents::empty_store(*store)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// [`QUIET_MINUTES`] in words.
@@ -528,6 +594,83 @@ mod tests {
         let files = write(&texts());
         let file = files.iter().find(|file| file.name == name).expect(name);
         String::from_utf8(file.bytes.clone()).unwrap()
+    }
+
+    /// TASKS item 389: the layouts are the three of EDK2's `OvmfPkg/README`, each a whole flash of 1, 2 or 4 MB, its
+    /// store whole blocks of 4 KiB. Any other length has no store: one block short of a layout, one block over, one
+    /// byte over.
+    #[test]
+    fn the_firmware_layouts_are_edk2_s_three() {
+        assert_eq!(
+            FIRMWARE_LAYOUTS,
+            [
+                (917_504, 131_072),
+                (1_966_080, 131_072),
+                (3_653_632, 540_672)
+            ]
+        );
+        for ((code, store), flash) in FIRMWARE_LAYOUTS.iter().zip([1_u64 << 20, 2 << 20, 4 << 20]) {
+            assert_eq!(code + store, flash);
+            assert_eq!(store % 4096, 0);
+            assert_eq!(store_size(*code), Some(*store));
+        }
+        for other in [
+            3_653_632 - 4096,
+            3_653_632 + 4096,
+            3_653_633,
+            3_653_631,
+            4,
+            0,
+        ] {
+            assert_eq!(store_size(other), None, "{other}");
+        }
+        assert_eq!(store_sizes(), [131_072, 540_672]);
+    }
+
+    /// TASKS item 389: both start files take the code file's length to the same table, and refuse another length in
+    /// the HCI Architect's words. Neither needs QEMU's template to choose the firmware.
+    #[test]
+    fn both_start_files_take_the_layouts_from_one_table() {
+        let sh = text("start.sh");
+        let cmd = text("start.cmd");
+        for (code, store) in FIRMWARE_LAYOUTS {
+            let name = contents::empty_store(store);
+            assert!(
+                sh.contains(&format!("    {code}) store=firmware-variables/{name} ;;\n")),
+                "{code}"
+            );
+            assert!(
+                cmd.contains(&format!(
+                    "if \"%length%\"==\"{code}\" set \"store=firmware-variables\\{name}\"\r\n"
+                )),
+                "{code}"
+            );
+        }
+        assert!(sh.contains("if [ ! -r \"$variables\" ]; then\n"));
+        assert!(!sh.contains("[ -r \"$code\" ] && [ -r \"$variables\" ]"));
+        assert!(cmd.contains("if exist \"%variables%\" goto stored\r\n"));
+        assert!(cmd.contains(
+            "if exist \"%home%share\\edk2-x86_64-code.fd\" set \"firmware=%home%share\"\r\n"
+        ));
+        let words =
+            "QEMU's UEFI firmware for x86-64 has a size that this start file does not know:";
+        assert!(words.len() <= 78);
+        assert!(sh.contains(&format!("        \"{words}\" \\\n")));
+        assert!(sh.contains(
+            "        \"$length bytes. Please report it, with your QEMU's version, $version.\" \\\n"
+        ));
+        assert!(cmd.contains(&format!("echo {words}\r\n")));
+        assert!(cmd.contains(
+            "echo %length% bytes. Please report it, with your QEMU's version, %version%.\r\n"
+        ));
+        // What each start copied is said in run/ by its name, never its path, which can hold the person's own name.
+        assert!(sh.contains("from=\"QEMU's own template, ${variables##*/}\"\n"));
+        assert!(sh.contains("    from=$store\n"));
+        assert!(sh.contains("printf '%s\\n' \"$from\" >run/firmware-variables-from.txt"));
+        assert!(cmd.contains("set \"from=QEMU's own template, edk2-i386-vars.fd\"\r\n"));
+        assert!(cmd.contains("set \"from=%store:\\=/%\"\r\n"));
+        assert!(cmd.contains(">run\\firmware-variables-from.txt echo(!from!\r\n"));
+        assert!(!sh.contains("\"$variables\" >run/") && !cmd.contains("echo(!variables!"));
     }
 
     #[test]

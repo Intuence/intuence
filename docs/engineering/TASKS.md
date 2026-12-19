@@ -3672,11 +3672,16 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **x86-64** (50479929303): 44 jobs passed and 2 were skipped, Verus's and the public index's gates, as on `main`; notices only. The coordinating session's report quoted the coverage job's notice, a processor line, against the rule that coverage annotations are counted by level only: a slip;
       - **the processor sweep** (50479929285): 17 of 17, booting on three AMD EPYC and three Intel Xeon processors.
     - **Two slips at the word to land** (the Founder session, owner item 441): the coordinating session read the "Owed" line before asking for the word without checking each control in it against a run, and the Founder session gave the word without checking it either. KW was found unrun only while these records were written. The lesson, for both: before a word to land a task with planned controls, list every control in its plan and show each one's run, by name.
-    - **Still owed, and this item stays open until KW is caught:**
-      - **KW,** `start.cmd` without its store branch, which must fail in the store's starts on CI's Windows job (lane C's plan, line 102). It runs as a draft CONTROL pull request from `main` at `6da68182`, never merged, changing only `start.cmd`, with nothing built on the Mac. If CI's Windows job does not catch it, a task follows.
+    - **KW, caught** (lane C's plan, line 102): `start.cmd` without its store branch, which had to fail in the store's starts on CI's Windows job. It ran as draft CONTROL PR 537 from `main` at `6da68182`, never merged and closed once read, its branch `ci-control/t389-kw-c` kept. Its head, `d207e219`, removes six lines of `start.cmd` and changes nothing else. Nothing was built on the Mac, and its expected results were written in the pull request before its push.
+        - **Caught on CI's Windows job** (`155792570016`, QEMU 11.1.0): after "the first start from the package's empty store (TASKS item 389)" came `start.cmd`'s length refusal ("QEMU's UEFI firmware for x86-64 is here, but not the file for its settings.", "and yours is 3653632 bytes…"), "Intuence Operating System was not started." and "xtask: error: package-test: the start file ended with exit code: 1". No start took `528k.fd`. The expectation, written from control K2 on the Mac, said "exit status"; Windows says "exit code".
+        - **Caught again** by alpha-package's host test, in `cargo xtask check` (`155792845188`): `both_start_files_take_the_one_store_and_refuse_every_other_length` failed at `launcher.rs:608`, and the merge rule refused on it.
+        - The macOS, Ubuntu and pinned Linux package jobs passed, each taking `528k.fd` twice, so the plant reached `start.cmd` alone.
+        - **Its commit.** Lane C's first commit script stopped at a scan it had added of the commit message, whose one find was the required Co-Authored-By address; nothing was committed. The second, with the Founder session's two checks (exactly one such line, the last, byte for byte, and the message's SHA-256 again), scanned the message without that line, and committed.
         - **Its worktree.** The fresh worktree first made for it, `t389-kw-control` on `ci-control/t389-kw`, could not be written: the hook lets a session write only in its own worktree, and lane C stopped at the refusal and tried no other way. On the Founder session's word (owner item 441), KW is made in lane C's own worktree, on `ci-control/t389-kw-c`. The unused worktree and its branch, both at `6da68182` and unchanged, are on the Founder session's list for removal; nothing is removed without its word.
-        - **The second catch expected:** alpha-package's existing host test `both_start_files_take_the_one_store_and_refuse_every_other_length` asserts `start.cmd`'s store lines, so the jobs that run alpha-package's tests should fail too, on every host. It does not stand in for the Windows job's catch. A new test follows only if KW shows this one does not catch it;
-      - QEMU 11.2.0's evidence from CI's macOS job, once its Homebrew gives 11.2.0; at `dffaa3a0` it gave 11.1.4.
+        - **No new test.** The host test above, which already existed, is the second catch, so no test was added for KW (the Founder session's word).
+        - Lane C's worktree went back to `claude/lane-c-t389` at `2245c4c0` afterwards, by its own script, on the coordinating session's word.
+    - **Closed on 2026-12-19,** on the Founder session's word (owner item 441), once KW was caught.
+    - **A remaining limitation:** QEMU 11.2.0 on CI's macOS job is read when its Homebrew gives 11.2.0; at `6da68182` it gave 11.1.4. This does not hold the item open: control PR 534's arms A and B showed 11.2.0 starting from the package's store. The QEMU pin stays 11.1.3 until after the alpha (the owner's word of 2026-12-17).
       No person has reviewed this change.
 390. **The start files filter every line they print from the guest to printable ASCII (low; CLAUDE.md §2's P0; SF-47; TASKS item 389). Numbered by the coordinating session on 2026-12-19 at the Founder session's word (owner item 440); lane C, plan first, after Alpha 1.**
     - **What.** Every line the start files print that comes from the guest, a stop row's words or a panic's, passes the same filter to printable ASCII that the quoted last line already passes.
@@ -3963,6 +3968,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 370 | completed | PR 517, merge `a8af520e` |
 | 149 | completed | PR 522, merge `34651c33` |
 | 372 | completed | PR 522, merge `34651c33` |
+| 389 | completed | PR 533, merge `6da68182` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

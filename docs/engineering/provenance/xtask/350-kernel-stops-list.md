@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged. The maintainer's test uses the pinned toolchain's `rust-src`, as `check` does, for the source lines.
 - **Code review:** the coordinating session and the Founder session read the plan, the readings, the explanation of every class's count and the gate's tests (owner item 441). No person has reviewed it.
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
-- **Test evidence:** at `e53a408d`, on the development Mac under `cargo xtask exclusive`, Rust 1.100.0, 2026-12-17: `cargo xtask check` passed, with xtask's 1,291 host tests (the module's 22 among them) and its Clippy. The walk refused nothing in either kernel: every stop and site on its line, 14 growth edges per kernel, none indirect. The dumps of both kernels with the tables in force (`kernel_stops_dump`, 143 s): 0 refusals at `e53a408d`.
+- **Test evidence:** at `e53a408d`, on the development Mac under `cargo xtask exclusive`, Rust 1.100.0, 2026-12-17: `cargo xtask check` passed, with xtask's 1,291 host tests (the module's 22 among them) and its Clippy. The walk refused nothing in either kernel: every stop and site on its line, 14 growth edges per kernel, none indirect. The dumps of both kernels with the tables in force (`kernel_stops_dump`, 143 s): 0 refusals at `e53a408d`. On Rust 1.100.1, after `main` was merged at `34651c33` on `claude/lane-a-t350-piece2-b35`: the tables were regenerated from both kernels built by Rust 1.100.1, the comparison with the 1.100.0 tables found only what the Founder session's rulings allow, and `cargo xtask check` passed (TASKS item 350's entry).
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 

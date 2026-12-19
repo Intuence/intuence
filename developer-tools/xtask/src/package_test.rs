@@ -20,7 +20,8 @@
 //!
 //! **And of the firmware's variables (TASKS item 389):** a start from the package's one store, QEMU 11.1.3's own template,
 //! as a QEMU without a template has it (QEMU 11.2 has none), comes to the same checks with the same results as a start
-//! from QEMU's own template, twice, each from a fresh copy, and the package's store is never written to; on another
+//! from QEMU's own template, twice, each from a fresh copy, but for a check not measured in one start and passed in the
+//! other ([`alike`]), and the package's store is never written to; on another
 //! firmware than QEMU's own build, as Ubuntu's, those starts are reporting only. A firmware code of a length the package
 //! carries no store for is refused, with its length.
 //!
@@ -35,6 +36,7 @@
 //! `boot-alpha`'s.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -53,6 +55,7 @@ use alpha_package::manifest;
 use framekernel::alpha_page::{
     self, Disk, Found, Others, RECORDED_PARTS, RECORDED_UNMEASURED, UNMEASURED_TEXT,
 };
+use framekernel::bootproof::{self, Consequence, Proof};
 
 use crate::package::{self, Package};
 use crate::process_tree::{self, Running};
@@ -405,19 +408,260 @@ fn verdict_lines(log: &str) -> Vec<&str> {
 /// How many lines of one record's that differ from the other's are printed, at most, for each.
 const DIFFERENCES_SHOWN: usize = 40;
 
-/// TASKS item 389, the Founder session's rule: the start `b` behaves as the start `a` did, on the same QEMU and package,
-/// each a name and its record. Their lines that say what the checks came to ([`verdict_lines`]) must be alike, or this
-/// fails: the same checks, with the same results. Their other lines are compared once each that carries a time
-/// ([`carries_a_time`]) is set aside: as lists, so that each line that one record has more often than the other is
-/// printed, as information, and fails nothing.
-fn behaves_alike(a: (&str, &str), b: (&str, &str)) -> Result {
-    let ((a_name, a_log), (b_name, b_log)) = (a, b);
-    let (a_verdict, b_verdict) = (verdict_lines(a_log), verdict_lines(b_log));
-    if a_verdict.is_empty() || a_verdict != b_verdict {
+/// What one start's checks came to, as the lines of its record that say it have it ([`verdict_lines`]): the kernel's
+/// verdict, and the alpha's failure rows and parts, which [`came_to`] has checked against the alpha's result and its
+/// checks not measured (TASKS item 389).
+#[derive(Debug)]
+struct CameTo<'a> {
+    /// The checks the verdict counts: those that ran, and those that did not.
+    total: usize,
+    /// Those that did not run.
+    not_run: usize,
+    /// The checks that failed, by their names.
+    failed: BTreeSet<&'static str>,
+    /// The checks that could not be measured (TASKS item 278).
+    unmeasured: BTreeSet<&'static str>,
+    /// The checks that could not check what they are for (TASKS item 288).
+    unchecked: BTreeSet<&'static str>,
+    /// The alpha's failure rows and its line of the parts that did not work, in their order.
+    rows: Vec<&'a str>,
+}
+
+/// The name of this kernel's check that `item` of a verdict's list names: with what it withdraws where `failed` and
+/// the check withdraws something, as the verdict names a failed check, and by its name alone otherwise.
+fn check_named(item: &str, failed: bool) -> Option<&'static str> {
+    for &proof in Proof::ALL {
+        let Some(rest) = item.strip_prefix(proof.name()) else {
+            continue;
+        };
+        let shown = rest.strip_prefix(" (").and_then(|r| r.strip_suffix(')'));
+        let names_it = match proof.consequence() {
+            Consequence::Withdraw(what) if failed => shown == Some(what),
+            _ => rest.is_empty(),
+        };
+        if names_it {
+            return Some(proof.name());
+        }
+    }
+    None
+}
+
+/// The words before each of a verdict's lists, in the order [`came_to`] keeps them: the checks not measured, those not
+/// checked, and those that failed.
+const KINDS: [&str; 3] = [bootproof::NOT_MEASURED, bootproof::NOT_CHECKED, "failed"];
+
+/// What a verdict begins with where anything did not pass.
+const DEGRADED: &str = "degraded: ";
+
+/// `text` as a number, if it is digits alone, as the kernel writes its counts.
+fn number(text: &str) -> Option<usize> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// [`CameTo`] of the record `log`. A record without the kernel's verdict or the alpha's result, with any of their lines
+/// twice, or whose lines do not parse or do not agree with each other, is an error, and so never like another.
+fn came_to(log: &str) -> Result<CameTo<'_>> {
+    let verdict = package::texts().verdict;
+    let (mut kernel, mut result, mut unmeasured_row) = (None, None, None);
+    let mut alpha_rows = Vec::new();
+    for line in verdict_lines(log) {
+        let once = if line.starts_with(verdict.as_str()) {
+            &mut kernel
+        } else if line.starts_with(alpha_page::RECORDED) {
+            &mut result
+        } else if line.starts_with(RECORDED_UNMEASURED) {
+            &mut unmeasured_row
+        } else {
+            alpha_rows.push(line);
+            continue;
+        };
+        if once.replace(line).is_some() {
+            return Err(format!("the record has this line's kind twice: {line}"));
+        }
+    }
+    let kernel = kernel.ok_or("the record has no verdict of the kernel's")?;
+    let unparsed = || format!("the kernel's verdict does not parse: {kernel}");
+    // As the kernel writes it (`Tally::write_verdict`): "degraded: " where anything did not pass, "P of R proofs
+    // passed", and nothing else before it; then each of its lists after "; ".
+    let said = kernel.strip_prefix(&verdict).ok_or_else(unparsed)?;
+    let degraded = said.starts_with(DEGRADED);
+    let said = said.strip_prefix(DEGRADED).unwrap_or(said);
+    let (counts, lists_text) = said.split_once(" proofs passed").ok_or_else(unparsed)?;
+    let (passed, ran) = counts.split_once(" of ").ok_or_else(unparsed)?;
+    let (Some(passed), Some(ran)) = (number(passed), number(ran)) else {
+        return Err(unparsed());
+    };
+    let mut not_run = None;
+    let mut lists: [Option<BTreeSet<&'static str>>; 3] = [None, None, None];
+    if !lists_text.is_empty() {
+        let lists_text = lists_text.strip_prefix("; ").ok_or_else(unparsed)?;
+        for list in lists_text.split("; ") {
+            if let Some(count) = list.strip_suffix(" did not run") {
+                let count = number(count).ok_or_else(unparsed)?;
+                if not_run.replace(count).is_some() {
+                    return Err(unparsed());
+                }
+                continue;
+            }
+            let (kind, items) = list.split_once(": ").ok_or_else(unparsed)?;
+            let at = KINDS.iter().position(|&k| k == kind).ok_or_else(unparsed)?;
+            let mut names = BTreeSet::new();
+            for item in items.split(", ") {
+                let Some(name) = check_named(item, at == 2) else {
+                    return Err(format!("no such check in the verdict: {item:?}"));
+                };
+                if !names.insert(name) {
+                    return Err(unparsed());
+                }
+            }
+            if lists[at].replace(names).is_some() {
+                return Err(unparsed());
+            }
+        }
+    }
+    let [unmeasured, unchecked, failed] = lists.map(Option::unwrap_or_default);
+    let not_run = not_run.unwrap_or(0);
+    let clean = not_run == 0 && failed.is_empty() && unmeasured.is_empty() && unchecked.is_empty();
+    if degraded == clean
+        || passed + failed.len() + unmeasured.len() + unchecked.len() != ran
+        || !failed.is_disjoint(&unmeasured)
+        || !failed.is_disjoint(&unchecked)
+        || !unmeasured.is_disjoint(&unchecked)
+    {
+        return Err(format!("the kernel's verdict does not add up: {kernel}"));
+    }
+    let total = ran + not_run;
+    // The alpha's lines must count what the verdict counts.
+    let result = result
+        .ok_or("the record has no result of the alpha's")?
+        .strip_prefix(alpha_page::RECORDED)
+        .unwrap_or_default();
+    let counted = if passed == total {
+        format!("all {total} checks ")
+    } else {
+        format!("{passed} of {total} checks passed. ")
+    };
+    let says_unmeasured = format!(" {} {}", unmeasured.len(), bootproof::NOT_MEASURED);
+    if !result.starts_with(&counted)
+        || result.contains(bootproof::NOT_MEASURED) == unmeasured.is_empty()
+        || (!unmeasured.is_empty() && !result.contains(&says_unmeasured))
+    {
         return Err(format!(
-            "{b_name} did not come to what {a_name} came to: {b_verdict:?}, against {a_verdict:?}"
+            "the alpha's result does not count what the kernel's verdict does: {result}, against {kernel}"
         ));
     }
+    let row_names: BTreeSet<&str> = unmeasured_row.map_or_else(BTreeSet::new, |row| {
+        row.strip_prefix(RECORDED_UNMEASURED)
+            .unwrap_or_default()
+            .split(", ")
+            .collect()
+    });
+    let failure_rows = alpha_rows
+        .iter()
+        .filter(|row| row.starts_with(alpha_page::RECORDED_FAILED))
+        .count();
+    if row_names != unmeasured || failure_rows != failed.len() {
+        return Err(format!(
+            "the alpha's rows do not name what the kernel's verdict does: {alpha_rows:?} and {unmeasured_row:?}, against {kernel}"
+        ));
+    }
+    Ok(CameTo {
+        total,
+        not_run,
+        failed,
+        unmeasured,
+        unchecked,
+        rows: alpha_rows,
+    })
+}
+
+/// TASKS item 389, as the Founder session narrowed it (owner item 441, 2026-12-19, after the package's run on CI's
+/// 3-processor macOS runner, where the start from QEMU's template could not measure CPU accounting): whether the start
+/// `b` came to what the start `a` came to, each a name and its record ([`came_to`]). It did if, and only if, their
+/// verdicts count the same checks, the same that did not run, the same failed and the same not checked, the alpha's
+/// failure rows and parts are the same, and every other difference is a check not measured in one and passed in the
+/// other: each such check is given back, with the start that lost it. Where there is none, their lines that say what
+/// the checks came to must be the same, as before the rule was narrowed. A check not measured in one and failed or not
+/// checked in the other is a difference, and so is a record that does not parse.
+fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
+    let ((a_name, a_log), (b_name, b_log)) = (a, b);
+    let a_came = came_to(a_log).map_err(|e| format!("{a_name}: {e}"))?;
+    let b_came = came_to(b_log).map_err(|e| format!("{b_name}: {e}"))?;
+    if (a_came.total, a_came.not_run) != (b_came.total, b_came.not_run) {
+        return Err(format!(
+            "{a_name}'s verdict counts {} checks, {} of them not run, and {b_name}'s {}, {} of them not run",
+            a_came.total, a_came.not_run, b_came.total, b_came.not_run
+        ));
+    }
+    let mut lost = Vec::new();
+    for ((name, came), (other_name, other)) in [
+        ((a_name, &a_came), (b_name, &b_came)),
+        ((b_name, &b_came), (a_name, &a_came)),
+    ] {
+        for check in came.unmeasured.difference(&other.unmeasured) {
+            if other.failed.contains(check) {
+                return Err(format!(
+                    "{check} was not measured in {name}, and FAILED in {other_name}"
+                ));
+            }
+            if other.unchecked.contains(check) {
+                return Err(format!(
+                    "{check} was not measured in {name}, and not checked in {other_name}"
+                ));
+            }
+            if came.not_run != 0 {
+                return Err(format!(
+                    "{check} was not measured in {name}, and checks did not run in {other_name}"
+                ));
+            }
+            lost.push(format!(
+                "{check} was not measured in {name}, and passed in {other_name}"
+            ));
+        }
+    }
+    if a_came.failed != b_came.failed {
+        return Err(format!(
+            "{a_name} FAILED {:?}, and {b_name} {:?}",
+            a_came.failed, b_came.failed
+        ));
+    }
+    if a_came.unchecked != b_came.unchecked {
+        return Err(format!(
+            "{a_name} did not check {:?}, and {b_name} {:?}",
+            a_came.unchecked, b_came.unchecked
+        ));
+    }
+    if a_came.rows != b_came.rows {
+        return Err(format!(
+            "their failure rows or parts differ: {:?}, against {:?}",
+            b_came.rows, a_came.rows
+        ));
+    }
+    // Where no check was tolerated, the rule is the one before it was narrowed: the same lines.
+    if lost.is_empty() && verdict_lines(a_log) != verdict_lines(b_log) {
+        return Err("nothing was tolerated, and their lines differ".into());
+    }
+    Ok(lost)
+}
+
+/// TASKS item 389, the Founder session's rule: the start `b` behaves as the start `a` did, on the same QEMU and package,
+/// each a name and its record. What their checks came to must be alike ([`alike`]), or this fails: the same checks, with
+/// the same results, but for a check not measured in one and passed in the other, which is printed, as information,
+/// with the start that lost it. Their other lines are compared once each that carries a time ([`carries_a_time`]) is
+/// set aside: as lists, so that each line that one record has more often than the other is printed, as information, and
+/// fails nothing.
+fn behaves_alike(a: (&str, &str), b: (&str, &str)) -> Result {
+    let ((a_name, a_log), (b_name, b_log)) = (a, b);
+    let lost = alike(a, b).map_err(|e| {
+        format!(
+            "{b_name} did not come to what {a_name} came to: {e}: {:?}, against {:?}",
+            verdict_lines(b_log),
+            verdict_lines(a_log)
+        )
+    })?;
     let mut count: std::collections::BTreeMap<&str, (usize, usize)> =
         std::collections::BTreeMap::new();
     let mut aside = (0, 0);
@@ -450,8 +694,13 @@ fn behaves_alike(a: (&str, &str), b: (&str, &str)) -> Result {
     let only_b = only(|n| n.1, |n| n.0);
     println!(
         "xtask: package-test: {b_name} came to what {a_name} came to: {}",
-        a_verdict.join(" | ")
+        verdict_lines(a_log).join(" | ")
     );
+    for check in &lost {
+        println!(
+            "xtask: package-test: {check}: alike by the Founder session's rule, as information (TASKS item 389)"
+        );
+    }
     println!(
         "xtask: package-test: their other lines, with those that carry a time set aside ({} and {}): {}",
         aside.0,
@@ -3091,6 +3340,139 @@ mod tests {
         assert_eq!(calming("Its default is usable.\nIts business"), [""; 0]);
     }
 
+    /// A tally in which every check ran: those in `failed` failed, those in `unmeasured` could not be measured, and every
+    /// other passed.
+    fn tally_where(failed: &[Proof], unmeasured: &[Proof]) -> Tally {
+        let mut tally = Tally::new();
+        for &proof in Proof::ALL {
+            if unmeasured.contains(&proof) {
+                tally.record_unmeasured(proof);
+            } else {
+                tally.record(proof, !failed.contains(&proof));
+            }
+        }
+        tally
+    }
+
+    /// A record of the whole machine under the software processor whose kernel came to `tally`: a line before it, the
+    /// kernel's verdict as the kernel's own writer makes it (`Tally::write_verdict`), and the alpha's lines that the
+    /// kernel writes beside it ([`alpha::record`]).
+    fn record_from(tally: Tally) -> String {
+        let mut log = String::from("intuence-kernel: before it\n");
+        tally.write_verdict(&mut log).unwrap();
+        let record = alpha::record(&log, Accel::Tcg, alpha::WORKED).unwrap();
+        log + &record
+    }
+
+    /// TASKS item 389, as the Founder session narrowed it (owner item 441): a check not measured in one start and passed
+    /// in the other leaves the two alike, and is given back with the start that lost it, both ways round. Nothing else
+    /// that differs does: (i) a check FAILED in one and passed in the other, (ii) one not measured in one and FAILED in
+    /// the other, (iii) two sets of failed checks that differ by one, (iv) verdicts that count different totals, (v) a
+    /// record whose verdict does not parse, which is never alike, and (vi) the same failed checks named in another order,
+    /// with nothing tolerated, where the rule before it was narrowed holds whole.
+    #[test]
+    fn two_starts_are_alike_but_for_a_check_not_measured_in_one() {
+        let total = Proof::ALL.len();
+        let speculation = Proof::SpeculationControls;
+        let accounting = Proof::CpuAccounting;
+        let template = record_from(tally_where(&[speculation], &[]));
+        let store = record_from(tally_where(&[speculation], &[accounting]));
+        let unmeasured_row = format!("{RECORDED_UNMEASURED}CPU accounting\n");
+        assert!(store.contains(&unmeasured_row), "{store}");
+        // Alike both ways round, with the check given back and the start that lost it named.
+        let given = "CPU accounting was not measured in store, and passed in template";
+        assert_eq!(
+            alike(("template", &template), ("store", &store)).unwrap(),
+            [given]
+        );
+        assert_eq!(
+            alike(("store", &store), ("template", &template)).unwrap(),
+            [given]
+        );
+        // A record is like itself, with nothing given back, a check not measured in both included.
+        for record in [&template, &store] {
+            assert_eq!(alike(("a", record), ("b", record)), Ok(vec![]));
+        }
+        // (i), (ii) and (iii), both ways round.
+        let both = record_from(tally_where(&[speculation, accounting], &[]));
+        let other = record_from(tally_where(&[speculation, Proof::Vfs], &[]));
+        for (one, two) in [(&template, &both), (&store, &both), (&both, &other)] {
+            assert!(alike(("a", one), ("b", two)).is_err(), "{two}");
+            assert!(alike(("b", two), ("a", one)).is_err(), "{two}");
+        }
+        let failed_there = alike(("a", &store), ("b", &both));
+        let words = "CPU accounting was not measured in a, and FAILED in b";
+        assert_eq!(failed_there, Err(words.to_string()));
+        // (iv): a record that counts one check more, its verdict and its result alike.
+        let more = template.replace(
+            &format!("{} of {total} ", total - 1),
+            &format!("{total} of {} ", total + 1),
+        );
+        assert!(came_to(&more).is_ok(), "{more}");
+        assert!(alike(("a", &template), ("b", &more)).is_err(), "{more}");
+        assert!(alike(("b", &more), ("a", &template)).is_err(), "{more}");
+        // (v): verdicts that do not parse: a word before the counts, "degraded: " left out of a degraded verdict and put
+        // into a clean one, a name that is no check's, no verdict, and two.
+        let clean = record_from(tally_where(&[], &[]));
+        assert!(came_to(&clean).is_ok(), "{clean}");
+        let line = template
+            .lines()
+            .find(|l| l.starts_with(BOOT_VERDICT))
+            .unwrap();
+        let no_such = "failed: no such check\n";
+        for broken in [
+            template.replace(" proofs passed", " proofs went"),
+            template.replace(DEGRADED, "degraded: about "),
+            template.replace(DEGRADED, ""),
+            clean.replace(BOOT_VERDICT, &format!("{BOOT_VERDICT}{DEGRADED}")),
+            template.replace("failed: speculation controls\n", no_such),
+            template.replace(BOOT_VERDICT, "intuence-kernel: something else: "),
+            format!("{template}{line}\n"),
+        ] {
+            assert!(came_to(&broken).is_err(), "{broken}");
+            assert!(alike(("a", &template), ("b", &broken)).is_err());
+            assert!(alike(("b", &broken), ("a", &template)).is_err());
+        }
+        // (vi): the same failed checks, named in the other order, parse, and nothing is tolerated.
+        let reversed = both.replace(
+            "failed: speculation controls, CPU accounting\n",
+            "failed: CPU accounting, speculation controls\n",
+        );
+        assert_ne!(reversed, both);
+        assert!(came_to(&reversed).is_ok(), "{reversed}");
+        let differs = alike(("a", &both), ("b", &reversed));
+        let words = "nothing was tolerated, and their lines differ";
+        assert_eq!(differs, Err(words.to_string()));
+    }
+
+    /// Every check of this kernel's, failed alone and then not measured alone, comes through [`came_to`] from records
+    /// that the kernel's and the alpha's own writers make: no check's name, nor what one withdraws, breaks the verdict's
+    /// lists apart at its ", " or "; ".
+    #[test]
+    fn every_check_comes_through_the_verdict_s_parse() {
+        let total = Proof::ALL.len();
+        for &proof in Proof::ALL {
+            for unmeasured in [false, true] {
+                let alone = [proof];
+                let tally = if unmeasured {
+                    tally_where(&[], &alone)
+                } else {
+                    tally_where(&alone, &[])
+                };
+                let record = record_from(tally);
+                let came = came_to(&record).expect(&record);
+                let named = BTreeSet::from([proof.name()]);
+                let (failed, lost) = if unmeasured {
+                    (BTreeSet::new(), named)
+                } else {
+                    (named, BTreeSet::new())
+                };
+                assert_eq!((came.failed, came.unmeasured), (failed, lost), "{record}");
+                assert_eq!((came.total, came.not_run), (total, 0), "{record}");
+            }
+        }
+    }
+
     /// The words of a start of the whole machine under the software processor, whose speculation controls fail as
     /// expected there, with `verdict`, and its log: as `tells` reads them.
     fn whole_machine(verdict: &str, unmeasured: Option<&str>) -> (String, String, String) {
@@ -3435,24 +3817,28 @@ mod tests {
         }
     }
 
-    /// TASKS item 389: two records with the same lines of their checks' results behave alike, whatever their other
-    /// lines; a record whose result or failures differ does not, and neither does one with no result at all.
+    /// TASKS item 389: two records whose checks came to the same behave alike, whatever their other lines, and so do two
+    /// in which a check was not measured in one and passed in the other, by the narrowed rule (the Founder session's
+    /// word, owner item 441); two in which it was not measured in one and FAILED in the other do not. A record whose
+    /// failures differ does not, and neither does one with no verdict at all. The records are made by the kernel's and
+    /// the alpha's own writers ([`record_from`]), each with its other lines after.
     #[test]
     fn two_starts_behave_alike_by_their_checks() {
-        let verdict = package::texts().verdict;
-        let record = |result: &str, failed: &str, other: &str| {
-            format!(
-                "{verdict}degraded\n{}{result}\n{}{failed}\n{other}\nintuence-kernel: took 5 ms\n",
-                alpha_page::RECORDED,
-                alpha_page::RECORDED_FAILED
-            )
-        };
-        let a = record("86 of 87", "speculation controls", "intuence-kernel: one");
-        let b = record("86 of 87", "speculation controls", "intuence-kernel: two");
+        let tail = "\nintuence-kernel: took 5 ms\n";
+        let record = |tally: Tally, other: &str| record_from(tally) + other + tail;
+        let speculation = Proof::SpeculationControls;
+        let a = record(tally_where(&[speculation], &[]), "intuence-kernel: one");
+        let b = record(tally_where(&[speculation], &[]), "intuence-kernel: two");
         assert!(behaves_alike(("a", &a), ("b", &b)).is_ok());
-        let fewer = record("85 of 87", "speculation controls", "intuence-kernel: one");
+        let lost = tally_where(&[speculation], &[Proof::CpuAccounting]);
+        let lost = record(lost, "intuence-kernel: one");
+        assert!(behaves_alike(("a", &a), ("lost", &lost)).is_ok());
+        let fewer = tally_where(&[speculation, Proof::CpuAccounting], &[]);
+        let fewer = record(fewer, "intuence-kernel: one");
         assert!(behaves_alike(("a", &a), ("fewer", &fewer)).is_err());
-        let other = record("86 of 87", "the clock", "intuence-kernel: one");
+        // The narrowing's other edge: not measured in one, and FAILED in the other.
+        assert!(behaves_alike(("lost", &lost), ("fewer", &fewer)).is_err());
+        let other = record(tally_where(&[Proof::Vfs], &[]), "intuence-kernel: one");
         assert!(behaves_alike(("a", &a), ("other", &other)).is_err());
         assert!(behaves_alike(("none", "x\n"), ("none", "x\n")).is_err());
     }

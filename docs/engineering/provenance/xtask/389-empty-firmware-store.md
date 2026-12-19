@@ -14,7 +14,7 @@
 - **Toolchain requirements:** unchanged.
 - **Code review:** no person has reviewed it.
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
-- **Test evidence:** owed. The turn on the development Mac and the CI runs are recorded here when they have run.
+- **Test evidence:** owed. The turn on the development Mac and the CI runs are recorded here when they have run. The comparison of two starts, `came_to` and `alike` in `src/package_test.rs`, as the Founder session narrowed it after PR 533's run on CI's macOS runner (owner item 441), has the host tests `two_starts_are_alike_but_for_a_check_not_measured_in_one` and `every_check_comes_through_the_verdict_s_parse`.
 - **Known external firmware/data dependencies:** QEMU's own UEFI firmware, as before; and alpha-package's `edk2/edk2-i386-vars.fd`, QEMU 11.1.3's template, which xtask's boots are given where QEMU has none (alpha-package's entry for this item).
 - **Open-source references consulted (§3):** as in alpha-package's entry for this item; nothing more.
 
@@ -25,7 +25,7 @@
 **`package-test`** starts the package from its store twice, each judged as every start is. On a QEMU with a template, the start file is changed to set the template aside. Between the two starts, what the first wrote to its copy is left in `run/`, so the second shows that each start copies the store afresh.
 
 The two are compared with each other, and with the start from QEMU's template where there is one. The comparison is by the Founder session's rule:
-- the lines that say what the checks came to must be alike, or the test fails;
+- the lines that say what the checks came to must be alike, or the test fails, but for a check not measured in one start and passed in the other, which is printed, as information (`alike`, as the Founder session narrowed it under owner item 441);
 - the other lines are compared with those that carry a time set aside, by the rule `carries_a_time` states, and their differences are printed, as information.
 
 Which firmware must start from the store was decided before any run: QEMU's own build, whose template is `edk2-i386-vars.fd`, or a QEMU with no template. On another firmware, as Ubuntu's `ovmf`, the starts are reporting only. After the starts, and only then, the store must have QEMU 11.1.3's SHA-256, so that a store changed on purpose is caught by a start that stops, not by the hash alone. Last, a planted firmware code one block longer than the 4 MB layout's must be refused, in the HCI Architect's words, with its length and QEMU's version.

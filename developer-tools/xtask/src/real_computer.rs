@@ -19,10 +19,14 @@
 //! - Enter ends it ([`enter`]): Enter, typed through QEMU's second monitor at the second key line, and the
 //!   firmware's own lines well before the wait could have run out ([`ENTER_DEADLINE`]);
 //! - the wait runs out ([`waits`]): with no key, nothing comes after the key lines for [`NOTHING_FOR`], then
-//!   the firmware's lines by [`BACK_BY`], with no reset and one start of the loader.
+//!   the firmware's lines by [`BACK_BY`], and it is watched to [`WAITS_QUIET`], 120 s past the latest return,
+//!   with no reset and one start of the loader. The loader arms the watchdog for 360 s in place of the disarm
+//!   (review (d), design B), and the boot manager must disable it on the return (UEFI 2.11 §3.1.2): a reset in
+//!   that watch shows it did not. The watch costs 110 s more than the 340 s before it.
 //!
-//! Their controls, a loader that does not disarm the watchdog, one without the `Reset` and one without its timer
-//! event, are loaders edited by hand, each run once and recorded with TASKS item 384.
+//! Their controls (W1 to W4: no arm, a spin after the wait, no `Reset`, no timer event) are plants in the loader,
+//! each booted once with this command and restored, by lane A's script c8w on a committed tree, and recorded
+//! with TASKS item 384.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -114,9 +118,10 @@ const NOTHING_FOR: Duration = Duration::from_secs(295);
 /// session's bound).
 const BACK_BY: Duration = Duration::from_secs(330);
 
-/// How long [`waits`] reads on after the key lines: past [`BACK_BY`], so a line that comes after it is seen
-/// as late, not missed.
-const WAITS_QUIET: Duration = Duration::from_secs(340);
+/// How long [`waits`] reads on after the key lines: [`BACK_BY`] and 120 s more (review (d), design B), so a
+/// line that comes after [`BACK_BY`] is seen as late, not missed, and even the latest return is watched for
+/// the loader's watchdog, armed for 360 s, past its 300 s wait and 60 s more: a reset in it fails the boot.
+const WAITS_QUIET: Duration = Duration::from_secs(450);
 
 /// Where the loader for a real computer is built, apart from every other build.
 pub(crate) fn target() -> PathBuf {
@@ -181,10 +186,11 @@ pub(crate) fn boot(base: &Settings) -> Result {
     run_scenario(&waits(&old, named), &kernel, &old, None)
         .map_err(|e| format!("boot-loader-wait: {e}"))?;
     println!(
-        "xtask: boot-loader-wait passed: the loader for a real computer refused a processor without {named} and wrote its key lines under the reason; a key typed before it started did not end its wait in {} s; Enter ended it at once and the firmware went on; and with no key nothing came for {} s, then the firmware's own lines by {} s, with no reset and one start of the loader, in {:.0} s",
+        "xtask: boot-loader-wait passed: the loader for a real computer refused a processor without {named} and wrote its key lines under the reason; a key typed before it started did not end its wait in {} s; Enter ended it at once and the firmware went on; and with no key nothing came for {} s, then the firmware's own lines by {} s, with no reset and one start of the loader to {} s, in {:.0} s",
         EARLY_QUIET.as_secs(),
         NOTHING_FOR.as_secs(),
         BACK_BY.as_secs(),
+        WAITS_QUIET.as_secs(),
         began.elapsed().as_secs_f64()
     );
     Ok(())
@@ -280,7 +286,13 @@ fn waits(settings: &Settings, named: &'static str) -> Scenario {
 /// Returns the lines after the key lines that are not blank.
 fn record(done: &Completed) -> Result<Vec<&str>> {
     if done.exited {
-        return Err("QEMU exited by itself: under -no-reboot that is the machine resetting".into());
+        return Err(match done.quiet_before_exit {
+            Some(quiet) => format!(
+                "QEMU exited by itself {:.0} s after its last output: under -no-reboot that is the machine resetting",
+                quiet.as_secs_f64()
+            ),
+            None => "QEMU exited by itself: under -no-reboot that is the machine resetting".into(),
+        });
     }
     let starts = done.serial.matches(LOADER_BANNER).count();
     if starts != 1 {
@@ -380,13 +392,43 @@ mod tests {
         assert!(!KEY_LINES.iter().any(|line| line.contains(LOADER_BANNER)));
     }
 
-    /// The bounds as the Founder session set them, and each boot's quiet time past what it waits for.
+    /// The bounds as the Founder session set them, and each boot's quiet time past what it waits for: the
+    /// no-key boot's watch outlasts even the latest return by the loader's arm past its wait (W, read from
+    /// `ending.rs`, less the 300 s wait) and 60 s more (review (d), design B).
     #[test]
     fn the_bounds() {
         assert_eq!(NOTHING_FOR, Duration::from_secs(295));
         assert_eq!(BACK_BY, Duration::from_secs(330));
         assert!(WAITS_QUIET > BACK_BY);
         assert!(ENTER_DEADLINE < Duration::from_secs(300));
+        let path = "boot/uefi/src/ending.rs";
+        let source = std::fs::read_to_string(crate::repo_root().join(path)).expect(path);
+        let wait = |name: &str| -> u64 {
+            let line = source
+                .lines()
+                .find(|line| line.starts_with(&format!("pub const {name}: u64 = ")))
+                .unwrap_or_else(|| panic!("{path} has no {name}"));
+            let value = line.rsplit(' ').next().expect("a value");
+            value.trim_end_matches(';').parse().expect("seconds")
+        };
+        let (armed, key_wait) = (wait("WAIT_WATCHDOG_SECONDS"), wait("KEY_WAIT_SECONDS"));
+        assert_eq!((armed, key_wait), (360, 300));
+        assert!(WAITS_QUIET >= BACK_BY + Duration::from_secs(armed - key_wait + 60));
+    }
+
+    /// A reset during the no-key boot's watch, after the firmware's lines came in time, fails it, and
+    /// says how long after QEMU's last output the reset came.
+    #[test]
+    fn a_reset_during_the_watch_fails_with_its_time() {
+        let back = format!("{}{} Boot0002: Unsupported\n", refusal(), FIRMWARE_AFTER[0]);
+        let mut reset = done(back, Some(Duration::from_secs(301)));
+        reset.exited = true;
+        reset.quiet_before_exit = Some(Duration::from_secs(59));
+        let error = ran_out(&reset).expect_err("a reset passed");
+        assert!(
+            error.to_string().contains("59 s after its last output"),
+            "{error}"
+        );
     }
 
     fn done(serial: String, after: Option<Duration>) -> Completed {

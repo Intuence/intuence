@@ -532,6 +532,29 @@ mod tests {
         assert_eq!(calls(&s, Kind::Record), today(&["a line\n", "next\n"]));
     }
 
+    /// The reverse (review (d) of TASKS item 384, Part 3): a record device that fails makes the write
+    /// fail, and the screen is still written, line after line.
+    #[test]
+    fn a_failing_record_fails_the_write_and_the_screens_are_still_written() {
+        let mut s: Split<Fake> = Split::new();
+        assert!(
+            s.add(
+                Kind::Record,
+                80,
+                Fake {
+                    fail: true,
+                    ..Fake::default()
+                }
+            )
+            .is_ok()
+        );
+        assert!(s.add(Kind::Screen, 80, Fake::default()).is_ok());
+        assert!(writeln!(s, "a line").is_err());
+        assert!(writeln!(s, "next").is_err());
+        assert_eq!(calls(&s, Kind::Screen), ["out a line\r\n", "out next\r\n"]);
+        assert_eq!(calls(&s, Kind::Record), today(&["a line\n", "next\n"]));
+    }
+
     #[test]
     fn at_most_max_instances_devices() {
         let mut s: Split<Fake> = Split::new();

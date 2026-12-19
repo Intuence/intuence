@@ -20,9 +20,12 @@
 //! would be faking that answer in plain sight.
 //!
 //! This is the development snapshot's ending, for QEMU. A build for a real computer (the loader's
-//! `intuence_real_computer` cfg, set by no build yet) writes [`KEY_LINES`] instead, waits for a key or
+//! `intuence_real_computer` cfg, set by no build yet) never disarms the watchdog: it arms it for
+//! [`WAIT_WATCHDOG_SECONDS`], past its wait, writes [`KEY_LINES`], waits for a key or
 //! [`KEY_WAIT_SECONDS`] ([`close_and_wait`]), and then returns, so the firmware can try its other boot
-//! options (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it, owner item 440).
+//! options; the boot manager disables the watchdog when it gets control back (§3.1.2). A panic ends
+//! there by [`panic_close`]. If anything holds the loader after the arm, the watchdog resets the
+//! machine (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it, owner item 440).
 //! On an unattended computer that records nothing from its serial port, the reason then leaves the
 //! screen and is lost: a stated limit.
 #![forbid(unsafe_code)]
@@ -34,6 +37,8 @@ use crate::uefi::Status;
 /// The code the loader gives `SetWatchdogTimer` when it disables the timer: 0x0001_0000, one of the
 /// loader's own, since UEFI 2.11 §7.5.1 reserves 0x0000 to 0xFFFF for the firmware, and a strict
 /// firmware could refuse one of those from an image. With a timeout of 0 nothing is logged under it.
+/// A build for a real computer arms the timer with it too ([`WAIT_WATCHDOG_SECONDS`]), and the
+/// firmware logs it if that timer runs out.
 pub const DISARM_CODE: u64 = 0x0001_0000;
 
 // The code is outside the firmware's range, as its comment says.
@@ -191,11 +196,98 @@ pub const KEY_LINES: [&str; 2] = [
 
 /// How long a build for a real computer waits for a key before it goes back to the firmware: 300
 /// seconds, the 5 minutes [`KEY_LINES`] names (the Founder session's revision of Amendment 9, owner
-/// item 440). The watchdog is disarmed first, so nothing resets the machine meanwhile.
+/// item 440). The watchdog is armed first for [`WAIT_WATCHDOG_SECONDS`], so the wait ends before it.
 pub const KEY_WAIT_SECONDS: u64 = 300;
 
 /// [`KEY_WAIT_SECONDS`] in the 100 ns units of `SetTimer` (UEFI 2.11 §7.1).
 pub const KEY_WAIT_100NS: u64 = KEY_WAIT_SECONDS * 10_000_000;
+
+/// What a build for a real computer arms the watchdog for, in place of the disarm: the wait and 60
+/// seconds more, 360 (review (d) of TASKS item 384, design B, accepted by the Founder session under
+/// owner item 440). The wait ends first, at a key or its own timer, and the boot manager disables
+/// the watchdog when the loader goes back to it (UEFI 2.11 §3.1.2, §7.5.1). Anything that holds the
+/// loader after the arm ends in the watchdog's reset.
+pub const WAIT_WATCHDOG_SECONDS: u64 = 360;
+
+// The watchdog outlasts the wait by a minute at least.
+const _: () = assert!(WAIT_WATCHDOG_SECONDS >= KEY_WAIT_SECONDS + 60);
+
+/// That `SetWatchdogTimer(`[`WAIT_WATCHDOG_SECONDS`]`, …)` answered so that a build for a real computer
+/// may wait: made only by [`armed`], from that answer.
+///
+/// ```
+/// // The one way to get one: from the call's answer.
+/// use intuence_boot_uefi::{ending::armed, uefi::Status};
+/// assert!(armed(Some(Status::SUCCESS)).is_some());
+/// ```
+///
+/// ```compile_fail
+/// // Nothing outside this module makes one: dropping the call would mean faking its answer.
+/// let _ = intuence_boot_uefi::ending::ArmedForWait(());
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct ArmedForWait(());
+
+/// The token for what `SetWatchdogTimer(`[`WAIT_WATCHDOG_SECONDS`]`, …)` returned, or `None` where it
+/// gives none: where it could not be called, or answered anything but `EFI_SUCCESS` or
+/// `EFI_UNSUPPORTED`. `EFI_UNSUPPORTED` means the system has no watchdog (§7.5.1): the wait goes on, and
+/// its own timer ends it, but [`Watchdog::after`] records it as a call that failed.
+pub const fn armed(answer: Option<Status>) -> Option<ArmedForWait> {
+    match answer {
+        Some(Status::SUCCESS) | Some(Status::UNSUPPORTED) => Some(ArmedForWait(())),
+        _ => None,
+    }
+}
+
+/// What the loader's own `SetWatchdogTimer` calls left, for a panic's closing line in a build for a
+/// real computer ([`panic_close`]). The loader keeps it as a byte, stored right after each call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Watchdog {
+    /// No call of the loader's was made: the boot manager's watchdog runs as it armed it (§3.1.2).
+    Untouched = 0,
+    /// The loader's arm answered `EFI_SUCCESS`: the watchdog runs for [`WAIT_WATCHDOG_SECONDS`].
+    Armed = 1,
+    /// A call answered anything but `EFI_SUCCESS`, `EFI_UNSUPPORTED` included: no watchdog is known.
+    Failed = 2,
+}
+
+impl Watchdog {
+    /// The record after a call that answered `answer`.
+    pub const fn after(answer: Status) -> Self {
+        match answer {
+            Status::SUCCESS => Self::Armed,
+            _ => Self::Failed,
+        }
+    }
+
+    /// The record kept as `byte`: anything but the two known values is a call that failed.
+    pub const fn from_byte(byte: u8) -> Self {
+        match byte {
+            0 => Self::Untouched,
+            1 => Self::Armed,
+            _ => Self::Failed,
+        }
+    }
+
+    /// Whether a watchdog is known to run, so that the machine restarts by itself.
+    pub const fn restarts(self) -> bool {
+        matches!(self, Self::Untouched | Self::Armed)
+    }
+}
+
+/// The line a panic in a build for a real computer writes last where a watchdog is known to run, so
+/// that the machine restarts by itself within 6 minutes: the loader's arm, or the boot manager's
+/// (TASKS item 384, review (d)). Worded by the HCI Architect session and accepted by the Founder
+/// session (owner item 440), with no `intuence-boot: ` before it.
+pub const RESTART: &str =
+    "This start has stopped. The computer will restart by itself within 6 minutes.";
+
+/// The line a panic in a build for a real computer writes last where no watchdog is known to run: a
+/// call of the loader's answered anything but `EFI_SUCCESS`. Worded by the HCI Architect session and
+/// accepted by the Founder session (owner item 440), with no `intuence-boot: ` before it.
+pub const BY_HAND: &str =
+    "This start has stopped. Nothing more will happen: turn the computer off and on.";
 
 /// What a wait for a key ended in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,15 +310,16 @@ pub trait Keyboard {
     fn wait(&mut self, timeout_100ns: u64) -> Option<Waited>;
 }
 
-/// Writes [`KEY_LINES`] under the reason that `said` shows was written, once `disarmed` shows that
-/// nothing is left to reset the machine, and waits for a key or [`KEY_WAIT_SECONDS`] on `keyboard`.
+/// Writes [`KEY_LINES`] under the reason that `said` shows was written, once `armed` shows that the
+/// watchdog was armed past the wait, or that there is none, and waits for a key or
+/// [`KEY_WAIT_SECONDS`] on `keyboard`.
 ///
 /// The keys typed before are discarded first, and the lines are written only if that worked, so the
 /// screen never asks for a key that cannot end the wait. `None` if the keyboard cannot be used or the
 /// wait failed: the caller then writes [`HAND_BACK`] and goes back to the firmware at once.
 ///
 /// ```compile_fail
-/// // Not without a `Disarmed`, which only `ending` makes.
+/// // Not without an `ArmedForWait`, which only `armed` makes.
 /// use intuence_boot_uefi::ending::{Said, Waited, Keyboard, close_and_wait};
 /// struct K;
 /// impl Keyboard for K {
@@ -240,10 +333,10 @@ pub trait Keyboard {
 pub fn close_and_wait(
     out: &mut impl fmt::Write,
     said: &Said,
-    disarmed: &Disarmed,
+    armed: &ArmedForWait,
     keyboard: &mut impl Keyboard,
 ) -> Option<Waited> {
-    let (Said(()), Disarmed(())) = (said, disarmed);
+    let (Said(()), ArmedForWait(())) = (said, armed);
     if !keyboard.discard() {
         return None;
     }
@@ -251,6 +344,62 @@ pub fn close_and_wait(
         let _ = writeln!(out, "{line}");
     }
     keyboard.wait(KEY_WAIT_100NS)
+}
+
+/// What a panic's ending calls in a build for a real computer ([`panic_close`]): in the loader, the
+/// system table and its boot services validated again, `SetWatchdogTimer`, the firmware's keyboard and
+/// `Exit` (UEFI 2.11 §7.5.1, §12.3, §7.4.5); in the host tests, a fake.
+pub trait PanicFirmware {
+    /// The keyboard the wait uses.
+    type Keys: Keyboard;
+    /// What the loader's own watchdog calls left before the panic, from its record.
+    fn before(&self) -> Watchdog;
+    /// Arms the watchdog for `seconds`, and records the answer at once; `None` where no call could
+    /// be made, as when the tables did not validate again.
+    fn arm(&mut self, seconds: u64) -> Option<Status>;
+    /// The firmware's keyboard, where the tables validated again.
+    fn keyboard(&mut self) -> Option<&mut Self::Keys>;
+    /// Whether `Exit` can be called: the tables validated again, and the image handle and the
+    /// table's `Exit` are not null.
+    fn exit_callable(&self) -> bool;
+    /// `Exit` with `EFI_ABORTED`. It returns only where the firmware refused it.
+    fn exit(&mut self);
+}
+
+/// How a panic ends in a build for a real computer, under its words if they were written (`said`)
+/// (TASKS item 384, review (d), design B): the watchdog armed for [`WAIT_WATCHDOG_SECONDS`] where the
+/// tables validated again; the key lines and the wait, as a refusal has them, where the arm gave its
+/// token and the words were written; `Exit`, with [`HAND_BACK`] before it only where no wait was had.
+/// It returns only where `Exit` cannot be called or was refused, and then writes one closing line
+/// before the caller spins: [`RESTART`] where a watchdog is known to run (the loader's arm, or the boot
+/// manager's, untouched), and [`BY_HAND`] where none is.
+pub fn panic_close(
+    out: &mut impl fmt::Write,
+    said: Option<&Said>,
+    firmware: &mut impl PanicFirmware,
+) {
+    let mut watchdog = firmware.before();
+    let mut token = None;
+    if let Some(answer) = firmware.arm(WAIT_WATCHDOG_SECONDS) {
+        watchdog = Watchdog::after(answer);
+        token = armed(Some(answer));
+    }
+    let waited = match (said, &token, firmware.keyboard()) {
+        (Some(said), Some(token), Some(keys)) => close_and_wait(out, said, token, keys),
+        _ => None,
+    };
+    if firmware.exit_callable() {
+        if waited.is_none() {
+            let _ = writeln!(out, "{HAND_BACK}");
+        }
+        firmware.exit();
+    }
+    let last = if watchdog.restarts() {
+        RESTART
+    } else {
+        BY_HAND
+    };
+    let _ = writeln!(out, "{last}");
 }
 
 #[cfg(test)]
@@ -263,6 +412,11 @@ mod tests {
             panic!("SetWatchdogTimer's success did not end in staying");
         };
         disarmed
+    }
+
+    /// An `ArmedForWait`, as a build for a real computer gets one: from `armed`, on the arm's success.
+    fn armed_for_wait() -> ArmedForWait {
+        armed(Some(Status::SUCCESS)).expect("SetWatchdogTimer's success gave no token")
     }
 
     /// A console that refuses every line, as a broken one would.
@@ -397,6 +551,205 @@ mod tests {
         }
         assert_eq!(KEY_WAIT_SECONDS, 300);
         assert_eq!(KEY_WAIT_100NS, 3_000_000_000);
+        assert_eq!(WAIT_WATCHDOG_SECONDS, 360);
+    }
+
+    /// The panic's two closing lines as the HCI Architect session wrote them, in one row each: 77 and
+    /// 79 columns, plain ASCII, none beginning as the loader's own lines do, so the record's last
+    /// prefixed line stays the panic's words.
+    #[test]
+    fn the_panic_s_closing_lines_widths_and_characters() {
+        assert_eq!([RESTART.len(), BY_HAND.len()], [77, 79]);
+        for line in [RESTART, BY_HAND] {
+            assert!(line.bytes().all(|b| (0x20..0x7F).contains(&b)), "{line}");
+            assert!(!line.contains("intuence"), "{line}");
+            assert!(line.starts_with("This start has stopped. "), "{line}");
+        }
+    }
+
+    /// The arm's token and its record: `EFI_UNSUPPORTED` lets the wait go on, and is recorded as a
+    /// call that failed, so a panic after it writes the by-hand line.
+    #[test]
+    fn the_arm_s_answer_gives_the_token_and_the_record() {
+        assert_eq!(armed(Some(Status::SUCCESS)), Some(ArmedForWait(())));
+        assert_eq!(armed(Some(Status::UNSUPPORTED)), Some(ArmedForWait(())));
+        assert_eq!(armed(Some(Status::DEVICE_ERROR)), None);
+        assert_eq!(armed(None), None);
+        assert_eq!(Watchdog::after(Status::SUCCESS), Watchdog::Armed);
+        assert_eq!(Watchdog::after(Status::UNSUPPORTED), Watchdog::Failed);
+        assert_eq!(Watchdog::after(Status::DEVICE_ERROR), Watchdog::Failed);
+        for record in [Watchdog::Untouched, Watchdog::Armed, Watchdog::Failed] {
+            assert_eq!(Watchdog::from_byte(record as u8), record);
+        }
+        assert_eq!(Watchdog::from_byte(7), Watchdog::Failed);
+        assert!(Watchdog::Untouched.restarts() && Watchdog::Armed.restarts());
+        assert!(!Watchdog::Failed.restarts());
+    }
+
+    /// The firmware as a panic's ending sees it: a record of the calls, and the answers it was told to
+    /// give.
+    struct Firmware {
+        calls: Vec<String>,
+        before: Watchdog,
+        arm: Option<Status>,
+        keys: Option<Fake>,
+        exit_callable: bool,
+    }
+
+    impl Firmware {
+        /// Tables that validated again, an arm that succeeded, a key, and `Exit` that can be called.
+        fn usable() -> Self {
+            Self {
+                calls: Vec::new(),
+                before: Watchdog::Untouched,
+                arm: Some(Status::SUCCESS),
+                keys: Some(Fake {
+                    discard: true,
+                    wait: Some(Waited::Key),
+                    ..Fake::default()
+                }),
+                exit_callable: true,
+            }
+        }
+
+        /// Tables that no longer validate: no call can be made.
+        fn gone(before: Watchdog) -> Self {
+            Self {
+                calls: Vec::new(),
+                before,
+                arm: None,
+                keys: None,
+                exit_callable: false,
+            }
+        }
+    }
+
+    impl PanicFirmware for Firmware {
+        type Keys = Fake;
+        fn before(&self) -> Watchdog {
+            self.before
+        }
+        fn arm(&mut self, seconds: u64) -> Option<Status> {
+            if self.arm.is_some() {
+                self.calls.push(format!("arm {seconds}"));
+            }
+            self.arm
+        }
+        fn keyboard(&mut self) -> Option<&mut Fake> {
+            self.keys.as_mut()
+        }
+        fn exit_callable(&self) -> bool {
+            self.exit_callable
+        }
+        fn exit(&mut self) {
+            self.calls.push("exit".into());
+        }
+    }
+
+    /// The panic's words, written as the panic handler writes them.
+    fn words(out: &mut String) -> Said {
+        Said::write(
+            out,
+            format_args!("\nintuence-boot: panic: {}", "at a place"),
+        )
+        .expect("written")
+    }
+
+    /// The lines after the panic's words.
+    fn after_words(out: &str) -> Vec<&str> {
+        out.lines().skip(2).collect()
+    }
+
+    /// Design B's ending: the arm for 360 s, the key lines, `Exit`; refused, so the restart line, and
+    /// no second arm: the wait's own arm still runs.
+    #[test]
+    fn a_panic_arms_waits_and_exits_and_after_a_refused_exit_says_it_restarts() {
+        let mut out = String::new();
+        let said = words(&mut out);
+        let mut firmware = Firmware::usable();
+        panic_close(&mut out, Some(&said), &mut firmware);
+        assert_eq!(firmware.calls, ["arm 360", "exit"]);
+        let keys = firmware.keys.expect("a keyboard");
+        assert_eq!(keys.calls, ["discard", "wait 3000000000"]);
+        assert_eq!(after_words(&out), [KEY_LINES[0], KEY_LINES[1], RESTART]);
+    }
+
+    /// An arm that answered `EFI_UNSUPPORTED`: no watchdog. The wait still goes on, but after a refused
+    /// `Exit` the line is the by-hand line, never the restart line.
+    #[test]
+    fn with_no_watchdog_a_panic_says_to_restart_by_hand() {
+        let mut out = String::new();
+        let said = words(&mut out);
+        let mut firmware = Firmware {
+            arm: Some(Status::UNSUPPORTED),
+            ..Firmware::usable()
+        };
+        panic_close(&mut out, Some(&said), &mut firmware);
+        assert_eq!(firmware.calls, ["arm 360", "exit"]);
+        assert_eq!(after_words(&out), [KEY_LINES[0], KEY_LINES[1], BY_HAND]);
+    }
+
+    /// A wait that failed: the hand-back line before `Exit`, then, `Exit` refused, the restart line.
+    #[test]
+    fn a_failed_wait_hands_back_before_exit() {
+        let mut out = String::new();
+        let said = words(&mut out);
+        let mut firmware = Firmware {
+            keys: Some(Fake {
+                discard: true,
+                ..Fake::default()
+            }),
+            ..Firmware::usable()
+        };
+        panic_close(&mut out, Some(&said), &mut firmware);
+        assert_eq!(firmware.calls, ["arm 360", "exit"]);
+        assert_eq!(
+            after_words(&out),
+            [KEY_LINES[0], KEY_LINES[1], HAND_BACK, RESTART]
+        );
+    }
+
+    /// `Exit` that cannot be called: no hand-back line, since the firmware's lines will not follow.
+    #[test]
+    fn with_no_exit_a_panic_waits_and_says_it_restarts() {
+        let mut out = String::new();
+        let said = words(&mut out);
+        let mut firmware = Firmware {
+            exit_callable: false,
+            ..Firmware::usable()
+        };
+        panic_close(&mut out, Some(&said), &mut firmware);
+        assert_eq!(firmware.calls, ["arm 360"]);
+        assert_eq!(after_words(&out), [KEY_LINES[0], KEY_LINES[1], RESTART]);
+    }
+
+    /// Tables that no longer validate: no call at all, and the line by what the loader's earlier calls
+    /// left. A refusal's arm, or the boot manager's watchdog untouched, restarts the machine; a call
+    /// that failed leaves nothing known, so the by-hand line, and no arm.
+    #[test]
+    fn with_no_tables_the_line_is_the_record_s() {
+        for (before, last) in [
+            (Watchdog::Armed, RESTART),
+            (Watchdog::Untouched, RESTART),
+            (Watchdog::Failed, BY_HAND),
+        ] {
+            let mut out = String::new();
+            let said = words(&mut out);
+            let mut firmware = Firmware::gone(before);
+            panic_close(&mut out, Some(&said), &mut firmware);
+            assert!(firmware.calls.is_empty(), "{before:?}");
+            assert_eq!(after_words(&out), [last], "{before:?}");
+        }
+    }
+
+    /// Words the console refused: no key lines and no wait, but `Exit` and, refused, the closing line.
+    #[test]
+    fn with_no_words_a_panic_does_not_wait() {
+        let mut out = String::new();
+        let mut firmware = Firmware::usable();
+        panic_close(&mut out, None, &mut firmware);
+        assert_eq!(firmware.calls, ["arm 360", "exit"]);
+        assert_eq!(out, format!("{HAND_BACK}\n{RESTART}\n"));
     }
 
     /// A keyboard that records what was asked of it, and answers as it was told to.
@@ -437,7 +790,7 @@ mod tests {
             let waited = close_and_wait(
                 &mut out,
                 refusal.said().expect("written"),
-                &disarmed(),
+                &armed_for_wait(),
                 &mut keys,
             );
             assert_eq!(waited, Some(answer));
@@ -459,7 +812,7 @@ mod tests {
         let said = Said::write(&mut out, format_args!("intuence-boot: a reason")).expect("written");
         let mut keys = Fake::default();
         assert_eq!(
-            close_and_wait(&mut out, &said, &disarmed(), &mut keys),
+            close_and_wait(&mut out, &said, &armed_for_wait(), &mut keys),
             None
         );
         assert_eq!(keys.calls, ["discard"]);
@@ -476,7 +829,7 @@ mod tests {
             ..Fake::default()
         };
         assert_eq!(
-            close_and_wait(&mut out, &said, &disarmed(), &mut keys),
+            close_and_wait(&mut out, &said, &armed_for_wait(), &mut keys),
             None
         );
         assert_eq!(keys.calls, ["discard", "wait 3000000000"]);

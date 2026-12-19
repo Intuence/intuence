@@ -29,7 +29,12 @@ impl Instance {
     ///
     /// `protocol` must be null or point to a live `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL` instance, from a
     /// validated system table or from `HandleProtocol` on a console device's handle, and the
-    /// returned value must only be used on the boot processor while boot services are active.
+    /// returned value must only be used on the boot processor while boot services are active, and
+    /// while the instance stays live. `HandleProtocol` gives no hold on its interface (UEFI 2.11
+    /// §7.3.7, §7.3.9): one from it is used only during the loader's own run, before any wait, which
+    /// relies on its device not being removed then (review (d) of TASKS item 384, I-1, a stated
+    /// limit); after a wait the loader writes through the system table's instance alone
+    /// ([`Consoles::unsplit`]).
     pub unsafe fn new(protocol: *mut SimpleTextOutputProtocol) -> Option<Self> {
         if protocol.is_null() || !protocol.is_aligned() {
             return None;
@@ -187,6 +192,15 @@ impl Consoles {
     /// Whether the lines go to the devices apart.
     pub fn is_split(&self) -> bool {
         self.split.is_some()
+    }
+
+    /// From now on, through the firmware's console output alone, as before [`Consoles::split`]: the
+    /// devices apart are let go with no call to any of them, so nothing still gathered for a screen is
+    /// written. A build for a real computer calls it after its wait, which can last 5 minutes, since a
+    /// device found through `HandleProtocol` gives the loader no hold on it (review (d) of TASKS item
+    /// 384, I-1).
+    pub fn unsplit(&mut self) {
+        self.split = None;
     }
 
     /// The firmware status of the last failed call, if any: the console output's, or the first

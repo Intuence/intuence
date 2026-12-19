@@ -440,7 +440,7 @@ Close this window, or leave full screen. The start file then says what to do.
 This start has stopped, for the reason above. The firmware's own lines follow.
 ```
 
-None has `intuence-boot: ` before it, and nothing comes between the reason and them. So the record's last line of the loader's own is still the reason, which the start files quote (TASKS item 374), and they hold no stop line's words.
+None has `intuence-boot: ` before it, and nothing comes between the reason and them in the record, and on a screen the console does not split (TASKS item 386's section below) (clause added 2026-12-19 with TASKS item 386). So the record's last line of the loader's own is still the reason, which the start files quote (TASKS item 374), and they hold no stop line's words.
 
 - **Every refusal has written its reason.** The loader makes a refusal only through the function that writes its line, and writes the closing lines only under a line already written. Seven paths returned a status with no line before; each now says why.
 - **The closing lines come only after the disarm.** Writing them takes a `Disarmed`, which only the function that reads `SetWatchdogTimer`'s answer makes, on success or "unsupported". Dropping the call would mean faking its answer in plain sight. This is how the watchdog's disarm is held, by construction and not by a boot: under `cli; hlt` a firmware whose watchdog is a timer event cannot fire it, so no boot under QEMU can show a lost disarm (the coordinating session's ruling, accepted by the Founder session under owner item 440).
@@ -506,21 +506,47 @@ So a loader that stayed without disarming it would be reset, refuse again, and d
 - `boot/uefi/src/protocols.rs`: `SetWatchdogTimer`'s type.
 - `developer-tools/xtask/src/alpha.rs`, one dispatch line in xtask's `main.rs`, and `package.yml`'s step.
 
-### Revision of Amendment 9 (Accepted, 2026-12-19, by the Founder session under item 440): a build for a real computer waits for a key or 5 minutes, then returns
+### Revision of Amendment 9 (Accepted, 2026-12-19, by the Founder session under item 440; its watchdog step revised on 2026-12-19 under item 440, after review (d)): a build for a real computer waits for a key or 5 minutes, then returns
 
-*Accepted by the Founder session under owner item 440 on 2026-12-19, with the plan of TASKS items 384 and 386 and the Founder session's three additions to it. Built by TASKS item 384, under QEMU only. No build sets its cfg yet.*
+*Accepted by the Founder session under owner item 440 on 2026-12-19, with the plan of TASKS items 384 and 386 and
+the Founder session's three additions to it. Its watchdog step was revised by the Founder session under owner item
+440 on 2026-12-19, after the independent review (d) of C2. Built by TASKS item 384, under QEMU only. No build sets
+its cfg yet.*
 
 **What changes, in a build for a real computer only.** The loader takes a cfg, `intuence_real_computer`.
-- **Without it, nothing above changes.** Every build, Alpha 1's included, still holds as Amendment 9 says.
+- **Without it, nothing above changes.** Every build, Alpha 1's included, disarms the watchdog and holds as
+  Amendment 9 says.
+- **With it, the loader never disarms the watchdog.** Where Amendment 9 disarms, it arms it for the wait plus 60
+  seconds, 360 s, with its own code (UEFI 2.11 §7.5.1, printed p205).
 - **With it, a refusal ends so:**
-  1. Its reason is written, and the watchdog is disarmed, as in steps 1 and 2 above.
-  2. If the disarm returned `EFI_SUCCESS` or `EFI_UNSUPPORTED` and the reason was written, the loader discards any key already typed: the text input protocol's `Reset`, with extended verification off (UEFI 2.11 §12.3).
+  1. Its reason is written, as in step 1 above, and the watchdog is armed for 360 s.
+  2. If the arm returned `EFI_SUCCESS` or `EFI_UNSUPPORTED` and the reason was written, the loader discards any key
+     already typed: the text input protocol's `Reset`, with extended verification off (§12.3).
   3. It writes two key lines under the reason, in the place of the closing lines.
-  4. It waits for a key or 300 seconds, whichever comes first. It does so with `WaitForEvent` on two events: the keyboard's `WaitForKey`, and a timer event of its own, set once for 300 s relative (`CreateEvent`, `SetTimer`; §7.1). A key is read and dropped (`ReadKeyStroke`). The timer event is closed either way.
-  5. It returns the refusal's status, so the boot manager tries its next boot option (§3.1.1).
-- **If the keyboard, or any of those services, is missing or fails,** the loader writes the hand-back line and returns at once, as in step 4 above. A keyboard that cannot be reset gets no key lines, so the hand-back line comes right under the reason.
-- **A panic before `ExitBootServices`,** in such a build, writes its words and the key lines, waits the same way, and then calls `Exit` with `EFI_ABORTED` (§7.4.5). It cannot return from the entry point.
-  - For that, the panic handler keeps the image handle and the system table, whose keyboard and boot services it validates again.
+  4. It waits for a key or 300 seconds, whichever comes first, with `WaitForEvent` on two events: the keyboard's
+     `WaitForKey`, and a timer event of its own, set once for 300 s relative (`CreateEvent`, `SetTimer`; §7.1). A
+     key is read and dropped (`ReadKeyStroke`). The timer event is closed either way.
+  5. From here on it writes only through the system table's console output, never through a device it found itself.
+     It returns the refusal's status, so the boot manager tries its next boot option (§3.1.1). The boot manager
+     then disables the watchdog, as it must when a boot option returns (§3.1.2; §7.5.1).
+- **If the keyboard, or any of those services, is missing or fails,** the loader writes the hand-back line, through
+  the system table's console output, and returns at once. A keyboard that cannot be reset gets no key lines, so in
+  the record the hand-back line comes right under the reason (on a screen, see TASKS item 386's section).
+- **A panic before `ExitBootServices`,** in such a build:
+  1. The panic handler writes the panic's words.
+  2. It validates the system table and its boot services again.
+  3. If they validate, it arms the watchdog for 360 s.
+  4. Under the words, if the arm answered as in step 2 above, it writes the key lines and waits the same way.
+  5. It calls `Exit` with `EFI_ABORTED` (§7.4.5) where `Exit` can be called: the image handle and the table's `Exit`
+     non-null. It writes the hand-back line before `Exit` only where the wait could not be had.
+  6. Where `Exit` cannot be called or is refused, it writes one closing line and then spins:
+     - "This start has stopped. The computer will restart by itself within 6 minutes." where a watchdog is known to be armed: its own arm of 360 s, made now or by a refusal before;
+       or, where no call of the loader's was made, the boot manager's 5 minutes (§3.1.2);
+     - "This start has stopped. Nothing more will happen: turn the computer off and on." where a call of the loader's to `SetWatchdogTimer` answered anything but `EFI_SUCCESS`
+       (`EFI_UNSUPPORTED` included): nothing is known to restart the machine.
+  - For that, the handler keeps the image handle and the system table, and a record of the loader's own watchdog
+    calls (armed, or a call failed, `EFI_UNSUPPORTED` included), stored right after each call. Only "armed" counts
+    as a watchdog that will restart the machine.
   - It gets no device's pointers, so its words are not wrapped on a screen (TASKS item 386).
 - **The cfg never goes with the bench cfg:** the loader fails to compile with both.
 
@@ -531,49 +557,130 @@ This start has stopped, for the reason above.
 Press Enter, or wait 5 minutes. The computer then tries its next way to start.
 ```
 
-On a screen, one empty row comes before them. It never reaches the record, and it does not come after a panic.
+**Why the watchdog is armed, not disarmed (the revision of the watchdog step).**
+- The wait ends first: at a key, or at its own 300-s timer. The refusal then returns, or a panic's `Exit` hands back,
+  and the boot manager disables the watchdog (§3.1.2, §7.5.1).
+- If anything holds the loader after the arm (a panic in the ending, a panic with no console left to write to, a
+  firmware call that never returns), the watchdog resets the machine within 360 s of the arm. The disarm, as
+  first accepted, left such a hold in place for good, under key lines promising the next way to start (review (d), I-2).
+- How each hold ends:
 
-**How a build for a real computer is chosen.** By opting in: no build sets the cfg yet, and only `cargo xtask boot-loader-wait`'s boots do. The first build meant for real hardware must set it, and its packaging must check that it did, as a gate.
+| Where the loader is held | What ends it |
+|---|---|
+| a panic before the loader's arm, with no console | the boot manager's 5-minute watchdog |
+| a panic during the run, `Exit` refused or not callable | the loader's arm (360 s), made by the panic ending, or the boot manager's if the tables no longer validate; "This start has stopped. The computer will restart by itself within 6 minutes." |
+| a panic in a refusal's wait | the refusal's arm; "This start has stopped. The computer will restart by itself within 6 minutes." where a console is left |
+| a panic in the panic's own ending | the ending's arm; no line can be written |
+| any of these after a call of the loader's to `SetWatchdogTimer` answered anything but `EFI_SUCCESS` (`EFI_UNSUPPORTED` included) | nothing known; "This start has stopped. Nothing more will happen: turn the computer off and on." where a console is left |
+| after `ExitBootServices` | outside this revision: the watchdog is disabled there (§7.5.1) |
+
+**Why a timeout.** An unattended computer goes on to its next boot option after 5 minutes, not when someone comes:
+the interval of the boot manager's own watchdog (§3.1.2).
+
+**How a build for a real computer is chosen.** By opting in: no build sets the cfg yet, and only `cargo xtask
+boot-loader-wait`'s boots do. The first build meant for real hardware must set it, and its packaging must check that
+it did, as a gate. No build that sets the cfg ships, and no claim rests on one, until TASKS item 395 has passed.
 - The bench gate (F1) lists the only files that may name the cfg or the function that sets it.
 - The reproducible gate (F2) checks that no image but this build's holds the words "Press Enter, or wait 5 minutes."
 
-**Why a timeout.**
-- An unattended computer goes on to its next boot option after 5 minutes, not when someone comes. That is the same interval as the boot manager's own watchdog (§3.1.2).
-- The watchdog stays disarmed: the wait runs with the firmware's interrupts on, and the loader's own timer decides when it ends. If the watchdog were armed, it would reset the machine at the same point, and a reset would refuse again, in a circle.
-
 **Stated limits.**
-- On an unattended computer with no serial record, the reason is gone once the firmware goes on, after 5 minutes.
-- A panic's `Exit` leaves the loader's own allocations unfreed. §7.4.5 puts that on the image, and a refusal's return leaves them today too.
-- After the key lines, a wait that fails writes the hand-back line under them, not right under the reason.
-- A panic's words are not wrapped on a screen, and no empty row comes before its key lines.
-- No usability test of the key lines has been run.
-- No person has reviewed the new unsafe code. A review by a separate AI session, given only the code, the UEFI sections it cites and its invariants, comes before it lands.
+- **Firmware that keeps the watchdog armed** on a boot option's return, against §3.1.2: a refusal is then followed
+  by a reset about 60 s after the return. A refusing first boot option would loop about every 6 minutes. The person
+  still has that minute in the firmware's own menu.
+- **A hold with no console left** (a panic in the panic's own ending, or in a refusal after a memory-map failure,
+  once the panic statics are cleared) ends in the watchdog's reset with no line of its own. The screen keeps the key
+  lines, and after the reset the firmware starts its boot options again from the first.
+- **A device found through `HandleProtocol`** gives the loader no hold on it (§7.3.7, §7.3.9). The loader writes to
+  the console's devices during its own run, before any wait, and relies on none of them being removed then. After a
+  wait it writes only through the system table's console output, which follows the firmware's own changes.
+- **`Exit` leaves** the loader's own allocations unfreed, and any file-system handle open at the panic, the kernel's
+  file among them. §7.4.5 puts both on the image; a refusal's return leaves them today too.
+- **A key is waited for and then not read:** if `WaitForKey` fires and `ReadKeyStroke` then answers `EFI_NOT_READY`,
+  the wait counts as failed, and the hand-back line follows. The specification does not settle whether that can
+  happen. The outcome is the same return.
+- **After the key lines,** a wait that fails writes the hand-back line under them, not right under the reason.
+- **A panic's words** are not wrapped on a screen, and no empty row comes before its key lines.
+- **No boot exercises** a panic's ending or `Exit` in a build with the cfg, and the firmware keyboard's calls have no
+  host test. TASKS item 395 covers both.
+- **After a reset,** the same panic can come again if this boot option is still the first. The firmware menu's key,
+  with which a person can choose another, differs between computers.
+- **No usability test** of the key lines has been run.
+- **No person** has reviewed the new unsafe code. Review (d) was by a separate AI session. Its revision's interdiff
+  goes back to that reviewer.
 
 **Tests.**
-- **Host tests** (`boot/uefi/src/ending.rs`):
-  - the key lines' widths and characters, and the 300 s;
-  - the key lines only under a reason and after the disarm, with compile-fail doctests;
-  - the wait's ends: a key and the timeout, each after the discard and the key lines; a keyboard that cannot be reset, which gets no key lines; and a wait the firmware refused. The last two end with nothing waited, and the loader goes back under the hand-back line.
-- **`cargo xtask boot-loader-wait`:** three boots of the loader built with the cfg, on a processor without AVX2. `package.yml` runs it in a job of its own.
-  - With no key, nothing comes for 295 s, and the firmware's lines come by 330 s, with no reset.
+- **Host tests:**
+  - `boot/uefi/src/ending.rs`:
+    - the key lines' widths and characters, the 300 s and the 360 s;
+    - the key lines only under a reason and after the arm, with compile-fail doctests;
+    - the wait's ends;
+    - the panic's closing line on each of the table's paths, over a fake firmware.
+  - `boot/uefi/src/split.rs`: a failing device fails the write and the others are still written, both ways round.
+- **`cargo xtask boot-loader-wait`:** three boots of the loader built with the cfg, on a processor without AVX2.
+  `package.yml` runs it in a job of its own.
+  - With no key, nothing comes for 295 s, the firmware's lines come by 330 s, and the boot is watched to 450 s with
+    no reset and one start of the loader. That watch is 120 s past the latest return, the arm's 60 s and 60 more. It
+    costs 110 s more than before.
   - Enter, sent after the key lines, gives the firmware's lines at once.
   - A key typed before the loader starts is discarded and does not end the wait.
-- **Controls,** on edited copies of the loader:
-  - with no disarm, QEMU resets at about 5 minutes;
-  - with no `Reset`, the early key ends the wait at once;
-  - with no timer event, nothing returns before 330 s, and the no-key boot fails.
+- **Controls,** each a plant in the loader, booted with `boot-loader-wait` once and restored:
+  - **with no arm,** the boot manager's watchdog resets QEMU before the 300-s wait ends;
+  - **with a spin after the wait,** the loader's arm resets QEMU within 360 s of it;
+  - **with no `Reset`,** the early key ends the wait at once;
+  - **with no timer event,** nothing returns, and the loader's arm resets QEMU about 360 s in.
 
-**Performance cost (ADR-0018 V3).** None, by construction, in every build that exists: no build sets the cfg, and without it nothing of the wait is on a start's path. `refused`'s wait, the panic handler's ending and the module `real_computer` are behind `#[cfg(intuence_real_computer)]`, and `ending::close_and_wait` has no other caller.
-- In a build with the cfg, `refused` waits only after a refusal, and `real_computer::panic_ending` only after a panic before `ExitBootServices`.
-- A start that goes on in such a build runs four pointer stores of its own in `efi_main`: two that keep the image handle and the system table for the panic path, and two that clear them before `ExitBootServices`.
+**Performance cost (ADR-0018 V3).** None, by construction, in every build that exists: no build sets the cfg, and
+without it nothing of the wait is on a start's path.
+- `refused`'s wait, the panic handler's ending and the module `real_computer` are behind the real-computer cfg
+  (`all(intuence_real_computer, not(intuence_bench))`). `ending::close_and_wait` is called only by `refused`'s
+  wait and by `ending::panic_close`, which only that module calls.
+- The watchdog is armed only by `refused`, which is called only after a refusal (main.rs's two calls), and by
+  `real_computer::panic_ending`, which only the panic handler calls. `boot()` cannot return `Ok`.
+- So a start that goes on, in a build with the cfg, arms nothing. It runs four pointer stores of its own: two in
+  `efi_main` that keep the image handle and the system table for the panic path, and two in `boot()` that clear
+  them before `ExitBootServices`.
 
 **Threat model (§58).**
-- The wait runs while boot services run, with the watchdog disarmed.
-- A key or the timeout gives control back to the firmware, which is what a refusal did before Amendment 9. Nothing unverified starts.
+- The wait runs while boot services run, with the watchdog armed for 360 s.
+- A key or the timeout gives control back to the firmware, which is what a refusal did before Amendment 9. Nothing
+  unverified starts.
 
 **Code.**
-- `boot/uefi/src/ending.rs`: the key lines, the wait and its ends.
-- `boot/uefi/src/main.rs`: the refusal and the panic ending under the cfg, and the firmware's keyboard.
+- `boot/uefi/src/ending.rs`: the key lines, the wait and its ends, the arm's token, and the panic's closing order.
+- `boot/uefi/src/main.rs`: the refusal and the panic ending under the cfg, the watchdog's calls and record, and the
+  firmware's keyboard.
+- `boot/uefi/src/console.rs`: the console's return to the system table's output after a wait.
 - `boot/uefi/src/uefi.rs` and `protocols.rs`: the text input protocol, and the event services' and `Exit`'s types.
-- `developer-tools/xtask/src/real_computer.rs`, `toolchain.rs`'s configuration, the cfg's entries in `bench.rs` and `reproducible.rs`, and lines in xtask's `main.rs`.
+- `developer-tools/xtask/src/real_computer.rs`, `toolchain.rs`'s configuration, the cfg's entries in `bench.rs` and
+  `reproducible.rs`, the doctest control in `doctests.rs`, and lines in xtask's `main.rs`.
 - `package.yml`'s `loader-wait` job.
+
+### TASKS item 386: the refusal's screen in rows, the record whole (Accepted 2026-12-19, by the Founder session under item 440)
+
+*The console's split, built by TASKS item 386, in every build but a bench build. It changes what screens show and
+nothing of the record: that the record of every refusal is the same, byte for byte, as before it is to be shown
+by same-records in batch b36's comparison.*
+
+**The split.**
+- Before the banner, the loader reads the `ConOut` variable (§3.3) and finds each console device it names: a screen,
+  or the serial terminal that is the record.
+- From then on it writes to each device apart. Any step that fails keeps the firmware's console output as before,
+  with no split: the fallback.
+
+**On a split console only:**
+- The screens are cleared once, before the banner. The record never is.
+- Each line goes to a screen in rows of that screen's width, broken at spaces. The record gets every line whole, in
+  the very pieces the console gets without a split.
+- One empty row sits under a refusal's reason on each screen. It comes before the closing lines, in every non-bench
+  build. In a build for a real computer, it comes before the key lines, or before the hand-back line where the
+  keyboard cannot be used, since the row is written before the keyboard is tried.
+- So on a split screen, Amendment 9's "nothing comes between the reason and them" and the Revision's "right under
+  the reason" do not hold: the empty row is between.
+- **In the record, and in the fallback, both still hold.**
+
+**Not on a screen:** a panic's words, which the panic handler writes through the firmware's console output alone,
+unwrapped, with no empty row.
+
+**Stated limits.**
+- The time of `ClearScreen` and of the split's firmware calls on each start is unmeasured (cost ledger row CL84).
+- The firmware's picture under the text, and package-test's case for the screen, come in a later piece of lane A's.

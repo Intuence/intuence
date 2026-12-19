@@ -1,7 +1,8 @@
 # TASKS items 384 and 386: the loader for a real computer under QEMU, and the refusal records compared
 
 - **Files:**
-  - `developer-tools/xtask/src/real_computer.rs` (new): `cargo xtask boot-loader-wait`, its build of the loader with the cfg, Clippy on it, its three boots and their checks, the cfg's gate lists, and the key lines' and hand-back line's copies tied to the loader's source; with host tests;
+  - `developer-tools/xtask/src/real_computer.rs` (new): `cargo xtask boot-loader-wait`, its build of the loader with the cfg, Clippy on it, its three boots and their checks, the cfg's gate lists, and the key lines' and hand-back line's copies tied to the loader's source; with host tests. After review (d), design B: the no-key boot watched to 450 s, its bound tied to the loader's arm in `ending.rs`, and a reset's message giving the seconds since QEMU's last output;
+  - `developer-tools/xtask/src/doctests.rs`: the controls of `close_and_wait`'s compile-fail doctest, renamed `key-lines-without-the-arm` with design B's token, and of the token's own, `armed-made-outside`;
   - `developer-tools/xtask/src/same_records.rs` (new): `cargo xtask same-records BEFORE AFTER --count N`; with host tests, which are its controls;
   - `developer-tools/xtask/src/toolchain.rs`: `real_computer_config`, the cfg for the UEFI target alone;
   - `developer-tools/xtask/src/bench.rs`: the cfg and its configuration function in the bench gate's list (F1); a test's `Completed` given the new field;
@@ -18,7 +19,7 @@
 - **Licensing status:** unchanged (MIT OR Apache-2.0).
 - **Test evidence:** to be run in batch b36's pre-check and turn, and recorded here before it lands:
   - xtask's host tests, the new modules' among them. `same_records`'s controls are each a test: one byte planted, a record on one side only, a trailing byte, too few and too many, a log that is no refusal's left out, one folder given twice, and the tie of the two lines it looks for to the loader's `ending.rs`;
-  - `cargo xtask boot-loader-wait`'s three boots, and the controls on edited copies of the loader that TASKS item 384's loader entry lists;
+  - `cargo xtask boot-loader-wait`'s three boots, and the controls W1 to W4 that TASKS item 384's loader entry lists, each a hashed patch to the loader booted with it once (lane A's c8w);
   - `cargo xtask same-records` over the 13 refusal records of main `446a636a`'s run and the batch's.
 - **Known external firmware/data dependencies:** QEMU's EDK2 firmware (OVMF) in the boots; the firmware's line "BdsDxe: loading Boot", at which the early key is typed, is seen in its boots, not read in its source.
 - **Open-source references consulted (§3):** none.
@@ -28,7 +29,7 @@
 **`boot-loader-wait`** builds the loader with `intuence_real_computer` alone, into a target directory of its own, and boots it three times on a processor without AVX2, which the loader refuses before it reads the kernel:
 - **early:** a key typed at the firmware's "BdsDxe: loading Boot" line, before the loader starts. The loader's `Reset` must discard it, so nothing may follow the key lines for 30 s;
 - **Enter:** `sendkey ret` once the second key line is in the record. The firmware's line after a return must follow within the boot's 180 s;
-- **no key:** COM1 alone, read for 340 s. The first output after the key lines must come between 295 s and 330 s after them, and QEMU must not reset.
+- **no key:** COM1 alone, read for 450 s, 110 s more than the 340 s before review (d). The first output after the key lines must come between 295 s and 330 s after them, and QEMU must not reset in the whole watch: the loader arms the watchdog for 360 s, and the boot manager must disable it on the return (UEFI 2.11 §3.1.2), so a reset there shows it did not.
 
 The new field `first_after_markers` is the time from the last marker to the first output after it, so the third boot judges the timeout and not the boot's length.
 

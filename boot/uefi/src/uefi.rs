@@ -105,7 +105,8 @@ pub struct SystemTable {
     pub firmware_revision: u32,
     /// Handle of the active console input device.
     pub console_in_handle: Handle,
-    /// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`; not used yet.
+    /// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`: the keyboard a build for a real computer waits on (TASKS
+    /// item 384).
     pub con_in: *mut c_void,
     /// Handle of the active console output device.
     pub console_out_handle: Handle,
@@ -115,9 +116,9 @@ pub struct SystemTable {
     pub standard_error_handle: Handle,
     /// The standard error output protocol.
     pub std_err: *mut SimpleTextOutputProtocol,
-    /// `EFI_RUNTIME_SERVICES`; not used yet.
+    /// `EFI_RUNTIME_SERVICES`: its `GetVariable`, for the console's devices (TASKS item 386).
     pub runtime_services: *mut c_void,
-    /// `EFI_BOOT_SERVICES`; not used yet.
+    /// `EFI_BOOT_SERVICES`, as `boot_services` in the loader's `main.rs` validates it.
     pub boot_services: *mut c_void,
     /// Number of entries in `configuration_table`.
     pub number_of_table_entries: usize,

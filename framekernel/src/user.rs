@@ -131,12 +131,12 @@ fn no_interrupt_gate(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
                 ..
             })
         );
-    let outcome = match ending {
+    let outcome = core::fmt::from_fn(|f| match ending {
         Some(Ending::Faulted { vector, error, .. }) => {
-            alloc::format!("ended by vector {vector} (error {error:#x})")
+            write!(f, "ended by vector {vector} (error {error:#x})")
         }
-        other => alloc::format!("ended by {other:?}"),
-    };
+        other => write!(f, "ended by {other:?}"),
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: user mode: int 0x80 is not a way in: reported {reported:?}, {outcome}; kernel carries on{}",
@@ -268,35 +268,46 @@ pub(crate) fn prove(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         wait_ended(&process, tsc_hz, 2);
         let got_report = last_report(&process);
         let ending = process.ending();
-        let (right, outcome) = match ending {
+        let right = match ending {
             Some(Ending::Faulted {
                 vector,
                 error,
                 address,
-            }) => (
+            }) => {
                 want_fault == Some((vector, error))
                     // Only a page fault's CR2 is reported: `privileged` (#GP) runs after
                     // `reader` (#PF on a kernel address), and must not be told that address.
-                    && (vector == 14) == (address != 0),
-                if vector == 14 {
-                    alloc::format!("ended by vector 14 (error {error:#x}, address {address:#x})")
-                } else {
-                    alloc::format!("ended by vector {vector} (error {error:#x})")
-                },
-            ),
-            Some(Ending::Exited(code)) => (
-                want_fault.is_none() && code == 0,
-                alloc::format!("exited with {:?}", Some(code)),
-            ),
+                    && (vector == 14) == (address != 0)
+            }
+            Some(Ending::Exited(code)) => want_fault.is_none() && code == 0,
             // None of these is pinned per call, so none can be stopped by the pin.
-            Some(Ending::Refused { number, address }) => (
-                false,
-                alloc::format!("stopped at call {number} from {address:#x}"),
-            ),
+            Some(Ending::Refused { .. }) => false,
             // None of these maps an image.
-            Some(Ending::Damaged(damaged)) => (false, alloc::format!("touched {damaged}")),
-            None => (false, alloc::string::String::from("did not end")),
+            Some(Ending::Damaged(_)) => false,
+            None => false,
         };
+        let outcome = core::fmt::from_fn(|f| match ending {
+            Some(Ending::Faulted {
+                vector,
+                error,
+                address,
+            }) => {
+                if vector == 14 {
+                    write!(
+                        f,
+                        "ended by vector 14 (error {error:#x}, address {address:#x})"
+                    )
+                } else {
+                    write!(f, "ended by vector {vector} (error {error:#x})")
+                }
+            }
+            Some(Ending::Exited(code)) => write!(f, "exited with {:?}", Some(code)),
+            Some(Ending::Refused { number, address }) => {
+                write!(f, "stopped at call {number} from {address:#x}")
+            }
+            Some(Ending::Damaged(damaged)) => write!(f, "touched {damaged}"),
+            None => f.write_str("did not end"),
+        });
         let right = right && got_report == Some(want_report);
         ok &= right;
         let _ = writeln!(

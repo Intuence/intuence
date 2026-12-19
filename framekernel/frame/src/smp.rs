@@ -688,18 +688,21 @@ pub fn start(
             return online;
         }
     };
-    let mut capable = if map.online_capable() > 0 {
-        alloc::format!(", {} online-capable", map.online_capable())
-    } else {
-        alloc::string::String::new()
-    };
-    // Review finding F11 of 2026-11-14: a processor listed again with other flags is counted,
-    // and its most usable listing kept.
-    if disagreeing > 0 {
-        capable.push_str(&alloc::format!(
-            ", {disagreeing} listed again with other flags (the most usable listing kept)"
-        ));
-    }
+    let online_capable = map.online_capable();
+    let capable = core::fmt::from_fn(|f| {
+        if online_capable > 0 {
+            write!(f, ", {online_capable} online-capable")?;
+        }
+        // Review finding F11 of 2026-11-14: a processor listed again with other flags is counted,
+        // and its most usable listing kept.
+        if disagreeing > 0 {
+            write!(
+                f,
+                ", {disagreeing} listed again with other flags (the most usable listing kept)"
+            )?;
+        }
+        Ok(())
+    });
     let _ = write!(
         com1,
         "intuence-kernel: ACPI MADT: {} processors, {} enabled{capable} (largest APIC ID listed {}); CPU index 0 for the boot processor (APIC ID {bsp})",
@@ -985,11 +988,13 @@ fn report_bounds(
         map.reserved(),
         sizing.tables,
         sizing.bytes_per_index,
-        if sizing.again > 0 {
-            alloc::format!(", {} sized twice", sizing.again)
-        } else {
-            alloc::string::String::new()
-        },
+        core::fmt::from_fn(|f| {
+            if sizing.again > 0 {
+                write!(f, ", {} sized twice", sizing.again)
+            } else {
+                Ok(())
+            }
+        }),
         map.invalid(),
     );
     match (by_memory, by_region) {
@@ -1672,24 +1677,24 @@ fn drill_and_report(
 ) -> bool {
     match drill(lapic, index, apic_id, tsc_hz, start_up) {
         Ok(d) => {
-            let parked = d.after == 0;
+            let still = d.after == 0;
             // The late processors' boot says how long it watched (TASKS item 380).
             #[cfg(intuence_late_ap)]
             late::report_drill(com1, index, d.at_init, d.after);
             #[cfg(not(intuence_late_ap))]
             let _ = writeln!(
                 com1,
-                "intuence-kernel: SMP: park drill: {} ran a counting loop from the trampoline (count {} at INIT); 10 ms after INIT, its count moved {} in {STILL_MICROS} us: parked {parked}{}",
+                "intuence-kernel: SMP: park drill: {} ran a counting loop from the trampoline (count {} at INIT); 10 ms after INIT, its count moved {} in {STILL_MICROS} us: {}",
                 index.named(),
                 d.at_init,
                 d.after,
-                if parked {
-                    ""
+                if still {
+                    "it stood still for 1000 us"
                 } else {
-                    "; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed"
+                    "it did not stand still; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed"
                 }
             );
-            parked
+            still
         }
         Err(why) => {
             let (why, start) = match why {

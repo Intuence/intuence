@@ -76,7 +76,7 @@
 //! caller.
 //!
 //! **Not proved:** tables past 2 slabs; `memory.rs` (the lock, `GlobalAlloc`, the pointers);
-//! concurrency; the machine code rustc 1.100.0 makes: Kani compiles with its own nightly
+//! concurrency; the machine code rustc 1.100.1 makes: Kani compiles with its own nightly
 //! (`nightly-2026-08-21`) for the host it runs on.
 #![forbid(unsafe_code)]
 

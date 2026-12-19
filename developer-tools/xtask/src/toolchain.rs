@@ -625,6 +625,9 @@ pub(crate) fn host_path_in<'a>(
 }
 
 #[cfg(test)]
+mod check_targets;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

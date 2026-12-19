@@ -254,7 +254,7 @@ impl Temporary {
             Found::Gone => return format!("{shown} was gone already"),
             Found::Not(why) => return format!("{shown} {why}, so it is left alone"),
         }
-        // On the pinned toolchain (Rust 1.100.0), `remove_dir_all` does not follow symbolic links,
+        // On the pinned toolchain (Rust 1.100.1), `remove_dir_all` does not follow symbolic links,
         // in the folder or at its path: it removes a link itself, never what the link points to.
         // On macOS and Linux it also guards against a link put in a folder's place after the
         // checks above (its documentation, "Time-of-check to time-of-use").

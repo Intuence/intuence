@@ -113,7 +113,7 @@
 //! **Not proved:** sizes past the bounds; the kernel's use of the allocator (`memory.rs`'s
 //! lock, `GlobalAlloc`, the pointer conversion and `OwnedFrame`; `early.rs`' placement of the
 //! bitmap); concurrency; maps that `boot::summarize` refuses (the kernel never passes one);
-//! the machine code rustc 1.100.0 makes: Kani compiles with its own nightly
+//! the machine code rustc 1.100.1 makes: Kani compiles with its own nightly
 //! (`nightly-2026-08-21`) for the host it runs on.
 #![forbid(unsafe_code)]
 

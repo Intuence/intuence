@@ -281,8 +281,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "run-restarts-unaligned",
         file: FRAMES,
-        from: "Some(used) => start = (used + 1).div_ceil(align) * align,",
-        to: "Some(used) => start = used + 1,",
+        from: "            start = (used + 1).div_ceil(align) * align;\n",
+        to: "            start = used + 1;\n",
         harnesses: &["frames::proofs::allocate_run_hands_out_a_free_aligned_run"],
         expect: &["a run starts on a non-zero frame that is a multiple of its alignment"],
     },
@@ -297,7 +297,7 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "free-run-without-ownership-check",
         file: FRAMES,
-        from: "        if let Some(frame) = (first..end).find(|&f| !self.allocatable(f)) {\n            return Err(FrameError::NotAllocatable(frame * FRAME));\n        }\n",
+        from: "        for frame in first..end {\n            if !self.allocatable(frame) {\n                return Err(FrameError::NotAllocatable(frame * FRAME));\n            }\n        }\n",
         to: "",
         harnesses: &["frames::proofs::free_run_is_all_or_nothing"],
         expect: &[
@@ -308,7 +308,7 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "free-run-frees-as-it-checks",
         file: FRAMES,
-        from: "        if let Some(frame) = (first..end).find(|&f| self.is_free(f)) {\n            return Err(FrameError::DoubleFree(frame * FRAME));\n        }\n        for frame in first..end {\n            self.set_free(frame, true);\n        }\n",
+        from: "        for frame in first..end {\n            if self.is_free(frame) {\n                return Err(FrameError::DoubleFree(frame * FRAME));\n            }\n        }\n        for frame in first..end {\n            self.set_free(frame, true);\n        }\n",
         to: "        for frame in first..end {\n            if self.is_free(frame) {\n                return Err(FrameError::DoubleFree(frame * FRAME));\n            }\n            self.set_free(frame, true);\n        }\n",
         harnesses: &["frames::proofs::free_run_is_all_or_nothing"],
         expect: &["a refused free_run changes nothing"],

@@ -4,7 +4,9 @@
 # release bundle from GitHub, checked against the SHA-256 GitHub publishes for that asset before
 # anything in it runs (CLAUDE.md §60). The bundle brings CBMC and Kani's compiler, and setup
 # installs the nightly Rust that compiler is built for (nightly-2026-08-21) through rustup. They
-# verify, and build nothing that ships: every build stays on the pinned 1.100.0.
+# verify, and build nothing that ships: every build stays on the pinned 1.100.1. That nightly is a
+# 1.100.0 nightly, and Cargo holds it to the workspace's `rust-version`, so that floor is 1.100.0,
+# below the pin: verify.sh's FLOOR, which moves with this version (TASKS item 372).
 set -euo pipefail
 
 KANI_VERSION=0.68.0

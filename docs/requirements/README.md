@@ -4,7 +4,7 @@ CLAUDE.md §1 makes 100% coverage of approved requirements the completion target
 
 | | |
 |---|---|
-| Directive revision | 7.12 |
+| Directive revision | 7.13 |
 | Version | The matrix is versioned with the repository: a commit's matrix is checked against that commit's directive, ADRs and tree. |
 | The figure | Printed by `cargo xtask requirements-gate`, and not written here, so it cannot go stale. |
 | Evidence so far | Host tests, QEMU, and guests under KVM in CI. On a physical machine only the system's loader has run: three boots of a rented bench server on 2026-11-20, outside the declared scope (`docs/hardware/records/2026-11-20-latitude-m4-metal-small.md`). The kernel is not shown to have run there, and no row's evidence is that record (CLAUDE.md §74; decision item 233). |
@@ -99,10 +99,10 @@ A row quotes a statement. The directive's headings, its code blocks (§8's `rust
 
 | Part | Headings and code blocks |
 |---|---|
-| 00 | 94b5a26fd639fb3b72bda6853f38ba536c308ee57c65eaebb73b01713d4a0beb |
+| 00 | d4b67878009282c3af37489faf9f98f7c10c28284c6170e6e20b83034ef6ab9c |
 | 01 | 9574396467ce88db554ffc3f9463d575fadd2d4a78e739c7e2f9c8ab2f8e252f |
 | 02 | 0fc357074d398a6a92b6df22615f45314c45c5218725249180c24150b0e8bf5f |
-| 03 | 1baf9227f92dd3bb22eca681e089e4dc495584d04debad70ce4a0bb5edbecc6e |
+| 03 | 76713115b3c951813643fc5187a8ffe9a1563bc3c4a2ba5b277837ead58ed7bb |
 | 04 | 0c31aadbb4e67324b30a914452e8fb910f3ae2910c0c95da512ec18a0d316935 |
 | 05 | 2140b77afe72fa01aa4932cdadae16700e20cbf334c88a583414f21558acbbc6 |
 | 06 | 0727dd4c05d1e5b9d06349d50ea10275424260949f1e0e5ede3f1f11c53db918 |
@@ -129,7 +129,7 @@ Two cells move the figure by themselves. A row marked `info` leaves the count, a
 | List | Rows |
 |---|---|
 | done | H-05 |
-| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S60-03, S60-11, S62-01, S62-16, S62-17, S72-08, S79-04, S82-19, S84-07, S84-11, S84-12 |
+| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S60-03, S60-11, S62-01, S62-16, S62-17, S72-08, S73-03, S79-04, S82-19, S84-07, S84-11, S84-12 |
 | done | F-01 |
 | done | A08-D5, A15-D8, A18-V2, A18-V3, A18-V5, A18-V8 |
 | info | H-01, H-02, H-03, H-04, H-09, H-10 |
@@ -253,7 +253,6 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 568 | none | "Pure black", the owner's answer in the Founder session on 2026-12-17 to "Which dark should the band under the blue wave be?", after the owner's request that the light site be pure dark between the hero's blue and the white page. TASKS item 377. |
 | 569 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-17 to "May lane C download Rust 1.100.1's Windows standard library (23 MB, official)?": that one file, through rustup from the official manifest. TASKS item 372. |
 | 570 | none | "Yes, publish", the owner's answer in the Founder session on 2026-12-17 to "Publish the website with the black band and the Architecture section?", after the owner saw the screenshots. TASKS items 371 and 377. |
-| 571 | none | "Yes, adopt it", the owner's answer in the Founder session on 2026-12-17 to "Adopt Verus: land the proofs, require them, and continue to the next targets?", after TASKS item 149's report. The copy approach with its drift test, `verus` a required check, the next targets each an item of its own (TASKS items 382 and 383 first). |
 
 ## Scope changes
 

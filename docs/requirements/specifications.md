@@ -33,7 +33,7 @@ It cannot judge whether a requirement truly rests on a specification, or whether
 |---|---|---|---|---|---|---|---|
 | SP-01 | Unified Extensible Firmware Interface (UEFI) | 2.11 | standard | CLAUDE.md §17, §19; ADR-0002 | S17-01 | S19-*, S20-*, S21-02, S21-05, S21-06, S21-16, S58-01, A02-* | intuence-boot-uefi, intuence-boot-info |
 | SP-02 | Advanced Configuration and Power Interface (ACPI) | 6.6 | standard | CLAUDE.md §17; ADR-0019 | S17-02 | S19-05, S24-05, S24-12, S67-01, S67-04, S67-05, S67-06, S67-07, S67-08, S67-09, S67-12, A19-* | intuence-acpi-tables, intuence-aml, framekernel |
-| SP-03 | Rust language, compiler and Cargo | 1.100.0 stable, edition 2024 | toolchain | CLAUDE.md §8, §17 | S17-03 | S8-*, S9-*, S10-*, S11-*, S12-*, S13-*, S14-*, S15-* | xtask |
+| SP-03 | Rust language, compiler and Cargo | 1.100.1 stable, edition 2024 | toolchain | CLAUDE.md §8, §17 | S17-03 | S8-*, S9-*, S10-*, S11-*, S12-*, S13-*, S14-*, S15-* | xtask |
 | SP-04 | Intel 64 and IA-32 Architectures Software Developer's Manual | current (version 093 read) | vendor | CLAUDE.md §17 | S17-04 | S24-*, S28-03, S28-07, S28-14, S28-17, S58-07, S68-03, S68-04, S68-05, A03-*, A04-*, A08-*, A12-*, A17-* | framekernel, intuence-frame, intuence-paging |
 | SP-05 | AMD64 Architecture Programmer's Manual | current | vendor | CLAUDE.md §17 | S17-05 | S24-*, S28-03, S28-07, S28-14, S28-17, S58-07, S68-03, S68-04, S68-05, A03-*, A04-*, A08-*, A12-*, A17-* | framekernel, intuence-frame, intuence-paging |
 | SP-06 | PCI Express Base | 6.4 and 7.0 | standard | CLAUDE.md §17, §32 | S17-06 | S32-01, S32-02, S32-03, S32-04, S32-05, S32-06, S32-10, S32-11, S32-12, S32-14, S35-05 | framekernel |

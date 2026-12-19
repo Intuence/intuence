@@ -2,7 +2,7 @@
 //!
 //! That code is the part of Rust's own library that the loader and the kernel link, and its
 //! notices are named by the toolchain itself, in `share/doc/rust/COPYRIGHT-library.html` of Rust
-//! 1.100.0. The texts are copies of the toolchain's files, and `cargo xtask package` compares
+//! 1.100.1. The texts are copies of the toolchain's files, and `cargo xtask package` compares
 //! them with the installed toolchain's. No lawyer has looked at this list.
 
 use std::fmt::Write as _;

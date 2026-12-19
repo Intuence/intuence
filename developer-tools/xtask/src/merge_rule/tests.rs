@@ -1245,6 +1245,37 @@ fn verus_runs_only_when_a_file_its_proofs_rest_on_changed() {
     assert!(!verus_for(&[]));
 }
 
+/// TASKS item 382: the handle table's copy rests on the real `handles.rs`, on `nospec::index`,
+/// which it stubs, and on the ABI's `Handle` and `Error`, which it stubs too; a change to any of
+/// them runs the proofs. Kani's proofs of the table and the drift tests are not among them:
+/// neither changes what Verus proves.
+#[test]
+fn verus_runs_when_the_handle_tables_real_code_changed() {
+    const PLAIN: &str = "100644 100644";
+    for path in [
+        "framekernel/src/handles.rs",
+        "framekernel/frame/src/nospec.rs",
+        "runtime/abi/src/lib.rs",
+    ] {
+        assert!(verus_for(&[(PLAIN, "M", path)]), "{path}");
+        // Beside another file, and added.
+        assert!(
+            verus_for(&[(PLAIN, "M", "docs/STATUS.md"), ("000000 100644", "A", path)]),
+            "{path}"
+        );
+    }
+    for path in [
+        "framekernel/src/handles/proofs.rs",
+        "framekernel/src/verus_drift/handles.rs",
+        "framekernel/src/handles.rs.bk",
+        "framekernel/frame/src/nospec/x.rs",
+        "runtime/abi/src/lib.rs.orig",
+        "runtime/abi/src/lib.rs/x",
+    ] {
+        assert!(!verus_for(&[(PLAIN, "M", path)]), "{path}");
+    }
+}
+
 /// A change that cannot be listed runs the proofs.
 #[test]
 fn verus_runs_when_the_change_cannot_be_listed() {

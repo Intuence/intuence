@@ -192,16 +192,20 @@ pub(crate) fn prove(com1: &mut Console) -> bool {
     let (hits, misses) = b.index.stats();
     let reread_did_io = b.reads != cold_reads;
     let reads_ok = matched == blocks && blocks > 0 && cold_reads == SLOTS as u64 && !reread_did_io;
+    let reads_note = if reads_ok {
+        None
+    } else {
+        Some(crate::storage::failure_note())
+    };
     let _ = writeln!(
         com1,
         "intuence-kernel: block cache: {SLOTS} pages ({} B blocks, {ppb} per page): {matched} of {blocks} blocks matched the pattern; {cold_reads} device reads cold, re-reading {SLOTS} resident pages did {} more ({hits} hits, {misses} misses){}",
         b.block_size,
         b.reads - cold_reads,
-        if reads_ok {
-            alloc::string::String::new()
-        } else {
-            alloc::format!("{}: block cache failed", crate::storage::failure_note())
-        }
+        core::fmt::from_fn(|f| match &reads_note {
+            None => Ok(()),
+            Some(note) => write!(f, "{note}: block cache failed"),
+        })
     );
 
     // A fifth page evicts the least-recently-used one (all clean: no write-back).
@@ -211,14 +215,18 @@ pub(crate) fn prove(com1: &mut Console) -> bool {
 
     // Without the mark of the system's tests, nothing is written.
     let Some(span) = crate::storage::writable() else {
+        let evict_note = if evict_ok {
+            None
+        } else {
+            Some(crate::storage::failure_note())
+        };
         let _ = writeln!(
             com1,
             "intuence-kernel: block cache: a 5th page evicted the LRU clean page (one read, no write-back: {evict_ok}); write-back not run: no mark of the system's tests, so nothing is written{}",
-            if evict_ok {
-                alloc::string::String::new()
-            } else {
-                alloc::format!("{}: block cache failed", crate::storage::failure_note())
-            }
+            core::fmt::from_fn(|f| match &evict_note {
+                None => Ok(()),
+                Some(note) => write!(f, "{note}: block cache failed"),
+            })
         );
         return reads_ok && evict_ok;
     };
@@ -235,15 +243,19 @@ pub(crate) fn prove(com1: &mut Console) -> bool {
     }
     let read_back = b.read_block(scratch, &mut buf) && buf == expected;
     let write_ok = wrote && flushed && flush_wrote && read_back;
+    let write_note = if write_ok && evict_ok {
+        None
+    } else {
+        Some(crate::storage::failure_note())
+    };
     let _ = writeln!(
         com1,
         "intuence-kernel: block cache: a 5th page evicted the LRU clean page (one read, no write-back: {evict_ok}); wrote LBA {scratch}, flushed ({} device writes), evicted and read back changed: {read_back}{}",
         b.writes - writes_before_flush,
-        if write_ok && evict_ok {
-            alloc::string::String::new()
-        } else {
-            alloc::format!("{}: block cache failed", crate::storage::failure_note())
-        }
+        core::fmt::from_fn(|f| match &write_note {
+            None => Ok(()),
+            Some(note) => write!(f, "{note}: block cache failed"),
+        })
     );
     reads_ok && evict_ok && write_ok
 }

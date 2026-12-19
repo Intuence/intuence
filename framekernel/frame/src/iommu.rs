@@ -401,31 +401,44 @@ fn note_writable(ranges: &mut [ReservedRange]) {
 }
 
 /// The boot report's line for `r`, which names `devices`.
-fn report_range(com1: &mut dyn Write, r: &ReservedRange, devices: &str) {
-    let what = match r.source {
-        Source::Rmrr => alloc::format!("RMRR at offset {:#x}", r.offset),
-        Source::Ivmd { kind, flags } => alloc::format!(
+fn report_range(com1: &mut dyn Write, r: &ReservedRange, devices: &dyn core::fmt::Display) {
+    let what = core::fmt::from_fn(|f| match r.source {
+        Source::Rmrr => write!(f, "RMRR at offset {:#x}", r.offset),
+        Source::Ivmd { kind, flags } => write!(
+            f,
             "IVMD type {kind:#x} at offset {:#x}, flags {flags:#06b}",
             r.offset
         ),
+    });
+    // The range's last address is worked out here, where the line is made, and the value below
+    // only prints it: a formatting value's own code is reached wherever formatting is (TASKS
+    // item 350's list).
+    let bounds = r
+        .range
+        .map(|Reserved { span, .. }| (span.base, span.end - 1));
+    let span = core::fmt::from_fn(|f| match bounds {
+        Some((first, last)) => write!(f, "{first:#x}-{last:#x}"),
+        None => f.write_str("(empty)"),
+    });
+    let used = r.range.map(|x| x.use_);
+    let words = match (r.verdict, used) {
+        (Ok(()), Some(Use::Identity(a))) => access_words(a),
+        _ => "",
     };
-    let span = match r.range {
-        Some(Reserved { span, .. }) => alloc::format!("{:#x}-{:#x}", span.base, span.end - 1),
-        None => alloc::string::String::from("(empty)"),
-    };
-    let outcome = match (r.verdict, r.range.map(|x| x.use_)) {
+    let outcome = core::fmt::from_fn(|f| match (r.verdict, used) {
         (Err(why), _) => {
-            alloc::format!("refused ({why}), so the devices it names cannot be attached")
+            write!(
+                f,
+                "refused ({why}), so the devices it names cannot be attached"
+            )
         }
-        (Ok(()), None) => alloc::string::String::from("maps nothing"),
-        (Ok(()), Some(Use::NeverMap)) => {
-            alloc::string::String::from("never mapped for the devices it names")
-        }
-        (Ok(()), Some(Use::Identity(a))) => alloc::format!(
-            "identity-mapped, {}, in the domain of each device it names that a driver attaches",
-            access_words(a)
+        (Ok(()), None) => f.write_str("maps nothing"),
+        (Ok(()), Some(Use::NeverMap)) => f.write_str("never mapped for the devices it names"),
+        (Ok(()), Some(Use::Identity(_))) => write!(
+            f,
+            "identity-mapped, {words}, in the domain of each device it names that a driver attaches"
         ),
-    };
+    });
     let _ = writeln!(
         com1,
         "intuence-kernel: IOMMU: reserved memory {span} ({what}; {devices}): {outcome}"
@@ -1056,22 +1069,31 @@ fn bring_up_all(
         .collect();
     note_writable(&mut reserved);
     for (r, m) in reserved.iter().zip(dmar.reserved_memory()) {
-        let mut devices = alloc::string::String::new();
-        for (i, sc) in m.scopes().enumerate() {
-            let named = sc
-                .resolve(m.segment, &mut Config)
-                .map(|r| alloc::format!("{:02x}:{:02x}.{}", r.bus, r.device, r.function));
-            let _ = write!(
-                devices,
-                "{}{} {}",
-                if i == 0 { "" } else { ", " },
-                match sc.kind {
-                    dmar::ScopeKind::Bridge => "below",
-                    _ => "for",
-                },
-                named.as_deref().unwrap_or("an unresolved path")
-            );
-        }
+        // Each scope resolved here, before the line is printed (a path of more than one step
+        // reads configuration space).
+        let scopes: Vec<(dmar::ScopeKind, Option<Requester>)> = m
+            .scopes()
+            .map(|sc| (sc.kind, sc.resolve(m.segment, &mut Config)))
+            .collect();
+        let devices = core::fmt::from_fn(|f| {
+            for (i, (kind, resolved)) in scopes.iter().enumerate() {
+                let named = core::fmt::from_fn(|f| match resolved {
+                    Some(r) => write!(f, "{:02x}:{:02x}.{}", r.bus, r.device, r.function),
+                    None => f.write_str("an unresolved path"),
+                });
+                write!(
+                    f,
+                    "{}{} {}",
+                    if i == 0 { "" } else { ", " },
+                    match kind {
+                        dmar::ScopeKind::Bridge => "below",
+                        _ => "for",
+                    },
+                    named
+                )?;
+            }
+            Ok(())
+        });
         report_range(com1, r, &devices);
     }
     crate::cpu::without_interrupts(|| {

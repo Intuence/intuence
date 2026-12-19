@@ -2373,8 +2373,24 @@ fn prove_heap(com1: &mut Console) -> bool {
         for i in 0..1000u64 {
             map.insert(i * 7 % 1000, i);
         }
-        let mut text = String::new();
-        let _ = write!(text, "{sum}");
+        // The sum's decimal digits on the heap, written without `fmt`, so the kernel holds no
+        // `String` writer (TASKS item 350, (e)): one allocation of their length, as `write!` made
+        // it, so the heap's figures below are what they were; most significant first, from 10^19
+        // down.
+        let length = sum
+            .checked_ilog10()
+            .map_or(1, |d| (d as usize).saturating_add(1));
+        let mut text = String::with_capacity(length);
+        let mut place = 10_000_000_000_000_000_000_u64;
+        while place > 0 {
+            let digit = sum.checked_div(place).map_or(0, |q| q % 10);
+            if let Some(c) = char::from_digit(digit as u32, 10)
+                && (!text.is_empty() || digit != 0 || place == 1)
+            {
+                text.push(c);
+            }
+            place /= 10;
+        }
         let right = sum == 4_999_950_000
             && box_sum == 1_999_000
             && map.len() == 1000

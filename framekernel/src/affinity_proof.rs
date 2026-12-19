@@ -54,7 +54,6 @@
 //! (Q8).
 #![forbid(unsafe_code)]
 
-use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::Write;
@@ -535,12 +534,13 @@ fn taking_part(online: &Online) -> Vec<CpuIndex> {
 }
 
 /// CPU indexes, as a line names them.
-fn named(set: &[u32]) -> String {
-    let mut out = String::new();
-    for (k, cpu) in set.iter().enumerate() {
-        let _ = write!(out, "{}{cpu}", if k == 0 { "" } else { ", " });
-    }
-    out
+fn named(set: &[u32]) -> impl core::fmt::Display {
+    core::fmt::from_fn(move |f| {
+        for (k, cpu) in set.iter().enumerate() {
+            write!(f, "{}{cpu}", if k == 0 { "" } else { ", " })?;
+        }
+        Ok(())
+    })
 }
 
 /// The proof (the module documentation). The boot flow, after "load balancing".
@@ -585,16 +585,17 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
     });
     match &directed {
         Some(d) => {
-            let group = match d.group {
-                Some((g, moved)) => alloc::format!(
-                    "a group of the plan leaving out CPU {} (group {g}) moved {moved}",
-                    src.get()
+            let (plan_group, left_out) = (d.group, src.get());
+            let group = core::fmt::from_fn(|f| match plan_group {
+                Some((g, moved)) => write!(
+                    f,
+                    "a group of the plan leaving out CPU {left_out} (group {g}) moved {moved}"
                 ),
-                None => alloc::format!(
-                    "no group of the plan of two or more leaves out CPU {}: not exercised",
-                    src.get()
+                None => write!(
+                    f,
+                    "no group of the plan of two or more leaves out CPU {left_out}: not exercised"
                 ),
-            };
+            });
             let _ = writeln!(
                 com1,
                 "intuence-kernel: scheduler: affinity: directed: six threads movable on CPU {}: pinned to CPU {} moved there {}; a set of CPU {} moved there {}; {group}; a set of CPUs {} and {} changed in place {}; moved back out of their affinity, refused (outside its hard affinity) {} and {}; a blocked thread's change refused (not ready) {}; a running thread's change of its own refused (not ready) {}; an empty set refused, and the first two changed to any processor in place, {}; switch-ins outside their hard affinity {} of {}{}",
@@ -649,14 +650,14 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
         });
     match &pulls {
         Some(p) => {
-            let partner = match p.partner {
-                Some(partner) => alloc::format!(
-                    "switch-ins on CPU {}, the set's processor that pulls, {} (required)",
-                    partner.get(),
-                    p.on_partner
+            let pulling = p.partner.map(|partner| (partner.get(), p.on_partner));
+            let partner = core::fmt::from_fn(|f| match pulling {
+                Some((partner, on_partner)) => write!(
+                    f,
+                    "switch-ins on CPU {partner}, the set's processor that pulls, {on_partner} (required)"
                 ),
-                None => String::from("no processor of the set pulls"),
-            };
+                None => f.write_str("no processor of the set pulls"),
+            });
             let _ = writeln!(
                 com1,
                 "intuence-kernel: scheduler: affinity: pulls: {} threads declared for balancing in the set of CPUs {} on CPU {} (spawned {}, started {}, ended {}); after {} ms, looks that passed one over as outside its hard affinity {} ({}); {partner}; switch-ins outside their hard affinity {} of {}{}",

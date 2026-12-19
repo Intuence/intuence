@@ -582,18 +582,21 @@ impl Moves {
 }
 
 /// The refusals `refused` counts, as `reason n` pairs for a line, the reasons never met left out.
-/// Made after the proof's compare of the heap, so that its own allocation is not in it.
-fn refusals(refused: &[u64; REASONS.len()]) -> alloc::string::String {
-    let mut out = alloc::string::String::new();
-    for ((_, named), &n) in REASONS.iter().zip(refused) {
-        if n != 0 {
-            let _ = write!(out, "{}{named} {n}", if out.is_empty() { "" } else { ", " });
+/// Made after the proof's compare of the heap, and it allocates nothing.
+fn refusals(refused: &[u64; REASONS.len()]) -> impl core::fmt::Display {
+    core::fmt::from_fn(move |f| {
+        let mut none = true;
+        for ((_, named), &n) in REASONS.iter().zip(refused) {
+            if n != 0 {
+                write!(f, "{}{named} {n}", if none { "" } else { ", " })?;
+                none = false;
+            }
         }
-    }
-    if out.is_empty() {
-        out.push_str("none");
-    }
-    out
+        if none {
+            f.write_str("none")?;
+        }
+        Ok(())
+    })
 }
 
 impl Moves {
@@ -740,15 +743,18 @@ fn bracket_after(
     settled_before: Result<(), sched::Unsettled>,
     before: Held,
     tsc_hz: u64,
-) -> (bool, alloc::string::String) {
+) -> (bool, impl core::fmt::Display) {
     set_shared(None);
     let settled_after = sched::settle(tsc_hz);
     sched::yield_until(|| counts().is_back_to(&before), tsc_hz, 2);
     let after = counts();
     let back = after.is_back_to(&before) && settled_before.is_ok() && settled_after.is_ok();
-    let mut said = after.since(&before);
-    said.push_str(&sched::not_settled(settled_before, settled_after));
-    (back, said)
+    let since = after.since(&before);
+    let unsettled = sched::not_settled(settled_before, settled_after);
+    (
+        back,
+        core::fmt::from_fn(move |f| write!(f, "{since}{unsettled}")),
+    )
 }
 
 // ---------------------------------------------------------------------------------- integrity
@@ -993,10 +999,11 @@ extern "sysv64" fn capacity_thread(index: u64) -> ! {
 /// explains itself. No address (ADR-0004 Amendment 2, A6).
 fn describe_stuck(shared: &Shared, why: &str) {
     for (i, thread) in shared.threads.iter().enumerate() {
-        let state = thread.name().map_or_else(
-            || alloc::string::String::from("no name"),
-            sched::describe_thread,
-        );
+        let described = thread.name().map(sched::describe_thread);
+        let state = core::fmt::from_fn(|f| match &described {
+            Some(described) => write!(f, "{described}"),
+            None => f.write_str("no name"),
+        });
         let _ = writeln!(
             Console::new(),
             "intuence-kernel: scheduler: thread migration: state when {why}: thread {i}: {state}; running on {}",
@@ -1311,22 +1318,23 @@ fn integrity_by_moves(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc
         && capacity.ok()
         && pinned_mode.is_none();
     let (source, destination) = (capacity.source, capacity.destination);
+    let covered_ms = covered_after.map(|after| nanos(after, tsc_hz) / 1_000_000);
     let _ = writeln!(
         com1,
         "intuence-kernel: scheduler: thread migration: integrity: {threads} movable threads on {} processors, {made} moves, refused: {refusals}; a second processor in a context {failed_swaps} times, canaries changed {changed} times, threads run before their state existed {unready}; every processor a source and a destination: {}; a move's critical section: median {median} ticks ({} ns), largest {largest} ticks ({} ns); scans that made the gated pass {}, the longest {longest_gate} ticks ({} ns); spawned {spawned}; ended {ended}; heap, frames and stacks back {back}{}{}{}",
         cpus.len(),
-        match covered_after {
-            Some(after) => alloc::format!("yes, after {} ms", nanos(after, tsc_hz) / 1_000_000),
-            None => alloc::format!("no, in {COVER_SECONDS} s"),
-        },
+        core::fmt::from_fn(|f| match covered_ms {
+            Some(ms) => write!(f, "yes, after {ms} ms"),
+            None => write!(f, "no, in {COVER_SECONDS} s"),
+        }),
         nanos(median, tsc_hz),
         nanos(largest, tsc_hz),
         gated_after.wrapping_sub(gated_before.0),
         nanos(longest_gate, tsc_hz),
-        match pinned_mode {
-            Some((trigger, _)) => alloc::format!("; pinned mode entered: {trigger:?}"),
-            None => alloc::string::String::new(),
-        },
+        core::fmt::from_fn(|f| match &pinned_mode {
+            Some((trigger, _)) => write!(f, "; pinned mode entered: {trigger:?}"),
+            None => Ok(()),
+        }),
         said,
         if ok { "" } else { ": scheduler failed" }
     );
@@ -1560,15 +1568,16 @@ pub(crate) fn prove_delivery(
 fn delivery_by_moves(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
     let cpus = taking_part(online);
     if cpus.len() < 2 {
+        let entered = pinned::entered();
         let _ = writeln!(
             com1,
             "intuence-kernel: scheduler: thread migration: delivery: fewer than two processors take part in moves ({}): nothing to move{}",
             cpus.len(),
-            match pinned::entered() {
+            core::fmt::from_fn(|f| match &entered {
                 Some((trigger, _)) =>
-                    alloc::format!("; pinned mode entered: {trigger:?}: scheduler failed"),
-                None => alloc::string::String::new(),
-            }
+                    write!(f, "; pinned mode entered: {trigger:?}: scheduler failed"),
+                None => Ok(()),
+            })
         );
         return pinned::entered().is_none();
     }
@@ -1708,13 +1717,17 @@ fn delivery_by_moves(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc_
     let refusals = refusals(&refused);
     // Made after the compare, as `refusals` is: no text is on the heap while it is compared.
     let sections = |(count, ticks, over_b18, over_far, longest): (u64, u64, u64, u64, u64)| {
-        alloc::format!(
-            "{count} of them, {ticks} ticks ({} ns) in all, {over_b18} over B18's {} ns, {over_far} over {} ns, longest {longest} ticks ({} ns)",
-            nanos(ticks, tsc_hz),
-            B18_MICROS * 1000,
-            FAR_MICROS * 1000,
-            nanos(longest, tsc_hz)
-        )
+        let (in_all, longest_ns) = (nanos(ticks, tsc_hz), nanos(longest, tsc_hz));
+        core::fmt::from_fn(move |f| {
+            write!(
+                f,
+                "{count} of them, {ticks} ticks ({} ns) in all, {over_b18} over B18's {} ns, {over_far} over {} ns, longest {longest} ticks ({} ns)",
+                in_all,
+                B18_MICROS * 1000,
+                FAR_MICROS * 1000,
+                longest_ns
+            )
+        })
     };
     let (wakes, nulls) = (sections(wakes), sections(nulls));
     // Pinned mode entered by anything but this proof's own failure fails it (Q5).
@@ -1733,10 +1746,10 @@ fn delivery_by_moves(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc_
         spans.1,
         spans.2,
         nanos(spans.2, tsc_hz),
-        match pinned_mode {
-            Some((trigger, _)) => alloc::format!("; pinned mode entered: {trigger:?}"),
-            None => alloc::string::String::new(),
-        },
+        core::fmt::from_fn(|f| match &pinned_mode {
+            Some((trigger, _)) => write!(f, "; pinned mode entered: {trigger:?}"),
+            None => Ok(()),
+        }),
         said,
         if ok { "" } else { ": scheduler failed" }
     );
@@ -2093,11 +2106,14 @@ impl Pulled {
         PullCounts::read().since(self.before)
     }
 
-    fn reached(&self, tsc_hz: u64) -> alloc::string::String {
-        match self.reached_after {
-            Some(after) => alloc::format!("yes, after {} ms", nanos(after, tsc_hz) / 1_000_000),
-            None => alloc::format!("no, in {COVER_SECONDS} s"),
-        }
+    fn reached(&self, tsc_hz: u64) -> impl core::fmt::Display + use<> {
+        let reached_ms = self
+            .reached_after
+            .map(|after| nanos(after, tsc_hz) / 1_000_000);
+        core::fmt::from_fn(move |f| match reached_ms {
+            Some(ms) => write!(f, "yes, after {ms} ms"),
+            None => write!(f, "no, in {COVER_SECONDS} s"),
+        })
     }
 }
 
@@ -2130,18 +2146,17 @@ impl Bounds {
         self.sent.1 <= 1 && self.asks.1 <= 1 && self.too_soon == 0 && self.hot_across == 0
     }
 
-    fn line(&self, tsc_hz: u64) -> alloc::string::String {
-        alloc::format!(
-            "bounds since boot: of {} balancing interrupts the most one processor sent in one tick {}, of {} asks the most one took in one tick {}, pulls sooner than the move's period {}, of a cache-hot thread across caches {}: held {}; longest idle pass {} ns",
-            self.sent.0,
-            self.sent.1,
-            self.asks.0,
-            self.asks.1,
-            self.too_soon,
-            self.hot_across,
-            self.hold(),
-            nanos(self.longest_pass, tsc_hz),
-        )
+    fn line(&self, tsc_hz: u64) -> impl core::fmt::Display + use<> {
+        let (sent, asks, too_soon, hot_across) =
+            (self.sent, self.asks, self.too_soon, self.hot_across);
+        let (held, longest_pass) = (self.hold(), nanos(self.longest_pass, tsc_hz));
+        core::fmt::from_fn(move |f| {
+            write!(
+                f,
+                "bounds since boot: of {} balancing interrupts the most one processor sent in one tick {}, of {} asks the most one took in one tick {}, pulls sooner than the move's period {}, of a cache-hot thread across caches {}: held {}; longest idle pass {} ns",
+                sent.0, sent.1, asks.0, asks.1, too_soon, hot_across, held, longest_pass,
+            )
+        })
     }
 }
 
@@ -2354,10 +2369,10 @@ fn integrity_by_pulls(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc
         if exercised { "" } else { " (not exercised)" },
         pulled.reached(tsc_hz),
         bounds.line(tsc_hz),
-        match pinned_mode {
-            Some((trigger, _)) => alloc::format!("; pinned mode entered: {trigger:?}"),
-            None => alloc::string::String::new(),
-        },
+        core::fmt::from_fn(|f| match &pinned_mode {
+            Some((trigger, _)) => write!(f, "; pinned mode entered: {trigger:?}"),
+            None => Ok(()),
+        }),
         said,
         if ok { "" } else { ": scheduler failed" }
     );
@@ -2488,6 +2503,9 @@ fn delivery_by_pulls(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc_
         entered_here = pinned::enter(pinned::Trigger::DeliveryFailed);
     }
     let pinned_mode = pinned::entered();
+    let exercised_ms = pulled
+        .reached_after
+        .map(|after| nanos(after, tsc_hz) / 1_000_000);
     let _ = writeln!(
         com1,
         "intuence-kernel: scheduler: thread migration: delivery, pulled: {receivers} receivers declared for balancing and one pinned sender, started on CPU {source} of {} processors, {occupants} of them occupied, {free} left to pull (at most {PULLERS_MOST}); {posted} tokens posted, {taken} taken, {short} receivers short; {} pulls by idle processors, {} carrying a pending wake-up, {} of a thread moved before, {} asks, kicks {} at ticks, {} at reschedule upcalls and {} at wake-ups or spawns, {} moves back by the boot flow ({} refused); wake-ups that crossed a pull with their token untaken {crossed}: {}; {}; spawned {spawned}; ended {ended}; occupants ended {vacated}; heap, frames and stacks back {back}{}{}{}",
@@ -2501,16 +2519,15 @@ fn delivery_by_pulls(flow: Pinned<'_>, com1: &mut Console, online: &Online, tsc_
         did.kicks_here,
         pulled.back,
         pulled.back_refused,
-        match pulled.reached_after {
-            Some(after) =>
-                alloc::format!("exercised, after {} ms", nanos(after, tsc_hz) / 1_000_000),
-            None => alloc::format!("not exercised in {COVER_SECONDS} s"),
-        },
+        core::fmt::from_fn(|f| match exercised_ms {
+            Some(ms) => write!(f, "exercised, after {ms} ms"),
+            None => write!(f, "not exercised in {COVER_SECONDS} s"),
+        }),
         bounds.line(tsc_hz),
-        match pinned_mode {
-            Some((trigger, _)) => alloc::format!("; pinned mode entered: {trigger:?}"),
-            None => alloc::string::String::new(),
-        },
+        core::fmt::from_fn(|f| match &pinned_mode {
+            Some((trigger, _)) => write!(f, "; pinned mode entered: {trigger:?}"),
+            None => Ok(()),
+        }),
         said,
         if ok { "" } else { ": scheduler failed" }
     );

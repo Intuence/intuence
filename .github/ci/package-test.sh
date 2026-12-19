@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the package a tester starts and starts it (`cargo xtask package-test`, TASKS item 253).
 # The package's SHA-256 is this step's output `sha256`, which package.yml compares between hosts.
-# The package itself goes nowhere: nothing here uploads or keeps it.
+# The package itself goes nowhere: nothing here uploads or keeps it (a control, never merged).
 set -euo pipefail
 
 # The installer for Windows puts QEMU in no PATH, and the start file knows its folder.

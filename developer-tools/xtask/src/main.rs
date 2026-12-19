@@ -63,6 +63,7 @@ mod reproducible;
 mod requirements;
 mod ring3;
 mod roadmap;
+mod same_records;
 mod scratch;
 mod screen;
 mod second_monitor;
@@ -6599,6 +6600,9 @@ fn main() -> ExitCode {
         ["image-graph-gate"] => image_inputs::graph_gate(),
         ["linker-text-gate", files @ ..] => image_inputs::linker_text_gate(files),
         ["reproducible-compare", directory] => reproducible::compare(Path::new(directory)),
+        ["same-records", before, after, "--count", count] => {
+            same_records::run(before, after, count)
+        }
         ["image-gate"] => in_turn("image-gate", image::build_and_gate),
         ["core-gate"] => in_turn("core-gate", corestubs::gate),
         ["image-gate", elf] => image::gate(Path::new(elf)),

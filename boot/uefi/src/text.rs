@@ -206,7 +206,11 @@ mod tests {
             '\u{1F600}',
         ] {
             let mut buf = [0u8; 4];
-            assert_eq!(chunks(c.encode_utf8(&mut buf)), vec![vec![unit(c), 0]], "{c:?}");
+            assert_eq!(
+                chunks(c.encode_utf8(&mut buf)),
+                vec![vec![unit(c), 0]],
+                "{c:?}"
+            );
         }
     }
 

@@ -58,13 +58,6 @@ use intuence_boot_uefi::fch;
 use intuence_boot_uefi::file::{self, FileError, Source, WholeFile};
 #[cfg(not(intuence_bench))]
 use intuence_boot_uefi::program::{self, ProgramError};
-#[cfg(not(intuence_bench))]
-use intuence_boot_uefi::protocols::{
-    GLOBAL_VARIABLE, GetVariableFn, LOCATE_DEVICE_PATH, LocateDevicePathFn,
-    RUNTIME_SERVICES_SIGNATURE, RuntimeServices, SIMPLE_TEXT_OUTPUT_PROTOCOL, SetWatchdogTimerFn,
-};
-#[cfg(not(intuence_bench))]
-use intuence_boot_uefi::split::Split;
 use intuence_boot_uefi::protocols::{
     ACPI_20_TABLE, ALLOCATE_ANY_PAGES, BOOT_SERVICES_SIGNATURE, BootServices, CONSOLE_OUT_DEVICE,
     ConfigurationTable, FILE_INFO, FILE_INFO_FILE_SIZE_OFFSET, FILE_MODE_READ, FileProtocol,
@@ -72,6 +65,13 @@ use intuence_boot_uefi::protocols::{
     LOCATE_BY_PROTOCOL, LoadedImageProtocol, SIMPLE_FILE_SYSTEM_PROTOCOL, SimpleFileSystemProtocol,
     memory_type,
 };
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::protocols::{
+    GLOBAL_VARIABLE, GetVariableFn, LOCATE_DEVICE_PATH, LocateDevicePathFn,
+    RUNTIME_SERVICES_SIGNATURE, RuntimeServices, SIMPLE_TEXT_OUTPUT_PROTOCOL, SetWatchdogTimerFn,
+};
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::split::Split;
 use intuence_boot_uefi::uefi::{
     self, ExitOutcome, Handle, Revision, SimpleTextOutputProtocol, Status, SystemTable, TableHeader,
 };
@@ -91,12 +91,12 @@ static PANIC_CONSOLE: AtomicPtr<SimpleTextOutputProtocol> = AtomicPtr::new(ptr::
 static PANIC_WATCHDOG: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 /// The loader's image handle, for the panic handler's `Exit` in a build for a real computer (TASKS
 /// item 384). Set and cleared with [`PANIC_CONSOLE`].
-#[cfg(intuence_real_computer)]
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
 static PANIC_IMAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 /// The system table `efi_main` validated, for the panic handler's wait in a build for a real
 /// computer: its console input and its boot services, validated again there (TASKS item 384). Set
 /// and cleared with [`PANIC_CONSOLE`].
-#[cfg(intuence_real_computer)]
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
 static PANIC_SYSTEM_TABLE: AtomicPtr<SystemTable> = AtomicPtr::new(ptr::null_mut());
 
 /// Longest firmware vendor name the loader prints, in `CHAR16` units.
@@ -145,7 +145,7 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
     if let Ok(bs) = boot_services(&st) {
         PANIC_WATCHDOG.store(bs.misc[2].cast_mut(), Ordering::Release);
     }
-    #[cfg(intuence_real_computer)]
+    #[cfg(all(intuence_real_computer, not(intuence_bench)))]
     {
         PANIC_IMAGE.store(image, Ordering::Release);
         PANIC_SYSTEM_TABLE.store(system_table.cast_mut(), Ordering::Release);
@@ -307,7 +307,7 @@ fn split_console(st: &SystemTable, out: &mut Consoles) {
         };
         // SAFETY: `bs` is the boot-services table `boot_services` validated just now, and boot
         // services run.
-        let Some(protocol) = (unsafe { console_device(&bs, whole) }) else {
+        let Some(protocol) = (unsafe { console_protocol(&bs, whole) }) else {
             return;
         };
         if seen.contains(&protocol) {
@@ -395,7 +395,10 @@ unsafe fn read_conout(get_variable: GetVariableFn, buf: &mut [u8]) -> Option<&[u
 /// `bs` is a boot-services table that [`boot_services`] validated, and boot services are still
 /// running.
 #[cfg(not(intuence_bench))]
-unsafe fn console_device(bs: &BootServices, path: &[u8]) -> Option<*mut SimpleTextOutputProtocol> {
+unsafe fn console_protocol(
+    bs: &BootServices,
+    path: &[u8],
+) -> Option<*mut SimpleTextOutputProtocol> {
     let raw = *bs.device_paths.get(LOCATE_DEVICE_PATH)?;
     // SAFETY: a raw pointer and an optional function pointer have the same size, null is `None`,
     // and by the caller's contract a non-null one is `LocateDevicePath` (§7.3.8's prototype).
@@ -1173,7 +1176,7 @@ fn boot(
     PANIC_CONSOLE.store(ptr::null_mut(), Ordering::Release);
     #[cfg(not(intuence_bench))]
     PANIC_WATCHDOG.store(ptr::null_mut(), Ordering::Release);
-    #[cfg(intuence_real_computer)]
+    #[cfg(all(intuence_real_computer, not(intuence_bench)))]
     {
         PANIC_IMAGE.store(ptr::null_mut(), Ordering::Release);
         PANIC_SYSTEM_TABLE.store(ptr::null_mut(), Ordering::Release);
@@ -2876,7 +2879,7 @@ fn panic(info: &PanicInfo) -> ! {
     let p = PANIC_CONSOLE.swap(ptr::null_mut(), Ordering::AcqRel);
     #[cfg(not(intuence_bench))]
     let watchdog = PANIC_WATCHDOG.swap(ptr::null_mut(), Ordering::AcqRel);
-    #[cfg(intuence_real_computer)]
+    #[cfg(all(intuence_real_computer, not(intuence_bench)))]
     let (image, system_table) = (
         PANIC_IMAGE.swap(ptr::null_mut(), Ordering::AcqRel),
         PANIC_SYSTEM_TABLE.swap(ptr::null_mut(), Ordering::AcqRel),
@@ -2906,7 +2909,7 @@ fn panic(info: &PanicInfo) -> ! {
         // panic cannot return from `efi_main`: it waits for a key or 5 minutes under the panic's
         // own words, then calls `Exit` with `EFI_ABORTED`. The panic's words are not wrapped, and
         // no empty row comes before the key lines (TASKS item 386's stated limit).
-        #[cfg(intuence_real_computer)]
+        #[cfg(all(intuence_real_computer, not(intuence_bench)))]
         {
             let set_watchdog_timer = (!watchdog.is_null()).then_some(watchdog.cast_const());
             // SAFETY: `watchdog` is null or the validated boot-services table's `misc[2]`, stored
@@ -2932,7 +2935,7 @@ fn panic(info: &PanicInfo) -> ! {
 /// boot services run: the firmware's console input and a timer event of the loader's own (UEFI
 /// 2.11 §7.1, §12.3), and after a panic `Exit` (§7.4.5). Every call is checked, and any failure goes
 /// back to the firmware at once, under the hand-back line.
-#[cfg(intuence_real_computer)]
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
 mod real_computer {
     use core::ffi::c_void;
     use core::fmt::Write;
@@ -2974,22 +2977,30 @@ mod real_computer {
         /// services run while the keyboard is used: no `ExitBootServices` call is made meanwhile.
         pub(super) unsafe fn new(st: &SystemTable, bs: &BootServices) -> Self {
             // SAFETY: a raw pointer and an optional function pointer have the same size, and null
-            // is `None`. By the caller's contract each member is the service UEFI 2.11 §4.4.1
-            // places at that index, whose prototype (§7.1) is the type it becomes.
-            unsafe {
-                Self {
-                    con_in: st.con_in.cast(),
-                    create_event: transmute::<*const c_void, Option<CreateEventFn>>(
-                        bs.events[CREATE_EVENT],
-                    ),
-                    set_timer: transmute::<*const c_void, Option<SetTimerFn>>(bs.events[SET_TIMER]),
-                    wait_for_event: transmute::<*const c_void, Option<WaitForEventFn>>(
-                        bs.events[WAIT_FOR_EVENT],
-                    ),
-                    close_event: transmute::<*const c_void, Option<CloseEventFn>>(
-                        bs.events[CLOSE_EVENT],
-                    ),
-                }
+            // is `None`. By the caller's contract this member is `CreateEvent`, which UEFI 2.11
+            // §4.4.1 places at that index, and its prototype (§7.1.1) is `CreateEventFn`.
+            let create_event = unsafe {
+                transmute::<*const c_void, Option<CreateEventFn>>(bs.events[CREATE_EVENT])
+            };
+            // SAFETY: as for `create_event`: this member is `SetTimer` (§4.4.1), and its prototype
+            // (§7.1.7) is `SetTimerFn`.
+            let set_timer =
+                unsafe { transmute::<*const c_void, Option<SetTimerFn>>(bs.events[SET_TIMER]) };
+            // SAFETY: as for `create_event`: this member is `WaitForEvent` (§4.4.1), and its
+            // prototype (§7.1.5) is `WaitForEventFn`.
+            let wait_for_event = unsafe {
+                transmute::<*const c_void, Option<WaitForEventFn>>(bs.events[WAIT_FOR_EVENT])
+            };
+            // SAFETY: as for `create_event`: this member is `CloseEvent` (§4.4.1), and its
+            // prototype (§7.1.3) is `CloseEventFn`.
+            let close_event =
+                unsafe { transmute::<*const c_void, Option<CloseEventFn>>(bs.events[CLOSE_EVENT]) };
+            Self {
+                con_in: st.con_in.cast(),
+                create_event,
+                set_timer,
+                wait_for_event,
+                close_event,
             }
         }
 

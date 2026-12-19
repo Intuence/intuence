@@ -1177,6 +1177,7 @@ impl Tester<'_> {
                 com1: None,
                 exited: false,
                 quiet_before_exit: None,
+                first_after_markers: None,
             };
             // The lines of the program that the package leaves out, held to their empty form.
             check_kernel_lines(&done, &self.machine(&chosen))?;

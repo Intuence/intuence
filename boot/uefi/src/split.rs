@@ -185,7 +185,7 @@ impl<D: Device> Split<D> {
         if self.len == LINE_UNITS {
             // The line outgrew the buffer: what is gathered goes out unbroken, and so does the rest.
             self.spilling = true;
-            result = self.to_screens(false);
+            result = self.write_screens(false);
             self.len = 0;
         }
         if let Some(place) = self.line.get_mut(self.len) {
@@ -198,7 +198,7 @@ impl<D: Device> Split<D> {
     /// The line's end, or with `newline` false what is gathered of it: to each screen, then the line
     /// starts again.
     fn end_line(&mut self, newline: bool) -> fmt::Result {
-        let result = self.to_screens(newline);
+        let result = self.write_screens(newline);
         self.len = 0;
         self.spilling = false;
         result
@@ -206,7 +206,7 @@ impl<D: Device> Split<D> {
 
     /// The gathered units to each screen: in rows, or unbroken where the line outgrew the buffer or
     /// the screen is too narrow; with a line end after them if `newline`.
-    fn to_screens(&mut self, newline: bool) -> fmt::Result {
+    fn write_screens(&mut self, newline: bool) -> fmt::Result {
         let line = self.line.get(..self.len).unwrap_or(&[]);
         let mut result = Ok(());
         for slot in self.slots.iter_mut().flatten() {
@@ -303,7 +303,8 @@ mod tests {
         fn output(&mut self, chunk: &[u16]) -> fmt::Result {
             assert_eq!(chunk.last(), Some(&0), "every chunk ends in its NUL");
             let text = chunk.get(..chunk.len() - 1).unwrap_or(&[]);
-            self.calls.push(format!("out {}", String::from_utf16(text).expect("UCS-2")));
+            self.calls
+                .push(format!("out {}", String::from_utf16(text).expect("UCS-2")));
             if self.fail { Err(fmt::Error) } else { Ok(()) }
         }
         fn clear(&mut self) -> fmt::Result {
@@ -443,10 +444,13 @@ mod tests {
     #[test]
     fn a_line_in_pieces_is_one_line_on_the_screen() {
         let mut s = split(80, false);
-        write!(s, "intuence-boot: {} of {}", 3, "four").unwrap();
+        write!(s, "intuence-boot: {} of four", 3).unwrap();
         assert_eq!(calls(&s, Kind::Screen), Vec::<String>::new());
         writeln!(s).unwrap();
-        assert_eq!(calls(&s, Kind::Screen), ["out intuence-boot: 3 of four\r\n"]);
+        assert_eq!(
+            calls(&s, Kind::Screen),
+            ["out intuence-boot: 3 of four\r\n"]
+        );
     }
 
     #[test]
@@ -469,7 +473,11 @@ mod tests {
         assert_eq!(shown, format!("{long}\r\n"));
         // The next line is broken in rows again.
         writeln!(s, "{REASON}").unwrap();
-        assert!(calls(&s, Kind::Screen).iter().any(|c| c.starts_with("out   Operating System")));
+        assert!(
+            calls(&s, Kind::Screen)
+                .iter()
+                .any(|c| c.starts_with("out   Operating System"))
+        );
     }
 
     #[test]
@@ -507,10 +515,21 @@ mod tests {
     #[test]
     fn a_failing_device_fails_the_write_and_the_other_is_still_written() {
         let mut s: Split<Fake> = Split::new();
-        assert!(s.add(Kind::Screen, 80, Fake { fail: true, ..Fake::default() }).is_ok());
+        assert!(
+            s.add(
+                Kind::Screen,
+                80,
+                Fake {
+                    fail: true,
+                    ..Fake::default()
+                }
+            )
+            .is_ok()
+        );
         assert!(s.add(Kind::Record, 80, Fake::default()).is_ok());
         assert!(writeln!(s, "a line").is_err());
-        assert_eq!(calls(&s, Kind::Record), today(&["a line", "\n"]));
+        assert!(writeln!(s, "next").is_err());
+        assert_eq!(calls(&s, Kind::Record), today(&["a line\n", "next\n"]));
     }
 
     #[test]

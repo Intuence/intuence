@@ -80,8 +80,9 @@ pub(crate) const KEY_LINES: [&str; 2] = [
 ];
 
 /// The line the loader writes in the place of the key lines when it cannot wait, as
-/// `intuence_boot_uefi::ending::HAND_BACK` has it. No boot here may show it.
-const HAND_BACK: &str =
+/// `intuence_boot_uefi::ending::HAND_BACK` has it. No boot here may show it. xtask's one copy of the words:
+/// `same_records` reads it here.
+pub(crate) const HAND_BACK: &str =
     "This start has stopped, for the reason above. The firmware's own lines follow.";
 
 /// The firmware's line before it starts a boot option (OVMF's, as QEMU's boots show it), at which [`early`]
@@ -201,9 +202,9 @@ fn refused(
     typed: &'static [Typing],
 ) -> Scenario {
     let mut scenario = boot_scenario(settings);
-    scenario.failures.retain(|failure| {
-        *failure != STOP_LOADER_BASELINE && !FIRMWARE_AFTER.contains(failure)
-    });
+    scenario
+        .failures
+        .retain(|failure| *failure != STOP_LOADER_BASELINE && !FIRMWARE_AFTER.contains(failure));
     scenario.failures.extend([
         "intuence-boot: read ",
         "intuence-boot: exiting boot services",

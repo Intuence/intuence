@@ -341,6 +341,19 @@ const CONTROLS: &[Control] = &[
             line: "/// close(&mut out, &said);",
         }],
     },
+    // TASKS item 384: a real computer's key lines, as the closing lines, only after the disarm.
+    Control {
+        name: "key-lines-without-the-disarm",
+        edits: &[Edit {
+            file: ENDING,
+            from: "    said: &Said,\n    disarmed: &Disarmed,\n    keyboard: &mut impl Keyboard,\n) -> Option<Waited> {\n    let (Said(()), Disarmed(())) = (said, disarmed);\n",
+            to: "    said: &Said,\n    keyboard: &mut impl Keyboard,\n) -> Option<Waited> {\n    let Said(()) = said;\n",
+        }],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// close_and_wait(&mut out, &said, &mut K);",
+        }],
+    },
     Control {
         name: "disarmed-made-outside",
         edits: &[Edit {

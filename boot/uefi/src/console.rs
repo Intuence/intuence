@@ -35,9 +35,11 @@ impl Instance {
             return None;
         }
         // SAFETY: `protocol` is non-null and aligned, and the caller guarantees it points to a
-        // live protocol instance. Only the `OutputString` and `ClearScreen` fields are read.
-        let (output_string, clear_screen) =
-            unsafe { ((*protocol).output_string, (*protocol).clear_screen) };
+        // live protocol instance. Only its `OutputString` field is read.
+        let output_string = unsafe { (*protocol).output_string };
+        // SAFETY: the same non-null, aligned pointer to the same live instance. Only its
+        // `ClearScreen` field is read.
+        let clear_screen = unsafe { (*protocol).clear_screen };
         Some(Self {
             protocol,
             output_string: output_string?,
@@ -56,9 +58,12 @@ impl Instance {
     /// -1), if the firmware left `QueryMode` or the mode structure null or misaligned, or if the
     /// call failed.
     pub fn columns(&mut self) -> Option<usize> {
-        // SAFETY: `self.protocol` came from a live protocol instance (see `new`). Only the
-        // `QueryMode` and `Mode` fields are read.
-        let (query_mode, mode) = unsafe { ((*self.protocol).query_mode, (*self.protocol).mode) };
+        // SAFETY: `self.protocol` came from a live protocol instance (see `new`). Only its
+        // `QueryMode` field is read.
+        let query_mode = unsafe { (*self.protocol).query_mode };
+        // SAFETY: the same pointer to the same live instance (see `new`). Only its `Mode` field
+        // is read.
+        let mode = unsafe { (*self.protocol).mode };
         let query_mode = query_mode?;
         if mode.is_null() || !mode.is_aligned() {
             return None;

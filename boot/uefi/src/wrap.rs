@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn a_line_of_exactly_the_width_stays_whole_and_one_more_breaks() {
         let w = "a".repeat(MAX_WIDTH);
-        assert_eq!(shown(&w, MAX_WIDTH), [w.clone()]);
+        assert_eq!(shown(&w, MAX_WIDTH), std::slice::from_ref(&w));
         let line = format!("{} b", "a".repeat(MAX_WIDTH - 1));
         assert_eq!(
             shown(&line, MAX_WIDTH),

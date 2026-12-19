@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Accepted** on 2026-11-07, under the owner's instruction of 2026-11-07 to finalise the design with the recommended options (B1–B8 as written, boot info 0.3, and B7 as decided below). B7's default was changed by Amendment 1, accepted by the owner on 2026-11-10 (decision sheet item 78). B5 gained one line on the SPCR's UART before a halt after a failed `ExitBootServices` by Amendment 2, accepted by the owner on 2026-11-21 (decision sheet item 342) and built by TASKS item 112 the same day, under QEMU only. Amendment 3, accepted by the owner on 2026-11-21 (decision sheet item 344), lets a bench build, and only a bench build, call `ResetSystem` after `ExitBootServices`; built by TASKS item 116 the same day, under QEMU only. Amendment 4, accepted by the owner on 2026-11-21 (decision sheet item 345), lets a bench build also reset the machine through the FCH's reset port and a triple fault, with no firmware code; three refinements to it were accepted the same day (decision sheet item 346); built by TASKS item 121 the same day, with item 346's refinements, under QEMU only. Two further reads before the call and one reworded line were added to Amendment 4 on 2026-11-22 (decision sheet item 348). Amendment 5, accepted by the owner on 2026-11-22 (decision sheet item 347), gives a bench build a minimal-program mode whose only reset after the call is a triple fault; the owner clarified the same day that it triple-faults after every successful call (decision sheet item 349). Both were built by TASKS item 128 the same day, under QEMU only, and rental G ran the minimal mode on a bench server the same day (`docs/research/2026-11-22-rental-g-findings.md`). Amendment 6, accepted by the owner on 2026-11-22 (decision sheet item 352), gives a bench build a bisection mode: the full loader's work with the OS-defined memory types left out, and Amendment 5's resets. It was built by TASKS item 131 the same day, under QEMU only, and rental H ran it on a bench server the same day (`docs/research/2026-11-22-rental-h-findings.md`). Amendment 7, accepted by the owner on 2026-11-22 (decision sheet item 353), changes B3 for every loader: the boot info and the kernel stack are allocated as `EfiLoaderData`, and the loader's translated map still names them. It was built by TASKS item 133 the same day, under QEMU only, and has not run on a machine (item 354). |
-| Date | 2026-11-07; Amendment 1 2026-11-10; Amendment 2 2026-11-21; Amendment 3 2026-11-21; Amendment 4 2026-11-21; Amendment 9 2026-12-17; boot info 0.6 accepted 2026-11-10 and built 2026-11-11 (B4) |
+| Date | 2026-11-07; Amendment 1 2026-11-10; Amendment 2 2026-11-21; Amendment 3 2026-11-21; Amendment 4 2026-11-21; Amendment 9 2026-12-17, revised 2026-12-19; boot info 0.6 accepted 2026-11-10 and built 2026-11-11 (B4) |
 | Owner decisions still open | None. B7, carried over from ADR-0001, was decided on 2026-11-07 and amended on 2026-11-10. |
 | Implements | CLAUDE.md §19 (UEFI boot chain), §20 (boot manager, later), §58 (Secure Boot), VNBF §8.1 (chain of trust) |
 | Code | `boot/info` (`intuence-boot-info`), `boot/uefi` (`intuence-boot-uefi`), `framekernel/`, `developer-tools/vnbf-pack` |
@@ -505,3 +505,75 @@ So a loader that stayed without disarming it would be reset, refuse again, and d
 - `boot/uefi/src/main.rs`: the endings, the panic handler, and the seven reasons.
 - `boot/uefi/src/protocols.rs`: `SetWatchdogTimer`'s type.
 - `developer-tools/xtask/src/alpha.rs`, one dispatch line in xtask's `main.rs`, and `package.yml`'s step.
+
+### Revision of Amendment 9 (Accepted, 2026-12-19, by the Founder session under item 440): a build for a real computer waits for a key or 5 minutes, then returns
+
+*Accepted by the Founder session under owner item 440 on 2026-12-19, with the plan of TASKS items 384 and 386 and the Founder session's three additions to it. Built by TASKS item 384, under QEMU only. No build sets its cfg yet.*
+
+**What changes, in a build for a real computer only.** The loader takes a cfg, `intuence_real_computer`.
+- **Without it, nothing above changes.** Every build, Alpha 1's included, still holds as Amendment 9 says.
+- **With it, a refusal ends so:**
+  1. Its reason is written, and the watchdog is disarmed, as in steps 1 and 2 above.
+  2. If the disarm returned `EFI_SUCCESS` or `EFI_UNSUPPORTED` and the reason was written, the loader discards any key already typed: the text input protocol's `Reset`, with extended verification off (UEFI 2.11 §12.3).
+  3. It writes two key lines under the reason, in the place of the closing lines.
+  4. It waits for a key or 300 seconds, whichever comes first. It does so with `WaitForEvent` on two events: the keyboard's `WaitForKey`, and a timer event of its own, set once for 300 s relative (`CreateEvent`, `SetTimer`; §7.1). A key is read and dropped (`ReadKeyStroke`). The timer event is closed either way.
+  5. It returns the refusal's status, so the boot manager tries its next boot option (§3.1.1).
+- **If the keyboard, or any of those services, is missing or fails,** the loader writes the hand-back line and returns at once, as in step 4 above. A keyboard that cannot be reset gets no key lines, so the hand-back line comes right under the reason.
+- **A panic before `ExitBootServices`,** in such a build, writes its words and the key lines, waits the same way, and then calls `Exit` with `EFI_ABORTED` (§7.4.5). It cannot return from the entry point.
+  - For that, the panic handler keeps the image handle and the system table, whose keyboard and boot services it validates again.
+  - It gets no device's pointers, so its words are not wrapped on a screen (TASKS item 386).
+- **The cfg never goes with the bench cfg:** the loader fails to compile with both.
+
+The key lines are the HCI Architect session's words, accepted by the Founder session:
+
+```text
+This start has stopped, for the reason above.
+Press Enter, or wait 5 minutes. The computer then tries its next way to start.
+```
+
+On a screen, one empty row comes before them. It never reaches the record, and it does not come after a panic.
+
+**How a build for a real computer is chosen.** By opting in: no build sets the cfg yet, and only `cargo xtask boot-loader-wait`'s boots do. The first build meant for real hardware must set it, and its packaging must check that it did, as a gate.
+- The bench gate (F1) lists the only files that may name the cfg or the function that sets it.
+- The reproducible gate (F2) checks that no image but this build's holds the words "Press Enter, or wait 5 minutes."
+
+**Why a timeout.**
+- An unattended computer goes on to its next boot option after 5 minutes, not when someone comes. That is the same interval as the boot manager's own watchdog (§3.1.2).
+- The watchdog stays disarmed: the wait runs with the firmware's interrupts on, and the loader's own timer decides when it ends. If the watchdog were armed, it would reset the machine at the same point, and a reset would refuse again, in a circle.
+
+**Stated limits.**
+- On an unattended computer with no serial record, the reason is gone once the firmware goes on, after 5 minutes.
+- A panic's `Exit` leaves the loader's own allocations unfreed. §7.4.5 puts that on the image, and a refusal's return leaves them today too.
+- After the key lines, a wait that fails writes the hand-back line under them, not right under the reason.
+- A panic's words are not wrapped on a screen, and no empty row comes before its key lines.
+- No usability test of the key lines has been run.
+- No person has reviewed the new unsafe code. A review by a separate AI session, given only the code, the UEFI sections it cites and its invariants, comes before it lands.
+
+**Tests.**
+- **Host tests** (`boot/uefi/src/ending.rs`):
+  - the key lines' widths and characters, and the 300 s;
+  - the key lines only under a reason and after the disarm, with compile-fail doctests;
+  - the wait's ends: a key and the timeout, each after the discard and the key lines; a keyboard that cannot be reset, which gets no key lines; and a wait the firmware refused. The last two end with nothing waited, and the loader goes back under the hand-back line.
+- **`cargo xtask boot-loader-wait`:** three boots of the loader built with the cfg, on a processor without AVX2. `package.yml` runs it in a job of its own.
+  - With no key, nothing comes for 295 s, and the firmware's lines come by 330 s, with no reset.
+  - Enter, sent after the key lines, gives the firmware's lines at once.
+  - A key typed before the loader starts is discarded and does not end the wait.
+- **Controls,** on edited copies of the loader:
+  - with no disarm, QEMU resets at about 5 minutes;
+  - with no `Reset`, the early key ends the wait at once;
+  - with no timer event, nothing returns before 330 s, and the no-key boot fails.
+
+**Performance cost (ADR-0018 V3).** None, by construction, in every build that exists: no build sets the cfg, and without it nothing of the wait is on a start's path. `refused`'s wait, the panic handler's ending and the module `real_computer` are behind `#[cfg(intuence_real_computer)]`, and `ending::close_and_wait` has no other caller.
+- In a build with the cfg, `refused` waits only after a refusal, and `real_computer::panic_ending` only after a panic before `ExitBootServices`.
+- A start that goes on in such a build runs four pointer stores of its own in `efi_main`: two that keep the image handle and the system table for the panic path, and two that clear them before `ExitBootServices`.
+
+**Threat model (§58).**
+- The wait runs while boot services run, with the watchdog disarmed.
+- A key or the timeout gives control back to the firmware, which is what a refusal did before Amendment 9. Nothing unverified starts.
+
+**Code.**
+- `boot/uefi/src/ending.rs`: the key lines, the wait and its ends.
+- `boot/uefi/src/main.rs`: the refusal and the panic ending under the cfg, and the firmware's keyboard.
+- `boot/uefi/src/uefi.rs` and `protocols.rs`: the text input protocol, and the event services' and `Exit`'s types.
+- `developer-tools/xtask/src/real_computer.rs`, `toolchain.rs`'s configuration, the cfg's entries in `bench.rs` and `reproducible.rs`, and lines in xtask's `main.rs`.
+- `package.yml`'s `loader-wait` job.

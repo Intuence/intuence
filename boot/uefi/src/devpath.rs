@@ -211,9 +211,15 @@ mod tests {
         assert_eq!(split(&long), None);
         // An end node of another sub-type, or longer than its header.
         assert_eq!(split(&[display(), vec![END, 0x02, 4, 0]].concat()), None);
-        assert_eq!(split(&[display(), vec![END, END_ENTIRE, 5, 0, 0]].concat()), None);
+        assert_eq!(
+            split(&[display(), vec![END, END_ENTIRE, 5, 0, 0]].concat()),
+            None
+        );
         // An empty instance.
-        assert_eq!(split(&[vec![END, END_INSTANCE, 4, 0], path(&[display()])].concat()), None);
+        assert_eq!(
+            split(&[vec![END, END_INSTANCE, 4, 0], path(&[display()])].concat()),
+            None
+        );
         // More instances than the loader writes to one by one.
         assert_eq!(split(&path(&vec![display(); MAX_INSTANCES + 1])), None);
         assert!(split(&path(&vec![display(); MAX_INSTANCES])).is_some());

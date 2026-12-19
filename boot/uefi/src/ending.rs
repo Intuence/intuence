@@ -385,7 +385,10 @@ mod tests {
     #[test]
     fn the_key_lines_widths_and_characters() {
         assert_eq!(KEY_LINES.map(str::len), [45, 78]);
-        assert_eq!(KEY_LINES[0], "This start has stopped, for the reason above.");
+        assert_eq!(
+            KEY_LINES[0],
+            "This start has stopped, for the reason above."
+        );
         assert!(CLOSING[0].starts_with(KEY_LINES[0]));
         for line in KEY_LINES {
             assert!(line.bytes().all(|b| (0x20..0x7F).contains(&b)), "{line}");
@@ -441,7 +444,10 @@ mod tests {
             assert_eq!(keys.calls, ["discard", "wait 3000000000"]);
             assert_eq!(
                 out,
-                format!("intuence-boot: a reason\n{}\n{}\n", KEY_LINES[0], KEY_LINES[1])
+                format!(
+                    "intuence-boot: a reason\n{}\n{}\n",
+                    KEY_LINES[0], KEY_LINES[1]
+                )
             );
         }
     }
@@ -452,7 +458,10 @@ mod tests {
         let mut out = String::new();
         let said = Said::write(&mut out, format_args!("intuence-boot: a reason")).expect("written");
         let mut keys = Fake::default();
-        assert_eq!(close_and_wait(&mut out, &said, &disarmed(), &mut keys), None);
+        assert_eq!(
+            close_and_wait(&mut out, &said, &disarmed(), &mut keys),
+            None
+        );
         assert_eq!(keys.calls, ["discard"]);
         assert_eq!(out, "intuence-boot: a reason\n");
     }
@@ -466,7 +475,10 @@ mod tests {
             discard: true,
             ..Fake::default()
         };
-        assert_eq!(close_and_wait(&mut out, &said, &disarmed(), &mut keys), None);
+        assert_eq!(
+            close_and_wait(&mut out, &said, &disarmed(), &mut keys),
+            None
+        );
         assert_eq!(keys.calls, ["discard", "wait 3000000000"]);
     }
 }

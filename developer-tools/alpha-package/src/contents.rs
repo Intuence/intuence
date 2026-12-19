@@ -19,6 +19,55 @@ pub const NETWORK_FOLDER: &str = "net";
 pub const RUN_FOLDER: &str = "run";
 /// The firmware's variables, in [`RUN_FOLDER`].
 pub const FIRMWARE_VARIABLES: &str = "firmware-variables.fd";
+/// Where the start file says, in [`RUN_FOLDER`], which file it copied to [`FIRMWARE_VARIABLES`]: QEMU's own template,
+/// or the package's one store (TASKS item 389).
+pub const FIRMWARE_VARIABLES_FROM: &str = "firmware-variables-from.txt";
+/// The folder of the package's one store for the firmware's variables, for a QEMU that has no template of its own for
+/// x86-64, as QEMU 11.2 has none (TASKS item 389). It is copied, never written to.
+pub const EMPTY_STORES: &str = "firmware-variables";
+
+/// The name of the package's store of `size` bytes, in [`EMPTY_STORES`]: its size in KiB (the HCI Architect's names of
+/// 2026-12-19, short enough for the ZIP's limit under the package's folder; TASKS item 389).
+#[must_use]
+pub fn empty_store(size: u64) -> String {
+    format!("{}k.fd", size / 1024)
+}
+
+/// QEMU 11.1.3's own empty template for its x86-64 firmware's variables, `edk2-i386-vars.fd`: a formatted variable
+/// store that EDK2's build made, with no variable in it, carried as EDK2's data under BSD-2-Clause-Patent
+/// (`edk2/NOTICE.md`, `edk2/LICENSE`; TASKS item 389, choice 2b). The firmware does not start from an erased store, so
+/// the package carries this one.
+const STORE: &[u8] = include_bytes!("../edk2/edk2-i386-vars.fd");
+
+/// [`STORE`]'s SHA-256: that of QEMU 11.1.3's own file, compared byte for byte by CI's build of the pinned QEMU
+/// (`.github/ci/install-qemu.sh`), and checked again in the package by `package-test`.
+pub const STORE_SHA256: &str = "5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e";
+
+/// The package's one store: its bytes, as the package carries them and `xtask`'s boots are given them. The controls of
+/// TASKS item 389's turn change this one line, and nothing else.
+fn store() -> Vec<u8> {
+    STORE.to_vec()
+}
+
+/// The store that a firmware code file of `code` bytes needs, by [`launcher::FIRMWARE_LAYOUT`], or `None` for any other
+/// length, which the package carries no store for: the store `xtask`'s boots are given where QEMU has no template
+/// (TASKS item 389).
+#[must_use]
+pub fn empty_store_bytes(code: u64) -> Option<Vec<u8>> {
+    launcher::store_size(code).map(|_| store())
+}
+
+/// The package's one store, named from its folder.
+fn empty_stores() -> Vec<Entry> {
+    vec![Entry {
+        name: format!(
+            "{EMPTY_STORES}/{}",
+            empty_store(launcher::FIRMWARE_LAYOUT.1)
+        ),
+        bytes: store(),
+        executable: false,
+    }]
+}
 /// The record of the last start: what the machine said on its serial port.
 pub const LOG: &str = "intuence-log.txt";
 /// The record of the start before that.
@@ -72,6 +121,7 @@ pub fn files(parts: &Parts) -> Vec<Entry> {
         executable: false,
     });
     entries.extend(below(NETWORK_FOLDER, &parts.network));
+    entries.extend(empty_stores());
     entries.extend_from_slice(&parts.licences);
     entries.push(Entry {
         name: notices::NAME.into(),
@@ -180,6 +230,7 @@ mod tests {
                 "p/boot/EFI/BOOT/BOOTX64.EFI",
                 "p/test-disk.img",
                 "p/net/initramfs.tar",
+                "p/firmware-variables/528k.fd",
                 "p/LICENSE-MIT",
                 "p/THIRD-PARTY.txt",
             ]
@@ -189,6 +240,61 @@ mod tests {
         for name in &names(&zip)[1..] {
             let line = format!("  {}\n", name.strip_prefix("p/").unwrap());
             assert!(text.contains(&line), "{line:?}");
+        }
+    }
+
+    /// TASKS item 389, choice 2b: the store is QEMU 11.1.3's `edk2-i386-vars.fd`, byte for byte, which the pin of its
+    /// SHA-256 holds. THIRD-PARTY.txt says the package's file "is" that file (`notices::write`) because of this pin: if
+    /// the pin ever changes to bytes of our own making, that sentence becomes "made from QEMU 11.1.3's
+    /// edk2-i386-vars.fd". 126 of its 540,672 bytes are not 0xFF, in 6 runs, and `_FVH` is at offset 40.
+    #[test]
+    fn the_store_is_qemu_11_1_3_s_own_template() {
+        assert_eq!(STORE.len(), 540_672);
+        assert_eq!(STORE.len() as u64, launcher::FIRMWARE_LAYOUT.1);
+        assert_eq!(manifest::sha256(STORE), STORE_SHA256);
+        let runs = STORE
+            .iter()
+            .zip(STORE.iter().skip(1))
+            .filter(|&(&before, &now)| before == 0xFF && now != 0xFF)
+            .count()
+            + usize::from(STORE[0] != 0xFF);
+        assert_eq!(STORE.iter().filter(|&&b| b != 0xFF).count(), 126);
+        assert_eq!(runs, 6);
+        assert_eq!(&STORE[40..44], b"_FVH");
+    }
+
+    /// TASKS item 389: the package carries one store, named by the HCI Architect, QEMU 11.1.3's template, listed in
+    /// the manifest like every other file; the one xtask's boots are given is the same bytes, and no other code length
+    /// has one, the README's 1 and 2 MB layouts included.
+    #[test]
+    fn the_package_s_one_store_is_the_template() {
+        let files = files(&parts());
+        let stores: Vec<&Entry> = files
+            .iter()
+            .filter(|file| file.name.starts_with("firmware-variables/"))
+            .collect();
+        let named: Vec<(&str, usize)> = stores
+            .iter()
+            .map(|file| (file.name.as_str(), file.bytes.len()))
+            .collect();
+        assert_eq!(named, [("firmware-variables/528k.fd", 540_672)]);
+        assert_eq!(manifest::sha256(&stores[0].bytes), STORE_SHA256);
+        assert!(!stores[0].executable);
+        let manifest = String::from_utf8(files[0].bytes.clone()).unwrap();
+        assert!(manifest.contains("  firmware-variables/528k.fd\n"));
+        assert_eq!(
+            empty_store_bytes(launcher::FIRMWARE_LAYOUT.0).as_ref(),
+            Some(&stores[0].bytes)
+        );
+        for other in [
+            917_504,
+            1_966_080,
+            3_653_632 - 4096,
+            3_653_632 + 4096,
+            3_653_633,
+            0,
+        ] {
+            assert_eq!(empty_store_bytes(other), None, "{other}");
         }
     }
 

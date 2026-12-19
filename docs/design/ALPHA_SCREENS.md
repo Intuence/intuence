@@ -406,6 +406,30 @@ All three are written on top of PR 396's change to that file.
 - **(A)** That a fault's one row is enough for a report, since the record has the rest.
 - **(A)** That a person whose start was ended after 2 minutes tries again before reporting it.
 
+### A QEMU with no template for the firmware's variables (TASKS item 389)
+
+QEMU 11.2 has the firmware's code for x86-64, and no template for its variables, though its list of firmware still names one (`docs/research/2026-12-19-qemu-11-2-firmware.md`). The start files refused such a QEMU, with "QEMU is here, but not its UEFI firmware". Homebrew gives 11.2 to anyone who installs QEMU now.
+
+- **Where QEMU has a template,** nothing changes.
+- **Where it has none,** the start file copies the package's one store, `firmware-variables/528k.fd` (the HCI Architect's name), into `run/`, for each start, if the code file is 3,653,632 bytes. The store is QEMU 11.1.3's own empty template, EDK2's data, which the package carries under its licence (choice 2b): the firmware does not start from an erased store.
+  - The terminal says nothing of it: the start is like any other.
+  - `run/firmware-variables-from.txt` names what was copied, for a report: `QEMU's own template, ` and its file's name, or the store's name in the package. It is a name and never a path, since a path can hold the person's own name (the coordinating session's condition).
+- **A code file of any other length** is refused, with one refusal for every such length. The words are the HCI Architect's for choice 2b (`t389-2b-size-refusal-2.md`), accepted by the Founder session on 2026-12-19. Here they are with QEMU 11.2.0 and a code file of the 2 MB layout's 1,966,080 bytes, a size nobody has seen a QEMU ship:
+
+```
+QEMU's UEFI firmware for x86-64 is here, but not the file for its settings.
+This folder has one of its own, but only for firmware of 3653632 bytes,
+and yours is 1966080 bytes. Please get QEMU the way START-HERE.txt says.
+If yours came that way, please report it, with your QEMU's version, 11.2.0.
+START-HERE.txt says how.
+
+Intuence Operating System was not started.
+```
+
+  No usability test has been run with these words.
+
+- **On Windows,** the refusal for a missing firmware said the folder "does not have both edk2-x86_64-code.fd and edk2-i386-vars.fd". It now names the code file alone, since only that is needed. That is a change of words for the HCI Architect to read.
+
 ## What the kernel fills in. Every other word is fixed
 
 | On the page | From |

@@ -153,19 +153,39 @@ impl Partition {
             .count()
     }
 
-    /// Each group's members, the groups in order of their first member.
-    pub fn members(&self) -> Vec<Vec<u32>> {
+    /// Each group's members, the groups in order of their first member; `None` if the heap has no
+    /// room for them. A report formats them, and a report must never stop the kernel for want of
+    /// memory (TASKS item 367, SF-46): every allocation here is reserved fallibly first.
+    pub fn members(&self) -> Option<Vec<Vec<u32>>> {
+        self.members_within(usize::MAX)
+    }
+
+    /// As [`members`](Self::members), with at most `room` reservations granted: how the tests make
+    /// the heap run out at each step.
+    fn members_within(&self, mut room: usize) -> Option<Vec<Vec<u32>>> {
+        let mut grant = || -> Option<()> {
+            room = room.checked_sub(1)?;
+            Some(())
+        };
+        grant()?;
+        let mut slot: Vec<usize> = Vec::new();
+        slot.try_reserve_exact(self.group.len()).ok()?;
+        slot.extend(self.group.iter().map(|_| usize::MAX));
         let mut out: Vec<Vec<u32>> = Vec::new();
-        let mut slot = vec![usize::MAX; self.group.len()];
         for (i, &g) in self.group.iter().enumerate() {
-            let g = g as usize;
-            if slot[g] == usize::MAX {
-                slot[g] = out.len();
+            let place = slot.get_mut(g as usize)?;
+            if *place == usize::MAX {
+                grant()?;
+                out.try_reserve(1).ok()?;
+                *place = out.len();
                 out.push(Vec::new());
             }
-            out[slot[g]].push(i as u32);
+            let group = out.get_mut(*place)?;
+            grant()?;
+            group.try_reserve(1).ok()?;
+            group.push(i as u32);
         }
-        out
+        Some(out)
     }
 
     /// Whether every group of this one lies inside a group of `coarser`.
@@ -203,21 +223,32 @@ impl Partition {
 /// `2 groups [0-63|64-66]` where the groups differ in size.
 impl fmt::Display for Partition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let members = self.members();
-        let size = members.first().map_or(0, Vec::len);
-        if members.iter().all(|m| m.len() == size) {
-            write!(f, "{}x{size} [", members.len())?;
-        } else {
-            write!(f, "{} groups [", members.len())?;
-        }
-        for (g, group) in members.iter().enumerate() {
-            if g > 0 {
-                f.write_str("|")?;
-            }
-            write_ranges(f, group)?;
-        }
-        f.write_str("]")
+        write_groups(f, self.members().as_deref())
     }
+}
+
+/// What a report prints in place of the groups when the heap had no room to list them (TASKS
+/// item 367): fixed, so that printing it needs no memory.
+pub const NO_ROOM_FOR_GROUPS: &str = "(groups not listed: no memory)";
+
+/// `4x2 [0-1|2-3|4-5|6-7]`, `2 groups [0-63|64-66]`, or [`NO_ROOM_FOR_GROUPS`] for `None`.
+fn write_groups(f: &mut fmt::Formatter<'_>, groups: Option<&[Vec<u32>]>) -> fmt::Result {
+    let Some(groups) = groups else {
+        return f.write_str(NO_ROOM_FOR_GROUPS);
+    };
+    let size = groups.first().map_or(0, Vec::len);
+    if groups.iter().all(|g| g.len() == size) {
+        write!(f, "{}x{size} [", groups.len())?;
+    } else {
+        write!(f, "{} groups [", groups.len())?;
+    }
+    for (g, group) in groups.iter().enumerate() {
+        if g > 0 {
+            f.write_str("|")?;
+        }
+        write_ranges(f, group)?;
+    }
+    f.write_str("]")
 }
 
 /// `0-3,8-11`: ascending indexes as ranges.
@@ -350,17 +381,15 @@ impl Level {
         &self.partition
     }
 
-    /// The CPU indexes of the processors in each group, the groups in order of their first.
-    pub fn groups(&self) -> Vec<Vec<u32>> {
-        self.partition
-            .members()
-            .into_iter()
-            .map(|m| {
-                m.into_iter()
-                    .map(|i| self.cpus.get(i as usize).copied().unwrap_or(u32::MAX))
-                    .collect()
-            })
-            .collect()
+    /// The CPU indexes of the processors in each group, the groups in order of their first; `None`
+    /// if the heap has no room for them, as [`Partition::members`]. Each member's position becomes
+    /// its CPU index in place: nothing more is allocated.
+    pub fn groups(&self) -> Option<Vec<Vec<u32>>> {
+        let mut groups = self.partition.members()?;
+        for member in groups.iter_mut().flatten() {
+            *member = self.cpus.get(*member as usize).copied().unwrap_or(u32::MAX);
+        }
+        Some(groups)
     }
 }
 
@@ -375,20 +404,8 @@ impl fmt::Display for Level {
             f.write_str(kind.name())?;
             first = false;
         }
-        let groups = self.groups();
-        let size = groups.first().map_or(0, Vec::len);
-        if groups.iter().all(|g| g.len() == size) {
-            write!(f, " {}x{size} [", groups.len())?;
-        } else {
-            write!(f, " {} groups [", groups.len())?;
-        }
-        for (g, group) in groups.iter().enumerate() {
-            if g > 0 {
-                f.write_str("|")?;
-            }
-            write_ranges(f, group)?;
-        }
-        f.write_str("]")
+        f.write_str(" ")?;
+        write_groups(f, self.groups().as_deref())
     }
 }
 
@@ -1131,7 +1148,7 @@ mod tests {
                     .is_some_and(|s| u64::from(a.apic_id) >> s == u64::from(b.apic_id) >> s)
             };
             for l in levels {
-                let members = l.partition().members();
+                let members = l.partition().members().expect("the tests' heap has room");
                 for kind in Kind::ALL.iter().copied().filter(|&k| l.is(k)) {
                     let cpuid_reports = ps.iter().any(|p| claim(p, kind).is_some());
                     let pptt_used = pptt.as_ref().filter(|_| f.pptt_levels[kind.index()] == 0);
@@ -1248,6 +1265,33 @@ mod tests {
         assert_eq!(Partition::discrete(3).to_string(), "3x1 [0|1|2]");
         assert!(Partition::discrete(3).refines(&Partition::from_keys(&[0, 0, 0])));
         assert!(!Partition::from_keys(&[0, 0, 1]).refines(&Partition::from_keys(&[0, 1, 1])));
+    }
+
+    /// TASKS item 367 (SF-46): listing a partition's members reserves every allocation fallibly,
+    /// so a heap that runs out at any step gives `None`, never a stop, and the report prints the
+    /// fixed placeholder in place of the groups. The control: the same partition with room for
+    /// every step lists them.
+    #[test]
+    fn members_without_room_give_none_and_the_report_a_placeholder() {
+        let p = Partition::from_keys(&[0, 0, 1, 1, 1]);
+        // One reservation for the slots, one per group, one per member: 1 + 2 + 5.
+        let needed = 8;
+        for room in 0..needed {
+            assert_eq!(p.members_within(room), None, "room for {room} reservations");
+        }
+        assert_eq!(
+            p.members_within(needed),
+            Some(vec![vec![0, 1], vec![2, 3, 4]])
+        );
+        assert_eq!(p.members(), p.members_within(needed));
+        struct Unlisted;
+        impl fmt::Display for Unlisted {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write_groups(f, None)
+            }
+        }
+        assert_eq!(Unlisted.to_string(), NO_ROOM_FOR_GROUPS);
+        assert_eq!(p.to_string(), "2 groups [0-1|2-4]");
     }
 
     #[test]

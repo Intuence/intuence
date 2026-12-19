@@ -72,9 +72,10 @@ const TIMEOUT: &str = "INTUENCE_BOOT_TEST_TIMEOUT";
 const ONLY: &str = "INTUENCE_BOOT_TEST_ONLY";
 /// `on` or `off`: whether `boot-matrix` runs ADR-0008 Amendment 1, D7's machines in CI.
 const ANY_COUNT: &str = "INTUENCE_BOOT_MATRIX_ANY_COUNT";
-/// The firmware's code image, with [`OVMF_VARS`]; neither for EDK2's beside QEMU.
+/// The firmware's code image, with [`OVMF_VARS`] or alone; neither for EDK2's beside QEMU.
 const OVMF_CODE: &str = "INTUENCE_OVMF_CODE";
-/// The firmware's NVRAM template, with [`OVMF_CODE`].
+/// The firmware's NVRAM template, with [`OVMF_CODE`]. Without it the code is given an empty store of its layout's
+/// size, as for a QEMU that has no template (TASKS item 389).
 const OVMF_VARS: &str = "INTUENCE_OVMF_VARS";
 /// `true` on a GitHub Actions runner (the runner's own variable).
 const GITHUB_ACTIONS: &str = "GITHUB_ACTIONS";
@@ -227,9 +228,10 @@ pub(crate) struct Settings {
     pub(crate) timeout: Option<Duration>,
     /// The scenarios to run, by parts of their labels, or empty for all ([`ONLY`]).
     pub(crate) only: String,
-    /// The firmware's code image and NVRAM template ([`OVMF_CODE`], [`OVMF_VARS`]), or `None`
-    /// for EDK2's beside QEMU.
-    pub(crate) ovmf: Option<(PathBuf, PathBuf)>,
+    /// The firmware's code image and its NVRAM template ([`OVMF_CODE`], [`OVMF_VARS`]), the template
+    /// `None` for an empty store of the code's layout (TASKS item 389); or `None` for EDK2's beside
+    /// QEMU.
+    pub(crate) ovmf: Option<(PathBuf, Option<PathBuf>)>,
     /// `boot-matrix` runs ADR-0008 Amendment 1, D7's machines in CI too ([`ANY_COUNT`]).
     pub(crate) any_count: bool,
     /// The run is a GitHub Actions job's ([`GITHUB_ACTIONS`] is `true`).
@@ -324,11 +326,11 @@ impl Settings {
                 .transpose()?,
             only: set(ONLY).unwrap_or_default().to_string(),
             ovmf: match (set(OVMF_CODE), set(OVMF_VARS)) {
-                (Some(code), Some(vars)) => Some((PathBuf::from(code), PathBuf::from(vars))),
+                (Some(code), vars) => Some((PathBuf::from(code), vars.map(PathBuf::from))),
                 (None, None) => None,
-                _ => {
+                (None, Some(_)) => {
                     return Err(format!(
-                        "set both {OVMF_CODE} and {OVMF_VARS}, or neither for the EDK2 files beside QEMU"
+                        "set {OVMF_VARS} only with {OVMF_CODE}, whose template it is; set {OVMF_CODE} alone for an empty store of its layout, or neither for the EDK2 files beside QEMU"
                     ));
                 }
             },

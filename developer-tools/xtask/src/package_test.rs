@@ -18,6 +18,13 @@
 //! check fails there than with them, and the result must ask for a report and name all three all the
 //! same, with nothing said beside it of a busy computer.
 //!
+//! **And of the firmware's variables (TASKS item 389):** a start from the package's one store, QEMU 11.1.3's own template,
+//! as a QEMU without a template has it (QEMU 11.2 has none), comes to the same checks with the same results as a start
+//! from QEMU's own template, twice, each from a fresh copy, but for a check not measured in one start and passed in the
+//! other ([`alike`]), and the package's store is never written to; on another
+//! firmware than QEMU's own build, as Ubuntu's, those starts are reporting only. A firmware code of a length the package
+//! carries no store for is refused, with its length.
+//!
 //! **Another QEMU than the package is tested with** may show the kernel another machine. There the
 //! log is held to less ([`needed`]): the kernel's own verdict, the network, the program's picture
 //! and the last line.
@@ -29,6 +36,7 @@
 //! `boot-alpha`'s.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -36,13 +44,18 @@ use std::process::{ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
-use alpha_package::contents::{LOG, LOG_BEFORE, RUN_FOLDER};
-use alpha_package::launcher::{FAULT_WIDTH, QEMU_FOLDERS, QUIET_MINUTES, TESTED, X2APIC_SINCE};
+use alpha_package::contents::{
+    self, EMPTY_STORES, FIRMWARE_VARIABLES, FIRMWARE_VARIABLES_FROM, LOG, LOG_BEFORE, RUN_FOLDER,
+};
+use alpha_package::launcher::{
+    self, FAULT_WIDTH, FIRMWARE_LAYOUT, QEMU_FOLDERS, QUIET_MINUTES, TESTED, X2APIC_SINCE,
+};
 use alpha_package::machine::MEMORY_MIB;
 use alpha_package::manifest;
 use framekernel::alpha_page::{
     self, Disk, Found, Others, RECORDED_PARTS, RECORDED_UNMEASURED, UNMEASURED_TEXT,
 };
+use framekernel::bootproof::{self, Consequence, Proof};
 
 use crate::package::{self, Package};
 use crate::process_tree::{self, Running};
@@ -198,6 +211,518 @@ fn quiet_record(name: &str) -> Vec<(String, String)> {
             ),
         ]
     }
+}
+
+/// The change that sets QEMU's template aside in the start file `name`, in that file's own form, so that it takes the
+/// package's one store as it does for a QEMU that has no template (TASKS item 389).
+fn without_template(name: &str) -> Vec<(String, String)> {
+    if name == "start.cmd" {
+        vec![(
+            "if exist \"%variables%\" goto stored".into(),
+            "rem package-test sets QEMU's template aside.".into(),
+        )]
+    } else {
+        vec![(
+            "if [ ! -r \"$variables\" ]; then".into(),
+            "if :; then".into(),
+        )]
+    }
+}
+
+/// The changes that give the start file `name` the firmware code `planted` to measure in place of QEMU's, with QEMU's
+/// template set aside ([`without_template`]), each in that file's own form (TASKS item 389).
+fn other_code(name: &str, planted: &Path) -> Result<Vec<(String, String)>> {
+    let path = planted
+        .to_str()
+        .ok_or_else(|| format!("{}: not UTF-8", planted.display()))?;
+    let mut changes = without_template(name);
+    if name == "start.cmd" {
+        if !path.is_ascii() || path.contains(['"', '%', '!', '^', '&']) {
+            return Err(format!(
+                "{path}: a path that start.cmd would not take as it is"
+            ));
+        }
+        changes.push((
+            "for %%f in (\"%firmware%\\edk2-x86_64-code.fd\") do set \"length=%%~zf\"".into(),
+            format!("for %%f in (\"{path}\") do set \"length=%%~zf\""),
+        ));
+    } else {
+        if path.contains('\'') {
+            return Err(format!("{path}: a path with a quotation mark"));
+        }
+        changes.push((
+            "code=$(printf '%s\\n' \"$firmware\" | sed -n 1p)".into(),
+            format!("code='{path}'"),
+        ));
+    }
+    Ok(changes)
+}
+
+/// Whether the start file's line in [`FIRMWARE_VARIABLES_FROM`], `took`, names the package's one store, by its name in
+/// the package (TASKS item 389).
+fn from_an_empty_store(took: &str) -> bool {
+    took == store_name()
+}
+
+/// The package's one store, by its name in the package (TASKS item 389).
+fn store_name() -> String {
+    format!(
+        "{EMPTY_STORES}/{}",
+        contents::empty_store(FIRMWARE_LAYOUT.1)
+    )
+}
+
+/// Whether the start file's line in [`FIRMWARE_VARIABLES_FROM`], `took`, names the template of QEMU's own build of its
+/// firmware, `edk2-i386-vars.fd`, as Homebrew's, QEMU's Windows installer's and CI's pinned build have it, and not
+/// another firmware's, as Ubuntu's `ovmf` has `OVMF_VARS_4M.fd` (TASKS item 389).
+fn qemus_own_template(took: &str) -> bool {
+    took.strip_prefix(QEMUS_TEMPLATE) == Some(launcher::QEMUS_FIRMWARE[1])
+}
+
+/// How the start file names QEMU's own template in [`FIRMWARE_VARIABLES_FROM`]: these words, then its file's name.
+const QEMUS_TEMPLATE: &str = "QEMU's own template, ";
+
+/// Fails unless `took`, the start file's line in [`FIRMWARE_VARIABLES_FROM`], is a name and never a path, which could
+/// hold the person's own name in a report (TASKS item 389, the coordinating session's condition): the package's one
+/// store by its name in the package, or [`QEMUS_TEMPLATE`] and a file's name, with no folder.
+fn named_not_a_path(took: &str) -> Result {
+    let template = took
+        .strip_prefix(QEMUS_TEMPLATE)
+        .is_some_and(|name| !name.is_empty() && !name.contains(['/', '\\', ':']));
+    if !(from_an_empty_store(took) || template)
+        || ["/Users", "/home", "C:\\"]
+            .iter()
+            .any(|path| took.contains(path))
+    {
+        return Err(format!(
+            "{FIRMWARE_VARIABLES_FROM} says {took:?}, which is not a name of the two it may say"
+        ));
+    }
+    Ok(())
+}
+
+/// What would put this computer's own places, or its person's name, in a file of a start that a report could carry
+/// (TASKS item 389, the Founder session's addition): the folders that hold people's homes on a Mac, on Linux and on
+/// Windows; `folder`, where the package is; this computer's home folder; and its person's name, where it is long
+/// enough to mean something.
+/// Each mark is said by its kind alone, never its value, which would put this computer's places in a job's public log.
+fn host_marks(folder: &Path) -> Vec<(&'static str, String)> {
+    let mut marks: Vec<(&'static str, String)> = ["/Users/", "/home/", "C:\\Users\\"]
+        .map(|place| ("a folder of people's homes", place.to_string()))
+        .to_vec();
+    marks.push(("the package's own folder", folder.display().to_string()));
+    for name in ["HOME", "USERPROFILE"] {
+        if let Some(home) = env::var_os(name) {
+            marks.push((
+                "this computer's home folder",
+                home.to_string_lossy().into_owned(),
+            ));
+        }
+    }
+    for name in ["USER", "USERNAME", "LOGNAME"] {
+        if let Ok(person) = env::var(name)
+            && person.len() >= 4
+        {
+            marks.push(("this computer's person's name", person));
+        }
+    }
+    marks.retain(|(_, mark)| !mark.is_empty());
+    marks.sort();
+    marks.dedup();
+    marks
+}
+
+/// The kind of the first of `marks` that `bytes` hold, as UTF-8 or as UTF-16 with its low byte first, in which UEFI's
+/// variables are written.
+fn holds_a_mark(bytes: &[u8], marks: &[(&'static str, String)]) -> Option<&'static str> {
+    let has =
+        |needle: &[u8]| !needle.is_empty() && bytes.windows(needle.len()).any(|w| w == needle);
+    marks
+        .iter()
+        .find(|(_, mark)| {
+            let wide: Vec<u8> = mark.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            has(mark.as_bytes()) || has(&wide)
+        })
+        .map(|(kind, _)| *kind)
+}
+
+/// The units after which a number in a line of the record is a time, or the rate of one: such a number differs from
+/// one start of the same package on the same computer to the next (TASKS item 389, the Founder session's rule).
+const TIME_UNITS: [&str; 15] = [
+    "ns", "us", "µs", "ms", "s", "sec", "second", "seconds", "minute", "minutes", "ticks", "Hz",
+    "kHz", "MHz", "GHz",
+];
+
+/// Whether `line` of a record carries a time, by the rule this states: a decimal number, not part of a word, followed
+/// after at most one space by one of [`TIME_UNITS`] as a word of its own; or the kernel's reading of the wall clock.
+/// Such a line is set aside where two starts' records are compared ([`behaves_alike`]).
+fn carries_a_time(line: &str) -> bool {
+    if line.starts_with(WALL_CLOCK) {
+        return true;
+    }
+    let chars: Vec<char> = line.chars().collect();
+    let mut at = 0;
+    while at < chars.len() {
+        let begins = chars[at].is_ascii_digit() && (at == 0 || !chars[at - 1].is_alphanumeric());
+        if !begins {
+            at += 1;
+            continue;
+        }
+        let mut end = at;
+        while end < chars.len() && (chars[end].is_ascii_digit() || chars[end] == '.') {
+            end += 1;
+        }
+        let mut word = end;
+        if word < chars.len() && chars[word] == ' ' {
+            word += 1;
+        }
+        let mut after = word;
+        while after < chars.len() && chars[after].is_alphabetic() {
+            after += 1;
+        }
+        let unit: String = chars[word..after].iter().collect();
+        if TIME_UNITS.contains(&unit.as_str()) {
+            return true;
+        }
+        at = end;
+    }
+    false
+}
+
+/// The lines of the record `log` that say what its checks came to: the kernel's verdict, and the alpha page's result,
+/// its failures, the parts that did not work and the checks not measured, in their order.
+fn verdict_lines(log: &str) -> Vec<&str> {
+    let verdict = package::texts().verdict;
+    let begins = [
+        alpha_page::RECORDED,
+        alpha_page::RECORDED_FAILED,
+        RECORDED_PARTS,
+        RECORDED_UNMEASURED,
+        verdict.as_str(),
+    ];
+    log.lines()
+        .filter(|line| begins.iter().any(|b| line.starts_with(b)))
+        .collect()
+}
+
+/// How many lines of one record's that differ from the other's are printed, at most, for each.
+const DIFFERENCES_SHOWN: usize = 40;
+
+/// What one start's checks came to, as the lines of its record that say it have it ([`verdict_lines`]): the kernel's
+/// verdict, and the alpha's failure rows and parts, which [`came_to`] has checked against the alpha's result and its
+/// checks not measured (TASKS item 389).
+#[derive(Debug)]
+struct CameTo<'a> {
+    /// The checks the verdict counts: those that ran, and those that did not.
+    total: usize,
+    /// Those that did not run.
+    not_run: usize,
+    /// The checks that failed, by their names.
+    failed: BTreeSet<&'static str>,
+    /// The checks that could not be measured (TASKS item 278).
+    unmeasured: BTreeSet<&'static str>,
+    /// The checks that could not check what they are for (TASKS item 288).
+    unchecked: BTreeSet<&'static str>,
+    /// The alpha's failure rows and its line of the parts that did not work, in their order.
+    rows: Vec<&'a str>,
+}
+
+/// The name of this kernel's check that `item` of a verdict's list names: with what it withdraws where `failed` and
+/// the check withdraws something, as the verdict names a failed check, and by its name alone otherwise.
+fn check_named(item: &str, failed: bool) -> Option<&'static str> {
+    for &proof in Proof::ALL {
+        let Some(rest) = item.strip_prefix(proof.name()) else {
+            continue;
+        };
+        let shown = rest.strip_prefix(" (").and_then(|r| r.strip_suffix(')'));
+        let names_it = match proof.consequence() {
+            Consequence::Withdraw(what) if failed => shown == Some(what),
+            _ => rest.is_empty(),
+        };
+        if names_it {
+            return Some(proof.name());
+        }
+    }
+    None
+}
+
+/// The words before each of a verdict's lists, in the order [`came_to`] keeps them: the checks not measured, those not
+/// checked, and those that failed.
+const KINDS: [&str; 3] = [bootproof::NOT_MEASURED, bootproof::NOT_CHECKED, "failed"];
+
+/// What a verdict begins with where anything did not pass.
+const DEGRADED: &str = "degraded: ";
+
+/// `text` as a number, if it is digits alone, as the kernel writes its counts.
+fn number(text: &str) -> Option<usize> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// [`CameTo`] of the record `log`. A record without the kernel's verdict or the alpha's result, with any of their lines
+/// twice, or whose lines do not parse or do not agree with each other, is an error, and so never like another.
+fn came_to(log: &str) -> Result<CameTo<'_>> {
+    let verdict = package::texts().verdict;
+    let (mut kernel, mut result, mut unmeasured_row) = (None, None, None);
+    let mut alpha_rows = Vec::new();
+    for line in verdict_lines(log) {
+        let once = if line.starts_with(verdict.as_str()) {
+            &mut kernel
+        } else if line.starts_with(alpha_page::RECORDED) {
+            &mut result
+        } else if line.starts_with(RECORDED_UNMEASURED) {
+            &mut unmeasured_row
+        } else {
+            alpha_rows.push(line);
+            continue;
+        };
+        if once.replace(line).is_some() {
+            return Err(format!("the record has this line's kind twice: {line}"));
+        }
+    }
+    let kernel = kernel.ok_or("the record has no verdict of the kernel's")?;
+    let unparsed = || format!("the kernel's verdict does not parse: {kernel}");
+    // As the kernel writes it (`Tally::write_verdict`): "degraded: " where anything did not pass, "P of R proofs
+    // passed", and nothing else before it; then each of its lists after "; ".
+    let said = kernel.strip_prefix(&verdict).ok_or_else(unparsed)?;
+    let degraded = said.starts_with(DEGRADED);
+    let said = said.strip_prefix(DEGRADED).unwrap_or(said);
+    let (counts, lists_text) = said.split_once(" proofs passed").ok_or_else(unparsed)?;
+    let (passed, ran) = counts.split_once(" of ").ok_or_else(unparsed)?;
+    let (Some(passed), Some(ran)) = (number(passed), number(ran)) else {
+        return Err(unparsed());
+    };
+    let mut not_run = None;
+    let mut lists: [Option<BTreeSet<&'static str>>; 3] = [None, None, None];
+    if !lists_text.is_empty() {
+        let lists_text = lists_text.strip_prefix("; ").ok_or_else(unparsed)?;
+        for list in lists_text.split("; ") {
+            if let Some(count) = list.strip_suffix(" did not run") {
+                let count = number(count).ok_or_else(unparsed)?;
+                if not_run.replace(count).is_some() {
+                    return Err(unparsed());
+                }
+                continue;
+            }
+            let (kind, items) = list.split_once(": ").ok_or_else(unparsed)?;
+            let at = KINDS.iter().position(|&k| k == kind).ok_or_else(unparsed)?;
+            let mut names = BTreeSet::new();
+            for item in items.split(", ") {
+                let Some(name) = check_named(item, at == 2) else {
+                    return Err(format!("no such check in the verdict: {item:?}"));
+                };
+                if !names.insert(name) {
+                    return Err(unparsed());
+                }
+            }
+            if lists[at].replace(names).is_some() {
+                return Err(unparsed());
+            }
+        }
+    }
+    let [unmeasured, unchecked, failed] = lists.map(Option::unwrap_or_default);
+    let not_run = not_run.unwrap_or(0);
+    let clean = not_run == 0 && failed.is_empty() && unmeasured.is_empty() && unchecked.is_empty();
+    if degraded == clean
+        || passed + failed.len() + unmeasured.len() + unchecked.len() != ran
+        || !failed.is_disjoint(&unmeasured)
+        || !failed.is_disjoint(&unchecked)
+        || !unmeasured.is_disjoint(&unchecked)
+    {
+        return Err(format!("the kernel's verdict does not add up: {kernel}"));
+    }
+    let total = ran + not_run;
+    // The alpha's lines must count what the verdict counts.
+    let result = result
+        .ok_or("the record has no result of the alpha's")?
+        .strip_prefix(alpha_page::RECORDED)
+        .unwrap_or_default();
+    let counted = if passed == total {
+        format!("all {total} checks ")
+    } else {
+        format!("{passed} of {total} checks passed. ")
+    };
+    let says_unmeasured = format!(" {} {}", unmeasured.len(), bootproof::NOT_MEASURED);
+    if !result.starts_with(&counted)
+        || result.contains(bootproof::NOT_MEASURED) == unmeasured.is_empty()
+        || (!unmeasured.is_empty() && !result.contains(&says_unmeasured))
+    {
+        return Err(format!(
+            "the alpha's result does not count what the kernel's verdict does: {result}, against {kernel}"
+        ));
+    }
+    let row_names: BTreeSet<&str> = unmeasured_row.map_or_else(BTreeSet::new, |row| {
+        row.strip_prefix(RECORDED_UNMEASURED)
+            .unwrap_or_default()
+            .split(", ")
+            .collect()
+    });
+    let failure_rows = alpha_rows
+        .iter()
+        .filter(|row| row.starts_with(alpha_page::RECORDED_FAILED))
+        .count();
+    if row_names != unmeasured || failure_rows != failed.len() {
+        return Err(format!(
+            "the alpha's rows do not name what the kernel's verdict does: {alpha_rows:?} and {unmeasured_row:?}, against {kernel}"
+        ));
+    }
+    Ok(CameTo {
+        total,
+        not_run,
+        failed,
+        unmeasured,
+        unchecked,
+        rows: alpha_rows,
+    })
+}
+
+/// TASKS item 389, as the Founder session narrowed it (owner item 441, 2026-12-19, after the package's run on CI's
+/// 3-processor macOS runner, where the start from QEMU's template could not measure CPU accounting): whether the start
+/// `b` came to what the start `a` came to, each a name and its record ([`came_to`]). It did if, and only if, their
+/// verdicts count the same checks, the same that did not run, the same failed and the same not checked, the alpha's
+/// failure rows and parts are the same, and every other difference is a check not measured in one and passed in the
+/// other: each such check is given back, with the start that lost it. Where there is none, their lines that say what
+/// the checks came to must be the same, as before the rule was narrowed. A check not measured in one and failed or not
+/// checked in the other is a difference, and so is a record that does not parse.
+fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
+    let ((a_name, a_log), (b_name, b_log)) = (a, b);
+    let a_came = came_to(a_log).map_err(|e| format!("{a_name}: {e}"))?;
+    let b_came = came_to(b_log).map_err(|e| format!("{b_name}: {e}"))?;
+    if (a_came.total, a_came.not_run) != (b_came.total, b_came.not_run) {
+        return Err(format!(
+            "{a_name}'s verdict counts {} checks, {} of them not run, and {b_name}'s {}, {} of them not run",
+            a_came.total, a_came.not_run, b_came.total, b_came.not_run
+        ));
+    }
+    let mut lost = Vec::new();
+    for ((name, came), (other_name, other)) in [
+        ((a_name, &a_came), (b_name, &b_came)),
+        ((b_name, &b_came), (a_name, &a_came)),
+    ] {
+        for check in came.unmeasured.difference(&other.unmeasured) {
+            if other.failed.contains(check) {
+                return Err(format!(
+                    "{check} was not measured in {name}, and FAILED in {other_name}"
+                ));
+            }
+            if other.unchecked.contains(check) {
+                return Err(format!(
+                    "{check} was not measured in {name}, and not checked in {other_name}"
+                ));
+            }
+            if came.not_run != 0 {
+                return Err(format!(
+                    "{check} was not measured in {name}, and checks did not run in {other_name}"
+                ));
+            }
+            lost.push(format!(
+                "{check} was not measured in {name}, and passed in {other_name}"
+            ));
+        }
+    }
+    if a_came.failed != b_came.failed {
+        return Err(format!(
+            "{a_name} FAILED {:?}, and {b_name} {:?}",
+            a_came.failed, b_came.failed
+        ));
+    }
+    if a_came.unchecked != b_came.unchecked {
+        return Err(format!(
+            "{a_name} did not check {:?}, and {b_name} {:?}",
+            a_came.unchecked, b_came.unchecked
+        ));
+    }
+    if a_came.rows != b_came.rows {
+        return Err(format!(
+            "their failure rows or parts differ: {:?}, against {:?}",
+            b_came.rows, a_came.rows
+        ));
+    }
+    // Where no check was tolerated, the rule is the one before it was narrowed: the same lines.
+    if lost.is_empty() && verdict_lines(a_log) != verdict_lines(b_log) {
+        return Err("nothing was tolerated, and their lines differ".into());
+    }
+    Ok(lost)
+}
+
+/// TASKS item 389, the Founder session's rule: the start `b` behaves as the start `a` did, on the same QEMU and package,
+/// each a name and its record. What their checks came to must be alike ([`alike`]), or this fails: the same checks, with
+/// the same results, but for a check not measured in one and passed in the other, which is printed, as information,
+/// with the start that lost it. Their other lines are compared once each that carries a time ([`carries_a_time`]) is
+/// set aside: as lists, so that each line that one record has more often than the other is printed, as information, and
+/// fails nothing.
+fn behaves_alike(a: (&str, &str), b: (&str, &str)) -> Result {
+    let ((a_name, a_log), (b_name, b_log)) = (a, b);
+    let lost = alike(a, b).map_err(|e| {
+        format!(
+            "{b_name} did not come to what {a_name} came to: {e}: {:?}, against {:?}",
+            verdict_lines(b_log),
+            verdict_lines(a_log)
+        )
+    })?;
+    let mut count: std::collections::BTreeMap<&str, (usize, usize)> =
+        std::collections::BTreeMap::new();
+    let mut aside = (0, 0);
+    for (log, which) in [(a_log, 0), (b_log, 1)] {
+        for line in log.lines() {
+            if carries_a_time(line) {
+                if which == 0 {
+                    aside.0 += 1;
+                } else {
+                    aside.1 += 1;
+                }
+                continue;
+            }
+            let entry = count.entry(line).or_default();
+            if which == 0 {
+                entry.0 += 1;
+            } else {
+                entry.1 += 1;
+            }
+        }
+    }
+    let only = |pick: fn(&(usize, usize)) -> usize, other: fn(&(usize, usize)) -> usize| {
+        count
+            .iter()
+            .filter(|(_, n)| pick(n) > other(n))
+            .map(|(line, n)| (pick(n) - other(n), *line))
+            .collect::<Vec<_>>()
+    };
+    let only_a = only(|n| n.0, |n| n.1);
+    let only_b = only(|n| n.1, |n| n.0);
+    println!(
+        "xtask: package-test: {b_name} came to what {a_name} came to: {}",
+        verdict_lines(a_log).join(" | ")
+    );
+    for check in &lost {
+        println!(
+            "xtask: package-test: {check}: alike by the Founder session's rule, as information (TASKS item 389)"
+        );
+    }
+    println!(
+        "xtask: package-test: their other lines, with those that carry a time set aside ({} and {}): {}",
+        aside.0,
+        aside.1,
+        if only_a.is_empty() && only_b.is_empty() {
+            "the same"
+        } else {
+            "these differ, as information (TASKS item 389)"
+        }
+    );
+    for (name, lines) in [(a_name, &only_a), (b_name, &only_b)] {
+        for (times, line) in lines.iter().take(DIFFERENCES_SHOWN) {
+            println!("  | only in {name}, {times} time(s): {line}");
+        }
+        if lines.len() > DIFFERENCES_SHOWN {
+            println!(
+                "  | and {} more lines only in {name}",
+                lines.len() - DIFFERENCES_SHOWN
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Writes, in `folder`, a program for each letter that marks in `marks` that it ran, in the form this computer's
@@ -411,7 +936,8 @@ impl Tester<'_> {
             return Err("KVM was asked for, and the start file took the software processor".into());
         }
         self.unchanged(&[LOG])?;
-        let mut last = first.log;
+        self.leaves_no_host_path("the first start")?;
+        let mut last = first.log.clone();
         if first.accel == Accel::Kvm {
             if first.version == TESTED {
                 last = self.finishes(&["--software"])?.log;
@@ -426,6 +952,10 @@ impl Tester<'_> {
             }
         }
         self.is_stopped(&last)?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.starts_from_an_empty_store(&first)?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.refuses_a_code_file_of_another_length(&first.version)?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.asks_for_a_report_where_parts_are_missing()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
@@ -443,7 +973,7 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; a record's last line with the special characters of sh and cmd.exe was said as text, whole and cut, and made no file and ran nothing; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; a record's last line with the special characters of sh and cmd.exe was said as text, whole and cut, and made no file and ran nothing; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -805,6 +1335,213 @@ impl Tester<'_> {
         }
         let list = list.replace(&number, &manifest::sha256(new));
         fs::write(&path, list).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// What the last start copied for the firmware's variables, as it says in [`FIRMWARE_VARIABLES_FROM`] (TASKS item
+    /// 389): QEMU's template or the package's one store, each by its name and never a path
+    /// ([`named_not_a_path`]).
+    fn copied_from(&self) -> Result<String> {
+        let path = self.folder.join(RUN_FOLDER).join(FIRMWARE_VARIABLES_FROM);
+        let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let took = text.trim_end().to_string();
+        named_not_a_path(&took)?;
+        Ok(took)
+    }
+
+    /// TASKS item 389, the Founder session's addition: no file that a start left and a report could carry names this
+    /// computer's own places or its person ([`host_marks`]): the record, the record before it, and every file in `run/`,
+    /// each read whole, as text and as UEFI's UTF-16. What is found is said by its kind alone.
+    fn leaves_no_host_path(&self, after: &str) -> Result {
+        let marks = host_marks(&self.folder);
+        let run = self.folder.join(RUN_FOLDER);
+        let mut files: Vec<PathBuf> = [LOG, LOG_BEFORE]
+            .iter()
+            .map(|name| self.folder.join(name))
+            .filter(|path| path.is_file())
+            .collect();
+        for entry in fs::read_dir(&run).map_err(|e| format!("{}: {e}", run.display()))? {
+            let path = entry.map_err(|e| format!("{}: {e}", run.display()))?.path();
+            if path.is_file() {
+                files.push(path);
+            }
+        }
+        files.sort();
+        let mut read = Vec::new();
+        for path in &files {
+            let bytes = read_file(path)?;
+            let name = path.strip_prefix(&self.folder).unwrap_or(path).display();
+            if let Some(kind) = holds_a_mark(&bytes, &marks) {
+                return Err(format!(
+                    "after {after}, {name} holds {kind}, in a file that a report could carry"
+                ));
+            }
+            read.push(format!("{name} ({} bytes)", bytes.len()));
+        }
+        println!(
+            "xtask: package-test: after {after}, no file that a report could carry names this computer's places or its person ({} marks looked for): {}",
+            marks.len(),
+            read.join(", ")
+        );
+        Ok(())
+    }
+
+    /// The package's one store, by its name and its SHA-256 as it is in the folder now.
+    fn empty_stores(&self) -> Result<Vec<(String, String)>> {
+        let name = store_name();
+        let bytes = read_file(&self.folder.join(&name))?;
+        Ok(vec![(name, manifest::sha256(&bytes))])
+    }
+
+    /// TASKS item 389: a QEMU without a template for the firmware's variables, as QEMU 11.2 is, starts from the
+    /// package's one store, QEMU 11.1.3's own template. Where this QEMU has a template, the start file is changed to set
+    /// it aside ([`without_template`]); where it has none, its own starts take the store already. Two starts from it
+    /// must each finish as `first` did, judged whole, and come to the same checks with the same results
+    /// ([`behaves_alike`]): as each other, and as `first`, from QEMU's template, where there is one. What the first of
+    /// them wrote to its copy is left in `run/`, where the second must not find it: a start from it would not start at
+    /// all.
+    ///
+    /// **Which firmware must start from it** (decided before any run, the Founder session's word): QEMU's own build of
+    /// its firmware, whose template is `edk2-i386-vars.fd` (Homebrew's, QEMU's Windows installer's, CI's pinned build),
+    /// or a QEMU with no template at all, whose starts take the store already. Where `first` took another firmware's
+    /// template, as on Ubuntu with its `ovmf`, the starts are **reporting only**: no tester's start pairs that firmware
+    /// with the package's store, since its own template is there, so what they come to is said and fails nothing.
+    ///
+    /// Afterwards, and only then, the package's store must be as it was packaged, QEMU 11.1.3's own template by its
+    /// SHA-256 ([`contents::STORE_SHA256`]): after the starts, so that a store changed on purpose is caught by a start
+    /// that stops, and not by this check alone (the controls of the turn).
+    fn starts_from_an_empty_store(&self, first: &Finished) -> Result {
+        let stores = self.empty_stores()?;
+        let took = self.copied_from()?;
+        let has_template = !from_an_empty_store(&took);
+        if !has_template || qemus_own_template(&took) {
+            self.store_starts(first, has_template)?;
+        } else {
+            match self.store_starts(first, has_template) {
+                Ok(()) => println!(
+                    "xtask: package-test: reporting only (another firmware than QEMU's own build, whose template is {took}): the starts from the package's store came to what is above"
+                ),
+                Err(e) => println!(
+                    "xtask: package-test: reporting only (another firmware than QEMU's own build, whose template is {took}): the starts from the package's store did not: {e}"
+                ),
+            }
+        }
+        let after = self.empty_stores()?;
+        if after != stores {
+            return Err(format!(
+                "the package's store changed: {stores:?}, then {after:?}"
+            ));
+        }
+        for (name, sum) in &after {
+            if sum != contents::STORE_SHA256 {
+                return Err(format!(
+                    "{name} is not QEMU 11.1.3's template: its SHA-256 is {sum}, and not {}",
+                    contents::STORE_SHA256
+                ));
+            }
+            println!(
+                "xtask: package-test: {name}: SHA-256 {sum}, as before the starts, QEMU 11.1.3's template"
+            );
+        }
+        Ok(())
+    }
+
+    /// The two starts from the package's store, and their comparisons ([`Self::starts_from_an_empty_store`]).
+    fn store_starts(&self, first: &Finished, has_template: bool) -> Result {
+        let changes = if has_template {
+            without_template(START_FILE)
+        } else {
+            Vec::new()
+        };
+        let mut logs = Vec::new();
+        self.with_start_file(&changes, || {
+            for which in ["first", "second"] {
+                println!(
+                    "xtask: package-test: the {which} start from the package's empty store (TASKS item 389)"
+                );
+                let finished = self.finishes(&[])?;
+                let took = self.copied_from()?;
+                if !from_an_empty_store(&took) {
+                    return Err(format!(
+                        "the start took {took:?}, and not the package's store"
+                    ));
+                }
+                println!("xtask: package-test: it took {took}");
+                logs.push(finished.log);
+                // What the firmware wrote to its store, and every other file, before the copy is changed below.
+                self.leaves_no_host_path(&format!("the {which} start from the empty store"))?;
+                let copy = self.folder.join(RUN_FOLDER).join(FIRMWARE_VARIABLES);
+                fs::write(&copy, b"left by the start before")
+                    .map_err(|e| format!("{}: {e}", copy.display()))?;
+            }
+            Ok(())
+        })?;
+        let [one, two]: [String; 2] = logs
+            .try_into()
+            .map_err(|_| "two starts from the store, and not their two records")?;
+        behaves_alike(
+            ("the first start from the empty store", &one),
+            ("the second, from a fresh copy", &two),
+        )?;
+        if has_template {
+            behaves_alike(
+                ("the start from QEMU's template", &first.log),
+                ("the start from the empty store", &one),
+            )?;
+        } else {
+            println!(
+                "xtask: package-test: not run: the comparison with QEMU's template, since QEMU {} has none, and every start here took the package's store",
+                first.version
+            );
+        }
+        Ok(())
+    }
+
+    /// TASKS item 389: a firmware code of a length that the package carries no store for, one block over the 4 MB
+    /// layout's, planted in place of QEMU's with its template set aside ([`other_code`]), is refused in the HCI
+    /// Architect's words (`t389-2b-size-refusal-2.md`), with its length and QEMU's `version`, and nothing is started.
+    fn refuses_a_code_file_of_another_length(&self, version: &str) -> Result {
+        let (layout, _) = FIRMWARE_LAYOUT;
+        let length = layout + 4096;
+        let planted = target_dir()
+            .join("package")
+            .join("planted-firmware")
+            .join("edk2-x86_64-code.fd");
+        let folder = planted.parent().ok_or("the planted code's folder")?;
+        fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let bytes = vec![0x5A; usize::try_from(length).map_err(|e| e.to_string())?];
+        fs::write(&planted, bytes).map_err(|e| format!("{}: {e}", planted.display()))?;
+        let records = || [LOG, LOG_BEFORE].map(|name| fs::read(self.folder.join(name)).ok());
+        let before = records();
+        let refused = self.with_start_file(&other_code(START_FILE, &planted)?, || {
+            let (mut start, shown) = system::typed(&self.folder);
+            let output = start
+                .arg("--headless")
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|e| format!("cannot run {shown}: {e}"))?;
+            let said = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+            let rows = format!(
+                "\nQEMU's UEFI firmware for x86-64 is here, but not the file for its settings.\nThis folder has one of its own, but only for firmware of {layout} bytes,\nand yours is {length} bytes. Please get QEMU the way START-HERE.txt says.\nIf yours came that way, please report it, with your QEMU's version, {version}.\nSTART-HERE.txt says how.\n\n{} was not started.\n",
+                intuence_version::PUBLIC_NAME
+            );
+            if output.status.code() != Some(1)
+                || !said.ends_with(&rows)
+                || chosen(&said).is_some()
+                || records() != before
+            {
+                return Err(format!(
+                    "a firmware code of {length} bytes was not refused as it must be: {}: {said}",
+                    output.status
+                ));
+            }
+            Ok(())
+        });
+        fs::remove_file(&planted).map_err(|e| format!("{}: {e}", planted.display()))?;
+        refused?;
+        println!(
+            "xtask: package-test: a firmware code of {length} bytes, a length this package carries no store for, was refused with its length and QEMU's version {version}, and nothing was started"
+        );
+        Ok(())
     }
 
     /// A full screen that this computer cannot have, or not together with `--headless`: refused before anything is
@@ -2603,6 +3340,139 @@ mod tests {
         assert_eq!(calming("Its default is usable.\nIts business"), [""; 0]);
     }
 
+    /// A tally in which every check ran: those in `failed` failed, those in `unmeasured` could not be measured, and every
+    /// other passed.
+    fn tally_where(failed: &[Proof], unmeasured: &[Proof]) -> Tally {
+        let mut tally = Tally::new();
+        for &proof in Proof::ALL {
+            if unmeasured.contains(&proof) {
+                tally.record_unmeasured(proof);
+            } else {
+                tally.record(proof, !failed.contains(&proof));
+            }
+        }
+        tally
+    }
+
+    /// A record of the whole machine under the software processor whose kernel came to `tally`: a line before it, the
+    /// kernel's verdict as the kernel's own writer makes it (`Tally::write_verdict`), and the alpha's lines that the
+    /// kernel writes beside it ([`alpha::record`]).
+    fn record_from(tally: Tally) -> String {
+        let mut log = String::from("intuence-kernel: before it\n");
+        tally.write_verdict(&mut log).unwrap();
+        let record = alpha::record(&log, Accel::Tcg, alpha::WORKED).unwrap();
+        log + &record
+    }
+
+    /// TASKS item 389, as the Founder session narrowed it (owner item 441): a check not measured in one start and passed
+    /// in the other leaves the two alike, and is given back with the start that lost it, both ways round. Nothing else
+    /// that differs does: (i) a check FAILED in one and passed in the other, (ii) one not measured in one and FAILED in
+    /// the other, (iii) two sets of failed checks that differ by one, (iv) verdicts that count different totals, (v) a
+    /// record whose verdict does not parse, which is never alike, and (vi) the same failed checks named in another order,
+    /// with nothing tolerated, where the rule before it was narrowed holds whole.
+    #[test]
+    fn two_starts_are_alike_but_for_a_check_not_measured_in_one() {
+        let total = Proof::ALL.len();
+        let speculation = Proof::SpeculationControls;
+        let accounting = Proof::CpuAccounting;
+        let template = record_from(tally_where(&[speculation], &[]));
+        let store = record_from(tally_where(&[speculation], &[accounting]));
+        let unmeasured_row = format!("{RECORDED_UNMEASURED}CPU accounting\n");
+        assert!(store.contains(&unmeasured_row), "{store}");
+        // Alike both ways round, with the check given back and the start that lost it named.
+        let given = "CPU accounting was not measured in store, and passed in template";
+        assert_eq!(
+            alike(("template", &template), ("store", &store)).unwrap(),
+            [given]
+        );
+        assert_eq!(
+            alike(("store", &store), ("template", &template)).unwrap(),
+            [given]
+        );
+        // A record is like itself, with nothing given back, a check not measured in both included.
+        for record in [&template, &store] {
+            assert_eq!(alike(("a", record), ("b", record)), Ok(vec![]));
+        }
+        // (i), (ii) and (iii), both ways round.
+        let both = record_from(tally_where(&[speculation, accounting], &[]));
+        let other = record_from(tally_where(&[speculation, Proof::Vfs], &[]));
+        for (one, two) in [(&template, &both), (&store, &both), (&both, &other)] {
+            assert!(alike(("a", one), ("b", two)).is_err(), "{two}");
+            assert!(alike(("b", two), ("a", one)).is_err(), "{two}");
+        }
+        let failed_there = alike(("a", &store), ("b", &both));
+        let words = "CPU accounting was not measured in a, and FAILED in b";
+        assert_eq!(failed_there, Err(words.to_string()));
+        // (iv): a record that counts one check more, its verdict and its result alike.
+        let more = template.replace(
+            &format!("{} of {total} ", total - 1),
+            &format!("{total} of {} ", total + 1),
+        );
+        assert!(came_to(&more).is_ok(), "{more}");
+        assert!(alike(("a", &template), ("b", &more)).is_err(), "{more}");
+        assert!(alike(("b", &more), ("a", &template)).is_err(), "{more}");
+        // (v): verdicts that do not parse: a word before the counts, "degraded: " left out of a degraded verdict and put
+        // into a clean one, a name that is no check's, no verdict, and two.
+        let clean = record_from(tally_where(&[], &[]));
+        assert!(came_to(&clean).is_ok(), "{clean}");
+        let line = template
+            .lines()
+            .find(|l| l.starts_with(BOOT_VERDICT))
+            .unwrap();
+        let no_such = "failed: no such check\n";
+        for broken in [
+            template.replace(" proofs passed", " proofs went"),
+            template.replace(DEGRADED, "degraded: about "),
+            template.replace(DEGRADED, ""),
+            clean.replace(BOOT_VERDICT, &format!("{BOOT_VERDICT}{DEGRADED}")),
+            template.replace("failed: speculation controls\n", no_such),
+            template.replace(BOOT_VERDICT, "intuence-kernel: something else: "),
+            format!("{template}{line}\n"),
+        ] {
+            assert!(came_to(&broken).is_err(), "{broken}");
+            assert!(alike(("a", &template), ("b", &broken)).is_err());
+            assert!(alike(("b", &broken), ("a", &template)).is_err());
+        }
+        // (vi): the same failed checks, named in the other order, parse, and nothing is tolerated.
+        let reversed = both.replace(
+            "failed: speculation controls, CPU accounting\n",
+            "failed: CPU accounting, speculation controls\n",
+        );
+        assert_ne!(reversed, both);
+        assert!(came_to(&reversed).is_ok(), "{reversed}");
+        let differs = alike(("a", &both), ("b", &reversed));
+        let words = "nothing was tolerated, and their lines differ";
+        assert_eq!(differs, Err(words.to_string()));
+    }
+
+    /// Every check of this kernel's, failed alone and then not measured alone, comes through [`came_to`] from records
+    /// that the kernel's and the alpha's own writers make: no check's name, nor what one withdraws, breaks the verdict's
+    /// lists apart at its ", " or "; ".
+    #[test]
+    fn every_check_comes_through_the_verdict_s_parse() {
+        let total = Proof::ALL.len();
+        for &proof in Proof::ALL {
+            for unmeasured in [false, true] {
+                let alone = [proof];
+                let tally = if unmeasured {
+                    tally_where(&[], &alone)
+                } else {
+                    tally_where(&alone, &[])
+                };
+                let record = record_from(tally);
+                let came = came_to(&record).expect(&record);
+                let named = BTreeSet::from([proof.name()]);
+                let (failed, lost) = if unmeasured {
+                    (BTreeSet::new(), named)
+                } else {
+                    (named, BTreeSet::new())
+                };
+                assert_eq!((came.failed, came.unmeasured), (failed, lost), "{record}");
+                assert_eq!((came.total, came.not_run), (total, 0), "{record}");
+            }
+        }
+    }
+
     /// The words of a start of the whole machine under the software processor, whose speculation controls fail as
     /// expected there, with `verdict`, and its log: as `tells` reads them.
     fn whole_machine(verdict: &str, unmeasured: Option<&str>) -> (String, String, String) {
@@ -2918,5 +3788,126 @@ mod tests {
     #[test]
     fn the_page_names_the_record_the_start_file_writes() {
         assert_eq!(framekernel::alpha_page::LOG_FILE, LOG);
+    }
+
+    /// TASKS item 389: the rule that sets aside a line that carries a time, and the lines it leaves, a number of
+    /// something else among them.
+    #[test]
+    fn a_line_carries_a_time_by_its_number_and_unit() {
+        for line in [
+            "intuence-kernel: count moved 29 in 1000 us",
+            "intuence-kernel: CPU 1 (APIC ID 1) online after 24691 us",
+            "intuence-kernel: calibrated against the PM timer: 10ms",
+            "xtask: it ended by itself in 5.5 s",
+            "intuence-kernel: TSC 2400 MHz",
+            "within a tick (10000000 ns) true",
+            "intuence-kernel: wall clock: 2026-12-19 10:00:00 UTC",
+        ] {
+            assert!(carries_a_time(line), "{line}");
+        }
+        for line in [
+            "intuence-kernel: the processor has no x2APIC",
+            "intuence-kernel: 2 sockets, 3 dies",
+            "intuence-kernel: frame allocator: 61204 free frames (239 MiB), bitmap of 1 pages at 0x1000",
+            "intuence-kernel: NVMe: 256 namespaces, MDTS 7",
+            "intuence-kernel: alpha: RESULT: 86 of 87 checks passed. 1 FAILED, as expected here.",
+            "BdsDxe: loading Boot0002",
+        ] {
+            assert!(!carries_a_time(line), "{line}");
+        }
+    }
+
+    /// TASKS item 389: two records whose checks came to the same behave alike, whatever their other lines, and so do two
+    /// in which a check was not measured in one and passed in the other, by the narrowed rule (the Founder session's
+    /// word, owner item 441); two in which it was not measured in one and FAILED in the other do not. A record whose
+    /// failures differ does not, and neither does one with no verdict at all. The records are made by the kernel's and
+    /// the alpha's own writers ([`record_from`]), each with its other lines after.
+    #[test]
+    fn two_starts_behave_alike_by_their_checks() {
+        let tail = "\nintuence-kernel: took 5 ms\n";
+        let record = |tally: Tally, other: &str| record_from(tally) + other + tail;
+        let speculation = Proof::SpeculationControls;
+        let a = record(tally_where(&[speculation], &[]), "intuence-kernel: one");
+        let b = record(tally_where(&[speculation], &[]), "intuence-kernel: two");
+        assert!(behaves_alike(("a", &a), ("b", &b)).is_ok());
+        let lost = tally_where(&[speculation], &[Proof::CpuAccounting]);
+        let lost = record(lost, "intuence-kernel: one");
+        assert!(behaves_alike(("a", &a), ("lost", &lost)).is_ok());
+        let fewer = tally_where(&[speculation, Proof::CpuAccounting], &[]);
+        let fewer = record(fewer, "intuence-kernel: one");
+        assert!(behaves_alike(("a", &a), ("fewer", &fewer)).is_err());
+        // The narrowing's other edge: not measured in one, and FAILED in the other.
+        assert!(behaves_alike(("lost", &lost), ("fewer", &fewer)).is_err());
+        let other = record(tally_where(&[Proof::Vfs], &[]), "intuence-kernel: one");
+        assert!(behaves_alike(("a", &a), ("other", &other)).is_err());
+        assert!(behaves_alike(("none", "x\n"), ("none", "x\n")).is_err());
+    }
+
+    /// TASKS item 389: a place of this computer's, or its person's name, is found in a file as text and as UEFI's
+    /// UTF-16, and is said by its kind alone; a file with neither holds none.
+    #[test]
+    fn a_host_path_is_found_as_text_and_as_utf_16() {
+        let marks = vec![
+            ("a folder of people's homes", "/Users/".to_string()),
+            ("this computer's person's name", "a-person".to_string()),
+        ];
+        assert_eq!(
+            holds_a_mark(b"intuence-kernel: nothing of the host", &marks),
+            None
+        );
+        assert_eq!(
+            holds_a_mark(
+                b"qemu-system-x86_64: could not open /Users/runner/code.fd",
+                &marks
+            ),
+            Some("a folder of people's homes")
+        );
+        let wide: Vec<u8> = "Boot0001 a-person"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert_eq!(
+            holds_a_mark(&wide, &marks),
+            Some("this computer's person's name")
+        );
+        let all = host_marks(Path::new("/tmp/x/Für Tester, neu/p"));
+        assert!(
+            all.iter()
+                .any(|(kind, mark)| *kind == "the package's own folder"
+                    && mark == "/tmp/x/Für Tester, neu/p")
+        );
+        assert!(all.iter().all(|(_, mark)| !mark.is_empty()));
+    }
+
+    /// TASKS item 389: what the start file says it copied is the package's one store by its name, or QEMU's
+    /// template by its file's name, and never a path: a person's home, a Mac's or Windows' folders, or a store's
+    /// path written with Windows' separator.
+    #[test]
+    fn what_was_copied_is_a_name_and_never_a_path() {
+        for took in [
+            "firmware-variables/528k.fd",
+            "QEMU's own template, edk2-i386-vars.fd",
+            "QEMU's own template, OVMF_VARS_4M.fd",
+        ] {
+            assert!(named_not_a_path(took).is_ok(), "{took}");
+        }
+        assert!(from_an_empty_store("firmware-variables/528k.fd"));
+        assert!(!from_an_empty_store(
+            "QEMU's own template, edk2-i386-vars.fd"
+        ));
+        for took in [
+            "/Users/runner/qemu/edk2-i386-vars.fd",
+            "/home/runner/qemu/edk2-i386-vars.fd",
+            "C:\\Program Files\\qemu\\share\\edk2-i386-vars.fd",
+            "QEMU's own template, /home/runner/edk2-i386-vars.fd",
+            "QEMU's own template, C:\\edk2-i386-vars.fd",
+            "QEMU's own template, ",
+            "firmware-variables\\528k.fd",
+            "firmware-variables/64k.fd",
+            "/tmp/Päckchen, neu/firmware-variables/528k.fd",
+            "",
+        ] {
+            assert!(named_not_a_path(took).is_err(), "{took}");
+        }
     }
 }

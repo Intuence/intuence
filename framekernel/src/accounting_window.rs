@@ -13,9 +13,6 @@
 //! the reading was in neither side.
 #![forbid(unsafe_code)]
 
-use alloc::string::String;
-use core::fmt::Write;
-
 /// A spinner's sums, in its processor's TSC ticks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sums {
@@ -259,23 +256,14 @@ impl Window {
     /// have stopped, never inside a window: a line on the UART can hold a processor for longer
     /// than a step (TASKS item 73).
     #[must_use]
-    pub fn line(&self, windows: u64, tsc_hz: u64) -> String {
+    pub fn line(&self, windows: u64, tsc_hz: u64) -> impl core::fmt::Display + use<> {
         let us = |ticks: u64| micros(i128::from(ticks), tsc_hz);
-        let mut line = String::new();
-        let _ = write!(
-            line,
-            "intuence-kernel: scheduler: CPU accounting: window {} of {windows}, in microseconds:",
-            self.number
-        );
-        for i in [0, 1] {
+        let number = self.number;
+        let threads = [0, 1].map(|i| {
             let unseen = self.unseen[i];
             let path = i128::from(self.path[i]);
             let stalls = i128::from(self.stalls[i]);
-            let _ = write!(
-                line,
-                "{} thread {}: ran {}, its own measure {}, {} steps left out ({} with a switch), {} switches away, unseen {}: the switch path {} ({}%), stalls {} ({}%)",
-                if i == 0 { "" } else { ";" },
-                i + 1,
+            (
                 us(self.run[i]),
                 us(self.own[i]),
                 self.long[0][i],
@@ -286,14 +274,52 @@ impl Window {
                 share(path, unseen),
                 us(self.stalls[i]),
                 share(stalls, unseen),
-            );
-        }
-        let _ = write!(
-            line,
-            "; {} of its 2 readings cut at the processor's clock, after {} retries",
-            self.cut, self.retried
-        );
-        line
+            )
+        });
+        let (cut, retried) = (self.cut, self.retried);
+        core::fmt::from_fn(move |f| {
+            write!(
+                f,
+                "intuence-kernel: scheduler: CPU accounting: window {number} of {windows}, in microseconds:"
+            )?;
+            for (
+                i,
+                (
+                    run,
+                    own,
+                    long,
+                    switched,
+                    switches,
+                    unseen,
+                    path,
+                    path_share,
+                    stalls,
+                    stalls_share,
+                ),
+            ) in threads.iter().enumerate()
+            {
+                write!(
+                    f,
+                    "{} thread {}: ran {}, its own measure {}, {} steps left out ({} with a switch), {} switches away, unseen {}: the switch path {} ({}%), stalls {} ({}%)",
+                    if i == 0 { "" } else { ";" },
+                    i + 1,
+                    run,
+                    own,
+                    long,
+                    switched,
+                    switches,
+                    unseen,
+                    path,
+                    path_share,
+                    stalls,
+                    stalls_share,
+                )?;
+            }
+            write!(
+                f,
+                "; {cut} of its 2 readings cut at the processor's clock, after {retried} retries"
+            )
+        })
     }
 }
 
@@ -574,7 +600,7 @@ mod tests {
             cut: 2,
             retried: 1,
         };
-        let line = w.line(2, 1_000_000_000);
+        let line = w.line(2, 1_000_000_000).to_string();
         assert_eq!(
             line,
             "intuence-kernel: scheduler: CPU accounting: window 2 of 2, in microseconds: \

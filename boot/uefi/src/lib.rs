@@ -17,6 +17,7 @@ pub mod baseline;
 #[cfg(any(test, intuence_bench))]
 pub mod bench;
 pub mod console;
+pub mod devpath;
 pub mod ending;
 #[cfg(any(test, intuence_bench))]
 pub mod fch;
@@ -29,9 +30,11 @@ pub mod place;
 pub mod program;
 pub mod protocols;
 pub mod spcr;
+pub mod split;
 #[cfg(any(test, intuence_stack_measure))]
 pub mod stackdepth;
 pub mod text;
 pub mod trust;
 pub mod uart;
 pub mod uefi;
+pub mod wrap;

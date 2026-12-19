@@ -568,6 +568,14 @@ fn check_pair(
             first.name
         ));
     }
+    // TASKS item 384: nor the loader for a real computer's, whose second key line no other image holds
+    // (`real_computer::build_loader` requires the text in its loader).
+    if crate::bench::holds(&first.bytes, crate::real_computer::MARKER) {
+        return Err(format!(
+            "{} holds the text \"Press Enter, or wait 5 minutes.\": the code of the loader for a real computer reached an image a normal build makes (TASKS item 384, F2)",
+            first.name
+        ));
+    }
     if let Some((path, at)) = toolchain::host_path_in(&first.bytes, host_paths) {
         return Err(format!(
             "{} holds a path of the machine that built it (CLAUDE.md §75, §60): {}, `{}`, at offset {at:#x}\n  the text there: `{}`\n  `xtask` remaps the toolchain's source directory in every image build (`toolchain::image_config`, `toolchain::userspace_config`). A path that still reaches an image needs a remap of its own, or must not be compiled in",

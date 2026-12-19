@@ -164,9 +164,9 @@ const FILES: &[(&str, &str)] = &[
 /// The flags F1 holds to their listed files: the bench build's, TASKS item 127's stack
 /// measurement, whose rule is the same (the coordinating session's ruling on TASKS item 127, Q1),
 /// TASKS item 163's stack-overflow boot (its ruling Q1), TASKS item 239's panic boot, TASKS item
-/// 240's alpha, TASKS item 250's late processors and TASKS item 289's typed keys, each with the one function that
-/// gives its flag (the review's finding 6).
-const FLAGS: [(&str, &[(&str, &str)]); 16] = [
+/// 240's alpha, TASKS item 250's late processors, TASKS item 289's typed keys and TASKS item 384's loader for a
+/// real computer, each with the one function that gives its flag (the review's finding 6).
+const FLAGS: [(&str, &[(&str, &str)]); 18] = [
     (CFG, FILES),
     (MINIMAL_CFG, MINIMAL_FILES),
     (BISECT_CFG, BISECT_FILES),
@@ -194,6 +194,11 @@ const FLAGS: [(&str, &[(&str, &str)]); 16] = [
     (
         crate::typed_keys::CONFIG_FN,
         crate::typed_keys::CONFIG_FILES,
+    ),
+    (crate::real_computer::CFG, crate::real_computer::FILES),
+    (
+        crate::real_computer::CONFIG_FN,
+        crate::real_computer::CONFIG_FILES,
     ),
 ];
 
@@ -307,6 +312,10 @@ fn check_found(flag: &str, files: &[(&str, &str)], found: &[String]) -> Result {
         crate::late_ap::CONFIG_FN => "the function that gives the late processors' flag",
         crate::typed_keys::CFG => "the keyboard's typed boot's flag",
         crate::typed_keys::CONFIG_FN => "the function that gives the keyboard's typed boot's flag",
+        crate::real_computer::CFG => "the flag of the loader for a real computer",
+        crate::real_computer::CONFIG_FN => {
+            "the function that gives the flag of the loader for a real computer"
+        }
         _ => "the stack measurement's flag",
     };
     let listed: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
@@ -3180,6 +3189,7 @@ mod tests {
             com1: None,
             exited: true,
             quiet_before_exit: Some(Duration::ZERO),
+            first_after_markers: None,
         }
     }
 

@@ -165,7 +165,12 @@ unreachable_pub = "warn"
 # 250). Only `cargo xtask boot-late-ap` sets it, into `target/late-ap`, as above.
 # `cfg(intuence_typed_keys)`: the keyboard proof's steps that wait for keys (TASKS item 289, K3). Only
 # `cargo xtask boot-typed-keys` and boot-test's typed scenario set it, into `target/typed-keys`, as above.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(intuence_bench)', 'cfg(intuence_bench_minimal)', 'cfg(intuence_bench_bisect)', 'cfg(intuence_bench_kernel)', 'cfg(intuence_stack_measure)', 'cfg(intuence_stack_overflow)', 'cfg(intuence_panic_boot)', 'cfg(intuence_alpha)', 'cfg(intuence_late_ap)', 'cfg(intuence_typed_keys)'] }
+# `cfg(intuence_real_computer)`: the loader for a real computer, which after a refusal waits for a key
+# or 5 minutes and then goes back to the firmware, in the place of the development snapshot's hold
+# (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it, owner item 440). Set by no
+# build yet: only 384's QEMU boots set it, into a target directory of their own. A build for real
+# computers, once one exists, must set it; never with `intuence_bench`.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(intuence_bench)', 'cfg(intuence_bench_minimal)', 'cfg(intuence_bench_bisect)', 'cfg(intuence_bench_kernel)', 'cfg(intuence_stack_measure)', 'cfg(intuence_stack_overflow)', 'cfg(intuence_panic_boot)', 'cfg(intuence_alpha)', 'cfg(intuence_late_ap)', 'cfg(intuence_typed_keys)', 'cfg(intuence_real_computer)'] }
 
 [workspace.lints.clippy]
 # CLAUDE.md §13 and final rule 5: every unsafe boundary documents its invariants.

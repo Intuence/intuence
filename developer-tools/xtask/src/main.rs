@@ -58,6 +58,7 @@ mod product_name;
 mod profile_merge;
 mod progress;
 mod provenance;
+mod real_computer;
 mod reproducible;
 mod requirements;
 mod ring3;
@@ -641,6 +642,10 @@ enum Loader {
     /// TASKS item 133: the bench loader's kernel-entry mode (ADR-0002 Amendment 7), into
     /// `target/bench-kernel` (`bench::build_kernel_loader`).
     BenchKernel,
+    /// TASKS item 384: the loader for a real computer, which after a refusal waits for a key or 5
+    /// minutes and goes back to the firmware: `test-trust-store`, and the flag only
+    /// `real_computer::build_loader` gives, into `target/real-computer`.
+    RealComputer,
 }
 
 impl Loader {
@@ -654,7 +659,7 @@ impl Loader {
             | Self::BenchKernel
             | Self::MeasureNormal
             | Self::MeasureBench => "developer-mode",
-            Self::Verifying => "test-trust-store",
+            Self::Verifying | Self::RealComputer => "test-trust-store",
         }
     }
 
@@ -663,7 +668,7 @@ impl Loader {
     fn reads_a_program(self) -> bool {
         matches!(
             self,
-            Self::Developer | Self::Verifying | Self::MeasureNormal
+            Self::Developer | Self::Verifying | Self::MeasureNormal | Self::RealComputer
         )
     }
 }
@@ -763,6 +768,10 @@ struct Completed {
     /// within the reader's latency. TASKS item 121's scenarios tell a reset through `0xCF9` (at
     /// once) from the triple fault (after the loader's wait) by it.
     quiet_before_exit: Option<Duration>,
+    /// The time from the end of the markers to the first byte after them that is not white space,
+    /// if one came during the scenario's quiet time ([`Scenario::quiet`]), to within the reader's
+    /// latency. TASKS item 384's boots judge when the firmware went on after the loader's wait by it.
+    first_after_markers: Option<Duration>,
 }
 
 /// The IOMMU QEMU emulates (`INTUENCE_QEMU_IOMMU`, [`Settings::iommu`]): Intel VT-d or AMD-Vi,
@@ -6639,6 +6648,7 @@ fn main() -> ExitCode {
         ["boot-typed-keys"] => in_turn_with_settings("boot-typed-keys", typed_keys::boot),
         ["boot-alpha"] => in_turn_with_settings("boot-alpha", alpha::boot),
         ["boot-loader-hold"] => in_turn_with_settings("boot-loader-hold", alpha::hold),
+        ["boot-loader-wait"] => in_turn_with_settings("boot-loader-wait", real_computer::boot),
         ["package"] => in_turn("package", package::run),
         ["package-test"] => in_turn_with_settings("package-test", package_test::run),
         ["run"] => in_turn_with_settings("run", run),
@@ -9568,6 +9578,7 @@ fn build_loader(loader: Loader) -> Result<PathBuf> {
         Loader::BenchKernel => bench::build_kernel_loader(),
         Loader::MeasureNormal => stack_depth::build_loader(false),
         Loader::MeasureBench => stack_depth::build_loader(true),
+        Loader::RealComputer => real_computer::build_loader(),
         _ => build_loader_in(Some(loader.feature()), None),
     }
 }
@@ -10598,16 +10609,25 @@ fn run_scenario_reading(
             }
         }
     };
-    // A scenario that must say nothing more is read on for its quiet time (TASKS item 112).
+    // A scenario that must say nothing more is read on for its quiet time (TASKS item 112), and the
+    // time from its markers' end to the first byte after them that is not white space is kept for
+    // its check (TASKS item 384).
+    let mut first_after_markers = None;
     if verdict.is_ok()
         && let Some(quiet) = scenario.quiet
     {
-        let until = Instant::now() + quiet;
+        let began = Instant::now();
+        let until = began + quiet;
         loop {
             match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(chunk) => {
                     raw.extend_from_slice(&chunk);
                     last_byte = Some(Instant::now());
+                    if first_after_markers.is_none()
+                        && chunk.iter().any(|byte| !byte.is_ascii_whitespace())
+                    {
+                        first_after_markers = Some(began.elapsed());
+                    }
                 }
                 Err(RecvTimeoutError::Timeout) => break,
                 // QEMU exited, so the quiet time is over: a reset under `-no-reboot`.
@@ -10731,6 +10751,7 @@ fn run_scenario_reading(
             (Some(byte), Some(closed)) if exited => Some(closed.saturating_duration_since(byte)),
             _ => None,
         },
+        first_after_markers,
     };
     let verdict = verdict
         .and_then(|()| match stack_window_lines(&done.serial).first() {

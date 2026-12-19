@@ -19,8 +19,12 @@
 //! under owner item 440). Calling [`ending`] with an answer that no call gave is still possible: it
 //! would be faking that answer in plain sight.
 //!
-//! This is the development snapshot's ending, for QEMU. On a real computer a refusal will wait for
-//! a key and then return, so the firmware can try its other boot options (TASKS item 384).
+//! This is the development snapshot's ending, for QEMU. A build for a real computer (the loader's
+//! `intuence_real_computer` cfg, set by no build yet) writes [`KEY_LINES`] instead, waits for a key or
+//! [`KEY_WAIT_SECONDS`] ([`close_and_wait`]), and then returns, so the firmware can try its other boot
+//! options (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it, owner item 440).
+//! On an unattended computer that records nothing from its serial port, the reason then leaves the
+//! screen and is lost: a stated limit.
 #![forbid(unsafe_code)]
 
 use core::fmt;
@@ -173,6 +177,82 @@ pub const fn ending(disarmed: Option<Status>) -> Ending {
     }
 }
 
+/// The lines a build for a real computer writes under the reason, in the place of [`CLOSING`]
+/// (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it under owner item 440):
+/// it waits for a key or [`KEY_WAIT_SECONDS`], whichever comes first, and then goes back to the
+/// firmware, so the firmware can try its other boot options. With no `intuence-boot: ` before them,
+/// as [`CLOSING`]. Worded by the HCI Architect session and accepted by the Founder session (owner
+/// item 440); no usability test has been run. "Enter" is named because UEFI reports only scan codes
+/// and printable characters, and any key it reports ends the wait.
+pub const KEY_LINES: [&str; 2] = [
+    "This start has stopped, for the reason above.",
+    "Press Enter, or wait 5 minutes. The computer then tries its next way to start.",
+];
+
+/// How long a build for a real computer waits for a key before it goes back to the firmware: 300
+/// seconds, the 5 minutes [`KEY_LINES`] names (the Founder session's revision of Amendment 9, owner
+/// item 440). The watchdog is disarmed first, so nothing resets the machine meanwhile.
+pub const KEY_WAIT_SECONDS: u64 = 300;
+
+/// [`KEY_WAIT_SECONDS`] in the 100 ns units of `SetTimer` (UEFI 2.11 §7.1).
+pub const KEY_WAIT_100NS: u64 = KEY_WAIT_SECONDS * 10_000_000;
+
+/// What a wait for a key ended in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waited {
+    /// A key came first.
+    Key,
+    /// The timeout came first.
+    Timeout,
+}
+
+/// The firmware's keyboard and a timer, as a build for a real computer waits on them: in the loader,
+/// `ConIn.Reset` and `WaitForEvent` on `ConIn.WaitForKey` beside the loader's own timer event (UEFI
+/// 2.11 §7.1, §12.3); in the host tests, a fake.
+pub trait Keyboard {
+    /// Discards the keys typed before the wait, so that none of them ends it. `false` if the
+    /// keyboard cannot be used.
+    fn discard(&mut self) -> bool;
+    /// Waits for a key or `timeout_100ns`, whichever comes first, and takes the key. `None` if the
+    /// firmware refused a call.
+    fn wait(&mut self, timeout_100ns: u64) -> Option<Waited>;
+}
+
+/// Writes [`KEY_LINES`] under the reason that `said` shows was written, once `disarmed` shows that
+/// nothing is left to reset the machine, and waits for a key or [`KEY_WAIT_SECONDS`] on `keyboard`.
+///
+/// The keys typed before are discarded first, and the lines are written only if that worked, so the
+/// screen never asks for a key that cannot end the wait. `None` if the keyboard cannot be used or the
+/// wait failed: the caller then writes [`HAND_BACK`] and goes back to the firmware at once.
+///
+/// ```compile_fail
+/// // Not without a `Disarmed`, which only `ending` makes.
+/// use intuence_boot_uefi::ending::{Said, Waited, Keyboard, close_and_wait};
+/// struct K;
+/// impl Keyboard for K {
+///     fn discard(&mut self) -> bool { true }
+///     fn wait(&mut self, _: u64) -> Option<Waited> { Some(Waited::Key) }
+/// }
+/// let mut out = String::new();
+/// let said = Said::write(&mut out, format_args!("intuence-boot: a reason")).unwrap();
+/// close_and_wait(&mut out, &said, &mut K);
+/// ```
+pub fn close_and_wait(
+    out: &mut impl fmt::Write,
+    said: &Said,
+    disarmed: &Disarmed,
+    keyboard: &mut impl Keyboard,
+) -> Option<Waited> {
+    let (Said(()), Disarmed(())) = (said, disarmed);
+    if !keyboard.discard() {
+        return None;
+    }
+    for line in KEY_LINES {
+        let _ = writeln!(out, "{line}");
+    }
+    keyboard.wait(KEY_WAIT_100NS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,5 +378,95 @@ mod tests {
             assert_eq!(ending(Some(left)), Ending::HandBack, "{left:?}");
         }
         assert_eq!(ending(None), Ending::HandBack);
+    }
+
+    /// The key lines as the HCI Architect session wrote them: 45 and 78 columns, plain ASCII, none
+    /// beginning as the loader's own lines do, so the record's last prefixed line is still the reason.
+    #[test]
+    fn the_key_lines_widths_and_characters() {
+        assert_eq!(KEY_LINES.map(str::len), [45, 78]);
+        assert_eq!(KEY_LINES[0], "This start has stopped, for the reason above.");
+        assert!(CLOSING[0].starts_with(KEY_LINES[0]));
+        for line in KEY_LINES {
+            assert!(line.bytes().all(|b| (0x20..0x7F).contains(&b)), "{line}");
+            assert!(!line.starts_with("intuence-"), "{line}");
+            assert!(!line.contains("intuence"), "{line}");
+        }
+        assert_eq!(KEY_WAIT_SECONDS, 300);
+        assert_eq!(KEY_WAIT_100NS, 3_000_000_000);
+    }
+
+    /// A keyboard that records what was asked of it, and answers as it was told to.
+    #[derive(Default)]
+    struct Fake {
+        calls: Vec<String>,
+        discard: bool,
+        wait: Option<Waited>,
+    }
+
+    impl Keyboard for Fake {
+        fn discard(&mut self) -> bool {
+            self.calls.push("discard".into());
+            self.discard
+        }
+        fn wait(&mut self, timeout_100ns: u64) -> Option<Waited> {
+            self.calls.push(format!("wait {timeout_100ns}"));
+            self.wait
+        }
+    }
+
+    /// Check of TASKS item 384: the earlier keys are discarded, the key lines come under the reason,
+    /// and the wait is for a key or 300 seconds.
+    #[test]
+    fn a_real_computer_s_ending_discards_writes_and_waits() {
+        for answer in [Waited::Key, Waited::Timeout] {
+            let mut out = String::new();
+            let refusal = Refusal::write(
+                &mut out,
+                Status::UNSUPPORTED,
+                format_args!("intuence-boot: a reason"),
+            );
+            let mut keys = Fake {
+                discard: true,
+                wait: Some(answer),
+                ..Fake::default()
+            };
+            let waited = close_and_wait(
+                &mut out,
+                refusal.said().expect("written"),
+                &disarmed(),
+                &mut keys,
+            );
+            assert_eq!(waited, Some(answer));
+            assert_eq!(keys.calls, ["discard", "wait 3000000000"]);
+            assert_eq!(
+                out,
+                format!("intuence-boot: a reason\n{}\n{}\n", KEY_LINES[0], KEY_LINES[1])
+            );
+        }
+    }
+
+    /// A keyboard that cannot be used: no key lines, and the caller goes back to the firmware at once.
+    #[test]
+    fn with_no_keyboard_no_key_lines_are_written() {
+        let mut out = String::new();
+        let said = Said::write(&mut out, format_args!("intuence-boot: a reason")).expect("written");
+        let mut keys = Fake::default();
+        assert_eq!(close_and_wait(&mut out, &said, &disarmed(), &mut keys), None);
+        assert_eq!(keys.calls, ["discard"]);
+        assert_eq!(out, "intuence-boot: a reason\n");
+    }
+
+    /// A wait the firmware refused ends as no keyboard does: the caller goes back at once.
+    #[test]
+    fn a_refused_wait_goes_back() {
+        let mut out = String::new();
+        let said = Said::write(&mut out, format_args!("intuence-boot: a reason")).expect("written");
+        let mut keys = Fake {
+            discard: true,
+            ..Fake::default()
+        };
+        assert_eq!(close_and_wait(&mut out, &said, &disarmed(), &mut keys), None);
+        assert_eq!(keys.calls, ["discard", "wait 3000000000"]);
     }
 }

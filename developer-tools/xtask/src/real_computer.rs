@@ -20,13 +20,14 @@
 //!   firmware's own lines well before the wait could have run out ([`ENTER_DEADLINE`]);
 //! - the wait runs out ([`waits`]): with no key, nothing comes after the key lines for [`NOTHING_FOR`], then
 //!   the firmware's lines by [`BACK_BY`], and it is watched to [`WAITS_QUIET`], 120 s past the latest return,
-//!   with no reset and one start of the loader. The loader arms the watchdog for 360 s in place of the disarm
-//!   (review (d), design B), and the boot manager must disable it on the return (UEFI 2.11 §3.1.2): a reset in
-//!   that watch shows it did not. The watch costs 110 s more than the 340 s before it.
+//!   with no reset and one start of the loader. The loader arms the watchdog for 360 s before its wait
+//!   (review (d), design B), disarms it after the wait, before it returns (review (d2), issue A), and the boot
+//!   manager disables it on the return (UEFI 2.11 §3.1.2): a reset in that watch shows neither did. The watch
+//!   costs 110 s more than the 340 s before it.
 //!
-//! Their controls (W1 to W4: no arm, a spin after the wait, no `Reset`, no timer event) are plants in the loader,
-//! each booted once with this command and restored, by lane A's script c8w on a committed tree, and recorded
-//! with TASKS item 384.
+//! Their controls (W1 to W4: no arm and no timer event, a spin after the wait, no `Reset`, no timer event) are
+//! plants in the loader, each booted once with this command and restored, by lane A's script c8w on a committed
+//! tree, and recorded with TASKS item 384.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

@@ -253,3 +253,17 @@ impl fmt::Write for Consoles {
         }
     }
 }
+
+/// A refusal's ending in a build for a real computer writes through these (TASKS item 384, review
+/// (d2), issue A). Inline, so a build that does not call them, every build but that one, emits
+/// nothing of them.
+impl crate::ending::RefusalConsole for Consoles {
+    #[inline]
+    fn screens_empty_row(&mut self) {
+        let _ = Consoles::screens_empty_row(self);
+    }
+    #[inline]
+    fn unsplit(&mut self) {
+        Consoles::unsplit(self);
+    }
+}

@@ -100,11 +100,13 @@ static PANIC_IMAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 /// and cleared with [`PANIC_CONSOLE`].
 #[cfg(all(intuence_real_computer, not(intuence_bench)))]
 static PANIC_SYSTEM_TABLE: AtomicPtr<SystemTable> = AtomicPtr::new(ptr::null_mut());
-/// What the loader's own `SetWatchdogTimer` calls left, for a panic's closing line in a build for a
+/// What the loader's own `SetWatchdogTimer` arms left, for a panic's closing line in a build for a
 /// real computer: `ending::Watchdog` as a byte (review (d) of TASKS item 384, design B). Stored right
-/// after each call, nothing between, by `real_computer::arm_watchdog`; read, not taken, by the panic
-/// handler. Never cleared: a call comes only in `refused` or the panic's ending, and both end the
-/// run, so no `ExitBootServices` call follows one.
+/// after each arm, nothing between, by `real_computer::arm_watchdog`; read, not taken, by the panic
+/// handler. Never cleared: an arm comes only in `refused` or the panic's ending, and both end the
+/// run, so no `ExitBootServices` call follows one. The refusal's disarm (review (d2), issue A) is not
+/// recorded: it is the last call of `ending::refusal_close`, and `refused` returns right after it, so
+/// nothing that reads the record can run after it.
 #[cfg(all(intuence_real_computer, not(intuence_bench)))]
 static WATCHDOG: core::sync::atomic::AtomicU8 =
     core::sync::atomic::AtomicU8::new(ending::Watchdog::Untouched as u8);
@@ -199,13 +201,15 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
 /// written ([`fail`]), so the closing lines always stand under one. Only an error is a refusal;
 /// anything else is returned as it is.
 ///
-/// A build for a real computer (`intuence_real_computer`, set by no build yet) does not halt, and
-/// never disarms the watchdog: it arms it for [`ending::WAIT_WATCHDOG_SECONDS`], past its wait, writes
-/// [`ending::KEY_LINES`] in the place of the closing lines, waits for a key or
-/// [`ending::KEY_WAIT_SECONDS`], and then returns the refusal's status; the boot manager disables the
-/// watchdog when it gets control back (§3.1.2). Anything that holds the loader after the arm ends in
-/// the watchdog's reset (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it under
-/// owner item 440, design B after review (d)).
+/// A build for a real computer (`intuence_real_computer`, set by no build yet) does not halt, and does
+/// not disarm the watchdog before its wait: it arms it for [`ending::WAIT_WATCHDOG_SECONDS`], past its
+/// wait, writes [`ending::KEY_LINES`] in the place of the closing lines, waits for a key or
+/// [`ending::KEY_WAIT_SECONDS`], then disarms it and returns the refusal's status
+/// ([`ending::refusal_close`]; review (d2), issue A, option 2), so that no arm of the loader's outlives
+/// its return, whatever started it. Anything that holds the loader after an arm that answered
+/// `EFI_SUCCESS`, before the disarm, ends in the watchdog's reset, unless it is a firmware call that
+/// never returns and leaves the timer unable to fire (TASKS item 384; ADR-0002 Amendment 9 as the
+/// Founder session revised it under owner item 440, design B after review (d)).
 #[cfg(not(intuence_bench))]
 fn refused(st: &SystemTable, out: &mut Consoles, refusal: Refusal) -> Status {
     if !refusal.status().is_error() {
@@ -228,33 +232,19 @@ fn refused(st: &SystemTable, out: &mut Consoles, refusal: Refusal) -> Status {
     // TASKS item 384: a build for a real computer writes the key lines in place of the closing
     // lines, waits for a key or 5 minutes, and goes back to the firmware, so it can try its other
     // boot options. Where the keyboard cannot be used, or the wait fails, it goes back at once under
-    // the hand-back line.
+    // the hand-back line. On every path it disarms the watchdog after its last line (review (d2),
+    // issue A, option 2), and returns at once: nothing that can panic runs between the disarm, the
+    // last call of `ending::refusal_close`, and the return of `Refusal::status`, a `const fn` that
+    // copies a field.
     #[cfg(intuence_real_computer)]
     {
-        // SAFETY: `misc[2]` of a boot-services table that `boot_services` validated just now, while
-        // boot services run: a refusal comes before any `ExitBootServices` call.
-        let answer = unsafe {
-            real_computer::arm_watchdog(set_watchdog_timer, ending::WAIT_WATCHDOG_SECONDS)
-        };
-        if let (Some(armed), Some(said)) = (ending::armed(answer), refusal.said()) {
-            // TASKS item 386: the empty row before the key lines, on the screens only.
-            let _ = out.screens_empty_row();
-            let waited = boot_services(st).ok().and_then(|bs| {
-                // SAFETY: `st` is the system table `efi_main` validated, and `bs` its boot-services
-                // table validated just now, while boot services run: a refusal comes before any
-                // `ExitBootServices` call.
-                let mut keyboard = unsafe { real_computer::FirmwareKeyboard::new(st, &bs) };
-                ending::close_and_wait(out, said, &armed, &mut keyboard)
-            });
-            // Review (d), I-1: after any wait, only the system table's console output, never a
-            // device found through `HandleProtocol`, which gives the loader no hold on it.
-            out.unsplit();
-            if waited.is_none() {
-                let _ = writeln!(out, "{}", ending::HAND_BACK);
-            }
-            return refusal.status();
-        }
+        // SAFETY: `st` is the system table `efi_main` validated, and `set_watchdog_timer` the
+        // `misc[2]` of its boot-services table that `boot_services` validated just now, while boot
+        // services run: a refusal comes before any `ExitBootServices` call.
+        let mut firmware = unsafe { real_computer::RefusingFirmware::new(st, set_watchdog_timer) };
+        ending::refusal_close(out, refusal.said(), &mut firmware);
     }
+    #[cfg(not(intuence_real_computer))]
     let _ = writeln!(out, "{}", ending::HAND_BACK);
     refusal.status()
 }
@@ -335,7 +325,9 @@ fn split_console(st: &SystemTable, out: &mut Consoles) {
             return;
         };
         // SAFETY: `bs` is the boot-services table `boot_services` validated just now, and boot
-        // services run.
+        // services run. `whole` is a well-formed device path: one instance that `devpath::instances`
+        // split out of the `ConOut` value, ended by `devpath::terminated` just above (review (d2),
+        // issue E).
         let Some(protocol) = (unsafe { console_protocol(&bs, whole) }) else {
             return;
         };
@@ -3152,6 +3144,61 @@ mod real_computer {
         let answer = unsafe { super::set_watchdog(set_watchdog_timer, seconds) }?;
         super::WATCHDOG.store(Watchdog::after(answer) as u8, Ordering::Release);
         Some(answer)
+    }
+
+    /// The firmware as a refusal's ending calls it ([`ending::RefusalFirmware`]; review (d2), issue A):
+    /// the arm and the disarm through `SetWatchdogTimer`, and the firmware's keyboard. Made only by
+    /// [`RefusingFirmware::new`], whose contract each of its calls relies on.
+    pub(super) struct RefusingFirmware {
+        /// `misc[2]` of the validated boot-services table, `SetWatchdogTimer`, or `None`.
+        set_watchdog_timer: Option<*const c_void>,
+        /// The firmware's keyboard, where the boot-services table validated.
+        keyboard: Option<FirmwareKeyboard>,
+    }
+
+    impl RefusingFirmware {
+        /// The arm, the disarm and the keyboard of `st`, for `refused`.
+        ///
+        /// # Safety
+        ///
+        /// `st` is the system table `efi_main` validated; `set_watchdog_timer` is `None`, or `misc[2]`
+        /// of its boot-services table as [`super::boot_services`] validated it; and boot services run
+        /// while this is used: no `ExitBootServices` call is made meanwhile.
+        pub(super) unsafe fn new(
+            st: &SystemTable,
+            set_watchdog_timer: Option<*const c_void>,
+        ) -> Self {
+            let keyboard = super::boot_services(st).ok().map(|bs| {
+                // SAFETY: `st` is the system table `efi_main` validated, `bs` its boot-services table
+                // validated just now, and boot services run while the keyboard is used (this
+                // function's contract).
+                unsafe { FirmwareKeyboard::new(st, &bs) }
+            });
+            Self {
+                set_watchdog_timer,
+                keyboard,
+            }
+        }
+    }
+
+    impl ending::RefusalFirmware for RefusingFirmware {
+        type Keys = FirmwareKeyboard;
+
+        fn arm(&mut self, seconds: u64) -> Option<Status> {
+            // SAFETY: `None` or `misc[2]` of the validated boot-services table, while boot services
+            // run (the contract of `new`, which made `self`).
+            unsafe { arm_watchdog(self.set_watchdog_timer, seconds) }
+        }
+
+        fn keyboard(&mut self) -> Option<&mut FirmwareKeyboard> {
+            self.keyboard.as_mut()
+        }
+
+        fn disarm(&mut self) {
+            // SAFETY: as for `arm`. A timeout of 0 disables the timer (§7.5.1). Its answer is not
+            // kept: nothing reads the record after the disarm (`super::WATCHDOG`).
+            let _ = unsafe { super::set_watchdog(self.set_watchdog_timer, 0) };
+        }
     }
 
     /// How a panic ends in a build for a real computer, under its words if they were written

@@ -20,14 +20,16 @@
 //! would be faking that answer in plain sight.
 //!
 //! This is the development snapshot's ending, for QEMU. A build for a real computer (the loader's
-//! `intuence_real_computer` cfg, set by no build yet) never disarms the watchdog: it arms it for
-//! [`WAIT_WATCHDOG_SECONDS`], past its wait, writes [`KEY_LINES`], waits for a key or
-//! [`KEY_WAIT_SECONDS`] ([`close_and_wait`]), and then returns, so the firmware can try its other boot
-//! options; the boot manager disables the watchdog when it gets control back (§3.1.2). A panic ends
-//! there by [`panic_close`]. If anything holds the loader after the arm, the watchdog resets the
-//! machine (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it, owner item 440).
-//! On an unattended computer that records nothing from its serial port, the reason then leaves the
-//! screen and is lost: a stated limit.
+//! `intuence_real_computer` cfg, set by no build yet) does not disarm the watchdog before its wait: it
+//! arms it for [`WAIT_WATCHDOG_SECONDS`], past its wait, writes [`KEY_LINES`], waits for a key or
+//! [`KEY_WAIT_SECONDS`] ([`close_and_wait`]), and then disarms it and returns ([`refusal_close`]), so
+//! the firmware can try its other boot options with no watchdog of the loader's running, whatever
+//! started the loader (review (d2), issue A). A panic ends there by [`panic_close`], which keeps its arm
+//! through `Exit`. If anything holds the loader after an arm that answered `EFI_SUCCESS`, the watchdog
+//! resets the machine, unless the hold is a firmware call that never returns and leaves the timer
+//! unable to fire, which the specification does not settle (TASKS item 384; ADR-0002 Amendment 9 as the
+//! Founder session revised it, owner item 440). On an unattended computer that records nothing from its
+//! serial port, the reason then leaves the screen and is lost: a stated limit.
 #![forbid(unsafe_code)]
 
 use core::fmt;
@@ -202,11 +204,13 @@ pub const KEY_WAIT_SECONDS: u64 = 300;
 /// [`KEY_WAIT_SECONDS`] in the 100 ns units of `SetTimer` (UEFI 2.11 §7.1).
 pub const KEY_WAIT_100NS: u64 = KEY_WAIT_SECONDS * 10_000_000;
 
-/// What a build for a real computer arms the watchdog for, in place of the disarm: the wait and 60
-/// seconds more, 360 (review (d) of TASKS item 384, design B, accepted by the Founder session under
-/// owner item 440). The wait ends first, at a key or its own timer, and the boot manager disables
-/// the watchdog when the loader goes back to it (UEFI 2.11 §3.1.2, §7.5.1). Anything that holds the
-/// loader after the arm ends in the watchdog's reset.
+/// What a build for a real computer arms the watchdog for, before its wait: the wait and 60 seconds
+/// more, 360 (review (d) of TASKS item 384, design B, accepted by the Founder session under owner
+/// item 440). The wait ends first, at a key or its own timer; a refusal then disarms the watchdog and
+/// returns ([`refusal_close`], review (d2), issue A), and a panic's `Exit` hands back to the boot
+/// manager, which disables it (UEFI 2.11 §3.1.2, §7.5.1). Anything that holds the loader after an arm
+/// that answered `EFI_SUCCESS` ends in the watchdog's reset, unless it is a firmware call that never
+/// returns and leaves the timer unable to fire (not settled by the specification).
 pub const WAIT_WATCHDOG_SECONDS: u64 = 360;
 
 // The watchdog outlasts the wait by a minute at least.
@@ -244,7 +248,8 @@ pub const fn armed(answer: Option<Status>) -> Option<ArmedForWait> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Watchdog {
-    /// No call of the loader's was made: the boot manager's watchdog runs as it armed it (§3.1.2).
+    /// No call of the loader's was made: what runs is whatever armed one before the loader, which the
+    /// loader cannot know (the boot manager's 5 minutes, §3.1.2, only where it started the loader).
     Untouched = 0,
     /// The loader's arm answered `EFI_SUCCESS`: the watchdog runs for [`WAIT_WATCHDOG_SECONDS`].
     Armed = 1,
@@ -270,22 +275,25 @@ impl Watchdog {
         }
     }
 
-    /// Whether a watchdog is known to run, so that the machine restarts by itself.
+    /// Whether a watchdog is known to run, so that the machine restarts by itself: only the loader's
+    /// own arm that answered `EFI_SUCCESS` (review (d2), issue B). An untouched record is not: the
+    /// boot manager's watchdog runs only where the boot manager started the loader.
     pub const fn restarts(self) -> bool {
-        matches!(self, Self::Untouched | Self::Armed)
+        matches!(self, Self::Armed)
     }
 }
 
 /// The line a panic in a build for a real computer writes last where a watchdog is known to run, so
-/// that the machine restarts by itself within 6 minutes: the loader's arm, or the boot manager's
-/// (TASKS item 384, review (d)). Worded by the HCI Architect session and accepted by the Founder
+/// that the machine restarts by itself within 6 minutes: the loader's own arm (TASKS item 384, review
+/// (d), and review (d2), issue B). Worded by the HCI Architect session and accepted by the Founder
 /// session (owner item 440), with no `intuence-boot: ` before it.
 pub const RESTART: &str =
     "This start has stopped. The computer will restart by itself within 6 minutes.";
 
-/// The line a panic in a build for a real computer writes last where no watchdog is known to run: a
-/// call of the loader's answered anything but `EFI_SUCCESS`. Worded by the HCI Architect session and
-/// accepted by the Founder session (owner item 440), with no `intuence-boot: ` before it.
+/// The line a panic in a build for a real computer writes last where no watchdog is known to run: no
+/// arm of the loader's answered `EFI_SUCCESS`, the record untouched included (review (d2), issue B).
+/// Worded by the HCI Architect session and accepted by the Founder session (owner item 440), with no
+/// `intuence-boot: ` before it.
 pub const BY_HAND: &str =
     "This start has stopped. Nothing more will happen: turn the computer off and on.";
 
@@ -344,6 +352,62 @@ pub fn close_and_wait(
         let _ = writeln!(out, "{line}");
     }
     keyboard.wait(KEY_WAIT_100NS)
+}
+
+/// The console as a refusal's ending writes to it in a build for a real computer ([`refusal_close`]):
+/// in the loader, `console::Consoles`; in the host tests, a fake.
+pub trait RefusalConsole: fmt::Write {
+    /// One empty row on each screen, before the key lines, never in the record (TASKS item 386).
+    fn screens_empty_row(&mut self);
+    /// From here on, only the system table's console output (review (d), I-1).
+    fn unsplit(&mut self);
+}
+
+/// What a refusal's ending calls in a build for a real computer ([`refusal_close`]): in the loader,
+/// `SetWatchdogTimer` and the firmware's keyboard (UEFI 2.11 §7.5.1, §12.3); in the host tests, a
+/// fake.
+pub trait RefusalFirmware {
+    /// The keyboard the wait uses.
+    type Keys: Keyboard;
+    /// Arms the watchdog for `seconds`, and records the answer at once; `None` where no call could
+    /// be made.
+    fn arm(&mut self, seconds: u64) -> Option<Status>;
+    /// The firmware's keyboard, where the boot-services table validated.
+    fn keyboard(&mut self) -> Option<&mut Self::Keys>;
+    /// Disables the watchdog, `SetWatchdogTimer(0, …)`: the ending's last call, after its last line.
+    fn disarm(&mut self);
+}
+
+/// How a refusal ends in a build for a real computer, under its reason if it was written (`said`)
+/// (TASKS item 384; review (d2), issue A, option 2): the watchdog armed for [`WAIT_WATCHDOG_SECONDS`];
+/// where the arm gave its token and the reason was written, the screens' empty row, the key lines and
+/// the wait ([`close_and_wait`]), then only the system table's console output, and [`HAND_BACK`]
+/// where no wait was had; otherwise [`HAND_BACK`] at once. On every path the watchdog is then
+/// disabled, after the last line, so that whatever started the loader, the firmware's boot manager or
+/// another, gets control back with no arm of the loader's running. The caller returns the refusal's
+/// status right after, with nothing between.
+pub fn refusal_close(
+    out: &mut impl RefusalConsole,
+    said: Option<&Said>,
+    firmware: &mut impl RefusalFirmware,
+) {
+    let token = armed(firmware.arm(WAIT_WATCHDOG_SECONDS));
+    let waited = match (said, &token) {
+        (Some(said), Some(armed)) => {
+            out.screens_empty_row();
+            let waited = match firmware.keyboard() {
+                Some(keyboard) => close_and_wait(out, said, armed, keyboard),
+                None => None,
+            };
+            out.unsplit();
+            waited
+        }
+        _ => None,
+    };
+    if waited.is_none() {
+        let _ = writeln!(out, "{HAND_BACK}");
+    }
+    firmware.disarm();
 }
 
 /// What a panic's ending calls in a build for a real computer ([`panic_close`]): in the loader, the
@@ -582,7 +646,9 @@ mod tests {
             assert_eq!(Watchdog::from_byte(record as u8), record);
         }
         assert_eq!(Watchdog::from_byte(7), Watchdog::Failed);
-        assert!(Watchdog::Untouched.restarts() && Watchdog::Armed.restarts());
+        assert!(Watchdog::Armed.restarts());
+        // Review (d2), issue B: only the loader's own arm counts; an untouched record does not.
+        assert!(!Watchdog::Untouched.restarts());
         assert!(!Watchdog::Failed.restarts());
     }
 
@@ -724,13 +790,13 @@ mod tests {
     }
 
     /// Tables that no longer validate: no call at all, and the line by what the loader's earlier calls
-    /// left. A refusal's arm, or the boot manager's watchdog untouched, restarts the machine; a call
-    /// that failed leaves nothing known, so the by-hand line, and no arm.
+    /// left. A refusal's arm restarts the machine; an untouched record or a call that failed leaves
+    /// nothing known, so the by-hand line (review (d2), issue B), and no arm.
     #[test]
     fn with_no_tables_the_line_is_the_record_s() {
         for (before, last) in [
             (Watchdog::Armed, RESTART),
-            (Watchdog::Untouched, RESTART),
+            (Watchdog::Untouched, BY_HAND),
             (Watchdog::Failed, BY_HAND),
         ] {
             let mut out = String::new();
@@ -833,5 +899,252 @@ mod tests {
             None
         );
         assert_eq!(keys.calls, ["discard", "wait 3000000000"]);
+    }
+
+    /// One ordered record of what a refusal's ending did, written to by its console, its firmware and
+    /// its keyboard alike: the order is what review (d2)'s issue A turns on.
+    type Events = core::cell::RefCell<Vec<String>>;
+
+    /// A console that records each line whole, the screens' empty row, and the return to the
+    /// system table's console output.
+    struct LogConsole<'a> {
+        events: &'a Events,
+        line: String,
+    }
+
+    impl fmt::Write for LogConsole<'_> {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            for c in s.chars() {
+                if c == '\n' {
+                    let line = core::mem::take(&mut self.line);
+                    self.events.borrow_mut().push(format!("line {line}"));
+                } else {
+                    self.line.push(c);
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl RefusalConsole for LogConsole<'_> {
+        fn screens_empty_row(&mut self) {
+            self.events.borrow_mut().push("row".into());
+        }
+        fn unsplit(&mut self) {
+            self.events.borrow_mut().push("unsplit".into());
+        }
+    }
+
+    /// A keyboard that records into the same events, and answers as it was told to.
+    struct LogKeys<'a> {
+        events: &'a Events,
+        discard: bool,
+        wait: Option<Waited>,
+    }
+
+    impl Keyboard for LogKeys<'_> {
+        fn discard(&mut self) -> bool {
+            self.events.borrow_mut().push("discard".into());
+            self.discard
+        }
+        fn wait(&mut self, timeout_100ns: u64) -> Option<Waited> {
+            self.events
+                .borrow_mut()
+                .push(format!("wait {timeout_100ns}"));
+            self.wait
+        }
+    }
+
+    /// The firmware as a refusal's ending sees it, recording into the same events: an arm that
+    /// answers `arm` (`None`: no call could be made), a keyboard or none, and the disarm.
+    struct LogFirmware<'a> {
+        events: &'a Events,
+        arm: Option<Status>,
+        keys: Option<LogKeys<'a>>,
+    }
+
+    impl<'a> RefusalFirmware for LogFirmware<'a> {
+        type Keys = LogKeys<'a>;
+        fn arm(&mut self, seconds: u64) -> Option<Status> {
+            if self.arm.is_some() {
+                self.events.borrow_mut().push(format!("arm {seconds}"));
+            }
+            self.arm
+        }
+        fn keyboard(&mut self) -> Option<&mut LogKeys<'a>> {
+            self.keys.as_mut()
+        }
+        fn disarm(&mut self) {
+            self.events.borrow_mut().push("disarm".into());
+        }
+    }
+
+    /// A refusal's ending, its reason written first where `said`, over a firmware whose arm answers
+    /// `arm` and whose keyboard discards as `keys` says and then waits to its answer (`None`: no
+    /// keyboard); the events, in order.
+    fn refusal(
+        arm: Option<Status>,
+        keys: Option<(bool, Option<Waited>)>,
+        said: bool,
+    ) -> Vec<String> {
+        let events = Events::default();
+        let mut out = LogConsole {
+            events: &events,
+            line: String::new(),
+        };
+        let reason = if said {
+            Said::write(&mut out, format_args!("intuence-boot: a reason"))
+        } else {
+            None
+        };
+        let mut firmware = LogFirmware {
+            events: &events,
+            arm,
+            keys: keys.map(|(discard, wait)| LogKeys {
+                events: &events,
+                discard,
+                wait,
+            }),
+        };
+        refusal_close(&mut out, reason.as_ref(), &mut firmware);
+        events.into_inner()
+    }
+
+    /// The events `items` names, as owned strings; "key lines" stands for the two key lines and
+    /// "hand back" for the hand-back line, each as the console records it.
+    fn events(items: &[&str]) -> Vec<String> {
+        let mut all = Vec::new();
+        for item in items {
+            match *item {
+                "key lines" => all.extend(KEY_LINES.map(|line| format!("line {line}"))),
+                "hand back" => all.push(format!("line {HAND_BACK}")),
+                other => all.push(other.to_string()),
+            }
+        }
+        all
+    }
+
+    /// The reason as the console records it.
+    const REASON: &str = "line intuence-boot: a reason";
+
+    /// Review (d2), issue A: after a key or the timeout, the return to the console output, and the
+    /// disarm last, after the last line.
+    #[test]
+    fn a_refusal_waits_then_disarms_last() {
+        for answer in [Waited::Key, Waited::Timeout] {
+            assert_eq!(
+                refusal(Some(Status::SUCCESS), Some((true, Some(answer))), true),
+                events(&[
+                    REASON,
+                    "arm 360",
+                    "row",
+                    "discard",
+                    "key lines",
+                    "wait 3000000000",
+                    "unsplit",
+                    "disarm",
+                ]),
+                "{answer:?}"
+            );
+        }
+    }
+
+    /// A wait that failed: the hand-back line under the key lines, through the console output, then
+    /// the disarm.
+    #[test]
+    fn a_failed_wait_hands_back_then_disarms() {
+        assert_eq!(
+            refusal(Some(Status::SUCCESS), Some((true, None)), true),
+            events(&[
+                REASON,
+                "arm 360",
+                "row",
+                "discard",
+                "key lines",
+                "wait 3000000000",
+                "unsplit",
+                "hand back",
+                "disarm",
+            ])
+        );
+    }
+
+    /// No keyboard, or one that cannot be reset: no key lines, the hand-back line, then the disarm.
+    #[test]
+    fn with_no_keyboard_a_refusal_hands_back_then_disarms() {
+        assert_eq!(
+            refusal(Some(Status::SUCCESS), None, true),
+            events(&[REASON, "arm 360", "row", "unsplit", "hand back", "disarm",])
+        );
+        assert_eq!(
+            refusal(
+                Some(Status::SUCCESS),
+                Some((false, Some(Waited::Key))),
+                true
+            ),
+            events(&[
+                REASON,
+                "arm 360",
+                "row",
+                "discard",
+                "unsplit",
+                "hand back",
+                "disarm",
+            ])
+        );
+    }
+
+    /// An arm that answered `EFI_UNSUPPORTED`: no watchdog, but the wait still goes on, and the
+    /// disarm still comes last.
+    #[test]
+    fn with_no_watchdog_a_refusal_still_waits_then_disarms() {
+        assert_eq!(
+            refusal(
+                Some(Status::UNSUPPORTED),
+                Some((true, Some(Waited::Key))),
+                true
+            ),
+            events(&[
+                REASON,
+                "arm 360",
+                "row",
+                "discard",
+                "key lines",
+                "wait 3000000000",
+                "unsplit",
+                "disarm",
+            ])
+        );
+    }
+
+    /// An arm that failed, or that could not be called: no row and no wait, the hand-back line at
+    /// once, then the disarm.
+    #[test]
+    fn a_failed_arm_hands_back_at_once_then_disarms() {
+        assert_eq!(
+            refusal(
+                Some(Status::DEVICE_ERROR),
+                Some((true, Some(Waited::Key))),
+                true
+            ),
+            events(&[REASON, "arm 360", "hand back", "disarm"])
+        );
+        assert_eq!(
+            refusal(None, Some((true, Some(Waited::Key))), true),
+            events(&[REASON, "hand back", "disarm"])
+        );
+    }
+
+    /// A reason the console did not take: no wait, the hand-back line, then the disarm.
+    #[test]
+    fn with_no_reason_a_refusal_hands_back_then_disarms() {
+        assert_eq!(
+            refusal(
+                Some(Status::SUCCESS),
+                Some((true, Some(Waited::Key))),
+                false
+            ),
+            events(&["arm 360", "hand back", "disarm"])
+        );
     }
 }

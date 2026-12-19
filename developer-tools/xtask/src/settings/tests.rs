@@ -82,7 +82,7 @@ fn each_variable_is_read_as_boot_test_read_it() {
             debug: true,
             timeout: Some(Duration::from_secs(600)),
             only: "kernel boot,wrong key".into(),
-            ovmf: Some(("/firmware/code.fd".into(), "/firmware/vars.fd".into())),
+            ovmf: Some(("/firmware/code.fd".into(), Some("/firmware/vars.fd".into()))),
             any_count: true,
             github_actions: true,
         }
@@ -281,14 +281,33 @@ fn a_value_a_variable_does_not_take_is_refused() {
             "INTUENCE_BOOT_TEST_TIMEOUT must be a whole number of seconds",
         ),
         (
-            &[(OVMF_CODE, "/firmware/code.fd")],
-            "set both INTUENCE_OVMF_CODE and INTUENCE_OVMF_VARS, or neither",
+            &[(OVMF_VARS, "/firmware/vars.fd")],
+            "set INTUENCE_OVMF_VARS only with INTUENCE_OVMF_CODE",
         ),
-        (&[(OVMF_VARS, "/firmware/vars.fd")], "set both"),
     ] {
         let e = read(vars).unwrap_err();
         assert!(e.contains(says), "{vars:?}: {e}");
     }
+}
+
+/// TASKS item 389: the firmware's code alone is taken, with no template, for an empty store of its layout; with its
+/// template, both are taken; neither is EDK2's beside QEMU.
+#[test]
+fn the_firmware_s_code_may_come_alone() {
+    assert_eq!(
+        read(&[(OVMF_CODE, "/firmware/code.fd")]).unwrap().ovmf,
+        Some(("/firmware/code.fd".into(), None))
+    );
+    assert_eq!(
+        read(&[
+            (OVMF_CODE, "/firmware/code.fd"),
+            (OVMF_VARS, "/firmware/vars.fd")
+        ])
+        .unwrap()
+        .ovmf,
+        Some(("/firmware/code.fd".into(), Some("/firmware/vars.fd".into())))
+    );
+    assert_eq!(read(&[]).unwrap().ovmf, None);
 }
 
 /// The machines a command boots, each with the environment `boot-matrix` set for its child

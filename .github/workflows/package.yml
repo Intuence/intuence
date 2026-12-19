@@ -27,8 +27,10 @@ on:
       - .cargo/userspace.toml
       - .github/ci/apt-ubuntu.sh
       - .github/ci/checkout-unchanged.sh
+      - .github/ci/control-389-arm.sh
       - .github/ci/enable-kvm.sh
       - .github/ci/install-qemu.sh
+      - .github/ci/install-qemu-11-2-control.sh
       - .github/ci/install-qemu-windows.sh
       - .github/ci/install-rust.sh
       - .github/ci/package-test.sh
@@ -94,8 +96,10 @@ on:
       - .cargo/userspace.toml
       - .github/ci/apt-ubuntu.sh
       - .github/ci/checkout-unchanged.sh
+      - .github/ci/control-389-arm.sh
       - .github/ci/enable-kvm.sh
       - .github/ci/install-qemu.sh
+      - .github/ci/install-qemu-11-2-control.sh
       - .github/ci/install-qemu-windows.sh
       - .github/ci/install-rust.sh
       - .github/ci/package-test.sh
@@ -308,3 +312,33 @@ jobs:
             echo "::error::the hosts made different packages" >&2
             exit 1
           fi
+
+  # TASKS item 389's CONTROL, on a control branch only, never merged (the Founder session's word, owner item 441):
+  # whether QEMU's firmware starts from the package's own store (QEMU 11.1.3's template, choice 2b). Two starts of one
+  # package, each as a tester starts it, without a window and with QEMU's software processor, for at most 600 s (control-389-arm.sh):
+  #   A: QEMU 11.2.0's code file with the package's own store, which the start file's own rule chooses, since
+  #      11.2.0 has no template: a brew 11.2.0 tester's path;
+  #   B: QEMU 11.2.0's code file with QEMU 11.1.3's template copied beside it: a formatted store of that layout;
+  #   (arm C, QEMU 11.1.3 with the erased store forced, is dropped: the package's own integrity check stops it, as the first control showed)
+  control-389:
+    name: TASKS 389 control (never merge)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU 11.1.3, the pinned one
+        run: bash .github/ci/install-qemu.sh
+      - name: Build QEMU 11.2.0 in a folder of its own, from QEMU's release archive
+        run: bash .github/ci/install-qemu-11-2-control.sh
+      - name: Build the package
+        run: cargo --locked xtask package
+      - name: "Arm A: QEMU 11.2.0's code file with the package's own store"
+        run: bash .github/ci/control-389-arm.sh A "$HOME/qemu-11.2.0"
+      - name: "Arm B: QEMU 11.2.0's code file with QEMU 11.1.3's template"
+        run: |
+          cp "$HOME/qemu/share/qemu/edk2-i386-vars.fd" "$HOME/qemu-11.2.0/share/qemu/edk2-i386-vars.fd"
+          bash .github/ci/control-389-arm.sh B "$HOME/qemu-11.2.0"

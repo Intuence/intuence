@@ -643,11 +643,14 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **No usability test** of the key lines has been run.
 - **The `test-trust-store` loader image** changed with this revision at the same size, 249,344 bytes: SHA-256
   `9b88a0f5…` at C4 (lane A's c8 v4) and `b930797d…` at C5 (its c9), each the reproducible-build gate's line. It was
-  not compared byte by byte as the release and bench images were (lane A's c9c): built from the same sources, the
-  same cause, moved panic-site line numbers, is expected but not shown. Batch b36's turn compared the 11 `boot-test`
-  refusals whole; 9 of the 11 run on the `test-trust-store` loader: partial evidence, up to each reason line, for the
-  limit c9c left; the other 2 run on the developer-mode (bench) loader (review (d5)).
-- **No person** has reviewed the new unsafe code. Reviews (d), (d2), (d3), (d4) and (d5) were by a separate AI session. Each
+  not compared byte by byte as the release and developer-mode images were (lane A's c9c): built from the same
+  sources, the same cause, moved panic-site line numbers, is expected but not shown. The developer-mode image c9c
+  compared is the reproducible-build gate's plain `--features developer-mode` loader,
+  `target/xtask/reproducible/files/first/loader-developer-mode` (`c9c-cause.zsh`, line 156). bench.rs's bench-flag
+  build (the developer-mode loader with the bench flag) was not compared by any b36 step (review (d6)). Batch b36's
+  turn compared the 11 `boot-test` refusals whole; 9 of the 11 run on the `test-trust-store` loader: partial
+  evidence, up to each reason line, for the limit c9c left; the other 2 run on the developer-mode loader (review (d5)).
+- **No person** has reviewed the new unsafe code. Reviews (d), (d2), (d3), (d4), (d5) and (d6) were by a separate AI session. Each
   revision's interdiff goes back to that reviewer.
 
 **Tests.**
@@ -702,9 +705,9 @@ without it nothing of the wait is on a start's path.
   clear them before `ExitBootServices`.
 - In every other build, the refusal's ending, its two traits' use and the console's two methods for it are not
   emitted: the traits' one implementation in the library, on `Consoles`, is inline, and `refusal_close` is
-  generic. The release and bench loaders' `.text`, headers and relocations are byte-identical to C4's; their `.rdata`
-  differs, in each image, only in 12 panic-site line numbers, each a one-byte change, each moved by −8 lines (c9c,
-  pe-diff.py 50356c1e…). The
+  generic. The release and developer-mode loaders' `.text`, headers and relocations are byte-identical to C4's; their
+  `.rdata` differs, in each image, only in 12 panic-site line numbers, each a one-byte change, each moved by −8 lines
+  (c9c, pe-diff.py 50356c1e…; the developer-mode loader is the reproducible-build gate's, named above). The
   `test-trust-store` image was not compared (a stated limit above).
 
 **Threat model (§58).**

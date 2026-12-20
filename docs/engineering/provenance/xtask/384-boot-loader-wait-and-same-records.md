@@ -12,7 +12,7 @@
   - `developer-tools/xtask/src/main.rs`, through the guard's windows: the two modules; `Loader::RealComputer` and its arms; `Completed`'s field `first_after_markers` and the quiet loop that sets it; and the two commands.
 - **Authoring agent or contributor:** lane A (Claude Opus 5.5), 2026-12-19.
 - **Applicable specifications:** UEFI 2.11 (the local copy; its download record names a third-party file store, and it was not compared with the publisher's file), read on 2026-12-19: §3.1.1 and §3.1.2, for the bounds the boots check. QEMU's monitor command `sendkey` is used as xtask's other boots already use it; its documentation was not read for this task.
-- **Architecture decision:** ADR-0002 Amendment 9 as the Founder session revised it under owner item 440 on 2026-12-19; TASKS items 384 and 386's plan (`b36-plan-386-384.md`, SHA-256 `68574da9…`) with the Founder session's three additions; the coordinating session's rulings on `same-records` (N fixed at 13) and its two limits, accepted by the Founder session (owner item 441).
+- **Architecture decision:** ADR-0002 Amendment 9 as the Founder session revised it under owner item 440 on 2026-12-19; TASKS items 384 and 386's plan (`b36-plan-386-384.md`, SHA-256 `68574da9…`) with the Founder session's three additions; the coordinating session's rulings on `same-records` and its two limits, accepted by the Founder session (owner item 441); N, set at 13 in the design, became 2 by the Founder session's choice after lane A's listing pre-run (TASKS item 386's entry).
 - **Source dependencies:** unchanged.
 - **Toolchain requirements:** unchanged.
 - **Code review:** no person has reviewed it. Reviews (d) and (d2), by a separate AI session, read the loader's side; this crate's changes for them are text and the doctest control's edit.
@@ -20,7 +20,7 @@
 - **Test evidence:** to be run in batch b36's pre-check and turn, and recorded here before it lands:
   - xtask's host tests, the new modules' among them. `same_records`'s controls are each a test: one byte planted, a record on one side only, a trailing byte, too few and too many, a log that is no refusal's left out, one folder given twice, and the tie of the two lines it looks for to the loader's `ending.rs`;
   - `cargo xtask boot-loader-wait`'s three boots, and the controls W1 to W4 that TASKS item 384's loader entry lists, each a hashed patch to the loader booted with it once (lane A's c8w);
-  - `cargo xtask same-records` over the 13 refusal records of main `446a636a`'s run and the batch's.
+  - `cargo xtask same-records` in batch b36's turn (e) (`e-turn.zsh` version 2, `6f4d69f2…`; its log `b36-e-main.log`, `fcfe15ac…`; copied by script), over main `446a636a`'s run and the batch's: N = 2, 2 of 2 the same; beside it, by the turn's own script, the 11 `boot-test` refusals compared whole, 0 of 11 differ, after a determinism control, 0 of 13 differ.
 - **Known external firmware/data dependencies:** QEMU's EDK2 firmware (OVMF) in the boots; the firmware's line "BdsDxe: loading Boot", at which the early key is typed, is seen in its boots, not read in its source.
 - **Open-source references consulted (§3):** none.
 
@@ -33,7 +33,7 @@
 
 The new field `first_after_markers` is the time from the last marker to the first output after it, so the third boot judges the timeout and not the boot's length.
 
-**`same-records`** is the Founder session's first addition to the plan: for every start the loader refuses in the tests, the whole serial record with the batch's loader equals main's, byte for byte. It reads two folders, each from one side's own run, and picks the records holding the loader's first closing line or its hand-back line. The two sides must have the same such records by name, exactly N of them, and every pair the same bytes. Each stop prints a `STOP:` line, naming the first line that differs, and it compares every pair before it stops. It boots nothing.
+**`same-records`** is the Founder session's first addition to the plan: for every start the loader refuses in the tests, the whole serial record with the batch's loader equals main's, byte for byte. It reads two folders, each from one side's own run, and picks the records holding the loader's first closing line or its hand-back line. The two sides must have the same such records by name, exactly N of them, and every pair the same bytes. Each stop prints a `STOP:` line, naming the first line that differs, and it compares every pair before it stops. It boots nothing. In batch b36's turn it covered 2 records: `boot-test`'s refusals end at their reason line and hold neither line, so the turn compared those 11 whole by its own script (TASKS item 386's entry).
 
 **Stated limits** (the Founder session, owner item 441):
 - `boot-alpha`'s two refusals share one label, so its record of the processor without BMI2 replaces the one without AVX2. AVX2's refusal is compared through `boot-loader-hold`'s record. A label change waits for a task that may open that span of xtask's main file.

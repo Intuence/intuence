@@ -605,9 +605,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **A loader started by anything but the firmware's boot manager, such as the UEFI Shell or a chainloader, can be
   reset in that starter up to about 6 minutes after a panic's `Exit`** (review (d2), issue A). Such a starter is not
   bound by §3.1.2 or §7.5.1 to disable the panic ending's arm. A refusal's own disarm covers its return.
-- **A refusal whose disarm fails** leaves the 360-s arm running wherever the loader returns to; under the boot
+- **A refusal whose disarm fails** may leave the 360-s arm running wherever the loader returns to; under the boot
   manager §3.1.2 disables it, but under the UEFI Shell or a chainloader it can reset the machine up to about 6
-  minutes later; §7.5.1 does not say what a failed call leaves (review (d3)).
+  minutes later; §7.5.1 does not say what a failed call leaves (reviews (d3) and (d4)).
 - **An untouched record gives the by-hand line,** but where the firmware's boot manager started the loader, its
   5-minute watchdog may still reset the machine after that line (review (d2), issue B).
 - **After a failed arm** other than `EFI_UNSUPPORTED`, the by-hand line's "Nothing more will happen" may be false:
@@ -621,9 +621,10 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
   `get_variable`'s contract (review (d2), issue D, where review (d)'s I-6 moved). It is a stated limit until TASKS
   item 396, after the alpha, is built: a system-table type that only `read_system_table` makes (review (d3)).
 - **A hold with no console left** (a panic in the panic's own ending, or in a refusal after a memory-map failure,
-  once the panic statics are cleared) ends in the watchdog's reset, unless the arm answered `EFI_UNSUPPORTED` or no
-  boot-manager watchdog runs, with no line of its own (review (d3)). The screen keeps the key
-  lines, and after the reset the firmware starts its boot options again from the first.
+  once the panic statics are cleared) ends in the watchdog's reset, unless the arm answered `EFI_UNSUPPORTED` or
+  failed with another error, when whether a reset comes is not settled by §7.5.1, or no boot-manager watchdog runs,
+  with no line of its own (reviews (d3) and (d4)). The screen keeps the key lines, and after the reset the firmware
+  starts its boot options again from the first.
 - **A device found through `HandleProtocol`** gives the loader no hold on it (§7.3.7, §7.3.9). The loader writes to
   the console's devices during its own run, before any wait, and relies on none of them being removed then. After a
   wait it writes only through the system table's console output, which follows the firmware's own changes.
@@ -642,8 +643,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **The `test-trust-store` loader image** changed with this revision at the same size, 249,344 bytes: SHA-256
   `9b88a0f5…` at C4 (lane A's c8 v4) and `b930797d…` at C5 (its c9), each the reproducible-build gate's line. It was
   not compared byte by byte as the release and bench images were (lane A's c9c): built from the same sources, the
-  same cause, moved panic-site line numbers, is expected but not shown.
-- **No person** has reviewed the new unsafe code. Reviews (d), (d2) and (d3) were by a separate AI session. Each
+  same cause, moved panic-site line numbers, is expected but not shown. The 11 `boot-test` refusals that batch b36's
+  turn compared whole run on that loader: partial evidence, up to each reason line, for this limit.
+- **No person** has reviewed the new unsafe code. Reviews (d), (d2), (d3) and (d4) were by a separate AI session. Each
   revision's interdiff goes back to that reviewer.
 
 **Tests.**
@@ -670,7 +672,8 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
     lines: the boot manager's 5 minutes from the option's start (§3.1.2), less the loader's run to its key lines,
     ±1 s (§7.5.1), before anything else could end the wait; the window assumes that the reset follows the
     watchdog's expiry at once, where §7.5.1 says only that it comes eventually, and that the loader reaches its key
-    lines within 60 s of the option's start, and it was drawn after C4's result had been seen;
+    lines within 60 s of the option's start, and it was drawn after C4's result had been seen; the lower bound of
+    240 s is one second above what these assumptions give (239 s); the result, 300 s, is not near it (review (d4));
   - **with a spin after a wait that ran out** (W2), the loader's arm resets QEMU 301 to 365 s after the key lines;
   - **with no `Reset`** (W3), the early key ends the wait at once;
   - **with no timer event** (W4), nothing returns, and the loader's arm resets QEMU 301 to 365 s after the key
@@ -722,8 +725,9 @@ without it nothing of the wait is on a start's path.
 ### TASKS item 386: the refusal's screen in rows, the record whole (Accepted 2026-12-19, by the Founder session under item 440)
 
 *The console's split, built by TASKS item 386, in every build but a bench build. It changes what screens show and
-nothing of the record: that the record of every refusal is the same, byte for byte, as before it is to be shown
-by same-records in batch b36's comparison.*
+nothing of the record. Batch b36's turn showed it for the refusals the tests make: `same-records` over the 2
+records that hold a closing or hand-back line, and the 11 `boot-test` refusals, which end at their reason, compared
+whole by script, each the same byte for byte as with main's loader (TASKS items 384 and 386).*
 
 **The split.**
 - Before the banner, the loader reads the `ConOut` variable (§3.3) and finds each console device it names: a screen,

@@ -32,6 +32,7 @@ Every Verus run's output is kept under OUT, and a summary goes to $GITHUB_STEP_S
 """
 
 import concurrent.futures
+import importlib.util
 import json
 from collections import Counter
 import os
@@ -50,50 +51,33 @@ ALLOWED = {
     "spinoff_prover": "proves one function in a solver process of its own",
 }
 
-# What Verus does not prove, each with its kind and its reason: the closed list (the coordinating
-# session's condition 1, and the Founder session's rulings on D1 and D2 of 2026-12-17, under owner
-# items 440 and 561). Each but the `external` ones must carry `#[verus::trusted]`, which
-# `--no-cheating` requires of an assumption. The drift test compares each body with the real one.
-CLOSED = {
-    "allocatable": (
-        "external_body",
-        "stage 1 takes A(f) as an assumption (TASKS item 149's specification, section 2); "
-        "stage 2 proves it",
-    ),
-    "owned": ("uninterp", "A's unknown part in stage 1: a predicate with no axiom about it"),
-    "u64::div_ceil": (
-        "assume_specification",
-        "the standard library's u64::div_ceil, as its documentation states it (D1); the drift "
-        "test's host test checks it against the real function",
-    ),
-    "kept": ("external", "called only from allocatable's trusted body; stage 2"),
-    "reserved_frames": ("external", "called only from allocatable's trusted body; stage 2"),
-}
+# Each copy's own lists live in `settings.py` beside it, which `load_settings` reads:
+# - CLOSED: what Verus does not prove, each with its kind and its reason (the closed list). Each but
+#   the `external` ones must carry `#[verus::trusted]`, which `--no-cheating` requires of an
+#   assumption.
+# - TRUSTED_ONLY: items marked trusted only because a trusted item names them (Verus requires trusted
+#   code to be closed); each assumes nothing.
+# - REQUIRED: the functions that must be verified.
+# - `pinned(code, check)`: why the texts the trust rests on are not exactly the reviewed ones.
+CLOSED = {}
+TRUSTED_ONLY = {}
+REQUIRED = []
+PINNED = None
+
+
+def load_settings(copy):
+    """Read the lists of the copy at `copy` from the `settings.py` beside it."""
+    global CLOSED, TRUSTED_ONLY, REQUIRED, PINNED
+    path = Path(copy).parent / "settings.py"
+    spec = importlib.util.spec_from_file_location(f"verus_settings_{Path(copy).parent.name}", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"check.py: no settings beside {copy}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    CLOSED, TRUSTED_ONLY, REQUIRED, PINNED = module.CLOSED, module.TRUSTED_ONLY, module.REQUIRED, module.pinned
+
+
 TRUSTED_KINDS = ("external_body", "uninterp", "assume_specification")
-
-# Items marked trusted only because a trusted item names them: Verus requires trusted code to be
-# closed ("trusted code may not reference an untrusted item in the same crate", the first proof run,
-# 49979735537). Each assumes nothing: the scan refuses any of them that carries an attribute or a
-# mode that skips a proof, and the drift test compares the copied ones with the real code.
-TRUSTED_ONLY = {
-    "MemoryRegion": ("struct", "the stub type `owned`'s parameters name; data only"),
-    "RegionKind": ("enum", "the stub type `allocatable`'s trusted body names; data only"),
-    "FRAME": ("const", "the constant `allocatable`'s trusted body names"),
-    "a": ("spec fn", "A, which `allocatable`'s trusted promise names; checked word for word"),
-}
-
-# The functions of stage 1 that must be verified (the specification, section 3).
-REQUIRED = [
-    "set_free",
-    "is_free",
-    "free_frames",
-    "allocate",
-    "frame_is_free",
-    "claim",
-    "allocate_run",
-    "free_run",
-    "free",
-]
 
 KINDS = ("trust", "cheat", "miss", "count", "verify")
 # Verus's flags: a library has no `main`; nothing may be assumed; and the time each step took.
@@ -201,50 +185,15 @@ def body_span(code, at):
     return None
 
 
-# The three texts the trust in A rests on (the specification's section 2; the Founder session's
-# conditions on `owned`, 2026-12-17), each compared with its whitespace taken out:
-# - `owned`: A's unknown part, a ghost function with no body, so no fact about it but these;
-OWNED_DECL = (
-    "pub uninterp spec fn owned(regions: Seq<MemoryRegion>, reclaimed: u32, "
-    "reserved: Seq<(u64, u64)>, kept: Seq<(u64, u64)>, kept_count: usize, frame: int,) -> bool;"
-)
-# - A itself: false at frame 0 by its first conjunct, fact (a); a function of the fields `owned`
-#   reads, which every stage-1 method is proved to leave as it found them (`fixed_as`), fact (b);
-A_DEF = (
-    "pub closed spec fn a(&self, f: int) -> bool { f != 0 && owned(self.regions@, self.reclaimed, "
-    "self.reserved@, self.kept@, self.kept_count, f) }"
-)
-# - and `allocatable`'s trusted promise, which relates its answer to A and says nothing more.
-ALLOCATABLE_HEAD = "fn allocatable(&self, frame: u64) -> (r: bool) ensures r == self.a(frame as int),"
-
-
 def squeezed(s):
     return re.sub(r"\s+", "", s)
-
-
-def a_problems(code):
-    """Why the copy's trust in A is not exactly the reviewed one: nothing, if it is."""
-    problems = []
-    found = re.findall(r"pub\s+uninterp\s+spec\s+fn\s+owned\s*\(.*?\)\s*->\s*bool\s*;", code, re.S)
-    if [squeezed(f) for f in found] != [squeezed(OWNED_DECL)]:
-        problems.append(f"`owned` is not declared once, exactly as reviewed, with no body: {len(found)} found")
-    if re.search(r"(?<!spec )\bfn\s+owned\b", code.replace("spec fn owned", "")):
-        problems.append("an executable `fn owned`, beside the ghost one")
-    starts = [m.start() for m in re.finditer(r"pub\s+closed\s+spec\s+fn\s+a\s*\(", code)]
-    spans = [body_span(code, s) for s in starts]
-    if len(starts) != 1 or spans[0] is None or squeezed(code[starts[0] : spans[0][1]]) != squeezed(A_DEF):
-        problems.append("A's definition, `a`, is not once and exactly as reviewed")
-    heads = [m.start() for m in re.finditer(r"\bfn\s+allocatable\s*\(", code)]
-    if len(heads) != 1 or squeezed(code[heads[0] : code.find("{", heads[0])]) != squeezed(ALLOCATABLE_HEAD):
-        problems.append("`allocatable`'s trusted promise is not once and exactly `r == self.a(frame as int)`")
-    return problems
 
 
 def trust_problems(text):
     """Why the copy would make Verus skip a proof that the closed list does not name: nothing, if
     it would not."""
     code = code_only(text)
-    problems = a_problems(code)
+    problems = PINNED(code, sys.modules[__name__]) if PINNED else ["no settings were read"]
 
     def found(what, m):
         problems.append(f"line {line_of(code, m.start())}: {what}")
@@ -276,6 +225,19 @@ def trust_problems(text):
         if trust in TRUSTED_KINDS and not trusted:
             found(f"`{name}` is {trust} without `#[verus::trusted]`", m)
         seen.add(name)
+    # A function with no body outside a trait is a promise with nothing behind it: only a trait's
+    # method may be a bare declaration, which every implementation must then prove (the
+    # coordinating session's condition of 2026-12-17). It is refused here, not merely left out of
+    # the count.
+    traits = [body_span(code, m.start()) for m in re.finditer(r"\btrait\s+\w+[^{;]*\{", code)]
+    for name, trust, _, mode, m in items(code):
+        if trust is not None or mode not in ("fn", "proof fn", "spec fn"):
+            continue
+        span = body_span(code, m.end())
+        semi = code.find(";", m.end())
+        if semi != -1 and (span is None or semi < span[0]):
+            if not any(t is not None and t[0] <= m.start() < t[1] for t in traits):
+                found(f"`{name}` is a {mode} with no body outside a trait", m)
     marks = len(TRUSTED.findall(code))
     if marks != marked:
         problems.append(f"{marks} `#[verus::trusted]` marks, {marked} of them on items the scan reads")
@@ -315,18 +277,25 @@ def trust_problems(text):
     return problems
 
 
-# What Verus 0.2026.12.13 counts as verified (control run 49989518699, at 550435d7): 45 units,
-# of which its account names 34, each function it checks:
+# What Verus 0.2026.12.13 counts as verified (control run 49989518699, at 550435d7, for the frames
+# copy; run 50034602411, at 0abc8790, for the handle table's): each function its account names:
 # - an exec or proof function not on the closed list;
+# - a method a `derive` writes: `fmt` for Debug, `clone` for Clone, `eq` for PartialEq, and
+#   `assert_fields_are_eq` for Eq on a struct with named fields (the handle table's `Need` and
+#   `Error`, run 50034602411; Copy writes none, nor Eq on a fieldless enum);
 # - a const, whose value it checks against its type;
 # - a spec function with a `decreases`, whose termination it proves;
-# and 11 it does not name, each a query of its own inside a function's body: an `assert … by
-# (nonlinear_arith)` (or another prover's `by`). A loop is a unit of its own in a function without
-# `loop_isolation(false)` (survey runs 49973166177 and 49976055482); the copy's loops are each in
-# a function with it, and none is.
+# and each it does not name, a query of its own inside a function's body: an `assert … by
+# (nonlinear_arith)` or `by (bit_vector)`. An `assert … by (compute)` is no unit (run 50034602411:
+# lemma_constants' three are not counted). A loop is a unit of its own in a function without
+# `loop_isolation(false)` (survey runs 49973166177 and 49976055482); the copies' loops are each in a
+# function with it, or in a `for` over a range, and none is.
 UNIT_KINDS = ("exec", "proof", "const", "spec", "query", "loop")
 NAMED = {"exec": "exec", "proof": "proof", "const": "spec", "spec": "spec"}
-QUERY = re.compile(r"\bby\s*\(\s*(?:nonlinear_arith|bit_vector|integer_ring|compute|compute_only)\s*\)")
+QUERY = re.compile(r"\bby\s*\(\s*(?:nonlinear_arith|bit_vector|integer_ring)\s*\)")
+DERIVE = re.compile(
+    r"#\s*\[\s*derive\s*\(([^)]*)\)\s*\]\s*(?:#\s*\[[^\]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?(struct|enum)\s+(\w+)"
+)
 LOOP = re.compile(r"\bwhile\b|\bfor\s+[\w(),\s&]+?\s+in\b|\bloop\s*\{")
 NO_LOOP_ISOLATION = re.compile(r"#\s*\[\s*verifier\s*::\s*loop_isolation\s*\(\s*false\s*\)\s*\]")
 
@@ -336,6 +305,18 @@ def units(text):
     a query or a loop named by its function and its place there, counted from 1."""
     code = code_only(text)
     out = []
+    # The methods a `derive` writes, each a unit of its own.
+    for m in DERIVE.finditer(code):
+        traits = {w.strip() for w in m.group(1).split(",")}
+        kind, name, after = m.group(2), m.group(3), code[m.end() :].lstrip()
+        if "Debug" in traits:
+            out.append(("exec", f"{name}::fmt"))
+        if "Clone" in traits:
+            out.append(("exec", f"{name}::clone"))
+        if "PartialEq" in traits:
+            out.append(("exec", f"{name}::eq"))
+        if "Eq" in traits and kind == "struct" and after.startswith("{"):
+            out.append(("exec", f"{name}::assert_fields_are_eq"))
     for name, trust, _, mode, m in items(code):
         if mode == "const":
             out.append(("const", name))
@@ -343,6 +324,11 @@ def units(text):
         if mode not in ("fn", "proof fn", "spec fn") or trust is not None:
             continue
         span = body_span(code, m.end())
+        # A declaration with no body, such as a trait's method, is no unit: it ends at a `;` before
+        # any `{` (a clause holds neither).
+        semi = code.find(";", m.end())
+        if semi != -1 and (span is None or semi < span[0]):
+            continue
         head = code[m.end() : span[0]] if span else ""
         if mode == "spec fn":
             if re.search(r"\bdecreases\b", head):
@@ -596,6 +582,7 @@ def main():
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
     copy, controls_path, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+    load_settings(copy)
     out.mkdir(parents=True, exist_ok=True)
     text = copy.read_text()
     report = []

@@ -1,0 +1,320 @@
+# The controls of the handle table copy's proofs (TASKS item 382; tests/verus/check.py reads them),
+# in the form tests/verus/frames/controls.txt gives: each a list of exact edits of
+# tests/verus/handles/handles.rs, each old text found there exactly once, and the edited copy must
+# fail as its kind says.
+
+# ---------------------------------------------------------------- faults past Kani's bounds
+# Each passes Kani's harnesses on the real handles.rs (tables of at most 2 slots, batches and
+# reservations of at most 2), as a local Kani turn shows after the alpha batch is cut, and Verus must
+# refuse it here.
+
+=== C382-HB1 verify
+why: remove moves the generation on only for slots 0 and 1, so from slot 2 on a freed slot is reused at the same generation and a stale handle names the new object
+--- old
+        if slot.generation < LAST_GENERATION {
+            slot.generation += 1;
+--- new
+        if slot.generation < LAST_GENERATION {
+            if index < 2 {
+                slot.generation += 1;
+            }
+--- end
+
+=== C382-HB2 verify
+why: check_all compares each handle only with the one after it, so a batch of 3 with a handle twice, two apart, passes
+--- old
+            for j in i + 1..list.len()
+--- new
+            for j in i + 1..(i + 1).saturating_add(1).min(list.len())
+--- end
+
+=== C382-HB3 verify
+why: take_all checks a batch only when it holds at most two handles, so the third of three is taken unchecked
+--- old
+        self.check_all(list, need)?;
+        let mut taken = Vec::new();
+--- new
+        if list.len() <= 2 {
+            self.check_all(list, need)?;
+        }
+        let mut taken = Vec::new();
+--- end
+
+=== C382-HB4 verify
+why: reserve counts at most 2 of the slots it must make room for, so for 3 or more it answers as if fewer were wanted
+--- old
+        let fresh = count.saturating_sub(self.free.len());
+--- new
+        let fresh = count.saturating_sub(self.free.len()).min(2);
+--- end
+
+# ---------------------------------------------------------------- one per method, within Kani's bounds
+
+=== C382-01 verify
+why: get answers for a slot at any generation, so a stale handle names a reused slot
+--- old
+            Some((object, r)) if slot.generation == generation => {
+--- new
+            Some((object, r)) => {
+--- end
+
+=== C382-02 verify
+why: insert lets the count reach one past the quota
+--- old
+        if self.live >= self.limit {
+--- new
+        if self.live > self.limit {
+--- end
+
+=== C382-03 verify
+why: remove moves a slot at its last generation on too, past the last
+--- old
+        if slot.generation < LAST_GENERATION {
+            slot.generation += 1;
+--- new
+        if slot.generation <= LAST_GENERATION {
+            slot.generation += 1;
+--- end
+
+=== C382-04 verify
+why: duplicate adds a right unless every right is asked for
+--- old
+        if new_rights & !old != 0 {
+--- new
+        if new_rights & !old == u32::MAX {
+--- end
+
+=== C382-05 verify
+why: check_all looks each handle up without the rights and type asked for
+--- old
+            self.get(handle, need)?;
+--- new
+            self.get(handle, Need::NOTHING)?;
+--- end
+
+=== C382-06 verify
+why: take_all moves a batch without checking it first
+--- old
+        self.check_all(list, need)?;
+--- new
+--- end
+
+=== C382-07 verify
+why: split reads a handle whose slot field is 0 as slot 0
+--- old
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- new
+    let index = (handle >> GENERATION_BITS).saturating_sub(1);
+--- end
+
+=== C382-08 verify
+why: join leaves out the one added to the slot, so slot 0 at any generation is a handle that names no slot
+--- old
+    ((index as u64 + 1) << GENERATION_BITS) | (generation & LAST_GENERATION)
+--- new
+    ((index as u64) << GENERATION_BITS) | (generation & LAST_GENERATION)
+--- end
+
+=== C382-09 verify
+why: get takes any one right asked for as all of them
+--- old
+                } else if r & need.rights == need.rights {
+--- new
+                } else if r & need.rights != 0 || need.rights == 0 {
+--- end
+
+# ---------------------------------------------------------------- the scan's refusals
+
+=== C382-T1 trust
+why: a bodiless function outside a trait, a promise with nothing behind it, which the scan must refuse rather than leave out of the count
+--- old
+struct Slot<T> {
+--- new
+fn unchecked(h: u64) -> (r: bool)
+    ensures
+        r,
+;
+
+struct Slot<T> {
+--- end
+
+=== C382-T2 trust
+why: an external function off the closed list, unverified code the scan must refuse
+--- old
+struct Slot<T> {
+--- new
+#[verifier::external]
+fn outside_verus(h: u64) -> bool {
+    h != 0
+}
+
+struct Slot<T> {
+--- end
+
+# ---------------------------------------------------------------- the compute queries, which the count does not see
+# An `assert … by (compute)` is no unit, so removing one leaves the count as it was (the coordinating
+# session's check, 2026-12-17). Each of lemma_constants' must be needed: removing it must fail a
+# proof. A third, for GENERATION_BITS, was not (run 50036450021: K1, its removal, verified 48 with
+# no error, since 64 - 24 needs no computation), and it came out of the copy with its control.
+
+=== C382-K2 verify
+why: lemma_constants without its computation of LAST_GENERATION
+--- old
+    assert(LAST_GENERATION == 0xFF_FFFF_FFFFu64) by (compute);
+--- new
+--- end
+
+=== C382-K3 verify
+why: lemma_constants without its computation of MAX_HANDLES
+--- old
+    assert(MAX_HANDLES == 0xFF_FFFFusize) by (compute);
+--- new
+--- end
+
+# ---------------------------------------------------------------- trust, count and judge, as item 149's
+
+=== C382-T3 cheat
+why: an assume(false) in split's proof, which proves anything
+expect: not allowed with `--no-cheating`
+--- old
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+    }
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- new
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+        assume(false);
+    }
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- end
+
+=== C382-T4 cheat
+why: nospec::index's trusted body without the trusted mark
+expect: not allowed with `--no-cheating`
+--- old
+        #[verus::trusted]
+        #[verifier::external_body]
+        pub fn index(i: usize, len: usize) -> (r: Option<usize>)
+--- new
+        #[verifier::external_body]
+        pub fn index(i: usize, len: usize) -> (r: Option<usize>)
+--- end
+
+=== C382-T5 trust
+why: a second trusted body: an extra fact about the encoding, given without proof
+--- old
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- new
+#[verus::trusted]
+#[verifier::external_body]
+proof fn lemma_free_fact(h: u64)
+    ensures
+        h != 0,
+{
+}
+
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- end
+
+=== C382-T6 trust
+why: a new trusted-only item, SLOT_BITS, that the closed trusted-only list does not name
+--- old
+pub const SLOT_BITS: u32 = 24;
+--- new
+#[verus::trusted]
+pub const SLOT_BITS: u32 = 24;
+--- end
+
+=== C382-T7 trust
+why: nospec::index's trusted promise widened, so that it answers Some for every index
+--- old
+                i < len ==> r == Some(i),
+                i >= len ==> r is None,
+--- new
+                r == Some(i),
+--- end
+
+=== C382-T8 trust
+why: the Typed trait's promise, assumption 2(a), taken away, so that object_type may answer anything
+--- old
+    fn object_type(&self) -> (r: u32)
+        ensures
+            r == self.spec_type(),
+    ;
+--- new
+    fn object_type(&self) -> (r: u32);
+--- end
+
+=== C382-C1 count
+why: a function outside the verus! block, which Verus never sees
+--- old
+} // verus!
+--- new
+} // verus!
+
+pub fn outside(h: u64) -> bool {
+    h != 0
+}
+--- end
+
+=== C382-C2 count
+why: a proof function taken away, lemma_split_join, its two uses proved inline: the proof still holds, and the total stays 48, one lemma and its query gone and two queries come
+--- old
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+/// split name different slots, or different generations.
+proof fn lemma_split_join(h: u64)
+    requires
+        (h >> 40u64) != 0,
+    ensures
+        h == (((h >> 40u64) << 40u64) | (h & 0xFF_FFFF_FFFFu64)),
+{
+    assert(h == (((h >> 40u64) << 40u64) | (h & 0xFF_FFFF_FFFFu64))) by (bit_vector);
+}
+--- new
+--- end
+--- old
+    lemma_split_join(h1);
+    lemma_split_join(h2);
+--- new
+    assert(h1 == (((h1 >> 40u64) << 40u64) | (h1 & 0xFF_FFFF_FFFFu64))) by (bit_vector);
+    assert(h2 == (((h2 >> 40u64) << 40u64) | (h2 & 0xFF_FFFF_FFFFu64))) by (bit_vector);
+--- end
+
+=== C382-C3 count
+why: an extra proof function that Verus verifies, which the list does not hold: nothing joins the proof unreviewed
+--- old
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- new
+/// A lemma the list does not hold.
+proof fn lemma_unlisted(c: u64)
+    requires
+        c < 64,
+    ensures
+        c + 1 <= 64,
+{
+}
+
+/// A handle with a slot is the join of what it splits into: so two different handles that both
+--- end
+
+=== C382-J1 miss
+why: T3's assume(false) beside a type error, which fails the copy for another reason: the cheat rule must not count it as caught
+expect: not allowed with `--no-cheating`
+--- old
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+    }
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- new
+    proof {
+        lemma_constants();
+        lemma_split_bits(handle);
+        assume(false);
+    }
+    let broken: u64 = true;
+    let index = (handle >> GENERATION_BITS).checked_sub(1)?;
+--- end

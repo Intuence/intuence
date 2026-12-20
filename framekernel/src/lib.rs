@@ -257,6 +257,10 @@ pub mod timers;
 pub mod txproof;
 pub mod ustar;
 pub mod utf16;
+/// The drift tests of Verus's copy of the handle table (TASKS item 382): the copy's executable
+/// code is the real code's. Only `#[cfg(test)]`, as the Kani gate requires.
+#[cfg(test)]
+mod verus_drift;
 pub mod vfs;
 pub mod virtio;
 pub mod virtqueue;

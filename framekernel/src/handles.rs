@@ -29,9 +29,12 @@ pub const SLOT_BITS: u32 = 24;
 /// Bits of a handle that hold its slot's generation: the rest, below the slot.
 pub const GENERATION_BITS: u32 = 64 - SLOT_BITS;
 /// The last generation a slot can have; a slot that reaches it is retired when it is freed.
-const LAST_GENERATION: u64 = (1 << GENERATION_BITS) - 1;
-/// Most entries any table can have (the slot field's range, less the 0 that means none).
-pub const MAX_HANDLES: usize = (1 << SLOT_BITS) - 1;
+/// The largest value shifted down, `(1 << GENERATION_BITS) - 1` written so that it cannot
+/// overflow: Verus, which proves a copy of this table, refuses the subtraction (TASKS item 382).
+const LAST_GENERATION: u64 = u64::MAX >> SLOT_BITS;
+/// Most entries any table can have (the slot field's range, less the 0 that means none):
+/// `(1 << SLOT_BITS) - 1`, written as [`LAST_GENERATION`] is.
+pub const MAX_HANDLES: usize = (u32::MAX >> (32 - SLOT_BITS)) as usize;
 
 /// What a lookup requires of a handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,7 +180,9 @@ impl<T> HandleTable<T> {
         if self.slots.len().saturating_add(fresh) > MAX_HANDLES {
             return Err(Error::Limit);
         }
-        self.slots.try_reserve(fresh).map_err(|_| Error::NoMemory)?;
+        if self.slots.try_reserve(fresh).is_err() {
+            return Err(Error::NoMemory);
+        }
         self.ensure_free_room(fresh)
     }
 
@@ -186,7 +191,10 @@ impl<T> HandleTable<T> {
     fn ensure_free_room(&mut self, fresh: usize) -> Result<(), Error> {
         let want = self.slots.len().saturating_add(fresh);
         let more = want.saturating_sub(self.free.len());
-        self.free.try_reserve(more).map_err(|_| Error::NoMemory)
+        if self.free.try_reserve(more).is_err() {
+            return Err(Error::NoMemory);
+        }
+        Ok(())
     }
 
     /// Adds `object` with `rights`; on failure the object is handed back.
@@ -272,12 +280,22 @@ impl<T: Typed> HandleTable<T> {
 
     /// Whether every handle in `list` is valid, distinct and meets `need`. Changes nothing: a
     /// caller that also needs the objects can inspect them before it commits with
-    /// [`HandleTable::take_all`].
+    /// [`HandleTable::take_all`]. Each handle in turn is looked up, then sought later in the list.
+    ///
+    /// Here and in the table's other methods the code walks lists with loops over indexes, and
+    /// tests results with `is_err` and `match`, not with `enumerate`, `is_some_and` or closures:
+    /// Verus, which proves a copy of this table, knows nothing of what those return (TASKS item
+    /// 382).
     pub fn check_all(&self, list: &[Handle], need: Need) -> Result<(), Error> {
-        for (i, &handle) in list.iter().enumerate() {
+        for i in 0..list.len() {
+            let Some(&handle) = list.get(i) else {
+                break;
+            };
             self.get(handle, need)?;
-            if list.get(i + 1..).is_some_and(|rest| rest.contains(&handle)) {
-                return Err(Error::InvalidArgs);
+            for j in i + 1..list.len() {
+                if matches!(list.get(j), Some(&later) if later == handle) {
+                    return Err(Error::InvalidArgs);
+                }
             }
         }
         Ok(())
@@ -288,10 +306,13 @@ impl<T: Typed> HandleTable<T> {
     pub fn take_all(&mut self, list: &[Handle], need: Need) -> Result<Vec<(T, u32)>, Error> {
         self.check_all(list, need)?;
         let mut taken = Vec::new();
-        taken
-            .try_reserve_exact(list.len())
-            .map_err(|_| Error::NoMemory)?;
-        for &handle in list {
+        if taken.try_reserve_exact(list.len()).is_err() {
+            return Err(Error::NoMemory);
+        }
+        for i in 0..list.len() {
+            let Some(&handle) = list.get(i) else {
+                break;
+            };
             taken.push(self.remove(handle, need)?);
         }
         Ok(taken)
@@ -312,7 +333,10 @@ impl<T: Typed + Clone> HandleTable<T> {
             return Err(Error::InvalidArgs);
         }
         let copy = object.clone();
-        self.insert(copy, new_rights).map_err(|(e, _)| e)
+        match self.insert(copy, new_rights) {
+            Ok(new) => Ok(new),
+            Err((e, _)) => Err(e),
+        }
     }
 }
 

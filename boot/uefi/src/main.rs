@@ -26,6 +26,10 @@ compile_error!("a bench loader is built in the minimal mode or the bisection mod
     any(intuence_bench_minimal, intuence_bench_bisect)
 ))]
 compile_error!("a bench loader is built in the kernel-entry mode alone, not with another mode");
+// TASKS item 384: a loader for a real computer waits for a key after a refusal; a bench loader ends
+// as its rentals' order says (ADR-0002 Amendments 3 to 6). One build is never both.
+#[cfg(all(intuence_real_computer, intuence_bench))]
+compile_error!("a loader for a real computer is not a bench build");
 
 use core::ffi::c_void;
 use core::fmt::Write;
@@ -41,17 +45,21 @@ use intuence_boot_info::{
 use intuence_boot_uefi::baseline;
 #[cfg(intuence_bench)]
 use intuence_boot_uefi::bench;
-use intuence_boot_uefi::console::ConOut;
 #[cfg(not(intuence_bench))]
-use intuence_boot_uefi::ending::{self, Ending};
+use intuence_boot_uefi::console::Instance;
+use intuence_boot_uefi::console::{ConOut, Consoles};
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::devpath::{self, Kind, MAX_INSTANCES};
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::ending;
+#[cfg(all(not(intuence_bench), not(intuence_real_computer)))]
+use intuence_boot_uefi::ending::Ending;
 use intuence_boot_uefi::ending::{Refusal, Said};
 #[cfg(intuence_bench)]
 use intuence_boot_uefi::fch;
 use intuence_boot_uefi::file::{self, FileError, Source, WholeFile};
 #[cfg(not(intuence_bench))]
 use intuence_boot_uefi::program::{self, ProgramError};
-#[cfg(not(intuence_bench))]
-use intuence_boot_uefi::protocols::SetWatchdogTimerFn;
 use intuence_boot_uefi::protocols::{
     ACPI_20_TABLE, ALLOCATE_ANY_PAGES, BOOT_SERVICES_SIGNATURE, BootServices, CONSOLE_OUT_DEVICE,
     ConfigurationTable, FILE_INFO, FILE_INFO_FILE_SIZE_OFFSET, FILE_MODE_READ, FileProtocol,
@@ -59,6 +67,13 @@ use intuence_boot_uefi::protocols::{
     LOCATE_BY_PROTOCOL, LoadedImageProtocol, SIMPLE_FILE_SYSTEM_PROTOCOL, SimpleFileSystemProtocol,
     memory_type,
 };
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::protocols::{
+    GLOBAL_VARIABLE, GetVariableFn, LOCATE_DEVICE_PATH, LocateDevicePathFn,
+    RUNTIME_SERVICES_SIGNATURE, RuntimeServices, SIMPLE_TEXT_OUTPUT_PROTOCOL, SetWatchdogTimerFn,
+};
+#[cfg(not(intuence_bench))]
+use intuence_boot_uefi::split::Split;
 use intuence_boot_uefi::uefi::{
     self, ExitOutcome, Handle, Revision, SimpleTextOutputProtocol, Status, SystemTable, TableHeader,
 };
@@ -76,6 +91,25 @@ static PANIC_CONSOLE: AtomicPtr<SimpleTextOutputProtocol> = AtomicPtr::new(ptr::
 /// boot services run.
 #[cfg(not(intuence_bench))]
 static PANIC_WATCHDOG: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+/// The loader's image handle, for the panic handler's `Exit` in a build for a real computer (TASKS
+/// item 384). Set and cleared with [`PANIC_CONSOLE`].
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
+static PANIC_IMAGE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+/// The system table `efi_main` validated, for the panic handler's wait in a build for a real
+/// computer: its console input and its boot services, validated again there (TASKS item 384). Set
+/// and cleared with [`PANIC_CONSOLE`].
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
+static PANIC_SYSTEM_TABLE: AtomicPtr<SystemTable> = AtomicPtr::new(ptr::null_mut());
+/// What the loader's own `SetWatchdogTimer` arms left, for a panic's closing line in a build for a
+/// real computer: `ending::Watchdog` as a byte (review (d) of TASKS item 384, design B). Stored right
+/// after each arm, nothing between, by `real_computer::arm_watchdog`; read, not taken, by the panic
+/// handler. Never cleared: an arm comes only in `refused` or the panic's ending, and both end the
+/// run, so no `ExitBootServices` call follows one. The refusal's disarm (review (d2), issue A) is not
+/// recorded: it is the last call of `ending::refusal_close`, and `refused` returns right after it, so
+/// nothing that reads the record can run after it.
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
+static WATCHDOG: core::sync::atomic::AtomicU8 =
+    core::sync::atomic::AtomicU8::new(ending::Watchdog::Untouched as u8);
 
 /// Longest firmware vendor name the loader prints, in `CHAR16` units.
 const VENDOR_UNITS: usize = 64;
@@ -114,14 +148,24 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
     };
     // SAFETY: `con_out` comes from the validated system table, and boot services are
     // active until `ExitBootServices`, after which this console is never used again.
-    let Some(mut out) = (unsafe { ConOut::new(st.con_out) }) else {
+    let Some(con) = (unsafe { ConOut::new(st.con_out) }) else {
         return Status::UNSUPPORTED;
     };
+    let mut out = Consoles::new(con);
     PANIC_CONSOLE.store(st.con_out, Ordering::Release);
     #[cfg(not(intuence_bench))]
     if let Ok(bs) = boot_services(&st) {
         PANIC_WATCHDOG.store(bs.misc[2].cast_mut(), Ordering::Release);
     }
+    #[cfg(all(intuence_real_computer, not(intuence_bench)))]
+    {
+        PANIC_IMAGE.store(image, Ordering::Release);
+        PANIC_SYSTEM_TABLE.store(system_table.cast_mut(), Ordering::Release);
+    }
+    // TASKS item 386: before the banner, the console's devices, each written apart from here on:
+    // the record whole, the screens cleared and in rows. Any step that fails keeps today's path.
+    #[cfg(not(intuence_bench))]
+    split_console(&st, &mut out);
     if report_firmware(&st, &mut out).is_err() {
         return out.last_error().unwrap_or(Status::DEVICE_ERROR);
     }
@@ -156,35 +200,65 @@ pub unsafe extern "efiapi" fn efi_main(image: Handle, system_table: *const Syste
 /// and returns the refusal's status, as before. A `Refusal` is made only where its reason was
 /// written ([`fail`]), so the closing lines always stand under one. Only an error is a refusal;
 /// anything else is returned as it is.
+///
+/// A build for a real computer (`intuence_real_computer`, set by no build yet) does not halt, and does
+/// not disarm the watchdog before its wait: it arms it for [`ending::WAIT_WATCHDOG_SECONDS`], past its
+/// wait, writes [`ending::KEY_LINES`] in the place of the closing lines, waits for a key or
+/// [`ending::KEY_WAIT_SECONDS`], then disarms it and returns the refusal's status
+/// ([`ending::refusal_close`]; review (d2), issue A, option 2), so that no arm of the loader's outlives
+/// its return, whatever started it. Anything that holds the loader after an arm that answered
+/// `EFI_SUCCESS`, before the disarm, ends in the watchdog's reset, unless it is a firmware call that
+/// never returns and leaves the timer unable to fire (TASKS item 384; ADR-0002 Amendment 9 as the
+/// Founder session revised it under owner item 440, design B after review (d)).
 #[cfg(not(intuence_bench))]
-fn refused(st: &SystemTable, out: &mut ConOut, refusal: Refusal) -> Status {
+fn refused(st: &SystemTable, out: &mut Consoles, refusal: Refusal) -> Status {
     if !refusal.status().is_error() {
         return refusal.status();
     }
     let set_watchdog_timer = boot_services(st).ok().map(|bs| bs.misc[2]);
-    // SAFETY: `misc[2]` of a boot-services table that `boot_services` validated just now, while
-    // boot services run: a refusal comes before any `ExitBootServices` call.
-    let answer = unsafe { disarm_watchdog(set_watchdog_timer) };
-    match (ending::ending(answer), refusal.said()) {
-        (Ending::Stay(disarmed), Some(said)) => {
+    #[cfg(not(intuence_real_computer))]
+    {
+        // SAFETY: `misc[2]` of a boot-services table that `boot_services` validated just now, while
+        // boot services run: a refusal comes before any `ExitBootServices` call.
+        let answer = unsafe { set_watchdog(set_watchdog_timer, 0) };
+        if let (Ending::Stay(disarmed), Some(said)) = (ending::ending(answer), refusal.said()) {
+            // TASKS item 386: the HCI Architect session's empty row before the closing lines, on
+            // the screens only; the record keeps them right under the reason.
+            let _ = out.screens_empty_row();
             ending::close(out, said, &disarmed);
             halt()
         }
-        _ => {
-            let _ = writeln!(out, "{}", ending::HAND_BACK);
-            refusal.status()
-        }
     }
+    // TASKS item 384: a build for a real computer writes the key lines in place of the closing
+    // lines, waits for a key or 5 minutes, and goes back to the firmware, so it can try its other
+    // boot options. Where the keyboard cannot be used, or the wait fails, it goes back at once under
+    // the hand-back line. On every path it disarms the watchdog after its last line (review (d2),
+    // issue A, option 2), and returns at once: nothing that can panic runs between the disarm, the
+    // last call of `ending::refusal_close`, and the return of `Refusal::status`, a `const fn` that
+    // copies a field.
+    #[cfg(intuence_real_computer)]
+    {
+        // SAFETY: `st` is the system table `efi_main` validated, and `set_watchdog_timer` the
+        // `misc[2]` of its boot-services table that `boot_services` validated just now, while boot
+        // services run: a refusal comes before any `ExitBootServices` call.
+        let mut firmware = unsafe { real_computer::RefusingFirmware::new(st, set_watchdog_timer) };
+        ending::refusal_close(out, refusal.said(), &mut firmware);
+    }
+    #[cfg(not(intuence_real_computer))]
+    let _ = writeln!(out, "{}", ending::HAND_BACK);
+    refusal.status()
 }
 
 /// A bench build ends as before: its rentals' order is ADR-0002 Amendments 3 to 6.
 #[cfg(intuence_bench)]
-fn refused(_: &SystemTable, _: &mut ConOut, refusal: Refusal) -> Status {
+fn refused(_: &SystemTable, _: &mut Consoles, refusal: Refusal) -> Status {
     refusal.status()
 }
 
-/// `SetWatchdogTimer(0, …)` through `set_watchdog_timer`, the boot-services table's `misc[2]`, and
-/// what it returned; `None` where there is no table or no such member to call.
+/// `SetWatchdogTimer(seconds, …)` through `set_watchdog_timer`, the boot-services table's `misc[2]`,
+/// with the loader's code, and what it returned; `None` where there is no table or no such member to
+/// call. A timeout of 0 disarms the watchdog, as every build but one for a real computer does after
+/// a refusal; that build arms it past its wait instead (`real_computer::arm_watchdog`).
 ///
 /// # Safety
 ///
@@ -192,19 +266,200 @@ fn refused(_: &SystemTable, _: &mut ConOut, refusal: Refusal) -> Status {
 /// table that [`boot_services`] validated (UEFI 2.11 §4.4, whose `HeaderSize` covers it), and boot
 /// services are still running: no `ExitBootServices` call has been made.
 #[cfg(not(intuence_bench))]
-unsafe fn disarm_watchdog(set_watchdog_timer: Option<*const c_void>) -> Option<Status> {
+unsafe fn set_watchdog(
+    set_watchdog_timer: Option<*const c_void>,
+    seconds: usize,
+) -> Option<Status> {
     // SAFETY: a raw pointer and an optional function pointer have the same size, null is `None`,
     // and by the caller's contract a non-null one is `SetWatchdogTimer` (§7.5.1's prototype).
     let f = unsafe {
         core::mem::transmute::<*const c_void, Option<SetWatchdogTimerFn>>(set_watchdog_timer?)
     }?;
     // SAFETY: a valid `SetWatchdogTimer` of the running boot services, by the caller's contract. A
-    // timeout of 0 disables the timer; no data is passed, so its size is 0 and its pointer null.
-    Some(unsafe { f(0, ending::DISARM_CODE, 0, ptr::null()) })
+    // timeout of 0 disables the timer, any other arms it for that many seconds; no data is passed,
+    // so its size is 0 and its pointer null.
+    Some(unsafe { f(seconds, ending::DISARM_CODE, 0, ptr::null()) })
+}
+
+/// The most bytes of the `ConOut` variable the loader reads (TASKS item 386). A larger value keeps
+/// today's path.
+#[cfg(not(intuence_bench))]
+const CONOUT_PATH_BYTES: usize = 512;
+
+/// `ConOut`, the global variable naming the console output's devices (UEFI 2.11 §3.3): "ConOut"
+/// in UCS-2, NUL-terminated.
+#[cfg(not(intuence_bench))]
+const CONOUT_NAME: [u16; 7] = [0x43, 0x6F, 0x6E, 0x4F, 0x75, 0x74, 0];
+
+/// TASKS item 386: finds the console's devices from the `ConOut` variable and has `out` write to
+/// each of them apart from here on, the screens cleared first: the record gets every line whole,
+/// as it does through the console output, and the screens get rows. Any step that fails leaves
+/// `out` as it was, today's path, with no wrap and no clear: no table, no `GetVariable`, a value
+/// too large or out of form, more than [`MAX_INSTANCES`] devices, a device that is not matched
+/// whole or that two instances name, or a screen with no valid text mode.
+#[cfg(not(intuence_bench))]
+fn split_console(st: &SystemTable, out: &mut Consoles) {
+    // SAFETY: `st` is the system table `efi_main` validated (`split_console`'s one caller, before the
+    // banner), and boot services run.
+    let (Ok(bs), Some(get_variable)) = (boot_services(st), unsafe { get_variable(st) }) else {
+        return;
+    };
+    let mut variable = [0u8; CONOUT_PATH_BYTES];
+    // SAFETY: `get_variable` is the `GetVariable` of the runtime-services table `get_variable`
+    // validated just now, and boot services run: this is before the banner.
+    let Some(path) = (unsafe { read_conout(get_variable, &mut variable) }) else {
+        return;
+    };
+    let mut instances = [&[][..]; MAX_INSTANCES];
+    let Some(n) = devpath::instances(path, &mut instances) else {
+        return;
+    };
+    let mut split = Split::new();
+    let mut seen = [ptr::null_mut::<SimpleTextOutputProtocol>(); MAX_INSTANCES];
+    for (i, instance) in instances.iter().take(n).enumerate() {
+        let Some(kind) = devpath::kind(instance) else {
+            return;
+        };
+        let mut whole = [0u8; CONOUT_PATH_BYTES + devpath::HEADER];
+        let Some(whole) = devpath::terminated(instance, &mut whole) else {
+            return;
+        };
+        // SAFETY: `bs` is the boot-services table `boot_services` validated just now, and boot
+        // services run. `whole` is a well-formed device path: one instance that `devpath::instances`
+        // split out of the `ConOut` value, ended by `devpath::terminated` just above (review (d2),
+        // issue E).
+        let Some(protocol) = (unsafe { console_protocol(&bs, whole) }) else {
+            return;
+        };
+        if seen.contains(&protocol) {
+            return;
+        }
+        if let Some(slot) = seen.get_mut(i) {
+            *slot = protocol;
+        }
+        // SAFETY: `protocol` came from `HandleProtocol` for the text-output protocol on a console
+        // device's handle, and is used on the boot processor while boot services run. Review (d),
+        // I-1, a stated limit: `HandleProtocol` gives the loader no hold on the interface (UEFI 2.11
+        // §7.3.7, §7.3.9), so the loader relies on the device not being removed during its own run,
+        // before any wait; after a wait it writes only through the system table's console output
+        // (`Consoles::unsplit`).
+        let Some(mut device) = (unsafe { Instance::new(protocol) }) else {
+            return;
+        };
+        let columns = match kind {
+            Kind::Screen => match device.columns() {
+                Some(columns) => columns,
+                None => return,
+            },
+            Kind::Record => 0,
+        };
+        if split.add(kind, columns, device).is_err() {
+            return;
+        }
+    }
+    if out.split(split) {
+        let _ = out.clear_screens();
+    }
+}
+
+/// Validates the runtime-services table (§4.5) and returns its `GetVariable`; `None` if the table
+/// is missing, out of form, too short, or has no `GetVariable` (TASKS item 386).
+///
+/// # Safety
+///
+/// `st` is a system table that [`uefi::read_system_table`] validated, and boot services are still
+/// running, so the firmware keeps its runtime-services table readable (review (d), I-6).
+#[cfg(not(intuence_bench))]
+unsafe fn get_variable(st: &SystemTable) -> Option<GetVariableFn> {
+    let p = st.runtime_services.cast::<RuntimeServices>().cast_const();
+    if p.is_null() || !p.is_aligned() {
+        return None;
+    }
+    // SAFETY: non-null and aligned, from the validated system table; the firmware keeps the table
+    // readable while boot services are active. Every field is a raw pointer or an integer, so any
+    // bit pattern is valid.
+    let hdr = unsafe { p.cast::<TableHeader>().read() };
+    if hdr.signature != RUNTIME_SERVICES_SIGNATURE
+        || (hdr.header_size as usize) < size_of::<RuntimeServices>()
+    {
+        return None;
+    }
+    // SAFETY: as above, and `HeaderSize` covers every member read; a null `GetVariable` is `None`.
+    unsafe { p.read() }.get_variable
+}
+
+/// The `ConOut` variable (§3.3) into `buf`: the device path of the console output, one instance a
+/// device. `None` if `GetVariable` did not return `EFI_SUCCESS`, as when the value does not fit.
+///
+/// # Safety
+///
+/// `get_variable` is the `GetVariable` of a runtime-services table that [`get_variable`] validated,
+/// and boot services are still running.
+#[cfg(not(intuence_bench))]
+unsafe fn read_conout(get_variable: GetVariableFn, buf: &mut [u8]) -> Option<&[u8]> {
+    let mut size = buf.len();
+    // SAFETY: a valid `GetVariable` by the caller's contract (§8.2.1's prototype); the name is
+    // NUL-terminated, the GUID and `size` outlive the call, the attributes may be null, and `buf`
+    // is writable for `size` bytes.
+    let status = unsafe {
+        get_variable(
+            CONOUT_NAME.as_ptr(),
+            &GLOBAL_VARIABLE,
+            ptr::null_mut(),
+            &mut size,
+            buf.as_mut_ptr().cast(),
+        )
+    };
+    if status != Status::SUCCESS {
+        return None;
+    }
+    buf.get(..size)
+}
+
+/// The text-output protocol of the console device whose whole device path is `path`, one instance
+/// and its end node: `LocateDevicePath`, which must match `path` to its end node (a direct match,
+/// §7.3.8), then `HandleProtocol`. `None` otherwise.
+///
+/// # Safety
+///
+/// `bs` is a boot-services table that [`boot_services`] validated, and boot services are still
+/// running. `path` is one device-path instance in form, each node's length checked by
+/// [`devpath::instances`], ended by its end node from [`devpath::terminated`], and it outlives the
+/// call: `LocateDevicePath` reads it node by node (review (d), I-4).
+#[cfg(not(intuence_bench))]
+unsafe fn console_protocol(
+    bs: &BootServices,
+    path: &[u8],
+) -> Option<*mut SimpleTextOutputProtocol> {
+    let raw = *bs.device_paths.get(LOCATE_DEVICE_PATH)?;
+    // SAFETY: a raw pointer and an optional function pointer have the same size, null is `None`,
+    // and by the caller's contract a non-null one is `LocateDevicePath` (§7.3.8's prototype).
+    let locate = unsafe { core::mem::transmute::<*const c_void, Option<LocateDevicePathFn>>(raw) }?;
+    let handle_protocol = bs.handle_protocol?;
+    let end = path.len().checked_sub(devpath::HEADER)?;
+    let mut rest = path.as_ptr();
+    let mut handle: Handle = ptr::null_mut();
+    // SAFETY: a valid `LocateDevicePath` of the running boot services; `path` is a device path in
+    // form, its nodes' lengths checked by `devpath::instances` and its end node given by
+    // `devpath::terminated` (the caller's contract), and it outlives the call; `rest` and `handle`
+    // are writable.
+    let status = unsafe { locate(&SIMPLE_TEXT_OUTPUT_PROTOCOL, &mut rest, &mut handle) };
+    // A direct match leaves `rest` at the end node: only then is the handle this device's own.
+    if status.is_error() || handle.is_null() || rest != path.as_ptr().wrapping_add(end) {
+        return None;
+    }
+    let mut interface: *mut c_void = ptr::null_mut();
+    // SAFETY: a valid `HandleProtocol` of the running boot services; `handle` came from the
+    // firmware just now, and the GUID and `interface` outlive the call.
+    let status = unsafe { handle_protocol(handle, &SIMPLE_TEXT_OUTPUT_PROTOCOL, &mut interface) };
+    if status.is_error() || interface.is_null() {
+        return None;
+    }
+    Some(interface.cast())
 }
 
 /// Prints the loader banner and the firmware's identity.
-fn report_firmware(st: &SystemTable, out: &mut ConOut) -> core::fmt::Result {
+fn report_firmware(st: &SystemTable, out: &mut Consoles) -> core::fmt::Result {
     let mut vendor = [0u16; VENDOR_UNITS];
     // SAFETY: `firmware_vendor` is the firmware's NUL-terminated vendor string from the
     // validated system table (UEFI 2.11 §4.3); the copy is bounded by `vendor.len()`.
@@ -231,7 +486,7 @@ fn report_firmware(st: &SystemTable, out: &mut ConOut) -> core::fmt::Result {
 /// Prints `intuence-boot: <message>` and returns the refusal, with `status`, for `?` chains: the
 /// one way the loader makes a [`Refusal`], so every refusal has written its reason (ADR-0002
 /// Amendment 9).
-fn fail(out: &mut ConOut, status: Status, args: core::fmt::Arguments<'_>) -> Refusal {
+fn fail(out: &mut Consoles, status: Status, args: core::fmt::Arguments<'_>) -> Refusal {
     Refusal::write(out, status, format_args!("intuence-boot: {args}"))
 }
 
@@ -241,7 +496,7 @@ fn boot(
     image: Handle,
     system_table: *const SystemTable,
     st: &SystemTable,
-    out: &mut ConOut,
+    out: &mut Consoles,
 ) -> Result<core::convert::Infallible, Refusal> {
     let bs = boot_services(st)
         .map_err(|s| fail(out, s, format_args!("boot services table is invalid")))?;
@@ -949,9 +1204,17 @@ fn boot(
     );
     #[cfg(intuence_bench_bisect)]
     let _ = writeln!(out, "{}", bench::BISECT_LAST_LINE);
+    // TASKS item 386: the screens get any part of a line they have not had yet. Every line above
+    // ends, so this writes nothing today; it keeps a later unended line from being lost.
+    let _ = out.flush();
     PANIC_CONSOLE.store(ptr::null_mut(), Ordering::Release);
     #[cfg(not(intuence_bench))]
     PANIC_WATCHDOG.store(ptr::null_mut(), Ordering::Release);
+    #[cfg(all(intuence_real_computer, not(intuence_bench)))]
+    {
+        PANIC_IMAGE.store(ptr::null_mut(), Ordering::Release);
+        PANIC_SYSTEM_TABLE.store(ptr::null_mut(), Ordering::Release);
+    }
     // Each call's status, for the line the loader writes if it halts (decision item 342).
     let mut calls = uart::ExitCalls::default();
     let outcome: ExitOutcome<MapFailure> = uefi::exit_boot_services(
@@ -1128,7 +1391,7 @@ enum MapFailure {
 
 impl MapFailure {
     /// Says what went wrong on the console. Only while boot services are fully up.
-    fn report(self, out: &mut ConOut) -> Refusal {
+    fn report(self, out: &mut Consoles) -> Refusal {
         match self {
             Self::Firmware(status) => {
                 fail(out, status, format_args!("GetMemoryMap failed: {status:?}"))
@@ -1247,7 +1510,7 @@ fn protocol<T>(bs: &BootServices, handle: Handle, guid: &Guid) -> Result<*mut T,
 /// says how that went. `None` if there is no program: the boot goes on without one (F3).
 #[cfg(not(intuence_bench))]
 #[inline(never)]
-fn load_program(image: Handle, bs: &BootServices, out: &mut ConOut) -> Option<CitRoot> {
+fn load_program(image: Handle, bs: &BootServices, out: &mut Consoles) -> Option<CitRoot> {
     let short = |bytes: &[u8; 32]| {
         let [a, b, c, d, e, f, g, h, ..] = *bytes;
         u64::from_be_bytes([a, b, c, d, e, f, g, h])
@@ -1505,7 +1768,7 @@ fn find_rsdp(st: &SystemTable) -> u64 {
 /// and the first whose current mode is usable and which the firmware uses as a console output
 /// device wins, else the first usable one. A display that is on but not a console is better
 /// than none. Nothing here changes a mode, and nothing here can stop the boot.
-fn find_framebuffer(bs: &BootServices, out: &mut ConOut) -> Framebuffer {
+fn find_framebuffer(bs: &BootServices, out: &mut Consoles) -> Framebuffer {
     let Some(locate) = bs.locate_handle else {
         return Framebuffer::NONE;
     };
@@ -1783,7 +2046,7 @@ fn bench_exited(early_uart: EarlyUart, exited: bench::Exited) -> u16 {
 /// shadow-stack registers are read, so a read that faults there still leaves the rest on the
 /// console (TASKS item 112's review, R112-2).
 #[cfg(intuence_bench)]
-fn say_entry_state(out: &mut ConOut) {
+fn say_entry_state(out: &mut Consoles) {
     let reads = bench::reads(cpuid(0)[0], cpuid(1)[3], cpuid(7)[2]);
     let registers = bench::Registers {
         cr0: read_cr0(),
@@ -1934,7 +2197,7 @@ fn bench_before_call(
     after: bench::After,
     register: Result<bench::ResetRegister, bench::NoReset>,
     fch_seen: FchSeen,
-    out: &mut ConOut,
+    out: &mut Consoles,
 ) -> BenchPlan {
     let (ticks_per_ms, counted) = bench::ticks_per_ms(count_ticks(bs));
     let reset_system = runtime_reset_system(st);
@@ -2297,7 +2560,7 @@ fn bench_fch_read(
     described: &[MemoryRegion],
     pretend: Option<fch::Pretend>,
     minimal: bool,
-    out: &mut ConOut,
+    out: &mut Consoles,
 ) -> FchSeen {
     let [_, ebx, ecx, edx] = cpuid(0);
     let amd = fch::is_amd_vendor(ebx, ecx, edx);
@@ -2410,7 +2673,7 @@ fn bench_fch_decide(
     seen: FchSeen,
     ticks_per_ms: u64,
     early_uart: EarlyUart,
-    out: &mut ConOut,
+    out: &mut Consoles,
 ) -> Option<fch::Free> {
     let pretend = seen.pretend;
     let _ = writeln!(out, "{}", fch::SmiLine(seen.smi));
@@ -2650,6 +2913,11 @@ fn panic(info: &PanicInfo) -> ! {
     let p = PANIC_CONSOLE.swap(ptr::null_mut(), Ordering::AcqRel);
     #[cfg(not(intuence_bench))]
     let watchdog = PANIC_WATCHDOG.swap(ptr::null_mut(), Ordering::AcqRel);
+    #[cfg(all(intuence_real_computer, not(intuence_bench)))]
+    let (image, system_table) = (
+        PANIC_IMAGE.swap(ptr::null_mut(), Ordering::AcqRel),
+        PANIC_SYSTEM_TABLE.swap(ptr::null_mut(), Ordering::AcqRel),
+    );
     // SAFETY: `p` is null or the console stored from the validated system table; it is
     // cleared before `ExitBootServices`, so it is only non-null while boot services run.
     if let Some(mut out) = unsafe { ConOut::new(p) } {
@@ -2657,25 +2925,385 @@ fn panic(info: &PanicInfo) -> ! {
         // ADR-0002 Amendment 9: while boot services run, a refusal's ending, under the panic's own
         // words, once they were written. If they were not, or the watchdog cannot be disarmed, the
         // spin below stays as it was.
-        #[cfg(not(intuence_bench))]
+        #[cfg(all(not(intuence_bench), not(intuence_real_computer)))]
         {
             if let Some(said) = &said {
                 let set_watchdog_timer = (!watchdog.is_null()).then_some(watchdog.cast_const());
                 // SAFETY: `watchdog` is null or the validated boot-services table's `misc[2]`,
                 // stored with `PANIC_CONSOLE` and cleared with it before `ExitBootServices`; `p`
                 // was not null, so boot services still run.
-                let answer = unsafe { disarm_watchdog(set_watchdog_timer) };
+                let answer = unsafe { set_watchdog(set_watchdog_timer, 0) };
                 if let Ending::Stay(disarmed) = ending::ending(answer) {
                     ending::close(&mut out, said, &disarmed);
                     halt()
                 }
             }
         }
+        // TASKS item 384: a build for a real computer ends a panic as it ends a refusal, but a
+        // panic cannot return from `efi_main`: it arms the watchdog past its wait, waits for a key
+        // or 5 minutes under the panic's own words, then calls `Exit` with `EFI_ABORTED`; where
+        // `Exit` cannot be called or is refused, it writes a closing line and spins until the
+        // watchdog resets the machine (review (d), design B). It never disarms the watchdog, so
+        // `PANIC_WATCHDOG`'s pointer is not used here. The panic's words are not wrapped, and no
+        // empty row comes before the key lines (TASKS item 386's stated limit).
+        #[cfg(all(intuence_real_computer, not(intuence_bench)))]
+        {
+            let _ = watchdog;
+            // SAFETY: `image` and `system_table` are null or the values the firmware passed to
+            // `efi_main`, stored with `PANIC_CONSOLE` and cleared with it before
+            // `ExitBootServices`; `p` was not null, so boot services still run.
+            unsafe { real_computer::panic_ending(&mut out, said.as_ref(), image, system_table) };
+        }
         #[cfg(intuence_bench)]
         let _ = said;
     }
     loop {
         core::hint::spin_loop();
+    }
+}
+
+/// TASKS item 384: what a build for a real computer waits with after a refusal or a panic, while
+/// boot services run: the firmware's console input and a timer event of the loader's own (UEFI
+/// 2.11 §7.1, §12.3), and after a panic `Exit` (§7.4.5). Every call is checked, and any failure goes
+/// back to the firmware at once, under the hand-back line.
+#[cfg(all(intuence_real_computer, not(intuence_bench)))]
+mod real_computer {
+    use core::ffi::c_void;
+    use core::mem::transmute;
+    use core::ptr;
+    use core::sync::atomic::Ordering;
+
+    use intuence_boot_uefi::console::ConOut;
+    use intuence_boot_uefi::ending::{self, Keyboard, PanicFirmware, Said, Waited, Watchdog};
+    use intuence_boot_uefi::protocols::{
+        BootServices, CLOSE_EVENT, CREATE_EVENT, CloseEventFn, CreateEventFn, EVT_TIMER, EXIT,
+        ExitFn, SET_TIMER, SetTimerFn, TIMER_RELATIVE, WAIT_FOR_EVENT, WaitForEventFn,
+    };
+    use intuence_boot_uefi::uefi::{
+        self, Event, Handle, InputKey, SimpleTextInputProtocol, Status, SystemTable,
+    };
+
+    /// The firmware's console input and event services, as [`ending::close_and_wait`] waits on
+    /// them.
+    pub(super) struct FirmwareKeyboard {
+        /// `ConIn`, checked when used: null or misaligned means there is no keyboard.
+        con_in: *mut SimpleTextInputProtocol,
+        /// `CreateEvent`.
+        create_event: Option<CreateEventFn>,
+        /// `SetTimer`.
+        set_timer: Option<SetTimerFn>,
+        /// `WaitForEvent`.
+        wait_for_event: Option<WaitForEventFn>,
+        /// `CloseEvent`.
+        close_event: Option<CloseEventFn>,
+    }
+
+    impl FirmwareKeyboard {
+        /// The console input of `st`, with the event services of `bs`.
+        ///
+        /// # Safety
+        ///
+        /// `st` is the system table `efi_main` validated, `bs` its boot-services table as
+        /// [`super::boot_services`] validated it (its `HeaderSize` covers `events`), and boot
+        /// services run while the keyboard is used: no `ExitBootServices` call is made meanwhile.
+        pub(super) unsafe fn new(st: &SystemTable, bs: &BootServices) -> Self {
+            // SAFETY: a raw pointer and an optional function pointer have the same size, and null
+            // is `None`. By the caller's contract this member is `CreateEvent`, which UEFI 2.11
+            // §4.4.1 places at that index, and its prototype (§7.1.1) is `CreateEventFn`.
+            let create_event = unsafe {
+                transmute::<*const c_void, Option<CreateEventFn>>(bs.events[CREATE_EVENT])
+            };
+            // SAFETY: as for `create_event`: this member is `SetTimer` (§4.4.1), and its prototype
+            // (§7.1.7) is `SetTimerFn`.
+            let set_timer =
+                unsafe { transmute::<*const c_void, Option<SetTimerFn>>(bs.events[SET_TIMER]) };
+            // SAFETY: as for `create_event`: this member is `WaitForEvent` (§4.4.1), and its
+            // prototype (§7.1.5) is `WaitForEventFn`.
+            let wait_for_event = unsafe {
+                transmute::<*const c_void, Option<WaitForEventFn>>(bs.events[WAIT_FOR_EVENT])
+            };
+            // SAFETY: as for `create_event`: this member is `CloseEvent` (§4.4.1), and its
+            // prototype (§7.1.3) is `CloseEventFn`.
+            let close_event =
+                unsafe { transmute::<*const c_void, Option<CloseEventFn>>(bs.events[CLOSE_EVENT]) };
+            Self {
+                con_in: st.con_in.cast(),
+                create_event,
+                set_timer,
+                wait_for_event,
+                close_event,
+            }
+        }
+
+        /// `ConIn` and a copy of its protocol, if it is there to use: non-null and aligned.
+        fn protocol(&self) -> Option<(*mut SimpleTextInputProtocol, SimpleTextInputProtocol)> {
+            if self.con_in.is_null() || !self.con_in.is_aligned() {
+                return None;
+            }
+            // SAFETY: non-null and aligned, the console input of the validated system table, which
+            // the firmware keeps readable while boot services run (the contract of `new`). Every
+            // member is a pointer or an optional function pointer, so any bit pattern is valid.
+            Some((self.con_in, unsafe { self.con_in.read() }))
+        }
+    }
+
+    impl Keyboard for FirmwareKeyboard {
+        /// `ConIn.Reset`, once every service the wait needs is there; `false` otherwise, or if the
+        /// reset failed.
+        fn discard(&mut self) -> bool {
+            let Some((con_in, protocol)) = self.protocol() else {
+                return false;
+            };
+            let ready = protocol.read_key_stroke.is_some()
+                && !protocol.wait_for_key.is_null()
+                && self.create_event.is_some()
+                && self.set_timer.is_some()
+                && self.wait_for_event.is_some()
+                && self.close_event.is_some();
+            let Some(reset) = protocol.reset.filter(|_| ready) else {
+                return false;
+            };
+            // SAFETY: `Reset` of the running firmware's console input, called on that input
+            // (§12.3.2). 0 is `FALSE` for `ExtendedVerification`, a `BOOLEAN` passed as a `u8`
+            // (CLAUDE.md §10).
+            !unsafe { reset(con_in, 0) }.is_error()
+        }
+
+        /// A timer event of its own, set `timeout_100ns` from now, waited on after `WaitForKey`,
+        /// so a key and the timer are told apart by the index `WaitForEvent` gives; a key is then
+        /// taken with `ReadKeyStroke`. The timer event is closed again in every case.
+        fn wait(&mut self, timeout_100ns: u64) -> Option<Waited> {
+            let (con_in, protocol) = self.protocol()?;
+            let (create, set, wait, close) = (
+                self.create_event?,
+                self.set_timer?,
+                self.wait_for_event?,
+                self.close_event?,
+            );
+            let read = protocol.read_key_stroke?;
+            if protocol.wait_for_key.is_null() {
+                return None;
+            }
+            let mut timer: Event = ptr::null_mut();
+            // SAFETY: `CreateEvent` of the running boot services (§7.1.1): a timer event with
+            // neither notify flag, so the firmware ignores the priority level, the function and the
+            // context; `timer` is a live local.
+            let created = unsafe { create(EVT_TIMER, 0, ptr::null(), ptr::null(), &mut timer) };
+            if created.is_error() || timer.is_null() {
+                return None;
+            }
+            let waited = 'wait: {
+                // SAFETY: `SetTimer` of the running boot services, on the timer event just created
+                // (§7.1.7).
+                if unsafe { set(timer, TIMER_RELATIVE, timeout_100ns) }.is_error() {
+                    break 'wait None;
+                }
+                let events = [protocol.wait_for_key, timer];
+                let mut index = usize::MAX;
+                // SAFETY: `WaitForEvent` of the running boot services (§7.1.5), on two events
+                // neither of which is a signal event; `events` and `index` are live locals. Called
+                // at any level other than `TPL_APPLICATION` it returns `EFI_UNSUPPORTED`, which
+                // ends the wait as any failure does.
+                if unsafe { wait(events.len(), events.as_ptr(), &mut index) }.is_error() {
+                    break 'wait None;
+                }
+                match index {
+                    0 => {
+                        let mut key = InputKey::default();
+                        // SAFETY: `ReadKeyStroke` of the console input whose `WaitForKey` was
+                        // signaled (§12.3.3); `key` is a live local.
+                        let taken = unsafe { read(con_in, &mut key) };
+                        (!taken.is_error()).then_some(Waited::Key)
+                    }
+                    1 => Some(Waited::Timeout),
+                    _ => None,
+                }
+            };
+            // SAFETY: `CloseEvent` of the running boot services, once, on the event this wait
+            // created (§7.1.3).
+            let _ = unsafe { close(timer) };
+            waited
+        }
+    }
+
+    /// The arm of a build for a real computer: `SetWatchdogTimer(seconds, …)` (`super::set_watchdog`),
+    /// its answer recorded in `super::WATCHDOG` right after the call, nothing between (review (d),
+    /// design B). `None` where there was nothing to call, or `seconds` does not fit the call; nothing
+    /// is recorded then.
+    ///
+    /// # Safety
+    ///
+    /// As `super::set_watchdog`'s: `set_watchdog_timer` is `None`, or `misc[2]` of a boot-services
+    /// table that [`super::boot_services`] validated, and boot services run.
+    pub(super) unsafe fn arm_watchdog(
+        set_watchdog_timer: Option<*const c_void>,
+        seconds: u64,
+    ) -> Option<Status> {
+        let seconds = usize::try_from(seconds).ok()?;
+        // SAFETY: the caller's contract is `set_watchdog`'s.
+        let answer = unsafe { super::set_watchdog(set_watchdog_timer, seconds) }?;
+        super::WATCHDOG.store(Watchdog::after(answer) as u8, Ordering::Release);
+        Some(answer)
+    }
+
+    /// The firmware as a refusal's ending calls it ([`ending::RefusalFirmware`]; review (d2), issue A):
+    /// the arm and the disarm through `SetWatchdogTimer`, and the firmware's keyboard. Made only by
+    /// [`RefusingFirmware::new`], whose contract each of its calls relies on.
+    pub(super) struct RefusingFirmware {
+        /// `misc[2]` of the validated boot-services table, `SetWatchdogTimer`, or `None`.
+        set_watchdog_timer: Option<*const c_void>,
+        /// The firmware's keyboard, where the boot-services table validated.
+        keyboard: Option<FirmwareKeyboard>,
+    }
+
+    impl RefusingFirmware {
+        /// The arm, the disarm and the keyboard of `st`, for `refused`.
+        ///
+        /// # Safety
+        ///
+        /// `st` is the system table `efi_main` validated; `set_watchdog_timer` is `None`, or `misc[2]`
+        /// of its boot-services table as [`super::boot_services`] validated it; and boot services run
+        /// while this is used: no `ExitBootServices` call is made meanwhile.
+        pub(super) unsafe fn new(
+            st: &SystemTable,
+            set_watchdog_timer: Option<*const c_void>,
+        ) -> Self {
+            let keyboard = super::boot_services(st).ok().map(|bs| {
+                // SAFETY: `st` is the system table `efi_main` validated, `bs` its boot-services table
+                // validated just now, and boot services run while the keyboard is used (this
+                // function's contract).
+                unsafe { FirmwareKeyboard::new(st, &bs) }
+            });
+            Self {
+                set_watchdog_timer,
+                keyboard,
+            }
+        }
+    }
+
+    impl ending::RefusalFirmware for RefusingFirmware {
+        type Keys = FirmwareKeyboard;
+
+        fn arm(&mut self, seconds: u64) -> Option<Status> {
+            // SAFETY: `None` or `misc[2]` of the validated boot-services table, while boot services
+            // run (the contract of `new`, which made `self`).
+            unsafe { arm_watchdog(self.set_watchdog_timer, seconds) }
+        }
+
+        fn keyboard(&mut self) -> Option<&mut FirmwareKeyboard> {
+            self.keyboard.as_mut()
+        }
+
+        fn disarm(&mut self) {
+            // SAFETY: as for `arm`. A timeout of 0 disables the timer (§7.5.1). Its answer is not
+            // kept: nothing reads the record after the disarm (`super::WATCHDOG`).
+            let _ = unsafe { super::set_watchdog(self.set_watchdog_timer, 0) };
+        }
+    }
+
+    /// How a panic ends in a build for a real computer, under its words if they were written
+    /// (`said`): [`ending::panic_close`] over the firmware, its system table and boot services
+    /// validated again (review (d), design B). It returns only where `Exit` could not be called or
+    /// was refused, once the closing line is written, and the panic handler then spins until the
+    /// watchdog resets the machine.
+    ///
+    /// # Safety
+    ///
+    /// Boot services run: no `ExitBootServices` call has been made. `image` is null or the image
+    /// handle the firmware passed to `efi_main`, and `system_table` null or the system table it
+    /// passed there.
+    pub(super) unsafe fn panic_ending(
+        out: &mut ConOut,
+        said: Option<&Said>,
+        image: Handle,
+        system_table: *const SystemTable,
+    ) {
+        // SAFETY: null or the table the firmware passed to `efi_main`, by the caller's contract;
+        // `read_system_table` checks it before use, as `efi_main` did.
+        let st = unsafe { uefi::read_system_table(system_table) }.ok();
+        let bs = st.as_ref().and_then(|st| super::boot_services(st).ok());
+        let keyboard = match (&st, &bs) {
+            (Some(st), Some(bs)) => {
+                // SAFETY: the system table validated just now and its boot-services table, while
+                // boot services run (the caller's contract).
+                Some(unsafe { FirmwareKeyboard::new(st, bs) })
+            }
+            _ => None,
+        };
+        let mut firmware = Firmware {
+            bs,
+            image,
+            keyboard,
+        };
+        ending::panic_close(out, said, &mut firmware);
+    }
+
+    /// The firmware as a panic's ending calls it ([`PanicFirmware`]). Made only by
+    /// [`panic_ending`], whose contract each of its calls relies on: boot services run, `bs` was
+    /// validated again there, and `image` is null or the image handle `efi_main` was given.
+    struct Firmware {
+        /// The boot-services table as `panic_ending` validated it again; `None` if it did not.
+        bs: Option<BootServices>,
+        /// The image handle the firmware passed to `efi_main`, or null.
+        image: Handle,
+        /// The firmware's keyboard, where the tables validated again.
+        keyboard: Option<FirmwareKeyboard>,
+    }
+
+    impl PanicFirmware for Firmware {
+        type Keys = FirmwareKeyboard;
+
+        fn before(&self) -> Watchdog {
+            Watchdog::from_byte(super::WATCHDOG.load(Ordering::Acquire))
+        }
+
+        fn arm(&mut self, seconds: u64) -> Option<Status> {
+            let bs = self.bs.as_ref()?;
+            // SAFETY: `misc[2]` of the boot-services table `panic_ending` validated again, while
+            // boot services run (its contract, which made `self`).
+            unsafe { arm_watchdog(Some(bs.misc[2]), seconds) }
+        }
+
+        fn keyboard(&mut self) -> Option<&mut FirmwareKeyboard> {
+            self.keyboard.as_mut()
+        }
+
+        fn exit_callable(&self) -> bool {
+            let Some(bs) = &self.bs else {
+                return false;
+            };
+            !self.image.is_null() && !bs.images[EXIT].is_null()
+        }
+
+        fn exit(&mut self) {
+            if let Some(bs) = &self.bs {
+                // SAFETY: the boot-services table `panic_ending` validated again, while boot
+                // services run, and `image` by its contract, which made `self`.
+                unsafe { exit(bs, self.image, Status::ABORTED) };
+            }
+        }
+    }
+
+    /// `Exit(image, status)`, with no exit data (§7.4.5). Returns only where there was nothing to
+    /// call, or the firmware refused the call.
+    ///
+    /// # Safety
+    ///
+    /// `bs` is a boot-services table that [`super::boot_services`] validated, boot services run,
+    /// and `image` is null or the image handle the firmware passed to `efi_main`.
+    unsafe fn exit(bs: &BootServices, image: Handle, status: Status) {
+        if image.is_null() {
+            return;
+        }
+        // SAFETY: as in `FirmwareKeyboard::new`: `images[EXIT]` is `Exit` (§4.4.1, §7.4.5).
+        let f = unsafe { transmute::<*const c_void, Option<ExitFn>>(bs.images[EXIT]) };
+        let Some(f) = f else {
+            return;
+        };
+        // SAFETY: `Exit` of the running boot services, for the image running now, `efi_main`'s:
+        // the loader starts no image of its own, so it leaves no child image unexited (§7.4.5). No
+        // exit data: its size is 0 and its pointer null.
+        let _ = unsafe { f(image, status, 0, ptr::null()) };
     }
 }
 
@@ -2691,7 +3319,7 @@ mod measure {
     use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
     use intuence_boot_info::EarlyUart;
-    use intuence_boot_uefi::console::ConOut;
+    use intuence_boot_uefi::console::Consoles;
     pub(super) use intuence_boot_uefi::stackdepth::Phase;
     use intuence_boot_uefi::stackdepth::{
         self, CALIBRATION_BYTES, Calibration, Depth, PAINT, Painted, PhaseLine, Record, Summary,
@@ -2739,7 +3367,7 @@ mod measure {
 
     /// The calibration's line, through the firmware's console.
     #[inline(never)]
-    pub(super) fn say_calibration(out: &mut ConOut) {
+    pub(super) fn say_calibration(out: &mut Consoles) {
         let expected = CALIBRATED.load(Ordering::Relaxed);
         if expected == 0 {
             let _ = writeln!(out, "{}", Summary::NotPainted);
@@ -2753,7 +3381,7 @@ mod measure {
     /// below the current RSP for the next phase. The line is written before the paint, so its
     /// own stack is not counted in the next phase.
     #[inline(never)]
-    pub(super) fn phase_end(phase: Phase, out: &mut ConOut) {
+    pub(super) fn phase_end(phase: Phase, out: &mut Consoles) {
         let Some(depth) = scan() else {
             return;
         };
@@ -2871,7 +3499,7 @@ mod minimal {
     use core::sync::atomic::Ordering;
 
     use intuence_boot_info::{EarlyUart, MemoryRegion};
-    use intuence_boot_uefi::console::ConOut;
+    use intuence_boot_uefi::console::Consoles;
     use intuence_boot_uefi::protocols::{
         BOOT_SERVICES_SIGNATURE, BootServices, ExitBootServicesFn, GetMemoryMapFn,
     };
@@ -2950,7 +3578,7 @@ mod minimal {
         image: Handle,
         system_table: *const SystemTable,
         st: &SystemTable,
-        out: &mut ConOut,
+        out: &mut Consoles,
     ) -> Status {
         let _ = writeln!(out, "{}", bench::MINIMAL_LINE);
         if live(system_table).is_none() {
@@ -3143,7 +3771,7 @@ mod bisect {
     use core::fmt::Write;
 
     use intuence_boot_info::{EarlyUart, MemoryRegion};
-    use intuence_boot_uefi::console::ConOut;
+    use intuence_boot_uefi::console::Consoles;
     use intuence_boot_uefi::protocols::GetMemoryMapFn;
     use intuence_boot_uefi::{bench, fch, memmap};
 
@@ -3186,7 +3814,7 @@ mod bisect {
     pub(super) fn decide(
         seen: FchSeen,
         early_uart: EarlyUart,
-        out: &mut ConOut,
+        out: &mut Consoles,
     ) -> Option<fch::Free> {
         let _ = writeln!(out, "{}", fch::SmiLine(seen.smi));
         if let Some(registers) = seen.registers {
@@ -3233,13 +3861,13 @@ mod bisect {
 mod kernel_entry {
     use core::fmt::Write;
 
-    use intuence_boot_uefi::console::ConOut;
+    use intuence_boot_uefi::console::Consoles;
     use intuence_boot_uefi::{bench, fch};
 
     use super::FchSeen;
 
     /// The FCH's lines, as the full mode prints them, and the line that they decide nothing.
-    pub(super) fn fch_lines(seen: FchSeen, out: &mut ConOut) -> Option<fch::Free> {
+    pub(super) fn fch_lines(seen: FchSeen, out: &mut Consoles) -> Option<fch::Free> {
         let _ = writeln!(out, "{}", fch::SmiLine(seen.smi));
         if let Some(registers) = seen.registers {
             let _ = writeln!(

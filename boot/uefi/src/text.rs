@@ -7,7 +7,17 @@
 pub const CHUNK_UNITS: usize = 128;
 
 /// U+FFFD REPLACEMENT CHARACTER.
-const REPLACEMENT: u16 = 0xFFFD;
+pub const REPLACEMENT: u16 = 0xFFFD;
+
+/// The one unit `OutputString` gets for `c`, as [`encode_str`] makes it for every character but
+/// `'\n'`: `c` itself inside the Basic Multilingual Plane, and U+FFFD for a NUL or a character
+/// outside it. [`crate::split`] uses it for the screens' lines, so they hold the record's units.
+pub fn unit(c: char) -> u16 {
+    match c {
+        '\0' => REPLACEMENT,
+        c => u16::try_from(u32::from(c)).unwrap_or(REPLACEMENT),
+    }
+}
 
 /// Accumulates units into NUL-terminated chunks and hands each full chunk to `emit`.
 struct Chunker<E, F: FnMut(&[u16]) -> Result<(), E>> {
@@ -69,11 +79,7 @@ pub fn encode_str<E>(s: &str, emit: impl FnMut(&[u16]) -> Result<(), E>) -> Resu
     for c in s.chars() {
         match c {
             '\n' => out.push(&[0x000D, 0x000A])?,
-            '\0' => out.push(&[REPLACEMENT])?,
-            c => match u16::try_from(u32::from(c)) {
-                Ok(unit) => out.push(&[unit])?,
-                Err(_) => out.push(&[REPLACEMENT])?,
-            },
+            c => out.push(&[unit(c)])?,
         }
     }
     out.flush()
@@ -183,6 +189,29 @@ mod tests {
         });
         assert_eq!(r, Err("device error"));
         assert_eq!(calls, 2);
+    }
+
+    /// `unit` is the unit `encode_str` writes for each character but `'\n'`.
+    #[test]
+    fn unit_is_what_encode_str_writes() {
+        for c in [
+            'a',
+            ' ',
+            '\0',
+            '\r',
+            '\u{0C24}',
+            '\u{FFFD}',
+            '\u{FFFF}',
+            '\u{10000}',
+            '\u{1F600}',
+        ] {
+            let mut buf = [0u8; 4];
+            assert_eq!(
+                chunks(c.encode_utf8(&mut buf)),
+                vec![vec![unit(c), 0]],
+                "{c:?}"
+            );
+        }
     }
 
     #[test]

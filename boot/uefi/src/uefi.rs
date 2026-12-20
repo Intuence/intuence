@@ -42,6 +42,9 @@ impl Status {
     pub const NOT_FOUND: Self = Self(Self::ERROR_BIT | 14);
     /// `EFI_SECURITY_VIOLATION`.
     pub const SECURITY_VIOLATION: Self = Self(Self::ERROR_BIT | 26);
+    /// `EFI_ABORTED` (Appendix D: 21): the exit status of a loader that panicked in a build for a
+    /// real computer (TASKS item 384).
+    pub const ABORTED: Self = Self(Self::ERROR_BIT | 21);
     /// `EFI_WARN_UNKNOWN_GLYPH`: a warning, not an error.
     pub const WARN_UNKNOWN_GLYPH: Self = Self(1);
 
@@ -102,7 +105,8 @@ pub struct SystemTable {
     pub firmware_revision: u32,
     /// Handle of the active console input device.
     pub console_in_handle: Handle,
-    /// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`; not used yet.
+    /// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`: the keyboard a build for a real computer waits on (TASKS
+    /// item 384).
     pub con_in: *mut c_void,
     /// Handle of the active console output device.
     pub console_out_handle: Handle,
@@ -112,9 +116,9 @@ pub struct SystemTable {
     pub standard_error_handle: Handle,
     /// The standard error output protocol.
     pub std_err: *mut SimpleTextOutputProtocol,
-    /// `EFI_RUNTIME_SERVICES`; not used yet.
+    /// `EFI_RUNTIME_SERVICES`: its `GetVariable`, for the console's devices (TASKS item 386).
     pub runtime_services: *mut c_void,
-    /// `EFI_BOOT_SERVICES`; not used yet.
+    /// `EFI_BOOT_SERVICES`, as `boot_services` in the loader's `main.rs` validates it.
     pub boot_services: *mut c_void,
     /// Number of entries in `configuration_table`.
     pub number_of_table_entries: usize,
@@ -126,6 +130,38 @@ pub struct SystemTable {
 pub type TextString =
     unsafe extern "efiapi" fn(this: *mut SimpleTextOutputProtocol, string: *const u16) -> Status;
 
+/// `EFI_TEXT_QUERY_MODE` (§12.4.5): the columns and rows of the text mode `mode_number`.
+pub type QueryMode = unsafe extern "efiapi" fn(
+    this: *mut SimpleTextOutputProtocol,
+    mode_number: usize,
+    columns: *mut usize,
+    rows: *mut usize,
+) -> Status;
+
+/// `EFI_TEXT_CLEAR_SCREEN` (§12.4.8): clears the device's display; `EFI_UNSUPPORTED` if the device
+/// is not in a valid text mode.
+pub type ClearScreen = unsafe extern "efiapi" fn(this: *mut SimpleTextOutputProtocol) -> Status;
+
+/// `SIMPLE_TEXT_OUTPUT_MODE` (§12.4.1): five `INT32`s and a `BOOLEAN`, the last read as a byte (a
+/// boolean that crosses a boundary is a `u8`, CLAUDE.md §10). `mode` is -1 while the device is in
+/// no valid text mode.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct SimpleTextOutputMode {
+    /// `MaxMode`: the number of modes `QueryMode` and `SetMode` take.
+    pub max_mode: i32,
+    /// `Mode`: the current mode, or -1.
+    pub mode: i32,
+    /// `Attribute`; not used.
+    pub attribute: i32,
+    /// `CursorColumn`; not used.
+    pub cursor_column: i32,
+    /// `CursorRow`; not used.
+    pub cursor_row: i32,
+    /// `CursorVisible`; not used.
+    pub cursor_visible: u8,
+}
+
 /// `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL` (§12.4).
 #[repr(C)]
 #[derive(Debug)]
@@ -136,20 +172,57 @@ pub struct SimpleTextOutputProtocol {
     pub output_string: Option<TextString>,
     /// `TestString`; not used yet.
     pub test_string: *const c_void,
-    /// `QueryMode`; not used yet.
-    pub query_mode: *const c_void,
+    /// `QueryMode` (TASKS item 386: a screen's width). `None` if the firmware left it null.
+    pub query_mode: Option<QueryMode>,
     /// `SetMode`; not used yet.
     pub set_mode: *const c_void,
     /// `SetAttribute`; not used yet.
     pub set_attribute: *const c_void,
-    /// `ClearScreen`; not used yet.
-    pub clear_screen: *const c_void,
+    /// `ClearScreen` (TASKS item 386: screens only). `None` if the firmware left it null.
+    pub clear_screen: Option<ClearScreen>,
     /// `SetCursorPosition`; not used yet.
     pub set_cursor_position: *const c_void,
     /// `EnableCursor`; not used yet.
     pub enable_cursor: *const c_void,
-    /// `SIMPLE_TEXT_OUTPUT_MODE`; not used yet.
-    pub mode: *mut c_void,
+    /// `SIMPLE_TEXT_OUTPUT_MODE` (TASKS item 386: the current mode, for `QueryMode`).
+    pub mode: *mut SimpleTextOutputMode,
+}
+
+/// `EFI_EVENT` (§7.1.1): the firmware's handle to an event, read only by the event services.
+pub type Event = *mut c_void;
+
+/// `EFI_INPUT_KEY` (§12.3.3): a key's scan code and character.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct InputKey {
+    /// `ScanCode`: 0 when `unicode_char` holds the key.
+    pub scan_code: u16,
+    /// `UnicodeChar`: 0 for a key that is not printable.
+    pub unicode_char: u16,
+}
+
+/// `EFI_INPUT_RESET` (§12.3.2): resets the input device and empties its queue of keys. The
+/// `BOOLEAN` is a `u8` (CLAUDE.md §10); the loader passes 0, no extended verification.
+pub type InputReset = unsafe extern "efiapi" fn(
+    this: *mut SimpleTextInputProtocol,
+    extended_verification: u8,
+) -> Status;
+
+/// `EFI_INPUT_READ_KEY` (§12.3.3): takes the next key; `EFI_NOT_READY` if none is waiting.
+pub type InputReadKey =
+    unsafe extern "efiapi" fn(this: *mut SimpleTextInputProtocol, key: *mut InputKey) -> Status;
+
+/// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL` (§12.3.1), the console input [`SystemTable::con_in`] points to.
+/// A build for a real computer waits on it after a refusal (TASKS item 384).
+#[repr(C)]
+#[derive(Debug)]
+pub struct SimpleTextInputProtocol {
+    /// `Reset`. `None` if the firmware left it null.
+    pub reset: Option<InputReset>,
+    /// `ReadKeyStroke`. `None` if the firmware left it null.
+    pub read_key_stroke: Option<InputReadKey>,
+    /// `WaitForKey`: the event `WaitForEvent` waits on for a key.
+    pub wait_for_key: Event,
 }
 
 // The x86-64 layouts below follow from §4.2, §4.3 and §12.4 with 8-byte pointers and
@@ -165,8 +238,21 @@ const _: () = {
     assert!(offset_of!(SystemTable, configuration_table) == 112);
     assert!(size_of::<SystemTable>() == 120);
     assert!(offset_of!(SimpleTextOutputProtocol, output_string) == 8);
+    assert!(offset_of!(SimpleTextOutputProtocol, query_mode) == 24);
+    assert!(offset_of!(SimpleTextOutputProtocol, clear_screen) == 48);
     assert!(offset_of!(SimpleTextOutputProtocol, mode) == 72);
     assert!(size_of::<Option<TextString>>() == 8);
+    assert!(size_of::<Option<QueryMode>>() == 8);
+    assert!(size_of::<Option<ClearScreen>>() == 8);
+    assert!(offset_of!(SimpleTextOutputMode, mode) == 4);
+    assert!(offset_of!(SimpleTextOutputMode, cursor_visible) == 20);
+    assert!(offset_of!(SystemTable, con_in) == 48);
+    assert!(offset_of!(SimpleTextInputProtocol, read_key_stroke) == 8);
+    assert!(offset_of!(SimpleTextInputProtocol, wait_for_key) == 16);
+    assert!(size_of::<SimpleTextInputProtocol>() == 24);
+    assert!(size_of::<Option<InputReset>>() == 8);
+    assert!(size_of::<Option<InputReadKey>>() == 8);
+    assert!(size_of::<InputKey>() == 4);
 };
 
 /// A UEFI revision as stored in `EFI_TABLE_HEADER.Revision`: major in the upper 16 bits,

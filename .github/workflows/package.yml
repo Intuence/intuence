@@ -194,6 +194,34 @@ jobs:
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
+  # TASKS item 384 (ADR-0002 Amendment 9 as the Founder session revised it, owner item 440): the
+  # loader for a real computer, built with its flag, refuses the same processor without AVX2 as
+  # `boot-loader-hold`'s. A key typed before it started does not end its wait, Enter does, and with
+  # no key the firmware goes on between 295 s and 330 s after the key lines, with no reset. A job of
+  # its own beside `linux`, so its boots (about 8 minutes) run beside that job's and do not lengthen
+  # it, for the same files.
+  loader-wait:
+    name: Linux, a refused start of the loader for a real computer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # As in `linux`: the runner's own processor first, then QEMU's software processor.
+      INTUENCE_QEMU_ACCEL: kvm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU
+        run: bash .github/ci/install-qemu.sh
+      - name: Let this job use KVM
+        run: bash .github/ci/enable-kvm.sh
+      - name: A refused start waits for a key or 5 minutes, then goes back to the firmware
+        run: cargo --locked xtask boot-loader-wait
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
   # The QEMU and the firmware a tester's Ubuntu installs. They are older than the ones the kernel's
   # log is written down for, so `package-test` asks for less of it there, and says so.
   ubuntu:

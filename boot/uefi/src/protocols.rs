@@ -1,15 +1,15 @@
 //! The UEFI 2.11 boot services and protocols the loader uses to find, read and leave for
 //! the Framekernel (ADR-0002 B1, B3, B5).
 //!
-//! References: UEFI 2.11 §4.4 `EFI_BOOT_SERVICES`, §4.6 `EFI_CONFIGURATION_TABLE`, §7.2
-//! memory allocation services, §9.1 `EFI_LOADED_IMAGE_PROTOCOL`, §13.4
+//! References: UEFI 2.11 §4.4 `EFI_BOOT_SERVICES`, §4.6 `EFI_CONFIGURATION_TABLE`, §7.1 event and
+//! timer services, §7.2 memory allocation services, §7.4.5 `Exit`, §9.1 `EFI_LOADED_IMAGE_PROTOCOL`, §13.4
 //! `EFI_SIMPLE_FILE_SYSTEM_PROTOCOL`, §13.5 `EFI_FILE_PROTOCOL` and `EFI_FILE_INFO`.
 //! Members the loader does not call are opaque pointers. The field offsets are pinned at
 //! compile time below, and the QEMU + OVMF boot test checks them end to end.
 
 use core::ffi::c_void;
 
-use crate::uefi::{Handle, Status, TableHeader};
+use crate::uefi::{Event, Handle, Status, TableHeader};
 
 /// `EFI_GUID`: one 32-bit, two 16-bit and eight 8-bit fields, stored little-endian.
 #[repr(C)]
@@ -67,6 +67,23 @@ pub const CONSOLE_OUT_DEVICE: Guid = Guid {
     data2: 0xD551,
     data3: 0x11D4,
     data4: [0x9A, 0x46, 0x00, 0x90, 0x27, 0x3F, 0xC1, 0x4D],
+};
+
+/// `EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL_GUID` (UEFI 2.11 §12.4.1): the protocol of each console
+/// output device, which the loader writes to apart (TASKS item 386).
+pub const SIMPLE_TEXT_OUTPUT_PROTOCOL: Guid = Guid {
+    data1: 0x3874_77C2,
+    data2: 0x69C7,
+    data3: 0x11D2,
+    data4: [0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B],
+};
+/// `EFI_GLOBAL_VARIABLE` (UEFI 2.11 §3.3): the vendor GUID of the `ConOut` variable, the device
+/// path of the console output (TASKS item 386).
+pub const GLOBAL_VARIABLE: Guid = Guid {
+    data1: 0x8BE4_DF61,
+    data2: 0x93CA,
+    data3: 0x11D2,
+    data4: [0xAA, 0x0D, 0x00, 0xE0, 0x98, 0x03, 0x2B, 0x8C],
 };
 
 /// `EFI_LOCATE_SEARCH_TYPE` `ByProtocol`.
@@ -191,6 +208,91 @@ pub type LocateHandleFn = unsafe extern "efiapi" fn(
     buffer_size: *mut usize,
     buffer: *mut Handle,
 ) -> Status;
+/// `EFI_LOCATE_DEVICE_PATH` (§7.3.8): the handle closest to `device_path` that supports
+/// `protocol`, with `device_path` advanced over the nodes it matched (to the end node on a direct
+/// match). It is `BootServices::device_paths[LOCATE_DEVICE_PATH]`.
+pub type LocateDevicePathFn = unsafe extern "efiapi" fn(
+    protocol: *const Guid,
+    device_path: *mut *const u8,
+    device: *mut Handle,
+) -> Status;
+/// The index of `LocateDevicePath` in [`BootServices::device_paths`].
+pub const LOCATE_DEVICE_PATH: usize = 0;
+
+/// `EFI_RUNTIME_SERVICES_SIGNATURE` (§4.5): "RUNTSERV".
+pub const RUNTIME_SERVICES_SIGNATURE: u64 = 0x5652_4553_544E_5552;
+/// `EFI_GET_VARIABLE` (§8.2.1): the variable `name` of `vendor` into `data`, `data_size` bytes; on
+/// `EFI_BUFFER_TOO_SMALL`, `data_size` is set to the size it needs. `attributes` may be null.
+pub type GetVariableFn = unsafe extern "efiapi" fn(
+    name: *const u16,
+    vendor: *const Guid,
+    attributes: *mut u32,
+    data_size: *mut usize,
+    data: *mut c_void,
+) -> Status;
+
+/// `EFI_RUNTIME_SERVICES` up to `GetVariable` (§4.5), for the `ConOut` variable (TASKS item 386).
+/// The table is longer; the loader checks that `HeaderSize` covers at least these members.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct RuntimeServices {
+    /// Table header; signature [`RUNTIME_SERVICES_SIGNATURE`].
+    pub hdr: TableHeader,
+    /// `GetTime`, `SetTime`, `GetWakeupTime`, `SetWakeupTime`, `SetVirtualAddressMap`,
+    /// `ConvertPointer`.
+    pub before_variables: [*const c_void; 6],
+    /// `GetVariable`.
+    pub get_variable: Option<GetVariableFn>,
+}
+/// `EFI_CREATE_EVENT` (§7.1.1): `BootServices::events[CREATE_EVENT]`. The loader makes only a plain
+/// timer event, [`EVT_TIMER`] with neither notify flag, for which the firmware ignores the priority
+/// level, function and context (passed as 0 and null).
+pub type CreateEventFn = unsafe extern "efiapi" fn(
+    event_type: u32,
+    notify_tpl: usize,
+    notify_function: *const c_void,
+    notify_context: *const c_void,
+    event: *mut Event,
+) -> Status;
+/// `EFI_SET_TIMER` (§7.1.7): `BootServices::events[SET_TIMER]`. `timer_type` is `EFI_TIMER_DELAY`,
+/// a C enum, so 32 bits; `trigger_time` is in 100 ns units.
+pub type SetTimerFn =
+    unsafe extern "efiapi" fn(event: Event, timer_type: u32, trigger_time: u64) -> Status;
+/// `EFI_WAIT_FOR_EVENT` (§7.1.5): `BootServices::events[WAIT_FOR_EVENT]`. Waits until one of the
+/// `number_of_events` events is signaled, clears it, and says which in `index`; only at
+/// `TPL_APPLICATION`, else `EFI_UNSUPPORTED`.
+pub type WaitForEventFn = unsafe extern "efiapi" fn(
+    number_of_events: usize,
+    events: *const Event,
+    index: *mut usize,
+) -> Status;
+/// `EFI_CLOSE_EVENT` (§7.1.3): `BootServices::events[CLOSE_EVENT]`.
+pub type CloseEventFn = unsafe extern "efiapi" fn(event: Event) -> Status;
+/// The indexes of `CreateEvent`, `SetTimer`, `WaitForEvent` and `CloseEvent` in
+/// [`BootServices::events`] (§4.4.1's order).
+pub const CREATE_EVENT: usize = 0;
+/// See [`CREATE_EVENT`].
+pub const SET_TIMER: usize = 1;
+/// See [`CREATE_EVENT`].
+pub const WAIT_FOR_EVENT: usize = 2;
+/// See [`CREATE_EVENT`].
+pub const CLOSE_EVENT: usize = 4;
+/// `EVT_TIMER` (§7.1.1): an event `SetTimer` can signal.
+pub const EVT_TIMER: u32 = 0x8000_0000;
+/// `EFI_TIMER_DELAY`'s `TimerRelative` (§7.1.7): signaled once, `trigger_time` from now.
+pub const TIMER_RELATIVE: u32 = 2;
+
+/// `EFI_EXIT` (§7.4.5): `BootServices::images[EXIT]`. Ends the calling image and returns to what
+/// started it; it returns only if it refused, as for an image that is not the one running.
+pub type ExitFn = unsafe extern "efiapi" fn(
+    image: Handle,
+    exit_status: Status,
+    exit_data_size: usize,
+    exit_data: *const u16,
+) -> Status;
+/// The index of `Exit` in [`BootServices::images`].
+pub const EXIT: usize = 2;
+
 /// `EFI_EXIT_BOOT_SERVICES`.
 pub type ExitBootServicesFn = unsafe extern "efiapi" fn(image: Handle, map_key: usize) -> Status;
 /// `EFI_SET_WATCHDOG_TIMER` (§7.5.1): `BootServices::misc[2]`. A timeout of 0 disables the timer.
@@ -344,8 +446,13 @@ const _: () = {
     assert!(offset_of!(BootServices, allocate_pages) == 40);
     assert!(offset_of!(BootServices, free_pages) == 48);
     assert!(offset_of!(BootServices, get_memory_map) == 56);
+    assert!(offset_of!(BootServices, events) == 80);
     assert!(offset_of!(BootServices, handle_protocol) == 152);
     assert!(offset_of!(BootServices, locate_handle) == 176);
+    assert!(offset_of!(BootServices, device_paths) == 184);
+    assert!(offset_of!(BootServices, images) == 200);
+    assert!(offset_of!(RuntimeServices, get_variable) == 72);
+    assert!(size_of::<RuntimeServices>() == 80);
     assert!(offset_of!(BootServices, exit_boot_services) == 232);
     assert!(size_of::<GraphicsModeInformation>() == 36);
     assert!(offset_of!(GraphicsModeInformation, pixel_format) == 12);

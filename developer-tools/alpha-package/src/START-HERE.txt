@@ -47,11 +47,12 @@ How to start it
      press Enter. Change no setting of Windows for it.
   3. A window opens. Its first page says what happens next, and how to leave.
      To see it fill a Mac's screen, close the window and start it again as in
-     2, but type a space and --full-screen before you press Enter. In full
-     screen, a Mac hides the window's buttons. To leave, press Command and Tab
-     to come back to Terminal, and then Control and C. Please do not click the
-     window's green button: it does not make the page larger, and it hides the
-     buttons.
+     2, but type a space and --full-screen before you press Enter. It keeps
+     its shape, so a wider screen, such as 16:9, shows black bands at the
+     sides. In full screen, a Mac hides the window's buttons. To leave, press
+     Command and Tab to come back to Terminal, and then Control and C. Please
+     do not click the window's green button: it does not make the page larger,
+     and it hides the buttons.
      On Linux and Windows, press Ctrl, Alt and the plus key together in the
      window to make it larger, or the minus key to make it smaller. With the
      QEMUs named above it is about 1280 by 825 pixels inside, so a screen of

@@ -524,6 +524,7 @@ elif [ $window = yes ]; then
     case $display in
     cocoa)
         say "To see it fill your screen, close that window and start it again, with --full-screen after start.sh." \
+            "It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides." \
             "Please do not click its green button: it does not make the page larger, and it hides the window's buttons."
         ;;
     gtk) say "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together." ;;

@@ -742,7 +742,7 @@ fn what_was_copied_is_named_and_never_by_its_path() {
 
 #[test]
 fn a_start_with_a_window_takes_the_one_qemu_has() {
-    let mac = "To see it fill your screen, close that window and start it again, with --full-screen after start.sh.\nPlease do not click its green button: it does not make the page larger, and it hides the window's buttons.\n";
+    let mac = "To see it fill your screen, close that window and start it again, with --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides.\nPlease do not click its green button: it does not make the page larger, and it hides the window's buttons.\n";
     let gtk =
         "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together.";
     let back = [

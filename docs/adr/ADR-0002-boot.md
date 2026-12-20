@@ -599,8 +599,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 
 **Stated limits.**
 - **Firmware that keeps the watchdog armed** on a boot option's return, against §3.1.2: a refusal disarms the watchdog
-  itself before it returns, so this matters only where that disarm fails. Then a refusal is followed by a reset about
-  60 s after the return where the wait ran out, or up to about 6 minutes after it where a key ended the wait early. A
+  itself before it returns, so this matters only where that disarm fails. Then a refusal may be followed by a reset
+  about 60 s after the return where the wait ran out, or up to about 6 minutes after it where a key ended the wait
+  early (review (d5)). A
   refusing first boot option would loop about every 6 minutes.
 - **A loader started by anything but the firmware's boot manager, such as the UEFI Shell or a chainloader, can be
   reset in that starter up to about 6 minutes after a panic's `Exit`** (review (d2), issue A). Such a starter is not
@@ -643,9 +644,10 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **The `test-trust-store` loader image** changed with this revision at the same size, 249,344 bytes: SHA-256
   `9b88a0f5…` at C4 (lane A's c8 v4) and `b930797d…` at C5 (its c9), each the reproducible-build gate's line. It was
   not compared byte by byte as the release and bench images were (lane A's c9c): built from the same sources, the
-  same cause, moved panic-site line numbers, is expected but not shown. The 11 `boot-test` refusals that batch b36's
-  turn compared whole run on that loader: partial evidence, up to each reason line, for this limit.
-- **No person** has reviewed the new unsafe code. Reviews (d), (d2), (d3) and (d4) were by a separate AI session. Each
+  same cause, moved panic-site line numbers, is expected but not shown. Batch b36's turn compared the 11 `boot-test`
+  refusals whole; 9 of the 11 run on the `test-trust-store` loader: partial evidence, up to each reason line, for the
+  limit c9c left; the other 2 run on the developer-mode (bench) loader (review (d5)).
+- **No person** has reviewed the new unsafe code. Reviews (d), (d2), (d3), (d4) and (d5) were by a separate AI session. Each
   revision's interdiff goes back to that reviewer.
 
 **Tests.**
@@ -727,7 +729,10 @@ without it nothing of the wait is on a start's path.
 *The console's split, built by TASKS item 386, in every build but a bench build. It changes what screens show and
 nothing of the record. Batch b36's turn showed it for the refusals the tests make: `same-records` over the 2
 records that hold a closing or hand-back line, and the 11 `boot-test` refusals, which end at their reason, compared
-whole by script, each the same byte for byte as with main's loader (TASKS items 384 and 386).*
+whole by script, each the same byte for byte as with main's loader (TASKS items 384 and 386). One refusal the tests
+make is not compared: `boot-alpha`'s two refusals share one label, so its AVX2 refusal's record is overwritten by its
+BMI2 one (a stated limit, TASKS item 386's entry); AVX2's refusal is compared through `boot-loader-hold`'s record
+(review (d5)).*
 
 **The split.**
 - Before the banner, the loader reads the `ConOut` variable (§3.3) and finds each console device it names: a screen,

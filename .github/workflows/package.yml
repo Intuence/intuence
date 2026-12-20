@@ -295,6 +295,12 @@ jobs:
           persist-credentials: false
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
+      # TASKS item 400: the Windows pseudo console's crate compiles only on Windows, so its Clippy runs here and
+      # nowhere else; xtask's too, as built for Windows, since only that build uses the crate.
+      - name: Clippy on the Windows pseudo console and on xtask, as built for Windows
+        run: |
+          cargo clippy --locked --package pseudo-console --all-targets -- -D warnings
+          cargo clippy --locked --package xtask --all-targets -- -D warnings
       - name: Install QEMU, as START-HERE.txt says
         run: bash .github/ci/install-qemu-windows.sh
       - name: Start the package as a tester would

@@ -39,5 +39,10 @@ intuence-aml.workspace = true
 # QEMU's own tables for that oracle (TASKS item 216), found and checked with the kernel's parser.
 intuence-acpi-tables.workspace = true
 
+# TASKS item 400: the Windows pseudo console that package-test types Ctrl+C into, on Windows alone. xtask keeps
+# `#![forbid(unsafe_code)]`; the crate's own `unsafe` is the unsafe gate's host list.
+[target.'cfg(windows)'.dependencies]
+pseudo-console = { path = "../pseudo-console" }
+
 [lints]
 workspace = true

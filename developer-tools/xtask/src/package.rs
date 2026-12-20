@@ -631,6 +631,62 @@ mod tests {
         assert!(!STOPS.all().iter().any(|line| normal.contains(line)));
     }
 
+    /// The rows that ask a tester to take their own details out before a report is posted, in the HCI Architect's
+    /// words (`t391-report-privacy-words.md`, bab8fb1f..., placed in the second pull request by its plan's section 4).
+    const REPORT_ROWS: [&str; 3] = [
+        "  A report there is public. Before you add the file, or anything you copied",
+        "  from the terminal, please look in it for your user name and anything else",
+        "  about you, and take them out. Your user name can be part of a folder's name.",
+    ];
+
+    /// The one line those rows took the place of.
+    const OLD_REPORT_ROW: &str =
+        "  A report there is public. Please look through the file before you add it.";
+
+    /// Whether START-HERE.txt's text `text` has [`REPORT_ROWS`] whole and in order right after the line of the
+    /// project's issues on GitHub, and [`OLD_REPORT_ROW`] nowhere.
+    fn asks_for_personal_details_out(text: &str) -> Result<()> {
+        let lines: Vec<&str> = text.lines().collect();
+        let address = lines
+            .iter()
+            .position(|line| {
+                let line = line.trim();
+                line.starts_with("https://github.com/") && line.ends_with("/issues")
+            })
+            .ok_or("START-HERE.txt has no line of the project's issues on GitHub")?;
+        let after = lines
+            .get(address + 1..address + 1 + REPORT_ROWS.len())
+            .unwrap_or_default();
+        if after != REPORT_ROWS.as_slice() {
+            return Err(format!("the rows after the issues' address are {after:?}"));
+        }
+        if lines.contains(&OLD_REPORT_ROW) {
+            return Err("START-HERE.txt still has the old line".into());
+        }
+        Ok(())
+    }
+
+    /// The second pull request's plan, section 4: START-HERE.txt, as the package fills it, asks a tester right under the
+    /// address of the project's issues to take their user name and anything else about them out of what they post.
+    /// Its control: the old line in place of the three rows fails the same check.
+    #[test]
+    fn start_here_asks_for_personal_details_out_before_a_report() {
+        let files = alpha_package::launcher::write(&texts());
+        let start_here = files
+            .iter()
+            .find(|file| file.name == "START-HERE.txt")
+            .expect("START-HERE.txt");
+        let text = String::from_utf8(start_here.bytes.clone()).expect("UTF-8");
+        assert_eq!(asks_for_personal_details_out(&text), Ok(()));
+        let plain = text.replace("\r\n", "\n");
+        let old = plain.replacen(&REPORT_ROWS.join("\n"), OLD_REPORT_ROW, 1);
+        assert_ne!(old, plain, "the control changed nothing");
+        assert!(
+            asks_for_personal_details_out(&old).is_err(),
+            "the control missed the old line"
+        );
+    }
+
     /// TASKS item 338, the Founder session's piece on QA's seventh report: START-HERE.txt as testers read it, filled
     /// by the package's own texts with the real name, version and limits, has no line wider than 80 characters. The
     /// check counts characters, not bytes, and refuses a line of 81. The name and the version have the title's line

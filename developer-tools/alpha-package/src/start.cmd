@@ -291,7 +291,6 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l /c:"@REFUSED@" @LOG@ >nul 2>nul && goto refused
 "%system%\findstr.exe" /l /c:"@PANIC@" @LOG@ >nul 2>nul && goto panicked
 "%system%\findstr.exe" /l /c:"@EXCEPTION@" @LOG@ >nul 2>nul && goto excepted
-"%system%\findstr.exe" /l @CMD_HALTED@ @LOG@ >nul 2>nul && goto halted
 "%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@ >nul 2>nul && goto unusable
 "%system%\findstr.exe" /l /c:"@REJECTED@" @LOG@ >nul 2>nul && goto rejected
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked

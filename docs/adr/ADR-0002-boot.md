@@ -534,9 +534,11 @@ stated limits were revised by the Founder session under owner item 440 on 2026-1
      the disarm and the return. Whatever started the loader gets control back with no arm of the loader's running;
      the firmware's boot manager disables the watchdog too, as it must when a boot option returns (§3.1.2; §7.5.1).
 - **If the keyboard, or any of those services, is missing or fails,** the loader writes the hand-back line, disarms
-  the watchdog, and returns at once. After a wait the hand-back line goes through the system table's console output.
-  Where the arm failed, or the reason was not written, there is no wait, and it goes through the console's devices as
-  the reason did, before any wait, within I-1's limit below (review (d2), issue F). A keyboard that cannot be reset
+  the watchdog, and returns at once. Which output the hand-back line goes through follows the arm's token and the
+  reason, not the wait. Where the arm gave its token and the reason was written, it goes through the system table's
+  console output, after a wait or, where the keyboard cannot be used, with none. Where the arm failed, or the reason
+  was not written, there is no wait, and it goes through the console's devices as the reason did, within I-1's limit
+  below (review (d2), issue F; review (d3)). A keyboard that cannot be reset
   gets no key lines, so in the record the hand-back line comes right under the reason (on a screen, see TASKS item
   386's section).
 - **A panic before `ExitBootServices`,** in such a build:
@@ -580,7 +582,7 @@ Press Enter, or wait 5 minutes. The computer then tries its next way to start.
 |---|---|
 | a panic before the loader's arm, with no console | the boot manager's 5-minute watchdog, where the boot manager started the loader |
 | a panic during the run, `Exit` refused or not callable | the loader's arm (360 s), made by the panic ending, with "This start has stopped. The computer will restart by itself within 6 minutes."; if the tables no longer validate, an earlier arm of the loader's, with that line, or else nothing known, with "This start has stopped. Nothing more will happen: turn the computer off and on." |
-| a panic in a refusal's wait | the panic ending's own arm (review (d2), row 3); "This start has stopped. The computer will restart by itself within 6 minutes." where a console is left |
+| a panic in a refusal's wait | the panic ending's own arm (review (d2), row 3); "This start has stopped. The computer will restart by itself within 6 minutes." where a console is left; with no console left after a memory-map failure, the panic statics are already cleared, so the panic ending never runs and the refusal's own arm ends the hold; where the tables do not validate again, the refusal's arm ends it, through the record (review (d3)) |
 | a panic in the panic's own ending | the ending's arm; no line can be written |
 | any of these after an arm of the loader's answered anything but `EFI_SUCCESS` (`EFI_UNSUPPORTED` included) | nothing known; "This start has stopped. Nothing more will happen: turn the computer off and on." where a console is left |
 | after a successful `ExitBootServices` | outside this revision: the watchdog is disabled there (§7.5.1) |
@@ -603,6 +605,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **A loader started by anything but the firmware's boot manager, such as the UEFI Shell or a chainloader, can be
   reset in that starter up to about 6 minutes after a panic's `Exit`** (review (d2), issue A). Such a starter is not
   bound by §3.1.2 or §7.5.1 to disable the panic ending's arm. A refusal's own disarm covers its return.
+- **A refusal whose disarm fails** leaves the 360-s arm running wherever the loader returns to; under the boot
+  manager §3.1.2 disables it, but under the UEFI Shell or a chainloader it can reset the machine up to about 6
+  minutes later; §7.5.1 does not say what a failed call leaves (review (d3)).
 - **An untouched record gives the by-hand line,** but where the firmware's boot manager started the loader, its
   5-minute watchdog may still reset the machine after that line (review (d2), issue B).
 - **After a failed arm** other than `EFI_UNSUPPORTED`, the by-hand line's "Nothing more will happen" may be false:
@@ -613,10 +618,11 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
   halts for good with interrupts masked (the Amendment 2 halt). Whether the watchdog still runs then is not settled,
   and one driven by a timer event cannot fire (review (d2), issue H).
 - **`split_console`** is a safe function that takes any `&SystemTable` and relies on its one caller for
-  `get_variable`'s contract (review (d2), issue D, where review (d)'s I-6 moved). TASKS item 396, a system-table
-  type that only `read_system_table` makes, closes it.
+  `get_variable`'s contract (review (d2), issue D, where review (d)'s I-6 moved). It is a stated limit until TASKS
+  item 396, after the alpha, is built: a system-table type that only `read_system_table` makes (review (d3)).
 - **A hold with no console left** (a panic in the panic's own ending, or in a refusal after a memory-map failure,
-  once the panic statics are cleared) ends in the watchdog's reset with no line of its own. The screen keeps the key
+  once the panic statics are cleared) ends in the watchdog's reset, unless the arm answered `EFI_UNSUPPORTED` or no
+  boot-manager watchdog runs, with no line of its own (review (d3)). The screen keeps the key
   lines, and after the reset the firmware starts its boot options again from the first.
 - **A device found through `HandleProtocol`** gives the loader no hold on it (§7.3.7, §7.3.9). The loader writes to
   the console's devices during its own run, before any wait, and relies on none of them being removed then. After a
@@ -633,10 +639,11 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
 - **After a reset,** the same panic can come again if this boot option is still the first. The firmware menu's key,
   with which a person can choose another, differs between computers.
 - **No usability test** of the key lines has been run.
-- **The `test-trust-store` loader image** changed with this revision at the same size, and was not compared byte by
-  byte as the release and bench images were (lane A's c9c): built from the same sources, the same cause, moved
-  panic-site line numbers, is expected but not shown.
-- **No person** has reviewed the new unsafe code. Reviews (d) and (d2) were by a separate AI session. Each
+- **The `test-trust-store` loader image** changed with this revision at the same size, 249,344 bytes: SHA-256
+  `9b88a0f5…` at C4 (lane A's c8 v4) and `b930797d…` at C5 (its c9), each the reproducible-build gate's line. It was
+  not compared byte by byte as the release and bench images were (lane A's c9c): built from the same sources, the
+  same cause, moved panic-site line numbers, is expected but not shown.
+- **No person** has reviewed the new unsafe code. Reviews (d), (d2) and (d3) were by a separate AI session. Each
   revision's interdiff goes back to that reviewer.
 
 **Tests.**
@@ -661,7 +668,9 @@ it did, as a gate. No build that sets the cfg ships, and no claim rests on one, 
   What each is expected to show (review (d2), issue J):
   - **with no arm and no timer event** (W1), the boot manager's watchdog resets QEMU 240 to 301 s after the key
     lines: the boot manager's 5 minutes from the option's start (§3.1.2), less the loader's run to its key lines,
-    ±1 s (§7.5.1), before anything else could end the wait;
+    ±1 s (§7.5.1), before anything else could end the wait; the window assumes that the reset follows the
+    watchdog's expiry at once, where §7.5.1 says only that it comes eventually, and that the loader reaches its key
+    lines within 60 s of the option's start, and it was drawn after C4's result had been seen;
   - **with a spin after a wait that ran out** (W2), the loader's arm resets QEMU 301 to 365 s after the key lines;
   - **with no `Reset`** (W3), the early key ends the wait at once;
   - **with no timer event** (W4), nothing returns, and the loader's arm resets QEMU 301 to 365 s after the key
@@ -689,7 +698,8 @@ without it nothing of the wait is on a start's path.
 - In every other build, the refusal's ending, its two traits' use and the console's two methods for it are not
   emitted: the traits' one implementation in the library, on `Consoles`, is inline, and `refusal_close` is
   generic. The release and bench loaders' `.text`, headers and relocations are byte-identical to C4's; their `.rdata`
-  differs only in 12 panic-site line numbers, each moved by −8 lines (c9c, pe-diff.py 50356c1e…). The
+  differs, in each image, only in 12 panic-site line numbers, each a one-byte change, each moved by −8 lines (c9c,
+  pe-diff.py 50356c1e…). The
   `test-trust-store` image was not compared (a stated limit above).
 
 **Threat model (§58).**

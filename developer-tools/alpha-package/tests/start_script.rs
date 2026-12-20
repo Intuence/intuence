@@ -59,12 +59,14 @@ const STOPS: Stops = Stops {
     panic: "intuence-kernel: panic:",
     exception: "intuence-kernel: rsp ",
     exception_named: "intuence-kernel: exception ",
+    halted: &[BOOT_FLOW],
     unusable: &[
         "intuence-kernel: the memory map needs more page tables than can be counted",
         "intuence-kernel: no usable region can hold",
         "intuence-kernel: frame allocator: TooManyReserved",
         "intuence-kernel: frame allocator: BitmapTooSmall",
         "intuence-kernel: invalid boot info",
+        "intuence-kernel: invalid image",
     ],
     rejected: "intuence-boot: kernel rejected",
     loader_panic: "intuence-boot: panic:",
@@ -1926,15 +1928,29 @@ Please keep intuence-log.txt and report it. START-HERE.txt says how.
 /// A memory map that the system could not use, as the kernel writes it.
 const NO_REGION: &str =
     "intuence-kernel: no usable region can hold the 1234-page frame bitmap and table pool";
-/// The rows of a start that ended on a line of [`Stops::unusable`], with this QEMU's `version`.
+/// The rows of a start that ended on [`NO_REGION`], a line of [`Stops::unusable`], with this QEMU's `version`.
 fn unusable_rows(version: &str) -> String {
+    unusable_rows_saying(
+        version,
+        "no usable region can hold the 1234-page frame bitmap and table pool",
+    )
+}
+/// The rows of a start that ended on a line of [`Stops::unusable`] that the row says as `said`, with this QEMU's
+/// `version`.
+fn unusable_rows_saying(version: &str, said: &str) -> String {
     format!(
         "It ended before The System had finished: it could not use what its loader\n\
          handed it. Its record, intuence-log.txt, says:\n\
-         \x20 no usable region can hold the 1234-page frame bitmap and table pool\n\
+         \x20 {said}\n\
          Please keep intuence-log.txt and report it, with your QEMU's version, {version}. START-HERE.txt says how.\n"
     )
 }
+/// The kernel's line where it did not start on its boot flow, as `framekernel/src/kernel.rs` writes it (TASKS item
+/// 378).
+const BOOT_FLOW: &str = "intuence-kernel: the kernel did not start on the boot flow";
+/// The kernel's line where its loader did not apply its relocations, as `framekernel/src/report.rs` writes it (TASKS
+/// item 378).
+const RELOCATIONS: &str = "intuence-kernel: invalid image: relocations not applied";
 /// The rows that a fault of the system's own brings, around what it said.
 fn fault_rows(said: &str) -> String {
     format!(
@@ -2021,6 +2037,18 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
             fault_rows("exception 14 (#PF page fault) at rip image +0x2000, error code 0x2"),
         ),
         ("unusable", vec!["a: first", NO_REGION], unusable_rows("9.0.4")),
+        // TASKS item 378: the kernel's two halts that wrote no stop line before. Relocations that the loader did not
+        // apply have the rows of what the loader handed it; a kernel off its boot flow, a fault's rows with its line.
+        (
+            "relocations",
+            vec!["a: first", RELOCATIONS],
+            unusable_rows_saying("9.0.4", "invalid image: relocations not applied"),
+        ),
+        (
+            "boot-flow",
+            vec!["a: first", BOOT_FLOW],
+            fault_rows("the kernel did not start on the boot flow"),
+        ),
         (
             "loader-panic",
             vec![

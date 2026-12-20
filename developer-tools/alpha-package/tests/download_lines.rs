@@ -178,6 +178,7 @@ fn files() -> Vec<Entry> {
                 panic: "kernel: panic:",
                 exception: "kernel: rsp ",
                 exception_named: "kernel: exception ",
+                halted: &["kernel: off its flow"],
                 unusable: &["kernel: no memory"],
                 rejected: "boot: rejected",
                 loader_panic: "boot: panic:",

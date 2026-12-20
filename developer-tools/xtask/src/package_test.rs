@@ -213,6 +213,17 @@ fn quiet_record(name: &str) -> Vec<(String, String)> {
     }
 }
 
+/// Of [`quiet_record`]'s changes to the start file `name`, the two that keep the record that is there and have QEMU
+/// write its own into `run`, and not the quiet bound's (TASKS item 378): a start that then ends early was ended by a
+/// stop line in the record, and not by the record's quiet.
+fn kept_record(name: &str) -> Vec<(String, String)> {
+    quiet_record(name).into_iter().skip(1).collect()
+}
+
+/// How long a start of [`Tester::ends_on_the_kernel_s_own_halts`] may take to end: its own checks, a stop line's few
+/// settling seconds, and room to spare, well under the record's quiet bound (TASKS item 378).
+const HALT_BOUND: Duration = Duration::from_secs(30);
+
 /// The change that sets QEMU's template aside in the start file `name`, in that file's own form, so that it takes the
 /// package's one store as it does for a QEMU that has no template (TASKS item 389).
 fn without_template(name: &str) -> Vec<(String, String)> {
@@ -969,6 +980,8 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_without_smap()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.ends_on_the_kernel_s_own_halts()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.quotes_its_last_line_as_text()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
@@ -1670,6 +1683,72 @@ impl Tester<'_> {
                 )
             },
         )
+    }
+
+    /// TASKS item 378: the kernel's two halts that named no stop line before end a start without a window by
+    /// themselves, a few seconds after the line, with their rows. Relocations that the loader did not apply have the
+    /// rows of what the loader handed the kernel; a kernel off its boot flow has a fault's rows, said as its line. No
+    /// QEMU option reaches either, so each is planted in the record the start reads, which the start file keeps while
+    /// QEMU writes its own into `run` ([`kept_record`]). The record's quiet bound stays as it is, so a start that ends
+    /// within [`HALT_BOUND`] was ended by the stop line. Neither makes a file beside the package's.
+    fn ends_on_the_kernel_s_own_halts(&self) -> Result {
+        self.with_start_file(&kept_record(START_FILE), || {
+            for (line, said, reason) in [
+                (
+                    framekernel::report::RELOCATIONS_NOT_APPLIED.trim_end(),
+                    "invalid image: relocations not applied",
+                    "it could not use what its loader\nhanded it.",
+                ),
+                (
+                    package::STOP_BOOT_FLOW,
+                    "the kernel did not start on the boot flow",
+                    "it stopped on an error in its own\ncode.",
+                ),
+            ] {
+                let record = self.folder.join(LOG);
+                fs::write(
+                    &record,
+                    format!("{}firmware\r\n{line}\r\n", package::STOPS.loader_prefix),
+                )
+                .map_err(|e| format!("{}: {e}", record.display()))?;
+                let before = files_beside(&self.folder)?;
+                let what = format!("a record whose last line is the kernel's halt: {said}");
+                println!("xtask: package-test: starting the package: {what}");
+                let mut start = self.start(&[])?;
+                let ended = start.ends().and_then(|status| {
+                    if status.code() != Some(1) {
+                        return Err(format!(
+                            "it ended with {status}, and not as a start that stopped early"
+                        ));
+                    }
+                    let took = start.began.elapsed();
+                    if took > HALT_BOUND {
+                        return Err(format!(
+                            "it took {:.1} s, so the record's quiet ended it, and not the stop line",
+                            took.as_secs_f64()
+                        ));
+                    }
+                    let words = start.words();
+                    let row = format!("says:\n  {said}\n");
+                    for wanted in [reason, row.as_str()] {
+                        if !words.contains(wanted) {
+                            return Err(format!("it did not say {wanted:?}"));
+                        }
+                    }
+                    let after = files_beside(&self.folder)?;
+                    if let Some(made) = after.iter().find(|path| !before.contains(path)) {
+                        return Err(format!("it made a file: {}", made.display()));
+                    }
+                    start.left_nothing("it ended by itself")
+                });
+                ended.map_err(|e| start.failed(e))?;
+                println!(
+                    "xtask: package-test: {what}: it ended by itself in {:.1} s and said its rows",
+                    start.began.elapsed().as_secs_f64()
+                );
+            }
+            Ok(())
+        })
     }
 
     /// TASKS item 373: in a window, a processor that the loader refuses before the system starts keeps the loader's

@@ -417,6 +417,16 @@ unfinished() {
         say "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
     fi
+    # A halt on an error in its own code that has no place to name, such as a kernel that did not start on its boot flow
+    # (TASKS item 378): a fault's rows, with its line.
+    for line in @HALTED@; do
+        recorded "$line" || continue
+        lead "$1"
+        say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
+        said "$line" line
+        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        return
+    done
     # The memory map and the start-up information that the loader handed it, which it could not use.
     for line in @UNUSABLE@; do
         recorded "$line" || continue

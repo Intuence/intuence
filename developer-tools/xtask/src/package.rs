@@ -146,6 +146,24 @@ pub(crate) const STOP_ISOLATION: &str =
 pub(crate) const ISOLATION_INCOMPLETE: &str = ": supervisor isolation from user pages incomplete";
 /// The processor's features that the line names, in its order.
 pub(crate) const ISOLATION_FEATURES: [&str; 2] = ["SMEP", "SMAP"];
+/// The kernel's line where its loader did not apply its relocations, up to the colon before what is wrong (TASKS item
+/// 378). The kernel writes it whole and halts, before it can draw. Every boot fails on it, as on every stop line
+/// (`every_boot_fails_on_each_stop_line`).
+pub(crate) const STOP_INVALID_IMAGE: &str = "intuence-kernel: invalid image";
+/// The kernel's line, whole, where it did not start on its boot flow: a halt on an error in its own code with no place
+/// to name (TASKS item 378). It is here and not beside the other stop lines, as [`STOP_ISOLATION`] is.
+pub(crate) const STOP_BOOT_FLOW: &str =
+    "intuence-kernel: the kernel did not start on the boot flow";
+/// What the loader handed the kernel that it could not use: the main file's five lines, and [`STOP_INVALID_IMAGE`]
+/// (TASKS item 378).
+const UNUSABLE: [&str; 6] = [
+    STOP_UNUSABLE[0],
+    STOP_UNUSABLE[1],
+    STOP_UNUSABLE[2],
+    STOP_UNUSABLE[3],
+    STOP_UNUSABLE[4],
+    STOP_INVALID_IMAGE,
+];
 
 /// The lines after which the alpha's kernel or its loader never goes on, as every boot fails on them (TASKS item 338).
 pub(crate) const STOPS: Stops = Stops {
@@ -158,7 +176,8 @@ pub(crate) const STOPS: Stops = Stops {
     panic: STOP_PANIC,
     exception: STOP_EXCEPTION,
     exception_named: EXCEPTION_NAMED,
-    unusable: &STOP_UNUSABLE,
+    halted: &[STOP_BOOT_FLOW],
+    unusable: &UNUSABLE,
     rejected: STOP_REJECTED,
     loader_panic: STOP_LOADER_PANIC,
     kernel_prefix: framekernel::report::PREFIX,
@@ -423,7 +442,7 @@ mod tests {
     /// [`every_refusal_of_the_frame_allocator_is_a_stop_line`].
     #[test]
     fn the_stop_lines_are_the_ones_written() {
-        let written_in: [(&str, &str, &[&str]); 14] = [
+        let written_in: [(&str, &str, &[&str]); 16] = [
             (
                 STOP_REFUSED,
                 "framekernel/src/bootproof.rs",
@@ -487,6 +506,17 @@ mod tests {
                 "framekernel/src/report.rs",
                 &["\"intuence-kernel: invalid boot info: \""],
             ),
+            // TASKS item 378: the kernel's two halts that named no stop line before.
+            (
+                STOP_INVALID_IMAGE,
+                "framekernel/src/report.rs",
+                &["\"intuence-kernel: invalid image: relocations not applied\\n\""],
+            ),
+            (
+                STOP_BOOT_FLOW,
+                "framekernel/src/kernel.rs",
+                &["\"intuence-kernel: the kernel did not start on the boot flow\""],
+            ),
             (
                 STOP_REJECTED,
                 "boot/uefi/src/main.rs",
@@ -536,6 +566,12 @@ mod tests {
         // The kernel's own constants, where it has them.
         assert!(framekernel::report::PANIC.starts_with(STOP_PANIC));
         assert!(framekernel::report::INVALID_BOOT_INFO.starts_with(STOP_UNUSABLE[4]));
+        // TASKS item 378: the kernel writes its relocations' halt by `write_str`, before it can format anything.
+        assert!(framekernel::report::RELOCATIONS_NOT_APPLIED.starts_with(STOP_INVALID_IMAGE));
+        assert!(
+            source("framekernel/src/kernel.rs")
+                .contains("uart.write_str(report::RELOCATIONS_NOT_APPLIED)")
+        );
         assert!(source("framekernel/src/report.rs").contains("\"{PANIC}{info}\""));
         assert!(source("framekernel/src/report.rs").contains("\"{INVALID_BOOT_INFO}{err:?}\""));
     }

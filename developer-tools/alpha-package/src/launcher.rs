@@ -116,6 +116,9 @@ pub struct Stops {
     pub exception: &'static str,
     /// How the line of that report begins that names the exception.
     pub exception_named: &'static str,
+    /// Lines after which the system halts on an error in its own code that has no place to name, such as a kernel that
+    /// did not start on its boot flow (TASKS item 378). Each is said as its line is, as a line of [`Stops::unusable`] is.
+    pub halted: &'static [&'static str],
     /// The memory map, or the start-up information, that the loader handed the system, which it could not use.
     pub unusable: &'static [&'static str],
     /// The loader refused the kernel.
@@ -140,6 +143,7 @@ impl Stops {
             self.panic,
             self.exception,
         ];
+        all.extend_from_slice(self.halted);
         all.extend_from_slice(self.unusable);
         all.extend([self.rejected, self.loader_panic]);
         all
@@ -255,6 +259,8 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@CMD_STOP_LINES@", findstr_words(&texts.stops.all())),
         ("@UNUSABLE@", words(texts.stops.unusable)),
         ("@CMD_UNUSABLE@", findstr_words(texts.stops.unusable)),
+        ("@HALTED@", words(texts.stops.halted)),
+        ("@CMD_HALTED@", findstr_words(texts.stops.halted)),
         ("@REFUSED@", texts.stops.refused.into()),
         ("@BASELINE@", texts.stops.baseline.into()),
         ("@LOADER_BASELINE@", texts.stops.loader_baseline.into()),
@@ -527,12 +533,14 @@ pub(crate) const EXAMPLE_STOPS: Stops = Stops {
     panic: "intuence-kernel: panic:",
     exception: "intuence-kernel: rsp ",
     exception_named: "intuence-kernel: exception ",
+    halted: &["intuence-kernel: the kernel did not start on the boot flow"],
     unusable: &[
         "intuence-kernel: the memory map needs more page tables than can be counted",
         "intuence-kernel: no usable region can hold",
         "intuence-kernel: frame allocator: TooManyReserved",
         "intuence-kernel: frame allocator: BitmapTooSmall",
         "intuence-kernel: invalid boot info",
+        "intuence-kernel: invalid image",
     ],
     rejected: "intuence-boot: kernel rejected",
     loader_panic: "intuence-boot: panic:",
@@ -1067,6 +1075,39 @@ goto stopped
         ), "{script}");
     }
 
+    /// TASKS item 378: the kernel's two halts that named no stop line before. A kernel off its boot flow is a halt on an
+    /// error in its own code, looked for in both files right after a panic's or an exception's line, with a fault's
+    /// rows said as its line; relocations not applied are a sixth line of what the loader handed the kernel, with the
+    /// rows those have. `start.sh`'s rows are run by the start-file tests; `start.cmd`'s are held to its text here.
+    #[test]
+    fn the_kernel_s_own_halts_have_rows_in_both_files() {
+        assert_eq!(EXAMPLE_STOPS.unusable.len(), 6);
+        assert_eq!(
+            EXAMPLE_STOPS.halted.to_vec(),
+            vec!["intuence-kernel: the kernel did not start on the boot flow"]
+        );
+        let windows = text("start.cmd").replace("\r\n", "\n");
+        let order = [
+            "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the memory map needs more page tables",
+            "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error in its own\necho code. Its record, intuence-log.txt, says:\ncall :row\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
+        ];
+        let mut rest = windows.as_str();
+        for part in order {
+            rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
+        }
+        for label in [":halted\n", "goto halted\n"] {
+            assert_eq!(windows.matches(label).count(), 1, "{label}");
+        }
+        let script = text("start.sh");
+        let at = |piece: &str| script.find(piece).unwrap_or_else(|| panic!("{piece}"));
+        let halted = at(
+            "    for line in 'intuence-kernel: the kernel did not start on the boot flow'; do\n        recorded \"$line\" || continue\n        lead \"$1\"\n        say \"${ended%.}: it stopped on an error in its own\" \"code. Its record, intuence-log.txt, says:\"\n        said \"$line\" line\n",
+        );
+        let fault = at("|| recorded 'intuence-kernel: rsp '; then\n");
+        let unusable = at("    for line in 'intuence-kernel: the memory map needs");
+        assert!(fault < halted && halted < unusable);
+    }
+
     /// TASKS item 374: at the quiet ending, `start.cmd` says the record's last line of the system's or its loader's
     /// own, whole, two spaces in and cut to [`FAULT_WIDTH`] characters with "...", as `start.sh` does, and its four
     /// rows as before where the record has none. `start.sh`'s rows are run by the start-file tests; `start.cmd`'s are
@@ -1112,7 +1153,7 @@ goto stopped
         let script = text("start.sh");
         let batch = text("start.cmd").replace("\r\n", "\n");
         let all = EXAMPLE_STOPS.all();
-        assert_eq!(all.len(), 13);
+        assert_eq!(all.len(), 15);
         let grep: Vec<String> = all.iter().map(|line| format!("-e '{line}'")).collect();
         assert!(
             script.contains(&format!(

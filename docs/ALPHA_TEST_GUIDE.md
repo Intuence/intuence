@@ -88,7 +88,7 @@ If something is missing, the start file says what it is and does not start the s
 
 1. **A few lines of text in the first window:** its own four limits, your QEMU's version, and which processor is used. Leave that window open, because the result comes there too.
 2. **A second window opens.** After some technical lines, it shows the first page: what this is, and how to leave.
-   - **On a Mac,** to see it fill your screen, close that window and start it again, with `--full-screen` after `start.sh`. In full screen, a Mac hides the window's buttons, so the start file first says how to leave: press Command and Tab to come back to Terminal, and then Control and C. Please do not click the window's green button: it does not make the page larger, and it hides the window's buttons.
+   - **On a Mac,** to see it fill your screen, close that window and start it again, with `--full-screen` after `start.sh`. It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides. In full screen, a Mac hides the window's buttons, so the start file first says how to leave: press Command and Tab to come back to Terminal, and then Control and C. Please do not click the window's green button: it does not make the page larger, and it hides the window's buttons.
    - **On Linux and Windows,** with the QEMU named above, it is about 1280 by 825 pixels inside. Click in the window and press Ctrl, Alt and the plus key together to make it larger, or the minus key to make it smaller: a screen of 1366 by 768 needs it smaller. The first window says so where that works. The lines at the bottom, with the dots, must be in sight.
 3. **Six rows of dots grow under the text.** Each dot is a check that passed. An X is one that failed. A question mark means not measured or not checked. A check is not measured when the computer had too much else to do at the time, and not checked when the network was not QEMU's own. Neither is counted as passed, and the last page asks you to report it. A start on an idle computer may measure it. The window can go black for a moment while a check uses the screen.
 4. **A sunset over water fills the window for about 8 seconds.** It is a test picture, and nothing in it can be clicked.
@@ -125,6 +125,14 @@ With either, the full record calls the result "degraded".
 **Please report any other X,** also `FAILED: network card`. The start file makes its own network inside QEMU, and yours has no part in it. A start on another network, with a QEMU command of your own, shows a ? in the row "Disk and network", and the last page has the line `NOT CHECKED: network card`: "Not checked. Not QEMU's own network, so it sent nothing more." This page asks you not to start it that way. Without KVM, so on every Mac and every Windows PC, please report `FAILED: remapped I/O APIC` too: there it should pass.
 
 If the first window says under the result that your computer was probably busy or slow, so some checks took longer, you need not report that: it is no fault. If it says so of a start that ended early, close other programs and start it again: each start is a new one. Report it only if it happens again, and keep `intuence-log.txt` for that.
+
+**On a slow computer, or on one that is itself a virtual machine,** three things can come from the computer and not from a fault in the system:
+
+- **"APIC timer is wrong"** in the first window: the system found its timer far too slow each time it measured it, and stopped rather than trust it.
+- **`FAILED: scheduler weights`** on the last page: the system measured how fairly it shares out the processor just after the computer had paused.
+- **`NOT MEASURED:`** on the last page, with a check's name such as "wait timing" or "CPU accounting": the computer had too much else to do at the time to measure that check. That is no failure.
+
+In each case, close other programs and start it again first, even where the last page asks you to report it: each start is a new one. [Report it](#report-a-fault) only if the same comes back, and keep `intuence-log.txt` for that.
 
 ## Leave it, and remove it
 

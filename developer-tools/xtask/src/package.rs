@@ -146,6 +146,24 @@ pub(crate) const STOP_ISOLATION: &str =
 pub(crate) const ISOLATION_INCOMPLETE: &str = ": supervisor isolation from user pages incomplete";
 /// The processor's features that the line names, in its order.
 pub(crate) const ISOLATION_FEATURES: [&str; 2] = ["SMEP", "SMAP"];
+/// The kernel's line where its loader did not apply its relocations, up to the colon before what is wrong (TASKS item
+/// 378). The kernel writes it whole and halts, before it can draw. Every boot fails on it, as on every stop line
+/// (`every_boot_fails_on_each_stop_line`).
+pub(crate) const STOP_INVALID_IMAGE: &str = "intuence-kernel: invalid image";
+/// The kernel's line, whole, where it did not start on its boot flow: a halt on an error in its own code with no place
+/// to name (TASKS item 378). It is here and not beside the other stop lines, as [`STOP_ISOLATION`] is.
+pub(crate) const STOP_BOOT_FLOW: &str =
+    "intuence-kernel: the kernel did not start on the boot flow";
+/// What the loader handed the kernel that it could not use: the main file's five lines, and [`STOP_INVALID_IMAGE`]
+/// (TASKS item 378).
+const UNUSABLE: [&str; 6] = [
+    STOP_UNUSABLE[0],
+    STOP_UNUSABLE[1],
+    STOP_UNUSABLE[2],
+    STOP_UNUSABLE[3],
+    STOP_UNUSABLE[4],
+    STOP_INVALID_IMAGE,
+];
 
 /// The lines after which the alpha's kernel or its loader never goes on, as every boot fails on them (TASKS item 338).
 pub(crate) const STOPS: Stops = Stops {
@@ -158,7 +176,8 @@ pub(crate) const STOPS: Stops = Stops {
     panic: STOP_PANIC,
     exception: STOP_EXCEPTION,
     exception_named: EXCEPTION_NAMED,
-    unusable: &STOP_UNUSABLE,
+    halted: &[STOP_BOOT_FLOW],
+    unusable: &UNUSABLE,
     rejected: STOP_REJECTED,
     loader_panic: STOP_LOADER_PANIC,
     kernel_prefix: framekernel::report::PREFIX,
@@ -423,7 +442,7 @@ mod tests {
     /// [`every_refusal_of_the_frame_allocator_is_a_stop_line`].
     #[test]
     fn the_stop_lines_are_the_ones_written() {
-        let written_in: [(&str, &str, &[&str]); 14] = [
+        let written_in: [(&str, &str, &[&str]); 16] = [
             (
                 STOP_REFUSED,
                 "framekernel/src/bootproof.rs",
@@ -487,6 +506,17 @@ mod tests {
                 "framekernel/src/report.rs",
                 &["\"intuence-kernel: invalid boot info: \""],
             ),
+            // TASKS item 378: the kernel's two halts that named no stop line before.
+            (
+                STOP_INVALID_IMAGE,
+                "framekernel/src/report.rs",
+                &["\"intuence-kernel: invalid image: relocations not applied\\n\""],
+            ),
+            (
+                STOP_BOOT_FLOW,
+                "framekernel/src/kernel.rs",
+                &["\"intuence-kernel: the kernel did not start on the boot flow\""],
+            ),
             (
                 STOP_REJECTED,
                 "boot/uefi/src/main.rs",
@@ -536,6 +566,12 @@ mod tests {
         // The kernel's own constants, where it has them.
         assert!(framekernel::report::PANIC.starts_with(STOP_PANIC));
         assert!(framekernel::report::INVALID_BOOT_INFO.starts_with(STOP_UNUSABLE[4]));
+        // TASKS item 378: the kernel writes its relocations' halt by `write_str`, before it can format anything.
+        assert!(framekernel::report::RELOCATIONS_NOT_APPLIED.starts_with(STOP_INVALID_IMAGE));
+        assert!(
+            source("framekernel/src/kernel.rs")
+                .contains("uart.write_str(report::RELOCATIONS_NOT_APPLIED)")
+        );
         assert!(source("framekernel/src/report.rs").contains("\"{PANIC}{info}\""));
         assert!(source("framekernel/src/report.rs").contains("\"{INVALID_BOOT_INFO}{err:?}\""));
     }
@@ -593,6 +629,62 @@ mod tests {
         // Its normal line begins as the refusals do, and is neither.
         let normal = "intuence-kernel: frame allocator: 61204 free frames (239 MiB), bitmap of 1 pages at 0x1000";
         assert!(!STOPS.all().iter().any(|line| normal.contains(line)));
+    }
+
+    /// The rows that ask a tester to take their own details out before a report is posted, in the HCI Architect's
+    /// words (`t391-report-privacy-words.md`, bab8fb1f..., placed in the second pull request by its plan's section 4).
+    const REPORT_ROWS: [&str; 3] = [
+        "  A report there is public. Before you add the file, or anything you copied",
+        "  from the terminal, please look in it for your user name and anything else",
+        "  about you, and take them out. Your user name can be part of a folder's name.",
+    ];
+
+    /// The one line those rows took the place of.
+    const OLD_REPORT_ROW: &str =
+        "  A report there is public. Please look through the file before you add it.";
+
+    /// Whether START-HERE.txt's text `text` has [`REPORT_ROWS`] whole and in order right after the line of the
+    /// project's issues on GitHub, and [`OLD_REPORT_ROW`] nowhere.
+    fn asks_for_personal_details_out(text: &str) -> Result<()> {
+        let lines: Vec<&str> = text.lines().collect();
+        let address = lines
+            .iter()
+            .position(|line| {
+                let line = line.trim();
+                line.starts_with("https://github.com/") && line.ends_with("/issues")
+            })
+            .ok_or("START-HERE.txt has no line of the project's issues on GitHub")?;
+        let after = lines
+            .get(address + 1..address + 1 + REPORT_ROWS.len())
+            .unwrap_or_default();
+        if after != REPORT_ROWS.as_slice() {
+            return Err(format!("the rows after the issues' address are {after:?}"));
+        }
+        if lines.contains(&OLD_REPORT_ROW) {
+            return Err("START-HERE.txt still has the old line".into());
+        }
+        Ok(())
+    }
+
+    /// The second pull request's plan, section 4: START-HERE.txt, as the package fills it, asks a tester right under the
+    /// address of the project's issues to take their user name and anything else about them out of what they post.
+    /// Its control: the old line in place of the three rows fails the same check.
+    #[test]
+    fn start_here_asks_for_personal_details_out_before_a_report() {
+        let files = alpha_package::launcher::write(&texts());
+        let start_here = files
+            .iter()
+            .find(|file| file.name == "START-HERE.txt")
+            .expect("START-HERE.txt");
+        let text = String::from_utf8(start_here.bytes.clone()).expect("UTF-8");
+        assert_eq!(asks_for_personal_details_out(&text), Ok(()));
+        let plain = text.replace("\r\n", "\n");
+        let old = plain.replacen(&REPORT_ROWS.join("\n"), OLD_REPORT_ROW, 1);
+        assert_ne!(old, plain, "the control changed nothing");
+        assert!(
+            asks_for_personal_details_out(&old).is_err(),
+            "the control missed the old line"
+        );
     }
 
     /// TASKS item 338, the Founder session's piece on QA's seventh report: START-HERE.txt as testers read it, filled
@@ -664,6 +756,31 @@ mod tests {
                 "{line}"
             );
         }
+    }
+
+    /// TASKS item 392, R7: what `start.cmd` says or compares inside a block under delayed expansion has no `!`, which
+    /// that expansion would read as the end of a name: the system's name, the record's file, the result's two good
+    /// endings, the late timer's line, and the rows under the checks not measured. The stop lines are held to it above.
+    /// Its control: a planted row with one is found.
+    #[test]
+    fn what_start_cmd_says_under_delayed_expansion_has_no_exclamation_mark() {
+        let texts = texts();
+        let stray = |said: &[&str]| {
+            said.iter()
+                .find(|text| text.contains('!'))
+                .map(|text| (*text).to_owned())
+        };
+        let mut said = vec![
+            texts.name.as_str(),
+            alpha_package::contents::LOG,
+            texts.expected.as_str(),
+            texts.passed.as_str(),
+            texts.late.as_str(),
+        ];
+        said.extend(texts.unmeasured_text.iter().map(String::as_str));
+        assert_eq!(stray(&said), None);
+        said.push("It was not measured!");
+        assert_eq!(stray(&said).as_deref(), Some("It was not measured!"));
     }
 
     /// The package's folder as [`build`] names it: the real product name, the version from `intuence-version.toml`

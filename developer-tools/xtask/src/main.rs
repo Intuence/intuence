@@ -4794,6 +4794,7 @@ fn boot_failures() -> Vec<&'static str> {
         "intuence-kernel: cannot map the user probe page",
         ": user isolation failed",
         package::STOP_ISOLATION,
+        package::STOP_BOOT_FLOW,
         ": NMI stack failed",
         ": higher half failed",
         ": process isolation failed",

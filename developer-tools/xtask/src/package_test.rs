@@ -40,7 +40,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
@@ -175,19 +175,530 @@ fn each_processor(name: &str, to: impl Fn(&str) -> String) -> Vec<(String, Strin
 /// say as text where it quotes the record's last line (TASKS item 374, the Founder session's condition).
 const SPECIAL: &str = "a & b | c < d > e ^ f % g ! h";
 
-/// Another, longer than the start file says whole, with quotes, and special characters on each side of its cut.
-const SPECIAL_CUT: &str = "a & b | c < d > e ^ f % g ! h, and \"on\": i & j | k < l > m ^ n % o ! p, past the cut: \"q\" & r | s < t > u ^ v % w ! x";
+/// Another, longer than the start file says whole, with quotes, and special characters on each side of its cut; and one
+/// of [`UNPRINTABLE`]'s on each side of it too, so that each start file is seen to say the line in printable characters
+/// on both (role 16's S7 on TASKS item 392, for SF-47's HT3).
+const SPECIAL_CUT: &str = "a & b | c < d > e ^ f % g ! h, and \"on\": i \u{a7} & j | k < l > m ^ n % o ! p, past the cut: \"q\"\t& r | s < t > u ^ v % w ! x";
+
+/// TASKS item 385's characters outside printable ASCII: ESC with a screen's erase after it, TAB, a section sign, which
+/// UTF-8 writes in two bytes, and DEL.
+const UNPRINTABLE: &str = "\u{1b}[2J \t \u{a7} \u{7f}";
+
+/// [`SPECIAL_EVERY`] as this computer's start file says it in every row: on Windows with [`UNPRINTABLE`] after it,
+/// since `start.cmd` says every value of the record's in printable characters (TASKS items 385 and 392; lane C's plan
+/// r3, §3); elsewhere as it is, since `start.sh` filters only the quiet ending's line, until TASKS item 390.
+fn special_every() -> String {
+    if cfg!(windows) {
+        format!("{SPECIAL_EVERY} {UNPRINTABLE}")
+    } else {
+        SPECIAL_EVERY.into()
+    }
+}
+
+/// The code page that `cmd.exe` reads the record in on this computer, as `chcp` says it (TASKS item 385), or `None`
+/// where it cannot be read, and on every computer but Windows.
+fn code_page() -> Option<u32> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let root = env::var_os("SystemRoot")?;
+    let said = Command::new(Path::new(&root).join("System32").join("chcp.com"))
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&said.stdout)
+        .split(|c: char| !c.is_ascii_digit())
+        .rfind(|digits| !digits.is_empty())?
+        .parse()
+        .ok()
+}
+
+/// `text` as the start files say it in printable characters (TASKS item 385): each character outside printable ASCII
+/// made a question mark for each byte that UTF-8 writes it in, as `start.sh` does under `LC_ALL=C` and `start.cmd` on a
+/// code page of one byte a character; or one for each character, as `start.cmd` does on UTF-8's, 65001.
+fn as_said(text: &str, per_character: bool) -> String {
+    let mut said = String::new();
+    for c in text.chars() {
+        if (' '..='~').contains(&c) {
+            said.push(c);
+        } else {
+            let marks = if per_character { 1 } else { c.len_utf8() };
+            said.extend(std::iter::repeat_n('?', marks));
+        }
+    }
+    said
+}
+
+/// `bytes` in hex, two digits a byte, for a failure's words (TASKS item 399).
+fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The QEMU that `start.cmd` takes: the first `qemu-system-x86_64.exe` in `PATH`, or else the one in QEMU's own folder
+/// under `%ProgramFiles%` (TASKS item 399, for the decoy beside the W1 case).
+fn qemu_the_start_file_takes() -> Result<PathBuf> {
+    let name = "qemu-system-x86_64.exe";
+    let path = env::var_os("PATH").unwrap_or_default();
+    let in_path = env::split_paths(&path)
+        .map(|folder| folder.join(name))
+        .find(|file| file.is_file());
+    let own = env::var_os("ProgramFiles")
+        .map(|folder| PathBuf::from(folder).join("qemu").join(name))
+        .filter(|file| file.is_file());
+    in_path
+        .or(own)
+        .ok_or_else(|| format!("there is no {name} in PATH or in QEMU's own folder"))
+}
+
+/// What must come of a planted number file (TASKS item 399).
+#[derive(Clone, Copy)]
+enum Wanted {
+    /// Taken as exactly `12345`.
+    Taken,
+    /// Refused: nothing ended, its reason left in `run\refused`, its row said and `run\ended-nothing` left.
+    Refused,
+    /// Refused, or taken as exactly `12345`, which is then a named limit, as the Founder session ruled: `for /f`
+    /// dropping a CR inside a line.
+    Limit,
+}
+
+/// The number files planted for [`Tester::takes_the_number_file_as_data`], each by name (role 16's segment A,
+/// 29618ede…): `12345` with each line end and with none, taken; and each that the start file must refuse.
+const NUMBER_FILES: [(&str, &[u8], Wanted); 16] = [
+    ("12345 with LF", b"12345\n", Wanted::Taken),
+    ("12345 with CR LF", b"12345\r\n", Wanted::Taken),
+    ("12345 with no line end", b"12345", Wanted::Taken),
+    ("a second line", b"12345\r\n67\r\n", Wanted::Refused),
+    (
+        "a superscript two",
+        "\u{b2}\r\n".as_bytes(),
+        Wanted::Refused,
+    ),
+    ("0", b"0\r\n", Wanted::Refused),
+    ("a leading 0", b"012345\r\n", Wanted::Refused),
+    ("a leading space", b" 12345\r\n", Wanted::Refused),
+    ("a trailing space", b"12345 \r\n", Wanted::Refused),
+    ("eleven digits", b"12345678901\n", Wanted::Refused),
+    ("a non-digit", b"12a45\r\n", Wanted::Refused),
+    ("an empty file", b"", Wanted::Refused),
+    ("a line of ; before it", b";\r\n12345\r\n", Wanted::Refused),
+    ("a line of ; after it", b"12345\r\n;\r\n", Wanted::Refused),
+    ("13 bytes", b"123\r\n\r\n\r\n\r\n\r\n", Wanted::Refused),
+    ("123, CR, 45 and LF", b"123\r45\n", Wanted::Limit),
+];
+
+/// The number's check, its take, and the start file's end where they refuse, cut from the packaged `start.cmd` at their
+/// marks (TASKS item 399): each as the file has it, its lines ended with CR LF. The end that runs `taskkill`, between
+/// the take and the refusal, is in none of them.
+fn number_lines(file: &str) -> Result<[&str; 3]> {
+    let at = |mark: &str| {
+        file.find(mark)
+            .ok_or_else(|| format!("{START_FILE} has no {mark:?}"))
+    };
+    let check = at("rem The number's check (TASKS item 399).\r\n")?;
+    let take = at("rem The number, taken (TASKS item 399).\r\n")?;
+    let end = at("rem The number, ended (TASKS item 399).\r\n")?;
+    let refused = at(":end_refused\r\n")?;
+    if !(check < take && take < end && end < refused) {
+        return Err(format!(
+            "{START_FILE}'s marks of its number's lines are out of order"
+        ));
+    }
+    Ok([&file[check..take], &file[take..end], &file[refused..]])
+}
+
+/// The step that runs the packaged `start.cmd`'s own lines on a number file (TASKS item 399): what the start file has
+/// set by then, its system folder and that this start may end its QEMU; its check and its take; the number taken,
+/// written to `taken.txt` between brackets; and its end where they refuse. Its lines end with CR LF, as the file's do.
+fn number_step(file: &str) -> Result<String> {
+    let [check, take, refused] = number_lines(file)?;
+    Ok(format!(
+        "@echo off\r\nsetlocal EnableExtensions DisableDelayedExpansion\r\nset \"system=%SystemRoot%\\System32\"\r\nset \"may_end=yes\"\r\n{check}{take}(echo taken [!pid!])>taken.txt\r\nexit /b\r\n{refused}"
+    ))
+}
+
+/// Fails unless `step` holds the start file `file`'s own lines for the number ([`number_lines`]), byte for byte and in
+/// their order, and nothing that ends a process.
+fn shipping_lines_in(step: &str, file: &str) -> Result {
+    let mut rest = step;
+    for part in number_lines(file)? {
+        rest = rest
+            .split_once(part)
+            .ok_or("the step does not run the start file's own lines")?
+            .1;
+    }
+    if step.contains("taskkill.exe\" /f") {
+        return Err("the step would end a process".into());
+    }
+    Ok(())
+}
+
+/// What came of one number file through the start file's own lines (TASKS item 399).
+struct NumberTaken {
+    /// The number taken, as the step wrote it between its brackets.
+    taken: Option<String>,
+    /// The reason the start file left in `run\refused`.
+    refused: Option<String>,
+    /// Whether it left `run\ended-nothing`.
+    nothing: bool,
+    /// Whether it said its row for a QEMU that it could not make quit.
+    said: bool,
+    /// Whether it left `run\made-quit`, which it never may here.
+    made_quit: bool,
+}
+
+/// Runs `step` ([`number_step`]) by `cmd.exe` in `folder`, with `bytes` as its `run\qemu.pid`, and says what came of it.
+fn number_taken(folder: &Path, step: &str, bytes: &[u8]) -> Result<NumberTaken> {
+    let run = folder.join(RUN_FOLDER);
+    fs::create_dir_all(&run).map_err(|e| format!("{}: {e}", run.display()))?;
+    fs::write(run.join("qemu.pid"), bytes).map_err(|e| format!("{}: {e}", run.display()))?;
+    fs::write(folder.join("step.cmd"), step).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let root = env::var_os("SystemRoot").ok_or("SystemRoot is not set")?;
+    let output = Command::new(Path::new(&root).join("System32").join("cmd.exe"))
+        .args(["/d", "/c", "step.cmd"])
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("cmd.exe: {e}"))?;
+    let taken = fs::read(folder.join("taken.txt")).ok().map(|bytes| {
+        let line = String::from_utf8_lossy(&bytes);
+        let line = line.strip_suffix("\r\n").unwrap_or(&line);
+        line.strip_prefix("taken [")
+            .and_then(|rest| rest.strip_suffix(']'))
+            .unwrap_or(line)
+            .to_owned()
+    });
+    let refused = fs::read_to_string(run.join("refused"))
+        .ok()
+        .map(|reason| reason.trim_end().to_owned());
+    Ok(NumberTaken {
+        taken,
+        refused,
+        nothing: run.join("ended-nothing").exists(),
+        said: String::from_utf8_lossy(&output.stderr).contains(
+            "QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.",
+        ),
+        made_quit: run.join("made-quit").exists(),
+    })
+}
+
+/// Every special character of `sh` and of `cmd.exe` (TASKS item 392, SF-48), with `&` before and after a lone quotation
+/// mark, so that it acts where a line is quoted as well as where it is not. `%PATH%` and `!PATH!` must come out as they
+/// are: a second expansion of either would show. Each letter is a program of [`letters`].
+const SPECIAL_EVERY: &str =
+    "a & b | c < d > e ^ f % g ! h \" i & j ; k $(l) m `n` o * p ' q \\ r %PATH% s !PATH! t";
+
+/// How long each start of [`Tester::quotes_its_last_line_as_text`] may take (TASKS item 392). A start still
+/// running then is a failure, never tolerated.
+const REPEAT_BOUND: Duration = Duration::from_secs(120);
+
+/// How many starts of the quiet ending with [`SPECIAL`] whole this computer makes: ten on Windows (12 and 12a, the
+/// Founder session's acceptance of TASKS item 392, item 441), and one elsewhere.
+const QUIET_REPEATS: usize = if cfg!(windows) { 10 } else { 1 };
+
+/// One start of [`Tester::quotes_its_last_line_as_text`] (TASKS item 392): the record planted for it, the rows the start
+/// file must say of it, the status it must end with, and the record's quiet in seconds after which the start file
+/// ends a start that has no line of its own.
+#[derive(Clone)]
+struct PlantedRecord {
+    number: String,
+    what: String,
+    record: String,
+    rows: Vec<String>,
+    status: i32,
+    quiet: u64,
+    /// Whether QEMU acts on `quit` in this start. Where it does not, its monitor is taken from it, which makes W1
+    /// certain, and the start file must end it itself (TASKS item 399).
+    quits: bool,
+    /// A number given the start as `pid` in its environment, which the start file must never take for its QEMU's
+    /// (role 16's R1 on TASKS item 399).
+    pid: Option<u32>,
+}
+
+/// `line` as the start files say a stop's line: whole up to [`FAULT_WIDTH`] characters, and longer ones cut to 3 fewer,
+/// with "...".
+fn fault_cut(line: &str) -> String {
+    if line.len() > FAULT_WIDTH {
+        format!("{}...", &line[..FAULT_WIDTH - 3])
+    } else {
+        line.into()
+    }
+}
+
+/// Each kind of line of the record that the start file says, with [`SPECIAL_EVERY`] in it ([`special_every`]), 374's
+/// two quiet endings, and a quiet ending with [`UNPRINTABLE`] (TASKS items 374, 385 and 392; the table of lane C's plan
+/// r3, §3). Each row is the start file's own on this computer: `start.cmd`'s on Windows, whose `:strip_end` keeps what
+/// comes before the first backquote, and `start.sh`'s elsewhere; each said in printable characters ([`as_said`]) on the
+/// code page this computer has ([`code_page`]).
+fn planted_records() -> Vec<PlantedRecord> {
+    let texts = package::texts();
+    let stops = package::STOPS;
+    let every = special_every();
+    let s = every.as_str();
+    let windows = cfg!(windows);
+    let per_character = code_page() == Some(65001);
+    let shown = |text: &str| as_said(text, per_character);
+    let record = |lines: &[String]| -> String {
+        std::iter::once(format!("{}firmware", stops.loader_prefix))
+            .chain(lines.iter().cloned())
+            .map(|line| format!("{line}\r\n"))
+            .collect()
+    };
+    let planted = |number: &str, what: &str, lines: &[String], rows: Vec<String>, status: i32| {
+        PlantedRecord {
+            number: number.into(),
+            what: format!("a record whose {what} has the special characters of sh and cmd.exe"),
+            record: record(lines),
+            rows,
+            status,
+            quiet: 3,
+            quits: true,
+            pid: None,
+        }
+    };
+    // What comes before `suffix` in `value`, as the start file takes it (lane C's plan r3, §2, R5).
+    let before = |value: &str, suffix: &str| -> String {
+        let marked = if windows {
+            value.replace(suffix, "`")
+        } else {
+            value.to_owned()
+        };
+        let end = if windows {
+            marked.find('`')
+        } else {
+            marked.find(suffix)
+        };
+        marked[..end.unwrap_or(marked.len())].to_owned()
+    };
+    let lacks = |line: &str, suffix: &str| {
+        let after = line.split_once("missing:").map_or("", |(_, after)| after);
+        vec![format!("needs:{}.\n", shown(&before(after, suffix)))]
+    };
+    let checks = |value: &str, suffix: &str| {
+        vec![format!(
+            "without: {}. So it stopped.\n",
+            shown(&before(value, suffix))
+        )]
+    };
+    // A fault's row: its words, then its place. `start.sh` names it by the word that follows the line's first word, as
+    // Rust writes it; `start.cmd` says "panic".
+    let place = "src/lib.rs:12:5";
+    let fault = |stop: &str| {
+        let rest = stop.split_once(": ").map_or(stop, |(_, rest)| rest);
+        let word = if windows {
+            "panic"
+        } else {
+            rest.split(':').next().unwrap_or(rest)
+        };
+        vec![format!(
+            "\n  {}\n",
+            fault_cut(&shown(&format!("{word}: {s} (at {place})")))
+        )]
+    };
+    let row = |line: &str| {
+        let said = line.split_once(": ").map_or(line, |(_, rest)| rest);
+        vec![format!("\n  {}\n", fault_cut(&shown(said)))]
+    };
+    let quiet = |number: &str, how: &str, line: &str| {
+        let written = format!("{}{line}", stops.kernel_prefix);
+        PlantedRecord {
+            number: number.into(),
+            what: format!(
+                "a record whose last line has the special characters of sh and cmd.exe, {how}"
+            ),
+            record: record(std::slice::from_ref(&written)),
+            rows: vec![format!(
+                "The last line it wrote there was:\n  {}\nPlease keep ",
+                fault_cut(&shown(&written))
+            )],
+            status: 1,
+            quiet: 3,
+            quits: true,
+            pid: None,
+        }
+    };
+    let [first, second] = [stops.isolation_features[0], stops.isolation_features[1]];
+    let unusable = stops
+        .unusable
+        .iter()
+        .min_by_key(|line| line.len())
+        .copied()
+        .unwrap_or_default();
+    let loader_refused = format!(
+        "{}the processor is missing: {s}{}",
+        stops.loader_prefix, stops.loader_baseline
+    );
+    let refused = format!(
+        "{}the processor is missing: {s}{}",
+        stops.kernel_prefix, stops.baseline
+    );
+    let named = format!("{}{s}", stops.exception_named);
+    let map = format!("{unusable} {s}");
+    vec![
+        planted(
+            "1",
+            "result, failures, parts and checks not measured",
+            &[
+                format!("{}{s}", texts.result),
+                format!("{}1 of 2 proofs passed; failed: {s}", texts.verdict),
+                format!("{}{s}", texts.parts),
+                format!("{}{s}", texts.unmeasured),
+                texts.last_line.clone(),
+            ],
+            vec![
+                format!("\n  {}\n", shown(s)),
+                format!("\n  FAILED: {}\n", shown(s)),
+                format!("\n  Did not work, or was not tested: {}\n", shown(s)),
+                format!("\n  NOT MEASURED: {}\n", shown(s)),
+            ],
+            0,
+        ),
+        planted(
+            "2",
+            "verdict, without a result,",
+            &[
+                format!("{}1 of 2 proofs passed; {s}", texts.verdict),
+                texts.last_line.clone(),
+            ],
+            vec![format!("\n  1 of 2 checks passed; {}\n", shown(s))],
+            0,
+        ),
+        planted(
+            "3",
+            "loader's processor refusal",
+            std::slice::from_ref(&loader_refused),
+            lacks(&loader_refused, stops.loader_baseline),
+            1,
+        ),
+        planted(
+            "4",
+            "processor refusal",
+            std::slice::from_ref(&refused),
+            lacks(&refused, stops.baseline),
+            1,
+        ),
+        planted(
+            "5",
+            "line that names a feature of the processor as false",
+            &[
+                format!(
+                    "{}{first} false {second} true {s}{}",
+                    stops.kernel_prefix, stops.isolation_incomplete
+                ),
+                format!("{}: {first} failed", stops.isolation),
+            ],
+            vec![format!("needs: {first}.\n")],
+            1,
+        ),
+        planted(
+            "6",
+            "isolation check that failed",
+            &[format!("{}: {s} failed", stops.isolation)],
+            checks(&format!("{s} failed"), " failed"),
+            1,
+        ),
+        planted(
+            "7",
+            "refused check",
+            &[format!("{}: {s} failed; 2 of 3", stops.refused)],
+            checks(&format!("{s} failed; 2 of 3"), " failed; "),
+            1,
+        ),
+        planted(
+            "8",
+            "panic's words",
+            &[format!("{} panicked at {place}:", stops.panic), s.to_owned()],
+            fault(stops.panic),
+            1,
+        ),
+        planted(
+            "9",
+            "named exception",
+            &[
+                named.clone(),
+                format!("{}0000000000001000", stops.exception),
+            ],
+            row(&named),
+            1,
+        ),
+        planted(
+            "10",
+            "memory map it could not use",
+            std::slice::from_ref(&map),
+            row(&map),
+            1,
+        ),
+        planted(
+            "11",
+            "loader's panic's words",
+            &[
+                format!("{} panicked at {place}:", stops.loader_panic),
+                s.to_owned(),
+            ],
+            fault(stops.loader_panic),
+            1,
+        ),
+        quiet("12", "whole", SPECIAL),
+        quiet("13", "cut", SPECIAL_CUT),
+        quiet(
+            "15",
+            "and characters outside printable ASCII (TASKS item 385)",
+            &format!("a {UNPRINTABLE} e"),
+        ),
+        planted(
+            "14",
+            "too little memory",
+            &[format!(
+                "{}12 MiB free as the checks began, and they need 34 MiB. {s}",
+                texts.too_little
+            )],
+            vec![
+                "says it had too little memory: 12 MiB free as its checks began, where they need 34 MiB.\n"
+                    .into(),
+            ],
+            1,
+        ),
+    ]
+}
+
+/// The image of each of `found`'s commands, by its file's name, with how many ran (TASKS item 392, role 16's S1).
+fn images(found: &[(u32, String)]) -> String {
+    let mut counted: Vec<(String, usize)> = Vec::new();
+    for (_, command) in found {
+        let first = match command.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next().unwrap_or(quoted),
+            None => command.split(' ').next().unwrap_or(command),
+        };
+        let name = first.rsplit(['\\', '/']).next().unwrap_or(first).to_owned();
+        match counted.iter_mut().find(|(one, _)| *one == name) {
+            Some((_, many)) => *many += 1,
+            None => counted.push((name, 1)),
+        }
+    }
+    if counted.is_empty() {
+        return "nothing".into();
+    }
+    counted
+        .iter()
+        .map(|(name, many)| format!("{name} ({many})"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// The changes for [`Tester::quotes_its_last_line_as_text`] in the start file `name`, each in that file's own form: the
-/// bound of the record's quiet becomes 3 seconds, the record that is there is kept, and QEMU writes its own into
-/// `run`, so the record the start reads is the one that case wrote.
-fn quiet_record(name: &str) -> Vec<(String, String)> {
+/// bound of the record's quiet becomes `seconds`, the record that is there is kept, and QEMU writes its own into `run`,
+/// so the record the start reads is the one that case wrote.
+fn quiet_record(name: &str, seconds: u64) -> Vec<(String, String)> {
     let quiet = QUIET_MINUTES * 60;
     if name == "start.cmd" {
         vec![
             (
                 format!("if %quiet% geq {quiet} "),
-                "if %quiet% geq 3 ".into(),
+                format!("if %quiet% geq {seconds} "),
             ),
             (
                 format!("if exist {LOG} move /y {LOG} {LOG_BEFORE} >nul"),
@@ -200,7 +711,10 @@ fn quiet_record(name: &str) -> Vec<(String, String)> {
         ]
     } else {
         vec![
-            (format!("[ $quiet -lt {quiet} ]"), "[ $quiet -lt 3 ]".into()),
+            (
+                format!("[ $quiet -lt {quiet} ]"),
+                format!("[ $quiet -lt {seconds} ]"),
+            ),
             (
                 format!("[ ! -f {LOG} ] || mv -f {LOG} {LOG_BEFORE}"),
                 ": package-test keeps the record.".into(),
@@ -212,6 +726,18 @@ fn quiet_record(name: &str) -> Vec<(String, String)> {
         ]
     }
 }
+
+/// Of [`quiet_record`]'s changes to the start file `name`, the two that keep the record that is there and have QEMU
+/// write its own into `run`, and not the quiet bound's (TASKS item 378): a start that then ends early was ended by a
+/// stop line in the record, and not by the record's quiet.
+fn kept_record(name: &str) -> Vec<(String, String)> {
+    // The first change, the quiet bound's, is left out, so its seconds count for nothing.
+    quiet_record(name, 0).into_iter().skip(1).collect()
+}
+
+/// How long a start of [`Tester::ends_on_the_kernel_s_own_halts`] may take to end: its own checks, a stop line's few
+/// settling seconds, and room to spare, well under the record's quiet bound (TASKS item 378).
+const HALT_BOUND: Duration = Duration::from_secs(30);
 
 /// The change that sets QEMU's template aside in the start file `name`, in that file's own form, so that it takes the
 /// package's one store as it does for a QEMU that has no template (TASKS item 389).
@@ -969,11 +1495,17 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_without_smap()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.ends_on_the_kernel_s_own_halts()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.quotes_its_last_line_as_text()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.ends_a_qemu_that_does_not_quit()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.takes_the_number_file_as_data()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; a record's last line with the special characters of sh and cmd.exe was said as text, whole and cut, and made no file and ran nothing; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -1003,6 +1535,18 @@ impl Tester<'_> {
     /// with `first`, where there is one, first in `PATH`: the folder of a stand-in for QEMU ([`stand_in`]), or of
     /// programs that must not run ([`Tester::quotes_its_last_line_as_text`]).
     fn begin(&self, options: &[&str], window: bool, first: Option<&Path>) -> Result<Start> {
+        self.begin_with(options, window, first, &[])
+    }
+
+    /// As [`Tester::begin`], with each of `variables` in the start's environment (TASKS item 399: role 16's R1, whose
+    /// control gives the start a `pid` that is not its QEMU's).
+    fn begin_with(
+        &self,
+        options: &[&str],
+        window: bool,
+        first: Option<&Path>,
+        variables: &[(String, String)],
+    ) -> Result<Start> {
         // Never an earlier start's record.
         let record = self.folder.join(LOG);
         let words = File::create(&self.said).map_err(|e| format!("the start's words: {e}"))?;
@@ -1015,6 +1559,7 @@ impl Tester<'_> {
             let paths = std::iter::once(bin.to_path_buf()).chain(env::split_paths(&path));
             command.env("PATH", env::join_paths(paths).map_err(|e| e.to_string())?);
         }
+        command.envs(variables.iter().cloned());
         if !window {
             command.arg("--headless");
         }
@@ -1672,6 +2217,72 @@ impl Tester<'_> {
         )
     }
 
+    /// TASKS item 378: the kernel's two halts that named no stop line before end a start without a window by
+    /// themselves, a few seconds after the line, with their rows. Relocations that the loader did not apply have the
+    /// rows of what the loader handed the kernel; a kernel off its boot flow has a fault's rows, said as its line. No
+    /// QEMU option reaches either, so each is planted in the record the start reads, which the start file keeps while
+    /// QEMU writes its own into `run` ([`kept_record`]). The record's quiet bound stays as it is, so a start that ends
+    /// within [`HALT_BOUND`] was ended by the stop line. Neither makes a file beside the package's.
+    fn ends_on_the_kernel_s_own_halts(&self) -> Result {
+        self.with_start_file(&kept_record(START_FILE), || {
+            for (line, said, reason) in [
+                (
+                    framekernel::report::RELOCATIONS_NOT_APPLIED.trim_end(),
+                    "invalid image: relocations not applied",
+                    "it could not use what its loader\nhanded it.",
+                ),
+                (
+                    package::STOP_BOOT_FLOW,
+                    "the kernel did not start on the boot flow",
+                    "it stopped on an error in its own\ncode.",
+                ),
+            ] {
+                let record = self.folder.join(LOG);
+                fs::write(
+                    &record,
+                    format!("{}firmware\r\n{line}\r\n", package::STOPS.loader_prefix),
+                )
+                .map_err(|e| format!("{}: {e}", record.display()))?;
+                let before = files_beside(&self.folder)?;
+                let what = format!("a record whose last line is the kernel's halt: {said}");
+                println!("xtask: package-test: starting the package: {what}");
+                let mut start = self.start(&[])?;
+                let ended = start.ends().and_then(|status| {
+                    if status.code() != Some(1) {
+                        return Err(format!(
+                            "it ended with {status}, and not as a start that stopped early"
+                        ));
+                    }
+                    let took = start.began.elapsed();
+                    if took > HALT_BOUND {
+                        return Err(format!(
+                            "it took {:.1} s, so the record's quiet ended it, and not the stop line",
+                            took.as_secs_f64()
+                        ));
+                    }
+                    let words = start.words();
+                    let row = format!("says:\n  {said}\n");
+                    for wanted in [reason, row.as_str()] {
+                        if !words.contains(wanted) {
+                            return Err(format!("it did not say {wanted:?}"));
+                        }
+                    }
+                    let after = files_beside(&self.folder)?;
+                    if let Some(made) = after.iter().find(|path| !before.contains(path)) {
+                        return Err(format!("it made a file: {}", made.display()));
+                    }
+                    start.left_nothing("it ended by itself")
+                });
+                ended.map_err(|e| start.failed(e))?;
+                println!(
+                    "xtask: package-test: {what}: it ended by itself in {:.1} s and said its rows",
+                    start.began.elapsed().as_secs_f64()
+                );
+            }
+            Ok(())
+        })
+    }
+
     /// TASKS item 373: in a window, a processor that the loader refuses before the system starts keeps the loader's
     /// reason on the screen, and the firmware never comes back after it. [`HELD`] after the refusal, the record has
     /// the loader's two closing lines and none of the firmware's after-return lines, the terminal has none of the
@@ -1771,69 +2382,409 @@ impl Tester<'_> {
         Ok(())
     }
 
-    /// The Founder session's condition on TASKS item 374: the record's last line of the system's own, which the start
-    /// file quotes where nothing new came in the record for its bound, is only text to it. A line with the special
-    /// characters of `sh` and of `cmd.exe` ([`SPECIAL`]) is said as it is, two spaces in, and a longer one with quotes
-    /// ([`SPECIAL_CUT`]) as cut by the rows' rule. Neither makes a file beside the package's, and neither runs a
-    /// program: one for each letter, first in `PATH` ([`letters`]), must not run. The start file is changed for this
-    /// alone ([`quiet_record`]). On Windows it is `start.cmd`, whose quoting nothing else shows.
+    /// The Founder session's condition on TASKS item 374, and TASKS item 392 (SF-48): every line of the record that the
+    /// start file says is only text to it ([`planted_records`]): a finished start's, each stop's, and the quiet
+    /// ending's, whole ([`SPECIAL`]) and cut ([`SPECIAL_CUT`]), with the special characters of `sh` and of `cmd.exe`
+    /// in it ([`SPECIAL_EVERY`]). None makes a file beside the package's, and none runs a program: one for each
+    /// letter, first in `PATH` ([`letters`]), must not run. Each start ends by itself with its own status. On Windows
+    /// the quiet ending with [`SPECIAL`] whole is made ten times (12 and 12a). Each start must end within
+    /// [`REPEAT_BOUND`]. Every start is made, and the failures are reported together. The start file is changed for this alone
+    /// ([`quiet_record`]). On Windows it is `start.cmd`, whose quoting nothing else shows.
     fn quotes_its_last_line_as_text(&self) -> Result {
         let programs = self.said.with_file_name("letters");
         let marks = self.said.with_file_name("letters-ran");
-        self.with_start_file(&quiet_record(START_FILE), || {
-            for (how, line) in [("whole", SPECIAL), ("cut", SPECIAL_CUT)] {
-                letters(&programs, &marks)?;
-                let written = format!("{}{line}", package::STOPS.kernel_prefix);
-                let said = if written.len() > FAULT_WIDTH {
-                    format!("{}...", &written[..FAULT_WIDTH - 3])
+        let mut starts = Vec::new();
+        for planted in planted_records() {
+            let times = if planted.number == "12" {
+                QUIET_REPEATS
+            } else {
+                1
+            };
+            for again in 0..times {
+                let mut one = planted.clone();
+                if again > 0 {
+                    one.number = format!("12a.{again}");
+                }
+                starts.push(one);
+            }
+        }
+        if cfg!(windows) {
+            match code_page() {
+                Some(page) => println!(
+                    "xtask: package-test: cmd.exe reads the record in code page {page} here (TASKS item 385)"
+                ),
+                None => println!(
+                    "xtask: package-test: cmd.exe's code page here is not known (TASKS item 385)"
+                ),
+            }
+        }
+        // The starts whose QEMU did not act on `quit`, and which the start file made quit, counted apart from those whose
+        // QEMU left by itself, so that W1's rate shows in every run (role 16's QE7 on TASKS item 399).
+        let mut made_quit = 0;
+        let made = self.folder.join(RUN_FOLDER).join("made-quit");
+        let failed: Vec<String> = starts
+            .iter()
+            .filter_map(|planted| {
+                let said = self.says_as_text(planted, &programs, &marks);
+                if made.exists() {
+                    made_quit += 1;
+                }
+                said.err()
+                    .map(|error| format!("{} ({}): {error}", planted.number, planted.what))
+            })
+            .collect();
+        println!(
+            "xtask: package-test: QEMU made to quit by the start file: {made_quit} of {} starts (TASKS item 399)",
+            starts.len()
+        );
+        if failed.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "{} of {} starts failed:\n{}",
+            failed.len(),
+            starts.len(),
+            failed.join("\n")
+        ))
+    }
+
+    /// One start of [`Tester::quotes_its_last_line_as_text`] with `planted`'s record (TASKS item 392). It prints its
+    /// time and how it ended, which of the start file's marks of its end `run` holds, and the size of what QEMU said;
+    /// and, for a start stopped at its bound, what ran beneath it, by image (role 16's S1). So a stall is placed by
+    /// what was there, never by what the start file had not yet said.
+    fn says_as_text(&self, planted: &PlantedRecord, programs: &Path, marks: &Path) -> Result {
+        // Where QEMU must not act on `quit`, its monitor is taken from it (TASKS item 399).
+        let changes: Vec<(String, String)> = quiet_record(START_FILE, planted.quiet)
+            .into_iter()
+            .map(|(from, to)| {
+                if planted.quits {
+                    (from, to)
                 } else {
-                    written.clone()
-                };
-                let record = self.folder.join(LOG);
-                fs::write(
-                    &record,
-                    format!("{}firmware\r\n{written}\r\n", package::STOPS.loader_prefix),
-                )
+                    (from, to.replace("-monitor stdio", "-monitor none"))
+                }
+            })
+            .collect();
+        self.with_start_file(&changes, || {
+            letters(programs, marks)?;
+            let record = self.folder.join(LOG);
+            fs::write(&record, &planted.record)
                 .map_err(|e| format!("{}: {e}", record.display()))?;
-                let before = files_beside(&self.folder)?;
-                let what = format!(
-                    "a record whose last line has the special characters of sh and cmd.exe, {how}"
-                );
-                println!("xtask: package-test: starting the package: {what}");
-                let mut start = self.begin(&[], false, Some(&programs))?;
-                let ended = start.ends().and_then(|status| {
-                    if status.code() != Some(1) {
-                        return Err(format!(
-                            "it ended with {status}, and not as a start that stopped early"
+            let before = files_beside(&self.folder)?;
+            println!(
+                "xtask: package-test: starting the package: {} {}",
+                planted.number, planted.what
+            );
+            let variables: Vec<(String, String)> = planted
+                .pid
+                .map(|pid| ("pid".to_owned(), pid.to_string()))
+                .into_iter()
+                .collect();
+            let mut start = self.begin_with(&[], false, Some(programs), &variables)?;
+            let ended = if planted.quits {
+                start.ends_within(REPEAT_BOUND)
+            } else {
+                start.ends_within_looking(REPEAT_BOUND)
+            };
+            let seconds = start.began.elapsed().as_secs_f64();
+            let mut faults = Vec::new();
+            let how = match ended {
+                Ok(status) => {
+                    if status.code() != Some(planted.status) {
+                        faults.push(format!(
+                            "it ended with {status}, and not with {}",
+                            planted.status
                         ));
                     }
-                    let rows = format!("The last line it wrote there was:\n  {said}\nPlease keep ");
-                    if !start.words().contains(&rows) {
-                        return Err(format!("it did not say {rows:?}"));
+                    // The rows, each beginning after the one before it begins: two rows may share the line's end
+                    // between them.
+                    let words = start.words();
+                    let mut from = 0;
+                    for row in &planted.rows {
+                        match words[from..].find(row.as_str()) {
+                            Some(at) => from += at + 1,
+                            None => faults.push(format!(
+                                "it did not say {row:?} after the rows before it"
+                            )),
+                        }
                     }
-                    let mut ran = Vec::new();
-                    for entry in fs::read_dir(&marks).map_err(|e| format!("{}: {e}", marks.display()))? {
-                        let entry = entry.map_err(|e| format!("{}: {e}", marks.display()))?;
-                        ran.push(entry.file_name().to_string_lossy().into_owned());
+                    if !planted.quits && words.contains("QEMU stopped with an error") {
+                        faults.push(
+                            "it said that QEMU stopped with an error, where the start file made it quit"
+                                .into(),
+                        );
                     }
-                    if !ran.is_empty() {
-                        ran.sort();
-                        return Err(format!("the line ran the programs {}", ran.join(", ")));
+                    if let Err(left) = start.left_nothing("it ended by itself") {
+                        faults.push(left);
                     }
-                    let after = files_beside(&self.folder)?;
-                    if let Some(made) = after.iter().find(|path| !before.contains(path)) {
-                        return Err(format!("the line made a file: {}", made.display()));
+                    format!("it ended by itself with {status}")
+                }
+                Err(error) => {
+                    let pid = start.pid;
+                    let seen = process_tree::beneath(pid).and_then(|mut pids| {
+                        pids.push(pid);
+                        system::commands(&pids)
+                    });
+                    let running = match &seen {
+                        Ok(found) => images(found),
+                        Err(e) => format!("not known: {e}"),
+                    };
+                    let how = format!("it was stopped ({error}), with {running} running");
+                    faults.push(start.failed(error));
+                    // The start file and all beneath it end here, as package-test ends any start it gives up on, as
+                    // it did in job 155732558716: when the start is dropped.
+                    drop(start);
+                    // Then nothing of it may be left (lane C's plan r3, §3): each process seen beneath it, by its
+                    // number and its command line, since a number may be another process's by now.
+                    match seen {
+                        Ok(seen) => {
+                            let pids: Vec<u32> = seen.iter().map(|(pid, _)| *pid).collect();
+                            let mut left = Vec::new();
+                            for _ in 0..50 {
+                                match system::commands(&pids) {
+                                    Ok(found) => left = found,
+                                    Err(e) => {
+                                        faults.push(format!("what was left of it is not known: {e}"));
+                                        left.clear();
+                                        break;
+                                    }
+                                }
+                                left.retain(|one| seen.contains(one));
+                                if left.is_empty() {
+                                    break;
+                                }
+                                thread::sleep(Duration::from_millis(200));
+                            }
+                            if !left.is_empty() {
+                                faults.push(format!(
+                                    "it was stopped, and 10 s later this was still running: {}",
+                                    images(&left)
+                                ));
+                            }
+                        }
+                        Err(_) => faults.push(
+                            "what ran beneath it was not known, so nothing could be found left of it".into(),
+                        ),
                     }
-                    start.left_nothing("it ended by itself")
-                });
-                ended.map_err(|e| start.failed(e))?;
+                    how
+                }
+            };
+            let run = self.folder.join(RUN_FOLDER);
+            let flags: Vec<&str> = [
+                "quiet",
+                "asked",
+                "status",
+                "ended",
+                "made-quit",
+                "ended-nothing",
+                "refused",
+            ]
+            .into_iter()
+            .filter(|name| run.join(name).exists())
+            .collect();
+            // Where QEMU did not act on `quit`, the start file ended it itself, and says so in run's flags; and where it
+            // did not, which of its checks refused QEMU's number file, and what that file held (TASKS item 399).
+            if !planted.quits {
+                for (flag, wanted) in [("ended", true), ("made-quit", true), ("ended-nothing", false)] {
+                    if flags.contains(&flag) != wanted {
+                        faults.push(format!(
+                            "{RUN_FOLDER} {} {flag}",
+                            if wanted { "has no" } else { "has" }
+                        ));
+                    }
+                }
+                if !flags.contains(&"made-quit") {
+                    let reason = fs::read_to_string(run.join("refused"))
+                        .map_or_else(|_| "no reason was left".to_owned(), |reason| reason.trim_end().to_owned());
+                    let number = fs::read(run.join("qemu.pid"))
+                        .map_or_else(|e| format!("not read: {e}"), |bytes| hex(&bytes));
+                    faults.push(format!(
+                        "the start file did not end its QEMU: {reason}; {RUN_FOLDER}\\qemu.pid held {number}"
+                    ));
+                }
+            }
+            let said = fs::metadata(run.join("qemu-said.txt")).map_or(0, |file| file.len());
+            let mut ran = Vec::new();
+            for entry in fs::read_dir(marks).map_err(|e| format!("{}: {e}", marks.display()))? {
+                let entry = entry.map_err(|e| format!("{}: {e}", marks.display()))?;
+                ran.push(entry.file_name().to_string_lossy().into_owned());
+            }
+            if !ran.is_empty() {
+                ran.sort();
+                faults.push(format!("the line ran the programs {}", ran.join(", ")));
+            }
+            let after = files_beside(&self.folder)?;
+            if let Some(made) = after.iter().find(|path| !before.contains(path)) {
+                faults.push(format!("the line made a file: {}", made.display()));
+            }
+            let flags = if flags.is_empty() {
+                "none of its flags".to_owned()
+            } else {
+                flags.join(", ")
+            };
+            println!(
+                "xtask: package-test: {} {}: {seconds:.1} s; {how}; {RUN_FOLDER} has {flags}; qemu-said.txt has {said} bytes",
+                planted.number, planted.what
+            );
+            if faults.is_empty() {
+                Ok(())
+            } else {
+                Err(faults.join("; "))
+            }
+        })
+    }
+
+    /// TASKS item 399 (W1), with role 16's QE6: on Windows, a QEMU that does not act on `quit` is ended by the start
+    /// file itself, by its own number, [`alpha_package::launcher::END_WAIT_SECONDS`] seconds after it was asked; the
+    /// start ends by itself, and says so before the quiet ending's rows. Its monitor is taken from it, which makes W1
+    /// certain. A QEMU of another's, the decoy, idle and with no guest, runs beside it throughout, and its number is in
+    /// the start's environment as `pid` (R1's control): it must still run after. `start.sh` never asks QEMU to quit, so
+    /// the case is Windows's alone.
+    fn ends_a_qemu_that_does_not_quit(&self) -> Result {
+        if !cfg!(windows) {
+            println!(
+                "xtask: package-test: not run: a QEMU that does not quit when asked, which start.sh never asks (TASKS item 399)"
+            );
+            return Ok(());
+        }
+        let qemu = qemu_the_start_file_takes()?;
+        let mut decoy = Command::new(&qemu)
+            .args([
+                "-nodefaults",
+                "-machine",
+                "none",
+                "-display",
+                "none",
+                "-monitor",
+                "none",
+                "-S",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("the decoy, {}: {e}", qemu.display()))?;
+        let stops = package::STOPS;
+        let written = format!("{}{SPECIAL}", stops.kernel_prefix);
+        let planted = PlantedRecord {
+            number: "W1".into(),
+            what:
+                "a QEMU that does not quit when asked, beside a QEMU of another's (TASKS item 399)"
+                    .into(),
+            record: format!("{}firmware\r\n{written}\r\n", stops.loader_prefix),
+            rows: vec![
+                format!(
+                    "QEMU did not quit when asked, so after {} seconds the start file made it quit.\n",
+                    alpha_package::launcher::END_WAIT_SECONDS
+                ),
+                format!(
+                    "The last line it wrote there was:\n  {}\nPlease keep ",
+                    fault_cut(&written)
+                ),
+            ],
+            status: 1,
+            quiet: 3,
+            quits: false,
+            pid: Some(decoy.id()),
+        };
+        let programs = self.said.with_file_name("letters");
+        let marks = self.said.with_file_name("letters-ran");
+        let said = self.says_as_text(&planted, &programs, &marks);
+        let running = matches!(decoy.try_wait(), Ok(None));
+        decoy.kill().ok();
+        decoy.wait().ok();
+        said?;
+        if !running {
+            return Err(
+                "the start file ended the QEMU of another's, whose number it was given as pid"
+                    .into(),
+            );
+        }
+        println!(
+            "xtask: package-test: W1: the start file ended its own QEMU by its number, and left the QEMU of another's running"
+        );
+        Ok(())
+    }
+
+    /// TASKS item 399, QE3 with role 16's segment A (`csa-t399-qe3-segment-a-contingency-2026-12-20.md`, 29618ede…,
+    /// adopted): on Windows, a number file is taken by the packaged `start.cmd`'s own lines, cut from it at their marks
+    /// ([`number_lines`]) and run by `cmd.exe` with no QEMU: the check and the take, then the file's own end where they
+    /// refuse. The end that runs `taskkill` is never among them. Each planted file ([`NUMBER_FILES`]) is taken as exactly
+    /// `12345`, or refused with its reason, its row said and `run\ended-nothing` left; and each is printed with what came
+    /// of it, so that anything but digits taken shows by name.
+    fn takes_the_number_file_as_data(&self) -> Result {
+        if !cfg!(windows) {
+            println!(
+                "xtask: package-test: not run: the start file's own lines on a number file, which only start.cmd has (TASKS item 399)"
+            );
+            return Ok(());
+        }
+        let file = String::from_utf8(read_file(&self.folder.join(START_FILE))?)
+            .map_err(|e| e.to_string())?;
+        let step = number_step(&file)?;
+        // The step runs the start file's own lines, byte for byte; its control, a copy one byte off, is caught.
+        shipping_lines_in(&step, &file)?;
+        let off = step.replacen(" leq 12 ", " leq 13 ", 1);
+        if off == step || shipping_lines_in(&off, &file).is_ok() {
+            return Err(
+                "the check that the step runs the start file's own lines missed a byte".into(),
+            );
+        }
+        let base = self.said.with_file_name("number-files");
+        if base.exists() {
+            fs::remove_dir_all(&base).map_err(|e| format!("{}: {e}", base.display()))?;
+        }
+        let mut faults = Vec::new();
+        for (at, (name, bytes, wanted)) in NUMBER_FILES.iter().enumerate() {
+            let came = number_taken(&base.join(at.to_string()), &step, bytes)?;
+            let what = match (&came.taken, &came.refused) {
+                (Some(value), _) => format!("taken as {value:?}"),
+                (None, Some(reason)) => format!("refused, {reason}"),
+                (None, None) => "neither taken nor refused".to_owned(),
+            };
+            println!(
+                "xtask: package-test: the number file {name} ({}): {what}",
+                hex(bytes)
+            );
+            if let Some(value) = &came.taken
+                && !value.bytes().all(|byte| byte.is_ascii_digit())
+            {
+                faults.push(format!(
+                    "STOP: {name}: what would reach taskkill is not digits alone: {value:?}"
+                ));
+            }
+            let refused = came.taken.is_none()
+                && came.refused.is_some()
+                && came.nothing
+                && came.said
+                && !came.made_quit;
+            let taken = came.taken.as_deref() == Some("12345")
+                && came.refused.is_none()
+                && !came.nothing
+                && !came.made_quit;
+            let right = match wanted {
+                Wanted::Taken => taken,
+                Wanted::Refused => refused,
+                Wanted::Limit => refused || taken,
+            };
+            if !right {
+                faults.push(format!("{name}: {what}"));
+            }
+            if matches!(wanted, Wanted::Limit) && taken {
                 println!(
-                    "xtask: package-test: {what}: it ended by itself in {:.1} s, said the line as text, made no file and ran nothing",
-                    start.began.elapsed().as_secs_f64()
+                    "xtask: package-test: a named limit, as the Founder session ruled: for /f took {name} as digits alone"
                 );
             }
-            Ok(())
-        })
+        }
+        if faults.is_empty() {
+            println!(
+                "xtask: package-test: the start file's own lines took each number file as data, or refused it, as they must"
+            );
+            return Ok(());
+        }
+        Err(format!(
+            "the start file's own lines took a number file wrongly:\n{}",
+            faults.join("\n")
+        ))
     }
 
     /// Runs `then` with the start file that this computer runs ([`START_FILE`]) changed as `changes` say, each of them
@@ -1977,6 +2928,41 @@ impl Start {
                 return Ok(status);
             }
             self.in_time()?;
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Waits for its end, for at most `bound` from its beginning (TASKS item 392): a start not over by then fails here,
+    /// before [`Start::in_time`]'s bound for every start.
+    fn ends_within(&mut self, bound: Duration) -> Result<ExitStatus> {
+        loop {
+            if let Some(status) = self.ended()? {
+                return Ok(status);
+            }
+            if self.began.elapsed() >= bound {
+                return Err(format!("it had not ended after {} s", bound.as_secs()));
+            }
+            self.in_time()?;
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// As [`Start::ends_within`], and looking each second at what runs beneath it ([`Start::look`]), so that
+    /// [`Start::left_nothing`] knows this start's own QEMU afterwards (TASKS item 399, role 16's QE6).
+    fn ends_within_looking(&mut self, bound: Duration) -> Result<ExitStatus> {
+        let mut looked: Option<Instant> = None;
+        loop {
+            if let Some(status) = self.ended()? {
+                return Ok(status);
+            }
+            if self.began.elapsed() >= bound {
+                return Err(format!("it had not ended after {} s", bound.as_secs()));
+            }
+            self.in_time()?;
+            if looked.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
+                self.look()?;
+                looked = Some(Instant::now());
+            }
             thread::sleep(Duration::from_millis(100));
         }
     }
@@ -3113,6 +4099,45 @@ mod tests {
         assert!(!one.contains("apart from the boot flow's"));
     }
 
+    /// The rule of [`nobody_who_is_asked_to_report_hears_that_nothing_is_wrong`] for the start file `name` whose text is
+    /// `text`: each of `refused` is in it once, as it is; and of its other lines outside comments, those with a calming
+    /// word are exactly two: the guard `asks`, and then the late timer's row.
+    fn calm_only_behind_the_result(
+        name: &str,
+        text: &str,
+        remark: &str,
+        asks: &str,
+        refused: &[String; 2],
+    ) -> Result<()> {
+        let printed: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with(remark))
+            .collect();
+        // Each of them is in the file once, as it is, and no other line goes with it.
+        for line in refused {
+            let found = printed
+                .iter()
+                .filter(|printed| printed.trim() == line.as_str())
+                .count();
+            if found != 1 {
+                return Err(format!("{name}: {line}"));
+            }
+        }
+        let printed: Vec<&str> = printed
+            .into_iter()
+            .filter(|printed| !refused.iter().any(|line| printed.trim() == line.as_str()))
+            .collect();
+        let printed = printed.join("\n");
+        let calm = calming(&printed);
+        if matches!(calm.as_slice(), [first, line]
+            if first.trim() == asks && line.contains(SLOW.trim_end()))
+        {
+            Ok(())
+        } else {
+            Err(format!("{name}: {calm:?}"))
+        }
+    }
+
     /// No start whose result is no good one says that nothing is wrong, on neither screen. Of everything that the start
     /// files can print, one sentence says so (the other line with such a word prints nothing: it asks for the end of a
     /// good result), and they say that one behind the result alone, where it is one of the two good ones (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`). The last page says "expected" in prose only
@@ -3126,6 +4151,19 @@ mod tests {
         let (passed, expected) = (&texts.passed, &texts.expected);
         let (system, wrong) = (&texts.name, &texts.timer_wrong);
         let words = wrong.trim_start_matches(": ");
+        // start.cmd compares the record's text under delayed expansion (TASKS item 392): its guard's per cent form is one
+        // of SF-48's sites, which `no_record_text_is_percent_expanded` in alpha-package forbids.
+        let cmd_asks = format!("if \"!result:*{expected}=!\"==\"\" goto late");
+        let cmd_refused = [
+            // A condition that prints nothing.
+            format!(
+                "\"%system%\\findstr.exe\" /l /c:\"{wrong}\" {LOG} >nul 2>nul && goto refused_timer"
+            ),
+            // A quote of the kernel's failure word.
+            format!(
+                "echo It ended before {system} had finished. Its record, {LOG}, says \"{words}\"."
+            ),
+        ];
         for (name, remark, asks, refused) in [
             (
                 "start.sh",
@@ -3138,45 +4176,44 @@ mod tests {
                     format!("say \"$ended Its record, {LOG}, says \\\"{words}\\\".\" \\"),
                 ],
             ),
-            (
-                "start.cmd",
-                "rem ",
-                format!("if \"%result:*{expected}=%\"==\"\" goto late"),
-                [
-                    // A condition that prints nothing.
-                    format!(
-                        "\"%system%\\findstr.exe\" /l /c:\"{wrong}\" {LOG} >nul 2>nul && goto refused_timer"
-                    ),
-                    // A quote of the kernel's failure word.
-                    format!(
-                        "echo It ended before {system} had finished. Its record, {LOG}, says \"{words}\"."
-                    ),
-                ],
-            ),
+            ("start.cmd", "rem ", cmd_asks.clone(), cmd_refused.clone()),
         ] {
             let file = files.iter().find(|file| file.name == name).unwrap();
             let text = String::from_utf8_lossy(&file.bytes);
-            let printed: Vec<&str> = text
-                .lines()
-                .filter(|line| !line.trim_start().starts_with(remark))
-                .collect();
-            // Each of them is in the file once, as it is, and no other line goes with it.
-            for line in &refused {
-                let found = printed
-                    .iter()
-                    .filter(|printed| printed.trim() == line.as_str());
-                assert_eq!(found.count(), 1, "{name}: {line}");
+            if let Err(e) = calm_only_behind_the_result(name, &text, remark, &asks, &refused) {
+                panic!("{e}");
             }
-            let printed: Vec<&str> = printed
-                .into_iter()
-                .filter(|printed| !refused.iter().any(|line| printed.trim() == line.as_str()))
-                .collect();
-            let printed = printed.join("\n");
-            let calm = calming(&printed);
+        }
+        // Its control (TASKS item 392): start.cmd with the late row also where a start ended early, and with its guard
+        // back in the per cent form, each fails the rule at its calming lines, so the pin takes nothing broader.
+        let cmd = files.iter().find(|file| file.name == "start.cmd").unwrap();
+        let cmd = String::from_utf8_lossy(&cmd.bytes).replace("\r\n", "\n");
+        let guard = format!("{cmd_asks}\n");
+        let late = cmd
+            .lines()
+            .find(|line| line.contains(SLOW.trim_end()))
+            .map(|line| format!("{line}\n"))
+            .expect("start.cmd's late row");
+        for (what, copy) in [
+            (
+                "with the late row where a start ended early",
+                cmd.replacen("\n:told_early\n", &format!("\n{late}:told_early\n"), 1),
+            ),
+            (
+                "with its guard in the per cent form",
+                cmd.replacen(
+                    &guard,
+                    &format!("if \"%result:*{expected}=%\"==\"\" goto late\n"),
+                    1,
+                ),
+            ),
+        ] {
+            assert_ne!(copy, cmd, "{what}: the plant changed nothing");
+            let held =
+                calm_only_behind_the_result("start.cmd", &copy, "rem ", &cmd_asks, &cmd_refused);
             assert!(
-                matches!(calm.as_slice(), [first, line]
-                    if first.trim() == asks && line.contains(SLOW.trim_end())),
-                "{name}: {calm:?}"
+                held.is_err_and(|e| e.starts_with("start.cmd: [")),
+                "the control missed start.cmd {what}"
             );
         }
 

@@ -274,8 +274,8 @@ In a window, closing it gave the right rows. The record's last line had the reas
 | The processor lacks what the system needs (E3) | `: CPU baseline failed` |
 | The processor, refused by the loader before the system starts (TASKS item 22) | `; the kernel is not started`, the end of the loader's line, which names what is missing after `missing:` as the system's does |
 | The system cannot keep itself from user pages: the processor lacks SMEP or SMAP, or a test of that protection failed (TASKS item 374) | `intuence-kernel: supervisor protection from user pages is not in force`. Where the processor lacks one, the line before it is `intuence-kernel: SMEP false, SMAP true: supervisor isolation from user pages incomplete`, with each `true` or `false` |
-| A fault in the system's own code | `intuence-kernel: panic: `, and an exception's `intuence-kernel: rsp ` |
-| The memory map, or the start-up information, that the loader handed it could not be used | `intuence-kernel: the memory map needs more page tables than can be counted`, `intuence-kernel: no usable region can hold the `, `intuence-kernel: frame allocator: TooManyReserved`, `intuence-kernel: frame allocator: BitmapTooSmall`, `intuence-kernel: invalid boot info: ` |
+| A fault in the system's own code | `intuence-kernel: panic: `, and an exception's `intuence-kernel: rsp `. A halt with no place to name, said whole as its row (TASKS item 378): `intuence-kernel: the kernel did not start on the boot flow` |
+| The memory map, or the start-up information, that the loader handed it could not be used | `intuence-kernel: the memory map needs more page tables than can be counted`, `intuence-kernel: no usable region can hold the `, `intuence-kernel: frame allocator: TooManyReserved`, `intuence-kernel: frame allocator: BitmapTooSmall`, `intuence-kernel: invalid boot info: `, and the kernel's image whose relocations the loader did not apply, `intuence-kernel: invalid image: ` (TASKS item 378) |
 | The loader refused the kernel | `intuence-boot: kernel rejected` |
 | A fault in the loader's own code | `intuence-boot: panic: ` |
 
@@ -287,7 +287,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **On this Mac,** an Apple M1 Max with QEMU 11.1.3's software processor, it was 7 seconds, against the 2 minutes.
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
-- **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
+- **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. So it does after TASKS item 378's two halts, an image whose relocations were not applied and a kernel off its boot flow: both come before the system has a screen. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
 - **Ctrl+C,** in start.sh, without a window as in a full screen: the result, if the start had one, or else "Stopped." and the rows below. Its status is 130. start.cmd is written to do the same, and has never been run on Windows.
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
@@ -392,6 +392,20 @@ Ctrl+C without a window, where the record gives no reason:
 Stopped.
 It had not finished. Its record, intuence-log.txt, says how far it came.
 ```
+
+Windows only, without a window: QEMU did not quit when the start file asked it to (TASKS item 399). The start file waits 15 seconds for it, and then ends that one QEMU itself, by the number QEMU wrote in `run\qemu.pid`, and never another program. This row comes, on the error output, before the rows above for how the start ended (the HCI Architect's words):
+
+```
+QEMU did not quit when asked, so after 15 seconds the start file made it quit.
+```
+
+Where it could not end it, it says so in this row, and the start waits for Ctrl+C, which then gives "Stopped." and the rows above:
+
+```
+QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
+```
+
+`start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
 
 **The first row of a start without a window:** "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C."
 
@@ -539,7 +553,7 @@ In the owner's full screen the page stayed small in the middle, with the file be
 
 - **Stopped before Enter:** `Stopped. Intuence Operating System was not started.` Every refusal ends in the same words.
 - **Control+C once the screen is filled:** the result, as after closing the window. If the system had not finished: `Stopped.`, and under it the three lines that follow a closed window, which ask whether something went wrong and for the record. `Stopped.` and `Stopped. Intuence Operating System was not started.` must stay different, because only the second one says that nothing was started.
-- **The normal start on a Mac,** in place of the View menu's line: `To see it fill your screen, close that window and start it again, with --full-screen after start.sh.` and `Please do not click its green button: it does not make the page larger, and it hides the window's buttons.` Whoever presses the green button no longer sees the terminal, and has to know it before. The line is a request alone and names no way back, since nobody has shown one from there (the Founder session, 2026-12-05). The HCI Architect would give one as soon as it has been seen to work: Command and Tab back to the terminal, and then Control and C.
+- **The normal start on a Mac,** in place of the View menu's line: `To see it fill your screen, close that window and start it again, with --full-screen after start.sh.`, `It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides.` (TASKS item 387, in the HCI Architect's words) and `Please do not click its green button: it does not make the page larger, and it hides the window's buttons.` Whoever presses the green button no longer sees the terminal, and has to know it before. The line is a request alone and names no way back, since nobody has shown one from there (the Founder session, 2026-12-05). The HCI Architect would give one as soon as it has been seen to work: Command and Tab back to the terminal, and then Control and C.
 - **Where no screen can be filled,** one sentence each, which says what to do:
   - with `--headless`: `Please leave one out: --full-screen fills the screen, and --headless has no window.`
   - in another window than the Mac's: `Please start this without --full-screen, which has been tried only in QEMU's own window on a Mac.`

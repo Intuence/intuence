@@ -1159,4 +1159,376 @@ goto stopped
             1
         );
     }
+
+    /// Each `set "NAME=SOURCE"` of `line`, with its source up to the next quotation mark.
+    fn sets(line: &str) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for (at, word) in line.match_indices("set \"") {
+            let rest = &line[at + word.len()..];
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let starts = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+            if let Some(after) = rest[name.len()..].strip_prefix('=')
+                && let Some((source, _)) = after.split_once('"')
+                && starts
+            {
+                found.push((name, source.to_owned()));
+            }
+        }
+        found
+    }
+
+    /// Whether `text` has `name` between one of `before` and one of `after`, as `%name%`, `!name!` or `%name:` do.
+    fn names(text: &str, name: &str, before: &str, after: &str) -> bool {
+        before.chars().any(|open| {
+            after
+                .chars()
+                .any(|close| text.contains(&format!("{open}{name}{close}")))
+        })
+    }
+
+    /// The lines of the `start.cmd` template `template`, each comment made empty, so that the numbers stay.
+    fn code(template: &str) -> Vec<&str> {
+        template
+            .lines()
+            .map(|line| {
+                if line.trim_start().to_lowercase().starts_with("rem ") {
+                    ""
+                } else {
+                    line
+                }
+            })
+            .collect()
+    }
+
+    /// Each line of `code` that `keep` keeps, as its number and the line.
+    fn numbered(code: &[&str], keep: impl Fn(&str) -> bool) -> Vec<String> {
+        code.iter()
+            .enumerate()
+            .filter(|(_, line)| keep(line))
+            .map(|(at, line)| format!("{}: {}", at + 1, line.trim()))
+            .collect()
+    }
+
+    /// The variables of `code` that can hold the record's text (TASKS item 392, SF-48): one that a `for /f` over the
+    /// record sets, one set from such a variable, and one that a `for` over such a variable sets. It is `start.cmd`'s
+    /// half of `guest_lines2.py` (TASKS 392's HT1 list, f1601ee7…), ported.
+    fn holding_the_record(code: &[&str]) -> Vec<String> {
+        let mut held: Vec<String> = Vec::new();
+        for line in code
+            .iter()
+            .filter(|line| line.contains("@LOG@") && line.contains("for /f"))
+        {
+            for (name, source) in sets(line) {
+                if source.starts_with("%%") && !held.contains(&name) {
+                    held.push(name);
+                }
+            }
+        }
+        loop {
+            let mut more: Vec<String> = Vec::new();
+            for line in code {
+                for (name, source) in sets(line) {
+                    if held.iter().any(|one| names(&source, one, "%!", "%!:")) {
+                        more.push(name);
+                    }
+                }
+                // A `for` over a variable that holds the record's text gives its targets that text.
+                if let Some((_, rest)) = line.split_once(" in (")
+                    && let Some((over, body)) = rest.split_once(") do ")
+                    && held.iter().any(|one| names(over, one, "%!", "%!:"))
+                {
+                    for (name, source) in sets(body) {
+                        if source.starts_with("%%") {
+                            more.push(name);
+                        }
+                    }
+                }
+            }
+            more.retain(|name| !held.contains(name));
+            more.sort();
+            more.dedup();
+            if more.is_empty() {
+                break;
+            }
+            held.extend(more);
+        }
+        held
+    }
+
+    /// Each line of the `start.cmd` template `template` that expands, with `%`, a variable that can hold the record's
+    /// text (TASKS item 392, SF-48): `cmd.exe` reads such a line again once it is filled, so a `&`, `|`, `<`, `>` or `"`
+    /// of the record's would act there.
+    fn percent_expansions_of_the_record(template: &str) -> Vec<String> {
+        let code = code(template);
+        let held = holding_the_record(&code);
+        numbered(&code, |line| {
+            held.iter().any(|one| names(line, one, "%", "%:"))
+        })
+    }
+
+    /// Each line of the `start.cmd` template `template` on which a variable that can hold the record's text, as `%x%` or
+    /// as `!x!`, reaches a command line that `cmd.exe` parses again (TASKS item 392; role 16's S3 on SF-48): `call`,
+    /// which repeats percent expansion after delayed expansion; either side of a pipe, `cmd /c` and `start`, each of
+    /// which hands its line to another `cmd.exe`; and a `for /f` command string.
+    fn reparsed_lines_of_the_record(template: &str) -> Vec<String> {
+        let code = code(template);
+        let held = holding_the_record(&code);
+        let has = |text: &str| held.iter().any(|one| names(text, one, "%!", "%!:"));
+        numbered(&code, |line| {
+            let lower = line.to_lowercase();
+            let in_a_command_string = line
+                .split_once(" in ('")
+                .and_then(|(_, rest)| rest.split_once("')"))
+                .is_some_and(|(string, _)| has(string));
+            let parsed_again = lower
+                .split(['&', '|', '(', ')'])
+                .map(str::trim_start)
+                .any(|command| command.starts_with("call ") || command.starts_with("start "))
+                || line.contains('|')
+                || lower.contains("cmd /c")
+                || lower.contains("cmd.exe /c")
+                || lower.contains("cmd.exe\" /c");
+            in_a_command_string || (has(line) && parsed_again)
+        })
+    }
+
+    /// Role 16's S2 on SF-48 (`csa-t392-r3-conditions-2026-12-19.md`, c50e0a68…): one planted line of each form among
+    /// the 20 sites that `main` 446a636a's `start.cmd` had, and two that a second variable reaches. Each must be listed.
+    const PERCENT_FORMS: [(&str, &str); 8] = [
+        ("an echo", "echo   PLANTED: %verdict%"),
+        ("a set with a substring", "set \"planted_a=%verdict:~3%\""),
+        (
+            "a set with a substitution",
+            "set \"planted_b=%verdict: x=y%\"",
+        ),
+        ("an if comparison", "if \"%verdict%\"==\"x\" echo planted"),
+        (
+            "a for over (\"%x%\")",
+            "for /f \"tokens=1\" %%p in (\"%verdict%\") do set \"planted_c=%%p\"",
+        ),
+        (
+            "an endlocal & set",
+            "endlocal & set \"planted_d=%verdict%\"",
+        ),
+        (
+            "a second variable, set from !x!",
+            "echo   PLANTED: %planted_y%",
+        ),
+        (
+            "a second variable, set by a for over !x!",
+            "echo   PLANTED: %planted_z%",
+        ),
+    ];
+
+    /// The lines that give `planted_y` and `planted_z` the record's text, under delayed expansion, so are no percent sites
+    /// themselves.
+    const SECOND_VARIABLES: [&str; 2] = [
+        "set \"planted_y=!verdict!\"",
+        "for /f \"delims=\" %%p in (\"!verdict!\") do set \"planted_z=%%p\"",
+    ];
+
+    /// Role 16's S3: one planted line of each form in which the record's text, `!x!` included, reaches a line that
+    /// `cmd.exe` parses again. Each must be flagged.
+    const REPARSED_FORMS: [(&str, &str); 6] = [
+        ("a call", "call :planted !verdict!"),
+        (
+            "the left side of a pipe",
+            "echo !verdict!| \"%system%\\findstr.exe\" /l /c:\"x\"",
+        ),
+        (
+            "the right side of a pipe",
+            "echo x| \"%system%\\findstr.exe\" /l /c:\"!verdict!\"",
+        ),
+        (
+            "a for /f command string",
+            "for /f %%p in ('echo !verdict!') do rem planted",
+        ),
+        ("a cmd /c", "cmd /c echo !verdict!"),
+        ("a start", "start \"\" \"%system%\\notepad.exe\" !verdict!"),
+    ];
+
+    /// Role 16's S4: each of the 20 lines on which `main` 446a636a's `start.cmd` expanded the record's text with `%`
+    /// (TASKS 392's list, `guest-3.txt`, 546b59f5…), and the start of `package-test`'s table (`planted_records`, in
+    /// xtask's `package_test.rs`) whose record reaches it. Line 429 is reached by none.
+    const SITES: [(&str, &str); 20] = [
+        (
+            "219: set \"verdict=%verdict:~@VERDICT_LENGTH@%\"",
+            "1 and 2: every finished start",
+        ),
+        (
+            "220: set \"verdict=%verdict: proofs = checks %\"",
+            "1 and 2",
+        ),
+        (
+            "224: echo   %verdict%",
+            "2: a finished start without a result",
+        ),
+        (
+            "227: echo   %result:~@RESULT_LENGTH@%",
+            "1: a finished start with a result",
+        ),
+        ("228: set \"failed=%verdict:*; failed: =%\"", "1"),
+        (
+            "229: if not \"%failed%\"==\"%verdict%\" echo   FAILED: %failed%",
+            "1",
+        ),
+        (
+            "233: if defined parts echo   Did not work, or was not tested: %parts:~@PARTS_LENGTH@%",
+            "1",
+        ),
+        (
+            "238: echo   NOT MEASURED: %unmeasured:~@UNMEASURED_LENGTH@%",
+            "1",
+        ),
+        ("245: if \"%result:*@EXPECTED@=%\"==\"\" goto late", "1"),
+        (
+            "246: if not \"%result:~@RESULT_LENGTH@%\"==\"@PASSED@\" goto told",
+            "1, whose result is neither the whole pass nor an expected failure",
+        ),
+        (
+            "286: set \"lacks=%line:*missing:=%\"",
+            "3: the loader's processor refusal",
+        ),
+        (
+            "291: set \"lacks=%line:*missing:=%\"",
+            "4: the system's processor refusal",
+        ),
+        (
+            "312: set \"checks=%line:*@ISOLATION@: =%\"",
+            "6: the isolation stop, a check",
+        ),
+        (
+            "317: set \"checks=%line:*@REFUSED@: =%\"",
+            "7: a refused check",
+        ),
+        (
+            "404: set \"short=%short:~@TOO_LITTLE_LENGTH@%\"",
+            "14: too little memory",
+        ),
+        (
+            "405: for /f \"tokens=1\" %%f in (\"%short%\") do set \"free=%%f\"",
+            "14",
+        ),
+        ("406: set \"need=%short:*they need =%\"", "14"),
+        (
+            "407: for /f \"tokens=1\" %%n in (\"%need%\") do set \"need=%%n\"",
+            "14",
+        ),
+        (
+            "410: echo says it had too little memory: %free% MiB free as its checks began, where they need %need% MiB.",
+            "14, where free and need hold its figures alone",
+        ),
+        (
+            "429: endlocal & set \"lacks=%lacks% %~1\"",
+            "none: on its one path, the isolation stop's (5), lacks holds only the fixed names SMEP and SMAP",
+        ),
+    ];
+
+    /// TASKS item 392 (SF-48): no line of `start.cmd` expands the record's text with `%`, and none hands it to a line
+    /// that `cmd.exe` parses again. The controls come first: a copy with one planted line of each of S2's and S3's
+    /// forms must have each listed, so a search that finds only some forms fails; and every line found must be one of
+    /// the 20 that S4 maps to a start, so a new one cannot pass unmapped.
+    #[test]
+    fn no_record_text_is_percent_expanded() {
+        let template = include_str!("start.cmd");
+        let read = "do set \"verdict=%%r\"";
+        assert_eq!(template.matches(read).count(), 1);
+        let planted_lines: Vec<&str> = SECOND_VARIABLES
+            .into_iter()
+            .chain(PERCENT_FORMS.iter().map(|(_, line)| *line))
+            .chain(REPARSED_FORMS.iter().map(|(_, line)| *line))
+            .collect();
+        let mut planted: Vec<&str> = Vec::new();
+        for line in template.lines() {
+            planted.push(line);
+            if line.contains(read) {
+                planted.extend(&planted_lines);
+            }
+        }
+        let planted = planted.join("\n");
+        let found = percent_expansions_of_the_record(template);
+        let reparsed = reparsed_lines_of_the_record(template);
+        // S2's controls.
+        let found_planted = percent_expansions_of_the_record(&planted);
+        for (form, line) in PERCENT_FORMS {
+            assert!(
+                found_planted.iter().any(|one| one.ends_with(line)),
+                "S2's control missed {form}: {line}"
+            );
+        }
+        assert_eq!(
+            found_planted.len(),
+            found.len() + PERCENT_FORMS.len(),
+            "{found_planted:#?}"
+        );
+        // S3's controls.
+        let reparsed_planted = reparsed_lines_of_the_record(&planted);
+        for (form, line) in REPARSED_FORMS {
+            assert!(
+                reparsed_planted.iter().any(|one| one.ends_with(line)),
+                "S3's control missed {form}: {line}"
+            );
+        }
+        assert_eq!(
+            reparsed_planted.len(),
+            reparsed.len() + REPARSED_FORMS.len(),
+            "{reparsed_planted:#?}"
+        );
+        // S4's map.
+        for site in &found {
+            assert!(
+                SITES.iter().any(|(line, _)| line == site),
+                "S4: {site} is mapped to no start"
+            );
+        }
+        assert!(
+            reparsed.is_empty(),
+            "start.cmd hands the record's text to a line parsed again:\n{}",
+            reparsed.join("\n")
+        );
+        assert!(
+            found.is_empty(),
+            "start.cmd expands the record's text with %, {} lines:\n{}",
+            found.len(),
+            found.join("\n")
+        );
+    }
+
+    /// The lines of `script` with a `!` that is not one end of a delayed expansion, `!name…!` on one line, outside its
+    /// comments and the line that sets the printable characters (TASKS item 385).
+    fn stray_exclamation_marks(script: &str) -> Vec<String> {
+        script
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| {
+                let line = line.trim_start();
+                !line.to_lowercase().starts_with("rem ") && !line.starts_with("set \"printable=")
+            })
+            .filter(|(_, line)| {
+                let parts: Vec<&str> = line.split('!').collect();
+                parts.len().is_multiple_of(2)
+                    || parts.iter().skip(1).step_by(2).any(|inside| {
+                        !inside
+                            .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '%')
+                    })
+            })
+            .map(|(at, line)| format!("{}: {line}", at + 1))
+            .collect()
+    }
+
+    /// TASKS item 392, R7: in `start.cmd`, every `!` is one end of a delayed expansion, so no fixed word has one for
+    /// delayed expansion to eat. Its control: a planted row with one is found.
+    #[test]
+    fn every_exclamation_mark_in_the_windows_file_is_an_expansion() {
+        let script = text("start.cmd").replace("\r\n", "\n");
+        assert_eq!(stray_exclamation_marks(&script), Vec::<String>::new());
+        let planted = script.replacen("echo It ended before", "echo Hello! It ended before", 1);
+        assert_ne!(planted, script);
+        let found = stray_exclamation_marks(&planted);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].contains("Hello! It ended before"), "{found:#?}");
+    }
 }

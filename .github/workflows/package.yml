@@ -251,7 +251,10 @@ jobs:
   windows:
     name: Windows, with the QEMU that QEMU's page leads to
     runs-on: windows-2025
-    timeout-minutes: 60
+    # CONTROL ONLY, on ci-control/t392-plant, never merged (TASKS item 392): 60 minutes would cut the job before its
+    # collected failures print if most of the 40 bounded quiet starts (12 with 12a, and the arms' 30) stall for their
+    # 120 s each, 80 minutes in all. So the arms could not be read whole.
+    timeout-minutes: 120
     outputs:
       sha256: ${{ steps.package.outputs.sha256 }}
     defaults:

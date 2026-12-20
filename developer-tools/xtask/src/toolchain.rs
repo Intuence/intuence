@@ -357,6 +357,19 @@ fn bench_kernel_entries() -> Vec<String> {
     )
 }
 
+/// [`image_config`] and, for the UEFI target only, `--cfg intuence_real_computer`: the loader for a real
+/// computer, which after a refusal waits for a key or 5 minutes and goes back to the firmware (TASKS item 384).
+/// Only `real_computer::build_loader` and its Clippy run use it, into `target/real-computer`; no build for a
+/// computer gives it yet.
+pub(crate) fn real_computer_config() -> Result<Vec<String>> {
+    let mut config = image_config()?;
+    config.extend(entries_for(
+        &[UEFI_TARGET],
+        r#"["--cfg","intuence_real_computer"]"#,
+    ));
+    Ok(config)
+}
+
 /// [`image_config`] and, for the UEFI target only, the stack-measurement build of the loader
 /// (TASKS item 127): `--cfg intuence_stack_measure`, with `bench` `--cfg intuence_bench` too, and a
 /// link map written to `map` for the static chain. Only `stack_depth::build_loader` and its Clippy

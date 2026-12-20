@@ -341,6 +341,46 @@ const CONTROLS: &[Control] = &[
             line: "/// close(&mut out, &said);",
         }],
     },
+    // TASKS item 384: a real computer's key lines only after the arm past the wait (review (d),
+    // design B). The plant takes the token from `close_and_wait` and from its two callers in the
+    // library, `panic_close` and `refusal_close` (review (d2)), so the library still builds and only
+    // the doctest can catch it.
+    Control {
+        name: "key-lines-without-the-arm",
+        edits: &[
+            Edit {
+                file: ENDING,
+                from: "    said: &Said,\n    armed: &ArmedForWait,\n    keyboard: &mut impl Keyboard,\n) -> Option<Waited> {\n    let (Said(()), ArmedForWait(())) = (said, armed);\n",
+                to: "    said: &Said,\n    keyboard: &mut impl Keyboard,\n) -> Option<Waited> {\n    let Said(()) = said;\n",
+            },
+            Edit {
+                file: ENDING,
+                from: "(Some(said), Some(token), Some(keys)) => close_and_wait(out, said, token, keys),",
+                to: "(Some(said), Some(_), Some(keys)) => close_and_wait(out, said, keys),",
+            },
+            Edit {
+                file: ENDING,
+                from: "        (Some(said), Some(armed)) => {\n            out.screens_empty_row();\n            let waited = match firmware.keyboard() {\n                Some(keyboard) => close_and_wait(out, said, armed, keyboard),\n",
+                to: "        (Some(said), Some(_)) => {\n            out.screens_empty_row();\n            let waited = match firmware.keyboard() {\n                Some(keyboard) => close_and_wait(out, said, keyboard),\n",
+            },
+        ],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// close_and_wait(&mut out, &said, &mut K);",
+        }],
+    },
+    Control {
+        name: "armed-made-outside",
+        edits: &[Edit {
+            file: ENDING,
+            from: "pub struct ArmedForWait(());\n",
+            to: "pub struct ArmedForWait(pub ());\n",
+        }],
+        doctests: &[Doctest {
+            file: ENDING,
+            line: "/// let _ = intuence_boot_uefi::ending::ArmedForWait(());",
+        }],
+    },
     Control {
         name: "disarmed-made-outside",
         edits: &[Edit {

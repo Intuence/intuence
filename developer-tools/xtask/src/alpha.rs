@@ -285,10 +285,10 @@ pub(crate) fn first_page_was_there(done: &Completed) -> Result {
 /// is given, and the name the loader's line gives it. AVX2 is a SIMD feature the kernel's baseline names; BMI2 is one
 /// of the integer features the kernel is built with (CLAUDE.md §14), so the loader's refusal on it also shows that the
 /// loader runs without it.
-const REFUSED_PROCESSORS: [(&str, &str); 2] = [("-avx2", "AVX2"), ("-bmi2", "BMI2")];
+pub(crate) const REFUSED_PROCESSORS: [(&str, &str); 2] = [("-avx2", "AVX2"), ("-bmi2", "BMI2")];
 
 /// What the loader prints when it refuses a processor, up to what it lacks (`intuence_boot_uefi::baseline`).
-const LOADER_REFUSES: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing:";
+pub(crate) const LOADER_REFUSES: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing:";
 
 /// The two lines the loader writes under a refusal before it halts (ADR-0002 Amendment 9; TASKS item 373), as
 /// `intuence_boot_uefi::ending::CLOSING` has them, with no prefix. [`tests::the_closing_lines_are_the_loader_s`] holds
@@ -299,7 +299,7 @@ pub(crate) const LOADER_CLOSING: [&str; 2] = [
 ];
 
 /// How the loader's first line goes on after the product's name and version: once a start.
-const LOADER_BANNER: &str = " UEFI loader (build ";
+pub(crate) const LOADER_BANNER: &str = " UEFI loader (build ";
 
 /// What the firmware writes when it goes on after its boot option returned: its boot manager's line, and its own
 /// shell's (QA's report 8, fault 1). After the loader's refusal none may come (TASKS item 373).

@@ -174,12 +174,15 @@ fn changed_files(change: Change<'_>, git: Git<'_>) -> Result<Vec<u8>> {
     .ok_or_else(|| format!("git could not list the files changed from {from} to {head}"))
 }
 
-/// The files Verus's proofs rest on (TASKS item 149): the copy and its checks, the real code the
-/// copy is of, the job's two scripts, and the workflow that holds the job. A path that ends in `/`
-/// names the files under it.
+/// The files Verus's proofs rest on (TASKS items 149 and 382): the copies and their checks, the
+/// real code each copy is of, the job's two scripts, and the workflow that holds the job. A path
+/// that ends in `/` names the files under it.
 const VERUS_PATHS: &[&str] = &[
     "tests/verus/",
     "framekernel/frame/src/frames.rs",
+    "framekernel/src/handles.rs",
+    "framekernel/frame/src/nospec.rs",
+    "runtime/abi/src/lib.rs",
     ".github/ci/install-verus.sh",
     ".github/ci/verus.sh",
     CI,

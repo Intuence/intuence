@@ -393,6 +393,20 @@ Stopped.
 It had not finished. Its record, intuence-log.txt, says how far it came.
 ```
 
+Windows only, without a window: QEMU did not quit when the start file asked it to (TASKS item 399). The start file waits 15 seconds for it, and then ends that one QEMU itself, by the number QEMU wrote in `run\qemu.pid`, and never another program. This row comes, on the error output, before the rows above for how the start ended (the HCI Architect's words):
+
+```
+QEMU did not quit when asked, so after 15 seconds the start file made it quit.
+```
+
+Where it could not end it, it says so in this row, and the start waits for Ctrl+C, which then gives "Stopped." and the rows above:
+
+```
+QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
+```
+
+`start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
+
 **The first row of a start without a window:** "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C."
 
 **START-HERE.txt:**

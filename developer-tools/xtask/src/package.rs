@@ -702,6 +702,31 @@ mod tests {
         }
     }
 
+    /// TASKS item 392, R7: what `start.cmd` says or compares inside a block under delayed expansion has no `!`, which
+    /// that expansion would read as the end of a name: the system's name, the record's file, the result's two good
+    /// endings, the late timer's line, and the rows under the checks not measured. The stop lines are held to it above.
+    /// Its control: a planted row with one is found.
+    #[test]
+    fn what_start_cmd_says_under_delayed_expansion_has_no_exclamation_mark() {
+        let texts = texts();
+        let stray = |said: &[&str]| {
+            said.iter()
+                .find(|text| text.contains('!'))
+                .map(|text| (*text).to_owned())
+        };
+        let mut said = vec![
+            texts.name.as_str(),
+            alpha_package::contents::LOG,
+            texts.expected.as_str(),
+            texts.passed.as_str(),
+            texts.late.as_str(),
+        ];
+        said.extend(texts.unmeasured_text.iter().map(String::as_str));
+        assert_eq!(stray(&said), None);
+        said.push("It was not measured!");
+        assert_eq!(stray(&said).as_deref(), Some("It was not measured!"));
+    }
+
     /// The package's folder as [`build`] names it: the real product name, the version from `intuence-version.toml`
     /// (`intuence_version`), and a commit as git gives it, of which the name keeps 12 hex digits, as it keeps of every
     /// commit (TASKS item 389).

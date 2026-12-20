@@ -38,6 +38,11 @@ pub const QUIET_MINUTES: u32 = 2;
 /// its place, cut with "..." (TASKS item 338, the Founder session's condition 4).
 pub const FAULT_WIDTH: usize = 76;
 
+/// How many seconds `start.cmd`, without a window, waits for QEMU to quit once it has told it to, before it ends that
+/// QEMU itself by its own number (TASKS item 399): QEMU on Windows has been seen not to act on `quit`. The wait and the
+/// row that says it take this one figure.
+pub const END_WAIT_SECONDS: u32 = 15;
+
 /// The same on Windows: the folder of the installer that QEMU's download page leads to, which puts
 /// nothing in the `PATH`.
 const WINDOWS_QEMU_FOLDER: &str = r"%ProgramFiles%\qemu";
@@ -91,7 +96,8 @@ pub const PROCESSOR_NEEDS: [(&str, &str); 21] = [
 
 /// The lines of the record after which neither the system nor its loader goes on (TASKS item 338). A start without a
 /// window ends a few seconds after one of them, and the start files say why, with rows for each. Each is part of a
-/// line, as `grep -F` and `findstr /l` find it, and none has a quotation mark or a per cent sign.
+/// line, as `grep -F` and `findstr /l` find it, and none has a quotation mark, a per cent sign, or an exclamation mark,
+/// which `start.cmd` would read as an expansion where it uses one under delayed expansion (TASKS item 392).
 #[derive(Clone, Copy, Debug)]
 pub struct Stops {
     /// A check failed that the system cannot go on without (ADR-0013). The names of the checks follow it, after ": ",
@@ -322,6 +328,9 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@RESULT_LENGTH@", texts.result.len().to_string()),
         ("@PARTS_LENGTH@", texts.parts.len().to_string()),
         ("@VERDICT_LENGTH@", texts.verdict.len().to_string()),
+        ("@END_WAIT@", END_WAIT_SECONDS.to_string()),
+        // Last, so that no name after it is looked for in its characters.
+        ("@CMD_PRINTABLE@", printable_for_cmd()),
     ];
     let filled = values
         .iter()
@@ -356,6 +365,22 @@ fn layouts_for_cmd() -> String {
         "if \"%length%\"==\"{code}\" set \"store={EMPTY_STORES}\\{}\"",
         contents::empty_store(store)
     )
+}
+
+/// The line of `start.cmd` that sets `printable` to the 95 printable characters of ASCII, which alone it says the
+/// record's text in (TASKS item 385). It is read where delayed expansion is off: the per cent sign is doubled, and the
+/// quotation mark goes last, so that every other character is inside the quotes, and `set` takes the value up to the
+/// line's last quotation mark.
+fn printable_for_cmd() -> String {
+    let mut line = String::from("set \"printable=");
+    for c in (b' '..=b'~').map(char::from).filter(|c| *c != '"') {
+        line.push(c);
+        if c == '%' {
+            line.push(c);
+        }
+    }
+    line.push_str("\"\"");
+    line
 }
 
 /// [`QUIET_MINUTES`] in words.
@@ -813,7 +838,7 @@ set machine=^
                 }
             }
             // The system's programs, by their own place: the folder of the script is searched first.
-            for name in ["certutil", "findstr", "attrib", "ping", "fltmc"] {
+            for name in ["certutil", "findstr", "attrib", "ping", "fltmc", "taskkill"] {
                 for (at, _) in line.match_indices(&format!("{name}.exe")) {
                     assert!(line[..at].ends_with(r"%system%\"), "{line}");
                 }
@@ -828,8 +853,11 @@ set machine=^
                     "{line}"
                 );
             }
-            // An expansion ends on its line, and so does a quotation.
-            assert!(line.matches('"').count().is_multiple_of(2), "{line}");
+            // An expansion ends on its line, and so does a quotation: on every line but the one that sets the printable
+            // characters, whose last is a quotation mark (TASKS item 385), and which the test of its own reads whole.
+            if !line.starts_with("set \"printable=") {
+                assert!(line.matches('"').count().is_multiple_of(2), "{line}");
+            }
         }
         for label in &labels {
             assert!(used.contains(label), "{label} is never used");
@@ -887,10 +915,10 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             "/c:\"The parts: \" intuence-log.txt",
-            "if defined parts echo   Did not work, or was not tested: %parts:~11%\n",
-            "if not defined result goto told\nif \"%result:*as expected.=%\"==\"\" goto late\nif not \"%result:~12%\"==\"All passed.\" goto told\n:late\n",
+            "if defined parts set \"parts=!parts:~11!\"\ncall :printable parts 8191\nif defined parts echo(  Did not work, or was not tested: !parts!\n",
+            "if not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
             "/l /c:\"came late\" intuence-log.txt >nul 2>nul && echo   Your computer ",
-            "\n:told\necho The full record is in ",
+            "\n:told\nendlocal\necho The full record is in ",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -907,10 +935,11 @@ goto stopped
     #[test]
     fn the_checks_not_measured_are_named_with_their_rows() {
         let windows = text("start.cmd").replace("\r\n", "\n");
+        // Each line is read first, with delayed expansion off, and said after (TASKS item 392).
         let order = [
-            "if defined parts echo   Did not work, or was not tested: %parts:~11%\n",
             "/c:\"kernel: not measured: \" intuence-log.txt",
-            "if not defined unmeasured goto measured\necho   NOT MEASURED: %unmeasured:~22%\necho(    It was not measured.\necho(    Try it's 100%% again.\n:measured\n",
+            "if defined parts echo(  Did not work, or was not tested: !parts!\n",
+            "if not defined unmeasured goto measured\nset \"unmeasured=!unmeasured:~22!\"\ncall :printable unmeasured 8191\necho(  NOT MEASURED: !unmeasured!\necho(    It was not measured.\necho(    Try it's 100%% again.\n:measured\n",
             "if not defined result goto told\n",
         ];
         let mut rest = windows.as_str();
@@ -983,9 +1012,9 @@ goto stopped
             "&& goto refused_timer\n\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
             "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\necho Did it end by itself",
             "\n:too_little\n",
-            "/c:\"kernel: too little memory: \" intuence-log.txt^\"') do if not defined short set \"short=%%r\"\nset \"short=%short:~27%\"\n",
-            "set \"need=%short:*they need =%\"\n",
-            "if not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says it had too little memory: %free% MiB free as its checks began, where they need %need% MiB.\ncall :given_row\nif \"%window%\"==\"yes\" set \"status=0\"\nexit /b\n",
+            // Each figure is the digits that its place begins with, under delayed expansion (TASKS item 392).
+            "/c:\"kernel: too little memory: \" intuence-log.txt^\"') do if not defined short set \"short=%%r\"\nsetlocal EnableDelayedExpansion\nset \"free=\"\nset \"need=\"\nif defined short set \"free=!short:~27!\"\nif defined short set \"need=!short:*they need =!\"\ncall :digits free\ncall :digits need\n",
+            "if not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says it had too little memory: !free! MiB free as its checks began, where they need !need! MiB.\nendlocal\ncall :given_row\nif \"%window%\"==\"yes\" set \"status=0\"\nexit /b\n",
             // The memory that the file gives the machine, where that is not the package's: a section of its own, which
             // the rows of TASKS item 338 share.
             "\n:given_row\n",
@@ -1024,7 +1053,7 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             "\"%system%\\findstr.exe\" /l /c:\": CPU baseline failed\" intuence-log.txt >nul 2>nul && goto below\n\"%system%\\findstr.exe\" /l /c:\"; the kernel is not started\" intuence-log.txt >nul 2>nul && goto loader_below\n",
-            "\n:loader_below\ncall :line \"; the kernel is not started\"\nset \"lacks=%line:*missing:=%\"\ncall :strip_end lacks \"; the kernel is not started\"\ngoto lacks\n:below\ncall :line \": CPU baseline failed\"\nset \"lacks=%line:*missing:=%\"\ncall :strip_end lacks \": CPU baseline failed\"\n:lacks\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\nsetlocal EnableDelayedExpansion\necho says the processor it was given lacks what The System needs:!lacks!.\n",
+            "\n:loader_below\ncall :line \"; the kernel is not started\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line set \"lacks=!line:*missing:=!\"\ncall :strip_end lacks \"; the kernel is not started\"\ngoto lacks\n:below\ncall :line \": CPU baseline failed\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line set \"lacks=!line:*missing:=!\"\ncall :strip_end lacks \": CPU baseline failed\"\n:lacks\ncall :printable lacks 8191\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says the processor it was given lacks what The System needs:!lacks!.\nendlocal\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1051,17 +1080,19 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             "goto loader_below\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: supervisor protection from user pages is not in force\" intuence-log.txt >nul 2>nul && goto unprotected\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: boot refused\"",
-            "\n:unprotected\nset \"lacks=\"\ncall :line \": supervisor isolation from user pages incomplete\"\nif defined line for %%f in (SMEP SMAP) do call :lacking %%f\nif defined lacks goto lacks\ncall :line \"intuence-kernel: supervisor protection from user pages is not in force\"\nset \"checks=%line:*intuence-kernel: supervisor protection from user pages is not in force: =%\"\ncall :strip_end checks \" failed\"\ngoto checks\n:refused\n",
-            "call :strip_end checks \" failed; \"\n:checks\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\nsetlocal EnableDelayedExpansion\necho says what failed that it cannot go on without: !checks!. So it stopped.\n",
-            "\n:lacking\nsetlocal EnableDelayedExpansion\nset \"value=!line:%~1 false=`!\"\nif \"!value!\"==\"!line!\" (endlocal & exit /b)\nendlocal & set \"lacks=%lacks% %~1\"\nexit /b\n",
+            // `:lacking` is folded in: each line is read with delayed expansion off, and its text touched only in the
+            // block after (TASKS item 392).
+            "\n:unprotected\ncall :line \": supervisor isolation from user pages incomplete\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line for %%f in (SMEP SMAP) do if not \"!line:%%f false=!\"==\"!line!\" set \"lacks=!lacks! %%f\"\nif defined lacks goto lacks\nendlocal\ncall :line \"intuence-kernel: supervisor protection from user pages is not in force\"\nsetlocal EnableDelayedExpansion\nset \"checks=\"\nif defined line set \"checks=!line:*intuence-kernel: supervisor protection from user pages is not in force: =!\"\ncall :strip_end checks \" failed\"\ngoto checks\n:refused\n",
+            "call :strip_end checks \" failed; \"\n:checks\ncall :printable checks 8191\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says what failed that it cannot go on without: !checks!. So it stopped.\nendlocal\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
-        for label in [":unprotected\n", ":lacking\n", ":checks\n", "goto checks\n"] {
+        for label in [":unprotected\n", ":checks\n", "goto checks\n"] {
             assert_eq!(windows.matches(label).count(), 1, "{label}");
         }
+        assert!(!windows.contains(":lacking"));
         // The features are words that both files take as themselves.
         assert!(
             EXAMPLE_STOPS
@@ -1117,7 +1148,7 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         assert!(
             windows.contains(
-                ":quiet\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: nothing new came in its record,\nif not defined last goto quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\necho Please keep intuence-log.txt, which says how far it came, and try\necho again: each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n:quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,\necho which says how far it came, and try again: each start is a new one.\n"
+                ":quiet\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: nothing new came in its record,\nif not defined last goto quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\necho Please keep intuence-log.txt, which says how far it came, and try\necho again: each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n:quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,\necho which says how far it came, and try again: each start is a new one.\n"
             ),
             "{windows}"
         );
@@ -1198,6 +1229,1189 @@ goto stopped
                 .matches("while [ -z \"$stopping\" ] && kill -0 $machine")
                 .count(),
             1
+        );
+    }
+
+    /// Each `set "NAME=SOURCE"` of `line`, with its source up to the next quotation mark.
+    fn sets(line: &str) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for (at, word) in line.match_indices("set \"") {
+            let rest = &line[at + word.len()..];
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            let starts = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+            if let Some(after) = rest[name.len()..].strip_prefix('=')
+                && let Some((source, _)) = after.split_once('"')
+                && starts
+            {
+                found.push((name, source.to_owned()));
+            }
+        }
+        found
+    }
+
+    /// Whether `text` has `name` between one of `before` and one of `after`, as `%name%`, `!name!` or `%name:` do.
+    fn names(text: &str, name: &str, before: &str, after: &str) -> bool {
+        before.chars().any(|open| {
+            after
+                .chars()
+                .any(|close| text.contains(&format!("{open}{name}{close}")))
+        })
+    }
+
+    /// The lines of the `start.cmd` template `template`, each comment made empty, so that the numbers stay.
+    fn code(template: &str) -> Vec<&str> {
+        template
+            .lines()
+            .map(|line| {
+                if line.trim_start().to_lowercase().starts_with("rem ") {
+                    ""
+                } else {
+                    line
+                }
+            })
+            .collect()
+    }
+
+    /// Each line of `code` that `keep` keeps, as its number and the line.
+    fn numbered(code: &[&str], keep: impl Fn(&str) -> bool) -> Vec<String> {
+        code.iter()
+            .enumerate()
+            .filter(|(_, line)| keep(line))
+            .map(|(at, line)| format!("{}: {}", at + 1, line.trim()))
+            .collect()
+    }
+
+    /// The variables of `code` that can hold the record's text (TASKS item 392, SF-48): one that a `for /f` over the
+    /// record sets, one set from such a variable, and one that a `for` over such a variable sets. It is `start.cmd`'s
+    /// half of `guest_lines2.py` (TASKS 392's HT1 list, f1601ee7…), ported.
+    fn holding_the_record(code: &[&str]) -> Vec<String> {
+        let mut held: Vec<String> = Vec::new();
+        for line in code
+            .iter()
+            .filter(|line| line.contains("@LOG@") && line.contains("for /f"))
+        {
+            for (name, source) in sets(line) {
+                if source.starts_with("%%") && !held.contains(&name) {
+                    held.push(name);
+                }
+            }
+        }
+        loop {
+            let mut more: Vec<String> = Vec::new();
+            for line in code {
+                for (name, source) in sets(line) {
+                    if held.iter().any(|one| names(&source, one, "%!", "%!:")) {
+                        more.push(name);
+                    }
+                }
+                // A `for` over a variable that holds the record's text gives its targets that text.
+                if let Some((_, rest)) = line.split_once(" in (")
+                    && let Some((over, body)) = rest.split_once(") do ")
+                    && held.iter().any(|one| names(over, one, "%!", "%!:"))
+                {
+                    for (name, source) in sets(body) {
+                        if source.starts_with("%%") {
+                            more.push(name);
+                        }
+                    }
+                }
+            }
+            more.retain(|name| !held.contains(name));
+            more.sort();
+            more.dedup();
+            if more.is_empty() {
+                break;
+            }
+            held.extend(more);
+        }
+        held
+    }
+
+    /// Each line of the `start.cmd` template `template` that expands, with `%`, a variable that can hold the record's
+    /// text (TASKS item 392, SF-48): `cmd.exe` reads such a line again once it is filled, so a `&`, `|`, `<`, `>` or `"`
+    /// of the record's would act there.
+    fn percent_expansions_of_the_record(template: &str) -> Vec<String> {
+        let code = code(template);
+        let held = holding_the_record(&code);
+        numbered(&code, |line| {
+            held.iter().any(|one| names(line, one, "%", "%:"))
+        })
+    }
+
+    /// Each line of the `start.cmd` template `template` on which a variable that can hold the record's text, as `%x%` or
+    /// as `!x!`, reaches a command line that `cmd.exe` parses again (TASKS item 392; role 16's S3 on SF-48): `call`,
+    /// which repeats percent expansion after delayed expansion; either side of a pipe, `cmd /c` and `start`, each of
+    /// which hands its line to another `cmd.exe`; and a `for /f` command string.
+    fn reparsed_lines_of_the_record(template: &str) -> Vec<String> {
+        let code = code(template);
+        let held = holding_the_record(&code);
+        let has = |text: &str| held.iter().any(|one| names(text, one, "%!", "%!:"));
+        numbered(&code, |line| {
+            let lower = line.to_lowercase();
+            let in_a_command_string = line
+                .split_once(" in ('")
+                .and_then(|(_, rest)| rest.split_once("')"))
+                .is_some_and(|(string, _)| has(string));
+            let parsed_again = lower
+                .split(['&', '|', '(', ')'])
+                .map(str::trim_start)
+                .any(|command| command.starts_with("call ") || command.starts_with("start "))
+                || line.contains('|')
+                || lower.contains("cmd /c")
+                || lower.contains("cmd.exe /c")
+                || lower.contains("cmd.exe\" /c");
+            in_a_command_string || (has(line) && parsed_again)
+        })
+    }
+
+    /// Role 16's S2 on SF-48 (`csa-t392-r3-conditions-2026-12-19.md`, c50e0a68…): one planted line of each form among
+    /// the 20 sites that `main` 446a636a's `start.cmd` had, and two that a second variable reaches. Each must be listed.
+    const PERCENT_FORMS: [(&str, &str); 8] = [
+        ("an echo", "echo   PLANTED: %verdict%"),
+        ("a set with a substring", "set \"planted_a=%verdict:~3%\""),
+        (
+            "a set with a substitution",
+            "set \"planted_b=%verdict: x=y%\"",
+        ),
+        ("an if comparison", "if \"%verdict%\"==\"x\" echo planted"),
+        (
+            "a for over (\"%x%\")",
+            "for /f \"tokens=1\" %%p in (\"%verdict%\") do set \"planted_c=%%p\"",
+        ),
+        (
+            "an endlocal & set",
+            "endlocal & set \"planted_d=%verdict%\"",
+        ),
+        (
+            "a second variable, set from !x!",
+            "echo   PLANTED: %planted_y%",
+        ),
+        (
+            "a second variable, set by a for over !x!",
+            "echo   PLANTED: %planted_z%",
+        ),
+    ];
+
+    /// The lines that give `planted_y` and `planted_z` the record's text, under delayed expansion, so are no percent sites
+    /// themselves.
+    const SECOND_VARIABLES: [&str; 2] = [
+        "set \"planted_y=!verdict!\"",
+        "for /f \"delims=\" %%p in (\"!verdict!\") do set \"planted_z=%%p\"",
+    ];
+
+    /// Role 16's S3: one planted line of each form in which the record's text, `!x!` included, reaches a line that
+    /// `cmd.exe` parses again. Each must be flagged.
+    const REPARSED_FORMS: [(&str, &str); 6] = [
+        ("a call", "call :planted !verdict!"),
+        (
+            "the left side of a pipe",
+            "echo !verdict!| \"%system%\\findstr.exe\" /l /c:\"x\"",
+        ),
+        (
+            "the right side of a pipe",
+            "echo x| \"%system%\\findstr.exe\" /l /c:\"!verdict!\"",
+        ),
+        (
+            "a for /f command string",
+            "for /f %%p in ('echo !verdict!') do rem planted",
+        ),
+        ("a cmd /c", "cmd /c echo !verdict!"),
+        ("a start", "start \"\" \"%system%\\notepad.exe\" !verdict!"),
+    ];
+
+    /// Role 16's S4: each of the 20 lines on which `main` 446a636a's `start.cmd` expanded the record's text with `%`
+    /// (TASKS 392's list, `guest-3.txt`, 546b59f5…), and the start of `package-test`'s table (`planted_records`, in
+    /// xtask's `package_test.rs`) whose record reaches it. Line 429 is reached by none.
+    const SITES: [(&str, &str); 20] = [
+        (
+            "219: set \"verdict=%verdict:~@VERDICT_LENGTH@%\"",
+            "1 and 2: every finished start",
+        ),
+        (
+            "220: set \"verdict=%verdict: proofs = checks %\"",
+            "1 and 2",
+        ),
+        (
+            "224: echo   %verdict%",
+            "2: a finished start without a result",
+        ),
+        (
+            "227: echo   %result:~@RESULT_LENGTH@%",
+            "1: a finished start with a result",
+        ),
+        ("228: set \"failed=%verdict:*; failed: =%\"", "1"),
+        (
+            "229: if not \"%failed%\"==\"%verdict%\" echo   FAILED: %failed%",
+            "1",
+        ),
+        (
+            "233: if defined parts echo   Did not work, or was not tested: %parts:~@PARTS_LENGTH@%",
+            "1",
+        ),
+        (
+            "238: echo   NOT MEASURED: %unmeasured:~@UNMEASURED_LENGTH@%",
+            "1",
+        ),
+        ("245: if \"%result:*@EXPECTED@=%\"==\"\" goto late", "1"),
+        (
+            "246: if not \"%result:~@RESULT_LENGTH@%\"==\"@PASSED@\" goto told",
+            "1, whose result is neither the whole pass nor an expected failure",
+        ),
+        (
+            "286: set \"lacks=%line:*missing:=%\"",
+            "3: the loader's processor refusal",
+        ),
+        (
+            "291: set \"lacks=%line:*missing:=%\"",
+            "4: the system's processor refusal",
+        ),
+        (
+            "312: set \"checks=%line:*@ISOLATION@: =%\"",
+            "6: the isolation stop, a check",
+        ),
+        (
+            "317: set \"checks=%line:*@REFUSED@: =%\"",
+            "7: a refused check",
+        ),
+        (
+            "404: set \"short=%short:~@TOO_LITTLE_LENGTH@%\"",
+            "14: too little memory",
+        ),
+        (
+            "405: for /f \"tokens=1\" %%f in (\"%short%\") do set \"free=%%f\"",
+            "14",
+        ),
+        ("406: set \"need=%short:*they need =%\"", "14"),
+        (
+            "407: for /f \"tokens=1\" %%n in (\"%need%\") do set \"need=%%n\"",
+            "14",
+        ),
+        (
+            "410: echo says it had too little memory: %free% MiB free as its checks began, where they need %need% MiB.",
+            "14, where free and need hold its figures alone",
+        ),
+        (
+            "429: endlocal & set \"lacks=%lacks% %~1\"",
+            "none: on its one path, the isolation stop's (5), lacks holds only the fixed names SMEP and SMAP",
+        ),
+    ];
+
+    /// TASKS item 392 (SF-48): no line of `start.cmd` expands the record's text with `%`, and none hands it to a line
+    /// that `cmd.exe` parses again. The controls come first: a copy with one planted line of each of S2's and S3's
+    /// forms must have each listed, so a search that finds only some forms fails; and every line found must be one of
+    /// the 20 that S4 maps to a start, so a new one cannot pass unmapped.
+    #[test]
+    fn no_record_text_is_percent_expanded() {
+        let template = include_str!("start.cmd");
+        let read = "do set \"verdict=%%r\"";
+        assert_eq!(template.matches(read).count(), 1);
+        let planted_lines: Vec<&str> = SECOND_VARIABLES
+            .into_iter()
+            .chain(PERCENT_FORMS.iter().map(|(_, line)| *line))
+            .chain(REPARSED_FORMS.iter().map(|(_, line)| *line))
+            .collect();
+        let mut planted: Vec<&str> = Vec::new();
+        for line in template.lines() {
+            planted.push(line);
+            if line.contains(read) {
+                planted.extend(&planted_lines);
+            }
+        }
+        let planted = planted.join("\n");
+        let found = percent_expansions_of_the_record(template);
+        let reparsed = reparsed_lines_of_the_record(template);
+        // S2's controls.
+        let found_planted = percent_expansions_of_the_record(&planted);
+        for (form, line) in PERCENT_FORMS {
+            assert!(
+                found_planted.iter().any(|one| one.ends_with(line)),
+                "S2's control missed {form}: {line}"
+            );
+        }
+        assert_eq!(
+            found_planted.len(),
+            found.len() + PERCENT_FORMS.len(),
+            "{found_planted:#?}"
+        );
+        // S3's controls.
+        let reparsed_planted = reparsed_lines_of_the_record(&planted);
+        for (form, line) in REPARSED_FORMS {
+            assert!(
+                reparsed_planted.iter().any(|one| one.ends_with(line)),
+                "S3's control missed {form}: {line}"
+            );
+        }
+        assert_eq!(
+            reparsed_planted.len(),
+            reparsed.len() + REPARSED_FORMS.len(),
+            "{reparsed_planted:#?}"
+        );
+        // S4's map.
+        for site in &found {
+            assert!(
+                SITES.iter().any(|(line, _)| line == site),
+                "S4: {site} is mapped to no start"
+            );
+        }
+        assert!(
+            reparsed.is_empty(),
+            "start.cmd hands the record's text to a line parsed again:\n{}",
+            reparsed.join("\n")
+        );
+        assert!(
+            found.is_empty(),
+            "start.cmd expands the record's text with %, {} lines:\n{}",
+            found.len(),
+            found.join("\n")
+        );
+    }
+
+    /// The lines of `script` with a `!` that is not one end of a delayed expansion, `!name…!` on one line, outside its
+    /// comments and the line that sets the printable characters (TASKS item 385).
+    fn stray_exclamation_marks(script: &str) -> Vec<String> {
+        script
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| {
+                let line = line.trim_start();
+                !line.to_lowercase().starts_with("rem ") && !line.starts_with("set \"printable=")
+            })
+            .filter(|(_, line)| {
+                let parts: Vec<&str> = line.split('!').collect();
+                parts.len().is_multiple_of(2)
+                    || parts.iter().skip(1).step_by(2).any(|inside| {
+                        !inside
+                            .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || c == '%')
+                    })
+            })
+            .map(|(at, line)| format!("{}: {line}", at + 1))
+            .collect()
+    }
+
+    /// TASKS item 392, R7: in `start.cmd`, every `!` is one end of a delayed expansion, so no fixed word has one for
+    /// delayed expansion to eat. Its control: a planted row with one is found.
+    #[test]
+    fn every_exclamation_mark_in_the_windows_file_is_an_expansion() {
+        let script = text("start.cmd").replace("\r\n", "\n");
+        assert_eq!(stray_exclamation_marks(&script), Vec::<String>::new());
+        let planted = script.replacen("echo It ended before", "echo Hello! It ended before", 1);
+        assert_ne!(planted, script);
+        let found = stray_exclamation_marks(&planted);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert!(found[0].contains("Hello! It ended before"), "{found:#?}");
+    }
+
+    /// `start.cmd` as the package fills it, with its lines ended as elsewhere.
+    fn windows() -> String {
+        text("start.cmd").replace("\r\n", "\n")
+    }
+
+    /// `start.cmd` with the first `from` in it made `to`: a planted control.
+    fn planted(from: &str, to: &str) -> String {
+        windows().replacen(from, to, 1)
+    }
+
+    /// The part of `script` from `from`, which it begins with, up to `to`.
+    fn segment<'a>(script: &'a str, from: &str, to: &str) -> Result<&'a str, String> {
+        let start = script
+            .find(from)
+            .ok_or_else(|| format!("there is no {from:?}"))?;
+        let length = script[start..]
+            .find(to)
+            .ok_or_else(|| format!("there is no {to:?} after {from:?}"))?;
+        Ok(&script[start..start + length])
+    }
+
+    /// Asserts that `check` holds for `start.cmd`, and fails for each of `plants`: a copy of it with one change, by name.
+    fn holds_and_catches(check: fn(&str) -> Result<(), String>, plants: &[(&str, String)]) {
+        let script = windows();
+        if let Err(e) = check(&script) {
+            panic!("{e}");
+        }
+        for (what, copy) in plants {
+            assert_ne!(*copy, script, "{what}: the plant changed nothing");
+            assert!(check(copy).is_err(), "the control missed {what}");
+        }
+    }
+
+    /// TASKS item 385: `start.cmd` has the 95 printable characters of ASCII in one variable, set before either half of a
+    /// start without a window goes its way, where delayed expansion is off. As `cmd.exe` reads that line, `%%` is one `%`,
+    /// and `set` takes what lies between its first quotation mark and its last: each of the 95 once, the quotation mark
+    /// last. `:printable` compares a character with each of them.
+    #[test]
+    fn the_windows_file_has_the_printable_characters_in_one_variable() {
+        let script = windows();
+        let lines: Vec<&str> = script
+            .lines()
+            .filter(|line| line.starts_with("set \"printable="))
+            .collect();
+        assert_eq!(lines.len(), 1, "{lines:#?}");
+        let read = lines[0].replace("%%", "%");
+        let value = read
+            .strip_prefix("set \"printable=")
+            .and_then(|value| value.strip_suffix('"'))
+            .expect("its form");
+        let printable: String = (b' '..=b'~')
+            .map(char::from)
+            .filter(|c| *c != '"')
+            .chain(['"'])
+            .collect();
+        assert_eq!(value, printable);
+        assert_eq!(value.chars().count(), 95);
+        let set = script.find("set \"printable=").expect("its line");
+        assert!(
+            set < script
+                .find("if \"%~1\"==\"--the-machine\"")
+                .expect("the halves")
+        );
+        assert!(script[..set].contains("setlocal EnableExtensions DisableDelayedExpansion\n"));
+        assert!(!script[..set].contains("EnableDelayedExpansion\n"));
+        assert!(script.contains(
+            "(for /l %%j in (0,1,94) do if \"!char!\"==\"!printable:~%%j,1!\" set \"like=!char!\")"
+        ));
+    }
+
+    /// TASKS items 385 and 392, R4: every value of the record's that `start.cmd` says on a row has been through
+    /// `:printable`, or through `:digits` for a figure, in the same part of the file, before it is said. An `echo` into a
+    /// file of `run` is no row.
+    fn every_said_value_is_filtered(script: &str) -> Result<(), String> {
+        let lines: Vec<&str> = script.lines().map(str::trim_start).collect();
+        for (at, line) in lines.iter().enumerate() {
+            if line.to_lowercase().starts_with("rem ")
+                || !line.contains("echo")
+                || line.contains(">run\\")
+            {
+                continue;
+            }
+            let part_begins = lines[..at]
+                .iter()
+                .rposition(|before| before.starts_with(':'))
+                .unwrap_or(0);
+            for inside in line.split('!').skip(1).step_by(2) {
+                let name: String = inside
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                let filtered = lines[part_begins..at].iter().any(|before| {
+                    before.starts_with(&format!("call :printable {name} "))
+                        || before.strip_prefix("call :digits ") == Some(name.as_str())
+                });
+                if !filtered {
+                    return Err(format!("{}: {line}: {name} is said unfiltered", at + 1));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn every_value_of_the_record_s_is_said_in_printable_characters() {
+        holds_and_catches(
+            every_said_value_is_filtered,
+            &[
+                (
+                    "a check's names",
+                    planted("call :printable checks 8191\n", ""),
+                ),
+                (
+                    "a stop's row",
+                    planted(
+                        "call :printable said 76\nif defined said",
+                        "if defined said",
+                    ),
+                ),
+                ("a figure", planted("call :digits need\n", "")),
+            ],
+        );
+    }
+
+    /// The marks of the three parts of `--its-end`'s end of a QEMU that did not quit (TASKS item 399; lane C2's map of
+    /// role 16's B1 and R1–R3, beeecb0f…): the check of the number file, the number taken from it, and the end.
+    const CHECKED: &str = "rem The number's check (TASKS item 399).\n";
+    const TAKEN: &str = "rem The number, taken (TASKS item 399).\n";
+    const ENDED: &str = "rem The number, ended (TASKS item 399).\n";
+
+    /// The one line that ends a QEMU.
+    const TASKKILL: &str = "\"%system%\\taskkill.exe\" /f /fi \"PID eq !pid!\" /fi \"IMAGENAME eq qemu-system-x86_64.exe\" >nul 2>nul\n";
+
+    /// The number file's check, as it must be, without its comments (role 16's segment A, `csa-t399-qe3-segment-a-
+    /// contingency-2026-12-20.md`, 29618ede…, adopted): this start's own file, `taskkill` there, and A1, the file there
+    /// and of 1 to 12 bytes by the size the file system gives, before anything reads it. No `findstr` reads it, since
+    /// a check of its line's end would refuse either an LF or a CR LF. Each refusal leaves its reason in `run\refused`.
+    const NUMBER_CHECK: &str = concat!(
+        "if not defined may_end (echo QE1: a file of an earlier start was there)>run\\refused& goto end_none\n",
+        "if exist run\\status exit /b\n",
+        "if not exist \"%system%\\taskkill.exe\" (echo QE4: the system has no program to end QEMU with)>run\\refused& goto end_none\n",
+        "if not exist run\\qemu.pid (echo A1: there is no number file)>run\\refused& goto end_none\n",
+        "set \"sized=\"\n",
+        "for %%f in (\"run\\qemu.pid\") do if not \"%%~zf\"==\"\" if %%~zf geq 1 if %%~zf leq 12 set \"sized=yes\"\n",
+        "if not defined sized (echo A1: the number file is not of 1 to 12 bytes)>run\\refused& goto end_none\n",
+    );
+
+    /// The number taken, as it must be, without its comments: A2, into a `pid` and a `more` made empty first (R1), each
+    /// line with something in it read as data, with delayed expansion off and neither `eol` nor `delims`; then, in a
+    /// block nested in that one (R2), A3, one line, digits alone, 1 to 10 of them, no 0 first; and A4, the file's size
+    /// from the number's length to two more, by no arithmetic.
+    const NUMBER_TAKEN: &str = concat!(
+        "setlocal DisableDelayedExpansion\n",
+        "set \"pid=\"\n",
+        "set \"more=\"\n",
+        "for /f usebackq^ delims^=^ eol^= %%p in (\"run\\qemu.pid\") do if not defined pid (set \"pid=%%p\") else set \"more=yes\"\n",
+        "setlocal EnableDelayedExpansion\n",
+        "if not defined pid (echo A2: the number file has no line)>run\\refused& goto end_refused\n",
+        "if defined more (echo A2: the number file has more than one line)>run\\refused& goto end_refused\n",
+        "set \"rest=!pid!\"\n",
+        "for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined rest set \"rest=!rest:%%d=!\"\n",
+        "if defined rest (echo A3: the number is not digits alone)>run\\refused& goto end_refused\n",
+        "if not \"!pid:~10!\"==\"\" (echo A3: the number has more than 10 digits)>run\\refused& goto end_refused\n",
+        "if \"!pid:~0,1!\"==\"0\" (echo A3: the number begins with 0)>run\\refused& goto end_refused\n",
+        "set \"padded=!pid!###\"\n",
+        "for %%f in (\"run\\qemu.pid\") do if not \"!pid:~%%~zf!\"==\"\" (echo A4: the file is shorter than the number)>run\\refused& goto end_refused\n",
+        "for %%f in (\"run\\qemu.pid\") do if \"!padded:~%%~zf!\"==\"\" (echo A4: the file has more than the number and its line's end)>run\\refused& goto end_refused\n",
+    );
+
+    /// `part` without its comments.
+    fn code_of(part: &str) -> String {
+        part.lines()
+            .filter(|line| !line.starts_with("rem "))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    }
+
+    /// TASKS item 399, QE1 (`csa-t399-conditions-2026-12-20.md`, a746334a…): the number file, and every flag of an end
+    /// of QEMU, is removed before QEMU starts and after a second start is refused; and the other half may end a QEMU
+    /// only where none of them is left.
+    fn removed_before_qemu_starts(script: &str) -> Result<(), String> {
+        let at = |piece: &str| {
+            script
+                .find(piece)
+                .ok_or_else(|| format!("there is no {piece:?}"))
+        };
+        let refused = at("9>run\\process call :start")?;
+        let removed = at("\ndel /f /q run\\test-disk.img ")?;
+        let line = script[removed + 1..].lines().next().unwrap_or_default();
+        for flag in ["qemu.pid", "refused", "ended", "made-quit", "ended-nothing"] {
+            if !line.contains(&format!(" run\\{flag} ")) {
+                return Err(format!("run\\{flag} is not removed before QEMU starts"));
+            }
+        }
+        let may = at(
+            "\nset \"may_end=\"\nif not exist run\\qemu.pid if not exist run\\ended if not exist run\\made-quit if not exist run\\ended-nothing set \"may_end=yes\"\n",
+        )?;
+        let pipeline = at("\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n")?;
+        if !(refused < removed && removed < may && may < pipeline) {
+            return Err(
+                "the refusal, the removal, its look and QEMU's start are out of order".into(),
+            );
+        }
+        if script.matches("may_end=yes").count() != 1 {
+            return Err("may_end is set elsewhere too".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_number_file_is_removed_before_qemu_starts() {
+        holds_and_catches(
+            removed_before_qemu_starts,
+            &[
+                (
+                    "a removal after QEMU's start",
+                    planted(" run\\qemu.pid run\\refused", " run\\refused").replacen(
+                        ".\\start.cmd --the-machine\n",
+                        ".\\start.cmd --the-machine\ndel /f /q run\\qemu.pid 2>nul\n",
+                        1,
+                    ),
+                ),
+                (
+                    "may_end whatever is left",
+                    planted(
+                        "if not exist run\\qemu.pid if not exist run\\ended if not exist run\\made-quit if not exist run\\ended-nothing set \"may_end=yes\"\n",
+                        "set \"may_end=yes\"\n",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, QE2: no folder that QEMU gives the guest holds `run`, where the number file is: no shared folder
+    /// at all, and every `fat:` drive is `boot`.
+    fn guest_folders(script: &str) -> Result<(), String> {
+        let code = script.lines().filter(|line| {
+            let line = line.trim_start();
+            !line.starts_with("rem ") && !line.starts_with('#')
+        });
+        for line in code {
+            if let Some(word) = ["-virtfs", "-fsdev", "smb="]
+                .iter()
+                .find(|word| line.contains(*word))
+            {
+                return Err(format!("{word}: {line}"));
+            }
+            for (at, _) in line.match_indices("fat:") {
+                let folder = &line[at + "fat:".len()..];
+                if !folder
+                    .strip_prefix("rw:")
+                    .unwrap_or(folder)
+                    .starts_with("boot")
+                {
+                    return Err(format!("a folder other than boot: {line}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn no_guest_folder_holds_run() {
+        assert_eq!(guest_folders(&text("start.sh")), Ok(()));
+        holds_and_catches(
+            guest_folders,
+            &[(
+                "run as a folder of the guest's",
+                planted("file=fat:boot", "file=fat:rw:run"),
+            )],
+        );
+    }
+
+    /// TASKS item 399, QE3 and R1 (`csa-t399-qe3-qe7-answers-2026-12-20.md`, f13545bb…, and role 16's segment A,
+    /// 29618ede…): the number file is bounded by its size, then read as data into a `pid` made empty first, and checked
+    /// as the variable it is. Neither part has `findstr`, a line-end match, `set /a`, a `for /f` over a command, or the
+    /// number expanded with `%`.
+    fn checked_then_taken(script: &str) -> Result<(), String> {
+        let check = code_of(segment(script, CHECKED, TAKEN)?);
+        if check != NUMBER_CHECK {
+            return Err(format!("the check is not as it must be:\n{check}"));
+        }
+        let take = code_of(segment(script, TAKEN, ENDED)?);
+        if take != NUMBER_TAKEN {
+            return Err(format!("the take is not as it must be:\n{take}"));
+        }
+        for part in [&check, &take] {
+            if let Some(word) = ["findstr", " /x", " /e", "$", "set /a", " in ('", "%pid"]
+                .iter()
+                .find(|word| part.contains(*word))
+            {
+                return Err(format!("the number's check has {word:?}"));
+            }
+        }
+        if script.contains("%pid") {
+            return Err("the number is expanded with %".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_number_is_checked_then_taken_as_data() {
+        holds_and_catches(
+            checked_then_taken,
+            &[
+                (
+                    "a findstr in the check",
+                    planted(
+                        "if not defined sized (echo",
+                        "\"%system%\\findstr.exe\" /r /x /c:\"[123456789][0123456789]*\" run\\qemu.pid >nul 2>nul || goto end_none\nif not defined sized (echo",
+                    ),
+                ),
+                ("the number by %", planted("PID eq !pid!", "PID eq %pid%")),
+                (
+                    "a pid as it came",
+                    planted("set \"pid=\"\nset \"more=\"\n", "set \"more=\"\n"),
+                ),
+                (
+                    "a line hidden behind a semicolon",
+                    planted(
+                        "for /f usebackq^ delims^=^ eol^= %%p",
+                        "for /f \"usebackq delims=\" %%p",
+                    ),
+                ),
+                (
+                    "no bound before the read",
+                    planted(
+                        "for %%f in (\"run\\qemu.pid\") do if not \"%%~zf\"==\"\" if %%~zf geq 1 if %%~zf leq 12 set \"sized=yes\"\n",
+                        "",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, R2: the number reaches `taskkill` through no `%`: no `%pid` in the file, no `set "pid=` after an
+    /// `endlocal &`, and no `endlocal` at all from its take to its end.
+    fn never_through_percent(script: &str) -> Result<(), String> {
+        if script.contains("%pid") || script.contains("& set \"pid=") {
+            return Err("the number goes through %".into());
+        }
+        if segment(script, TAKEN, ENDED)?.contains("endlocal") {
+            return Err("an endlocal between the number's take and its use".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_number_never_passes_through_percent() {
+        holds_and_catches(
+            never_through_percent,
+            &[
+                (
+                    "endlocal & set",
+                    planted(
+                        "setlocal EnableDelayedExpansion\nif not defined pid",
+                        "endlocal & set \"pid=%pid%\"\nsetlocal EnableDelayedExpansion\nif not defined pid",
+                    ),
+                ),
+                (
+                    "% in taskkill's line",
+                    planted("PID eq !pid!", "PID eq %pid%"),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, R3, now role 16's A3 and A4 (29618ede…): the number taken is checked as the variable it is,
+    /// between its take and its end: one line; a copy with its digits taken out must be empty; 1 to 10 characters, and
+    /// no 0 first; and the file's size from the number's length to two more. No `set /a` is ever on it, since that reads
+    /// its text as an expression.
+    fn checked_again(script: &str) -> Result<(), String> {
+        let take = segment(script, TAKEN, ENDED)?;
+        let mut rest = take
+            .split_once(" else set \"more=yes\"\n")
+            .ok_or("there is no take")?
+            .1;
+        for line in [
+            "if not defined pid (echo A2: ",
+            "if defined more (echo A2: ",
+            "set \"rest=!pid!\"\n",
+            "for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined rest set \"rest=!rest:%%d=!\"\n",
+            "if defined rest (echo A3: ",
+            "if not \"!pid:~10!\"==\"\" (echo A3: ",
+            "if \"!pid:~0,1!\"==\"0\" (echo A3: ",
+            "set \"padded=!pid!###\"\n",
+            "for %%f in (\"run\\qemu.pid\") do if not \"!pid:~%%~zf!\"==\"\" (echo A4: ",
+            "for %%f in (\"run\\qemu.pid\") do if \"!padded:~%%~zf!\"==\"\" (echo A4: ",
+        ] {
+            rest = rest
+                .split_once(line)
+                .ok_or_else(|| format!("there is no {line:?} after the take"))?
+                .1;
+        }
+        if let Some(line) = script
+            .lines()
+            .find(|line| line.contains("set /a") && line.contains("pid"))
+        {
+            return Err(format!("set /a on the number: {line}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_taken_number_is_checked_again() {
+        holds_and_catches(
+            checked_again,
+            &[
+                (
+                    "set /a on pid",
+                    planted(
+                        "setlocal EnableDelayedExpansion\nif not defined pid",
+                        "set /a pid=pid+0 >nul\nsetlocal EnableDelayedExpansion\nif not defined pid",
+                    ),
+                ),
+                (
+                    "no strip of its digits",
+                    planted(
+                        "for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined rest set \"rest=!rest:%%d=!\"\n",
+                        "",
+                    ),
+                ),
+                (
+                    "no bound of the file by the number",
+                    planted(
+                        "for %%f in (\"run\\qemu.pid\") do if \"!padded:~",
+                        "rem if \"!padded:~",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399: the check leaves only by `goto end_none`, or where QEMU has written its status meanwhile; the take
+    /// only by `goto end_refused`, or on into the end.
+    fn named_exits(script: &str) -> Result<(), String> {
+        for line in segment(script, CHECKED, TAKEN)?.lines() {
+            let goes = line.contains("goto ") && !line.ends_with(" goto end_none");
+            let exits = line.contains("exit") && line != "if exist run\\status exit /b";
+            if goes || exits {
+                return Err(format!("the check leaves by {line}"));
+            }
+        }
+        for line in segment(script, TAKEN, ENDED)?.lines() {
+            let goes = line.contains("goto ") && !line.ends_with(" goto end_refused");
+            if goes || line.contains("exit") {
+                return Err(format!("the take leaves by {line}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_take_leaves_only_by_its_named_exits() {
+        holds_and_catches(
+            named_exits,
+            &[
+                (
+                    "a goto out of the take",
+                    planted(
+                        "not digits alone)>run\\refused& goto end_refused\n",
+                        "not digits alone)>run\\refused& goto end_made\n",
+                    ),
+                ),
+                (
+                    "an exit from the take",
+                    planted("set \"rest=!pid!\"\n", "set \"rest=!pid!\"\nexit /b\n"),
+                ),
+                (
+                    "a goto out of the check",
+                    planted(
+                        "earlier start was there)>run\\refused& goto end_none\n",
+                        "earlier start was there)>run\\refused& goto end_made\n",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, QE4: `taskkill` runs from the system's own folder, which the file sets itself before either half
+    /// goes its way, and ends one process, by its number and QEMU's image name, with `/f`; never by `/im` or `/t`.
+    fn taskkill_by_number(script: &str) -> Result<(), String> {
+        let lines: Vec<&str> = script
+            .lines()
+            .filter(|line| {
+                !line.trim_start().starts_with("rem ") && line.to_lowercase().contains("taskkill")
+            })
+            .collect();
+        let expected = [
+            "if not exist \"%system%\\taskkill.exe\" (echo QE4: the system has no program to end QEMU with)>run\\refused& goto end_none",
+            TASKKILL.trim_end(),
+        ];
+        if lines != expected {
+            return Err(format!("taskkill's lines: {lines:#?}"));
+        }
+        let set = script
+            .find("\nset \"system=%SystemRoot%\\System32\"\n")
+            .ok_or("system is not set")?;
+        let halves = script
+            .find("if \"%~1\"==\"--the-machine\"")
+            .ok_or("there are no halves")?;
+        if script.matches("set \"system=").count() != 1 || set > halves {
+            return Err("system is set elsewhere, or after the halves go their ways".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn taskkill_runs_by_its_full_path_and_number_only() {
+        holds_and_catches(
+            taskkill_by_number,
+            &[
+                (
+                    "/im",
+                    planted(
+                        "/fi \"IMAGENAME eq qemu-system-x86_64.exe\"",
+                        "/im qemu-system-x86_64.exe",
+                    ),
+                ),
+                (
+                    "/t",
+                    planted("taskkill.exe\" /f /fi", "taskkill.exe\" /f /t /fi"),
+                ),
+                (
+                    "a bare taskkill",
+                    planted("\"%system%\\taskkill.exe\" /f", "taskkill /f"),
+                ),
+                (
+                    "a folder from the environment",
+                    planted(
+                        "\"%system%\\taskkill.exe\" /f",
+                        "\"%windir%\\System32\\taskkill.exe\" /f",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, QE5: QEMU is ended on one path only: after it was told to quit, after the wait for its status, and
+    /// after the check, whose first looks are for its status and for `taskkill`; `run\ended`, the attempt, is written
+    /// right before.
+    fn ended_after_asked_and_the_wait(script: &str) -> Result<(), String> {
+        if script.matches(TASKKILL).count() != 1 {
+            return Err("taskkill runs on more than one line".into());
+        }
+        let at = |piece: &str| {
+            script
+                .find(piece)
+                .ok_or_else(|| format!("there is no {piece:?}"))
+        };
+        let asked = at(":asked\n(echo asked)>run\\asked\necho quit\n")?;
+        let waited = at(&format!(
+            "if %waited% lss {END_WAIT_SECONDS} goto end_wait\n{CHECKED}"
+        ))?;
+        let looked = at(
+            "\nif not defined may_end (echo QE1: a file of an earlier start was there)>run\\refused& goto end_none\nif exist run\\status exit /b\n",
+        )?;
+        let attempt = at(&format!(
+            "{ENDED}(echo !time! !pid!)>run\\ended\n{TASKKILL}"
+        ))?;
+        if !(asked < waited && waited < looked && looked < attempt) {
+            return Err("QEMU is ended out of order".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn qemu_is_ended_only_after_asked_and_the_wait() {
+        holds_and_catches(
+            ended_after_asked_and_the_wait,
+            &[
+                (
+                    "taskkill where a start finished",
+                    planted(":finished\n", &format!(":finished\n{TASKKILL}")),
+                ),
+                (
+                    "run\\ended after taskkill",
+                    planted(
+                        &format!("(echo !time! !pid!)>run\\ended\n{TASKKILL}"),
+                        &format!("{TASKKILL}(echo !time! !pid!)>run\\ended\n"),
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, B1 (f13545bb…): an attempt is not a success. `run\made-quit` is written only where QEMU's status
+    /// has come within 10 seconds after `taskkill`, never on `taskkill`'s own exit code, and `run\ended-nothing` only
+    /// where it has not, or where nothing was ended; each in one place, never both. The first row says the first.
+    fn made_quit_only_when_seen(script: &str) -> Result<(), String> {
+        let end = segment(script, ENDED, ":end_refused\n")?;
+        let expected = format!(
+            "{ENDED}(echo !time! !pid!)>run\\ended\n{TASKKILL}set \"waited=0\"\n:end_seen\nif exist run\\status goto end_made\n\"%system%\\ping.exe\" -n 2 127.0.0.1 >nul\nset /a waited+=1 >nul\nif !waited! lss 10 goto end_seen\n(echo C: QEMU wrote no status in the 10 seconds after it was ended)>run\\refused\nendlocal\nendlocal\ngoto end_none\n:end_made\n(echo !time! !pid!)>run\\made-quit\n>&2 echo QEMU did not quit when asked, so after {END_WAIT_SECONDS} seconds the start file made it quit.\nendlocal\nendlocal\nexit /b\n"
+        );
+        if end != expected {
+            return Err(format!("the end is not as it must be:\n{end}"));
+        }
+        let nothing = ":end_refused\nendlocal\nendlocal\n:end_none\n(echo nothing)>run\\ended-nothing\n>&2 echo QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.\nexit /b\n";
+        if !script.ends_with(nothing) {
+            return Err("the start file's end is not as it must be".into());
+        }
+        for flag in [">run\\made-quit", ">run\\ended-nothing"] {
+            if script.matches(flag).count() != 1 {
+                return Err(format!("{flag} is written in more than one place"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn made_quit_only_when_qemu_is_seen_to_have_gone() {
+        holds_and_catches(
+            made_quit_only_when_seen,
+            &[
+                (
+                    "made-quit on taskkill's exit code",
+                    planted(
+                        TASKKILL,
+                        &TASKKILL.replace(" 2>nul\n", " 2>nul && (echo x)>run\\made-quit\n"),
+                    ),
+                ),
+                (
+                    "both flags",
+                    planted(
+                        ":end_made\n",
+                        ":end_made\n(echo nothing)>run\\ended-nothing\n",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, the late end (the HCI Architect's answer (a), 114f33c8…): "Stopped." is said in one place, first
+    /// in `:early`, where the record has no last line. A start that could not end its QEMU, which only Ctrl+C then ends,
+    /// is marked as interrupted and goes on as any other, with no jump of its own: a finished record is said whole,
+    /// and an unfinished one never with the quiet ending's rows.
+    fn stopped_only_early(script: &str) -> Result<(), String> {
+        for piece in [
+            "\nif defined may_end if exist run\\made-quit set \"ended=0\"\nif defined may_end if exist run\\ended-nothing set \"interrupted=yes\"\nif defined may_end if exist run\\ended-nothing set \"ended=0\"\n:ended\n",
+            "\n:finished\n\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul || goto early\n",
+            "\nif defined interrupted echo(\nif defined interrupted echo Stopped.\n",
+            "\nif not defined interrupted if exist run\\quiet goto quiet\n",
+        ] {
+            if !script.contains(piece) {
+                return Err(format!("there is no {piece:?}"));
+            }
+        }
+        let early = script.find("\n:early\n").ok_or("there is no :early")?;
+        let stopped = script.find("echo Stopped.").ok_or("there is no Stopped.")?;
+        if script.matches("echo Stopped.").count() != 1
+            || script[early + 1..stopped]
+                .lines()
+                .skip(1)
+                .any(|line| line.starts_with(':'))
+        {
+            return Err("Stopped. is said outside :early's first lines".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stopped_never_sits_above_a_result() {
+        holds_and_catches(
+            stopped_only_early,
+            &[
+                (
+                    "ended-nothing's jump to :early",
+                    planted(
+                        "if defined may_end if exist run\\ended-nothing set \"ended=0\"\n",
+                        "if defined may_end if exist run\\ended-nothing goto early\n",
+                    ),
+                ),
+                (
+                    "Stopped. above a result",
+                    planted(":finished\n", ":finished\necho Stopped.\n"),
+                ),
+                (
+                    "the quiet rows after Ctrl+C",
+                    planted(
+                        "if not defined interrupted if exist run\\quiet goto quiet",
+                        "if exist run\\quiet goto quiet",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 399, the HCI Architect's check 2: a start whose QEMU the start file made quit is read by its record,
+    /// and so never says "QEMU stopped with an error".
+    fn made_quit_reads_the_record(script: &str) -> Result<(), String> {
+        let at = |piece: &str| {
+            script
+                .find(piece)
+                .ok_or_else(|| format!("there is no {piece:?}"))
+        };
+        let read = at("\nif defined may_end if exist run\\made-quit set \"ended=0\"\n")?;
+        let error = at(
+            "\nif \"%ended%\"==\"0\" goto finished\necho(\necho QEMU stopped with an error. It said:\n",
+        )?;
+        if read > error {
+            return Err("the flag is read after the error's rows".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_start_whose_qemu_was_made_to_quit_says_no_error() {
+        holds_and_catches(
+            made_quit_reads_the_record,
+            &[(
+                "no ended=0 for made-quit",
+                planted(
+                    "if defined may_end if exist run\\made-quit set \"ended=0\"\n",
+                    "",
+                ),
+            )],
+        );
+    }
+
+    /// TASKS item 399, the HCI Architect's check 3: the wait and the row that says it take one figure.
+    fn one_figure(template: &str) -> Result<(), String> {
+        for piece in [
+            "if %waited% lss @END_WAIT@ goto end_wait\n",
+            "so after @END_WAIT@ seconds the start file made it quit.\n",
+        ] {
+            if !template.contains(piece) {
+                return Err(format!("there is no {piece:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_wait_and_its_row_are_one_figure() {
+        let template = include_str!("start.cmd");
+        assert_eq!(one_figure(template), Ok(()));
+        let copy = template.replacen("so after @END_WAIT@ seconds", "so after 15 seconds", 1);
+        assert_ne!(copy, template);
+        assert!(
+            one_figure(&copy).is_err(),
+            "the control missed a figure of its own"
+        );
+        let script = windows();
+        assert!(script.contains(&format!(
+            "if %waited% lss {END_WAIT_SECONDS} goto end_wait\n"
+        )));
+        assert!(script.contains(&format!(
+            "so after {END_WAIT_SECONDS} seconds the start file made it quit.\n"
+        )));
+    }
+
+    /// TASKS item 399, the HCI Architect's check 4: the wait looks for QEMU's status each second, so that a QEMU that
+    /// Ctrl+C ended is never ended again, nor said to have been made to quit.
+    fn looks_each_second(script: &str) -> Result<(), String> {
+        let wait = format!(
+            "set \"waited=0\"\n:end_wait\nif exist run\\status exit /b\n\"%system%\\ping.exe\" -n 2 127.0.0.1 >nul\nset /a waited+=1 >nul\nif %waited% lss {END_WAIT_SECONDS} goto end_wait\n"
+        );
+        if !script.contains(&wait) {
+            return Err("the wait is not as it must be".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_wait_looks_for_qemu_s_status_each_second() {
+        holds_and_catches(
+            looks_each_second,
+            &[(
+                "a wait that does not look",
+                planted(":end_wait\nif exist run\\status exit /b\n", ":end_wait\n"),
+            )],
+        );
+    }
+
+    /// TASKS item 399: the machine's half gives QEMU the file for its number; and the end's half, once it has said
+    /// `quit`, writes only to files of `run`, to `nul` and to its error output, since its output is QEMU's monitor. The
+    /// number file comes before `-monitor stdio -serial file:…`, which `package-test`'s `quiet_record` finds as one.
+    fn quiet_after_quit(script: &str) -> Result<(), String> {
+        let machine = "\"%qemu%\" %machine% -display none -pidfile run\\qemu.pid -monitor stdio -serial file:intuence-log.txt >nul 2>run\\qemu-said.txt\n";
+        if !script.contains(machine) {
+            return Err("QEMU is not given the number file".into());
+        }
+        let after = script
+            .split_once("\necho quit\n")
+            .ok_or("there is no quit")?
+            .1;
+        for line in after.lines().filter(|line| !line.starts_with("rem ")) {
+            let says = line.starts_with('"') || line.contains("echo");
+            let written =
+                line.starts_with(">&2 echo ") || line.contains(">nul") || line.contains(">run\\");
+            if says && !written {
+                return Err(format!("it writes to QEMU's monitor: {line}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_s_half_writes_nothing_to_qemu_after_quit() {
+        holds_and_catches(
+            quiet_after_quit,
+            &[
+                (
+                    "an echo to the monitor",
+                    planted("\necho quit\n", "\necho quit\necho said\n"),
+                ),
+                ("no number file", planted(" -pidfile run\\qemu.pid", "")),
+            ],
         );
     }
 }

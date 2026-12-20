@@ -4,6 +4,9 @@ rem It asks for no administrator rights. It installs, downloads and sends nothin
 rem this folder: in run\, and the record, @LOG@.
 setlocal EnableExtensions DisableDelayedExpansion
 set "system=%SystemRoot%\System32"
+rem The 95 printable characters of ASCII, in which alone the record's text is said (TASKS item 385). The quotation mark
+rem is last, so that every other one is inside the quotes, and the per cent sign is doubled.
+@CMD_PRINTABLE@
 
 rem The two halves of a start without a window, which this file starts itself, below.
 if "%~1"=="--the-machine" goto the_machine
@@ -158,7 +161,11 @@ echo This QEMU has no window of its own. Without a window: start.cmd --headless
 goto not_started
 :shown
 
-del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\status run\quiet run\asked 2>nul
+del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing 2>nul
+rem Without a window, the other half ends only this start's QEMU, by the number in run\qemu.pid, and only where none of
+rem its files is left from an earlier start (TASKS item 399).
+set "may_end="
+if not exist run\qemu.pid if not exist run\ended if not exist run\made-quit if not exist run\ended-nothing set "may_end=yes"
 copy /b /y @TEST_DISK@ run\@TEST_DISK@ >nul && copy /b /y "%variables%" run\@OWN_VARIABLES@ >nul && goto copied
 echo(
 echo The files that the machine writes to could not be copied into run\. Is the disk full?
@@ -199,6 +206,11 @@ set "ended=1"
 for /f %%s in (run\status) do set "ended=%%s"
 rem QEMU ended without the other half's word: without a window, that is Ctrl+C (TASKS item 338).
 if "%ended%"=="0" if not exist run\asked set "interrupted=yes"
+rem QEMU did not quit when asked: the other half made it quit, or could not, and then only Ctrl+C ended the start
+rem (TASKS item 399). Either way the record says what is said, and not QEMU's status; after Ctrl+C, "Stopped." first.
+if defined may_end if exist run\made-quit set "ended=0"
+if defined may_end if exist run\ended-nothing set "interrupted=yes"
+if defined may_end if exist run\ended-nothing set "ended=0"
 :ended
 
 if "%ended%"=="0" goto finished
@@ -216,37 +228,52 @@ set "result="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@RESULT@" @LOG@^"') do set "result=%%r"
 set "verdict="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@VERDICT@" @LOG@^"') do set "verdict=%%r"
-set "verdict=%verdict:~@VERDICT_LENGTH@%"
-set "verdict=%verdict: proofs = checks %"
-echo(
-echo @NAME@ started, checked itself and finished. Its result:
-if defined result goto its_own
-echo   %verdict%
-goto judged
-:its_own
-echo   %result:~@RESULT_LENGTH@%
-set "failed=%verdict:*; failed: =%"
-if not "%failed%"=="%verdict%" echo   FAILED: %failed%
-:judged
 set "parts="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@PARTS@" @LOG@^"') do set "parts=%%r"
-if defined parts echo   Did not work, or was not tested: %parts:~@PARTS_LENGTH@%
 rem The checks that could not be measured, which are not counted as passed (TASKS item 278).
 set "unmeasured="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@UNMEASURED@" @LOG@^"') do set "unmeasured=%%r"
+rem The record's text, read above with delayed expansion off, is touched from here to :told only under it, so that
+rem it is never read again as a command, and is said in the printable characters alone (TASKS items 385 and 392).
+setlocal EnableDelayedExpansion
+if defined verdict set "verdict=!verdict:~@VERDICT_LENGTH@!"
+if defined verdict set "verdict=!verdict: proofs = checks !"
+echo(
+echo @NAME@ started, checked itself and finished. Its result:
+if defined result goto its_own
+set "said=!verdict!"
+call :printable said 8191
+echo(  !said!
+goto judged
+:its_own
+set "said=!result:~@RESULT_LENGTH@!"
+call :printable said 8191
+echo(  !said!
+set "failed="
+if defined verdict set "failed=!verdict:*; failed: =!"
+if "!failed!"=="!verdict!" set "failed="
+call :printable failed 8191
+if defined failed echo(  FAILED: !failed!
+:judged
+if defined parts set "parts=!parts:~@PARTS_LENGTH@!"
+call :printable parts 8191
+if defined parts echo(  Did not work, or was not tested: !parts!
 if not defined unmeasured goto measured
-echo   NOT MEASURED: %unmeasured:~@UNMEASURED_LENGTH@%
+set "unmeasured=!unmeasured:~@UNMEASURED_LENGTH@!"
+call :printable unmeasured 8191
+echo(  NOT MEASURED: !unmeasured!
 @CMD_UNMEASURED@
 :measured
 rem The kernel's timer came late, and it went on. That alone is no fault, and it is said only where the
 rem result says that nothing else is one: not under a result that asks for a report, and not under one
 rem that is not whole. What ends as below has nothing left once all up to there is taken away.
 if not defined result goto told
-if "%result:*@EXPECTED@=%"=="" goto late
-if not "%result:~@RESULT_LENGTH@%"=="@PASSED@" goto told
+if "!result:*@EXPECTED@=!"=="" goto late
+if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
 :late
 "%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul && echo   Your computer was probably busy or slow, so some checks took longer. That is no fault.
 :told
+endlocal
 echo The full record is in @LOG@, in this folder.
 set "status=0"
 exit /b
@@ -268,7 +295,7 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@ >nul 2>nul && goto unusable
 "%system%\findstr.exe" /l /c:"@REJECTED@" @LOG@ >nul 2>nul && goto rejected
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked
-if exist run\quiet goto quiet
+if not defined interrupted if exist run\quiet goto quiet
 if defined interrupted goto stopped_early
 echo(
 echo It ended before @NAME@ had finished.
@@ -281,20 +308,25 @@ exit /b
 echo It had not finished. Its record, @LOG@, says how far it came.
 exit /b
 rem The processor lacks what the system needs: its names, from the record. Where its loader refused it, before the
-rem system started, the rows are the same (TASKS item 22).
+rem system started, the rows are the same (TASKS item 22). Each line is read with delayed expansion off, and its text
+rem touched only under it, in one block to its rows' endlocal; the host's own text comes after that (TASKS item 392).
 :loader_below
 call :line "@LOADER_BASELINE@"
-set "lacks=%line:*missing:=%"
+setlocal EnableDelayedExpansion
+set "lacks="
+if defined line set "lacks=!line:*missing:=!"
 call :strip_end lacks "@LOADER_BASELINE@"
 goto lacks
 :below
 call :line "@BASELINE@"
-set "lacks=%line:*missing:=%"
+setlocal EnableDelayedExpansion
+set "lacks="
+if defined line set "lacks=!line:*missing:=!"
 call :strip_end lacks "@BASELINE@"
 :lacks
+call :printable lacks 8191
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
-setlocal EnableDelayedExpansion
 echo says the processor it was given lacks what @NAME@ needs:!lacks!.
 endlocal
 echo It was given QEMU's software processor, which should have all that @NAME@
@@ -303,24 +335,31 @@ echo START-HERE.txt says how.
 goto told_early
 rem The system cannot keep itself from user pages (TASKS item 374). Where the line before names a feature of the
 rem processor as false, the rows are the processor's, naming it; where the processor has them all and a test of them
-rem failed, they are those of a check that failed, named as the record names it.
+rem failed, they are those of a check that failed, named as the record names it. A feature is named false where the
+rem line has its name and " false" after it; the names are the file's own words (TASKS item 392).
 :unprotected
-set "lacks="
 call :line "@ISOLATION_INCOMPLETE@"
-if defined line for %%f in (@ISOLATION_FEATURES@) do call :lacking %%f
+setlocal EnableDelayedExpansion
+set "lacks="
+if defined line for %%f in (@ISOLATION_FEATURES@) do if not "!line:%%f false=!"=="!line!" set "lacks=!lacks! %%f"
 if defined lacks goto lacks
+endlocal
 call :line "@ISOLATION@"
-set "checks=%line:*@ISOLATION@: =%"
+setlocal EnableDelayedExpansion
+set "checks="
+if defined line set "checks=!line:*@ISOLATION@: =!"
 call :strip_end checks " failed"
 goto checks
 :refused
 call :line "@REFUSED@"
-set "checks=%line:*@REFUSED@: =%"
+setlocal EnableDelayedExpansion
+set "checks="
+if defined line set "checks=!line:*@REFUSED@: =!"
 call :strip_end checks " failed; "
 :checks
+call :printable checks 8191
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
-setlocal EnableDelayedExpansion
 echo says what failed that it cannot go on without: !checks!. So it stopped.
 endlocal
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
@@ -385,6 +424,7 @@ if not defined last goto quiet_bare
 echo @LOG@, for @QUIET_WORDS@, so the start file ended it.
 echo The last line it wrote there was:
 setlocal EnableDelayedExpansion
+call :printable last @FAULT_WIDTH@
 if not "!last:~@FAULT_WIDTH@!"=="" set "last=!last:~0,@FAULT_CUT@!..."
 echo(  !last!
 endlocal
@@ -409,17 +449,22 @@ echo If it happens again, please keep @LOG@ and report it. START-HERE.txt says h
 if "%window%"=="yes" set "status=0"
 exit /b
 rem The system had too little memory for its checks, and said so last (TASKS item 264). The figures are the record's,
-rem and the memory this file gives the machine is its own line that begins with -m.
+rem and the memory this file gives the machine is its own line that begins with -m. Each figure is the digits that its
+rem place begins with, taken under delayed expansion (TASKS item 392).
 :too_little
 set "short="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@TOO_LITTLE@" @LOG@^"') do if not defined short set "short=%%r"
-set "short=%short:~@TOO_LITTLE_LENGTH@%"
-for /f "tokens=1" %%f in ("%short%") do set "free=%%f"
-set "need=%short:*they need =%"
-for /f "tokens=1" %%n in ("%need%") do set "need=%%n"
+setlocal EnableDelayedExpansion
+set "free="
+set "need="
+if defined short set "free=!short:~@TOO_LITTLE_LENGTH@!"
+if defined short set "need=!short:*they need =!"
+call :digits free
+call :digits need
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
-echo says it had too little memory: %free% MiB free as its checks began, where they need %need% MiB.
+echo says it had too little memory: !free! MiB free as its checks began, where they need !need! MiB.
+endlocal
 call :given_row
 if "%window%"=="yes" set "status=0"
 exit /b
@@ -433,14 +478,6 @@ if defined given set "given=%given:M=%"
 if not "%given%"=="@GIVEN_MIB@" echo It was started with %given% MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged.
 exit /b
 
-rem lacks with %1 after it, where line names that feature of the processor as false (TASKS item 374).
-:lacking
-setlocal EnableDelayedExpansion
-set "value=!line:%~1 false=`!"
-if "!value!"=="!line!" (endlocal & exit /b)
-endlocal & set "lacks=%lacks% %~1"
-exit /b
-
 rem The first line of the record that has %1, in line.
 :line
 set "line="
@@ -448,22 +485,45 @@ for /f "delims=" %%r in ('^""%system%\findstr.exe" /l /c:%1 @LOG@^"') do if not 
 exit /b
 
 rem The variable %1 without the first %2 in it and all that follows: %2 becomes a mark that the record's lines do
-rem not have, and what comes before the first mark is kept.
+rem not have, and what comes before the first mark is kept. It runs in its caller's block, under delayed expansion,
+rem and finds the mark by its place, so that no for variable carries the record's text (TASKS item 392).
 :strip_end
-setlocal EnableDelayedExpansion
-set "value=!%1!"
-set "value=!value:%~2=`!"
-rem The loop's value is put in as cmd.exe reads the line, before endlocal runs, so it reaches the caller.
-for /f "delims=`" %%c in ("!value!") do endlocal & set "%1=%%c" & exit /b
-endlocal
+if not defined %1 exit /b
+set "value=!%1:%~2=`!"
+set "cut="
+for /l %%i in (0,1,8191) do if not defined cut if "!value:~%%i,1!"=="`" set "cut=%%i"
+if defined cut set "%1=!value:~0,%cut%!"
 exit /b
 
-rem What the record says of a stop, on one row two spaces in, without the first word of its line, and cut to
-rem @FAULT_WIDTH@ characters with "..." (TASKS item 338): the variable line.
+rem The variable %1 in the 95 printable characters of ASCII, as start.sh says the record's last line (TASKS item 385):
+rem its first %2 + 1 characters, each that is not one of them made a question mark, and the rest left out, which is
+rem enough for its caller to know where to cut it. Each character is compared with each printable one in turn, never
+rem by findstr's ranges, which do not follow ASCII's order. It runs in its caller's block, under delayed expansion,
+rem with no setlocal of its own, so that what it keeps stays there (TASKS item 392).
+:printable
+if not defined %1 exit /b
+set "kept="
+for /l %%i in (0,1,%2) do if not "!%1:~%%i,1!"=="" (set "char=!%1:~%%i,1!" & set "like=?" & (for /l %%j in (0,1,94) do if "!char!"=="!printable:~%%j,1!" set "like=!char!") & set "kept=!kept!!like!")
+set "%1=!kept!"
+exit /b
+
+rem The variable %1 cut to the digits it begins with, at most 20, so that a figure of the record's is said only as
+rem digits (TASKS item 392). It runs in its caller's block, under delayed expansion.
+:digits
+if not defined %1 exit /b
+set "figure="
+for /l %%i in (0,1,19) do if "!figure!"=="!%1:~0,%%i!" for %%d in (0 1 2 3 4 5 6 7 8 9) do if "!%1:~%%i,1!"=="%%d" set "figure=!figure!%%d"
+set "%1=!figure!"
+exit /b
+
+rem What the record says of a stop, on one row two spaces in, without the first word of its line, in the printable
+rem characters, and cut to @FAULT_WIDTH@ characters with "..." (TASKS items 338 and 385): the variable line.
 :row
 setlocal EnableDelayedExpansion
-set "said=!line:*: =!"
-if not "!said:~@FAULT_WIDTH@!"=="" set "said=!said:~0,@FAULT_CUT@!..."
+set "said="
+if defined line set "said=!line:*: =!"
+call :printable said @FAULT_WIDTH@
+if defined said if not "!said:~@FAULT_WIDTH@!"=="" set "said=!said:~0,@FAULT_CUT@!..."
 echo(  !said!
 endlocal
 exit /b
@@ -490,6 +550,7 @@ set "place=!head:~12!"
 if "!place:~-1!"==":" set "place=!place:~0,-1!"
 if defined words (set "said=panic: !words! (at !place!)") else set "said=panic: panicked at !place!"
 :panic_said
+call :printable said @FAULT_WIDTH@
 if not "!said:~@FAULT_WIDTH@!"=="" set "said=!said:~0,@FAULT_CUT@!..."
 echo(  !said!
 endlocal
@@ -532,7 +593,7 @@ rem has its last line, @SETTLE@ seconds after a line after which neither the sys
 rem the record has stayed the same for @QUIET@ seconds (TASKS item 338). It leaves run\asked when it says so, and
 rem run\quiet for the last. The names below are the variables of the start above.
 :the_machine
-"%qemu%" %machine% -display none -monitor stdio -serial file:@LOG@ >nul 2>run\qemu-said.txt
+"%qemu%" %machine% -display none -pidfile run\qemu.pid -monitor stdio -serial file:@LOG@ >nul 2>run\qemu-said.txt
 (echo %errorlevel%)>run\status
 exit /b
 :its_end
@@ -554,4 +615,68 @@ goto its_end_again
 :asked
 (echo asked)>run\asked
 echo quit
+rem QEMU on Windows has been seen not to act on that (TASKS item 399). So this half waits @END_WAIT@ seconds for its
+rem status, looking each second, and then ends that one QEMU itself, by its own number, as start.sh ends its own by
+rem its process. From here on it writes only to files and to nul, since its output is QEMU's monitor, and says its
+rem rows on its error output, which is the window's.
+set "waited=0"
+:end_wait
+if exist run\status exit /b
+"%system%\ping.exe" -n 2 127.0.0.1 >nul
+set /a waited+=1 >nul
+if %waited% lss @END_WAIT@ goto end_wait
+rem The number's check (TASKS item 399).
+rem The number file must be there, and of 1 to 12 bytes by the size that the file system gives, before anything reads
+rem it. Each refusal leaves its reason in run\refused.
+if not defined may_end (echo QE1: a file of an earlier start was there)>run\refused& goto end_none
+if exist run\status exit /b
+if not exist "%system%\taskkill.exe" (echo QE4: the system has no program to end QEMU with)>run\refused& goto end_none
+if not exist run\qemu.pid (echo A1: there is no number file)>run\refused& goto end_none
+set "sized="
+for %%f in ("run\qemu.pid") do if not "%%~zf"=="" if %%~zf geq 1 if %%~zf leq 12 set "sized=yes"
+if not defined sized (echo A1: the number file is not of 1 to 12 bytes)>run\refused& goto end_none
+rem The number, taken (TASKS item 399).
+rem Every line with something in it, as data, with no character that ends a line early or hides it, into a pid and a
+rem more made empty first. Then, as the variable it is: one line, digits alone, 1 to 10 of them, no 0 first; and the
+rem file no longer than them and one line's end.
+setlocal DisableDelayedExpansion
+set "pid="
+set "more="
+for /f usebackq^ delims^=^ eol^= %%p in ("run\qemu.pid") do if not defined pid (set "pid=%%p") else set "more=yes"
+setlocal EnableDelayedExpansion
+if not defined pid (echo A2: the number file has no line)>run\refused& goto end_refused
+if defined more (echo A2: the number file has more than one line)>run\refused& goto end_refused
+set "rest=!pid!"
+for %%d in (0 1 2 3 4 5 6 7 8 9) do if defined rest set "rest=!rest:%%d=!"
+if defined rest (echo A3: the number is not digits alone)>run\refused& goto end_refused
+if not "!pid:~10!"=="" (echo A3: the number has more than 10 digits)>run\refused& goto end_refused
+if "!pid:~0,1!"=="0" (echo A3: the number begins with 0)>run\refused& goto end_refused
+set "padded=!pid!###"
+for %%f in ("run\qemu.pid") do if not "!pid:~%%~zf!"=="" (echo A4: the file is shorter than the number)>run\refused& goto end_refused
+for %%f in ("run\qemu.pid") do if "!padded:~%%~zf!"=="" (echo A4: the file has more than the number and its line's end)>run\refused& goto end_refused
+rem The number, ended (TASKS item 399).
+(echo !time! !pid!)>run\ended
+"%system%\taskkill.exe" /f /fi "PID eq !pid!" /fi "IMAGENAME eq qemu-system-x86_64.exe" >nul 2>nul
+set "waited=0"
+:end_seen
+if exist run\status goto end_made
+"%system%\ping.exe" -n 2 127.0.0.1 >nul
+set /a waited+=1 >nul
+if !waited! lss 10 goto end_seen
+(echo C: QEMU wrote no status in the 10 seconds after it was ended)>run\refused
+endlocal
+endlocal
+goto end_none
+:end_made
+(echo !time! !pid!)>run\made-quit
+>&2 echo QEMU did not quit when asked, so after @END_WAIT@ seconds the start file made it quit.
+endlocal
+endlocal
+exit /b
+:end_refused
+endlocal
+endlocal
+:end_none
+(echo nothing)>run\ended-nothing
+>&2 echo QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
 exit /b

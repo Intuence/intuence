@@ -1,0 +1,324 @@
+# TASKS item 379's CONTROL, on a control branch only, never merged (plan v2.1 §5 and Q7 (a), accepted by the
+# Founder session under owner item 440). One commit's boot-matrix, package-test, loader wait and AML oracle, each
+# run on QEMU 11.1.3, the pinned one, and on QEMU 11.2.0, built from QEMU's release archive
+# (.github/ci/control-379-qemu.sh). The two versions' outputs are compared by name, side by side, in the last job,
+# which never fails on a difference. Its limit is said there.
+#
+# It runs on a push to its own branch alone. ci.yml and package.yml run on pull requests and on pushes to main, so
+# neither runs here. It publishes nothing: each job keeps its own output for 7 days, for the comparison alone. No
+# boot here qualifies any hardware (§74, rule 30): the devices and the firmware are QEMU's.
+name: TASKS 379 control (never merge)
+
+on:
+  push:
+    branches: [ci-control/t379-qemu-11-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-379-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by the tee that keeps its output.
+    shell: bash
+
+env:
+  # As in ci.yml: QEMU's software processor on a shared runner is slow.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+
+jobs:
+  # As ci.yml's boot-software-cpu: every proof, on QEMU's software processor, whose `max` model is the one 11.2.0
+  # changes (APX, among others).
+  boot-software-cpu:
+    name: boots on QEMU's software CPU, QEMU ${{ matrix.qemu }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        qemu: ['11.1.3', '11.2.0']
+    env:
+      QEMU_VERSION: ${{ matrix.qemu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU ${{ matrix.qemu }}
+        run: bash .github/ci/control-379-qemu.sh "$QEMU_VERSION"
+      - name: boot-matrix
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          cargo --locked xtask boot-matrix 2>&1 | tee "$RUNNER_TEMP/control-379/boot-matrix.txt"
+      - name: The boots of a program file the loader must not take
+        env:
+          INTUENCE_BOOT_TEST_ONLY: program
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/boot-test-program.txt"
+      - name: Keep this job's output, for the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-boot-software-cpu-${{ matrix.qemu }}
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Keep the failed boot's evidence
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-boots-control-379-${{ matrix.qemu }}
+          path: target/xtask/failed-boots
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # As package.yml's linux job: the package started as a tester would, and a refused start held past the firmware's
+  # watchdog. On 11.2.0, QEMU has no template, so only the two starts from the package's store run, and each must
+  # pass (TASKS item 389). 11.2.0's EDK2 is edk2-stable202608, so the watchdog's hold is shown on both firmwares.
+  package:
+    name: Linux package-test, QEMU ${{ matrix.qemu }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        qemu: ['11.1.3', '11.2.0']
+    env:
+      QEMU_VERSION: ${{ matrix.qemu }}
+      # The runner's own processor first, then QEMU's software processor.
+      INTUENCE_QEMU_ACCEL: kvm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU ${{ matrix.qemu }}
+        run: bash .github/ci/control-379-qemu.sh "$QEMU_VERSION"
+      - name: Let this job use KVM
+        run: bash .github/ci/enable-kvm.sh
+      - name: Start the package as a tester would
+        # package-test.sh keeps what package-test printed in $RUNNER_TEMP/package-test.txt.
+        run: bash .github/ci/package-test.sh
+      - name: A refused start stays past the firmware's watchdog
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          cargo --locked xtask boot-loader-hold 2>&1 | tee "$RUNNER_TEMP/control-379/boot-loader-hold.txt"
+      - name: Gather this job's output, whether or not a step failed
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          if [ -e "$RUNNER_TEMP/package-test.txt" ]; then
+            cp "$RUNNER_TEMP/package-test.txt" "$RUNNER_TEMP/control-379/package-test.txt"
+          fi
+      - name: Keep this job's output, for the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-package-${{ matrix.qemu }}
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # As package.yml's loader-wait (TASKS item 384): the loader for a real computer refuses the processor without AVX2,
+  # and with no key the firmware goes on between 295 s and 330 s after the key lines. That timing is the firmware's,
+  # and 11.2.0's EDK2 is edk2-stable202608, so it is shown on both versions.
+  loader-wait:
+    name: Linux, a refused start of the loader for a real computer, QEMU ${{ matrix.qemu }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        qemu: ['11.1.3', '11.2.0']
+    env:
+      QEMU_VERSION: ${{ matrix.qemu }}
+      # As in `package`: the runner's own processor first, then QEMU's software processor.
+      INTUENCE_QEMU_ACCEL: kvm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU ${{ matrix.qemu }}
+        run: bash .github/ci/control-379-qemu.sh "$QEMU_VERSION"
+      - name: Let this job use KVM
+        run: bash .github/ci/enable-kvm.sh
+      - name: A refused start waits for a key or 5 minutes, then goes back to the firmware
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          cargo --locked xtask boot-loader-wait 2>&1 | tee "$RUNNER_TEMP/control-379/boot-loader-wait.txt"
+      - name: Keep this job's output, for the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-loader-wait-${{ matrix.qemu }}
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # As ci.yml's aml-oracle, with QEMU's own tables read from each version's machines: `pc-q35-11.2` on 11.2.0.
+  aml-oracle:
+    name: the AML interpreter against ACPICA's acpiexec, QEMU ${{ matrix.qemu }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        qemu: ['11.1.3', '11.2.0']
+    env:
+      QEMU_VERSION: ${{ matrix.qemu }}
+      ACPICA_URL: https://github.com/open-acpica/acpica/releases/download/20260930/acpica-unix-20260930.tar.gz
+      ACPICA_SHA256: aa18901b92e30749be0edc3081c8d550c61fce4fa37546fc6a65d367a4ae71a5
+      BLOCKS: target/aml-oracle/blocks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Write the blocks, with intuence-aml's results
+        run: cargo --locked xtask aml-oracle write "$BLOCKS"
+      - name: Build QEMU ${{ matrix.qemu }}
+        run: bash .github/ci/control-379-qemu.sh "$QEMU_VERSION"
+      - name: Write QEMU's own tables, with intuence-aml's results
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          cargo --locked xtask aml-oracle qemu "$BLOCKS" 2>&1 | tee "$RUNNER_TEMP/control-379/aml-oracle-qemu.txt"
+      - name: Download ACPICA 20260930 and check it against the pinned digest
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/acpica.tar.gz" "$ACPICA_URL"
+          echo "$ACPICA_SHA256  $RUNNER_TEMP/acpica.tar.gz" | sha256sum --check --strict
+      - name: Install bison and flex, and record their versions
+        run: |
+          bash .github/ci/apt-ubuntu.sh update
+          bash .github/ci/apt-ubuntu.sh install --yes --no-install-recommends bison flex
+          bison --version | head -n 1
+          flex --version
+      - name: Build acpiexec
+        run: |
+          mkdir "$RUNNER_TEMP/acpica"
+          tar -xzf "$RUNNER_TEMP/acpica.tar.gz" -C "$RUNNER_TEMP/acpica"
+          top=$(find "$RUNNER_TEMP/acpica" -mindepth 1 -maxdepth 1 -type d)
+          echo "unpacked into: $top"
+          make -C "$top" -j"$(nproc)" acpiexec
+          exe=$(find "$top" -type f -name acpiexec -perm -u+x | head -n 1)
+          test -n "$exe"
+          echo "built: $exe"
+          echo "ACPIEXEC=$exe" >> "$GITHUB_ENV"
+      - name: acpiexec on every block
+        # As ci.yml's step, unchanged.
+        run: |
+          run() {
+            timeout 120 "$ACPIEXEC" -di -dr -b "$batch" "$aml" </dev/null >> "$stem.acpiexec" 2>&1 \
+              || echo "exit status $?" >> "$stem.acpiexec"
+          }
+          for aml in "$BLOCKS"/*.aml; do
+            stem="${aml%.aml}"
+            if [ -e "$stem.ssdt1" ]; then
+              echo "::error::$stem has an SSDT, which this step gives acpiexec no way to load"
+              exit 1
+            fi
+            batch="namespace"
+            while IFS= read -r name; do
+              if [ -n "$name" ]; then
+                batch="$batch;evaluate $name"
+              else
+                run
+                printf '\n=== acpiexec again\n' >> "$stem.acpiexec"
+                batch="namespace"
+              fi
+            done < "$stem.names"
+            run
+          done
+      - name: Compare, and fail on any disagreement the ledger does not list
+        run: |
+          cargo --locked xtask aml-oracle compare "$BLOCKS" 2>&1 |
+            tee "$RUNNER_TEMP/control-379/aml-oracle-compare.txt"
+      - name: Keep this job's output, for the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-aml-oracle-${{ matrix.qemu }}
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # Each output of 11.1.3 beside the same output of 11.2.0, as a unified diff. A difference never fails this job;
+  # a file one version kept and the other did not is said by name. The results are read by name, job by job.
+  #
+  # Its limit, said in its summary too: xtask keeps a boot's serial log only when the boot fails
+  # (target/xtask/failed-boots), so a passing boot keeps none, and nothing here shows the kernel's own lines for the
+  # processor's features (APX on 11.2.0's `max`) or for the IVRS table. The evidence for those is each check passing,
+  # by name, on both versions.
+  side-by-side:
+    name: QEMU 11.1.3 and 11.2.0, side by side
+    needs: [boot-software-cpu, package, loader-wait, aml-oracle]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: control-379-*
+          path: ${{ runner.temp }}/kept
+      - name: Each output, 11.1.3 beside 11.2.0
+        run: |
+          {
+            echo "TASKS item 379's control: each output of QEMU 11.1.3 beside 11.2.0, in this job's log."
+            echo "Its limit: xtask keeps a boot's serial log only when the boot fails, so a passing boot keeps none,"
+            echo "and nothing here shows the kernel's own lines for the processor's features (APX on 11.2.0's max)"
+            echo "or for the IVRS table. The evidence for those is each check passing, by name, on both versions."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          kept=$RUNNER_TEMP/kept
+          names() {
+            for dir in "$@"; do
+              if [ -d "$dir" ]; then
+                ls "$dir"
+              fi
+            done | sort -u
+          }
+          for job in boot-software-cpu package loader-wait aml-oracle; do
+            old=$kept/control-379-$job-11.1.3
+            new=$kept/control-379-$job-11.2.0
+            if [ ! -d "$old" ] && [ ! -d "$new" ]; then
+              echo "::warning::neither version kept $job's output"
+              continue
+            fi
+            for name in $(names "$old" "$new"); do
+              echo "::group::$job: $name"
+              if [ ! -e "$old/$name" ]; then
+                echo "only 11.2.0 kept $name"
+              elif [ ! -e "$new/$name" ]; then
+                echo "only 11.1.3 kept $name"
+              else
+                rc=0
+                diff -u --label "11.1.3/$name" --label "11.2.0/$name" "$old/$name" "$new/$name" || rc=$?
+                case $rc in
+                  0) echo "the same on both versions" ;;
+                  1) ;;
+                  *) echo "::error::diff could not compare $job's $name (status $rc)"; exit "$rc" ;;
+                esac
+              fi
+              echo "::endgroup::"
+            done
+          done

@@ -1,7 +1,8 @@
 //! Kernel32's declarations, types and constants that this crate uses, and nothing else (TASKS item 400).
 //!
-//! Each is written from Microsoft's own reference for it, read on 2026-12-20. The pages, their dates and
-//! what each gave are in `docs/research/2026-12-20-windows-pseudo-console.md`, numbered there as here.
+//! Each is written from Microsoft's own reference for it, read on 2026-12-20 and, for the standard handles'
+//! flag, on 2026-12-22. The pages, their dates and what each gave are in
+//! `docs/research/2026-12-20-windows-pseudo-console.md`, numbered there as here.
 //! No sample code was read into this file. Every function is in Kernel32.dll (each page's Requirements
 //! table), and the pseudo console's two need Windows 10 1809 or Windows Server 2019 (pages 1 and 2).
 
@@ -28,7 +29,8 @@ pub(crate) struct Coord {
 
 /// STARTUPINFOW's 18 members, in the page's order and with its types (page 10): DWORD is 32-bit
 /// unsigned, WORD 16-bit unsigned, LPWSTR a pointer to 16-bit characters, LPBYTE a pointer to a byte, and
-/// HANDLE a pointer ("Windows Data Types"). This crate sets `cb` alone and leaves the rest zero or null.
+/// HANDLE a pointer ("Windows Data Types"). This crate sets `cb` and `flags`, and leaves the rest zero or
+/// null.
 #[repr(C)]
 pub(crate) struct StartupInfoW {
     pub(crate) cb: u32,
@@ -52,7 +54,8 @@ pub(crate) struct StartupInfoW {
 }
 
 /// STARTUPINFOEXW: the start-up information, then the address of a process attribute list (page 9).
-/// `cb` is set to this structure's size (page 9).
+/// `cb` is set to this structure's size when it is given as one (page 9), and to its first member's when the
+/// process gets no list.
 #[repr(C)]
 pub(crate) struct StartupInfoExW {
     pub(crate) startup_info: StartupInfoW,
@@ -71,6 +74,10 @@ pub(crate) struct ProcessInformation {
 
 /// The creation flag that says `lpStartupInfo` is a STARTUPINFOEX (page 12).
 pub(crate) const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
+
+/// The start-up information's flag that names the process's standard handles by its three handle members, and
+/// asks that they be inheritable and that handles be inherited (page 10, read 8).
+pub(crate) const STARTF_USESTDHANDLES: u32 = 0x0000_0100;
 
 /// The process attribute that gives the new process a pseudo console: 131094, given as a u32 on the
 /// `windows` crate 0.62.2's page for it (read 3), and passed as a DWORD_PTR, the parameter's type (page 6),

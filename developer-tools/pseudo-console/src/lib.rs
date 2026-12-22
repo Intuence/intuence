@@ -4,9 +4,9 @@
 //! can type into it (Ctrl+C, then an answer) and read what a person would see. package-test alone uses it.
 //! It is never linked into the system or put in the package.
 //!
-//! Its code compiles only on Windows; on every other host this crate is empty. It is compiled and linted
-//! only on CI's Windows job, since the development Mac has no Windows target (TASKS item 400's plan,
-//! v2.1, §6.4).
+//! Its code is built only for a Windows target; for every other target this crate is empty. CI's Windows job
+//! links and runs it. The development Mac lints it for the Windows target first, after each edit (TASKS item
+//! 400's plan, v2.2, §6.4).
 //!
 //! Every call follows Microsoft's reference pages, listed in `docs/research/2026-12-20-windows-pseudo-console.md`
 //! and numbered there as in [`kernel32`]'s notes. Each `unsafe` block holds one call or one conversion, with
@@ -31,24 +31,52 @@ use kernel32::{Coord, Handle, Hpcon, ProcessInformation, StartupInfoExW, Startup
 
 /// How the pseudo console's handle is given to the process attribute.
 ///
-/// Pages 6 and 16 do not say plainly which of the two the system reads: page 6 says an attribute's value
-/// is given by a pointer to it, and page 16 says the pseudo console's attribute is given "the pseudo
-/// console's handle, and its size". So the probe tries page 16's form, [`AttributeValue::HandleItself`],
-/// first, and [`AttributeValue::PointerToHandle`] only if the first did not reach the child; once a form
-/// has worked, the other is never given. The probe's report shows which reached the child, and the records
-/// name that form as shown by CI, not documented.
+/// Pages 6 and 16 do not say plainly which form the system reads: page 6 says an attribute's value is given
+/// by a pointer to it, and page 16 says the pseudo console's attribute is given "the pseudo console's handle,
+/// and its size". So the probe gives each form in starts of its own, page 16's first and page 6's last, after
+/// a start that is given none. Its report shows which reached the child, and the records name that form as
+/// shown by CI, not documented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttributeValue {
+    /// The probe's negative control: a pseudo console is made and read, and the process is not given it.
+    NotGiven,
     /// Page 16's form: the handle's own value, as the attribute's value.
     HandleItself,
     /// Page 6's general rule read for this attribute: a pointer to the handle.
     PointerToHandle,
 }
 
-/// One command running inside a pseudo console.
+/// What the start-up information says of the process's standard handles.
+///
+/// No page read says which standard handles a process gets when it is given a pseudo console and its parent's
+/// are redirected (read 8). So each setting differs from the one before it by one thing, and the probe shows
+/// what each gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StandardHandles {
+    /// STARTF_USESTDHANDLES not set, and no handle inherited.
+    NotNamed,
+    /// STARTF_USESTDHANDLES set with the three handles null, and no handle inherited. Page 10 asks for
+    /// inheritance with that flag, so the system may refuse this one.
+    NamedNull,
+    /// As [`StandardHandles::NamedNull`], with inheritance, as page 10 asks. The process gets every
+    /// inheritable handle of its parent's, so the parent must end it.
+    NamedNullInherited,
+}
+
+/// How one start gives its process the pseudo console and the standard handles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Given {
+    /// The form in which the process gets the pseudo console, or that it gets none.
+    pub console: AttributeValue,
+    /// What the start-up information says of its standard handles.
+    pub handles: StandardHandles,
+}
+
+/// One command started with a pseudo console.
 ///
 /// Dropping it closes the output (if it was not taken), then the pseudo console, which ends the command and
-/// the programs it started (page 16), then the input and the process's handle.
+/// the programs it started (page 16), then the input and the process's handle. A command started with
+/// [`AttributeValue::NotGiven`] is not in the pseudo console, so closing it ends nothing: the caller does.
 pub struct PseudoConsole {
     console: Option<Hpcon>,
     input: Option<File>,
@@ -72,7 +100,9 @@ fn wide(text: &OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }
 
-/// A new pipe: its read end, then its write end, each owned, so each is closed exactly once (page 15).
+/// A new pipe: its read end, then its write end, each owned, so each is closed exactly once (page 15), and
+/// neither inheritable, since no attributes are given (page 4). So no child ever gets one, whatever it
+/// inherits, and none can keep a pipe open that this side is reading to its end.
 fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
     let mut read: Handle = ptr::null_mut();
     let mut write: Handle = ptr::null_mut();
@@ -138,14 +168,14 @@ impl Drop for AttributeList {
 }
 
 impl PseudoConsole {
-    /// Starts `command_line` in a new pseudo console of `columns` by `rows`, in `directory`, giving the
-    /// pseudo console to the process in the form `value`.
+    /// Makes a pseudo console of `columns` by `rows` and starts `command_line` in `directory`, giving the
+    /// process the pseudo console and its standard handles as `given` says.
     pub fn start(
         command_line: &OsStr,
         directory: &Path,
         columns: i16,
         rows: i16,
-        value: AttributeValue,
+        given: Given,
     ) -> io::Result<PseudoConsole> {
         let (input_read, input_write) = pipe()?;
         let (output_read, output_write) = pipe()?;
@@ -176,37 +206,58 @@ impl PseudoConsole {
             console: Some(console),
         };
 
-        let mut list = AttributeList::with_one()?;
-        let console_value: *const c_void = match value {
-            AttributeValue::HandleItself => console.0 as *const c_void,
-            AttributeValue::PointerToHandle => (&raw const console).cast(),
+        let console_value: Option<*const c_void> = match given.console {
+            AttributeValue::NotGiven => None,
+            AttributeValue::HandleItself => Some(console.0 as *const c_void),
+            AttributeValue::PointerToHandle => Some((&raw const console).cast()),
         };
-        // SAFETY: page 6: the list was made for one attribute, its flags are 0, the key is the pseudo
-        // console's attribute (read 3), the size is the handle's, and the two reserved pointers are null.
-        // Pages 6 and 16 do not say plainly whether the system reads the handle itself or a pointer to it:
-        // `value` names the form, page 16's being tried first and page 6's only after it failed, and the
-        // probe's report shows which reached the child ([`AttributeValue`]). Either way the value stays
-        // valid until DeleteProcThreadAttributeList (page 6): `console` lives on this stack frame, and the
-        // list is dropped below, before it.
-        let updated = unsafe {
-            kernel32::update_proc_thread_attribute(
-                list.address(),
-                0,
-                kernel32::PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-                console_value,
-                size_of::<Hpcon>(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
+        let mut list = match console_value {
+            None => None,
+            Some(value) => {
+                let mut list = AttributeList::with_one()?;
+                // SAFETY: page 6: the list was made for one attribute, its flags are 0, the key is the
+                // pseudo console's attribute (read 3), the size is the handle's, and the two reserved
+                // pointers are null. Pages 6 and 16 do not say plainly whether the system reads the handle
+                // itself or a pointer to it: `given` names the form, and the probe's report shows which
+                // reached the child ([`AttributeValue`]). Either way the value stays valid until
+                // DeleteProcThreadAttributeList (page 6): `console` lives on this stack frame, and the list
+                // is dropped below, before it.
+                let updated = unsafe {
+                    kernel32::update_proc_thread_attribute(
+                        list.address(),
+                        0,
+                        kernel32::PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                        value,
+                        size_of::<Hpcon>(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    )
+                };
+                if updated == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Some(list)
+            }
         };
-        if updated == 0 {
-            return Err(io::Error::last_os_error());
-        }
 
-        let mut startup = StartupInfoExW {
+        // With a list, the start-up information is the extended one and says so (pages 9 and 12); without
+        // one, it is STARTUPINFOW alone, the extended one's first member (page 10).
+        let (size, creation_flags) = if list.is_some() {
+            (
+                size_of::<StartupInfoExW>(),
+                kernel32::EXTENDED_STARTUPINFO_PRESENT,
+            )
+        } else {
+            (size_of::<StartupInfoW>(), 0)
+        };
+        let (startup_flags, inherit_handles) = match given.handles {
+            StandardHandles::NotNamed => (0, 0),
+            StandardHandles::NamedNull => (kernel32::STARTF_USESTDHANDLES, 0),
+            StandardHandles::NamedNullInherited => (kernel32::STARTF_USESTDHANDLES, 1),
+        };
+        let startup = StartupInfoExW {
             startup_info: StartupInfoW {
-                cb: u32::try_from(size_of::<StartupInfoExW>())
-                    .expect("the structure's size fits a DWORD"),
+                cb: u32::try_from(size).expect("the structure's size fits a DWORD"),
                 reserved: ptr::null_mut(),
                 desktop: ptr::null_mut(),
                 title: ptr::null_mut(),
@@ -217,7 +268,7 @@ impl PseudoConsole {
                 x_count_chars: 0,
                 y_count_chars: 0,
                 fill_attribute: 0,
-                flags: 0,
+                flags: startup_flags,
                 show_window: 0,
                 reserved2_size: 0,
                 reserved2: ptr::null_mut(),
@@ -225,7 +276,9 @@ impl PseudoConsole {
                 std_output: ptr::null_mut(),
                 std_error: ptr::null_mut(),
             },
-            attribute_list: list.address(),
+            attribute_list: list
+                .as_mut()
+                .map_or(ptr::null_mut(), AttributeList::address),
         };
         let mut line = wide(command_line);
         let directory = wide(directory.as_os_str());
@@ -236,21 +289,31 @@ impl PseudoConsole {
             thread_id: 0,
         };
         // SAFETY: page 8: the command line is this function's own writable buffer, NUL-terminated; the
-        // module, both security attributes and the environment are null; no handle is inherited; the flags
-        // say the start-up information is the extended one (page 12), whose `cb` is its size (page 9) and
-        // whose list holds the pseudo console; the directory is NUL-terminated; and the process's
-        // information is written to this function's own local.
+        // module, both security attributes and the environment are null; the directory is NUL-terminated;
+        // and the process's information is written to this function's own local.
+        // The start-up information: with a list, the flags say it is the extended one (page 12), whose `cb`
+        // is its size (page 9) and whose list holds the pseudo console. Without one, the flags are 0 and
+        // `cb` is STARTUPINFOW's size, so nothing past that first member is offered. The pointer is made from
+        // the whole structure, not from its first member, so it may reach the list that is read past it.
+        // The standard handles: all three are null in every setting, so none of this process's is named.
+        // Page 10 does not say whether they may be null with STARTF_USESTDHANDLES; the system may refuse the
+        // call, which is an error returned below, or give the child what the probe then shows.
+        // Inheritance: only `NamedNullInherited` asks for it, and then the child gets every inheritable
+        // handle of this process's. This function's four pipe ends are never among them ([`pipe`]), so the
+        // child can't keep open the pipe that is read to its end. The pages do not say whether a handle that
+        // CreatePseudoConsole keeps for itself is inheritable, so the caller ends the child within a bound
+        // and does not wait for the reader without one.
         let created = unsafe {
             kernel32::create_process_w(
                 ptr::null(),
                 line.as_mut_ptr(),
                 ptr::null(),
                 ptr::null(),
-                0,
-                kernel32::EXTENDED_STARTUPINFO_PRESENT,
+                inherit_handles,
+                creation_flags,
                 ptr::null(),
                 directory.as_ptr(),
-                (&raw mut startup.startup_info).cast_const(),
+                (&raw const startup).cast::<StartupInfoW>(),
                 &mut information,
             )
         };

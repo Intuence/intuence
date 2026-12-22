@@ -1,6 +1,6 @@
 # A Windows pseudo console for package-test (TASKS item 400, 2026-12-20)
 
-Read on 2026-12-20 (UTC) for lane C2's crate `pseudo-console`, on the coordinating session's word and, for the one constant, the Founder session's. Seven documentation-only subagents, one for each read below, read the pages in memory. They downloaded nothing, saved no file, and carried over no code. Page 16's sample was neither read into this note nor used. This note is in the project's words. A page's date is the "last updated" date it shows.
+Read on 2026-12-20 (UTC) for lane C2's crate `pseudo-console`, on the coordinating session's word and, for the one constant, the Founder session's. Seven documentation-only subagents, one for each read below, read the pages in memory. They downloaded nothing, saved no file, and carried over no code. Page 16's sample was neither read into this note nor used. This note is in the project's words. A page's date is the "last updated" date it shows. Read 8, at the end, was added on 2026-12-22, by an eighth subagent.
 
 ## The pages
 
@@ -89,5 +89,24 @@ Read on 2026-12-20 (UTC) for lane C2's crate `pseudo-console`, on the coordinati
 - **How the pseudo console is given to the attribute:** the pages are not plain.
   - Page 6 says the attribute's value is given by a pointer to it.
   - Page 16 says the attribute is given the pseudo console's handle and its size.
-  - So the crate offers both forms. The probe tries page 16's form first, and page 6's only if page 16's did not reach the child; once a form has worked, the other is never given. The probe reports which reached the child, and the records name that form as shown by CI, not documented.
+  - So the crate offers both forms. The probe's first round tried page 16's form first, and page 6's only if page 16's did not reach the child. Neither child's word came out of the pseudo console (Windows job 157264971985, at `10ac1094`, 2026-12-22). The second round gives each form in starts of its own, after a start that is given none, each with three settings of the standard handles (read 8). The records name the form and the setting that work as shown by CI, not documented.
 - **Read 7 (about 12:20Z):** "Common HRESULT Values", https://learn.microsoft.com/en-us/windows/win32/seccrypto/common-hresult-values (updated 2025-07-10), gives S_OK as 0x00000000, "Operation successful".
+
+## Read 8 (2026-12-22, about 01:34Z): the standard handles
+
+On the coordinating session's word, after the probe's first round. One more documentation-only subagent read three pages, on the same terms, and all three answered with no redirect:
+- **page 18,** GetStdHandle, https://learn.microsoft.com/en-us/windows/console/getstdhandle (updated 2021-12-30);
+- **page 19,** Creation of a Console, https://learn.microsoft.com/en-us/windows/console/creation-of-a-console (updated 2025-08-05);
+- **page 10,** STARTUPINFOW, again.
+
+**The question:** which standard input, output and error a process gets when it is attached to a console and its parent's are redirected. **No page answers it for a pseudo console, and none of the three mentions one.** What they say:
+- **Page 18:**
+  - on attaching to a new console, the standard handles are always replaced with console handles, unless STARTF_USESTDHANDLES was given when the process was created;
+  - a standard handle that is null, or looks like a console pseudohandle, is replaced with a console handle, with no case named;
+  - it does not say whether a process created already attached counts as attaching, or what becomes of a handle that is a pipe or a file;
+  - a process whose standard handles are redirected can still open its console by the names CONIN$ and CONOUT$ with CreateFile. The page gives no access rights for that.
+- **Page 19:** without a flag for a new console, a process shares its parent's.
+- **Page 10:**
+  - STARTF_USESTDHANDLES is 0x00000100. With it, the structure's three handle members are the process's standard handles, they must be inheritable, and `bInheritHandles` must be TRUE;
+  - without it, they default to the keyboard buffer and the console window's buffer;
+  - it does not say whether a member may be null with the flag set.

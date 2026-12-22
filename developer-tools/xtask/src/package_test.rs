@@ -2711,9 +2711,9 @@ impl Tester<'_> {
     /// person's terminal types it, and then each answer to `cmd.exe`'s "Terminate batch job (Y/N)?" in turn: Y, N,
     /// and none (the input closed). It does so at two moments: (i) while QEMU runs, and (ii) after TASKS item 399's
     /// row "QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.", with W1 and QE4 planted.
-    /// It reports what each start showed, and fails only on its own faults: if neither way of giving the pseudo
-    /// console reaches the child, or if a start left anything running, which it ends by number first and names.
-    /// Where `cmd.exe` is not the shell, it says so.
+    /// It reports what each start showed, and fails only on its own faults: if `console_probe` finds no way of
+    /// putting a child in the pseudo console, or if a start left anything running, which it ends by number first and
+    /// names. Where `cmd.exe` is not the shell, it says so.
     #[cfg(not(windows))]
     fn answers_ctrl_c_s_question(&self) -> Result {
         println!(
@@ -2724,46 +2724,21 @@ impl Tester<'_> {
 
     #[cfg(windows)]
     fn answers_ctrl_c_s_question(&self) -> Result {
-        use pseudo_console::AttributeValue;
-        // Which way of giving the pseudo console reaches the child, by the child's own words. Pages 6 and 16 of the
-        // research note are not plainly the same, so page 16's form is tried first, and page 6's only if page 16's
-        // did not reach the child; once a form has worked, the other is never given (TASKS item 400).
-        let mut form = AttributeValue::HandleItself;
-        let mut reached = console_reaches_the_child(&self.folder, form)?;
-        println!(
-            "xtask: package-test: Ctrl+C probe: the pseudo console given as {form:?}, page 16's form, tried first: {} (TASKS item 400)",
-            if reached {
-                "the child's words came through it, so PointerToHandle was not tried"
-            } else {
-                "nothing came through it"
-            }
-        );
-        if !reached {
-            form = AttributeValue::PointerToHandle;
-            reached = console_reaches_the_child(&self.folder, form)?;
-            println!(
-                "xtask: package-test: Ctrl+C probe: the pseudo console given as {form:?}, tried second: {} (TASKS item 400)",
-                if reached {
-                    "the child's words came through it"
-                } else {
-                    "nothing came through it"
-                }
-            );
-        }
-        if !reached {
-            return Err(
-                "neither way of giving the pseudo console reached the child: a STOP (TASKS item 400)"
-                    .into(),
-            );
-        }
+        console_probe::run(|given| self.ctrl_c_cases(given))
+    }
+
+    /// The probe's six starts, each answer at each moment, with the pseudo console and the standard handles given as
+    /// the start that passed had them.
+    #[cfg(windows)]
+    fn ctrl_c_cases(&self, given: pseudo_console::Given) -> Result {
         let mut left = Vec::new();
         for answer in [Answer::Yes, Answer::No, Answer::Nothing] {
-            if let Some(ended) = self.ctrl_c_once(form, answer, Moment::WhileQemuRuns)? {
+            if let Some(ended) = self.ctrl_c_once(given, answer, Moment::WhileQemuRuns)? {
                 left.push(ended);
             }
         }
         for answer in [Answer::Yes, Answer::No, Answer::Nothing] {
-            if let Some(ended) = self.ctrl_c_after_the_row(form, answer)? {
+            if let Some(ended) = self.ctrl_c_after_the_row(given, answer)? {
                 left.push(ended);
             }
         }
@@ -2783,7 +2758,7 @@ impl Tester<'_> {
     #[cfg(windows)]
     fn ctrl_c_after_the_row(
         &self,
-        form: pseudo_console::AttributeValue,
+        given: pseudo_console::Given,
         answer: Answer,
     ) -> Result<Option<String>> {
         const QE4_CHECK: &str = "if not exist \"%system%\\taskkill.exe\" (echo QE4";
@@ -2808,7 +2783,7 @@ impl Tester<'_> {
                 ),
             )
             .map_err(|e| format!("{}: {e}", record.display()))?;
-            left = self.ctrl_c_once(form, answer, Moment::AfterTheRow)?;
+            left = self.ctrl_c_once(given, answer, Moment::AfterTheRow)?;
             Ok(())
         })?;
         Ok(left)
@@ -2820,7 +2795,7 @@ impl Tester<'_> {
     #[cfg(windows)]
     fn ctrl_c_once(
         &self,
-        form: pseudo_console::AttributeValue,
+        given: pseudo_console::Given,
         answer: Answer,
         moment: Moment,
     ) -> Result<Option<String>> {
@@ -2836,7 +2811,7 @@ impl Tester<'_> {
             &self.folder,
             120,
             40,
-            form,
+            given,
         )
         .map_err(|e| format!("the pseudo console: {e}"))?;
         let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -3132,6 +3107,11 @@ struct Start {
     qemus: Vec<(u32, String)>,
 }
 
+// TASKS item 400's probe, round 2: the starts that show how a child is put in the pseudo console. Its judging has host
+// tests, so it is built for them too.
+#[cfg(any(windows, test))]
+mod console_probe;
+
 /// When the probe types Ctrl+C.
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3260,34 +3240,6 @@ fn read_into(
             }
         }
     })
-}
-
-/// Whether a child started in a pseudo console given as `form` writes through it: `cmd.exe` echoes a marker, and the
-/// marker must come out of the pseudo console within ten seconds.
-#[cfg(windows)]
-fn console_reaches_the_child(
-    folder: &std::path::Path,
-    form: pseudo_console::AttributeValue,
-) -> Result<bool> {
-    const MARKER: &str = "pseudo-console-check-400";
-    let line = format!("\"{}\" /d /c echo {MARKER}", cmd_exe()?.display());
-    let mut console =
-        pseudo_console::PseudoConsole::start(std::ffi::OsStr::new(&line), folder, 120, 40, form)
-            .map_err(|e| format!("the pseudo console, {form:?}: {e}"))?;
-    let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let reader = read_into(
-        console
-            .take_output()
-            .ok_or("the pseudo console gave no output")?,
-        std::sync::Arc::clone(&screen),
-    );
-    let ended = console
-        .wait(Duration::from_secs(10))
-        .map_err(|e| e.to_string())?;
-    drop(console);
-    reader.join().ok();
-    let text = screen_text(&screen.lock().map(|s| s.clone()).unwrap_or_default());
-    Ok(ended.is_some() && text.contains(MARKER))
 }
 
 #[cfg(test)]

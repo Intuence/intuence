@@ -3842,6 +3842,7 @@ mod tests {
         let texts = alpha_package::launcher::Texts {
             name: "N".into(),
             snapshot: ", s".into(),
+            label: alpha_package::contents::Label::Unmarked,
             version: "V".into(),
             limits: Vec::new(),
             result: "r".into(),
@@ -4961,6 +4962,7 @@ mod tests {
         let texts = alpha_package::launcher::Texts {
             name: "N".into(),
             snapshot: ", s".into(),
+            label: alpha_package::contents::Label::Unmarked,
             version: "V".into(),
             limits: Vec::new(),
             result: "r".into(),

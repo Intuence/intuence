@@ -278,18 +278,23 @@ in the copy's own `.git`, with one commit of everything in it:
 project's. `cargo xtask package` writes the commit in two places only: the package's two names, and
 the line `# Source: commit <commit>` of its `MANIFEST.txt`. The names are:
 
-- **its ZIP file's:** `intuence-operating-system-<version>-<12 digits of the
-  commit>-not-for-publication.zip`;
+- **its ZIP file's:** `intuence-operating-system-<version>-<12 digits of the commit>.zip`;
 - **its folder's,** which has a word in place of the version: `intuence-operating-system-<word>-<12
-  digits of the commit>-not-for-publication`, where the word is `alpha-<number>` for an alpha and
-  `dev` for any other build (TASKS item 393).
+  digits of the commit>`, where the word is `alpha-<number>` for an alpha and `dev` for any other
+  build (TASKS item 393).
 
-No image in the package holds the commit. So a plant's package is never taken for a real one:
+In a build that is no alpha, both names have `-not-for-publication` after the commit, and
+`START-HERE.txt` and the first line of `MANIFEST.txt` say it too (TASKS item 403).
+
+No image in the package holds the commit. So a plant's package can be told from a real one:
 
 - both its names carry a commit that is no commit of the project's: a first commit by `alpha-qa`,
   dated 2000-01-01;
-- like every package's, both its names say it is not for publication;
-- it is written only into the copy's own `target/package`, and goes when the copy is deleted.
+- in a build that is no alpha, both its names say that it is not for publication, as every such
+  package's do. A plant made at an alpha's version has no such words (TASKS item 403);
+- `cargo xtask package` writes it only into the copy's own `target/package`. A copy taken out of
+  there, and what the tool unpacks from it into the results, stay until someone deletes them. QA's
+  script puts `qa-plant-` and `not-for-publication` in the name of each copy that it takes out.
 
 The project's commit stands in `QA-PLANTS.txt` and in the copy's commit message. Such a package
 is for QA alone, and is never published.

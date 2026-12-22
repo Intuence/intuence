@@ -157,6 +157,7 @@ fn files() -> Vec<Entry> {
             name: "The System".into(),
             version: "Alpha 1 (1.2.3-alpha.1)".into(),
             snapshot: ", a development snapshot".into(),
+            label: contents::Label::Unmarked,
             limits: vec!["Never use it.".into()],
             result: "result: ".into(),
             passed: "All passed.".into(),

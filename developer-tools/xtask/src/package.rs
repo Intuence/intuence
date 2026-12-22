@@ -14,7 +14,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use alpha_package::contents::{self, Parts, RUN_FOLDER};
+use alpha_package::contents::{self, Label, Parts, RUN_FOLDER};
 use alpha_package::download::{self, Published};
 use alpha_package::launcher::{Stops, Texts};
 use alpha_package::manifest::{self, Identity};
@@ -48,6 +48,24 @@ pub(crate) fn run() -> Result {
     build().map(|_| ())
 }
 
+/// What the package of a build that is `stage` says of its publication: that it is not for publication, but for an
+/// alpha's, which says nothing. This is decided here alone (TASKS item 403).
+fn label(stage: Stage) -> Label {
+    match stage {
+        Stage::Alpha(_) => Label::Unmarked,
+        Stage::NotAnAlpha | Stage::Release => Label::NotForPublication,
+    }
+}
+
+/// What the first line of the package's list says, for a build that is `stage`, of the version `version`.
+fn release_of(stage: Stage, version: &str) -> String {
+    format!(
+        "{PRODUCT} {version}, build {}, {}",
+        intuence_version::BUILD,
+        label(stage).listed()
+    )
+}
+
 /// The package's two names (TASKS item 393).
 #[derive(Debug)]
 struct Names {
@@ -67,9 +85,10 @@ impl Names {
                  package has no name yet: the owner decides it first (TASKS item 393)"
             )
         })?;
+        let label = label(stage);
         Ok(Self {
-            zip: contents::name(PRODUCT, version, commit),
-            folder: contents::folder(PRODUCT, &word.to_string(), commit),
+            zip: contents::name(PRODUCT, version, commit, label),
+            folder: contents::folder(PRODUCT, &word.to_string(), commit, label),
         })
     }
 }
@@ -150,6 +169,7 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
             Stage::Alpha(_) => ", a development snapshot".into(),
             Stage::NotAnAlpha | Stage::Release => String::new(),
         },
+        label: label(stage),
         // The ones the first page has, so that the two cannot differ.
         limits: framekernel::alpha_page::limits()
             .map(String::from)
@@ -233,11 +253,7 @@ pub(crate) fn build() -> Result<Package> {
     }
     let parts = Parts {
         identity: Identity {
-            release: format!(
-                "{PRODUCT} {}, build {}, a development snapshot that is not for publication",
-                intuence_version::VERSION,
-                intuence_version::BUILD
-            ),
+            release: release_of(intuence_version::STAGE, intuence_version::VERSION),
             commit: commit.clone(),
             compiler: format!("rustc {}, commit {}", toolchain.krn.rustc, toolchain.commit),
         },
@@ -762,7 +778,7 @@ mod tests {
         let title = lines.next().expect("a title");
         assert_eq!(title, format!("{PRODUCT}, {}", texts().version));
         let snapshot = lines.next().expect("a second line");
-        assert_eq!(snapshot, "A development snapshot, not for publication");
+        assert_eq!(snapshot, label(intuence_version::STAGE).heading());
         let width = title.chars().count().max(snapshot.chars().count());
         assert_eq!(lines.next(), Some("=".repeat(width).as_str()));
         // The control: 80 characters pass and 81 do not, and a character of two bytes counts once.
@@ -856,9 +872,14 @@ mod tests {
     /// A commit as git gives it, of which both names keep 12 hex digits, as they keep of every commit.
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
-    /// The build whose folder every name in the package must fit under, whatever the version is today (TASKS item 393,
-    /// the Founder session's word, owner item 440): an alpha whose number has three digits.
-    const FLOOR: Stage = Stage::Alpha(999);
+    /// The folder that every name in the package must fit under, whatever the version is today (TASKS item 393, the
+    /// Founder session's word, owner item 440): that of an alpha whose number has three digits. It ends with the label
+    /// too, which no alpha's folder does since TASKS item 403. So it is longer than any real one, and the label could
+    /// come back to an alpha up to that number without a shorter name for any file.
+    fn floor() -> String {
+        let word = Stage::Alpha(999).folder().expect("a word").to_string();
+        contents::folder(PRODUCT, &word, COMMIT, Label::NotForPublication)
+    }
 
     /// The package's two names as [`build`] makes them for a build that is `stage`, of the version `version`. For a
     /// release it fails in [`Names::of`]'s words.
@@ -867,7 +888,7 @@ mod tests {
     }
 
     /// The package's folder as [`build`] names it for a build that is `stage`: the real product name, the stage's word,
-    /// and [`COMMIT`] (TASKS items 389 and 393).
+    /// [`COMMIT`], and the label's ending (TASKS items 389, 393 and 403).
     fn folder(stage: Stage) -> String {
         names_of(stage, intuence_version::VERSION).folder
     }
@@ -977,11 +998,11 @@ mod tests {
         let (package, zip) = packed(&parts(), names).unwrap_or_else(|refused| panic!("{refused}"));
         assert_eq!(
             package.path.file_name().and_then(|name| name.to_str()),
-            Some("intuence-operating-system-0.1.0-alpha.1-0123456789ab-not-for-publication.zip")
+            Some("intuence-operating-system-0.1.0-alpha.1-0123456789ab.zip")
         );
         let in_zip = names_in(&zip);
         assert_eq!(in_zip.len(), package.files.len());
-        let folder = "intuence-operating-system-alpha-1-0123456789ab-not-for-publication";
+        let folder = "intuence-operating-system-alpha-1-0123456789ab";
         for name in &in_zip {
             assert_eq!(name.split('/').next(), Some(folder), "{name}");
         }
@@ -994,6 +1015,73 @@ mod tests {
         published.name = zip_name;
         for system in download::System::ALL {
             assert_ne!(opened(&published.start(system)), folder, "{system:?}");
+        }
+    }
+
+    /// TASKS item 403: the four places that say what a package is for: the ZIP file's name, the folder's, START-HERE.txt's
+    /// second line and MANIFEST.txt's first. An alpha's says "not for publication" in none of them, and a build that is
+    /// no alpha says it in all four. The build right after Alpha 1 is no alpha.
+    #[test]
+    fn only_an_alpha_s_package_leaves_out_that_it_is_not_for_publication() {
+        for (version, word, labelled) in [
+            ("0.1.0-alpha.1", "alpha-1", false),
+            ("0.1.0-dev", "dev", true),
+            ("0.1.0-alpha.1.dev", "dev", true),
+        ] {
+            let (ending, second, listed) = if labelled {
+                (
+                    "-not-for-publication",
+                    "A development snapshot, not for publication",
+                    "a development snapshot that is not for publication",
+                )
+            } else {
+                ("", "A development snapshot", "a development snapshot")
+            };
+            let (_, pre) = version.split_once('-').expect("a pre-release text");
+            let stage = Stage::of(pre);
+            let mut parts = parts();
+            parts.identity.release = release_of(stage, version);
+            parts.texts = texts_of(stage, version);
+            let (package, zip) = packed(&parts, names_of(stage, version))
+                .unwrap_or_else(|refused| panic!("{refused}"));
+            let text = |name: &str| {
+                let file = package.files.iter().find(|file| file.name == name);
+                String::from_utf8(file.expect(name).bytes.clone()).expect("UTF-8")
+            };
+            let line = |name: &str, at: usize| {
+                let text = text(name);
+                text.lines().nth(at).expect("a line").to_string()
+            };
+            let zip_name = package.path.file_name().and_then(|name| name.to_str());
+            let build = intuence_version::BUILD;
+            assert_eq!(
+                [
+                    zip_name.expect("a name").to_string(),
+                    package.name.clone(),
+                    line("START-HERE.txt", 1),
+                    line(manifest::NAME, 0),
+                ],
+                [
+                    format!("intuence-operating-system-{version}-0123456789ab{ending}.zip"),
+                    format!("intuence-operating-system-{word}-0123456789ab{ending}"),
+                    second.to_string(),
+                    format!("# {PRODUCT} {version}, build {build}, {listed}"),
+                ],
+                "{version}"
+            );
+            for name in names_in(&zip) {
+                assert_eq!(name.split('/').next(), Some(package.name.as_str()));
+            }
+            // Of the texts that a tester reads, those two alone say it, once each.
+            for (name, says) in [
+                ("START-HERE.txt", labelled),
+                (manifest::NAME, labelled),
+                ("start.sh", false),
+                ("start.cmd", false),
+            ] {
+                let times = text(name).matches("for publication").count();
+                assert_eq!(times, usize::from(says), "{version}: {name}");
+            }
         }
     }
 
@@ -1015,9 +1103,11 @@ mod tests {
 
     /// TASKS item 389: every name in the package fits the ZIP's limit under the folder the package is given, both built
     /// by the package's own functions ([`folder`], [`names`]), with the real product name. Since TASKS item 393 it must
-    /// fit under [`FLOOR`]'s folder too, in place of 389's margin of 0 (the Founder session's word, owner items 440 and
-    /// 441). It prints the smallest room left under each, and the name that has it: the kernel's on 2026-12-22, with 8
-    /// bytes for `dev` and 2 for `alpha-999`. Its controls are [`today_s_store_names_are_refused`] and
+    /// fit under the [`floor`] too, in place of 389's margin of 0 (the Founder session's word, owner items 440 and
+    /// 441). Since TASKS item 403 it must also fit, at every version, under the longest folder that a build has: `dev`'s,
+    /// which ends with the label. It prints the smallest room left under each, and the name that has it: the kernel's on
+    /// 2026-12-22, with 8 bytes for `dev`, 24 for `alpha-1` and 2 for the floor. Its controls are
+    /// [`today_s_store_names_are_refused`] and
     /// [`the_floor_refuses_what_the_zip_would_still_write`].
     #[test]
     fn every_name_in_the_package_fits_the_zip_under_its_folder() {
@@ -1030,21 +1120,27 @@ mod tests {
                 "no name in {folder}: {names:?}"
             );
         }
-        for stage in [intuence_version::STAGE, FLOOR] {
-            let folder = folder(stage);
+        // No alpha's folder is as long as `dev`'s, whatever its number, and the floor is longer than both.
+        let dev = folder(Stage::NotAnAlpha);
+        let alpha = folder(Stage::Alpha(u32::MAX));
+        assert!(alpha.len() < dev.len() && dev.len() < floor().len());
+        let mut folders = vec![folder(intuence_version::STAGE), dev, floor()];
+        // In a build that is no alpha the first two are the same folder.
+        folders.dedup();
+        for folder in folders {
             let (room, at) =
                 smallest_room(&folder, &names).unwrap_or_else(|refused| panic!("{refused}"));
             println!("the smallest room left under {folder}: {room} bytes, at {at}");
         }
     }
 
-    /// TASKS item 389: the stores' names that its first turns had, 32 bytes, do not fit under [`FLOOR`]'s folder: 101
+    /// TASKS item 389: the stores' names that its first turns had, 32 bytes, do not fit under the [`floor`]: 101
     /// bytes against the ZIP's 100. `turn389d` found 101 too, but under another folder, the one that had the version
     /// 0.1.0-dev in its name until TASKS item 393: that the two numbers are the same is chance, and under today's `dev`
     /// those names would fit. A control of [`every_name_in_the_package_fits_the_zip_under_its_folder`].
     #[test]
     fn today_s_store_names_are_refused() {
-        let folder = folder(FLOOR);
+        let folder = floor();
         for size in ["128k", "528k"] {
             let first = format!("firmware-variables/empty-{size}.fd");
             let refused =
@@ -1062,21 +1158,22 @@ mod tests {
         assert!(smallest_room(&folder, &["a".repeat(2 + room)]).is_err());
     }
 
-    /// TASKS item 393: the two controls of [`FLOOR`]. The folder's name as it was before, with the version in it, does
-    /// not take the package's names at the version after Alpha 1: 106 bytes on 2026-12-22. And a path that is one byte
-    /// longer than [`FLOOR`]'s folder has room for is refused there, while Alpha 1's own package would still be written
-    /// with it: the ZIP's check says nothing until an alpha's number has three digits.
+    /// TASKS item 393: the two controls of the [`floor`]. The folder's name as it was before, with the version in it,
+    /// does not take the package's names at the version after Alpha 1: 106 bytes on 2026-12-22. And a path that is one
+    /// byte longer than the floor has room for is refused there, while Alpha 1's own package would still be written with
+    /// it, with 21 bytes to spare: the ZIP's check alone says nothing of it.
     #[test]
     fn the_floor_refuses_what_the_zip_would_still_write() {
         let names = names();
-        let before = contents::name(PRODUCT, "0.1.0-alpha.1.dev", COMMIT);
+        let version = "0.1.0-alpha.1.dev";
+        let before = contents::name(PRODUCT, version, COMMIT, Label::NotForPublication);
         let refused = smallest_room(&before, &names).expect_err("the version is too long");
         assert!(refused.contains("longer than 100 bytes"), "{refused}");
-        let (room, longest) = smallest_room(&folder(FLOOR), &names).expect("today's names fit");
+        let (room, longest) = smallest_room(&floor(), &names).expect("today's names fit");
         let longer = [format!("{longest}{}", "a".repeat(room + 1))];
-        let refused = smallest_room(&folder(FLOOR), &longer).expect_err("one byte too long");
+        let refused = smallest_room(&floor(), &longer).expect_err("one byte too long");
         assert!(refused.contains("longer than 100 bytes"), "{refused}");
         let of_alpha_1 = smallest_room(&folder(Stage::Alpha(1)), &longer);
-        assert_eq!(of_alpha_1.map(|(room, _)| room), Ok(1));
+        assert_eq!(of_alpha_1.map(|(room, _)| room), Ok(21));
     }
 }

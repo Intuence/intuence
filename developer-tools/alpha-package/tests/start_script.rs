@@ -501,6 +501,7 @@ fn parts() -> Parts {
             name: "The System".into(),
             version: "Alpha 1 (1.2.3-alpha.1)".into(),
             snapshot: ", a development snapshot".into(),
+            label: contents::Label::Unmarked,
             limits: vec!["Never use it for $(real) data.".into()],
             result: RESULT.into(),
             passed: PASSED.into(),
@@ -1256,7 +1257,12 @@ fn two_builds_unpacked_in_one_place_are_two_folders_and_each_starts() {
     in_each_shell("two-builds", |tester| {
         let place = tester.root.join("one place");
         let builds = [parts(), parts_of_another_build()].map(|parts| {
-            let name = contents::folder("The System", "alpha-1", &parts.identity.commit);
+            let name = contents::folder(
+                "The System",
+                "alpha-1",
+                &parts.identity.commit,
+                parts.texts.label,
+            );
             let files = contents::files(&parts);
             unpack(&files, &place.join(&name));
             (parts, place.join(name), files)

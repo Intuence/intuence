@@ -412,7 +412,7 @@ QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
 **START-HERE.txt:**
 - in the row for `--headless`: "without a window. It ends by itself, with its result or with why it stopped.";
 - in "If something goes wrong": "Close the window, or leave the full screen as in 3. Without a window, it ends by itself after 2 minutes with nothing new in its record. Then start again: the next start is a new try.";
-- **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name, which alpha it is (or that it is none) and the version have the title's line to themselves, and "A development snapshot, not for publication" is the next line. The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
+- **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name, which alpha it is (or that it is none) and the version have the title's line to themselves, and "A development snapshot" is the next line, with ", not for publication" at its end in every build that is not an alpha (TASKS item 403). The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
 
 All three are written on top of PR 396's change to that file.
 

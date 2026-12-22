@@ -166,6 +166,8 @@ pub struct Texts {
     /// What follows that in a start's first row: that it is a development snapshot, for an alpha, and nothing for a
     /// build that is none, whose words say it.
     pub snapshot: String,
+    /// What the package says of its publication, for START-HERE.txt's second line.
+    pub label: contents::Label,
     /// What it must not be trusted with, a sentence or two each.
     pub limits: Vec<String>,
     /// How the line of the record begins that has the last page's result, in one sentence.
@@ -239,6 +241,7 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@NAME@", texts.name.clone()),
         ("@VERSION@", texts.version.clone()),
         ("@SNAPSHOT@", texts.snapshot.clone()),
+        ("@LABEL@", texts.label.heading().into()),
         ("@LIMITS@", limits.trim_end().into()),
         ("@TESTED@", TESTED.into()),
         ("@X2APIC_SINCE@", X2APIC_SINCE.to_string()),
@@ -586,6 +589,7 @@ mod tests {
             name: "The System".into(),
             version: "Alpha 1 (1.2.3-alpha.1)".into(),
             snapshot: ", a development snapshot".into(),
+            label: contents::Label::Unmarked,
             limits: vec!["Never use it.".into(), "Do not.".into()],
             result: "The result: ".into(),
             passed: "All passed.".into(),
@@ -705,13 +709,30 @@ mod tests {
         let text = text("START-HERE.txt");
         let wide = text.lines().find(|line| line.chars().count() > 80);
         assert_eq!(wide, None);
-        // The heading: the name and the version on a line of their own, and a rule as long as the longer of its two
-        // lines (TASKS item 338).
-        let heading = format!(
-            "The System, Alpha 1 (1.2.3-alpha.1)\nA development snapshot, not for publication\n{}\n\n",
-            "=".repeat(43)
-        );
-        assert!(text.starts_with(&heading), "{text}");
+        // The heading: the name and the version on a line of their own, the label's words, and a rule as long as the
+        // longer of the two lines (TASKS items 338 and 403).
+        let mut texts = texts();
+        for (label, second, width) in [
+            (contents::Label::Unmarked, "A development snapshot", 35),
+            (
+                contents::Label::NotForPublication,
+                "A development snapshot, not for publication",
+                43,
+            ),
+        ] {
+            texts.label = label;
+            let files = write(&texts);
+            let start_here = files
+                .iter()
+                .find(|file| file.name == "START-HERE.txt")
+                .unwrap();
+            let text = std::str::from_utf8(&start_here.bytes).unwrap();
+            let heading = format!(
+                "The System, Alpha 1 (1.2.3-alpha.1)\n{second}\n{}\n\n",
+                "=".repeat(width)
+            );
+            assert!(text.starts_with(&heading), "{text}");
+        }
         assert!(text.contains("\n  * Never use it.\n  * Do not.\n\n"));
     }
 

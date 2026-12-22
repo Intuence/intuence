@@ -6,6 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+# TASKS item 400's probe, round 3: a program that says whether a Ctrl+C reaches it. This crate's own test
+# (`tests/ctrl_c.rs`) starts it, on Windows, and nothing else does (ADR-0011 T1). It is never put in the package.
+[[bin]]
+name = "ctrl-c-listener"
+path = "src/listener.rs"
+
 # Std only: no dependency of any kind (CLAUDE.md §5). The functions it declares are Kernel32's,
 # which every Windows program built by Rust's standard library already links.
 [dependencies]

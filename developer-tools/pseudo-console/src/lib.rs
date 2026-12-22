@@ -1,8 +1,9 @@
 //! A Windows pseudo console for package-test (TASKS item 400).
 //!
 //! It starts one command inside a pseudo console, as Windows Terminal runs a shell, so that package-test
-//! can type into it (Ctrl+C, then an answer) and read what a person would see. package-test alone uses it.
-//! It is never linked into the system or put in the package.
+//! can type into it (Ctrl+C, then an answer) and read what a person would see. package-test uses it, and so does
+//! this crate's own test, which starts the crate's one program, the Ctrl+C listener. It is never linked into the
+//! system or put in the package.
 //!
 //! Its code is built only for a Windows target; for every other target this crate is empty. CI's Windows job
 //! links and runs it. The development Mac lints it for the Windows target first, after each edit (TASKS item
@@ -18,12 +19,13 @@ mod kernel32;
 
 use core::ffi::c_void;
 use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::time::Duration;
 
@@ -33,9 +35,9 @@ use kernel32::{Coord, Handle, Hpcon, ProcessInformation, StartupInfoExW, Startup
 ///
 /// Pages 6 and 16 do not say plainly which form the system reads: page 6 says an attribute's value is given
 /// by a pointer to it, and page 16 says the pseudo console's attribute is given "the pseudo console's handle,
-/// and its size". So the probe gives each form in starts of its own, page 16's first and page 6's last, after
-/// a start that is given none. Its report shows which reached the child, and the records name that form as
-/// shown by CI, not documented.
+/// and its size". So the probe's second round gave each form in starts of its own. Page 16's form reached the
+/// child, and page 6's did not (CI's Windows job 157288268804, at `013a3601`, 2026-12-22). That is shown by CI,
+/// not documented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttributeValue {
     /// The probe's negative control: a pseudo console is made and read, and the process is not given it.
@@ -420,4 +422,84 @@ impl Drop for PseudoConsole {
         }
         self.input = None;
     }
+}
+
+/// The bit of a console's input mode that says Ctrl+C goes to the system and not into the input (page 22).
+pub const PROCESSED_INPUT: u32 = kernel32::ENABLE_PROCESSED_INPUT;
+
+/// How many Ctrl+C signals [`count_one`] has been given.
+static CTRL_C_COUNT: AtomicU32 = AtomicU32::new(0);
+
+/// The one handler this crate gives. It counts a Ctrl+C and says it is handled; it leaves every other signal to the
+/// next handler, so that closing the console works as usual. It prints nothing and can't panic: Windows runs it on a
+/// new thread of this process's (page 21), and it touches the count alone.
+extern "system" fn count_one(signal: u32) -> i32 {
+    if signal != kernel32::CTRL_C_EVENT {
+        return 0;
+    }
+    CTRL_C_COUNT.fetch_add(1, Ordering::SeqCst);
+    1
+}
+
+/// SetConsoleCtrlHandler's answer as a result: nonzero is success, and otherwise the error is GetLastError's
+/// (page 20). It is called at once after the call, before anything else can change that error.
+fn set(answer: i32) -> io::Result<()> {
+    if answer == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Adds the handler that counts each Ctrl+C this process is given ([`ctrl_c_count`]). From then on Ctrl+C no longer
+/// ends this process, since the handler says it is handled.
+///
+/// It is for the whole process, and it can't be undone: this crate has nothing that removes the handler. Attaching to,
+/// making or leaving a console removes it (page 20).
+pub fn count_ctrl_c() -> io::Result<()> {
+    // SAFETY: page 20: a handler with TRUE is added. This crate is linked into programs, and never into a library that
+    // can be unloaded, so `count_one` is there for as long as the process is. It has the page's shape (page 21); and it
+    // is sound on any thread, since it touches one atomic alone.
+    set(unsafe { kernel32::set_console_ctrl_handler(Some(count_one), 1) })
+}
+
+/// How many times Ctrl+C has reached this process since [`count_ctrl_c`].
+#[must_use]
+pub fn ctrl_c_count() -> u32 {
+    CTRL_C_COUNT.load(Ordering::SeqCst)
+}
+
+/// Makes this process take Ctrl+C if it was ignoring it. Every child it starts afterwards inherits that (page 20).
+///
+/// It is for the whole process, and it can't be undone: no page read says how to ask whether Ctrl+C was ignored before,
+/// so this can't put an earlier state back.
+pub fn turn_ctrl_c_on() -> io::Result<()> {
+    // SAFETY: page 20: no handler with FALSE restores the normal handling of Ctrl+C. No pointer is given.
+    set(unsafe { kernel32::set_console_ctrl_handler(None, 0) })
+}
+
+/// Makes this process ignore Ctrl+C. Every child it starts afterwards inherits that (page 20).
+///
+/// It is for the whole process, and it can't be undone: no page read says how to ask whether Ctrl+C was ignored before,
+/// so nothing here can put an earlier state back.
+pub fn ignore_ctrl_c() -> io::Result<()> {
+    // SAFETY: page 20: no handler with TRUE makes the process ignore Ctrl+C. No pointer is given.
+    set(unsafe { kernel32::set_console_ctrl_handler(None, 1) })
+}
+
+/// The mode of a console's input, whose handle `input` is ([`PROCESSED_INPUT`]). A screen buffer's handle is not for
+/// this: its bits mean something else.
+///
+/// TO CHECK BEFORE THIS LANDS, on page 22: that an answer of zero is a failure, that its error is GetLastError's, that
+/// a handle which is not a console's gives one, that the call keeps no handle, and that a screen buffer's bits mean
+/// something else. What the page doesn't say goes.
+pub fn console_input_mode(input: BorrowedHandle<'_>) -> io::Result<u32> {
+    let mut mode = 0u32;
+    // SAFETY: the call keeps no handle (TO CHECK BEFORE THIS LANDS). It writes only to `mode`, this function's own
+    // local (page 22). The handle is borrowed, so it isn't closed while the call runs. If it is null or not a
+    // console's, the call fails, and `mode` is not used.
+    let read = unsafe { kernel32::get_console_mode(input.as_raw_handle(), &mut mode) };
+    if read == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(mode)
 }

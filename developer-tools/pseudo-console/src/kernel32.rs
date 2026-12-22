@@ -1,10 +1,11 @@
 //! Kernel32's declarations, types and constants that this crate uses, and nothing else (TASKS item 400).
 //!
 //! Each is written from Microsoft's own reference for it, read on 2026-12-20 and, for the standard handles'
-//! flag, on 2026-12-22. The pages, their dates and what each gave are in
+//! flag and for Ctrl+C's two functions, on 2026-12-22. The pages, their dates and what each gave are in
 //! `docs/research/2026-12-20-windows-pseudo-console.md`, numbered there as here.
 //! No sample code was read into this file. Every function is in Kernel32.dll (each page's Requirements
-//! table), and the pseudo console's two need Windows 10 1809 or Windows Server 2019 (pages 1 and 2).
+//! table; TO CHECK BEFORE THIS LANDS: GetConsoleMode's), and the pseudo console's two need Windows 10 1809 or
+//! Windows Server 2019 (pages 1 and 2).
 
 use core::ffi::c_void;
 
@@ -72,6 +73,11 @@ pub(crate) struct ProcessInformation {
     pub(crate) thread_id: u32,
 }
 
+/// PHANDLER_ROUTINE: a function of the process's own that takes a DWORD, the signal's number, and returns a
+/// BOOL: TRUE if it handled the signal, FALSE to pass it to the next handler (page 21). It is declared WINAPI
+/// there, which is this crate's `extern "system"`. Every one this crate gives is a safe function.
+pub(crate) type HandlerRoutine = extern "system" fn(u32) -> i32;
+
 /// The creation flag that says `lpStartupInfo` is a STARTUPINFOEX (page 12).
 pub(crate) const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x0008_0000;
 
@@ -91,6 +97,12 @@ pub(crate) const WAIT_TIMEOUT: u32 = 0x0000_0102;
 /// CreatePseudoConsole's success (page 1), an HRESULT, a 32-bit signed integer ("Windows Data Types"):
 /// 0x00000000, "Common HRESULT Values" (read 7).
 pub(crate) const S_OK: i32 = 0x0000_0000;
+
+/// The signal's number for Ctrl+C, as a handler is given it (page 21).
+pub(crate) const CTRL_C_EVENT: u32 = 0;
+
+/// The input mode with which Ctrl+C goes to the system and is not put in the console's input (page 22).
+pub(crate) const ENABLE_PROCESSED_INPUT: u32 = 0x0001;
 
 // Each function is declared under a Rust name of this crate's, linked to Kernel32's own name by
 // `link_name`, which is the name each page gives.
@@ -173,4 +185,16 @@ unsafe extern "system" {
     /// Page 14: a process's handle and where its exit code goes. Nonzero on success.
     #[link_name = "GetExitCodeProcess"]
     pub(crate) fn get_exit_code_process(process: Handle, exit_code: *mut u32) -> i32;
+
+    /// Page 20: a handler, and whether it is added (TRUE) or removed (FALSE). With no handler (null), TRUE makes
+    /// this process ignore Ctrl+C, which its children inherit, and FALSE makes it take Ctrl+C again. Nonzero on
+    /// success; on failure, GetLastError's code.
+    #[link_name = "SetConsoleCtrlHandler"]
+    pub(crate) fn set_console_ctrl_handler(handler: Option<HandlerRoutine>, add: i32) -> i32;
+
+    /// Page 22: a handle to a console's input or screen buffer, with read access, and where its mode goes.
+    /// TO CHECK BEFORE THIS LANDS, with the DLL's name above: that it is nonzero on success, that a failure's code
+    /// is GetLastError's, and that a handle which is not a console's is a failure.
+    #[link_name = "GetConsoleMode"]
+    pub(crate) fn get_console_mode(console: Handle, mode: *mut u32) -> i32;
 }

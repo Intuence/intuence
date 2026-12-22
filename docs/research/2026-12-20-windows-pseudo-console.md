@@ -1,6 +1,6 @@
 # A Windows pseudo console for package-test (TASKS item 400, 2026-12-20)
 
-Read on 2026-12-20 (UTC) for lane C2's crate `pseudo-console`, on the coordinating session's word and, for the one constant, the Founder session's. Seven documentation-only subagents, one for each read below, read the pages in memory. They downloaded nothing, saved no file, and carried over no code. Page 16's sample was neither read into this note nor used. This note is in the project's words. A page's date is the "last updated" date it shows. Read 8, at the end, was added on 2026-12-22, by an eighth subagent.
+Read on 2026-12-20 (UTC) for lane C2's crate `pseudo-console`, on the coordinating session's word and, for the one constant, the Founder session's. Seven documentation-only subagents, one for each read below, read the pages in memory. They downloaded nothing, saved no file, and carried over no code. Page 16's sample was neither read into this note nor used. This note is in the project's words. A page's date is the "last updated" date it shows. Reads 8 to 10, at the end, were added on 2026-12-22, each by one more subagent.
 
 ## The pages
 
@@ -89,7 +89,7 @@ Read on 2026-12-20 (UTC) for lane C2's crate `pseudo-console`, on the coordinati
 - **How the pseudo console is given to the attribute:** the pages are not plain.
   - Page 6 says the attribute's value is given by a pointer to it.
   - Page 16 says the attribute is given the pseudo console's handle and its size.
-  - So the crate offers both forms. The probe's first round tried page 16's form first, and page 6's only if page 16's did not reach the child. Neither child's word came out of the pseudo console (Windows job 157264971985, at `10ac1094`, 2026-12-22). The second round gives each form in starts of its own, after a start that is given none, each with three settings of the standard handles (read 8). The records name the form and the setting that work as shown by CI, not documented.
+  - So the crate offers both forms. The probe's first round tried page 16's form first, and page 6's only if page 16's did not reach the child. Neither child's word came out of the pseudo console (Windows job 157264971985, at `10ac1094`, 2026-12-22). The second round gave each form in starts of its own, after a start that was given none, each with three settings of the standard handles (read 8). Page 16's form reached the child. With the standard handles named and null, its standard output and input went to the pseudo console too; with none named, they stayed the job's. Page 6's form did not reach the child, which ended in 4 ms with 0xc0000142 (Windows job 157288268804, at `013a3601`, 2026-12-22). This is shown by CI, not documented.
 - **Read 7 (about 12:20Z):** "Common HRESULT Values", https://learn.microsoft.com/en-us/windows/win32/seccrypto/common-hresult-values (updated 2025-07-10), gives S_OK as 0x00000000, "Operation successful".
 
 ## Read 8 (2026-12-22, about 01:34Z): the standard handles
@@ -110,3 +110,36 @@ On the coordinating session's word, after the probe's first round. One more docu
   - STARTF_USESTDHANDLES is 0x00000100. With it, the structure's three handle members are the process's standard handles, they must be inheritable, and `bInheritHandles` must be TRUE;
   - without it, they default to the keyboard buffer and the console window's buffer;
   - it does not say whether a member may be null with the flag set.
+
+## Read 9 (2026-12-22, about 02:29Z): who ignores Ctrl+C
+
+On the coordinating session's word, after the probe's second round. One more documentation-only subagent read pages 17, 8 and 12 again. All three answered with no redirect.
+- A process ignores Ctrl+C after `SetConsoleCtrlHandler` with no handler and TRUE, and its children inherit that. With FALSE it takes Ctrl+C again (page 17).
+- When a console's `ENABLE_PROCESSED_INPUT` mode is off, Ctrl+C is plain input, and no handler is called (page 17).
+- A new process group has Ctrl+C turned off for itself and its descendants (pages 8 and 12). The crate doesn't ask for one.
+- None of the three says how to ask whether a process ignores Ctrl+C, and none mentions a pseudo console.
+
+## Read 10 (2026-12-22, about 02:36Z): the handler and the input mode
+
+On the same terms, one more subagent read three pages. All three answered at the exact address. Their dates are the pages' own metadata, since their text gives none:
+- **page 20,** SetConsoleCtrlHandler, https://learn.microsoft.com/en-us/windows/console/setconsolectrlhandler (updated 2021-12-30);
+- **page 21,** HandlerRoutine, https://learn.microsoft.com/en-us/windows/console/handlerroutine (updated 2024-02-23);
+- **page 22,** GetConsoleMode, https://learn.microsoft.com/en-us/windows/console/getconsolemode (updated 2026-11-09).
+
+What they say:
+- **Page 20:**
+  - a handler with TRUE is added, and with FALSE removed. No handler with TRUE makes the process ignore Ctrl+C, which its children inherit; with FALSE it takes Ctrl+C again;
+  - the answer is a BOOL, and zero is a failure whose code GetLastError gives;
+  - handlers are called last added first, until one returns TRUE. If none does, the default one ends the process;
+  - attaching to, making or leaving a console removes the handlers;
+  - it is in Kernel32.dll.
+- **Page 21:**
+  - a handler takes the signal's number: 0 for Ctrl+C, 1 for Ctrl+Break, 2 for the console's closing;
+  - TRUE means it handled the signal, and FALSE passes it on;
+  - Windows makes a new thread in the process to run it, and Ctrl+C has no time limit.
+- **Page 22:**
+  - the handle is a console input's or a screen buffer's, with read access;
+  - `ENABLE_PROCESSED_INPUT` is 0x0001. With it, Ctrl+C goes to the system and not into the input.
+  - **To check before anything lands,** in one later read of this page: the DLL's name; that an answer other than zero is success; that a failure's code is GetLastError's; that a handle which is not a console's is a failure; that the call keeps no handle; and that a screen buffer's bits mean something else. What the page doesn't say goes from the crate's notes.
+
+**What they don't say:** whether a process's own handler is called while it ignores Ctrl+C (page 20 lists ignoring among the ways that keep handlers from being called); how to ask whether a process ignores it; and anything about a pseudo console.

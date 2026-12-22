@@ -46,8 +46,7 @@ use std::time::{Duration, Instant};
 use crate::settings::{Settings, Topology};
 use crate::{
     Capture, Completed, Loader, Looks, Result, SCREEN_AGAIN, SCREEN_SEIZED, Scenario, alpha,
-    check_screen, check_screen_text, qemu_boot_failures, run_scenario, screen_start,
-    stack_overflow, toolchain,
+    check_screen, check_screen_text, qemu_boot_failures, screen_start, stack_overflow, toolchain,
 };
 
 /// The text every line of this build holds and no other image may (F2).
@@ -193,16 +192,17 @@ fn boot_on(cpus: u32, scenario: &Scenario, kernel: &[u8], base: &Settings) -> Re
         ..base.clone()
     };
     let mut run = 1;
-    while let Err(e) = run_scenario(scenario, kernel, &settings, Some(&said)) {
-        if run == RUNS || !e.contains(LATE) {
-            return Err(format!("boot-panic with {cpus} processors: {e}"));
+    while let Err(e) = crate::run_scenario_strictly(scenario, kernel, &settings, Some(&said), None)
+    {
+        if run == RUNS || !crate::control_379::only_late(&e, LATE) {
+            return crate::control_379::ran(Some(&said), scenario.label, Err(e));
         }
         run += 1;
         println!(
             "xtask: boot-panic: with {cpus} processors {e}. Nothing else was wrong, and the host may not have run it: run {run} of {RUNS}"
         );
     }
-    Ok(())
+    crate::control_379::ran(Some(&said), scenario.label, Ok(()))
 }
 
 /// The alpha's kernel with this build's flag too, on four processors, where a program has the display, and on

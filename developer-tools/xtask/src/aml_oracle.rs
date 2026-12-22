@@ -97,6 +97,7 @@ mod semantics;
 
 // QEMU's own tables (TASKS item 216).
 mod qemu;
+pub(crate) use qemu::ivrs;
 
 use encode::B;
 

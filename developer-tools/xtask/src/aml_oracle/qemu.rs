@@ -351,6 +351,31 @@ fn read_tables(
     Ok(tables)
 }
 
+/// The IVRS of the guest whose kernel printed `serial`, for TASKS item 379's control: the guest is
+/// stopped and its tables are read ([`walk`]). The boot has already changed stdio over to the
+/// monitor, and stops QEMU itself.
+pub(crate) fn ivrs(
+    to: &mut dyn Write,
+    from: &mpsc::Receiver<Vec<u8>>,
+    serial: &str,
+    file: PathBuf,
+) -> Result<Vec<u8>> {
+    let rsdp = rsdp_address(serial)?;
+    let mut monitor = Monitor {
+        to,
+        from,
+        file,
+        wait: SAVE_WAIT,
+    };
+    monitor.say("stop\n")?;
+    walk(&mut monitor, rsdp)?
+        .listed
+        .into_iter()
+        .find(|t| t.signature.is(b"IVRS"))
+        .map(|t| t.bytes)
+        .ok_or_else(|| "the root table lists no IVRS".into())
+}
+
 // --- The machines ---------------------------------------------------------------------------------
 
 /// A machine whose tables are read.

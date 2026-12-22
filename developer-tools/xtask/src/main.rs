@@ -18,6 +18,7 @@ mod asmflags;
 mod begins;
 mod bench;
 mod build_settings;
+mod control_379;
 mod corestubs;
 mod costs;
 mod coverage;
@@ -6703,7 +6704,7 @@ fn in_turn(command: &str, run: impl FnOnce() -> Result) -> Result {
 /// refused too ([`Settings::refuse_machine`]).
 fn in_turn_with_settings(command: &str, run: impl FnOnce(&Settings) -> Result) -> Result {
     let settings = entry_settings(command, Settings::from_env()?)?;
-    in_turn(command, || run(&settings))
+    in_turn(command, || control_379::closing(run(&settings)))
 }
 
 /// The settings boot command `command` runs with: the person's, refused if `command` sets each
@@ -10453,6 +10454,19 @@ fn run_scenario_reading(
     machine_line: Option<&str>,
     reader: Option<MonitorReader<'_>>,
 ) -> Result {
+    let verdict = run_scenario_strictly(scenario, kernel, settings, machine_line, reader);
+    control_379::ran(machine_line, scenario.label, verdict)
+}
+
+/// [`run_scenario_reading`], whose error is the boot's own: TASKS item 379's control records it
+/// there, and the run goes on.
+fn run_scenario_strictly(
+    scenario: &Scenario,
+    kernel: &[u8],
+    settings: &Settings,
+    machine_line: Option<&str>,
+    reader: Option<MonitorReader<'_>>,
+) -> Result {
     let staged = stage(kernel, scenario.loader, settings)?;
     let timeout = settings.boot_timeout();
     let accel = settings.accel;
@@ -10562,6 +10576,8 @@ fn run_scenario_reading(
     let mut pictures: Vec<screen::Image> = Vec::new();
     // The lines of [`Looks::typed`] typed at so far.
     let mut typed = 0;
+    // Every line this boot missed (TASKS item 379's control).
+    let mut missing: Vec<String> = Vec::new();
     let mut verdict: Result = if scenario.capture == Capture::Screen {
         let monitor = stdin.as_mut().ok_or("QEMU stdin was not captured")?;
         wait_for_screen(
@@ -10638,11 +10654,7 @@ fn run_scenario_reading(
                         break verdict;
                     }
                     let text = serial::clean(&raw);
-                    let missing = serial::first_missing(&text, &markers).unwrap_or("(none)");
-                    break Err(format!(
-                        "first missing marker {missing:?}; no complete loader output within {}s",
-                        timeout.as_secs()
-                    ));
+                    break control_379::ran_out(&text, &markers, &mut missing, timeout);
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     closed = true;
@@ -10650,11 +10662,14 @@ fn run_scenario_reading(
                     if let Some(verdict) = judge(&raw) {
                         break verdict;
                     }
+                    missing = control_379::Missing::of(&serial::clean(&raw), &markers).lines;
                     break Err("QEMU exited before the loader output was complete".into());
                 }
             }
         }
     };
+    // Whether the boot got to its last line, so that its later checks run whatever it missed.
+    let ended = verdict.is_ok();
     // A scenario that must say nothing more is read on for its quiet time (TASKS item 112), and the
     // time from its markers' end to the first byte after them that is not white space is kept for
     // its check (TASKS item 384).
@@ -10750,6 +10765,17 @@ fn run_scenario_reading(
         verdict = record_crossing(scenario.label, exercised)
             .map_err(|e| format!("the crossings' record: {e}"));
     }
+    // An AMD machine's IVRS, printed for TASKS item 379's control. It stops the guest, so it is the
+    // last thing asked of the monitor.
+    if ended
+        && settings.iommu == Iommu::Amd
+        && scenario.capture == Capture::Com1AndScreen
+        && text.contains(STACK_PROOF_LINE)
+        && let Some(monitor) = stdin.as_mut()
+    {
+        let file = work.join("control-379-ivrs.bin");
+        control_379::say_ivrs(scenario.label, aml_oracle::ivrs(monitor, &rx, &text, file));
+    }
     drop(stdin);
     // From here QEMU is stopped and waited for by hand, as it was before there was a guard: no
     // `ps` runs at the end of a boot.
@@ -10799,19 +10825,20 @@ fn run_scenario_reading(
         },
         first_after_markers,
     };
-    let verdict = verdict
-        .and_then(|()| match stack_window_lines(&done.serial).first() {
+    let verdict = control_379::also(verdict, ended, || {
+        match stack_window_lines(&done.serial).first() {
             Some(line) => Err(format!(
                 "the serial log names an address in the kernel stacks' window, which no boot may \
                  print (ADR-0004 Amendment 2, A6.3): {line:?}"
             )),
             None => Ok(()),
-        })
-        .and_then(|()| {
-            scenario
-                .check
-                .map_or(Ok(()), |check| check(&done, settings))
-        });
+        }
+    });
+    let verdict = control_379::also(verdict, ended, || {
+        scenario
+            .check
+            .map_or(Ok(()), |check| check(&done, settings))
+    });
     // TASKS item 171: the NVMe test disk's bytes, and the controller's serial number, judged on
     // every boot whatever its markers said, so that a write outside the marked partition is named
     // beside a marker that failed (the review's R171-1).
@@ -10820,13 +10847,14 @@ fn run_scenario_reading(
         (Ok(()), Err(storage)) => Err(storage),
         (Err(e), Err(storage)) => Err(format!("{e}; and {storage}")),
     };
-    let verdict =
-        verdict.and_then(
-            |()| match scenario.stderr.iter().find(|m| !qemu_stderr.contains(**m)) {
-                Some(m) => Err(format!("QEMU's stderr lacks {m:?}")),
-                None => Ok(()),
-            },
-        );
+    let verdict = control_379::also(verdict, ended, || {
+        match scenario.stderr.iter().find(|m| !qemu_stderr.contains(**m)) {
+            Some(m) => Err(format!("QEMU's stderr lacks {m:?}")),
+            None => Ok(()),
+        }
+    });
+    let verdict = control_379::said(&missing, verdict);
+    control_379::say_stderr(scenario.label, &qemu_stderr);
     let log = scenario_log(scenario);
     fs::write(&log, &text).map_err(|e| format!("{}: {e}", log.display()))?;
 

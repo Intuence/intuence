@@ -1,0 +1,179 @@
+# TASKS item 379's second CONTROL, on a control branch only, never merged (its plan v1 and v1.1, accepted by the
+# coordinating session and the Founder session under owner item 440). One commit's software-CPU boots on QEMU 11.1.3,
+# the pinned one, and on QEMU 11.2.0. The first control's 11.2.0 run stopped at its first failed boot. Here a failed boot
+# doesn't stop the run, each missing line of a boot is listed, and QEMU's error output is printed for every boot
+# (developer-tools/xtask/src/control_379.rs, on this branch only). The lines that a boot is tested for are main's.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It publishes nothing: each job keeps
+# its own output for 7 days, for the comparison. No boot here qualifies any hardware (§74, rule 30): the devices and the
+# firmware are QEMU's.
+name: TASKS 379 second control (never merge)
+
+on:
+  push:
+    branches: [ci-control/t379-boots-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-379-boots-2-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by the tee that keeps its output.
+    shell: bash
+
+env:
+  # As in ci.yml: QEMU's software processor on a shared runner is slow. The same on both versions.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+
+jobs:
+  boots:
+    name: boots on QEMU's software CPU, QEMU ${{ matrix.qemu }}
+    runs-on: ubuntu-24.04
+    # The matrix took 48 minutes on 11.1.3. Each boot that misses a line waits its whole 600 s, and seven are expected
+    # to on 11.2.0. GitHub ends a job at 360 minutes.
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        qemu: ['11.1.3', '11.2.0']
+    env:
+      QEMU_VERSION: ${{ matrix.qemu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU ${{ matrix.qemu }}
+        run: bash .github/ci/control-379-qemu.sh "$QEMU_VERSION"
+      - name: boot-matrix, every boot of it
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          cargo --locked xtask boot-matrix 2>&1 | tee "$RUNNER_TEMP/control-379/boot-matrix.txt"
+      - name: The boots of a program file the loader must not take
+        # Also after a failed boot-matrix, which 11.2.0's is expected to be.
+        if: ${{ !cancelled() }}
+        env:
+          INTUENCE_BOOT_TEST_ONLY: program
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/boot-test-program.txt"
+      - name: The kernel images' SHA-256
+        if: ${{ !cancelled() }}
+        run: |
+          find target -type f -name 'KERNEL*.VNBF' -exec sha256sum {} + | sort -k2 |
+            tee "$RUNNER_TEMP/control-379/kernels.txt"
+      - name: Keep this job's output, for the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-boots-2-${{ matrix.qemu }}
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Keep the failed boots' evidence
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-boots-control-379-boots-2-${{ matrix.qemu }}
+          path: target/xtask/failed-boots
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # The two versions beside each other. It fails if a version kept no output, if one has no list of its boots, or if the
+  # two lists differ, in a boot, its machine or their order: a boot that was skipped must not look like one that passed.
+  # A difference in what the boots printed never fails it. Those are read against the plan's predictions.
+  side-by-side:
+    name: QEMU 11.1.3 and 11.2.0, side by side
+    needs: [boots]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: control-379-boots-2-*
+          path: ${{ runner.temp }}/kept
+      - name: The same boots, on the same machines, on both versions
+        run: |
+          kept=$RUNNER_TEMP/kept/control-379-boots-2
+          different=0
+          for name in boot-matrix.txt boot-test-program.txt; do
+            for version in 11.1.3 11.2.0; do
+              if [ ! -e "$kept-$version/$name" ]; then
+                echo "::error::QEMU $version kept no $name"
+                exit 1
+              fi
+              # Each boot by its number, its machine and its label, and then how many each machine had.
+              if ! grep -E '^xtask: control 379: (ran [0-9]+: |[0-9]+ boot\(s\) on )' "$kept-$version/$name" > "$RUNNER_TEMP/$version.boots"; then
+                echo "::error::QEMU $version's $name has no list of its boots, so that run did not end"
+                exit 1
+              fi
+            done
+            echo "$name, the boots on 11.1.3:"
+            cat "$RUNNER_TEMP/11.1.3.boots"
+            rc=0
+            diff -u --label 11.1.3 --label 11.2.0 "$RUNNER_TEMP/11.1.3.boots" "$RUNNER_TEMP/11.2.0.boots" || rc=$?
+            case $rc in
+              0) echo "$name: the same boots on 11.2.0" ;;
+              1) echo "::error::$name: the two versions did not run the same boots"; different=1 ;;
+              *) echo "::error::diff ended with status $rc"; exit "$rc" ;;
+            esac
+          done
+          exit "$different"
+      - name: What each version's boots came to
+        if: ${{ !cancelled() }}
+        run: |
+          # say WHAT PATTERN: how many of the log's lines hold the pattern. None is an answer, and a failed search is not.
+          say() {
+            local rc=0 n
+            n=$(grep -c -E "$2" "$log") || rc=$?
+            if [ "$rc" -gt 1 ]; then
+              echo "::error::grep ended with status $rc"
+              exit "$rc"
+            fi
+            echo "$1: $n"
+          }
+          for version in 11.1.3 11.2.0; do
+            log=$RUNNER_TEMP/kept/control-379-boots-2-$version/boot-matrix.txt
+            if [ ! -e "$log" ]; then
+              echo "::warning::QEMU $version kept no boot-matrix.txt"
+              continue
+            fi
+            echo "== QEMU $version"
+            say 'failed boots, as each happened' '^xtask: control 379: boot [0-9]+: .*: FAILED'
+            say 'of those, after a failure on the same machine' '^xtask: control 379: boot [0-9]+: .*: FAILED, after'
+            say 'lines in which QEMU said it failed to remap an interrupt from devid 0x10' "^xtask: control 379: .*QEMU's stderr: .*failed to remap interrupt from devid 0x10"
+            say 'panic boots started again because only a processor was late' 'the host may not have run it: run [0-9]+ of [0-9]+$'
+            say 'AMD boots whose IVRS the control read' '^xtask: control 379: .*: IVRS: [0-9]+ bytes$'
+            say 'AMD boots whose IVRS the control could not read (its own fault, not a difference)' '^xtask: control 379: .*: the control could not read the IVRS'
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Each output, 11.1.3 beside 11.2.0
+        if: ${{ !cancelled() }}
+        run: |
+          kept=$RUNNER_TEMP/kept/control-379-boots-2
+          for name in kernels.txt boot-matrix.txt boot-test-program.txt; do
+            echo "::group::$name"
+            if [ ! -e "$kept-11.1.3/$name" ] || [ ! -e "$kept-11.2.0/$name" ]; then
+              echo "a version kept no $name"
+            else
+              rc=0
+              diff -u --label "11.1.3/$name" --label "11.2.0/$name" "$kept-11.1.3/$name" "$kept-11.2.0/$name" || rc=$?
+              case $rc in
+                0) echo "the same on both versions" ;;
+                1) ;;
+                *) echo "::error::diff could not compare $name (status $rc)"; exit "$rc" ;;
+              esac
+            fi
+            echo "::endgroup::"
+          done

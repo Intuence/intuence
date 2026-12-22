@@ -1,10 +1,14 @@
 # TASKS item 379's last CONTROL on Linux, on a control branch only, never merged (joint-branch-plan-v1, under owner item
 # 440 and SF-49). It runs the pull request's own install-qemu.sh on both images that CI builds QEMU on, and shows that
-# the two scripts it uses can say no, and that configure starts no program that runs containers.
+# the two scripts it uses can say no. At the end it builds QEMU once more, traced, and compares every program that the
+# build starts with the packages that docs/toolchain/QEMU_BUILD.md names.
 #
-# Then, on Ubuntu 24.04 alone, it runs the steps of ci.yml's job `aml-oracle` on that same build of QEMU: our AML
+# In between, on Ubuntu 24.04 alone, it runs the steps of ci.yml's job `aml-oracle` on that same build of QEMU: our AML
 # interpreter against ACPICA's acpiexec, QEMU's own tables among the blocks. They have never run on QEMU 11.2.0, whose
 # tables may differ. ci.yml's comments on each step stand there, and each step's text is ci.yml's own.
+#
+# This is its second version. In run 51050567036 a stop in the first step hid all that came after it. So here a stop of
+# the first part doesn't end the job at once: the steps after it run, and the last step makes the job red for it.
 #
 # It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It publishes nothing and keeps
 # nothing: the jobs' logs are the record. It boots the two machines whose tables the comparison reads, and no other.
@@ -39,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         image: [ubuntu-24.04, ubuntu-26.04]
-    # 45 minutes for the build and its controls, and ci.yml's own 30 for the comparison.
+    # 45 minutes for the two builds and their controls, and ci.yml's own 30 for the comparison.
     timeout-minutes: 75
     env:
       ACPICA_URL: https://github.com/open-acpica/acpica/releases/download/20260930/acpica-unix-20260930.tar.gz
@@ -50,7 +54,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Build it with the pull request's script, and show that its checks can say no
-        run: bash .github/ci/control-379-pin.sh
+        id: build
+        # The job's last step fails if this one did.
+        continue-on-error: true
+        run: bash .github/ci/control-379-pin.sh build
       - name: Install the pinned Rust toolchain
         if: ${{ matrix.image == 'ubuntu-24.04' }}
         run: bash .github/ci/install-rust.sh
@@ -59,6 +66,8 @@ jobs:
         run: |
           command -v qemu-system-x86_64
           qemu-system-x86_64 --version
+          # The one that the first step built, and never one of the image's own.
+          [[ $(command -v qemu-system-x86_64) == "$HOME/qemu/bin/qemu-system-x86_64" ]]
       - name: Write the blocks, with intuence-aml's results
         if: ${{ matrix.image == 'ubuntu-24.04' }}
         run: cargo --locked xtask aml-oracle write "$BLOCKS"
@@ -132,6 +141,17 @@ jobs:
             esac
             echo "::endgroup::"
           done
+      - name: Build it once more, traced, and compare every program that it starts with the page's packages
+        # Whatever the steps before it said. It stops by itself if the first one did not come far enough.
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/control-379-pin.sh trace
       - name: The job left the checkout as committed
         if: ${{ !cancelled() }}
         run: bash .github/ci/checkout-unchanged.sh
+      - name: The first step passed too
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          echo "the first step's outcome: $OUTCOME"
+          [[ $OUTCOME == success ]]

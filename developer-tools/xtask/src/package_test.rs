@@ -1440,6 +1440,11 @@ pub(crate) fn run(settings: &Settings) -> Result {
         unmeasured: RefCell::new(Vec::new()),
     };
     tester.unchanged(&[])?;
+    // This control branch alone (TASKS item 400, round 4): on Windows the probe is all that runs, since it changes this
+    // whole process. No other test may ever run beside it or after it.
+    if tester.is_the_ctrl_c_probe()? {
+        return Ok(());
+    }
     package_lines::run(&package, &work).map_err(|e| format!("package-test: {e}"))?;
     tester.run().map_err(|e| format!("package-test: {e}"))
 }
@@ -2763,6 +2768,23 @@ impl Tester<'_> {
         Ok(())
     }
 
+    /// Whether this run is TASKS item 400's probe and nothing else, which it has then made: on Windows, on this control
+    /// branch alone ([`console_probe`]).
+    #[cfg(windows)]
+    fn is_the_ctrl_c_probe(&self) -> Result<bool> {
+        console_probe::run(self).map_err(|e| format!("package-test: {e}"))?;
+        Ok(true)
+    }
+
+    /// Elsewhere it is never the probe, which `cmd.exe` alone is for, and `package-test` runs as it does on `main`.
+    #[cfg(not(windows))]
+    fn is_the_ctrl_c_probe(&self) -> Result<bool> {
+        println!(
+            "xtask: package-test: not run: Ctrl+C's question, which only cmd.exe asks (TASKS item 400)"
+        );
+        Ok(false)
+    }
+
     /// TASKS item 399, QE3 with role 16's segment A (`csa-t399-qe3-segment-a-contingency-2026-12-20.md`, 29618ede…,
     /// adopted): on Windows, a number file is taken by the packaged `start.cmd`'s own lines, cut from it at their marks
     /// ([`number_lines`]) and run by `cmd.exe` with no QEMU: the check and the take, then the file's own end where they
@@ -2937,6 +2959,11 @@ struct Start {
     /// Each QEMU that was seen beneath it: its number and its command line.
     qemus: Vec<(u32, String)>,
 }
+
+// TASKS item 400's probe, round 4, on a control branch alone: the package's six starts with Ctrl+C turned on. What it
+// expects and how it reads a start have host tests, so those are built for them too.
+#[cfg(any(windows, test))]
+mod console_probe;
 
 impl Start {
     /// What the start file has said.

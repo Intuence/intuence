@@ -22,6 +22,7 @@ set -euo pipefail
 
 version=11.2.0
 name=qemu-w64-setup-20261218.exe
+size=199224856
 sha512=ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8
 sha256=43314f79211c787b33cbee2647fd7dadeb95d805643c34613279663177a1e64a
 
@@ -51,6 +52,7 @@ file=$(cygpath -u "$RUNNER_TEMP")/$name
 curl --fail --silent --show-error --location --proto '=https' --max-time 900 \
   --output "$file" "https://qemu.weilnetz.de/w64/2026/$name"
 echo "$name: $(stat -c %s "$file") bytes"
+[[ $(stat -c %s "$file") == "$size" ]] || refuse "$name does not have the $size bytes expected"
 echo "$sha512 *$file" | sha512sum --check --strict -
 echo "$sha256 *$file" | sha256sum --check --strict -
 

@@ -2291,6 +2291,17 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
     Ok(())
 }
 
+/// How many times the kernel ran its timer's check: its lines `APIC timer: run N: ...`, which it
+/// writes once for each run. A line `APIC timer: run N of M ...` says what became of a run that
+/// has such a line already, so it is not counted (TASKS item 403).
+fn timer_runs(record: &Record) -> usize {
+    record
+        .kernel()
+        .filter_map(|l| l.strip_prefix("APIC timer: run ")?.split_once(':'))
+        .filter(|(number, _)| number.parse::<u32>().is_ok())
+        .count()
+}
+
 /// What a held-back start showed: how it was held, the rate the kernel measured, its first
 /// calibration line, the last page and the result.
 fn timer_words(seen: &Seen, reads: bool) -> String {
@@ -2308,10 +2319,7 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
         .map_or(String::new(), |l| {
             format!("; {:?}", l.chars().take(110).collect::<String>())
         });
-    let runs = kernel
-        .iter()
-        .filter(|l| l.starts_with("APIC timer: run "))
-        .count();
+    let runs = timer_runs(&seen.record);
     format!(
         "{}; {rate}{calibration}; {runs} runs of the timer's check; the last page {}{}; {}{}",
         seen.held.as_deref().unwrap_or("not held back"),
@@ -3475,6 +3483,45 @@ mod tests {
             page_time(Some(Duration::from_millis(36_100)), true),
             "after 36.1 s"
         );
+    }
+
+    /// The timer's lines of two real records, word for word, from the turn `faults2-1` of TASKS
+    /// item 394 (2026-12-22, QEMU's software processor), whose kernels had faults planted in the
+    /// timer's runs. The first (P1) has one run that was measured again, and the second (C2b) ends
+    /// after four runs, on the third.
+    const ONE_REPEATED: &str = "\
+intuence-kernel: APIC timer calibrated against the PIT: 62541 kHz (divide by 16), TSC 1000 MHz
+intuence-kernel: APIC timer: run 1: brackets from 0 ns, steps to 132 us; spoilt: 1 gap, 0 short, 0 wide, 0 flat, 0 aside; best +/-249 ppm
+intuence-kernel: APIC timer: run 1 of 4 disturbed (50 ticks in 1099 ms, longest gap 609 ms, period 1000199 ppm from 1 pairs), measured again
+intuence-kernel: APIC timer: run 2: brackets from 0 ns, steps to 44 us; spoilt: 0 gap, 0 short, 0 wide, 0 flat, 0 aside; best +/-0 ppm
+intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 501 ms (initial count 625418, period 1000445 ppm from 1 pairs), run 2 of 4
+";
+    const FOUR_RUNS: &str = "\
+intuence-kernel: APIC timer calibrated against the PIT: 62560 kHz (divide by 16), TSC 1000 MHz
+intuence-kernel: APIC timer: run 1: brackets from 0 ns, steps to 168 us; spoilt: 2 gap, 0 short, 0 wide, 0 flat, 0 aside; best +/-499 ppm
+intuence-kernel: APIC timer: run 1 of 4 disturbed (50 ticks in 1099 ms, longest gap 609 ms, period 1000598 ppm from 1 pairs), measured again
+intuence-kernel: APIC timer: run 2: brackets from 0 ns, steps to 31 us; spoilt: 0 gap, 0 short, 0 wide, 0 flat, 0 aside; best +/-0 ppm
+intuence-kernel: APIC timer: run 2 of 4 disturbed (50 ticks in 1099 ms, longest gap 609 ms, period 1000602 ppm from 1 pairs), measured again
+intuence-kernel: APIC timer: run 3: brackets from 0 ns, steps to 12 us; spoilt: 0 gap, 0 short, 0 wide, 0 flat, 0 aside; best +/-249 ppm
+intuence-kernel: APIC timer: run 3 of 4 disturbed (50 ticks in 1099 ms, longest gap 609 ms, period 1000852 ppm from 1 pairs), measured again
+intuence-kernel: APIC timer: run 4: brackets from 0 ns, steps to 28 us; spoilt: 0 gap, 0 short, 0 wide, 0 flat, 0 aside; best +/-419 ppm
+intuence-kernel: APIC timer: run 4 of 4 took 30 interrupts at 100 Hz in 2000 ms (period 1001018 ppm), late under a hypervisor: passed on run 3, with all 50
+intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 1099 ms, late under a hypervisor, rate right (median gap 9999 us, longest 609 ms, period 1000852 ppm)
+";
+
+    #[test]
+    fn each_run_of_the_timer_s_check_is_counted_once() {
+        // TASKS item 403: a run that was measured again has two lines, and so has the last run
+        // where the proof passes on an earlier one (TASKS item 394). The tool counted every line.
+        // That count is the control, on the same lines: 3 for two runs, and 8 for four.
+        for (lines, runs, before) in [(ONE_REPEATED, 2, 3), (FOUR_RUNS, 4, 8)] {
+            let record = Record::parse(lines.as_bytes());
+            assert_eq!(timer_runs(&record), runs, "{lines}");
+            let every_line = |l: &&str| l.starts_with("APIC timer: run ");
+            assert_eq!(record.kernel().filter(every_line).count(), before);
+        }
+        // A record from before the timer's check has none.
+        assert_eq!(timer_runs(&Record::default()), 0);
     }
 
     #[test]

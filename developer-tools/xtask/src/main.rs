@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod alpha;
+mod amd_iommu;
 mod aml_oracle;
 // `aml_oracle` takes `intuence-aml`'s `semantics.rs` by `#[path]` (TASKS item 162), and that file
 // names these five through `crate::`, as it does inside `intuence-aml`. Outside xtask's tests only,
@@ -2754,7 +2755,7 @@ fn reserved_markers(scenario: &mut Scenario, amd: bool) {
         "): refused (it is writable and overlaps the firmware table the kernel holds at 0x";
     let (after, kernel): (&str, Vec<String>) = if amd {
         (
-            "intuence-kernel: IOMMU: IVRS revision 1, IVinfo 0x2801 (EFR support true, 40-bit physical and 0-bit virtual addresses, pre-boot DMA protection false); 1 IOMMU(s) in 2 IVHD(s), 8 memory definition(s)",
+            "-bit virtual addresses, pre-boot DMA protection false); 1 IOMMU(s) in 2 IVHD(s), 8 memory definition(s)",
             vec![
                 "intuence-kernel: IOMMU: reserved memory 0x".into(),
                 ", flags 0b0111; for DeviceID 0x0010 (00:02.0) in segment 0): identity-mapped, read and write, ".into(),
@@ -2796,7 +2797,7 @@ fn reserved_markers(scenario: &mut Scenario, amd: bool) {
         )
     };
     if amd {
-        let old = "intuence-kernel: IOMMU: IVRS revision 1, IVinfo 0x2801 (EFR support true, 40-bit physical and 0-bit virtual addresses, pre-boot DMA protection false); 1 IOMMU(s) in 2 IVHD(s), 0 memory definition(s)";
+        let old = "-bit virtual addresses, pre-boot DMA protection false); 1 IOMMU(s) in 2 IVHD(s), 0 memory definition(s)";
         match scenario.markers.iter().position(|m| m == old) {
             Some(i) => scenario.markers[i] = after.into(),
             None => scenario
@@ -3031,9 +3032,10 @@ fn x2apic_markers(machine: &Machine, settings: &Settings) -> Vec<String> {
 
 /// The AMD-Vi boot (`INTUENCE_QEMU_IOMMU=amd`): the IOMMU's own PCI function, its bring-up from
 /// the IVRS, and the AMD-Vi wording of the IOMMU proofs replace the VT-d markers; every
-/// other marker is the same. Two lines pin what QEMU 11.1's `amd-iommu` does not do (research
-/// ledger `docs/research/2026-11-08-amd-vi-iommu.md` §2.5): its events carry address 0, and
-/// it logs no interrupt-remapping fault, which it reports on its stderr instead.
+/// other marker is the same. One line pins what QEMU's `amd-iommu` does not do, in 11.2.0 as in
+/// 11.1 (research ledger `docs/research/2026-11-08-amd-vi-iommu.md` §2.5): it logs no
+/// interrupt-remapping fault, which it reports on its stderr instead. The numbers that a QEMU may
+/// choose are left out here, and [`amd_iommu`] holds them to what the kernel needs.
 fn amd_iommu_markers(scenario: &mut Scenario, machine: &Machine, settings: &Settings) {
     let cpus = machine.cpus();
     let queued = nvme_queued_for(cpus, settings.nvme_pairs);
@@ -3052,7 +3054,12 @@ fn amd_iommu_markers(scenario: &mut Scenario, machine: &Machine, settings: &Sett
         ),
         (
             "intuence-kernel: IOMMU: DMAR: host address width 48 bits, interrupt remapping true".into(),
-            vec!["intuence-kernel: IOMMU: IVRS revision 1, IVinfo 0x2801 (EFR support true, 40-bit physical and 0-bit virtual addresses, pre-boot DMA protection false); 1 IOMMU(s) in 2 IVHD(s), 0 memory definition(s)".into()],
+            vec![
+                "intuence-kernel: IOMMU: IVRS revision 1, IVinfo 0x".into(),
+                " (EFR support true, ".into(),
+                "-bit physical and ".into(),
+                "-bit virtual addresses, pre-boot DMA protection false); 1 IOMMU(s) in 2 IVHD(s), 0 memory definition(s)".into(),
+            ],
         ),
         (
             "intuence-kernel: IOMMU: unit 0 at 0xfed90000 (segment 0, 4 KiB of registers): 7 PCI scope(s), I/O APIC 0 (source ID 0xff00)".into(),
@@ -3060,7 +3067,11 @@ fn amd_iommu_markers(scenario: &mut Scenario, machine: &Machine, settings: &Sett
         ),
         (
             "intuence-kernel: IOMMU: unit 0: VT-d 1.0; CAP 0x".into(),
-            vec!["intuence-kernel: IOMMU: unit 0: AMD-Vi capability revision 0, IOTLB true, not-present entries cached true; EFR 0x29d7 (register 0x29d7, IVRS image 0x29d7): x2APIC true, guest APIC true, INVALIDATE_IOMMU_ALL true, 6-level host tables, performance counters false; EFR2 0x0: 512 interrupts per function".into()],
+            vec![
+                "intuence-kernel: IOMMU: unit 0: AMD-Vi capability revision 0, IOTLB true, not-present entries cached true; EFR 0x".into(),
+                "): x2APIC true, guest APIC true, INVALIDATE_IOMMU_ALL true, ".into(),
+                "-level host tables, performance counters false; EFR2 0x0: 512 interrupts per function".into(),
+            ],
         ),
         (
             "queued invalidation true, interrupt remapping true, extended interrupt mode true".into(),
@@ -3080,7 +3091,10 @@ fn amd_iommu_markers(scenario: &mut Scenario, machine: &Machine, settings: &Sett
         ),
         (
             "and the page kept its canary true; fault recorded: source ID 0x0010, write at 0x".into(),
-            vec!["unmapped (the translation cache invalidated page-selectively and the completion awaited), the same read completed with status type 0 code 0x0, and the page kept its canary true; fault recorded: DeviceID 0x0010, access at 0x0, domain 0, event 0x2 (a device's page fault: page not present); consistent true".into()],
+            vec![
+                "unmapped (the translation cache invalidated page-selectively and the completion awaited), the same read completed with status type 0 code 0x0, and the page kept its canary true; fault recorded: DeviceID 0x0010, access at 0x".into(),
+                ", domain 0, event 0x2 (a device's page fault: page not present); consistent true".into(),
+            ],
         ),
         (
             "reason 0x5 (write to a page not mapped writable); consistent true".into(),
@@ -4092,6 +4106,9 @@ fn check_kernel_lines(done: &Completed, settings: &Settings) -> Result {
     long_lines_whole(&done.serial)?;
     unwaited_lines_whole(&done.serial)?;
     begins::check(&done.serial)?;
+    if settings.iommu == Iommu::Amd {
+        amd_iommu::check(&done.serial, settings.memory.mib().into())?;
+    }
     check_memory(&done.serial, settings)
 }
 
@@ -8255,9 +8272,10 @@ fn bridge_runs(base: &Settings) -> Vec<MachineRun> {
 ///
 /// Twice, because the two models tell the kernel different things about one machine. On an
 /// Intel-vendor model QEMU raises the CPUID maximum to 1Fh, so the proof sees dies and modules.
-/// On `max` (AMD vendor), the maximum stays 0Dh and only leaf 0Bh remains, so the die and
-/// module fields read as part of the core
-/// (docs/research/2026-11-08-cpu-topology-leaf-1fh.md).
+/// On the other, the maximum is 0Dh and only leaf 0Bh remains, so the die and module fields read
+/// as part of the core. Under KVM on an AMD host, `max` is such a model. QEMU 11.2's software
+/// processor raises the maximum for `max` too, so there it is set to 0Dh
+/// (docs/research/2026-11-08-cpu-topology-leaf-1fh.md; TASKS item 379).
 fn boot_x2apic(base: &Settings) -> Result {
     boot_machines(x2apic_runs(base))?;
     println!(
@@ -8268,7 +8286,12 @@ fn boot_x2apic(base: &Settings) -> Result {
 
 /// [`boot_x2apic`]'s machines.
 fn x2apic_runs(base: &Settings) -> Vec<MachineRun> {
-    [("max,vendor=GenuineIntel", "leaf 1Fh"), ("max", "leaf 0Bh")]
+    let other = if base.accel == Accel::Kvm {
+        "max"
+    } else {
+        "max,level=0xd"
+    };
+    [("max,vendor=GenuineIntel", "leaf 1Fh"), (other, "leaf 0Bh")]
         .into_iter()
         .map(|(model, leaf)| MachineRun {
             said: format!(
@@ -13663,6 +13686,8 @@ intuence-kernel: a long run 0xffffc00000000000123 is no address\n";
         // TCG's `max` is AMD's, whatever runs it.
         assert!(!guest_is_intel("max", Accel::Tcg, true));
         assert!(!guest_is_intel("max", Accel::Tcg, false));
+        // So is the model that boot-x2apic sets a maximum for (TASKS item 379).
+        assert!(!guest_is_intel("max,level=0xd", Accel::Tcg, true));
         // Under KVM, the host's.
         assert!(guest_is_intel("max", Accel::Kvm, true));
         assert!(!guest_is_intel("max", Accel::Kvm, false));

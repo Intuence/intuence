@@ -110,7 +110,7 @@ It sets out to solve three problems, on desktops and on servers alike. **Each is
 
 ## Build it yourself
 
-You need [rustup](https://rustup.rs) and QEMU with its x86-64 firmware. On macOS, `brew install qemu` gives you both parts of QEMU. The project uses Rust 1.100.1, which [`rust-toolchain.toml`](rust-toolchain.toml) selects for you. Its tests are written against QEMU 11.1.3, so another version may fail some of them.
+You need [rustup](https://rustup.rs) and QEMU with its x86-64 firmware. On macOS, `brew install qemu` gives you both parts of QEMU. The project uses Rust 1.100.1, which [`rust-toolchain.toml`](rust-toolchain.toml) selects for you. Its tests are written against QEMU 11.2.0, so another version may fail some of them.
 
 ```bash
 bash developer-tools/toolchain/verify.sh --install   # first time: install and check the pinned Rust

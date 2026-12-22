@@ -39,8 +39,8 @@ pub fn empty_store(size: u64) -> String {
 /// the package carries this one.
 const STORE: &[u8] = include_bytes!("../edk2/edk2-i386-vars.fd");
 
-/// [`STORE`]'s SHA-256: that of QEMU 11.1.3's own file, compared byte for byte by CI's build of the pinned QEMU
-/// (`.github/ci/install-qemu.sh`), and checked again in the package by `package-test`.
+/// [`STORE`]'s SHA-256: that of QEMU 11.1.3's own file, which CI's build of that QEMU compared byte for byte until the
+/// pin moved (`edk2/NOTICE.md`; TASKS item 379). `package-test` checks it again in the package.
 pub const STORE_SHA256: &str = "5d2ac383371b408398accee7ec27c8c09ea5b74a0de0ceea6513388b15be5d1e";
 
 /// The package's one store: its bytes, as the package carries them and `xtask`'s boots are given them. The controls of

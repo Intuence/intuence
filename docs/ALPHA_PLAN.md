@@ -9,7 +9,7 @@ An alpha is one package of Intuence Operating System that a tester starts. This 
 | Alpha | What you can do with it | What has to come first | State |
 |---|---|---|---|
 | [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |
-| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | The last three changes, then the tests | **Being built** |
+| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | The last change, then the tests | **Being built** |
 | [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | Starting a signed program from a file; one design for text and controls | Planned |
 | [**3**](#alpha-3-the-first-controls) | Move between a label, a button and a text field by keyboard, and edit text | The same design as for Alpha 2 | Planned |
 | [**4**](#alpha-4-it-installs-onto-a-virtual-disk) | Install it onto a virtual disk, and start it from that disk | A design for what runs outside the kernel, and for how a driver runs | Planned |
@@ -81,6 +81,8 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - **Fewer ways for a program to stop the whole system.** Where a program can reach one of the kernel's overflow checks, the kernel now refuses the request instead of halting. The other places where a program can make the kernel stop are listed (items 350 and 367).
 - **When it stops, it says why more clearly.** The boot loader's refusal breaks its lines between words, and two kinds of stop that a start without a window could not name now have a line it knows (items 386 and 378).
 - **On Windows, the start file is sturdier.** It no longer waits for good when QEMU does not close, and it shows text from inside the virtual machine safely (items 399, 385 and 392).
+- **On Windows, a start without a window says what Windows may ask after Ctrl+C.** If you answer No, it now ends at once. Before, it waited more than two minutes and then showed a row that was not true (item 400).
+- **The tests are written against QEMU 11.2.0** (item 379).
 - **It brings the firmware file that QEMU 11.2 no longer includes** (item 389).
 - **The testers' guide says plainly** what full screen looks like on a wide display (item 387).
 - **One check says what it saw,** and not only that it ran (item 381).
@@ -88,11 +90,7 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - **On a slow computer, fewer starts should report a fault that is only the computer's slowness** (item 394). So far, only our own tests with planted faults have shown it: no slow computer has used it yet.
 - **Two small parts of the kernel have mathematical proofs,** with a tool called Verus: how it keeps track of free memory, and how it checks a program's handles (items 149 and 382). The proofs are about the source code, and they change nothing in the build.
 
-**Still to land, in this order:**
-
-1. **QEMU 11.2** becomes the version that the tests are written against (item 379).
-2. **On Windows,** the texts that name Ctrl+C say what happens after it (item 400).
-3. **The package's folder** says in its name which alpha it is (item 393).
+**Still to land:** the package's folder says in its name which alpha it is (item 393).
 
 **Then the three tests below,** on the finished file. This time QA also measures the test it could not run for Alpha 0, and a person tries the pointer and the window's close button.
 

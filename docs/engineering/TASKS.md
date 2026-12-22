@@ -3831,12 +3831,96 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - a stated reason for a different limit.
       The 100-byte rule's own reason is written next to `zip.rs`'s check first.
 394. **Wait timing, and once CPU accounting, go unmeasured on CI's 3-processor macOS runner (low; TASKS items 278 and 350; the watch point of 2026-12-19). Numbered by the coordinating session on 2026-12-19 at the Founder session's word (owner item 441); lane A, after batch b36, plan first.**
+    - **Closed by its own pull request, and not by an answer to this title.** What was built is owner item 576's: on a slow host, fewer boots should be refused for the timer, or fail the scheduler's weights, where the host's slowness explains it. The question in the title is TASKS item 411's, taken over whole (the Founder session, 2026-12-22, under owner item 440).
     - **Found.** On "Apple M1 (Virtual), 3 processors", QEMU 11.1.4:
       - PR 526's macOS package runs left a check unmeasured in 3 of 3 attempts: the first unnamed; the second wait timing, in 2 starts; the third CPU accounting and wait timing, in 2 starts;
       - `main` at `34651c33`, 1 of 3 (its fourth attempt, wait timing in 1 start); `main` at `7528bdad`, 1 of 1 (push job 155697782118, 1 start);
       - since then, CPU accounting in one start of each of PR 533's macOS package jobs, at `cf507f8d` and at `dffaa3a0`, and of control PR 534's.
     - **The question:** the runner alone, batch b35 adding load during the wait proof, or both; and whether TASKS item 278's threshold is right for a 3-processor host. In the Founder session's words: "a proof that a supported CI host can't measure half the time is a finding about the proof as much as about the code".
     - **The approach:** print each start's own margins on CI (the runs used of 8, the ticks lost, the slow-host sign) rather than run a long paired series.
+    - **Widened** (the Founder session, under owner item 440; decision item 576): from what goes unmeasured to what a slow host may do to a boot at all. Two boots on the same runner had been refused with `APIC timer is wrong`, and one had failed the scheduler's weights:
+
+      | Job | Start | What it showed |
+      |---|---|---|
+      | 155962064158 (PR 540, attempt 2) | one processor | the timer's runs 1 to 3 late, in 1590, 1586 and 1554 ms, at 999997, 999743 and 999993 ppm; run 4 all 50 interrupts in 1,411 ms, its period undecided; refused |
+      | 155658991890 (PR 526) | 64 MiB | runs 1 to 3 late, in 1488, 1067 and 1011 ms, at 998381, 1000149 and 1000610 ppm; run 4 49 of 50 in 2 s, at 1003888 ppm; refused |
+      | 155957273269 (PR 540, attempt 1) | one processor | weights failed at 83, 137 and 778 per mille, "after a stalled run" |
+
+      In lane A's count the timer refused 2 starts in the 65 macOS package jobs whose processor count is known. TASKS item 402 has the scheduler's fairness, which this item does not cover.
+    - **As built** (lane A; one code commit, `5238863f`, on `main` at `769b6ab7`). The coordinating session, an AI session, read the whole change on 2026-12-22 (diff `24334704…`, six files). In lane A's words, which it accepted: the change adds no `unsafe`, no assembly and no atomic ordering. It changes no limit of the scheduler's weights; a third run that is wrong and disturbed is now `not measured`, where it failed before, only under a hypervisor, on a host shown to be slow, and if every worker ran and exited. For the timer, only under a hypervisor, on a host shown to be slow and after a good run, it waives for a later run one of two things, all 50 interrupts within 2 s (25 are then enough) or a decided rate, and with it the limit on that run's median gap. It never lets through a rate out of bounds, interrupts that come too early, a run that misses both, or a timer programmed otherwise than in the good run. Read whole by the Founder session, by reading only, the same AI model; no person has reviewed it.
+      - **The APIC timer** (`apic.rs`, `timer.rs`). Under a hypervisor, on a boot that has shown a slow host, and after a good run of the same proof, a later run may miss one thing and not end the boot: it may be short, with 25 to 49 of its 50 interrupts and its rate in bounds, or have its rate undecided, with all 50. The limit on its median gap, 150 % of the period, is waived with it: that limit is what ended the two boots. If it is the last of the 4, the timer must first give one interrupt more, and the boot then passes late on the good run. Never waived: a rate out of bounds, interrupts that come too early, a run that is both short and undecided, and registers that differ from the good run's.
+      - **The scheduler's weights** (`slow_host.rs`, new; `sched.rs`). Under the same two signs, a third run that was disturbed and wrong is `not measured` if every worker ran and exited. Each boot prints its deciding run's margins on one new line.
+      - **`package-test`** (`package_test.rs`) lets three checks through as not measured, each by its whole name: scheduler weights, wait timing and CPU accounting. Any other fails the start.
+      - ADR-0013's notes under TASKS items 266 and 278 have the rules, what they amend and what they cost. The provenance is `394-*.md` in the folders of `intuence-frame`, `framekernel` and `xtask`.
+    - **Host tests** (2026-12-22, on the code commit's tree, 02:44 to 02:48 UTC): `intuence-frame` 503 passed and 1 ignored; `framekernel` 849 passed and 1 ignored, and its doc tests, 3; `xtask` 1345 passed and 3 ignored. The 16 new tests each ran by name. `boot-test` passed 20 of 20 scenarios in 161 s.
+    - **Controls**, 15, each planted and seen, on the development Mac (QEMU 11.1.3 under TCG). P1 and C1 try the checks around the kernel, and the others the kernel:
+
+      | Control | What was planted | What it had to show | Turn |
+      |---|---|---|---|
+      | A1 | three stalled runs, none good, then a short last run | refused | faults-1 |
+      | A2 | a rate out of bounds after a good run | refused at once | faults-1 |
+      | A3 | a register that differs in the last run | refused | faults-1 |
+      | A4 | a good run, then a last run one interrupt short, as job 155658991890 | the boot passes on run 3, and `boot-test` fails on `late under a hypervisor` | faults-1 (not shown), faults2-1 |
+      | A4U | a good run, then a last run with its rate undecided, as job 155962064158 | the boot passes on run 3 | faults3-1 |
+      | A5 | a good run, then a last run of 24 interrupts | refused | faults-1 |
+      | A6 | both kinds, with the hypervisor's bit read as 0 | refused, both | faults-1 |
+      | A7 | a short first run, before any good run | refused | faults-1 |
+      | C2 | the timer dies in the last run: (a) as built, (b) without the one interrupt more | (a) refused; (b) the proof passes and the boot stops later without a verdict, which `package-test` refuses for its time | faults-1, faults2-1 |
+      | W1 | weights wrong in an undisturbed run | failed at once | faults-1 |
+      | W2 | weights disturbed and wrong three times, with the sign of a slow host | `not measured`, and `boot-test` fails on it | faults-1 |
+      | W3 | weights disturbed, and one worker that never ran | failed | faults-1 |
+      | W4 | weights disturbed and wrong three times, without that sign | failed | faults-1 |
+      | P1 | a check outside the list says that it was not measured | `package-test` refuses the start and names it | faults2-1 |
+      | C1 | one line too many in the after boots | the check of left-over lines fails | leftover-controls-1 |
+
+      - **A4 was "not shown" in faults-1,** and stays so in the list: our expectation was wrong. Run 4 passed on run 3, and `boot-test` failed on that line, as it must; but it ends the boot there, and we had also expected the proof's own line after it. In faults2-1, under `package-test`, which goes on, all 3 starts that must finish passed on run 3 with both lines.
+      - **What A4 and A4U copy.** Their last runs have the shapes of the two jobs' last runs. A4U's first three runs are plainly late, as the jobs' were. A4's were good runs with one long stall, so that no line before run 4 would end the boot under `boot-test`.
+      - **With no fault chosen,** the planted commit passed `package-test`, and no start used the rule (faults2-1).
+      - **A4U was added on 2026-12-22,** after the list was agreed: until then no boot had passed on a rate that was undecided, and only a host test held that half of the rule. In faults3-1 all 3 starts that must finish passed on run 3, each with "run 4 of 4 took 50 interrupts at 100 Hz in 1409 ms (period undecided), late under a hypervisor: passed on run 3, rate right".
+    - **On GitHub's macOS runner** (run 50961957620, 2026-12-22, at `d9d3015d`: the code commit's tree, with the trial's workflow, its sorting script and nine lines in `package_test.rs` that print more of each start's log and judge nothing; no kernel file differs, and none of the three is merged). Three of five jobs ran, nine starts. The other two got no computer from GitHub, twice each.
+      - **The plan had five jobs.** Three is a change of the plan, on the Founder session's word of 2026-12-22 (owner item 440).
+      - **The three passed:** 157326300749, 157326300658 and 157326300137. The rule was used in none of the nine starts. It was not needed in 8, where the host was slow, and in 1 the boot saw no slow host. None was refused.
+      - **Not run:** 157326300439 and 157326300374, and as the one rerun 157342334102 and 157342334494. Each ended with "The job was not acquired by Runner of type hosted even after multiple attempts". The rerun's page lists the three green jobs again under new numbers (157342336047, 157342337029 and 157342413524): they are the same runs, not more starts.
+      - **The margins:** 33 runs of the timer's check, each with 50 interrupts, in 695 to 1521 ms of the 2000 allowed (76 % at most), at 998234 to 1004263 ppm. All 8 slow starts used all four runs, as the design makes a slow host do, and on `main` such a boot rests on its last run alone.
+      - **What it does not show.** The timer refused 2 starts in 65 jobs, so nine starts without a refusal show nothing for the rule and nothing against it. **The rule has been seen working only under planted faults.** No slow host has used it.
+    - **Before and after** (`main` at `769b6ab7`, then the code commit; 2026-12-22, 04:05 to 06:15 UTC, on the development Mac, QEMU 11.1.3 under TCG). **It ended as a stop:** its last check refused four lines that it did not expect. The Founder session accepted them as explained (2026-12-22, owner item 440), with no change to the checker for this result and no second run.
+      - **What passed:** both boot matrices, 312 boots and 39 serial records each (3806 and 3732 s), and `boot-alpha` with the change. The blind comparison ran to its end. Its first part left over the line that this item adds to each boot, as it had to, and its second part passed.
+      - **The four lines are all of one boot on 67 processors.** Three: on `main` the preemption window stalled and was measured again, and with the change it passed at once. The comparison has no class for that. The fourth: with the change, one wait took 2343 ms, past its former bound of 2000 and inside the comparison's own limit of 3000. The comparison reports such a wait if anything else of that boot is left over, and with this item weights' new line always is. Lane A's check of the left-over lines did not allow for it.
+      - **Timer and weights** passed in all 39 serial boots with the change: 50 interrupts in 500 to 505 ms, at 998348 to 1002699 ppm, and weights on run 1, with at least 199 of 200 ticks and 1934 of 2000 ms. Nothing was measured again and none used the rule. So this shows no harm to either, and nothing about the rule at work. On the large machines (ms and ppm; shares per mille, ideal 47, 190 and 761):
+
+        | Boot, processors | Timer before | Shares before | Timer after | Shares after |
+        |---|---|---|---|---|
+        | 004, 65 | 502, 1003165 | 51, 189, 759 | 503, 1000799 | 50, 188, 760 |
+        | 009, 65 | 502, 997163 | 49, 188, 761 | 505, 998348 | 51, 193, 754 |
+        | 019, 67 | 502, 1003025 | 50, 190, 758 | 503, 998678 | 48, 193, 757 |
+        | 036, 67 | 501, 1000579 | 48, 189, 761 | 503, 1000746 | 48, 186, 765 |
+
+      - **The scheduler's fairness failed in 2 boots before and 3 after,** all on 65 or 67 processors, and `boot-matrix` forgave each by name (ADR-0013). The comparison's own count says 1 and 3, because it counts verdict lines: one boot on `main` failed it (67 processors, CPU 39, 136611000 and 67485000) and is one of ten in each matrix that check fairness and print no verdict. The ratio is the higher count of a processor's two workers over the lower:
+
+        | | Before | After |
+        |---|---|---|
+        | 1 to 4 processors, 59 boots a side: worst ratio | 1.12 | 1.09 |
+        | 5 and 8 processors, 3 boots a side: worst ratio | 1.09 | 1.12 |
+        | 65 and 67 processors, 5 boots a side: median ratio | 1.180 | 1.177 |
+        | the same: 90th and 99th percentile | 1.50 and 1.90 | 1.58 and 2.21 |
+        | the same: processors above 2, of 331 | 2 | 5 |
+
+      - **Accepted for this item** (the Founder session, 2026-12-22, owner item 440) as "not shown to be chance, not shown to be the change". The source of the window and of the fairness check is unchanged, and weights run after them. Only the timer's proof runs before, and it passed on its first run in every boot. The Founder session's test on the worst ratio of each boot gives p of about 0.12. It was chosen after the data were seen, so it describes and is no pass. Batch b35's comparison also went from 1 to 3 by verdict lines.
+    - **The final checks** ran on this item's last commit, which holds this entry, so their results are in the pull request and not here.
+    - **Refusals and slips:**
+      - Lane A's first compile turn stopped at a test in xtask (the rule at the end of this entry), and its second at one Clippy finding, `question_mark`. The third passed whole.
+      - The hook that guards xtask's main file refused two of lane A's read-only commands, a search from the worktree's root and a listing of two packages' members. Neither ran.
+      - Claude Code's own check refused one read-only command in a shell form that it could not read. It was sent again in plain steps, as that check allows.
+      - Lane A ran `git fetch --dry-run` without the coordinating session's word, and threw its output away. A listing of every ref afterwards shows none moved by it.
+      - The macOS jobs were started before A4, P1 and C2 (b) had run under `package-test`, the coordinating session's slip.
+    - **Left open by this item:**
+      - **The question it began with. TASKS item 411 has it.** Wait timing and CPU accounting still go unmeasured on that runner. Each has a rule of its own for that (TASKS items 278 and 103), and this item changes neither check: in the trial, two of the three jobs had one start each with wait timing not measured (157326300658 and 157326300749). It adds no margins to those two checks. They already print some on `main`, such as "timed waits: ticks lost 2 and 0, boot flow away 0 per mille, run 1 of 8" and CPU accounting's windows. The trial's logs hold them, and item 411 starts from there.
+      - **Before the next comparison of two kernels,** three gaps in its checker are closed, each with a control of its own: it has no class for a preemption window that is measured again; it reports a long wait if anything else of that boot is left over; and it counts fairness by verdict lines only.
+      - **The next comparison runs the new side first.** Its measure is written down before it runs: the worst ratio of each boot on the 65- and 67-processor machines, beside the count of failed boots. If the new side is higher again, the cause is looked for before that merge.
+      - 25 interrupts of 50 is a hypothesis that rests on one job, which had 49. Each such line prints its count.
+      - Whether weights' new outcome would have covered job 155957273269 is not known: its record does not say if the deciding run was disturbed. The new line will.
+      - A timer that stops for good after the proof, on the boot processor, still stops the boot without a verdict (TASKS item 404).
+    - **Lane A's rule from this batch** (the Founder session, 2026-12-22): a changed public struct or function is searched for in every crate that uses it, xtask included, before the first compile turn. This batch's first compile turn stopped because a test in xtask lacked two fields that the draft had added to `apic::TickRun`. In the committed code they are `LaterRun`'s, and `TickRun` is as it was.
 395. **The real computer's ending where QEMU cannot reach it today: a planted panic in a real-computer loader booted under QEMU (its words, the key lines, the wait, `Exit` with `EFI_ABORTED`, the firmware's next option), and `FirmwareKeyboard`'s calls against a fake boot-services table on the host (low; CLAUDE.md §19 and §72; ADR-0002 Amendment 9 as revised; TASKS item 384, review (d), D5). Numbered by the coordinating session on 2026-12-19 at the Founder session's word (owner item 440); lane A, after Alpha 1, plan first.**
     - **Why.** Review (d) of TASKS item 384 found two gaps (D5): no boot exercises a panic's ending or `Exit` in a build with the cfg `intuence_real_computer`, and `FirmwareKeyboard`, the unsafe part of the wait, has no host test.
     - **Gate.** No build that sets `intuence_real_computer` ships, and no qualification claim rests on one, until this item has passed (the Founder session, owner item 440; ADR-0002's Revision of Amendment 9).
@@ -3876,6 +3960,23 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 400. **On Windows, Ctrl+C in `start.cmd` asks `cmd.exe`'s "Terminate batch job (Y/N)?" (Alpha 1's path; CLAUDE.md §2's P2; TASKS item 399). Numbered by the coordinating session on 2026-12-20 at the Founder session's word (owner item 440); lane C2, plan first, within Alpha 1, after lane C's second pull request and before QA report 10.**
     - **What.** Show what Y and N each lead to, without a window, and make the Windows texts that name Ctrl+C say which to answer.
     - **Widened** (the Founder session's ruling, 2026-12-20): the sentence on a QEMU that ignores even Ctrl+C, and any words of the guide naming TASKS item 399's rows, come here too, worded once by the HCI Architect from this item's evidence.
+402. **The scheduler's fairness check on a slow hosted computer (low; CLAUDE.md §26; ADR-0013; TASKS item 394). Numbered by the coordinating session on 2026-12-22 at the Founder session's word (owner item 440); lane A, after Alpha 1, plan first.**
+    - **Left out of TASKS item 394 by name,** and the owner was told so (item 576). It stays a known failure on the slowest host: "CPU 0: workers 0 and 1 counted 534478000 and 260889000, 51 context switches: scheduler failed" (job 154467655228). One of the 65 macOS jobs that were read had it.
+    - **Why it could not join item 394:**
+      - fairness is judged on the preemption window. Running that window again for fairness can end in a stalled run, which fails preemption and refuses the boot;
+      - `xtask` accepts an uneven share under KVM and on the 65-, 67- and 288-processor machines, and reads it from the kernel's line. A share said to be "not measured" would fail there;
+      - it touches ADR-0013's Amendment 2, which the owner accepted.
+    - **The bound to start from:** an uneven share may be "not measured" only if what the lower count lacks of half the higher one is no more than the window's longest gap between ticks, less one period.
+404. **The preemption window's wait ends by its own clock and refuses with a reason (CLAUDE.md §26 and §69). Numbered by the coordinating session on 2026-12-22 at the Founder session's word (owner item 440); lane A, after Alpha 1, plan first.**
+    - **Found** while planning TASKS item 394. `run_window` (`framekernel/src/sched.rs`) looks at its time budget and then halts the processor until an interrupt comes. If the boot processor's own timer has died, none comes. The boot then stops with no verdict and no reason.
+    - Item 394's extra step refuses a timer that has died by then. One that dies later still stops the boot like this, as on `main` before it.
+    - **Done when** a planted dead timer ends the wait within its budget, and the boot is refused with words that name the cause.
+411. **Whether the kernel's timing checks suit a host with 3 processors (low; CLAUDE.md §72; ADR-0013; TASKS items 278 and 394). Numbered by the coordinating session on 2026-12-22 at the Founder session's word (owner item 440); lane A, after Alpha 1, plan first.**
+    - **This is TASKS item 394's first question, taken over whole,** with its findings. What item 394 built (owner item 576) is something else, and does not answer it.
+    - **The finding:** on GitHub's macOS runner, with 3 processors, wait timing often goes unmeasured, and CPU accounting at times. Item 394's entry lists the runs. In its macOS trial (run 50961957620), two of the first three jobs had one start of three with wait timing not measured (jobs 157326300658 and 157326300749).
+    - **The question:** the runner alone, the load during the check, or both; and whether item 278's limits are right for a host with 3 processors. In the Founder session's words: "a proof that a supported CI host can't measure half the time is a finding about the proof as much as about the code".
+    - **It starts from** the margins that these checks already print and the trial's logs hold: the runs used of 8, the ticks lost, how long the boot flow was away, and the windows of CPU accounting.
+    - **Until then** the alpha plan and Alpha 1's notes name the limit: on a slow computer, scheduler weights, wait timing and CPU accounting can end as "not measured". The start says so, and it never counts as a pass.
 
 ## Waiting on the owner
 

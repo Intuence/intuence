@@ -26,7 +26,7 @@ A **development snapshot, build 0**, of a new operating system: an early test ve
 - **A Mac, or a PC with 64-bit Linux or Windows 10 or 11,** with about 1 GB of free memory.
 - **[QEMU](https://www.qemu.org/download/) 9.0 or newer,** a free program that runs a computer inside yours, with its UEFI firmware. **Start this version only in QEMU, with its start file:** never in another virtual machine program, and never on a computer itself. It has none of the protections that a real computer needs.
 
-The alpha is tested with QEMU 11.1.3, and on Windows with 11.1.0. Another version may work. On Linux that can be one older than 9.0, if the computer lends QEMU its own processor, through KVM. The start file says which version it found, and stops if that one is too old.
+The alpha is tested with QEMU 11.2.0. Another version may work. On Linux that can be one older than 9.0, if the computer lends QEMU its own processor, through KVM. The start file says which version it found, and stops if that one is too old.
 
 Getting QEMU can take longer than the test. It can also ask for your administrator password. **The alpha itself never needs that:** start it as an ordinary user.
 
@@ -46,7 +46,7 @@ sudo apt install qemu-system-x86 qemu-system-gui ovmf
 
 On another Linux the packages have other names. You need QEMU for x86-64 with its window, and the UEFI firmware called OVMF or edk2.
 
-**On Windows,** QEMU's page leads to [a list of 64-bit installers](https://qemu.weilnetz.de/w64/) by Stefan Weil, sorted by date. Our tests use `qemu-w64-setup-20260811.exe`, in the folder `2026`. Install it in the folder that it proposes. That site calls QEMU for Windows experimental.
+**On Windows,** QEMU's page leads to [a list of 64-bit installers](https://qemu.weilnetz.de/w64/) by Stefan Weil, sorted by date. Our tests use `qemu-w64-setup-20261218.exe`, in the folder `2026`. Install it in the folder that it proposes. That site calls QEMU for Windows experimental.
 
 ## Start it
 

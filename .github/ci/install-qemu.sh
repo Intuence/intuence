@@ -1,47 +1,49 @@
 #!/usr/bin/env bash
-# Builds the QEMU the boot proofs are pinned to, from its release tarball, checked against the
-# digest below (CLAUDE.md §60). The firmware (OVMF) comes with it. Ubuntu's own QEMU is a
-# different version, and the proofs describe this one.
+# Builds the QEMU the boot proofs are pinned to, from its release archive, checked against the digest below
+# (CLAUDE.md §60). The firmware (OVMF) comes with it. Ubuntu's own QEMU is a different version, and the proofs describe
+# this one.
+#
+# Only two steps use the network: Ubuntu's packages, which apt checks against Ubuntu's signed lists, and the archive.
+# configure, make and make install run with no way to one (qemu-no-network.sh; SF-49, TASKS item 379), and
+# `--disable-download` tells QEMU's configure to fetch nothing. The device-tree library, which it would fetch, is
+# Ubuntu's libfdt. qemu-inputs.sh then prints what the build took from outside the archive; docs/toolchain/QEMU_BUILD.md
+# is the record of it.
 set -euo pipefail
 
-version=11.1.3
-sha256=5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22
+version=11.2.0
+sha256=baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5
 
+scripts=$PWD/.github/ci
+before=$RUNNER_TEMP/packages-before-qemu
+configured=$RUNNER_TEMP/qemu-configure.log
+
+bash "$scripts/qemu-inputs.sh" before "$before"
 # Ubuntu's archive alone: a repository the runner image adds cannot stop the build (TASKS item 361).
-bash .github/ci/apt-ubuntu.sh update
-bash .github/ci/apt-ubuntu.sh install -y build-essential flex bison ninja-build pkg-config \
-  python3-venv libglib2.0-dev libpixman-1-dev libslirp-dev
+bash "$scripts/apt-ubuntu.sh" update
+bash "$scripts/apt-ubuntu.sh" install -y build-essential ninja-build pkg-config python3-venv python3-setuptools \
+  python3-wheel libfdt-dev libglib2.0-dev libpixman-1-dev libslirp-dev
 
 cd "$RUNNER_TEMP"
-curl -fsSL --retry 3 -o qemu.tar.xz "https://download.qemu.org/qemu-$version.tar.xz"
+# The site's robots file asks programs not to fetch `*.xz`, and does not say what it is for. CI fetches this one file by
+# its name all the same, since QEMU's own download page gives a `wget` command for exactly it (read on 2026-12-22). If
+# the server ever refuses, the job stops there, and nobody goes around it.
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o qemu.tar.xz "https://download.qemu.org/qemu-$version.tar.xz"
 echo "$sha256  qemu.tar.xz" | sha256sum -c -
 tar xf qemu.tar.xz
 cd "qemu-$version"
-./configure --prefix="$HOME/qemu" --target-list=x86_64-softmmu --enable-kvm --enable-slirp \
-  --disable-docs --disable-gtk --disable-sdl --disable-vnc --disable-tools
-make -j"$(nproc)"
-make install
+bash "$scripts/qemu-no-network.sh" run ./configure --prefix="$HOME/qemu" --target-list=x86_64-softmmu --enable-kvm \
+  --enable-slirp --enable-fdt=system --disable-download --disable-containers --disable-docs --disable-gtk \
+  --disable-sdl --disable-vnc --disable-tools 2>&1 | tee "$configured"
+bash "$scripts/qemu-no-network.sh" run make -j"$(nproc)"
+bash "$scripts/qemu-no-network.sh" run make install
+if [[ -e subprojects/dtc/.git ]]; then
+  echo "::error::install-qemu: configure fetched a device-tree library, which no digest here covers" >&2
+  exit 1
+fi
 
+program=$HOME/qemu/bin/qemu-system-x86_64
 echo "$HOME/qemu/bin" >> "$GITHUB_PATH"
-banner=$("$HOME/qemu/bin/qemu-system-x86_64" --version)
-echo "${banner%%$'\n'*}" | tee -a "$GITHUB_STEP_SUMMARY"
-
-# TASKS item 389: the package carries QEMU 11.1.3's own template for its x86-64 firmware's variables, EDK2's data
-# (developer-tools/alpha-package/edk2/). This build makes the same file from QEMU's release, so it is compared here
-# byte for byte, with the two sections of EDK2's licences that the package carries; any difference stops this step.
-# A move of the pin to a QEMU whose build makes no such file (11.2.0 makes none) has to decide what replaces this.
-carried=$GITHUB_WORKSPACE/developer-tools/alpha-package/edk2
-made=$HOME/qemu/share/qemu
-sha256sum "$made/edk2-i386-vars.fd" | sed "s#$HOME#~#" | tee -a "$GITHUB_STEP_SUMMARY"
-if ! cmp "$made/edk2-i386-vars.fd" "$carried/edk2-i386-vars.fd"; then
-  echo "::error::this build's edk2-i386-vars.fd is not the one the package carries (TASKS item 389)" >&2
-  exit 1
-fi
-licences=$made/edk2-licenses.txt
-if ! { echo edk2/License.txt; sed -n '2,52p' "$licences"; echo; echo edk2/OvmfPkg/License.txt
-  sed -n '599,649p' "$licences"; } | cmp - "$carried/LICENSE"; then
-  echo "::error::this build's EDK2 licences are not the ones the package carries (TASKS item 389)" >&2
-  exit 1
-fi
-echo "edk2-i386-vars.fd and EDK2's licence: the same as the package carries (TASKS item 389)" |
-  tee -a "$GITHUB_STEP_SUMMARY"
+banner=$("$program" --version)
+sum=$(sha256sum "$program")
+echo "${banner%%$'\n'*}, SHA-256 ${sum%% *}" | tee -a "$GITHUB_STEP_SUMMARY"
+bash "$scripts/qemu-inputs.sh" report "$before" "$configured" "$PWD" "$program" | tee -a "$GITHUB_STEP_SUMMARY"

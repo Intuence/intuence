@@ -10,8 +10,8 @@
 //! QEMU 11.1.3's `edk2-i386-vars.fd`, from EDK2, under BSD-2-Clause-Patent (TASKS item 389). Its
 //! notice is `edk2/LICENSE`, edk2's and OvmfPkg's `License.txt` word for word from QEMU 11.1.3's
 //! own `share/qemu/edk2-licenses.txt`. It is not the toolchain's, so it is not compared with the
-//! toolchain's files: CI's build of the pinned QEMU compares it with its own
-//! (`.github/ci/install-qemu.sh`). No lawyer has looked at this list.
+//! toolchain's files: a host test here pins its SHA-256, and CI's build of QEMU 11.1.3 compared it
+//! with its own until the pin moved (TASKS item 379). No lawyer has looked at this list.
 
 use std::fmt::Write as _;
 
@@ -148,6 +148,11 @@ mod tests {
             assert!(!EDK2_NOTICE.contains(other), "{other}");
         }
         assert_eq!(EDK2_NOTICE.lines().count(), 105);
+        // CI's build of QEMU 11.1.3 made the same text. Since the pin moved, this holds it alone (TASKS item 379).
+        assert_eq!(
+            crate::manifest::sha256(EDK2_NOTICE.as_bytes()),
+            "78803b4fe9e39e6ce2b5fd280930ca1e8e8b9a98dc094496f5226fad7582d4bb"
+        );
         let opening = &file[..file.find("\n---").unwrap()];
         assert!(opening.lines().all(|row| row.len() <= 80 && row.is_ascii()));
         assert!(

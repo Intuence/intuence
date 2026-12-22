@@ -1,0 +1,77 @@
+# TASKS item 379's CONTROL on the source of QEMU 11.2.0, on a control branch only, never merged (its plan
+# t379-own-qemu-plan-v2, section 4, under owner item 440). Two questions, before the pin moves:
+#   - is the release archive signed by the key that QEMU's own download page names?
+#   - does it build with CI's options and nothing fetched (SF-49)?
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It publishes nothing and keeps
+# nothing: the jobs' logs are the record. It boots nothing.
+name: TASKS 379 source control (never merge)
+
+on:
+  push:
+    branches: [ci-control/t379-source]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-379-source-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by a tee.
+    shell: bash
+
+jobs:
+  signature:
+    name: the archive's signature, and the same check on a changed copy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      sha256: ${{ steps.check.outputs.sha256 }}
+      size: ${{ steps.check.outputs.size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the signature
+        id: check
+        run: bash .github/ci/control-379-signature.sh
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  no-network:
+    name: the build with nothing fetched
+    # Only an archive whose signature passed is built: a job that `needs` another starts only if that one passed.
+    needs: [signature]
+    runs-on: ubuntu-24.04
+    # Run 50964487233 took about 3 minutes for the same build.
+    timeout-minutes: 45
+    env:
+      SIGNED_SHA256: ${{ needs.signature.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build it in a network namespace of its own
+        run: bash .github/ci/control-379-no-network.sh
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # Beside the other two: nothing waits for it, and its answer is a line of its log.
+  second-place:
+    name: the key's fingerprint, in a second place
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look in Ubuntu's source package of QEMU
+        run: bash .github/ci/control-379-second-place.sh
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

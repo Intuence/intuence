@@ -1648,6 +1648,15 @@ impl Tester<'_> {
                 {
                     println!("  | {line}");
                 }
+                // CONTROL of TASKS item 394, never merged: the timer's, the weights' and the window's lines of each
+                // start that passed, for .github/ci/control-394.sh. It judges nothing.
+                for line in finished.log.lines().filter(|line| {
+                    line.contains("intuence-kernel: APIC timer: ")
+                        || line.contains("intuence-kernel: scheduler: weights")
+                        || line.contains("intuence-kernel: scheduler: window of ")
+                }) {
+                    println!("  | {line}");
+                }
                 println!(
                     "xtask: package-test: the record's longest time without growing, sampled once a second: {:.0} s, where a start without a window is ended after {} minutes of it (TASKS item 338)",
                     quiet.as_secs_f64(),

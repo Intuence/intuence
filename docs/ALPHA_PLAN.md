@@ -1,125 +1,178 @@
-# The alphas: what each build holds
+# The alpha plan
 
-Each alpha is one package of Intuence Operating System that a tester starts in QEMU. **Alpha N is the build that its own first page calls "build N"**, so the number a tester sees is the number on this page. For each alpha, this page says what it holds, how it was tested, and what it cannot do. Only the next alpha is planned in detail. The ones after it have a goal each, and no dates.
+An alpha is one package of Intuence Operating System that a tester starts. This page says what each alpha lets you do, what it is waiting for, how it is tested, and what it cannot do.
 
-Rewritten on 2026-12-18 by an AI session, the Founder session, at the owner's request: "Can we have ALPHA_PLAN.md like Alpha 0, Alpha 1, Alpha 2 ...etc. each have what are part of each Alpha build". No person has reviewed it. The plan as first written on 2026-12-03 (TASKS item 252) is in this file's history, at `aff46a3e`. All evidence is QEMU's, on its software processor or on real processors through KVM. The kernel has run on no physical machine.
+**Where we are:** Alpha 0 is reached. Alpha 1 is being built. **No alpha has been published, so there is nothing to download yet.**
 
 ## At a glance
 
-| Alpha | Goal | State |
-|---|---|---|
-| [Alpha 0](#alpha-0-it-starts-checks-itself-and-stops) | It starts, checks itself and stops | **Reached** on 2026-12-18. Not published |
-| [Alpha 1](#alpha-1-alpha-0-made-sturdier) | Alpha 0, made sturdier | Under way |
-| [Alpha 2](#alpha-2-you-type-and-a-program-shows-it) | You type, and a program shows it | Planned |
-| [Alpha 3](#alpha-3-hindi-telugu-and-the-first-controls) | Hindi, Telugu and the first controls | Planned |
-| [Alpha 4](#alpha-4-it-installs-onto-a-virtual-disk) | It installs onto a virtual disk | Planned |
+| Alpha | What you can do with it | What has to come first | State |
+|---|---|---|---|
+| [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |
+| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | The last four changes, then the tests | **Being built** |
+| [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | Starting a signed program from a file; one design for text and controls | Planned |
+| [**3**](#alpha-3-the-first-controls) | Move between a label, a button and a text field by keyboard, and edit text | The same design as for Alpha 2 | Planned |
+| [**4**](#alpha-4-it-installs-onto-a-virtual-disk) | Install it onto a virtual disk, and start it from that disk | A design for what runs outside the kernel, and for how a driver runs | Planned |
+| [**5**](#alpha-5-you-save-a-file-and-find-it-again) | Write a few lines, save them, start again and find them | Two designs: the filesystem and encryption | Planned |
+| [**After 5**](#after-alpha-5-the-smallest-desktop) | Use a text editor and Settings, in windows | Alpha 5, and a design for keyboards and pointers | Planned, with no number yet |
 
-Alphas 2 to 4 follow [`AFTER_THE_ALPHA.md`](AFTER_THE_ALPHA.md), which says what each needs decided first and how large its tasks are, as estimates and not promises.
+**They come in this order, and none has a date.** Two waits are longer than the table suggests:
 
-## How an alpha is reached
+- **After Alpha 1,** there is a longer wait with nothing new to try, because the way every later program starts is built before Alpha 2.
+- **Alpha 5** needs two designs that the owner accepts before anything is built on them.
 
-**We test each alpha ourselves first** (item 456), in this order, on one finished package:
+**All of them have this in common:**
 
-1. **QA passes the finished package** in writing, and names the file by its SHA-256 (TASKS item 258). QA runs its whole list on a Mac. On Linux and on Windows, CI's package jobs count: each starts the file as a tester would and comes to the verdict, and QA keeps its record. Linux's jobs count for the file under test only where their SHA-256 is its own; Windows's job builds a file of other bytes (owner item 517) and counts for that system and its start file. QA's report and the tester's page say plainly that no person has run it on Linux or on Windows. No rental and no VirtualBox (`docs/engineering/QA.md`, rule 3).
-2. **The Founder session starts it** from the tester's page alone.
-3. **The owner starts it,** in under ten minutes, and can then say what it did and cannot do.
-
-A changed package begins again at step 1. CI shows that a package starts and what it concludes, never what a person sees.
-
-When an alpha is reached, its entry below gives its file's name and SHA-256, its commit, its QA report and its limits. If its pages changed, README's screens are taken again (owner item 556): QEMU's screen dumps from that exact file, unedited, and named by the file's SHA-256 and its commit.
-
-**Reaching an alpha is not publishing it.** Whether an alpha goes to anyone outside the project is the owner's decision, alpha by alpha. See [Before publishing](#before-publishing).
+- They run only in QEMU, a free program that runs a computer inside yours. They are not for a real computer.
+- They are not for real files. Nobody should keep anything in them that they need.
+- They are in English only, and so is the smallest desktop. Hindi and Telugu come before the first public release with an installer, or are decided again then.
+- Whether one goes to anyone outside the project is the owner's decision, each time.
 
 ## Alpha 0: it starts, checks itself and stops
 
-**Reached on 2026-12-18,** decided by the Founder session under item 440. Not published: there is nothing to download.
+**Reached on 18 December 2026. Not published.**
 
-| | |
-|---|---|
-| **File** | `intuence-operating-system-0.1.0-dev-abaacae9c54d-not-for-publication.zip`, SHA-256 `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593` |
-| **Commit** | `abaacae9c54d8ecd7456a7d313c89590bca3199e`, `main`'s merge of pull request 511 |
-| **Its first page** | "Intuence Operating System 0.1.0-dev, build 0" |
-
-**What it does.** One file starts it in QEMU, on a Mac, on Linux or on Windows, with no Rust installed. Its first page gives its limits. It then runs 87 checks, with a row of marks for each part of the system, and a test program draws a picture for about 8 seconds. It ends on a result page, which stays until the window is closed, and the whole record goes to `intuence-log.txt`. Among its checks:
+**What it does.** One file starts it in QEMU on a Mac, on Linux or on Windows. Its first page says what it is and is not. It runs 87 checks, a test program draws a picture for about 8 seconds, and a result page stays until you close the window. The whole record goes to `intuence-log.txt`. The checks show, among other things, that:
 
 - a program that breaks a memory rule on purpose is ended, and the others go on;
 - one example program cannot change another's memory;
 - two example programs exchange messages, and every answer is right;
-- test data is written to a virtual NVMe disk and read back;
+- test data is written to a virtual disk and read back;
 - a small file comes from QEMU's own network, not from the internet.
+
+[README shows its screens](../README.md#what-you-see-when-it-starts).
 
 **How it was tested:**
 
-1. **QA report 9** ([`QA_REPORT_ALPHA_9.md`](engineering/QA_REPORT_ALPHA_9.md)), on 2026-12-17: no test of the package failed in 72 starts on macOS. By QA's rule 3 that is not a pass. Three tests were not run in full, D7 was not run because the screen was locked, and nine tests need a person. The Founder session ruled, under item 440, that it was enough to go on to steps 2 and 3, with each of those named.
-2. **The Founder session's start,** on 2026-12-17.
-3. **The owner's start,** on 2026-12-18, in a window and in full screen: 86 of 87 checks passed both times, and the one failure was the expected one.
+1. **QA's run,** on 17 December 2026 ([report 9](engineering/QA_REPORT_ALPHA_9.md)). No test of the package failed in 72 starts on macOS. By QA's own rule that is still not a pass: three tests were not run in full, one was not run (D7, because the screen was locked), and nine need a person. The Founder session, the AI session that decides for the owner within set limits, ruled that it was enough to go on, with each of those named.
+2. **The Founder session's start,** the same day.
+3. **The owner's start,** on 18 December 2026, in a window and in full screen. 86 of 87 checks passed both times, and the one failure was the expected one.
 
 **What it cannot do, or what was not checked:**
 
-- It runs only in QEMU. It has never fully started on a physical machine.
-- No person has started it on Linux or on Windows. CI's jobs did.
-- Nothing typed or clicked does anything. The kernel already hands typed keys to a program that holds the keyboard's right (TASKS item 289), but no program shows them yet.
-- On QEMU's software processor the speculation controls check always fails, so programs are not fully protected from each other, and the record calls the result "degraded".
-- Its signature uses a test key that anyone can use (SF-3).
+- It shows nothing you type and takes no click.
+- It has never fully started on a physical computer.
+- No person has started it on Linux or on Windows. GitHub's machines did.
+- On QEMU's software processor, the check of the speculation controls always fails. Programs are then not fully protected from each other, and the record calls the result "degraded".
+- Its signature uses a test key that anyone can use.
 - AI tools wrote almost all of it, and no person has reviewed it line by line.
 - In full screen on a 16:9 display it leaves black bands at the sides, because its picture is 16:10.
-- D7 was not measured, and no person tried the pointer or the window's close button.
+- No person tried the pointer or the window's close button.
 
-## Alpha 1: Alpha 0, made sturdier
+**The exact file:**
 
-**Under way.** It adds no new feature. It is Alpha 0, with what Alpha 0's tests and reviews found, and a newer compiler:
+| | |
+|---|---|
+| **Name** | `intuence-operating-system-0.1.0-dev-abaacae9c54d-not-for-publication.zip` |
+| **SHA-256** | `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593` |
+| **Built from** | commit `abaacae9c54d8ecd7456a7d313c89590bca3199e`, `main`'s merge of pull request 511 |
+| **What its first page calls it** | "Intuence Operating System 0.1.0-dev, build 0" |
 
-- **Rust 1.100.1** builds it (TASKS item 372; owner items 562 and 563; `CLAUDE.md` revision 7.13).
-- **The kernel's overflow checks:** where a program can reach one, the kernel refuses the call instead of halting the machine (TASKS item 350; SF-42). The other places where a program can make the kernel stop are listed (TASKS item 367; SF-46).
-- **The frame allocator's first proofs in Verus** (TASKS item 149; owner item 571). They check the source, and change no byte of the build.
-- **Full screen on a 16:9 display:** the tester's guide says plainly what it looks like (TASKS item 387, numbered on 2026-12-18).
-- **Clearer stops:**
-  - the loader's refusal screen breaks its lines between words (TASKS item 386);
-  - on a real computer, a refused start waits for a key and then returns to the firmware (TASKS item 384);
-  - two of the kernel's halts get a stop line that a start without a window knows (TASKS item 378);
-  - `start.cmd` filters its last line as `start.sh` does (TASKS item 385);
-  - in a normal image, the park drill's line says what it saw (TASKS item 381).
-- **QEMU 11.2** becomes the version CI builds and the checks are written against (TASKS item 379; owner item 566).
+From Alpha 1 on, an alpha's first page gives the number that this page gives, such as "Alpha 1".
 
-**Its tests, beyond the three steps:** QA's whole list again, on the new file, with D7 measured and a person trying the pointer and the window's close button.
+## Alpha 1: the same, made sturdier
 
-**When:** no date. The first batch, with TASKS items 149 and 372, is being tested now. TASKS items 350, 367 and 381 follow in the next one.
+**Being built.** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
+
+The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/TASKS.md).
+
+**Done, and on `main`:**
+
+- **Fewer ways for a program to stop the whole system.** Where a program can reach one of the kernel's overflow checks, the kernel now refuses the request instead of halting. The other places where a program can make the kernel stop are listed (items 350 and 367).
+- **When it stops, it says why more clearly.** The boot loader's refusal breaks its lines between words, and two kinds of stop that a start without a window could not name now have a line it knows (items 386 and 378).
+- **On Windows, the start file is sturdier.** It no longer waits for good when QEMU does not close, and it shows text from inside the virtual machine safely (items 399, 385 and 392).
+- **It brings the firmware file that QEMU 11.2 no longer includes** (item 389).
+- **The testers' guide says plainly** what full screen looks like on a wide display (item 387).
+- **One check says what it saw,** and not only that it ran (item 381).
+- **It is built with Rust 1.100.1** (item 372).
+- **Two small parts of the kernel have mathematical proofs,** with a tool called Verus: how it keeps track of free memory, and how it checks a program's handles (items 149 and 382). The proofs are about the source code, and they change nothing in the build.
+
+**Still to land, in this order:**
+
+1. **On a slow computer,** fewer starts report a fault that is only the computer's slowness (item 394).
+2. **QEMU 11.2** becomes the version that the tests are written against (item 379).
+3. **On Windows,** the texts that name Ctrl+C say what happens after it (item 400).
+4. **The package's folder** says in its name which alpha it is (item 393).
+
+**Then the three tests below,** on the finished file. This time QA also measures the test it could not run for Alpha 0, and a person tries the pointer and the window's close button.
+
+**Known limits,** to be put right in the first change after Alpha 1:
+
+- In a terminal 80 columns wide or narrower, some of the start file's lines wrap in the middle of a word (item 391).
+- If the boot loader refuses to start the system, its words are tested in the log, but no test has taken a picture of that screen since its lines were changed (the rest of item 386).
 
 ## Alpha 2: you type, and a program shows it
 
-**Planned.** A tester types, and a program shows the text, in English.
+**Planned.** You type in English, and a program shows your words. **That program is a signed file of its own.** In Alphas 0 and 1, the program that draws the picture is part of the kernel's file.
 
-- **Built already:** the kernel hands typed keys to the one program that holds the keyboard's right ([ADR-0022](adr/ADR-0022-typed-input.md); TASKS item 289).
-- **To build:** Unicode's rules, which are normalization, letters and words as a reader sees them, and line breaking; then a font, with a reader and a rasterizer, so that a program draws Latin text. These are tasks 2 and 3 of [`AFTER_THE_ALPHA.md`](AFTER_THE_ALPHA.md). The font and the Unicode data, with their licences, are decided first, in one ADR.
-- **Owed from TASKS item 289:** the keyboard decoder's fuzz target and its control (TASKS item 307), and the tester's page's words on how to send Control, Alt and Delete into QEMU's window on each host.
+- **Built already:** the kernel hands typed keys to the one program that has the right to the keyboard ([ADR-0022](adr/ADR-0022-typed-input.md)). The boot loader can check a signed program's file, and the kernel checks each of its pages (items 244 and 245). Nothing starts such a program yet.
+- **To build, so that a program starts from its file:** the calls that make and start a program, the service that loads one, and the first signed program (items 246 to 248). A bad signature, a changed page and a program that is not on the list must each be refused.
+- **To build, so that it shows text:** Unicode's rules for letters, words and line breaks, then a font and the code that draws it. The font and the Unicode data are chosen first, with their licences.
+- **When it runs:** after the checks. It has the screen to itself, and it names the key that ends it. Then the result page comes back. It never asks for a password or any other secret.
+- **Still owed:** a fuzz test of the keyboard's decoder (item 307), and the guide's words on how to send Control, Alt and Delete into QEMU's window.
 
-## Alpha 3: Hindi, Telugu and the first controls
+## Alpha 3: the first controls
 
-**Planned.** Text in Hindi and in Telugu, shaped from the font's own tables and checked by a person who reads each language. And the first controls: a label, a button, and a text field with its cursor and a selection, moved between by the keyboard. These are tasks 4 and 5 of [`AFTER_THE_ALPHA.md`](AFTER_THE_ALPHA.md). The controls' first form is decided first, since programs will depend on it.
+**Planned.** A label, a button, and a text field with its cursor and a selection. You move between them by keyboard. Each has a name and a role from its first line of code, so that a screen reader can use it later. The controls' first form is decided before they are built, because programs will depend on it.
 
 ## Alpha 4: it installs onto a virtual disk
 
-**Planned.** A program shows an empty virtual disk, warns that everything on it will be lost, and waits for a confirmation typed on the keyboard. It then writes the partition table and the system partition, with the loader and the kernel, and reads it all back. QEMU then starts from that disk alone. If the install is cut off halfway, the next start says that the disk is unfinished, and a second install finishes it.
+**Planned.** A program shows an empty virtual disk and warns that everything on it will be lost. It waits until you confirm on the keyboard. Then it installs the system and reads it all back, and QEMU starts from that disk alone.
 
-These are tasks 6 and 7 of [`AFTER_THE_ALPHA.md`](AFTER_THE_ALPHA.md). The system partition is FAT16, from ECMA-107, as decided on 2026-12-07. If the storage interface is a service, Diagnostics (`intuence.diagnostics` 0.1) is built before it (ADR-0011 N14 step 4).
+If the install is cut off halfway, the next start says that the disk is unfinished, and a second install finishes it.
 
-## After Alpha 4
+- **Decided already:** the disk's system partition is FAT16, written from the published standard ECMA-107.
+- **To decide first:** which parts of the system run outside the kernel, and how a driver runs. The interface for disks follows from that.
 
-These have no alpha number yet. Each comes with its milestone in [`ROADMAP.md`](ROADMAP.md):
+## Alpha 5: you save a file, and find it again
 
-- windows and the compositor (M8);
-- the guided installer, a filesystem that can ship, accounts, encryption and recovery (M9);
-- files, storage and networking for a program (rows S49-06 to S49-08);
-- sound and speech, which must come before the first public release with an installer, so that a person who cannot see can install alone (owner item 457);
+**Planned.** You write a few lines and save them in a file on the virtual disk. After the next start, the file opens again with the same words in it.
+
+- **To decide first:** two designs, accepted together. One is the filesystem. The other is encryption and how passwords are stored. Only the filesystem's first version has to be built for this alpha, because the format leaves room for encryption.
+- **To build:** that first version, and the SDK's interface for files. Today's filesystem format is for tests only, and the system cannot write to it ([ADR-0006](adr/ADR-0006-intuencefs.md)).
+- **What its first page will say:** that nobody should keep real files in it, and whether the next alpha will still open the ones it saves.
+
+## After Alpha 5: the smallest desktop
+
+**Planned, with no number yet.** One screen, a text editor, and a Settings window that offers only what works. You move, close and switch windows by keyboard alone or by pointer. The first screen lists what it cannot do.
+
+**Its test:** within ten minutes, a new person writes something, saves it and finds it again.
+
+These come later, each with its milestone in [the roadmap](ROADMAP.md):
+
+- the rest of the window system, and keyboards on USB;
+- the guided installer, accounts and recovery, and a filesystem and encryption ready for people's own files;
+- Hindi and Telugu, shown and typed, before the first public release with an installer;
+- networking for programs;
+- sound and speech, before that same release, so that a person who cannot see can install the system alone;
 - Secure Boot with the project's own keys;
-- a first start on a physical machine in the declared scope, once one exists to test on ([ADR-0009](adr/ADR-0009-hardware-targets.md)).
+- a first full start on a physical computer of the kind it is built for, once there is one to test on ([ADR-0009](adr/ADR-0009-hardware-targets.md)).
 
-## Before publishing
+[`AFTER_THE_ALPHA.md`](AFTER_THE_ALPHA.md) has the detailed tasks behind Alphas 2 to 4, with estimates of their size. The estimates are not promises.
 
-These hold before any alpha goes to anyone outside the project:
+## How an alpha is reached
 
-- **The owner's word, and the name** (item 432; `CLAUDE.md` §76's trademark search).
-- **The key: the owner's decision, still open.** The loader trusts a test key whose seed is in this repository and says that it "must never ship". Item 268 wants the project's own key before the first public release. Until then the first page says that anyone can make that signature, and the file's SHA-256 is published.
-- **The licences:** ours, and those of anything else in the package. Testers install QEMU themselves.
-- **Fuzz findings stay private** (TASKS item 290's FZ5). TASKS item 290 is on `main` (pull request 305). Before an alpha goes to anyone, a tester, another machine or a release, the coordinating session checks that no finding of any fuzz target is open.
-- **Three people outside, who have never seen the project,** are asked only before a public release.
+**We test each alpha ourselves first,** in this order, on one finished file:
+
+1. **QA passes it in writing,** and names the file by its SHA-256. QA runs its whole list on a Mac. For Linux and Windows, GitHub's machines start the package as a tester would and read its result. QA's report says plainly that no person has run it there. On Windows, the file they start is built separately, so its bytes differ from the one under test ([QA's rules](engineering/QA.md)).
+2. **The Founder session starts it,** from the testers' guide alone.
+3. **The owner starts it,** in under ten minutes, and can then say what it did and what it cannot do.
+
+A changed file begins again at step 1. When an alpha is reached, its section above gives the exact file, its test report and its limits, and README gets its screens.
+
+## Before any alpha is published
+
+Reaching an alpha is not publishing it. All of these come first:
+
+- **The owner's word,** and a trademark search for the name.
+- **A decision on the signing key, which is still open.** Today's test key is public, so anyone can sign with it. The first public release needs the project's own key. Until then, an alpha says so on its first page, and its SHA-256 is published beside it.
+- **The licences** of everything in the package. Testers install QEMU themselves.
+- **No open finding from the fuzz tests.** Findings stay private until they are fixed, and the coordinating session checks this before a file goes to anyone.
+
+Before a public release, three people outside the project who have never seen it also try it.
+
+## About this page
+
+An AI session, the Founder session, rewrote it on 22 December 2026 at the owner's request. It carries owner items 573, 593, 604 and 605, and the owner approved the plan for Alphas 2 to 5 the same day. No person has reviewed it line by line. Its earlier versions are in this file's history.
+
+All its evidence comes from QEMU, on its software processor or on real processors through KVM.

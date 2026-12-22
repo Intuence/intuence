@@ -2414,4 +2414,103 @@ goto stopped
             ],
         );
     }
+
+    /// TASKS item 400: the lines by which the half that watches the record leaves once QEMU has ended. Only this
+    /// start's number file counts, by `may_end` (the Chief Security Architect's S1, 2026-12-22).
+    const LEAVES: &str = "if defined may_end if exist run\\qemu.pid set \"begun=yes\"\nif defined begun if not exist run\\qemu.pid (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))\nif defined gone exit /b\n";
+
+    /// That half's first look at the record.
+    const FIRST_LOOK: &str = "\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul && goto asked\n";
+
+    /// TASKS item 400: after Ctrl+C the machine's half stands at Windows' own question and writes no status until the
+    /// other half has ended. So that one leaves, before it looks at the record, once QEMU's number file was there and is
+    /// gone and the file of QEMU's errors can be opened for writing again; and what it goes by is empty at first and set
+    /// nowhere else. This holds the text. What Windows does with it, a start on Windows shows.
+    fn leaves_once_qemu_has_ended(script: &str) -> Result<(), String> {
+        let half = segment(script, "\n:its_end\n", "\n:asked\n")?;
+        let lines: Vec<&str> = half
+            .lines()
+            .filter(|line| !line.starts_with("rem "))
+            .collect();
+        let begins = format!(
+            "\n:its_end\nset \"since=0\"\nset \"quiet=0\"\nset \"size=\"\nset \"begun=\"\nset \"gone=\"\n:its_end_again\nif exist run\\status exit /b\n{LEAVES}{FIRST_LOOK}"
+        );
+        if !lines.join("\n").starts_with(&begins) {
+            return Err(format!("the half does not leave as it must:\n{half}"));
+        }
+        for name in ["set \"begun=", "set \"gone="] {
+            if script.matches(name).count() != 2 {
+                return Err(format!("{name} is not in its two places alone"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_s_half_leaves_once_qemu_has_ended() {
+        let after = format!("{FIRST_LOOK}{LEAVES}");
+        holds_and_catches(
+            leaves_once_qemu_has_ended,
+            &[
+                (
+                    "a number file that never was there",
+                    planted(
+                        "if defined begun if not exist run\\qemu.pid (",
+                        "if not exist run\\qemu.pid (",
+                    ),
+                ),
+                (
+                    "a number file that is still there",
+                    planted(
+                        "if defined begun if not exist run\\qemu.pid (",
+                        "if defined begun (",
+                    ),
+                ),
+                (
+                    "an error file that QEMU still has open",
+                    planted(
+                        "(2>nul (>>run\\qemu-said.txt set \"gone=yes\"))",
+                        "set \"gone=yes\"",
+                    ),
+                ),
+                (
+                    "leaving only after the look for the last line",
+                    planted(LEAVES, "").replacen(FIRST_LOOK, &after, 1),
+                ),
+                (
+                    "a number file of an earlier start",
+                    planted(
+                        "if defined may_end if exist run\\qemu.pid set",
+                        "if exist run\\qemu.pid set",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 400, in the HCI Architect's words, which the owner approved on 2026-12-22: a start without a window
+    /// says what Windows may ask after Ctrl+C, directly after the row that names Ctrl+C and before anything runs.
+    fn says_what_windows_may_ask(script: &str) -> Result<(), String> {
+        let rows = "\n:without_a_window\necho It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C.\necho Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".\necho It may ask more than once. Each time, type the letter for Yes and press Enter.\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n";
+        if !script.contains(rows) {
+            return Err("the rows on Ctrl+C are not as they must be".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn both_texts_say_what_windows_may_ask_after_ctrl_c() {
+        holds_and_catches(
+            says_what_windows_may_ask,
+            &[(
+                "no second row",
+                planted(
+                    "echo It may ask more than once. Each time, type the letter for Yes and press Enter.\n",
+                    "",
+                ),
+            )],
+        );
+        let rows = "\n  On Windows, to leave such a start before it ends, press Ctrl+C. Windows may\n  then ask you to confirm, for example \"Terminate batch job (Y/N)?\". It may ask\n  more than once. Each time, type the letter for Yes and press Enter.\n\n";
+        assert_eq!(text("START-HERE.txt").matches(rows).count(), 1);
+    }
 }

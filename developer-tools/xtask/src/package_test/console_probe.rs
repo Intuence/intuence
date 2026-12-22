@@ -1,10 +1,13 @@
-//! TASKS item 400's probe, round 4, on a control branch alone: the package's start file under Ctrl+C, once the test's
-//! own process has turned Ctrl+C on (`t400-six-starts-plan-v2.md`, accepted 2026-12-22).
+//! TASKS item 400's probe, round 5, on a control branch alone: the package's start file under Ctrl+C, once the test's
+//! own process has turned Ctrl+C on (`t400-six-starts-plan-v2.md`), now with the fix for a start that is answered with
+//! N (`t400-start2-fix-plan-v1.md`), both accepted 2026-12-22.
 //!
-//! Eight starts, each in a pseudo console of its own: C, the control, before Ctrl+C is turned on; P, the positive
-//! control, after it; and then the package's six, which differ by when Ctrl+C is typed and by what answers `cmd.exe`'s
-//! question. What it expects ([`CASES`]), how it reads a start ([`judge`]) and how it sorts the system's processes
-//! ([`of_the_start`]) are built for the host tests too. The starts themselves are for Windows alone.
+//! Eleven starts, each in a pseudo console of its own. Before Ctrl+C is turned on: C, the control, and L, in which a
+//! QEMU that runs is taken for one without a number file. After it: P, the positive control; 2-old, start 2 on the file
+//! without the fix; the package's six, which differ by when Ctrl+C is typed and by what answers `cmd.exe`'s question;
+//! and T, start 2 with a late `run\status`. What it expects ([`CASES`]), how it reads a start ([`judge`]) and how it
+//! sorts the system's processes ([`of_the_start`]) are built for the host tests too. The starts themselves are for
+//! Windows alone.
 //!
 //! **It changes its whole process, and that can't be undone,** so `package-test` runs nothing beside it or after it.
 //!
@@ -38,8 +41,9 @@ const ANY_QUESTION: &str = "(Y/N)";
 /// How a console shows a Ctrl+C.
 const ECHO: &str = "^C";
 
-/// The start file's rows that the probe looks for: each one's line in `developer-tools/alpha-package/src/start.cmd`,
-/// and words that no other row of that file has.
+/// The start file's rows that the probe looks for: each one's line in `developer-tools/alpha-package/src/start.cmd` as
+/// `main` has it, and words that no other row of that file has. The numbers are names here: they are the ones of round
+/// 4's logs, and [`rows_are`] says so in the log's first line.
 const ROWS: [(usize, &str); 8] = [
     (203, "It is running without a window, and ends when"),
     (218, "QEMU stopped with an error. It said:"),
@@ -56,6 +60,50 @@ const ROWS: [(usize, &str); 8] = [
 
 /// The line of TASKS item 399's row where the start file could not end its QEMU.
 const COULD_NOT_END: usize = 681;
+
+/// Where the row of [`ROWS`] with this `line` stands in this branch's file, which has two rows more after the first of
+/// them, and the fix's eight lines before the last two.
+fn line_here(line: usize) -> usize {
+    match line {
+        ..=203 => line,
+        204..=308 => line + 2,
+        _ => line + 10,
+    }
+}
+
+/// The log's first line.
+fn rows_are() -> String {
+    let here: Vec<String> = ROWS
+        .iter()
+        .map(|(line, _)| format!("{line} is line {}", line_here(*line)))
+        .collect();
+    format!(
+        "a row's number is its line in main's start.cmd (blob 956b0c5b); in this branch's file, row {}",
+        here.join(", row ")
+    )
+}
+
+/// The fix's lines in the start file, in their two places: what the half that watches the record goes by, and its look.
+const FIX_SETS: &str = "set \"begun=\"\nset \"gone=\"\n";
+const FIX_LOOK: &str = "rem After Ctrl+C the machine's half stands at a question of Windows' own, and writes no status until this half has ended\nrem (TASKS item 400). So this half leaves once QEMU has ended: its number file was there and is gone, and the file of its\nrem errors, which Windows opens for writing once, can be opened again.\nif defined may_end if exist run\\qemu.pid set \"begun=yes\"\nif defined begun if not exist run\\qemu.pid (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))\nif defined gone exit /b\n";
+
+/// The one of them that tries to open the file of QEMU's errors.
+const FIX_OPENS: &str =
+    "if defined begun if not exist run\\qemu.pid (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))";
+/// The same for a number file that is never there, so that the opening is tried while QEMU runs. Each refusal leaves a
+/// line in a file of the probe's own (the Chief Security Architect's S2).
+const NO_NUMBER_OPENS: &str = "if defined begun if not exist run\\never-there-400 (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))\nif defined begun if not defined gone (echo refused)>>run\\refusals-400";
+/// That file, in the start file's folder `run`.
+const REFUSALS_FILE: &str = "refusals-400";
+
+/// How many openings were refused, by what that file holds.
+fn refusals(file: &str) -> usize {
+    file.lines().filter(|line| *line == "refused").count()
+}
+
+/// The line that writes QEMU's status, and the same about 10 s later, still with QEMU's own.
+const STATUS_WRITTEN: &str = "(echo %errorlevel%)>run\\status\n";
+const STATUS_LATE: &str = "set \"late=%errorlevel%\"\n\"%system%\\ping.exe\" -n 11 127.0.0.1 >nul\n(echo %late%)>run\\status\n";
 
 /// What the positive control's batch file says before it waits.
 const WAITS_SAID: &str = "probe-400 waits";
@@ -83,6 +131,38 @@ enum Moment {
     Waits,
     /// The row [`COULD_NOT_END`] is on the screen.
     RowSaid,
+}
+
+/// What is changed in the start file for a start, in the unpacked copy alone. It is put back after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Plant {
+    /// Nothing.
+    None,
+    /// The opening of the file of QEMU's errors is tried while QEMU runs, as if it had no number file.
+    NoNumber,
+    /// The fix's lines are taken out, and nothing else.
+    Old,
+    /// `run\status` is written about 10 s late.
+    LateStatus,
+    /// QEMU does not act on `quit`, and the start file can't end it: round 2's plant, which `starts` makes.
+    CannotEnd,
+}
+
+impl Plant {
+    /// The changes, in the form that `Tester::with_start_file` takes, with the line ends of the packaged file.
+    fn changes(self) -> Vec<(String, String)> {
+        let changes: &[(&str, &str)] = match self {
+            Plant::None | Plant::CannotEnd => &[],
+            Plant::NoNumber => &[(FIX_OPENS, NO_NUMBER_OPENS)],
+            Plant::Old => &[(FIX_SETS, ""), (FIX_LOOK, "")],
+            Plant::LateStatus => &[(STATUS_WRITTEN, STATUS_LATE)],
+        };
+        let packaged = |lines: &str| lines.replace('\n', "\r\n");
+        changes
+            .iter()
+            .map(|(from, to)| (packaged(from), packaged(to)))
+            .collect()
+    }
 }
 
 /// What each question of a start's is given.
@@ -118,6 +198,13 @@ enum Predicted {
     Row(usize),
     NoRow(usize),
     Status(u32),
+    /// From the first answer to the end of its `cmd.exe`: less than this many seconds, or more.
+    EndsWithin(u128),
+    LastsFor(u128),
+    /// The start file's folder `run` has no file of this name.
+    NoFile(&'static str),
+    /// An opening of the file of QEMU's errors was tried and refused.
+    Refused,
 }
 
 impl Predicted {
@@ -130,28 +217,48 @@ impl Predicted {
             Predicted::Row(line) => format!("row {line}"),
             Predicted::NoRow(line) => format!("no row {line}"),
             Predicted::Status(status) => format!("status {status}"),
+            Predicted::EndsWithin(seconds) => {
+                format!("less than {seconds} s from its first answer to its end")
+            }
+            Predicted::LastsFor(seconds) => {
+                format!("more than {seconds} s from its first answer to its end")
+            }
+            Predicted::NoFile(name) => format!("no run\\{name}"),
+            Predicted::Refused => "at least one opening refused".into(),
         }
     }
 
     /// Whether `seen` is so. Where Ctrl+C was not typed, or the probe itself failed, nothing is; and what must be
     /// missing is so only in an output that was read whole. None of them says anything of itself otherwise.
     fn holds(self, seen: &Seen, screen: &Screen) -> bool {
-        let there = |words: &str| !screen.places_of(words).is_empty();
+        let asked = |words: &str| !seen.asked(screen, words).is_empty();
         seen.typed
             && seen.fault.is_none()
             && match self {
-                Predicted::Question => there(QUESTION),
-                Predicted::NoQuestion => seen.whole && !there(ANY_QUESTION),
-                Predicted::NoEcho => seen.whole && !there(ECHO),
+                Predicted::Question => asked(QUESTION),
+                Predicted::NoQuestion => seen.whole && !asked(ANY_QUESTION),
+                Predicted::NoEcho => seen.whole && screen.places_of(ECHO).is_empty(),
                 Predicted::Ends => seen.status.is_some(),
                 Predicted::Row(line) => screen.has_row(line),
                 Predicted::NoRow(line) => seen.whole && !screen.has_row(line),
                 Predicted::Status(status) => seen.status == Some(status),
+                Predicted::EndsWithin(seconds) => {
+                    seen.after_answer().is_some_and(|ms| ms < seconds * 1000)
+                }
+                Predicted::LastsFor(seconds) => {
+                    seen.after_answer().is_some_and(|ms| ms > seconds * 1000)
+                }
+                Predicted::NoFile(name) => seen
+                    .files
+                    .as_ref()
+                    .is_some_and(|files| !files.iter().any(|file| file == name)),
+                Predicted::Refused => seen.refused.is_some_and(|times| times > 0),
             }
     }
 }
 
-/// The plan's STOPs, by their numbers in its section 4.
+/// The STOPs: the first eight by their numbers in round 4's plan, section 4, and then the fix's, from its plan's
+/// section 6 and the Chief Security Architect's S3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stop {
     Control = 1,
@@ -162,6 +269,10 @@ enum Stop {
     Left = 6,
     Folder = 7,
     Unknown = 8,
+    Running = 9,
+    Old = 10,
+    Fix = 11,
+    Stayed = 12,
 }
 
 impl Stop {
@@ -177,6 +288,12 @@ impl Stop {
             }
             Stop::Folder => "the folder is not as it was",
             Stop::Unknown => "the output has \"(Y/N)\" in words that the probe does not know",
+            Stop::Running => {
+                "it is not as the control, or no opening of the file of errors was refused"
+            }
+            Stop::Old => "the file without the fix does not show the fault that the fix is for",
+            Stop::Fix => "with the fix, a start answered with N does not end as the plan says",
+            Stop::Stayed => "something of it still ran 5 s after its cmd.exe had ended",
         };
         format!("STOP {}: {what}", self as u8)
     }
@@ -185,23 +302,34 @@ impl Stop {
     fn ends_the_probe(self) -> bool {
         match self {
             Stop::Control | Stop::Call | Stop::Positive | Stop::Left | Stop::Folder => true,
-            Stop::Moment | Stop::NotRead | Stop::Unknown => false,
+            Stop::Moment
+            | Stop::NotRead
+            | Stop::Unknown
+            | Stop::Running
+            | Stop::Old
+            | Stop::Fix
+            | Stop::Stayed => false,
         }
     }
 }
 
-/// One start of the plan's section 3, with its predictions from section 4.
+/// One start of the plans' tables, with its predictions.
 #[derive(Debug)]
 struct Case {
     name: &'static str,
     moment: Moment,
+    plant: Plant,
     answer: Answer,
     predicted: &'static [Predicted],
-    /// The STOP that it is if a prediction does not hold: for the two controls alone. For the six it is a result.
+    /// The STOP that it is if a prediction does not hold: for the controls, and for what the fix is for. For the others
+    /// it is a result.
     control: Option<Stop>,
 }
 
-/// What a start answered with N shows at either moment.
+/// The last start before Ctrl+C is turned on.
+const LAST_BEFORE_CTRL_C: &str = "L";
+
+/// What a start answered with N shows once the start file can't end its QEMU.
 const STOPPED: &[Predicted] = &[
     Predicted::Question,
     Predicted::Ends,
@@ -210,11 +338,12 @@ const STOPPED: &[Predicted] = &[
     Predicted::Status(130),
 ];
 
-/// The starts in their order. Ctrl+C is turned on after the first.
-const CASES: [Case; 8] = [
+/// The starts in their order.
+const CASES: [Case; 11] = [
     Case {
         name: "C",
         moment: Moment::QemuRuns,
+        plant: Plant::None,
         answer: Answer::NoneDue,
         predicted: &[
             Predicted::NoQuestion,
@@ -226,15 +355,45 @@ const CASES: [Case; 8] = [
         control: Some(Stop::Control),
     },
     Case {
+        name: "L",
+        moment: Moment::QemuRuns,
+        plant: Plant::NoNumber,
+        answer: Answer::NoneDue,
+        predicted: &[
+            Predicted::NoQuestion,
+            Predicted::NoEcho,
+            Predicted::Row(242),
+            Predicted::Row(277),
+            Predicted::Status(0),
+            Predicted::Refused,
+        ],
+        control: Some(Stop::Running),
+    },
+    Case {
         name: "P",
         moment: Moment::Waits,
+        plant: Plant::None,
         answer: Answer::NoneDue,
         predicted: &[Predicted::Question],
         control: Some(Stop::Positive),
     },
     Case {
+        name: "2-old (N)",
+        moment: Moment::QemuRuns,
+        plant: Plant::Old,
+        answer: Answer::No,
+        predicted: &[
+            Predicted::Question,
+            Predicted::Ends,
+            Predicted::Row(COULD_NOT_END),
+            Predicted::LastsFor(100),
+        ],
+        control: Some(Stop::Old),
+    },
+    Case {
         name: "1 (Y)",
         moment: Moment::QemuRuns,
+        plant: Plant::None,
         answer: Answer::Yes,
         predicted: &[
             Predicted::Question,
@@ -247,13 +406,27 @@ const CASES: [Case; 8] = [
     Case {
         name: "2 (N)",
         moment: Moment::QemuRuns,
+        plant: Plant::None,
         answer: Answer::No,
-        predicted: STOPPED,
-        control: None,
+        predicted: &[
+            Predicted::Question,
+            Predicted::Ends,
+            Predicted::Row(284),
+            Predicted::Row(308),
+            Predicted::Status(130),
+            Predicted::NoRow(218),
+            Predicted::NoRow(COULD_NOT_END),
+            Predicted::NoFile("quiet"),
+            Predicted::NoFile("asked"),
+            Predicted::NoFile("ended-nothing"),
+            Predicted::EndsWithin(30),
+        ],
+        control: Some(Stop::Fix),
     },
     Case {
         name: "3 (closed)",
         moment: Moment::QemuRuns,
+        plant: Plant::None,
         answer: Answer::Closed,
         predicted: &[Predicted::Question, Predicted::Ends],
         control: None,
@@ -261,6 +434,7 @@ const CASES: [Case; 8] = [
     Case {
         name: "4 (Y)",
         moment: Moment::RowSaid,
+        plant: Plant::CannotEnd,
         answer: Answer::Yes,
         predicted: &[Predicted::Question, Predicted::Ends],
         control: None,
@@ -268,6 +442,7 @@ const CASES: [Case; 8] = [
     Case {
         name: "5 (N)",
         moment: Moment::RowSaid,
+        plant: Plant::CannotEnd,
         answer: Answer::No,
         predicted: STOPPED,
         control: None,
@@ -275,9 +450,32 @@ const CASES: [Case; 8] = [
     Case {
         name: "6 (closed)",
         moment: Moment::RowSaid,
+        plant: Plant::CannotEnd,
         answer: Answer::Closed,
         predicted: &[Predicted::Question, Predicted::Ends],
         control: None,
+    },
+    // As start 2, and at least 9 s long, since a plant that never took effect would look like start 2 as well.
+    Case {
+        name: "T (N, a late status)",
+        moment: Moment::QemuRuns,
+        plant: Plant::LateStatus,
+        answer: Answer::No,
+        predicted: &[
+            Predicted::Question,
+            Predicted::Ends,
+            Predicted::Row(284),
+            Predicted::Row(308),
+            Predicted::Status(130),
+            Predicted::NoRow(218),
+            Predicted::NoRow(COULD_NOT_END),
+            Predicted::NoFile("quiet"),
+            Predicted::NoFile("asked"),
+            Predicted::NoFile("ended-nothing"),
+            Predicted::LastsFor(9),
+            Predicted::EndsWithin(40),
+        ],
+        control: Some(Stop::Fix),
     },
 ];
 
@@ -387,13 +585,22 @@ struct Reply {
 struct Seen {
     /// Its moment came, so Ctrl+C was typed.
     typed: bool,
+    /// How many bytes of its output there were then.
+    typed_at: usize,
     output: Vec<u8>,
     /// The output was read to its end, and all of it was kept.
     whole: bool,
     /// The status of the start's own `cmd.exe`, if it ended in its time.
     status: Option<u32>,
+    /// How many milliseconds after Ctrl+C it was seen to have ended.
+    ended_after: Option<u128>,
     /// What each question was given, in their order.
     replies: Vec<Reply>,
+    /// The names of the files in the start file's folder `run` once its console was closed. Nothing where that folder
+    /// was not read.
+    files: Option<Vec<String>>,
+    /// How many openings of the file of QEMU's errors were refused, where they are counted.
+    refused: Option<usize>,
     /// Whether its record had the kernel's last line when its `cmd.exe` had ended, or, if that did not end, before its
     /// console was closed. Nothing where the record is not its own machine's.
     finished: Option<bool>,
@@ -410,12 +617,69 @@ struct Seen {
     fault: Option<String>,
 }
 
+impl Seen {
+    /// The byte at which each `words` on the start's `screen` begins, of those that came after Ctrl+C was typed. The
+    /// start file has a row with the question's own words, and says it before.
+    fn asked(&self, screen: &Screen, words: &str) -> Vec<usize> {
+        let mut places = screen.places_of(words);
+        places.retain(|at| self.typed && *at >= self.typed_at);
+        places
+    }
+
+    /// How many milliseconds after its first answer its `cmd.exe` was seen to have ended.
+    fn after_answer(&self) -> Option<u128> {
+        let answered = self.replies.first()?.milliseconds;
+        Some(self.ended_after?.saturating_sub(answered))
+    }
+
+    /// Whether something of it still ran 5 s after its `cmd.exe` had ended.
+    fn outlived(&self) -> bool {
+        self.status.is_some() && self.stayed.as_ref().is_some_and(|names| !names.is_empty())
+    }
+}
+
+/// When two files of a start came, and when the first of them went, in milliseconds after the start's beginning. They
+/// are looked for each 0.1 s.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Times {
+    number_came: Option<u128>,
+    number_went: Option<u128>,
+    status_came: Option<u128>,
+}
+
+impl Times {
+    /// Takes in one look, `now`: whether QEMU's number file was there, and whether `run\status` was.
+    fn add(&mut self, now: u128, number: bool, status: bool) {
+        if number {
+            self.number_came = self.number_came.or(Some(now));
+            self.number_went = None;
+        } else if self.number_came.is_some() {
+            self.number_went = self.number_went.or(Some(now));
+        }
+        if status {
+            self.status_came = self.status_came.or(Some(now));
+        }
+    }
+
+    fn words(self) -> String {
+        let at = |time: Option<u128>| {
+            time.map_or_else(|| "was not seen".to_owned(), |ms| format!("at {ms} ms"))
+        };
+        format!(
+            "after its beginning, looked for each 100 ms: QEMU's number file came: {}; it went: {}; run\\status came: {}",
+            at(self.number_came),
+            at(self.number_went),
+            at(self.status_came)
+        )
+    }
+}
+
 /// The most questions of a start that are printed one by one.
 const QUESTIONS_SHOWN: usize = 20;
 
 /// How many questions came, then each one with its place and what it was given.
 fn question_rows(seen: &Seen) -> Vec<String> {
-    let places = Screen::of(&seen.output).places_of(QUESTION);
+    let places = seen.asked(&Screen::of(&seen.output), QUESTION);
     let mut rows = vec![format!("{} question(s)", places.len())];
     for (at, place) in places.iter().enumerate().take(QUESTIONS_SHOWN) {
         let given = seen.replies.get(at).map_or_else(
@@ -456,13 +720,15 @@ fn judge(case: &Case, seen: &Seen) -> Judged {
     if known && predicted.iter().any(|(_, held)| !held) {
         stops.extend(case.control);
     }
-    let unknown = screen.places_of(ANY_QUESTION).len() > screen.places_of(QUESTION).len();
+    let unknown = seen.asked(&screen, ANY_QUESTION).len() > seen.asked(&screen, QUESTION).len();
     for (stop, is) in [
         (Stop::Moment, known && !seen.typed),
         (Stop::NotRead, !seen.whole),
         (Stop::Left, !seen.left.is_empty()),
         (Stop::Folder, seen.folder.is_some()),
         (Stop::Unknown, unknown),
+        // S3: on the file without the fix it is a result, which the last line names.
+        (Stop::Stayed, case.plant != Plant::Old && seen.outlived()),
     ] {
         if is {
             stops.push(stop);
@@ -557,7 +823,7 @@ fn summary(case: &Case, seen: &Seen, judged: &Judged) -> String {
         case.name,
         yes(seen.typed),
         yes(!screen.places_of(ECHO).is_empty()),
-        screen.places_of(QUESTION).len(),
+        seen.asked(&screen, QUESTION).len(),
         seen.replies.len(),
         seen.status.map_or_else(
             || "not ended".to_owned(),
@@ -828,6 +1094,7 @@ mod starts {
     use std::io::{self, Read as _, Write as _};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant, SystemTime};
@@ -839,9 +1106,10 @@ mod starts {
         quiet_record, serial, system,
     };
     use super::{
-        Answer, CASES, COULD_NOT_END, Case, Ending, Left, Moment, Process, QUESTION, Reply, Root,
-        Screen, Seen, Stop, WAITS_SAID, beside_summary, judge, line_of, name_only, names_of,
-        pieces, processes_in, question_rows, rows_of, summary, unsorted_words, waits_file, without,
+        Answer, CASES, COULD_NOT_END, Case, Ending, LAST_BEFORE_CTRL_C, Left, Moment, Plant,
+        Process, QUESTION, REFUSALS_FILE, Reply, Root, Screen, Seen, Stop, Times, WAITS_SAID,
+        beside_summary, judge, line_of, name_only, names_of, pieces, processes_in, question_rows,
+        refusals, rows_are, rows_of, summary, unsorted_words, waits_file, without,
     };
 
     /// How a child is put in the pseudo console: round 2's start 2, the first that passed there, as in round 3.
@@ -851,6 +1119,9 @@ mod starts {
     };
     /// How long a start of the package may take, from its beginning.
     const BOUND: Duration = Duration::from_secs(180);
+    /// The same for the start file without the fix, which after an N waits until the record has stayed the same for 2
+    /// minutes, and then for its QEMU.
+    const OLD_BOUND: Duration = Duration::from_secs(300);
     /// The same for the positive control, whose file waits for about 30 s if nothing ends it.
     const WAITS_BOUND: Duration = Duration::from_secs(40);
     /// Between two looks at the output and at the start's `cmd.exe`.
@@ -915,6 +1186,15 @@ mod starts {
         Ok(Path::new(&system).join("System32").join("cmd.exe"))
     }
 
+    /// The names of what is in `folder`, in their order.
+    fn names_in(folder: &Path) -> io::Result<Vec<String>> {
+        let mut names = fs::read_dir(folder)?
+            .map(|entry| entry.map(|one| one.file_name().to_string_lossy().into_owned()))
+            .collect::<io::Result<Vec<String>>>()?;
+        names.sort();
+        Ok(names)
+    }
+
     /// What a start's pseudo console wrote: the first [`KEPT`] bytes, and how many came after them.
     #[derive(Default)]
     struct Written {
@@ -971,6 +1251,51 @@ mod starts {
         }
     }
 
+    /// Looks each [`PAUSE`] for QEMU's number file and `run\status`, on a thread of its own, until it is asked for what
+    /// it saw. It never touches the file of QEMU's errors, whose opening is what the fix goes by.
+    struct Looks {
+        over: Arc<AtomicBool>,
+        thread: JoinHandle<Times>,
+    }
+
+    impl Looks {
+        /// The looks at the files of the start that was made at `since`, in the start file's folder `run`.
+        fn at(run: PathBuf, since: SystemTime) -> Looks {
+            let over = Arc::new(AtomicBool::new(false));
+            let shared = Arc::clone(&over);
+            let thread = thread::spawn(move || {
+                let clock = Instant::now();
+                let is_there = |name: &str| {
+                    fs::metadata(run.join(name))
+                        .and_then(|file| file.modified())
+                        .is_ok_and(|at| at >= since)
+                };
+                let mut times = Times::default();
+                while !shared.load(Ordering::Relaxed) {
+                    let now = clock.elapsed().as_millis();
+                    times.add(now, is_there("qemu.pid"), is_there("status"));
+                    thread::sleep(PAUSE);
+                }
+                times
+            });
+            Looks { over, thread }
+        }
+
+        /// What it saw. Nothing if its thread failed.
+        fn times(self) -> Option<Times> {
+            self.over.store(true, Ordering::Relaxed);
+            self.thread.join().ok()
+        }
+    }
+
+    /// The processor that this run is on, in Windows' own words, and how many the test may use.
+    fn processor() -> String {
+        let name = std::env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "not said".into());
+        let count = thread::available_parallelism()
+            .map_or_else(|_| "not said".into(), |count| count.to_string());
+        format!("this run's processor: {name}; how many: {count}")
+    }
+
     struct Probe<'a> {
         tester: &'a Tester<'a>,
         began: Instant,
@@ -982,10 +1307,12 @@ mod starts {
         unsorted: Cell<usize>,
     }
 
-    /// The probe: the eight starts, with Ctrl+C turned on after the first. It fails if there was a STOP or a fault of
+    /// The probe: the eleven starts, with Ctrl+C turned on after the second. It fails if there was a STOP or a fault of
     /// its own. Its last line says that it ended: a log without that line is of a run that was cut short, and is no
     /// result.
     pub(in super::super) fn run(tester: &Tester<'_>) -> Result {
+        print(&line_of(&rows_are()))?;
+        print(&line_of(&processor()))?;
         let probe = Probe {
             tester,
             began: Instant::now(),
@@ -1037,17 +1364,13 @@ mod starts {
         }
 
         /// One start: what it showed is printed and judged first, and what it left is ended only after that, so that no
-        /// failure there costs the evidence. After the control comes the call that turns Ctrl+C on, if nothing ends the
-        /// probe before. Says whether the next start is run.
+        /// failure there costs the evidence. After [`LAST_BEFORE_CTRL_C`] comes the call that turns Ctrl+C on, if nothing
+        /// ends the probe before. Says whether the next start is run.
         fn one(&self, case: &Case, ending: &mut Ending) -> Result<bool> {
-            let mut seen = match case.moment {
-                Moment::Waits => self.positive(case)?,
-                Moment::QemuRuns => self.start(
-                    case,
-                    &self.tester.folder,
-                    &format!("{START_FILE} --headless"),
-                )?,
-                Moment::RowSaid => self.planted(case)?,
+            let mut seen = match (case.moment, case.plant) {
+                (Moment::Waits, _) => self.positive(case)?,
+                (_, Plant::None) => self.packaged(case)?,
+                _ => self.planted(case)?,
             };
             if case.moment != Moment::Waits {
                 seen.folder = self.changed();
@@ -1095,7 +1418,7 @@ mod starts {
             if seen.fault.is_some() || judged.stops.iter().any(|stop| stop.ends_the_probe()) {
                 return Ok(false);
             }
-            if case.control != Some(Stop::Control) {
+            if case.name != LAST_BEFORE_CTRL_C {
                 return Ok(true);
             }
             let stop = self.turn_ctrl_c_on(case)?;
@@ -1107,27 +1430,27 @@ mod starts {
 
         /// The call, once nothing is left of what the test started before it (C4). It is for this whole process and for
         /// every child it starts afterwards, and can't be undone.
-        fn turn_ctrl_c_on(&self, control: &Case) -> Result<Option<Stop>> {
+        fn turn_ctrl_c_on(&self, last: &Case) -> Result<Option<Stop>> {
             let left = self.left(
-                control,
-                "nothing of the control's, and nothing beneath this test's own process, still runs",
+                last,
+                "nothing of the starts before, and nothing beneath this test's own process, still runs",
             )?;
             if !left.is_empty() {
-                self.say(control, "Ctrl+C is not turned on")?;
-                self.end_all(control, &left)?;
+                self.say(last, "Ctrl+C is not turned on")?;
+                self.end_all(last, &left)?;
                 return Ok(Some(Stop::Left));
             }
             self.say(
-                control,
+                last,
                 "turning Ctrl+C on for this whole process, which can't be undone",
             )?;
             match pseudo_console::turn_ctrl_c_on() {
                 Ok(()) => {
-                    self.say(control, "Ctrl+C is on, for every start from here")?;
+                    self.say(last, "Ctrl+C is on, for every start from here")?;
                     Ok(None)
                 }
                 Err(e) => {
-                    self.say(control, &format!("{}: {e}", Stop::Call.words()))?;
+                    self.say(last, &format!("{}: {e}", Stop::Call.words()))?;
                     Ok(Some(Stop::Call))
                 }
             }
@@ -1169,31 +1492,74 @@ mod starts {
             Ok(seen)
         }
 
-        /// A start whose QEMU can't act on `quit`, since its monitor is taken from it, and whose start file can't end
-        /// it either: its check for `taskkill.exe` (QE4) is pointed at a file that is not there, so it says
-        /// [`COULD_NOT_END`]'s row. The record is one that the test wrote, whose quiet ends the start after 3 s. It is
-        /// round 2's plant, in the unpacked copy alone, and the start file is put back after.
-        fn planted(&self, case: &Case) -> Result<Seen> {
+        /// One start of the unpacked copy's start file as it is now, and then the names of the files that it left in its
+        /// folder `run`, and how many openings were refused, where the plant counts them.
+        fn packaged(&self, case: &Case) -> Result<Seen> {
+            let folder = &self.tester.folder;
+            let mut seen = self.start(case, folder, &format!("{START_FILE} --headless"))?;
+            match names_in(&folder.join(RUN_FOLDER)) {
+                Ok(names) => seen.files = Some(names),
+                Err(e) => self.say(
+                    case,
+                    &format!("the start file's folder {RUN_FOLDER} was not read: {e}"),
+                )?,
+            }
+            if case.plant == Plant::NoNumber {
+                let marks = folder.join(RUN_FOLDER).join(REFUSALS_FILE);
+                // No such file is no refusal.
+                let held = fs::read_to_string(&marks).unwrap_or_default();
+                let refused = refusals(&held);
+                self.say(
+                    case,
+                    &format!("openings of the file of QEMU's errors that were refused: {refused}"),
+                )?;
+                seen.refused = Some(refused);
+                // It is the plant's own, and no later start clears it. One that stays is said, and changes no later
+                // start: only this one reads it.
+                if marks.exists()
+                    && let Err(e) = fs::remove_file(&marks)
+                {
+                    self.say(case, &format!("{REFUSALS_FILE} was not removed: {e}"))?;
+                }
+            }
+            Ok(seen)
+        }
+
+        /// The changes for a start whose QEMU can't act on `quit`, since its monitor is taken from it, and whose start
+        /// file can't end it either: its check for `taskkill.exe` (QE4) is pointed at a file that is not there, so it
+        /// says [`COULD_NOT_END`]'s row. The record is one that the test writes, whose quiet ends the start after 3 s.
+        fn cannot_end() -> Vec<(String, String)> {
             const CHECK: &str = "if not exist \"%system%\\taskkill.exe\" (echo QE4";
             const PLANTED: &str = "if not exist \"%system%\\no-taskkill-400.exe\" (echo QE4";
-            let stops = package::STOPS;
-            let changes: Vec<(String, String)> = quiet_record(START_FILE, 3)
+            quiet_record(START_FILE, 3)
                 .into_iter()
                 .map(|(from, to)| (from, to.replace("-monitor stdio", "-monitor none")))
                 .chain(std::iter::once((CHECK.to_owned(), PLANTED.to_owned())))
-                .collect();
+                .collect()
+        }
+
+        /// One start with the case's [`Plant`] in the unpacked copy's start file, which is put back after.
+        fn planted(&self, case: &Case) -> Result<Seen> {
+            let own_record = case.plant == Plant::CannotEnd;
+            let changes = if own_record {
+                Self::cannot_end()
+            } else {
+                case.plant.changes()
+            };
+            let stops = package::STOPS;
             let mut seen: Option<Seen> = None;
             let done = self.tester.with_start_file(&changes, || {
-                fs::write(
-                    self.tester.folder.join(LOG),
-                    format!(
-                        "{}firmware\r\n{}the probe's last line (TASKS item 400)\r\n",
-                        stops.loader_prefix, stops.kernel_prefix
-                    ),
-                )
-                .map_err(|e| format!("the planted record: {e}"))?;
-                let folder = &self.tester.folder;
-                seen = Some(self.start(case, folder, &format!("{START_FILE} --headless"))?);
+                if own_record {
+                    fs::write(
+                        self.tester.folder.join(LOG),
+                        format!(
+                            "{}firmware\r\n{}the probe's last line (TASKS item 400)\r\n",
+                            stops.loader_prefix, stops.kernel_prefix
+                        ),
+                    )
+                    .map_err(|e| format!("the planted record: {e}"))?;
+                }
+                seen = Some(self.packaged(case)?);
                 Ok(())
             });
             let mut seen = match (seen, &done) {
@@ -1232,13 +1598,22 @@ mod starts {
                     .take_output()
                     .ok_or("the pseudo console gave no output")?,
             );
+            // The positive control has no such files.
+            let looks =
+                (case.moment != Moment::Waits).then(|| Looks::at(folder.join(RUN_FOLDER), since));
             let watched = self.watch(case, &mut console, &output, since, seen);
             // Said before the call, which has no bound of its own: if it hangs, this is the log's last line.
             let said = self.say(case, "closing its console");
             drop(console);
             seen.whole = output.is_whole();
             seen.output = output.so_far();
-            watched.and(said)
+            let told = looks.map_or(Ok(()), |looks| {
+                let words = looks
+                    .times()
+                    .map_or_else(|| "the looks at its files failed".into(), Times::words);
+                self.say(case, &words)
+            });
+            watched.and(said).and(told)
         }
 
         /// The start that was made at `since`, from its beginning until its console may be closed. What it shows is put
@@ -1252,10 +1627,10 @@ mod starts {
             seen: &mut Seen,
         ) -> Result {
             let clock = Instant::now();
-            let bound = if case.moment == Moment::Waits {
-                WAITS_BOUND
-            } else {
-                BOUND
+            let bound = match (case.moment, case.plant) {
+                (Moment::Waits, _) => WAITS_BOUND,
+                (_, Plant::Old) => OLD_BOUND,
+                _ => BOUND,
             };
             let mut root = Root {
                 pid: console.process_id(),
@@ -1279,6 +1654,7 @@ mod starts {
                     .type_bytes(&[0x03])
                     .map_err(|e| format!("typing Ctrl+C: {e}"))?;
                 seen.typed = true;
+                seen.typed_at = at;
                 let pressed = Instant::now();
                 self.say(
                     case,
@@ -1292,6 +1668,7 @@ mod starts {
                 while clock.elapsed() < bound {
                     seen.status = ended(console)?;
                     if seen.status.is_some() {
+                        seen.ended_after = Some(pressed.elapsed().as_millis());
                         break;
                     }
                     if !looked {
@@ -1301,7 +1678,7 @@ mod starts {
                         }
                         continue;
                     }
-                    let questions = output.screen().places_of(QUESTION).len();
+                    let questions = seen.asked(&output.screen(), QUESTION).len();
                     if case.answer == Answer::NoneDue && questions > 0 {
                         break;
                     }
@@ -1576,9 +1953,18 @@ mod tests {
         Some(Root { pid, started })
     }
 
+    /// The start whose name has `name` as its first word, whole: "2" is not "2-old".
     fn case(name: &str) -> &'static Case {
         const ALL: &[Case] = &CASES;
-        ALL.iter().find(|case| case.name.starts_with(name)).unwrap()
+        ALL.iter()
+            .find(|case| case.name.split(' ').next() == Some(name))
+            .unwrap()
+    }
+
+    /// The start file as this branch has it.
+    fn start_file() -> String {
+        let path = crate::repo_root().join("developer-tools/alpha-package/src/start.cmd");
+        std::fs::read_to_string(path).unwrap()
     }
 
     /// The control as it is predicted.
@@ -1588,6 +1974,20 @@ mod tests {
     /// A start answered with N, as it is predicted.
     const ENDED: &str = "^CTerminate batch job (Y/N)? N\r\n\r\nStopped.\r\n\r\nIt had not finished. Its record, \
         intuence.log, says how far it came.\r\n";
+
+    /// A start with that output, answered 2.1 s after Ctrl+C, over `took` milliseconds after that answer, and with the
+    /// files in `run` that it is to have.
+    fn answered(took: u128) -> Seen {
+        Seen {
+            replies: vec![Reply {
+                what: "N and Enter typed".into(),
+                milliseconds: 2100,
+            }],
+            ended_after: Some(2100 + took),
+            files: Some(vec!["qemu-said.txt".into(), "status".into()]),
+            ..seen(ENDED, 130)
+        }
+    }
 
     fn process(pid: u32, parent: u32, started: u64, name: &str) -> Process {
         Process {
@@ -1615,11 +2015,11 @@ mod tests {
         assert!(line.ends_with("\\u{1b}[2J\\u{fc}\\t\"C:\\x\""), "{line}");
     }
 
-    /// Each row's words are in its line of the start file, and in no other line that says something.
+    /// Each row's words are in its line of the start file, where the log's first line says that it is, and in no other
+    /// line that says something.
     #[test]
     fn the_rows_are_the_start_file_s_own_lines() {
-        let path = crate::repo_root().join("developer-tools/alpha-package/src/start.cmd");
-        let file = std::fs::read_to_string(path).unwrap();
+        let file = start_file();
         for (line, words) in ROWS {
             let there: Vec<usize> = file
                 .lines()
@@ -1627,8 +2027,16 @@ mod tests {
                 .filter(|(_, text)| !text.starts_with("rem ") && text.contains(words))
                 .map(|(at, _)| at + 1)
                 .collect();
-            assert_eq!(there, [line], "{words}");
+            assert_eq!(there, [line_here(line)], "{words}");
         }
+        assert!(
+            rows_are().ends_with(
+                "in this branch's file, row 203 is line 203, row 218 is line 220, row 242 is line 244, row 277 is \
+                 line 279, row 284 is line 286, row 308 is line 310, row 672 is line 682, row 681 is line 691"
+            ),
+            "{}",
+            rows_are()
+        );
         // And each row that is predicted is one of them.
         for case in &CASES {
             for one in case.predicted {
@@ -1639,34 +2047,92 @@ mod tests {
         }
     }
 
-    /// The plan's section 3, row by row.
+    /// Each plant is made by the same step as in a start, which takes a change only where the file has its place once.
+    /// It changes its own lines and nothing else.
+    #[test]
+    fn each_plant_changes_its_own_lines_alone() {
+        let file = start_file().replace('\n', "\r\n");
+        let with = |plant: Plant| {
+            super::super::rewritten(&file, &plant.changes()).map(|new| new.replace("\r\n", "\n"))
+        };
+        let own = start_file();
+        assert_eq!(with(Plant::None).unwrap(), own);
+        assert_eq!(with(Plant::CannotEnd).unwrap(), own);
+
+        // The file without the fix is this one without its eight lines, and nothing of it is left.
+        let old = with(Plant::Old).unwrap();
+        let fix: Vec<&str> = FIX_SETS.lines().chain(FIX_LOOK.lines()).collect();
+        assert_eq!(fix.len(), 8);
+        let rest: Vec<&str> = own.lines().filter(|line| !fix.contains(line)).collect();
+        assert_eq!(old.lines().collect::<Vec<_>>(), rest);
+        assert_eq!(own.lines().count(), rest.len() + 8);
+
+        // The other two put their lines in the place of one.
+        for (plant, from, to) in [
+            (Plant::NoNumber, FIX_OPENS, NO_NUMBER_OPENS),
+            (
+                Plant::LateStatus,
+                STATUS_WRITTEN.trim_end(),
+                STATUS_LATE.trim_end(),
+            ),
+        ] {
+            let wanted: Vec<&str> = own
+                .lines()
+                .flat_map(|line| {
+                    if line == from {
+                        to.lines()
+                    } else {
+                        line.lines()
+                    }
+                })
+                .collect();
+            let new = with(plant).unwrap();
+            // An empty line has no lines of its own, so they are left out on both sides.
+            let new: Vec<&str> = new.lines().filter(|line| !line.is_empty()).collect();
+            assert_eq!(new, wanted, "{plant:?}");
+        }
+        // The one that takes a QEMU that runs for one without a number file leaves the mark that the probe counts.
+        assert!(NO_NUMBER_OPENS.ends_with(&format!("(echo refused)>>run\\{REFUSALS_FILE}")));
+        assert_eq!(refusals("refused\r\nrefused\r\n"), 2);
+        assert_eq!(refusals(""), 0);
+    }
+
+    /// The plans' tables of starts, row by row.
     #[test]
     fn the_starts_are_the_plan_s() {
         use Answer::{Closed, No, NoneDue, Yes};
         use Moment::{QemuRuns, RowSaid, Waits};
         let starts: Vec<_> = CASES
             .iter()
-            .map(|case| (case.name, case.moment, case.answer))
+            .map(|case| (case.name, case.moment, case.plant, case.answer))
             .collect();
         assert_eq!(
             starts,
             [
-                ("C", QemuRuns, NoneDue),
-                ("P", Waits, NoneDue),
-                ("1 (Y)", QemuRuns, Yes),
-                ("2 (N)", QemuRuns, No),
-                ("3 (closed)", QemuRuns, Closed),
-                ("4 (Y)", RowSaid, Yes),
-                ("5 (N)", RowSaid, No),
-                ("6 (closed)", RowSaid, Closed),
+                ("C", QemuRuns, Plant::None, NoneDue),
+                ("L", QemuRuns, Plant::NoNumber, NoneDue),
+                ("P", Waits, Plant::None, NoneDue),
+                ("2-old (N)", QemuRuns, Plant::Old, No),
+                ("1 (Y)", QemuRuns, Plant::None, Yes),
+                ("2 (N)", QemuRuns, Plant::None, No),
+                ("3 (closed)", QemuRuns, Plant::None, Closed),
+                ("4 (Y)", RowSaid, Plant::CannotEnd, Yes),
+                ("5 (N)", RowSaid, Plant::CannotEnd, No),
+                ("6 (closed)", RowSaid, Plant::CannotEnd, Closed),
+                ("T (N, a late status)", QemuRuns, Plant::LateStatus, No),
             ]
         );
+        // Ctrl+C is turned on between the two that must be silent and the positive control.
+        let last = CASES
+            .iter()
+            .position(|case| case.name == LAST_BEFORE_CTRL_C);
+        assert_eq!(last, Some(1));
         assert_eq!(Yes.keys(), Some(&b"Y\r"[..]));
         assert_eq!(No.keys(), Some(&b"N\r"[..]));
         assert_eq!((NoneDue.keys(), Closed.keys()), (None, None));
     }
 
-    /// The plan's section 4, row by row, in the words that the log uses.
+    /// The plans' predictions, row by row, in the words that the log uses.
     #[test]
     fn the_predictions_are_the_plan_s() {
         let predicted: Vec<String> = CASES
@@ -1676,19 +2142,29 @@ mod tests {
                 words.join("; ")
             })
             .collect();
+        let silent = "no question; no ^C; row 242; row 277; status 0";
         let stopped = "at least one question; the start ends; row 284; row 308; status 130";
         let ends = "at least one question; the start ends";
+        let fixed = format!(
+            "{stopped}; no row 218; no row 681; no run\\quiet; no run\\asked; no run\\ended-nothing"
+        );
         assert_eq!(
             predicted,
             [
-                "no question; no ^C; row 242; row 277; status 0",
+                silent,
+                &format!("{silent}; at least one opening refused"),
                 "at least one question",
-                "at least one question; the start ends; no row 284; no row 308",
-                stopped,
+                &format!("{ends}; row 681; more than 100 s from its first answer to its end"),
+                &format!("{ends}; no row 284; no row 308"),
+                &format!("{fixed}; less than 30 s from its first answer to its end"),
                 ends,
                 ends,
                 stopped,
                 ends,
+                &format!(
+                    "{fixed}; more than 9 s from its first answer to its end; less than 40 s from its first answer to \
+                     its end"
+                ),
             ]
         );
     }
@@ -1748,6 +2224,71 @@ mod tests {
         let rows = question_rows(&many);
         assert_eq!(rows.len(), QUESTIONS_SHOWN + 2);
         assert_eq!(rows.last().unwrap(), "3 more question(s) not shown");
+    }
+
+    /// The start file's own row has the question's words, and is no question: only what came after Ctrl+C was typed is
+    /// one. The row is the start file's, word for word.
+    #[test]
+    fn the_start_file_s_own_row_is_no_question() {
+        let row =
+            "Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".";
+        let said = format!("echo {row}\n");
+        assert_eq!(start_file().matches(said.as_str()).count(), 1);
+
+        let before = format!("{row}\r\n");
+        let after = |output: &str, status: u32| Seen {
+            typed_at: before.len(),
+            ..seen(&format!("{before}{output}"), status)
+        };
+        assert_eq!(judge(case("C"), &after(SILENT, 0)).stops, []);
+        assert_eq!(question_rows(&after(SILENT, 0)), ["0 question(s)"]);
+        let one = after(ENDED, 130);
+        let place = before.len() + ECHO.len();
+        assert_eq!(
+            question_rows(&one),
+            [
+                "1 question(s)".to_owned(),
+                format!("question 1 began at byte {place}: nothing was typed for it"),
+            ]
+        );
+        let line = summary(case("2"), &one, &judge(case("2"), &one));
+        assert!(line.contains("; questions: 1, given: 0; "), "{line}");
+        // In the control, a question that did come after is one all the same.
+        let asked = after(&format!("{SILENT}{QUESTION}"), 0);
+        assert_eq!(judge(case("C"), &asked).stops, [Stop::Control]);
+        // Before Ctrl+C is typed there is none.
+        let untyped = Seen {
+            typed: false,
+            typed_at: 0,
+            ..after(ENDED, 130)
+        };
+        assert_eq!(question_rows(&untyped), ["0 question(s)"]);
+    }
+
+    /// The number file's coming and going, and the status file's coming, as the looks at them show it.
+    #[test]
+    fn the_times_are_when_each_file_first_showed() {
+        let mut times = Times::default();
+        for (now, number, status) in [
+            (0, false, false),
+            (100, true, false),
+            (200, true, false),
+            (300, false, false),
+            (400, false, true),
+            (500, false, true),
+        ] {
+            times.add(now, number, status);
+        }
+        assert_eq!(
+            times.words(),
+            "after its beginning, looked for each 100 ms: QEMU's number file came: at 100 ms; it went: at 300 ms; \
+             run\\status came: at 400 ms"
+        );
+        // One that came again had not gone for good.
+        times.add(600, true, true);
+        assert_eq!(times.number_went, None);
+        let none = Times::default().words();
+        assert_eq!(none.matches("was not seen").count(), 3);
     }
 
     /// The pieces are the whole output in its order, none longer than a line of the log may have.
@@ -1820,7 +2361,114 @@ mod tests {
         );
     }
 
-    /// The six: each prediction is said to hold or not, and one that does not is a result and no STOP.
+    /// L: the control's own marks, and one opening at least that was tried and refused. Without a count nothing was
+    /// shown, whatever else held.
+    #[test]
+    fn a_running_qemu_is_not_taken_for_an_ended_one() {
+        let with = |refused: Option<usize>, output: &str| Seen {
+            refused,
+            ..seen(output, 0)
+        };
+        assert_eq!(judge(case("L"), &with(Some(1), SILENT)).stops, []);
+        for refused in [None, Some(0)] {
+            let one = with(refused, SILENT);
+            assert_eq!(judge(case("L"), &one).stops, [Stop::Running]);
+        }
+        let ended_early = with(Some(3), "It had not finished. Its record, ");
+        assert_eq!(judge(case("L"), &ended_early).stops, [Stop::Running]);
+    }
+
+    /// The fix: with it, start 2 ends within seconds and without row 681, and T no sooner than its late status. Each
+    /// thing that differs is STOP 11. Without it, the same start must show the fault, or it is STOP 10.
+    #[test]
+    fn the_fix_is_held_to_its_predictions() {
+        assert_eq!(judge(case("2"), &answered(6_000)).stops, []);
+        assert_eq!(judge(case("T"), &answered(16_000)).stops, []);
+
+        let row = ROWS[7].1;
+        let false_row = Seen {
+            output: format!("{ENDED}{row}\r\n").into_bytes(),
+            ..answered(6_000)
+        };
+        let error_row = Seen {
+            output: format!("{ENDED}{}\r\n", ROWS[1].1).into_bytes(),
+            ..answered(6_000)
+        };
+        let with_file = |name: &str| Seen {
+            files: Some(vec![name.into()]),
+            ..answered(6_000)
+        };
+        let wrong = [
+            answered(30_000),
+            false_row,
+            error_row,
+            with_file("quiet"),
+            with_file("asked"),
+            with_file("ended-nothing"),
+            // Where the folder was not read, or the end was not seen, nothing is known of either.
+            Seen {
+                files: None,
+                ..answered(6_000)
+            },
+            Seen {
+                ended_after: None,
+                ..answered(6_000)
+            },
+            Seen {
+                status: Some(1),
+                ..answered(6_000)
+            },
+        ];
+        for one in &wrong {
+            assert_eq!(judge(case("2"), one).stops, [Stop::Fix], "{one:?}");
+        }
+        // T that is over as soon as start 2 had no late status, and one that is not over after 40 s waited for more.
+        for took in [6_000, 9_000, 40_000] {
+            let judged = judge(case("T"), &answered(took));
+            assert_eq!(judged.stops, [Stop::Fix], "{took}");
+        }
+
+        let old = |took: u128, output: String| Seen {
+            output: output.into_bytes(),
+            ..answered(took)
+        };
+        let fault = format!("^C{QUESTION} N\r\n{row}\r\n");
+        let shown = old(140_000, fault.clone());
+        assert_eq!(judge(case("2-old"), &shown).stops, []);
+        for one in [old(140_000, ENDED.into()), old(100_000, fault)] {
+            assert_eq!(judge(case("2-old"), &one).stops, [Stop::Old]);
+        }
+    }
+
+    /// S3: what still ran 5 s after the start's `cmd.exe` had ended is a STOP on this branch's file. On the file without
+    /// the fix it is named in the last line alone, and what runs beside a `cmd.exe` that did not end has not outlived it.
+    #[test]
+    fn what_outlived_a_start_is_a_stop() {
+        let outlived = |seen: Seen| Seen {
+            stayed: Some(vec![QEMU.into()]),
+            ..seen
+        };
+        for (name, one) in [
+            ("1", seen(&format!("^C{QUESTION} Y\r\n"), 1)),
+            ("2", answered(6_000)),
+            ("T", answered(16_000)),
+        ] {
+            assert_eq!(judge(case(name), &outlived(one)).stops, [Stop::Stayed]);
+        }
+        let row = ROWS[7].1;
+        let old = Seen {
+            output: format!("^C{QUESTION} N\r\n{row}\r\n").into_bytes(),
+            ..answered(140_000)
+        };
+        assert_eq!(judge(case("2-old"), &outlived(old)).stops, []);
+        let open = Seen {
+            status: None,
+            ..outlived(seen(&format!("^C{QUESTION} "), 0))
+        };
+        assert_eq!(judge(case("P"), &open).stops, []);
+    }
+
+    /// The others: each prediction is said to hold or not, and one that does not is a result and no STOP.
     #[test]
     fn a_prediction_that_does_not_hold_is_no_stop() {
         let held = |name: &str, seen: &Seen| -> Vec<bool> {
@@ -1829,12 +2477,11 @@ mod tests {
             judged.predicted.iter().map(|(_, held)| *held).collect()
         };
         let stopped = seen(ENDED, 130);
-        assert_eq!(held("2", &stopped), [true; 5]);
         assert_eq!(held("5", &stopped), [true; 5]);
         assert_eq!(held("1", &stopped), [true, true, false, false]);
         let bare = seen(&format!("^C{QUESTION} Y\r\n"), 1);
         assert_eq!(held("1", &bare), [true; 4]);
-        assert_eq!(held("2", &bare), [true, true, false, false, false]);
+        assert_eq!(held("5", &bare), [true, true, false, false, false]);
         for name in ["3", "4", "6"] {
             assert_eq!(held(name, &bare), [true; 2]);
             assert_eq!(held(name, &seen(SILENT, 0)), [false, true]);
@@ -1870,7 +2517,7 @@ mod tests {
     /// Each other STOP comes from its own fault, and those after which nothing could be read end the probe.
     #[test]
     fn each_stop_has_its_own_cause() {
-        let good = || seen(ENDED, 130);
+        let good = || answered(6_000);
         let left = |left: Left| Seen { left, ..good() };
         let qemu = left(Left {
             theirs: vec![process(22, 21, 102, QEMU)],
@@ -1897,17 +2544,22 @@ mod tests {
             whole: false,
             ..good()
         };
-        let unknown = seen(&format!("{ENDED}Really (Y/N)?"), 130);
+        let unknown = Seen {
+            output: format!("{ENDED}Really (Y/N)?").into_bytes(),
+            ..good()
+        };
         for (one, stop) in [
             (qemu, Stop::Left),
             (unsorted, Stop::Left),
             (unlisted, Stop::Left),
             (folder, Stop::Folder),
-            (cut, Stop::NotRead),
             (unknown, Stop::Unknown),
         ] {
             assert_eq!(judge(case("2"), &one).stops, [stop]);
         }
+        // In an output that was not read whole, no row is known to be missing.
+        assert_eq!(judge(case("2"), &cut).stops, [Stop::Fix, Stop::NotRead]);
+        assert_eq!(judge(case("5"), &cut).stops, [Stop::NotRead]);
         let all = [
             (Stop::Control, true),
             (Stop::Call, true),
@@ -1917,6 +2569,10 @@ mod tests {
             (Stop::Left, true),
             (Stop::Folder, true),
             (Stop::Unknown, false),
+            (Stop::Running, false),
+            (Stop::Old, false),
+            (Stop::Fix, false),
+            (Stop::Stayed, false),
         ];
         for (at, (stop, ends)) in all.into_iter().enumerate() {
             assert_eq!(stop.ends_the_probe(), ends, "{stop:?}");
@@ -1928,25 +2584,24 @@ mod tests {
     /// program did: what ran as the start's `cmd.exe` had ended stands in a line beside it.
     #[test]
     fn the_summary_is_the_same_for_the_same_result() {
-        let run = |padding: &str, milliseconds: u128, first: &[&str]| {
-            let mut seen = seen(&format!("{padding}{ENDED}"), 130);
-            seen.replies.push(Reply {
-                what: "N and Enter typed".into(),
-                milliseconds,
-            });
-            seen.first = Some(first.iter().map(|&name| name.into()).collect());
-            seen.stayed = Some(vec![QEMU.into()]);
+        let run = |padding: &str, took: u128, first: &[&str]| {
+            let seen = Seen {
+                output: format!("{padding}{ENDED}").into_bytes(),
+                first: Some(first.iter().map(|&name| name.into()).collect()),
+                stayed: Some(vec![QEMU.into()]),
+                ..answered(took)
+            };
             let summary = summary(case("2"), &seen, &judge(case("2"), &seen));
             (summary, beside_summary(case("2"), &seen))
         };
-        let (line, beside) = run("", 2100, &[QEMU]);
-        let (same, slower) = run("\x1b[2J....", 2950, &["PING.EXE", QEMU]);
+        let (line, beside) = run("", 5_100, &[QEMU]);
+        let (same, slower) = run("\x1b[2J....", 6_950, &["PING.EXE", QEMU]);
         assert_eq!(line, same);
         assert_eq!(
             line,
             "summary, start 2 (N): Ctrl+C typed: yes; echoed: yes; questions: 1, given: 1; status 130; the kernel had \
              finished: no; rows: 284, 308; running 5 s after it ended: qemu-system-x86_64.exe; after its console was \
-             closed: nothing; as predicted: 5 of 5; STOPs: none"
+             closed: nothing; as predicted: 11 of 11; STOPs: 12"
         );
         let begins = "beside the summary, start 2 (N): running as its cmd.exe had ended: ";
         assert_eq!(beside, format!("{begins}{QEMU}"));

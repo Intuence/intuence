@@ -1,6 +1,7 @@
-# TASKS item 400's probe, round 4, on a control branch only, never merged (its plan v2, accepted by the coordinating
-# session, 2026-12-22). It asks what `cmd.exe` does with the package's start file when Ctrl+C is pressed in a start
-# without a window, and what each answer to its question leaves.
+# TASKS item 400's probe, round 5, on a control branch only, never merged (the plan of its fix, accepted by the
+# coordinating session, 2026-12-22). It asks what `cmd.exe` does with the package's start file when Ctrl+C is pressed in
+# a start without a window, what each answer to its question leaves, and whether the fix for an answer of N does what it
+# is for: round 4's starts on the changed start file, one on the file without the fix, and two with a planted fault.
 #
 # On this branch `package-test` builds the package and then runs that probe alone, since the probe turns Ctrl+C on for
 # its whole process. It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no
@@ -22,10 +23,10 @@ concurrency:
 jobs:
   six-starts:
     name: Ctrl+C in the package's start, on Windows, run ${{ matrix.run }}
-    # The image of package.yml's Windows job, where rounds 2 and 3 ran.
+    # The image of package.yml's Windows job, where rounds 2 to 4 ran.
     runs-on: windows-2025
-    # The build, then eight starts of at most 3 minutes each.
-    timeout-minutes: 60
+    # The build, then eleven starts: ten of at most 3 minutes each, and the one without the fix of at most 5.
+    timeout-minutes: 75
     strategy:
       # The same twice, side by side: a start is as predicted only if both runs say so, and a difference between them is
       # a result of its own.

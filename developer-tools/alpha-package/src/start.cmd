@@ -201,6 +201,8 @@ set "ended=%errorlevel%"
 goto ended
 :without_a_window
 echo It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C.
+echo Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?".
+echo It may ask more than once. Each time, type the letter for Yes and press Enter.
 .\start.cmd --its-end | .\start.cmd --the-machine
 set "ended=1"
 for /f %%s in (run\status) do set "ended=%%s"
@@ -600,8 +602,16 @@ exit /b
 set "since=0"
 set "quiet=0"
 set "size="
+set "begun="
+set "gone="
 :its_end_again
 if exist run\status exit /b
+rem After Ctrl+C the machine's half stands at a question of Windows' own, and writes no status until this half has ended
+rem (TASKS item 400). So this half leaves once QEMU has ended: its number file was there and is gone, and the file of its
+rem errors, which Windows opens for writing once, can be opened again.
+if defined may_end if exist run\qemu.pid set "begun=yes"
+if defined begun if not exist run\qemu.pid (2>nul (>>run\qemu-said.txt set "gone=yes"))
+if defined gone exit /b
 "%system%\findstr.exe" /l /c:"@LAST_LINE@" @LOG@ >nul 2>nul && goto asked
 "%system%\findstr.exe" /l @CMD_STOP_LINES@ @LOG@ >nul 2>nul && set /a since+=1 >nul
 if %since% gtr @SETTLE@ goto asked

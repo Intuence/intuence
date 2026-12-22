@@ -184,7 +184,8 @@ mod tests {
             },
             texts: Texts {
                 name: "The System".into(),
-                version: "1.2.3, build 0".into(),
+                version: "Alpha 1 (1.2.3-alpha.1)".into(),
+                snapshot: ", a development snapshot".into(),
                 limits: vec!["Never use it.".into()],
                 result: "The result: ".into(),
                 passed: "All passed.".into(),

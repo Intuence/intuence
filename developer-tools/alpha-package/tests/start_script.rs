@@ -499,7 +499,8 @@ fn parts() -> Parts {
         },
         texts: Texts {
             name: "The System".into(),
-            version: "1.2.3, build 0".into(),
+            version: "Alpha 1 (1.2.3-alpha.1)".into(),
+            snapshot: ", a development snapshot".into(),
             limits: vec!["Never use it for $(real) data.".into()],
             result: RESULT.into(),
             passed: PASSED.into(),
@@ -526,7 +527,7 @@ fn parts_of_another_build() -> Parts {
     let mut parts = parts();
     parts.identity.release = "The System 1.2.4, build 0".into();
     parts.identity.commit = "fedcba9876543210".into();
-    parts.texts.version = "1.2.4, build 0".into();
+    parts.texts.version = "Alpha 1 (1.2.4-alpha.1)".into();
     parts.test_disk.push(b'2');
     for file in parts.boot.iter_mut().chain(&mut parts.network) {
         file.bytes.push(b'2');
@@ -587,7 +588,7 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         let ended = tester.starts(&["--headless", "--software"]);
         assert_eq!(ended.status, Some(0), "{}", ended.said);
         ended.said_all(&[
-            "The System 1.2.3, build 0, a development snapshot\n",
+            "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot\n",
             "  * Never use it for $(real) data.\n",
             &format!("QEMU: 9.0.4. The System was tested with {TESTED}.\n"),
             "software processor, which is much slower",
@@ -1265,7 +1266,7 @@ fn two_builds_unpacked_in_one_place_are_two_folders_and_each_starts() {
             let mut start = tester.command_in(folder, &["--headless"]);
             let ended = Ended::new(&start.output().expect("a shell"));
             assert_eq!(ended.status, Some(0), "{}", ended.said);
-            let title = format!("The System {}, a", parts.texts.version);
+            let title = format!("The System, {}, a", parts.texts.version);
             ended.said_all(&[&title, ITS_RESULT]);
         }
         // Neither start changed a file of either package.

@@ -23,7 +23,11 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   reads it into letters with the font's glyphs in
   [`tests/fixtures/letters.txt`](tests/fixtures/letters.txt). It compares the two pages with
   [`docs/design/ALPHA_SCREENS.md`](../../docs/design/ALPHA_SCREENS.md) letter by letter. Only the
-  numbers and the words the page gives as cases may differ.
+  numbers and the words the page gives as cases may differ. The first row of both pages must be the
+  one of the package's own version, which the tool reads in the package's `MANIFEST.txt` (TASKS
+  item 403): the page's own for the alpha it shows, or the row of a build that is not an alpha. For
+  another alpha, or a release, no first row is right until the page shows that build. The results
+  name the version and the row expected.
 - It reads `intuence-log.txt`, and holds the pages against it.
 - A last page counts once it stands still: two readings in a row the same, or one taken after
   the record has its last line, which the kernel writes only once it has drawn that page. QEMU's

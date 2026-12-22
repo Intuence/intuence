@@ -409,6 +409,15 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         "One AI session wrote this tool and ran it; no person has reviewed these results."
     )?;
     writeln!(cx.out, "Control+C: {}", control_c_words(&cx.control_c))?;
+    // Which first row both pages must have depends on the package's version, which its own
+    // MANIFEST.txt gives (TASKS item 403). The results name both, so that a package of the wrong
+    // version is seen there even where every page is right for it.
+    let at = cx.unpacked("version")?;
+    let manifest = std::fs::read_to_string(at.folder.join("MANIFEST.txt")).unwrap_or_default();
+    let named = manifest_version(&manifest).unwrap_or_default();
+    cx.screens.expect_version(named);
+    let words = version_words(named, cx.screens.title());
+    writeln!(cx.out, "Version: {words}")?;
     let before = host_checks::snapshot(&host_checks::places());
     for &group in &run.groups {
         writeln!(cx.out, "== group {}", group.name())?;
@@ -2861,6 +2870,28 @@ fn describe_end(seen: &Seen) -> String {
     }
 }
 
+/// The version that a `MANIFEST.txt` gives in its first line, between the product's name and the
+/// build.
+fn manifest_version(text: &str) -> Option<&str> {
+    let named = text.lines().next()?.strip_prefix("# ")?;
+    let version = named.strip_prefix(PRODUCT)?.strip_prefix(' ')?;
+    Some(version.split_once(", build ")?.0)
+}
+
+/// What the results say of the version that the package names, and of the first row that both pages
+/// must have for it.
+fn version_words(version: &str, title: Option<&str>) -> String {
+    let named = if version.is_empty() {
+        "none in the first line of MANIFEST.txt".to_owned()
+    } else {
+        format!("{version}, from MANIFEST.txt")
+    };
+    match title {
+        Some(row) => format!("{named}. First row of both pages: {row:?}"),
+        None => format!("{named}. No first row is right, so every page fails"),
+    }
+}
+
 /// Where B5 changes one byte of `MANIFEST.txt`: the first digit of its first checksum line, so
 /// the line still reads as a checksum and the start file must name the file it is for. The lines
 /// before it are comments, which the start file does not read: a letter changed there changes
@@ -3412,6 +3443,33 @@ mod tests {
         );
         assert!(MANIFEST[at..].starts_with("a3da613e"));
         assert_eq!(manifest_flip("# comments only\n"), None);
+    }
+
+    #[test]
+    fn the_version_is_the_manifests_own() {
+        assert_eq!(manifest_version(MANIFEST), Some("0.1.0-dev"));
+        let after = MANIFEST.replace("0.1.0-dev", "0.1.0-alpha.1.dev");
+        assert_eq!(manifest_version(&after), Some("0.1.0-alpha.1.dev"));
+        assert_eq!(manifest_version(""), None);
+        assert_eq!(manifest_version("# Another System 0.1.0, build 0\n"), None);
+    }
+
+    /// TASKS item 403: the results name the version and the first row that is right for it, or say
+    /// that none is.
+    #[test]
+    fn the_results_say_which_first_row_is_right() {
+        assert_eq!(
+            version_words("0.1.0-alpha.1", Some("  A row")),
+            "0.1.0-alpha.1, from MANIFEST.txt. First row of both pages: \"  A row\""
+        );
+        assert_eq!(
+            version_words("0.1.0-alpha.2", None),
+            "0.1.0-alpha.2, from MANIFEST.txt. No first row is right, so every page fails"
+        );
+        assert_eq!(
+            version_words("", None),
+            "none in the first line of MANIFEST.txt. No first row is right, so every page fails"
+        );
     }
 
     /// The rows of a last page's two examples, as `screens::Last` holds them.

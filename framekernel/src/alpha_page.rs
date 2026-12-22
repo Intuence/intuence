@@ -12,7 +12,7 @@
 
 use core::fmt::{self, Write};
 
-use intuence_version::{BUILD, PUBLIC_NAME, VERSION};
+use intuence_version::{PUBLIC_NAME, STAGE, Stage, VERSION};
 
 use crate::bootproof::{Consequence, NOT_CHECKED, NOT_MEASURED, Proof, Tally};
 use crate::quota::Shortfall;
@@ -207,14 +207,25 @@ fn write_wrapped(page: &mut Page, next: &str, sentence: &Sentence) -> fmt::Resul
     Ok(())
 }
 
-/// The first row of both pages.
-fn title(page: &mut Page) -> fmt::Result {
+/// The longest version that the first row has room for in a build that is no alpha, with two blanks before it. The
+/// alpha's kernel is not compiled with a longer one (`crate::alpha`).
+pub const LONGEST_VERSION: usize = 33;
+
+/// The first row of both pages, in a build that is `stage`, of the version `version`: which alpha it is, or that it is
+/// none and its version (TASKS item 403).
+fn title(page: &mut Page, stage: Stage, version: &str) -> fmt::Result {
     /// Where its second part ends.
     const END: usize = 76;
-    const WHAT: &str = "A development snapshot";
-    write!(page, "  {PUBLIC_NAME} {VERSION}, build {BUILD}")?;
-    let gap = END.saturating_sub(page.column + WHAT.len());
-    writeln!(page, "{:gap$}{WHAT}\n", "")
+    write!(page, "  {PUBLIC_NAME}")?;
+    if let Some(words) = stage.title() {
+        write!(page, ", {words}")?;
+    }
+    let what = match stage {
+        Stage::Alpha(_) => "A development snapshot",
+        Stage::NotAnAlpha | Stage::Release => version,
+    };
+    let gap = END.saturating_sub(page.column + what.len());
+    writeln!(page, "{:gap$}{what}\n", "")
 }
 
 /// The rows of the progress, each with the proof it starts at.
@@ -269,7 +280,7 @@ const NOTE: usize = 41;
 ///
 /// None: a page takes whatever is written to it, and says so if it had no room ([`Page::lost`]).
 pub fn write_first(page: &mut Page, tally: Tally, known: Known) -> fmt::Result {
-    title(page)?;
+    title(page, STAGE, VERSION)?;
     page.write_str("  This is an early test version of a new operating system, not a product.\n")?;
     for limit in limits() {
         write_limit(page, limit)?;
@@ -910,7 +921,7 @@ fn write_last_as(
     give: GiveWay,
 ) -> fmt::Result {
     let expected_by = expected_by(tally, found, known);
-    title(page)?;
+    title(page, STAGE, VERSION)?;
     page.write_str("  RESULT: ")?;
     let mut sentence = Sentence::new();
     result(&mut sentence, tally, found, known)?;

@@ -2,10 +2,11 @@
 //! package at `2d89ec5a`): a piece of a picture of page 1, both pages as they were read, and the
 //! record's lines that the groups read. None holds a value of the computer it was made on (C6).
 //!
-//! One row is hand-made: row 5 of `fixtures/page1.txt`, page 1's limit line, was changed by hand
-//! to "Use it only in QEMU. It has never fully started elsewhere." for TASKS item 376, which
-//! changes that line on page 1 and on the screens' page. It stays hand-made until report 9's real
-//! run replaces it with the row as it was read.
+//! Some rows are hand-made. Row 1 of `page1.txt`, `page2.txt` and `page2-one-letter.txt` was
+//! changed by hand to Alpha 1's for TASKS item 403. Row 5 of `fixtures/page1.txt`, page 1's limit
+//! line, was changed by hand to "Use it only in QEMU. It has never fully started elsewhere." for
+//! TASKS item 376, which changes that line on page 1 and on the screens' page. They stay hand-made
+//! until a later real run replaces them with the rows as they were read.
 
 use alpha_qa::letters::Letters;
 use alpha_qa::ppm;

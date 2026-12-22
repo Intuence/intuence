@@ -72,7 +72,6 @@ impl Stage {
     }
 
     /// Its words in the title: `Alpha 1`, or `not an alpha`, which says nothing of the version. A release has none yet.
-    /// Nothing but this crate's test uses them until TASKS item 403 puts them in the title.
     #[must_use]
     pub const fn title(self) -> Option<Words> {
         self.words("Alpha ", "not an alpha")

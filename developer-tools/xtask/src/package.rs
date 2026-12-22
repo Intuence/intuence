@@ -133,13 +133,23 @@ impl Package {
 
 /// What the package's start files say of this build.
 pub(crate) fn texts() -> Texts {
+    texts_of(intuence_version::STAGE, intuence_version::VERSION)
+}
+
+/// What the package's start files say of a build that is `stage`, of the version `version`: which alpha it is, or that
+/// it is none, with the version behind it. Only an alpha's calls itself a development snapshot in a start's first row,
+/// as only an alpha's page does (TASKS item 403).
+fn texts_of(stage: Stage, version: &str) -> Texts {
     Texts {
         name: PRODUCT.into(),
-        version: format!(
-            "{}, build {}",
-            intuence_version::VERSION,
-            intuence_version::BUILD
-        ),
+        version: match stage.title() {
+            Some(words) => format!("{words} ({version})"),
+            None => version.into(),
+        },
+        snapshot: match stage {
+            Stage::Alpha(_) => ", a development snapshot".into(),
+            Stage::NotAnAlpha | Stage::Release => String::new(),
+        },
         // The ones the first page has, so that the two cannot differ.
         limits: framekernel::alpha_page::limits()
             .map(String::from)
@@ -750,14 +760,7 @@ mod tests {
         }
         let mut lines = text.lines();
         let title = lines.next().expect("a title");
-        assert_eq!(
-            title,
-            format!(
-                "{PRODUCT} {}, build {}",
-                intuence_version::VERSION,
-                intuence_version::BUILD
-            )
-        );
+        assert_eq!(title, format!("{PRODUCT}, {}", texts().version));
         let snapshot = lines.next().expect("a second line");
         assert_eq!(snapshot, "A development snapshot, not for publication");
         let width = title.chars().count().max(snapshot.chars().count());
@@ -767,6 +770,38 @@ mod tests {
         let wide = format!("x\n{}\ny", "a".repeat(81));
         assert_eq!(too_wide(&wide), ["a".repeat(81)]);
         assert!(too_wide(&"\u{e9}".repeat(80)).is_empty());
+    }
+
+    /// TASKS item 403: the first row of START-HERE.txt and of both start files, for Alpha 1 and for the build after it,
+    /// word for word as the Founder session accepted them.
+    #[test]
+    fn the_first_rows_say_which_alpha_it_is_or_that_it_is_none() {
+        for (version, start_here, start) in [
+            (
+                "0.1.0-alpha.1",
+                "Intuence Operating System, Alpha 1 (0.1.0-alpha.1)",
+                "Intuence Operating System, Alpha 1 (0.1.0-alpha.1), a development snapshot",
+            ),
+            (
+                "0.1.0-alpha.1.dev",
+                "Intuence Operating System, not an alpha (0.1.0-alpha.1.dev)",
+                "Intuence Operating System, not an alpha (0.1.0-alpha.1.dev)",
+            ),
+        ] {
+            let (_, pre) = version.split_once('-').expect("a pre-release text");
+            let files = alpha_package::launcher::write(&texts_of(Stage::of(pre), version));
+            let text = |name: &str| {
+                let file = files.iter().find(|file| file.name == name).expect(name);
+                String::from_utf8(file.bytes.clone()).expect("UTF-8")
+            };
+            assert_eq!(text("START-HERE.txt").lines().next(), Some(start_here));
+            for (name, row) in [
+                ("start.sh", format!("\nsay \"{start}\" \"\"\n")),
+                ("start.cmd", format!("\r\necho {start}\r\n")),
+            ] {
+                assert_eq!(text(name).matches(&row).count(), 1, "{name}: {row:?}");
+            }
+        }
     }
 
     /// TASKS item 338: every boot fails on each stop line, so no start that passes has one, and each is a word that

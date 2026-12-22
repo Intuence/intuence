@@ -1,4 +1,4 @@
-@NAME@ @VERSION@
+@NAME@, @VERSION@
 A development snapshot, not for publication
 @RULE@
 

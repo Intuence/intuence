@@ -243,7 +243,10 @@ mod tests {
     #[test]
     fn the_table_has_what_the_pages_need() {
         let letters = letters();
-        for letter in "Intuence Operating System 0.1.0-dev, build 0 .X? RESULT: 86 of 87".chars() {
+        for letter in "Intuence Operating System, Alpha 1 A development snapshot, not an alpha \
+                       0.1.0-alpha.1.dev .X? RESULT: 86 of 87"
+            .chars()
+        {
             assert!(letters.glyph(letter).is_some(), "{letter:?}");
         }
         assert!(letters.glyph('j').is_some());

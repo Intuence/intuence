@@ -9,7 +9,7 @@ An alpha is one package of Intuence Operating System that a tester starts. This 
 | Alpha | What you can do with it | What has to come first | State |
 |---|---|---|---|
 | [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |
-| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | The last four changes, then the tests | **Being built** |
+| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | The last three changes, then the tests | **Being built** |
 | [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | Starting a signed program from a file; one design for text and controls | Planned |
 | [**3**](#alpha-3-the-first-controls) | Move between a label, a button and a text field by keyboard, and edit text | The same design as for Alpha 2 | Planned |
 | [**4**](#alpha-4-it-installs-onto-a-virtual-disk) | Install it onto a virtual disk, and start it from that disk | A design for what runs outside the kernel, and for how a driver runs | Planned |
@@ -85,14 +85,14 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - **The testers' guide says plainly** what full screen looks like on a wide display (item 387).
 - **One check says what it saw,** and not only that it ran (item 381).
 - **It is built with Rust 1.100.1** (item 372).
+- **On a slow computer, fewer starts should report a fault that is only the computer's slowness** (item 394). So far, only our own tests with planted faults have shown it: no slow computer has used it yet.
 - **Two small parts of the kernel have mathematical proofs,** with a tool called Verus: how it keeps track of free memory, and how it checks a program's handles (items 149 and 382). The proofs are about the source code, and they change nothing in the build.
 
 **Still to land, in this order:**
 
-1. **On a slow computer,** fewer starts report a fault that is only the computer's slowness (item 394).
-2. **QEMU 11.2** becomes the version that the tests are written against (item 379).
-3. **On Windows,** the texts that name Ctrl+C say what happens after it (item 400).
-4. **The package's folder** says in its name which alpha it is (item 393).
+1. **QEMU 11.2** becomes the version that the tests are written against (item 379).
+2. **On Windows,** the texts that name Ctrl+C say what happens after it (item 400).
+3. **The package's folder** says in its name which alpha it is (item 393).
 
 **Then the three tests below,** on the finished file. This time QA also measures the test it could not run for Alpha 0, and a person tries the pointer and the window's close button.
 
@@ -100,6 +100,8 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 
 - In a terminal 80 columns wide or narrower, some of the start file's lines wrap in the middle of a word (item 391).
 - If the boot loader refuses to start the system, its words are tested in the log, but no test has taken a picture of that screen since its lines were changed (the rest of item 386).
+
+**One more limit, with no date yet:** on a slow computer, three checks can end as "not measured": scheduler weights, wait timing and CPU accounting. The start says so, and it never counts as a pass (item 411).
 
 ## Alpha 2: you type, and a program shows it
 

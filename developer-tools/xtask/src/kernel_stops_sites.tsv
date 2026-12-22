@@ -365,22 +365,27 @@ release	_RNvNt14intuence_frame5iommu12bring_up_all	25	call r12	dd38372f9ed036bf	
 release	_RNvNt14intuence_frame5iommu12report_range	0	call rax	1ac87ec3489f5163	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame5stack5enter	0	jmp qword ptr [rcx + 0x20]	c2345d1bf5b38f6f	closure@5stack6run_on	-	-	-	ov:Confirmed-stack-call-run field-of[field-of[address-of [rbp - 0x18]]+0x8]+0x20 | field-of[field-of[address-of [rbp - 0x28]]+0x8]+0x20
 release	_RNvNt14intuence_frame5stack7reclaim	0	call r14	1a945cdcb76f9cf6	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt14intuence_frame5timer4init	0	call qword ptr [rbx + 0x28]	0ed51ea3d4d67eae	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=2adaa87f0c04be37	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame5timer4init	1	call qword ptr [rbx + 0x28]	0ed51ea3d4d67eae	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=2adaa87f0c04be37	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame5timer4init	2	call rax	0ed51ea3d4d67eae	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=2adaa87f0c04be37	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame5timer4init	3	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	4	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	5	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	6	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	7	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	8	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	9	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	10	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	11	call rcx	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	12	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	13	call rcx	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	14	call r13	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-release	_RNvNt14intuence_frame5timer4init	15	call r13	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
+release	_RNvNt14intuence_frame5timer4init	0	call qword ptr [rbx + 0x28]	c0d3ecd635b64e93	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=2adaa87f0c04be37	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame5timer4init	1	call qword ptr [rbx + 0x28]	c0d3ecd635b64e93	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=2adaa87f0c04be37	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame5timer4init	2	call rax	c0d3ecd635b64e93	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=2adaa87f0c04be37	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame5timer4init	3	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	4	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	5	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	6	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	7	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	8	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	9	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	10	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	11	call rcx	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	12	call r14	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	13	call r9	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	14	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	15	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	16	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	17	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	18	call rcx	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	19	call r14	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+release	_RNvNt14intuence_frame5timer4init	20	call r14	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
 release	_RNvNt14intuence_frame6percpu12size_per_cpu	0	call r12	8455291034578b53	exact	-	0x10	-	per-offset field-of[object 0x293888]+0x10
 release	_RNvNt14intuence_frame6percpu12size_per_cpu	1	call r12	8455291034578b53	exact	-	0x10	-	per-offset field-of[object 0x294a50]+0x10
 release	_RNvNt4core3fmt5write	0	call qword ptr [rbp - 0x58]	573eecd12e097edd	fmt	-	-	-	ov:F-fmt field-of[escaped-slot [rbp-56]]+0x18
@@ -412,7 +417,7 @@ release	_RNvXs4_Nt11framekernel4portNtB5_10PortHandleNtNtNt4core3ops4drop4Drop4d
 release	_RNvXs5_Nt14intuence_frame5timerNtB5_11PeriodShortNtNt4core3fmt7Display3fmt	0	jmp qword ptr [rax + 0x18]	3c3bb070f4f0db60	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 release	_RNvXs8_Nt14intuence_frame4apicNtB5_9CountLineNtNt4core3fmt7Display3fmt	0	call qword ptr [rbx + 0x18]	553fe0b1a4461c92	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 release	_RNvXs8_Nt14intuence_frame4apicNtB5_9CountLineNtNt4core3fmt7Display3fmt	1	call qword ptr [rbx + 0x18]	553fe0b1a4461c92	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
-release	_RNvXs9_Nt14intuence_frame4apicNtB5_8LateLineNtNt4core3fmt7Display3fmt	0	call qword ptr [r14 + 0x18]	be8e8338fd1d9b8b	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
+release	_RNvXsd_Nt14intuence_frame4apicNtB5_8LateLineNtNt4core3fmt7Display3fmt	0	call qword ptr [r14 + 0x18]	be8e8338fd1d9b8b	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 release	_RNvXs_Nt14intuence_frame3mcaNtB4_17FatalMachineCheckNtNt4core3fmt7Display3fmt	0	call qword ptr [rbx + 0x18]	2dc59a4119eefbc6	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 release	_RNvXs_NtNt4core5panic10panic_infoNtB4_9PanicInfoNtNtB8_3fmt7Display3fmt	0	call r13	5349767e02ab6bc0	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 release	_RNvXs_NtNt4core5panic10panic_infoNtB4_9PanicInfoNtNtB8_3fmt7Display3fmt	1	call r13	5349767e02ab6bc0	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
@@ -710,19 +715,24 @@ alpha	_RNvNt14intuence_frame5iommu12bring_up_all	9	call qword ptr [rip ]	dd38372
 alpha	_RNvNt14intuence_frame5iommu12report_range	0	call rax	1ac87ec3489f5163	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame5stack5enter	0	jmp qword ptr [rcx + 0x20]	c2345d1bf5b38f6f	closure@5stack6run_on	-	-	-	ov:Confirmed-stack-call-run field-of[field-of[address-of [rbp - 0x18]]+0x8]+0x20 | field-of[field-of[address-of [rbp - 0x28]]+0x8]+0x20
 alpha	_RNvNt14intuence_frame5stack7reclaim	0	call r14	1a945cdcb76f9cf6	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt14intuence_frame5timer4init	10	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	11	call rcx	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	12	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	13	call rcx	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	14	call r13	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	15	call r13	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	3	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	4	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	5	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	6	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	7	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	8	call r15	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
-alpha	_RNvNt14intuence_frame5timer4init	9	call qword ptr [rbp - 0xd8]	0ed51ea3d4d67eae	coarse	-	-	-	coarse escaped-slot [rbp-216]
+alpha	_RNvNt14intuence_frame5timer4init	10	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	11	call rcx	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	12	call r14	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	13	call r9	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	14	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	15	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	16	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	17	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	18	call rcx	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	19	call r14	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	20	call r14	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	3	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	4	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	5	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	6	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	7	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	8	call r15	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
+alpha	_RNvNt14intuence_frame5timer4init	9	call qword ptr [rbp - 0x58]	c0d3ecd635b64e93	coarse	-	-	-	coarse escaped-slot [rbp-88]
 alpha	_RNvNt14intuence_frame6percpu12size_per_cpu	0	call r12	8455291034578b53	exact	-	0x10	-	per-offset field-of[object 0x293888]+0x10
 alpha	_RNvNt14intuence_frame6percpu12size_per_cpu	1	call r12	8455291034578b53	exact	-	0x10	-	per-offset field-of[object 0x294a50]+0x10
 alpha	_RNvNt15intuence_random5drive10start_root	0	call r15	fcfcbb65fddf3440	random	_RNvXs1_Nt14intuence_frame6randomNtB5_6KernelNtNt15intuence_random5drive8Platform4step	-	-	ov:R-random exact _RNvXs1_NtCsdzbVPcqnQhX_14intuence_frame6randomNtB5_6KernelNtNtCs9IKgvSvs6Bz_15intuence_random5drive8Platform4step
@@ -814,7 +824,7 @@ alpha	_RNvXs4_Nt11framekernel4portNtB5_10PortHandleNtNtNt4core3ops4drop4Drop4dro
 alpha	_RNvXs5_Nt14intuence_frame5timerNtB5_11PeriodShortNtNt4core3fmt7Display3fmt	0	jmp qword ptr [rax + 0x18]	3c3bb070f4f0db60	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 alpha	_RNvXs8_Nt14intuence_frame4apicNtB5_9CountLineNtNt4core3fmt7Display3fmt	0	call qword ptr [rbx + 0x18]	553fe0b1a4461c92	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 alpha	_RNvXs8_Nt14intuence_frame4apicNtB5_9CountLineNtNt4core3fmt7Display3fmt	1	call qword ptr [rbx + 0x18]	553fe0b1a4461c92	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
-alpha	_RNvXs9_Nt14intuence_frame4apicNtB5_8LateLineNtNt4core3fmt7Display3fmt	0	call qword ptr [r14 + 0x18]	be8e8338fd1d9b8b	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
+alpha	_RNvXsd_Nt14intuence_frame4apicNtB5_8LateLineNtNt4core3fmt7Display3fmt	0	call qword ptr [r14 + 0x18]	be8e8338fd1d9b8b	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 alpha	_RNvXs_Nt14intuence_frame3mcaNtB4_17FatalMachineCheckNtNt4core3fmt7Display3fmt	0	call qword ptr [rbx + 0x18]	2dc59a4119eefbc6	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 alpha	_RNvXs_NtNt4core5panic10panic_infoNtB4_9PanicInfoNtNtB8_3fmt7Display3fmt	0	call r13	5349767e02ab6bc0	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
 alpha	_RNvXs_NtNt4core5panic10panic_infoNtB4_9PanicInfoNtNtB8_3fmt7Display3fmt	1	call r13	5349767e02ab6bc0	fmt	-	-	-	ov:Confirmed-fmt-buf field-of[field-of[argument rsi]+0x8]+0x18
@@ -834,9 +844,9 @@ alpha	_RNvNt11framekernel7console6finish	1	call qword ptr [rbp - 0x90]	4f06ade2a
 alpha	_RNvNt14intuence_frame3smp5start	1	call qword ptr [r15 + 0x28]	9cc93af071b3de36	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	0	call r12	dd38372f9ed036bf	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	1	call r12	dd38372f9ed036bf	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame5timer4init	0	call qword ptr [rbx + 0x28]	0ed51ea3d4d67eae	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame5timer4init	1	call qword ptr [rbx + 0x28]	0ed51ea3d4d67eae	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame5timer4init	2	call rax	0ed51ea3d4d67eae	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame5timer4init	0	call qword ptr [rbx + 0x28]	c0d3ecd635b64e93	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame5timer4init	1	call qword ptr [rbx + 0x28]	c0d3ecd635b64e93	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame5timer4init	2	call rax	c0d3ecd635b64e93	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
 alpha	_RNvXs_NtNt4core3ops5rangeINtB4_5RangejENtNtB8_3fmt5Debug3fmtB8_	0	call qword ptr [rax + 0x18]	807e73fdd96026b9	fmt	-	-	-	alpha: Confirmed-fmt-buf by its shape (piece 1's alpha reading: Range<usize>'s Debug::fmt, the Formatter's buf through [f+8], slot 0x18).
 alpha	_RNvXsj_Nt4core3fmtcNtB5_5Debug3fmt	0	call r15	3366cb503307160e	fmt	-	-	-	alpha: F-fmt, a site in core::fmt (piece 1's alpha reading; Range<usize>'s Debug::fmt is the Confirmed-fmt-buf shape).
 alpha	_RNvXsj_Nt4core3fmtcNtB5_5Debug3fmt	1	call r15	3366cb503307160e	fmt	-	-	-	alpha: F-fmt, a site in core::fmt (piece 1's alpha reading; Range<usize>'s Debug::fmt is the Confirmed-fmt-buf shape).

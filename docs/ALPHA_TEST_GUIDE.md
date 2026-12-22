@@ -128,9 +128,9 @@ If the first window says under the result that your computer was probably busy o
 
 **On a slow computer, or on one that is itself a virtual machine,** three things can come from the computer and not from a fault in the system:
 
-- **"APIC timer is wrong"** in the first window: the system found its timer far too slow each time it measured it, and stopped rather than trust it.
+- **"APIC timer is wrong"** in the first window: the system found its timer far too slow each time it measured it, or got no answer from it, and stopped rather than trust it.
 - **`FAILED: scheduler weights`** on the last page: the system measured how fairly it shares out the processor just after the computer had paused.
-- **`NOT MEASURED:`** on the last page, with a check's name such as "wait timing" or "CPU accounting": the computer had too much else to do at the time to measure that check. That is no failure.
+- **`NOT MEASURED:`** on the last page, with a check's name such as "scheduler weights", "wait timing" or "CPU accounting": the computer had too much else to do at the time to measure that check. That is no failure.
 
 In each case, close other programs and start it again first, even where the last page asks you to report it: each start is a new one. [Report it](#report-a-fault) only if the same comes back, and keep `intuence-log.txt` for that.
 

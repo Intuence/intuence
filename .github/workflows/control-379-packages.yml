@@ -1,0 +1,82 @@
+# TASKS item 379's CONTROL on what QEMU 11.2.0's build takes from outside its archive, on a control branch only, never
+# merged (its plan t379-own-qemu-plan-addition-v2, under owner item 440 and SF-49). Three questions, before the pin moves:
+#   - which of Ubuntu's package files give setuptools and wheel to the build on a Mac, and what are their figures?
+#   - does the cut, and the build in it, work on ubuntu-26.04 as it did on ubuntu-24.04 in run 50995317413?
+#   - do the pin's two new scripts, the cut and the list of inputs, work on both images, and can each say no?
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It publishes nothing and keeps
+# nothing: the jobs' logs are the record. It boots nothing. No job waits for another, so each answers by itself.
+name: TASKS 379 packages control (never merge)
+
+on:
+  push:
+    branches: [ci-control/t379-packages]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-379-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by a tee.
+    shell: bash
+
+jobs:
+  packages:
+    name: Ubuntu's setuptools and wheel, for the build on a Mac
+    # Ubuntu 24.04 has Python 3.12, as the Mac's copy is.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the figures, get each file once, and build with them alone
+        run: bash .github/ci/control-379-packages.sh
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  no-network:
+    name: the build with nothing fetched, on ubuntu-26.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      # The archive whose signature passed in run 50995317413, where this same script passed on ubuntu-24.04.
+      SIGNED_SHA256: baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ubuntu-24.04 has both already. Without them this image could fail for a reason that is not the cut.
+      - name: Install setuptools and wheel from Ubuntu
+        run: |
+          bash .github/ci/apt-ubuntu.sh update
+          bash .github/ci/apt-ubuntu.sh install -y python3-setuptools python3-wheel
+      - name: Build it in a network namespace of its own
+        run: bash .github/ci/control-379-no-network.sh
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  as-pinned:
+    name: the build as the pin's change would make it, on ${{ matrix.image }}
+    runs-on: ${{ matrix.image }}
+    strategy:
+      # Each image answers by itself.
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, ubuntu-26.04]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build it in the cut, and list what it took from outside
+        run: bash .github/ci/control-379-as-pinned.sh
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

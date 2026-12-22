@@ -32,6 +32,8 @@ on:
       - .github/ci/install-qemu-windows.sh
       - .github/ci/install-rust.sh
       - .github/ci/package-test.sh
+      - .github/ci/qemu-inputs.sh
+      - .github/ci/qemu-no-network.sh
       - .github/workflows/package.yml
       - Cargo.lock
       - Cargo.toml
@@ -99,6 +101,8 @@ on:
       - .github/ci/install-qemu-windows.sh
       - .github/ci/install-rust.sh
       - .github/ci/package-test.sh
+      - .github/ci/qemu-inputs.sh
+      - .github/ci/qemu-no-network.sh
       - .github/workflows/package.yml
       - Cargo.lock
       - Cargo.toml

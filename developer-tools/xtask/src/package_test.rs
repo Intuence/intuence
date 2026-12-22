@@ -799,8 +799,8 @@ fn store_name() -> String {
 }
 
 /// Whether the start file's line in [`FIRMWARE_VARIABLES_FROM`], `took`, names the template of QEMU's own build of its
-/// firmware, `edk2-i386-vars.fd`, as Homebrew's, QEMU's Windows installer's and CI's pinned build have it, and not
-/// another firmware's, as Ubuntu's `ovmf` has `OVMF_VARS_4M.fd` (TASKS item 389).
+/// firmware, `edk2-i386-vars.fd`, and not another firmware's, as Ubuntu's `ovmf` has `OVMF_VARS_4M.fd`. QEMU 11.1's
+/// builds have that file, Homebrew's among them. CI's pinned 11.2.0 has none (TASKS items 389 and 379).
 fn qemus_own_template(took: &str) -> bool {
     took.strip_prefix(QEMUS_TEMPLATE) == Some(launcher::QEMUS_FIRMWARE[1])
 }
@@ -1947,10 +1947,10 @@ impl Tester<'_> {
     /// all.
     ///
     /// **Which firmware must start from it** (decided before any run, the Founder session's word): QEMU's own build of
-    /// its firmware, whose template is `edk2-i386-vars.fd` (Homebrew's, QEMU's Windows installer's, CI's pinned build),
-    /// or a QEMU with no template at all, whose starts take the store already. Where `first` took another firmware's
-    /// template, as on Ubuntu with its `ovmf`, the starts are **reporting only**: no tester's start pairs that firmware
-    /// with the package's store, since its own template is there, so what they come to is said and fails nothing.
+    /// its firmware, whose template is `edk2-i386-vars.fd` (as in QEMU 11.1's builds), or a QEMU with no template at
+    /// all, as CI's pinned 11.2.0, whose starts take the store already. Where `first` took another firmware's template,
+    /// as on Ubuntu with its `ovmf`, the starts are **reporting only**: no tester's start pairs that firmware with the
+    /// package's store, since its own template is there, so what they come to is said and fails nothing.
     ///
     /// Afterwards, and only then, the package's store must be as it was packaged, QEMU 11.1.3's own template by its
     /// SHA-256 ([`contents::STORE_SHA256`]): after the starts, so that a store changed on purpose is caught by a start

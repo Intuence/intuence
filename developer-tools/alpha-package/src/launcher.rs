@@ -14,7 +14,7 @@ use crate::machine::{self, Processor};
 use crate::zip::Entry;
 
 /// The QEMU versions the package is tested with, as the texts say them.
-pub const TESTED: &str = "11.1.3";
+pub const TESTED: &str = "11.2.0";
 
 /// Where else than in the person's `PATH` QEMU is looked for: Homebrew's two folders, and
 /// MacPorts'. A window opened by a double-click may know none of them.

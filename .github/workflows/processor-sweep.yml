@@ -13,13 +13,16 @@ on:
   schedule:
     - cron: '17 3 * * 1'
   workflow_dispatch:
-  # A change to this file, or to the scripts that install QEMU for it (install-qemu.sh, and the
-  # apt-ubuntu.sh that reads Ubuntu's package sources for it, TASKS item 361), proves itself on a
-  # short sweep, with one boot on each processor.
+  # A change to this file, or to the scripts that install QEMU for it, proves itself on a short
+  # sweep, with one boot on each processor. The scripts are install-qemu.sh, the apt-ubuntu.sh that
+  # reads Ubuntu's package sources for it (TASKS item 361), and the two that keep its build off the
+  # network and print what it took from outside (TASKS item 379).
   pull_request:
     paths:
       - .github/ci/apt-ubuntu.sh
       - .github/ci/install-qemu.sh
+      - .github/ci/qemu-inputs.sh
+      - .github/ci/qemu-no-network.sh
       - .github/workflows/processor-sweep.yml
 
 permissions:

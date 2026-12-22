@@ -385,7 +385,13 @@ fn every_machine_has_the_settings_its_child_s_environment_gave() {
         }
         same_as_before(person, &crate::matrix_runs(&base, &counts), &old);
 
-        let old = [("max,vendor=GenuineIntel", "leaf 1Fh"), ("max", "leaf 0Bh")]
+        // Not as before TASKS item 379: on the software processor, the second model's highest CPUID leaf is set.
+        let other = if base.accel == Accel::Kvm {
+            "max"
+        } else {
+            "max,level=0xd"
+        };
+        let old = [("max,vendor=GenuineIntel", "leaf 1Fh"), (other, "leaf 0Bh")]
             .map(|(model, leaf)| {
                 (
                     v(&[(TOPOLOGY, "x2apic"), (CPU, model)]),

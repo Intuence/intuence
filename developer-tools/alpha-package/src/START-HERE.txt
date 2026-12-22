@@ -75,6 +75,9 @@ How to start it
   start.cmd --headless       on Windows, without a window.
   Without a window, the result in the terminal says whether a failure is
   expected, in the last page's own words.
+  On Windows, to leave such a start before it ends, press Ctrl+C. Windows may
+  then ask you to confirm, for example "Terminate batch job (Y/N)?". It may ask
+  more than once. Each time, type the letter for Yes and press Enter.
 
 What it does on your computer
   * It needs no administrator rights. On macOS and Linux it refuses to run with

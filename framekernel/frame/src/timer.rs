@@ -18,7 +18,9 @@
 //!    run a stall made slow, or with no pair of count reads that decides, is measured again, up to
 //!    [`PROOF_ATTEMPTS`] runs ([`apic::tick_verdict`]). Under a hypervisor a run whose count is right
 //!    and whose interrupts came late is measured again too, and the last one passes
-//!    ([`apic::hosted_verdict`]; TASKS item 266);
+//!    ([`apic::hosted_verdict`]; TASKS item 266). There, on a host the boot has seen to be slow, such a
+//!    run is kept, and stands for a later one that comes short or whose count decides nothing
+//!    ([`apic::good_run_stands`]; TASKS item 394);
 //! 5. mask the timer again: nothing schedules on it yet (M3).
 
 use core::fmt::Write;
@@ -27,8 +29,9 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::acpi;
 use crate::apic::{
-    self, AfterRun, Calibration, CalibrationWindow, IA32_APIC_BASE, LateLine, Measured,
-    SPURIOUS_VECTOR, TIMER_VECTOR, TickRun, TimerMode, WindowLength, X2APIC_ID, X2APIC_LVT_TIMER,
+    self, AfterRun, Calibration, CalibrationWindow, ChangedLine, EarlierLine, GoodRun,
+    IA32_APIC_BASE, LateLine, LaterRun, Measured, SPURIOUS_VECTOR, SlowHost, StartedAgainLine,
+    TIMER_VECTOR, Then, TickRun, TickVerdict, TimerMode, WindowLength, X2APIC_ID, X2APIC_LVT_TIMER,
     X2APIC_SVR, X2APIC_TIMER_CURRENT, X2APIC_TIMER_DIVIDE, X2APIC_TIMER_INITIAL, X2APIC_VERSION,
 };
 use crate::clock;
@@ -53,8 +56,11 @@ const PROOF_ATTEMPTS: u32 = 4;
 /// The most a run of the proof may take.
 const PROOF_SECONDS: u64 = 2;
 // The count's figures line stays under 160 bytes only while a run's number has one digit
-// (`apic::CountFigures::line`).
+// (`apic::CountFigures::line`), and so does a run's that an earlier one stands for
+// (`apic::EarlierLine`).
 const _: () = assert!(PROOF_ATTEMPTS < 10);
+// A run comes short only if it took fewer than all.
+const _: () = assert!((apic::SHORT_RUN_LEAST as u64) < PROOF_TICKS);
 /// APIC timer divisor during calibration and afterwards.
 const DIVISOR: u32 = 16;
 /// How long, in TSC ticks, one calibration window may take before its reference is given up
@@ -540,9 +546,10 @@ static PERIOD: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::ne
 
 /// The boot processor's timer as [`init`]'s timed proof ran it: its initial count, divide
 /// configuration and LVT entry, read from its registers in the run that passed, before the timer
-/// was stopped. What every processor's timer must read back as in the preemption proof (TASKS
-/// item 66, the addendum review's T66-R14: read from the timed run, not rebuilt from
-/// [`PERIOD`]). Zero until the proof passes.
+/// was stopped. That run is the last, or the good one before it that the proof passed on
+/// ([`AfterRun::PassEarlier`]; TASKS item 394). What every processor's timer must read back as in the
+/// preemption proof (TASKS item 66, the addendum review's T66-R14: read from the timed run, not rebuilt
+/// from [`PERIOD`]). Zero until the proof passes.
 static TIMED: [core::sync::atomic::AtomicU64; 3] =
     [const { core::sync::atomic::AtomicU64::new(0) }; 3];
 
@@ -599,8 +606,10 @@ static CALIBRATED_AGAINST: AtomicU8 = AtomicU8::new(0);
 
 /// Whether this boot has shown, by a measure of its own, that its host was slow (TASKS item 278): a run of the
 /// APIC timer's proof measured again (disturbed, or [`apic::LATE_WORDS`]) or passed late, here, or a scheduler
-/// window that stalled and was run again (`sched::prove` in the kernel). Both come before the timed-wait proof,
-/// which may end "not measured" only after such a sign. The sign itself passes and fails nothing.
+/// window that stalled and was run again (`sched::prove` in the kernel). Both come before the scheduler's weights
+/// and the timed waits, which may end "not measured" only after such a sign. The timer's own proof reads it before
+/// each run it judges, since nothing sets it earlier (TASKS item 394). The sign itself passes and fails nothing,
+/// and a run that a stall spoilt sets it as a late one does: it does not say that any run was good.
 static SLOW_HOST: AtomicBool = AtomicBool::new(false);
 
 /// Records a sign that the host was slow ([`SLOW_HOST`]).
@@ -764,11 +773,13 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
     // reads that decides, or whose delivery a stall made slow, and only such a run, is measured
     // again against the same bounds (`apic::tick_verdict`). Under a hypervisor a run whose count
     // is right and whose interrupts came late is measured again too, and the last one passes, in
-    // words of its own (`apic::hosted_verdict`, `apic::after_run`; TASKS item 266).
+    // words of its own (`apic::hosted_verdict`, `apic::after_run`; TASKS item 266). The most recent such
+    // run is kept, and can stand for a later one that says nothing (`apic::good_run_stands`; TASKS item
+    // 394).
     let period = tsc_hz / HZ;
     let micros = |ticks: u64| ticks.saturating_mul(1_000_000) / tsc_hz.max(1);
     let expected = PROOF_TICKS * 1_000_000 / HZ;
-    let late_line = |run: TickRun, number: u32, passes: bool, seen: &PeriodSeen| LateLine {
+    let late_line = |run: TickRun, number: u32, passes: bool, ppm: Option<u64>| LateLine {
         run,
         number,
         of: PROOF_ATTEMPTS,
@@ -777,23 +788,51 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
         hz: HZ,
         tsc_hz,
         // A late run has a decided period: without one it is not judged late.
-        ppm: seen.ppm.unwrap_or(0),
+        ppm: ppm.unwrap_or(0),
+    };
+    let limit = tsc_hz.saturating_mul(PROOF_SECONDS);
+    let earlier_line = |later: &LaterRun, number: u32, ppm: Option<u64>, then: Then| EarlierLine {
+        run: later.run,
+        within: later.within,
+        number,
+        of: PROOF_ATTEMPTS,
+        ticks: PROOF_TICKS,
+        hz: HZ,
+        limit,
+        tsc_hz,
+        ppm,
+        then,
     };
     let mut stamps = [0u64; PROOF_TICKS as usize];
     // How each count read's TSC readings are fenced, chosen once (TASKS item 78, Q7).
     let fence = cpu::TscFence::detect();
     let leaf1 = cpu::cpuid(1);
     let hosted = Signature::new(cpu::cpuid(0), leaf1[0], leaf1[2]).hosted;
-    let limit = tsc_hz.saturating_mul(PROOF_SECONDS);
     let mut attempts = 0;
-    let (run, after, seen_period, timed, lasted) = loop {
+    let mut good: Option<GoodRun> = None;
+    let (later, after, seen_period, timed, lasted) = loop {
         attempts += 1;
         let timed = take_ticks(&lapic, fence, count, tsc_hz, limit, &mut stamps);
         let seen = stamps.get(..timed.taken).unwrap_or(&[]);
         let run = apic::judge_ticks(timed.start, seen, PROOF_TICKS as usize, period);
         let rate = apic::judge_period(timed.sample, period);
         let verdict = apic::hosted_verdict(&run, rate, hosted, limit);
-        let after = apic::after_run(&run, verdict, attempts == PROOF_ATTEMPTS);
+        // The sign of a slow host is read here, before this run is judged. Before the proof began nothing
+        // could have set it. It is asked beside the good run and not in its place, since a stalled run sets
+        // it too (TASKS item 394).
+        let host = SlowHost {
+            hosted,
+            seen: slow_host_seen(),
+        };
+        let later = LaterRun {
+            run,
+            within: apic::within(timed.start, seen, limit),
+            early: apic::too_early(run.elapsed, seen.len(), period),
+            rate,
+            registers: timed.registers,
+        };
+        let stands = apic::good_run_stands(host, good.as_ref(), &later, PROOF_TICKS as usize);
+        let after = apic::after_run(&run, verdict, attempts == PROOF_ATTEMPTS, stands);
         let seen_period = PeriodSeen {
             ppm: timed.sample.map(|sample| sample.ppm_of(period)),
             tries: timed.tries,
@@ -805,23 +844,49 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
         // timed-wait proof reads (TASKS item 278).
         if matches!(
             after,
-            AfterRun::Again | AfterRun::AgainLate | AfterRun::PassLate
+            AfterRun::Again
+                | AfterRun::AgainLate
+                | AfterRun::AgainWaived
+                | AfterRun::PassLate
+                | AfterRun::PassEarlier
         ) {
             saw_slow_host();
         }
-        if !matches!(after, AfterRun::Again | AfterRun::AgainLate) {
+        if !matches!(
+            after,
+            AfterRun::Again | AfterRun::AgainLate | AfterRun::AgainWaived
+        ) {
             // A short run lasted until its limit, not until its last interrupt.
             let lasted = if (timed.taken as u64) < PROOF_TICKS {
                 timed.end.wrapping_sub(timed.start)
             } else {
                 run.elapsed
             };
-            break (run, after, seen_period, timed, lasted);
+            break (later, after, seen_period, timed, lasted);
+        }
+        // The good run a later one may need, with the registers it ran with: the most recent, whether or
+        // not a stall explains why it was late.
+        if verdict == TickVerdict::Late {
+            good = Some(GoodRun {
+                run,
+                number: attempts,
+                ppm: seen_period.ppm.unwrap_or(0),
+                registers: timed.registers,
+            });
         }
         // In words that our own boot tests fail on: without a hypervisor, and before TASKS item 266,
         // this run ends the boot.
         if after == AfterRun::AgainLate {
-            let _ = writeln!(com1, "{}", late_line(run, attempts, false, &seen_period));
+            let _ = writeln!(com1, "{}", late_line(run, attempts, false, seen_period.ppm));
+            continue;
+        }
+        // In those words too: without the good run before it, this one ends the boot (TASKS item 394).
+        if after == AfterRun::AgainWaived {
+            let _ = writeln!(
+                com1,
+                "{}",
+                earlier_line(&later, attempts, seen_period.ppm, Then::MeasuredAgain)
+            );
             continue;
         }
         // Each run measured again is said, with what made it say nothing: a repeat is a finding
@@ -835,8 +900,52 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
             micros(run.longest_gap) / 1000
         );
     };
-    let taken = timed.taken;
-    if after == AfterRun::Refuse {
+    let (run, taken) = (later.run, timed.taken);
+    // The good run the proof passes on, if it does not pass on the last.
+    let passed_on = good.filter(|_| after == AfterRun::PassEarlier);
+    // One interrupt more before that, in a wait as long as a run's limit, so that a timer that died in the
+    // last run is refused here (TASKS item 394). Without it such a boot would go on to the preemption proof's
+    // window, whose wait on this processor needs an interrupt to end, and stop there without a word (TASKS
+    // item 404). One that the host gives only as the wait ends counts, since it still shows a timer that runs.
+    //
+    // The host may give interrupts of the last run only now, and the timer that raised them may be dead, so
+    // those do not count (`apic::answered`). Nor do they end the wait: as many stamps are asked for as in any
+    // run, and one that counts is enough. That is half a second where the timer runs as it should.
+    if passed_on.is_some() {
+        let again = take_ticks(&lapic, fence, count, tsc_hz, limit, &mut stamps);
+        let seen = stamps.get(..again.taken).unwrap_or(&[]);
+        let came = apic::answered(again.start, seen, period);
+        if came.is_none() {
+            // What the last run showed, which no later line of a refused boot would say.
+            let _ = writeln!(
+                com1,
+                "{}",
+                earlier_line(&later, attempts, seen_period.ppm, Then::NoAnswer)
+            );
+        }
+        let line = StartedAgainLine {
+            number: attempts,
+            of: PROOF_ATTEMPTS,
+            came,
+            waited: again.end.wrapping_sub(again.start),
+            tsc_hz,
+        };
+        let _ = writeln!(com1, "{line}");
+        // With no answer the boot is refused here, and that line has said so.
+        came?;
+    }
+    if after == AfterRun::Refuse || (after == AfterRun::PassEarlier && passed_on.is_none()) {
+        // Each setting that a later run found otherwise is named first (TASKS item 394).
+        if let Some(good) = good {
+            for (setting, was, is) in good.changed(timed.registers).into_iter().flatten() {
+                let line = ChangedLine {
+                    setting,
+                    good: (was, good.number),
+                    later: (is, attempts),
+                };
+                let _ = writeln!(com1, "{line}");
+            }
+        }
         let _ = writeln!(
             com1,
             "intuence-kernel: {taken} ticks in {} us, not {PROOF_TICKS} in {expected} (median gap {} us, longest {} us, {}, run {attempts} of {PROOF_ATTEMPTS}): APIC timer is wrong",
@@ -847,8 +956,25 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
         );
         return None;
     }
-    if after == AfterRun::PassLate {
-        let _ = writeln!(com1, "{}", late_line(run, attempts, true, &seen_period));
+    if let Some(good) = passed_on {
+        // What the last run showed, then the good run's own line, which is the proof's.
+        let _ = writeln!(
+            com1,
+            "{}",
+            earlier_line(
+                &later,
+                attempts,
+                seen_period.ppm,
+                Then::PassedOn(good.number)
+            )
+        );
+        let _ = writeln!(
+            com1,
+            "{}",
+            late_line(good.run, good.number, true, Some(good.ppm))
+        );
+    } else if after == AfterRun::PassLate {
+        let _ = writeln!(com1, "{}", late_line(run, attempts, true, seen_period.ppm));
     } else {
         let _ = write!(
             com1,
@@ -860,7 +986,8 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
         }
         let _ = writeln!(com1);
     }
-    let registers = timed.registers;
+    // The registers of the run the proof passed on, never those of one it did not.
+    let registers = passed_on.map_or(timed.registers, |good| good.registers);
     for (cell, value) in TIMED.iter().zip(registers) {
         cell.store(value, core::sync::atomic::Ordering::Release);
     }

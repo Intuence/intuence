@@ -98,6 +98,7 @@
 //! - [`semver`]: semantic-version parsing and precedence (package dependency resolution);
 //! - [`serial`]: a polled 16550 UART driver over an abstract register interface;
 //! - [`report`]: the exact console text;
+//! - [`slow_host`]: what the scheduler's weights proof comes to on a slow host (TASKS item 394);
 //! - [`spcr`]: the ACPI SPCR table (the firmware's serial console, its address and speed);
 //! - [`ring`]: a fixed-capacity ring buffer (input/audio/log queues);
 //! - [`route`]: an IPv4 longest-prefix-match routing table (a bit trie);
@@ -239,6 +240,8 @@ pub mod rtc;
 pub mod runqueue;
 pub mod semver;
 pub mod serial;
+// TASKS item 394: what the scheduler's weights proof comes to, host-tested.
+pub mod slow_host;
 pub mod spcr;
 pub mod tcp;
 pub mod testfill;

@@ -571,8 +571,9 @@ pub enum TickVerdict {
     /// Under a hypervisor alone ([`hosted_verdict`]; TASKS item 266): the count's period is in
     /// bounds and all the interrupts came, but late ([`TickRun::late`]). A host that gives a
     /// virtual processor its interrupts late looks like this, and so does a fault that delays them
-    /// and leaves the count right. It is measured again, and only the last run passes with it, in
-    /// words of its own ([`LateLine`]). A run that a stall explains can be late too.
+    /// and leaves the count right. It is measured again. The last run passes with it, in words of its
+    /// own ([`LateLine`]), and an earlier one can stand for a later run that says nothing
+    /// ([`good_run_stands`]). A run that a stall explains can be late too.
     Late,
 }
 
@@ -1120,6 +1121,141 @@ pub const fn hosted_verdict(
     }
 }
 
+/// The fewest interrupts a run that came short may have taken for an earlier good run to stand for it
+/// ([`good_run_stands`]; TASKS item 394): half of the 50 wanted.
+///
+/// **A hypothesis.** It rests on one case, GitHub's macOS runner in job 155658991890, which took 49 of 50 in
+/// its two seconds. Such a run's line gives the count ([`EarlierLine`]), so that later evidence can move it.
+pub const SHORT_RUN_LEAST: usize = 25;
+
+/// Both halves of the condition under which an earlier run may stand for a later one (TASKS item 394), as
+/// they are when the later run is judged. The timer's proof is the first that can record a slow host, so
+/// before it began there was no sign to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlowHost {
+    /// A hypervisor runs the processor (CPUID.01H:ECX\[31\], the gate of TASKS item 266's rule).
+    pub hosted: bool,
+    /// The boot has shown by a measure of its own that its host was slow (`timer::slow_host_seen`). A run
+    /// that a stall spoilt shows that too, so this alone does not say that any run was good.
+    pub seen: bool,
+}
+
+/// A run of the periodic timer's proof whose verdict was [`TickVerdict::Late`]: its rate decided and in
+/// bounds, and all its interrupts taken within its limit. It is kept, with the registers it ran with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GoodRun {
+    pub run: TickRun,
+    /// Its number among the proof's runs, for its line.
+    pub number: u32,
+    /// Its count's period, in parts per million of nominal.
+    pub ppm: u64,
+    /// The timer's initial count, divide configuration and LVT entry, as the run held them.
+    pub registers: [u64; 3],
+}
+
+impl GoodRun {
+    /// Each setting of the timer that was otherwise in a run that held the registers `later`, for its line:
+    /// its name, its value in this run, and in that one. All `None` if the timer was programmed the same.
+    #[must_use]
+    pub fn changed(&self, later: [u64; 3]) -> [Option<(&'static str, u64, u64)>; 3] {
+        let [good, later] = [self.registers, later]
+            .map(|[initial, divide, lvt]| TimerProgramming::from_registers(initial, divide, lvt));
+        [
+            ("initial count", good.initial, later.initial),
+            ("divide configuration", good.divide, later.divide),
+            ("LVT entry", good.lvt, later.lvt),
+        ]
+        .map(|setting| (setting.1 != setting.2).then_some(setting))
+    }
+}
+
+/// The line of one setting that [`GoodRun::changed`] found, before the line that refuses the boot (TASKS item
+/// 394): its values in the order the runs happened.
+#[derive(Clone, Copy, Debug)]
+pub struct ChangedLine {
+    pub setting: &'static str,
+    /// Its value in the good run, and that run's number.
+    pub good: (u64, u32),
+    /// The same of the later run.
+    pub later: (u64, u32),
+}
+
+impl core::fmt::Display for ChangedLine {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Self {
+            setting,
+            good: (was, good),
+            later: (is, later),
+        } = self;
+        write!(
+            f,
+            "intuence-kernel: APIC timer: its settings changed between runs: {setting} {was:#x} in run {good}, {is:#x} in run {later}"
+        )
+    }
+}
+
+/// A run after a good one, as [`good_run_stands`] judges it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LaterRun {
+    pub run: TickRun,
+    /// How many of its interrupts were seen within its limit ([`within`]).
+    pub within: usize,
+    /// Its interrupts came [`too_early`].
+    pub early: bool,
+    pub rate: RateVerdict,
+    pub registers: [u64; 3],
+}
+
+/// Whether the `came` interrupts of a run, the last of them `elapsed` TSC ticks after its start, came in under
+/// 95 % of their own nominal time, for a period of `period` ticks: too early, which no slow host does. It
+/// judges a run that took fewer than all as well, which [`TickVerdict::TooFast`] does not.
+#[must_use]
+pub const fn too_early(elapsed: u64, came: usize, period: u64) -> bool {
+    elapsed < period.saturating_mul(came as u64) / 100 * 95
+}
+
+/// How many of a run's `stamps`, the TSC at each interrupt seen, are at most `limit` after its start, at TSC
+/// `start`. Fewer than the run took, where the host was away as its time ran out: the run's last poll then
+/// sees what came after it too.
+#[must_use]
+pub fn within(start: u64, stamps: &[u64], limit: u64) -> usize {
+    stamps
+        .iter()
+        .filter(|&&seen| seen.saturating_sub(start) <= limit)
+        .count()
+}
+
+/// Whether the `good` run kept from the same proof stands for a `later` one, which wanted `wanted`
+/// interrupts within its limit (TASKS item 394; ADR-0013).
+///
+/// On a slow `host`, a run that follows a good one may miss one thing without ending the boot. Either it
+/// came short, with [`SHORT_RUN_LEAST`] interrupts or more and its rate decided and in bounds; or no pair of
+/// reads decided its rate, with all its interrupts. Both count only the interrupts seen within its limit. **The
+/// limit on its median gap, 150 % of the period, is waived in both:** that is what ended the two boots this
+/// rule is for.
+///
+/// Never waived: a rate out of bounds, interrupts that came too early, a run that misses both, and a timer
+/// programmed otherwise than in the good run.
+#[must_use]
+pub fn good_run_stands(
+    host: SlowHost,
+    good: Option<&GoodRun>,
+    later: &LaterRun,
+    wanted: usize,
+) -> bool {
+    let whole = later.within >= wanted;
+    let misses_one = match later.rate {
+        RateVerdict::InBounds => !whole && later.within >= SHORT_RUN_LEAST,
+        RateVerdict::Undecided => whole,
+        RateVerdict::Fast | RateVerdict::Slow => false,
+    };
+    host.hosted
+        && host.seen
+        && misses_one
+        && !later.early
+        && good.is_some_and(|good| good.changed(later.registers) == [None; 3])
+}
+
 /// What follows from a run ([`after_run`]), and what is said of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AfterRun {
@@ -1128,38 +1264,185 @@ pub enum AfterRun {
     /// The timer is measured again, and the run's line has [`LATE_WORDS`] ([`LateLine`]): without a
     /// hypervisor this run is refused at once.
     AgainLate,
+    /// The timer is measured again on the strength of an earlier good run ([`good_run_stands`]), and the
+    /// run's line has [`LATE_WORDS`] ([`EarlierLine`]): without that run this one is refused at once.
+    AgainWaived,
     /// It passes: its rate and the delivery of its interrupts are in bounds.
     Pass,
     /// It passes, and its line has [`LATE_WORDS`]: the last run's interrupts were late.
     PassLate,
+    /// It passes on the good run kept from before, and both lines have [`LATE_WORDS`]: the last run said
+    /// nothing against the timer ([`good_run_stands`]).
+    PassEarlier,
     /// It is refused, and the boot with it.
     Refuse,
 }
 
-/// What follows from `run`, whose verdict is `verdict`, if it is the `last` run or one before it. A run
-/// that says nothing is measured again and never passes. A late one is measured again too, so that a host
-/// that was busy for a moment is not reported as slow, and passes only as the last.
+/// What follows from `run`, whose verdict is `verdict`, if it is the `last` run or one before it, and if a
+/// good run `stands` for it ([`good_run_stands`]). A run that says nothing is measured again and never passes
+/// itself. A late one is measured again too, so that a host that was busy for a moment is not reported as
+/// slow; it passes as the last, or as the good run that stands for a last one.
 ///
-/// No boot passes for the rule of TASKS item 266 without [`LATE_WORDS`] in its record: a late run that
-/// a stall explains was measured again before that rule, and one that nothing explains was refused.
+/// No boot passes for the rule of TASKS item 266, or of item 394, without [`LATE_WORDS`] in its record: a
+/// late run that a stall explains was measured again before those rules, and one that nothing explains was
+/// refused.
 #[must_use]
-pub const fn after_run(run: &TickRun, verdict: TickVerdict, last: bool) -> AfterRun {
+pub const fn after_run(run: &TickRun, verdict: TickVerdict, last: bool, stands: bool) -> AfterRun {
     match verdict {
         TickVerdict::InBounds => AfterRun::Pass,
         TickVerdict::Late if last => AfterRun::PassLate,
         TickVerdict::Late if !matches!(run.verdict, TickVerdict::Stalled) => AfterRun::AgainLate,
         TickVerdict::Stalled | TickVerdict::Late if !last => AfterRun::Again,
+        TickVerdict::Stalled | TickVerdict::Wrong if stands && last => AfterRun::PassEarlier,
+        TickVerdict::Wrong if stands => AfterRun::AgainWaived,
         TickVerdict::Stalled | TickVerdict::Late | TickVerdict::TooFast | TickVerdict::Wrong => {
             AfterRun::Refuse
         }
     }
 }
 
-/// The words that both of [`LateLine`]'s lines hold, and no other line of the kernel.
+/// The words that [`LateLine`]'s lines hold, and [`EarlierLine`]'s but for [`Then::NoAnswer`]'s, and no other line
+/// of the kernel.
 pub const LATE_WORDS: &str = "late under a hypervisor";
 
+/// The line of a run that a good one before it stands for ([`AfterRun::AgainWaived`] and
+/// [`AfterRun::PassEarlier`]; TASKS item 394): the interrupts it took within its limit, in how long, what its
+/// count said of the rate, and what follows. Where the proof passes on the good run, that run's own [`LateLine`] comes directly
+/// after it, since that line does not say which run it is of.
+///
+/// Every form but the one that a refusal follows holds [`LATE_WORDS`], and says "late" only of a run that was:
+/// of this one, or of the good run where this one came in time and only its rate was undecided. `alpha-qa`
+/// takes "interrupts at 100 Hz" for the end of the proof, so only the forms the proof ends with hold it.
+#[derive(Clone, Copy, Debug)]
+pub struct EarlierLine {
+    /// The run, from its stamps, how many of its interrupts were seen within its limit ([`within`]), its
+    /// number, and of how many.
+    pub run: TickRun,
+    pub within: usize,
+    pub number: u32,
+    pub of: u32,
+    /// The interrupts wanted, their nominal rate, and the run's limit in TSC ticks.
+    pub ticks: u64,
+    pub hz: u64,
+    pub limit: u64,
+    /// The TSC's rate.
+    pub tsc_hz: u64,
+    /// The count's period, in parts per million of nominal, if a pair of reads decided it.
+    pub ppm: Option<u64>,
+    pub then: Then,
+}
+
+/// What follows from the run of an [`EarlierLine`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Then {
+    /// The timer is measured again.
+    MeasuredAgain,
+    /// The proof passes on the good run of this number.
+    PassedOn(u32),
+    /// The boot is refused, on the line after this one: the timer, started again, did not answer
+    /// ([`StartedAgainLine`]).
+    NoAnswer,
+}
+
+impl core::fmt::Display for EarlierLine {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Self {
+            number,
+            of,
+            ticks,
+            hz,
+            ..
+        } = self;
+        let taken = self.within;
+        // A run that came short had its whole limit for them, and one that did not ended with its last.
+        let short = (taken as u64) < *ticks;
+        let lasted = if short { self.limit } else { self.run.elapsed };
+        let millis = lasted.saturating_mul(1000) / self.tsc_hz.max(1);
+        write!(
+            f,
+            "intuence-kernel: APIC timer: run {number} of {of} took {taken}"
+        )?;
+        match self.then {
+            Then::PassedOn(_) => write!(f, " interrupts at {hz} Hz")?,
+            Then::MeasuredAgain | Then::NoAnswer => write!(f, " of {ticks} interrupts")?,
+        }
+        write!(f, " in {millis} ms (period ")?;
+        match self.ppm {
+            Some(ppm) => write!(f, "{ppm} ppm)")?,
+            None => f.write_str("undecided)")?,
+        }
+        // A run that came short had two seconds, four times what all of them need.
+        let late = self.run.late || short;
+        // After "passed on", what the good run had and this one missed. Both are true of every good run: its
+        // verdict was `Late`, which needs all the interrupts within the limit and a rate decided in bounds.
+        match (self.then, late, self.ppm) {
+            (Then::NoAnswer, ..) => Ok(()),
+            (Then::MeasuredAgain, ..) => write!(f, ", {LATE_WORDS}, measured again"),
+            (Then::PassedOn(good), true, Some(_)) => {
+                write!(f, ", {LATE_WORDS}: passed on run {good}, with all {ticks}")
+            }
+            (Then::PassedOn(good), true, None) => {
+                write!(f, ", {LATE_WORDS}: passed on run {good}, rate right")
+            }
+            (Then::PassedOn(good), false, _) => {
+                write!(f, ": passed on run {good}, {LATE_WORDS}, rate right")
+            }
+        }
+    }
+}
+
+/// How long after its start, at TSC `start`, the timer started again answered (TASKS item 394): the first of
+/// `stamps`, the TSC at each interrupt seen, that came 95 % of a `period` after it or later. The timer cannot
+/// raise one sooner, so one that came sooner is left over from the run before and says nothing of the timer
+/// now. `None` if no other came. One left over that the host gives only after that time cannot be told from an
+/// answer. No bound is set on the other side: one seen only as the wait ends still shows a timer that runs.
+#[must_use]
+pub fn answered(start: u64, stamps: &[u64], period: u64) -> Option<u64> {
+    stamps
+        .iter()
+        .map(|&seen| seen.saturating_sub(start))
+        .find(|&after| after >= period / 100 * 95)
+}
+
+/// The line of the one interrupt more that the proof asks for before it passes on an earlier run (TASKS item
+/// 394): how long it took to come, directly before the [`EarlierLine`] that passes; or that none came, which
+/// refuses the boot, directly after the one that says what the last run showed ([`Then::NoAnswer`]). Only the
+/// second ends the proof, in the words that the start files and `alpha-qa` look for.
+#[derive(Clone, Copy, Debug)]
+pub struct StartedAgainLine {
+    /// The number of the proof's last run, and of how many.
+    pub number: u32,
+    pub of: u32,
+    /// How long after the timer's start the interrupt was seen, in TSC ticks, if one was.
+    pub came: Option<u64>,
+    /// How long the timer ran for it in all, and the TSC's rate. "No new interrupt" is said of that time, and
+    /// "new" of one that is not left over ([`answered`]).
+    pub waited: u64,
+    pub tsc_hz: u64,
+}
+
+impl core::fmt::Display for StartedAgainLine {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Self { number, of, .. } = self;
+        let millis = |ticks: u64| ticks.saturating_mul(1000) / self.tsc_hz.max(1);
+        write!(
+            f,
+            "intuence-kernel: APIC timer: started again after run {number} of {of}: "
+        )?;
+        match self.came {
+            Some(ticks) => write!(f, "an interrupt after {} ms", millis(ticks)),
+            None => write!(
+                f,
+                "no new interrupt in {} ms: APIC timer is wrong",
+                millis(self.waited)
+            ),
+        }
+    }
+}
+
 /// The line of a run that is [`AfterRun::AgainLate`] or [`AfterRun::PassLate`]: that it is measured
-/// again, or the proof's own line, where the last run passes late. That line says what is known and no
+/// again, or the proof's own line, where the last run passes late or an earlier one stands
+/// ([`AfterRun::PassEarlier`]). That line says what is known and no
 /// more: the rate is right, and the interrupts came late. Both hold [`LATE_WORDS`], which `cargo xtask`'s
 /// boot tests fail on, so that none of them passes where it failed before TASKS item 266. A late run's
 /// times are within its limit of two seconds, so the line stays under the console's 160 bytes (the
@@ -2389,60 +2672,287 @@ mod tests {
     }
 
     #[test]
-    fn a_late_run_is_measured_again_and_only_the_last_passes_with_it() {
+    fn a_late_run_is_measured_again_and_passes_as_the_last() {
         use {AfterRun as A, TickVerdict as V};
         let of = |kind: usize| judge_ticks(0, &kinds()[kind], WANTED, PERIOD);
-        // Nothing explains that every interrupt is late: its line has the words. A stall explains the
-        // other, which was measured again before too.
-        assert_eq!(after_run(&of(1), V::Late, false), A::AgainLate);
-        assert_eq!(after_run(&of(4), V::Late, false), A::Again);
-        for kind in [1, 4] {
-            assert_eq!(after_run(&of(kind), V::Late, true), A::PassLate);
+        for stands in [false, true] {
+            // Nothing explains that every interrupt is late: its line has the words. A stall explains the
+            // other, which was measured again before too.
+            assert_eq!(after_run(&of(1), V::Late, false, stands), A::AgainLate);
+            assert_eq!(after_run(&of(4), V::Late, false, stands), A::Again);
+            for kind in [1, 4] {
+                assert_eq!(after_run(&of(kind), V::Late, true, stands), A::PassLate);
+            }
         }
-        // As before: a run that says nothing never passes, a good one passes whichever it is, and a
-        // wrong one is refused at once.
+        // As before where no good run stands: a run that says nothing never passes, a good one passes
+        // whichever it is, and a wrong one is refused at once.
         for kind in 0..kinds().len() {
             let run = of(kind);
-            assert_eq!(after_run(&run, V::Stalled, false), A::Again);
-            assert_eq!(after_run(&run, V::Stalled, true), A::Refuse);
-            for last in [false, true] {
-                assert_eq!(after_run(&run, V::InBounds, last), A::Pass);
-                assert_eq!(after_run(&run, V::TooFast, last), A::Refuse);
-                assert_eq!(after_run(&run, V::Wrong, last), A::Refuse);
+            for stands in [false, true] {
+                assert_eq!(after_run(&run, V::Stalled, false, stands), A::Again);
+                for last in [false, true] {
+                    assert_eq!(after_run(&run, V::InBounds, last, stands), A::Pass);
+                    assert_eq!(after_run(&run, V::TooFast, last, stands), A::Refuse);
+                }
             }
+            assert_eq!(after_run(&run, V::Stalled, true, false), A::Refuse);
+            // Where one stands (TASKS item 394), either is measured again, and a last one ends the proof on it.
+            assert_eq!(after_run(&run, V::Stalled, true, true), A::PassEarlier);
+            assert_eq!(after_run(&run, V::Wrong, true, true), A::PassEarlier);
+            assert_eq!(after_run(&run, V::Wrong, false, true), A::AgainWaived);
+            for last in [false, true] {
+                assert_eq!(after_run(&run, V::Wrong, last, false), A::Refuse);
+            }
+        }
+    }
+
+    /// The timer's registers in these runs: an initial count, the divide configuration for 16, and the LVT
+    /// entry of a periodic timer.
+    const REGISTERS: [u64; 3] = [39_062, 0b0011, 0x2_0030];
+    const SLOW: SlowHost = SlowHost {
+        hosted: true,
+        seen: true,
+    };
+
+    /// `run` kept as the proof's `number`th.
+    fn kept(run: TickRun, number: u32) -> GoodRun {
+        GoodRun {
+            run,
+            number,
+            ppm: 1_000_610,
+            registers: REGISTERS,
+        }
+    }
+
+    fn later(stamps: &[u64], rate: RateVerdict) -> LaterRun {
+        let run = judge_ticks(0, stamps, WANTED, PERIOD);
+        LaterRun {
+            run,
+            within: within(0, stamps, LIMIT),
+            early: too_early(run.elapsed, stamps.len(), PERIOD),
+            rate,
+            registers: REGISTERS,
+        }
+    }
+
+    /// Run 4 of the two boots that GitHub's macOS runner refused (TASKS item 394), with the figures their
+    /// lines gave and stamps that are otherwise the author's: job 155658991890's, 49 of 50 interrupts in two
+    /// seconds, and job 155962064158's, all of them in 1,411 ms with no pair of reads that decided.
+    fn refused_there() -> [LaterRun; 2] {
+        let mut gaps = alloc::vec![262_325];
+        gaps.extend([32_376; 25]);
+        gaps.extend([40_000; 23]);
+        let short = later(&late_by(gaps), RateVerdict::InBounds);
+        let undecided = later(&runner(1_411_333, 18_977, 83_609), RateVerdict::Undecided);
+        assert_eq!((short.within, short.run.median_gap), (49, 32_376_000));
+        assert_eq!(undecided.run.median_gap, 18_977_000);
+        [short, undecided]
+    }
+
+    #[test]
+    fn a_good_run_stands_for_the_two_runs_that_the_runner_refused() {
+        use {AfterRun as A, TickVerdict as V};
+        let good = kept(judge_ticks(0, &kinds()[1], WANTED, PERIOD), 3);
+        for run in refused_there() {
+            let verdict = hosted_verdict(&run.run, run.rate, true, LIMIT);
+            // The limit on the median gap is what refuses both, at any run.
+            assert_eq!(verdict, V::Wrong);
+            for last in [false, true] {
+                assert_eq!(after_run(&run.run, verdict, last, false), A::Refuse);
+            }
+            assert!(good_run_stands(SLOW, Some(&good), &run, WANTED));
+            assert_eq!(after_run(&run.run, verdict, false, true), A::AgainWaived);
+            assert_eq!(after_run(&run.run, verdict, true, true), A::PassEarlier);
+        }
+    }
+
+    /// Each part of the condition, one at a time: without it nothing stands for a later run.
+    #[test]
+    fn a_good_run_stands_only_with_both_signs_and_the_same_timer() {
+        let good = kept(judge_ticks(0, &kinds()[1], WANTED, PERIOD), 1);
+        for run in refused_there() {
+            let stands = |host, good| good_run_stands(host, good, &run, WANTED);
+            assert!(stands(SLOW, Some(&good)));
+            // No good run was kept, though a stalled one has shown a slow host.
+            assert!(!stands(SLOW, None));
+            // The good run is there and the sign is not. No boot reaches this: the good run sets it.
+            for (hosted, seen) in [(true, false), (false, true), (false, false)] {
+                assert!(!stands(SlowHost { hosted, seen }, Some(&good)));
+            }
+            // The timer programmed otherwise, by each register in turn.
+            for (at, name) in [
+                (0, "initial count"),
+                (1, "divide configuration"),
+                (2, "LVT entry"),
+            ] {
+                let mut registers = REGISTERS;
+                registers[at] ^= 1;
+                let other = LaterRun { registers, ..run };
+                assert!(!good_run_stands(SLOW, Some(&good), &other, WANTED));
+                let mut changed = [None; 3];
+                changed[at] = Some((name, REGISTERS[at], registers[at]));
+                assert_eq!(good.changed(registers), changed);
+            }
+            // All three at once: each is given, not the first alone.
+            let changed = good.changed(REGISTERS.map(|register| register ^ 1));
+            assert_eq!(changed.iter().flatten().count(), 3);
+            // The LVT entry's delivery status is the hardware's, and differs between good runs.
+            let mut pending = REGISTERS;
+            pending[2] |= 1 << 12;
+            assert_eq!(good.changed(pending), [None; 3]);
+            let pending = LaterRun {
+                registers: pending,
+                ..run
+            };
+            assert!(good_run_stands(SLOW, Some(&good), &pending, WANTED));
+        }
+    }
+
+    #[test]
+    fn a_later_run_may_miss_one_thing_and_no_other() {
+        use RateVerdict as R;
+        let good = kept(judge_ticks(0, &kinds()[1], WANTED, PERIOD), 1);
+        let stands = |run: &LaterRun| good_run_stands(SLOW, Some(&good), run, WANTED);
+        let [_, even, _, _, stalled, early, early_slow, ..] = kinds();
+        // Short: down to the floor, and not under it, with a slow median and with a stall.
+        for s in [&even, &stalled] {
+            for (taken, holds) in [
+                (WANTED - 1, true),
+                (SHORT_RUN_LEAST, true),
+                (SHORT_RUN_LEAST - 1, false),
+                (0, false),
+            ] {
+                assert_eq!(stands(&later(&s[..taken], R::InBounds)), holds, "{taken}");
+                // Both short and undecided: two things.
+                assert!(!stands(&later(&s[..taken], R::Undecided)));
+            }
+        }
+        // All of them, the last past the limit: short of them within it. To the tick.
+        let at = |last: u64, rate| {
+            let mut s = late_by([30_000; WANTED]);
+            s[WANTED - 1] = last;
+            later(&s, rate)
+        };
+        assert!(stands(&at(LIMIT, R::Undecided)));
+        assert!(!stands(&at(LIMIT + 1, R::Undecided)));
+        assert!(stands(&at(LIMIT + 1, R::InBounds)));
+        // Only what was seen within the limit counts, though the last poll saw the rest as well: the host
+        // was away as the time ran out.
+        for (inside, holds) in [
+            (WANTED - 1, true),
+            (SHORT_RUN_LEAST, true),
+            (SHORT_RUN_LEAST - 1, false),
+            (0, false),
+        ] {
+            let mut s = late_by([30_000; WANTED]);
+            s[inside..].fill(LIMIT + 4_000_000);
+            let run = later(&s, R::InBounds);
+            assert_eq!((s.len(), run.within), (WANTED, inside));
+            assert_eq!(stands(&run), holds, "{inside}");
+            assert!(!stands(&later(&s, R::Undecided)));
+        }
+        for s in [&even, &stalled, &early, &early_slow] {
+            for rate in [R::Fast, R::Slow] {
+                assert!(!stands(&later(s, rate)));
+                assert!(!stands(&later(&s[..WANTED - 1], rate)));
+            }
+        }
+        // Too early: all of them, and a short run whose interrupts came faster than the timer runs, which
+        // no verdict of its own calls early.
+        for s in [&early, &early_slow] {
+            assert!(!stands(&later(s, R::Undecided)));
+        }
+        let short_early = later(&early[..SHORT_RUN_LEAST], R::InBounds);
+        assert!(short_early.early);
+        assert_ne!(short_early.run.verdict, TickVerdict::TooFast);
+        assert!(!stands(&short_early));
+    }
+
+    /// A late run that a stall explains is a good run, but its line keeps the words it had before TASKS
+    /// item 266, without [`LATE_WORDS`]. A boot that then passes on it has them in both lines it ends with.
+    #[test]
+    fn a_boot_that_passes_on_a_stalled_late_run_has_the_words() {
+        use {AfterRun as A, TickVerdict as V};
+        let run = judge_ticks(0, &kinds()[4], WANTED, PERIOD);
+        let verdict = hosted_verdict(&run, RateVerdict::InBounds, true, LIMIT);
+        assert_eq!((verdict, run.verdict), (V::Late, V::Stalled));
+        assert_eq!(after_run(&run, verdict, false, false), A::Again);
+        let good = kept(run, 3);
+        for later in refused_there() {
+            let stands = good_run_stands(SLOW, Some(&good), &later, WANTED);
+            let verdict = hosted_verdict(&later.run, later.rate, true, LIMIT);
+            assert_eq!(after_run(&later.run, verdict, true, stands), A::PassEarlier);
+        }
+        let [short, _] = refused_there();
+        let earlier = EarlierLine {
+            run: short.run,
+            within: short.within,
+            number: 4,
+            of: 4,
+            ticks: 50,
+            hz: 100,
+            limit: LIMIT,
+            tsc_hz: 1_000_000_000,
+            ppm: Some(1_003_888),
+            then: Then::PassedOn(good.number),
+        };
+        let passes = LateLine {
+            run: good.run,
+            number: good.number,
+            of: 4,
+            passes: true,
+            ticks: 50,
+            hz: 100,
+            tsc_hz: 1_000_000_000,
+            ppm: good.ppm,
+        };
+        for line in [alloc::format!("{earlier}"), alloc::format!("{passes}")] {
+            assert!(line.contains(LATE_WORDS), "{line}");
         }
     }
 
     /// What a boot's tests rest on, over every sequence of four runs of each kind with each rate: without
     /// a hypervisor nothing changed, and under one a boot that passes where it was refused before TASKS
-    /// item 266 has the words in its record, and one that passed before has not.
+    /// item 266 has the words in its record, and one that passed before has not. TASKS item 394 changes only
+    /// boots that item 266's rule refused, and each of them had a good run before the last.
     #[test]
-    fn no_sequence_of_runs_passes_for_the_new_rule_without_its_words() {
+    fn no_sequence_of_runs_passes_for_the_new_rules_without_their_words() {
         use {AfterRun as A, RateVerdict as R, TickVerdict as V};
         let mut runs = alloc::vec::Vec::new();
         for s in kinds() {
             let run = judge_ticks(0, &s, WANTED, PERIOD);
             for rate in [R::InBounds, R::Fast, R::Slow, R::Undecided] {
                 runs.push((
-                    run,
+                    later(&s, rate),
                     tick_verdict(run.verdict, rate),
                     hosted_verdict(&run, rate, true, LIMIT),
                     hosted_verdict(&run, rate, false, LIMIT),
                 ));
             }
         }
-        // How it ends: whether it passes, by which run, and whether the words were said.
-        let end = |sequence: [usize; 4], hosted: bool| {
-            let mut words = false;
+        // How it ends, with TASKS item 394's rule or without it: whether it passes, by which run, and
+        // whether the words were said. A run measured again shows a slow host, as in the proof's own loop.
+        let end = |sequence: [usize; 4], hosted: bool, earlier: bool| {
+            let (mut words, mut seen, mut good) = (false, false, None);
             for (n, kind) in sequence.into_iter().enumerate() {
                 let (run, _, under, alone) = &runs[kind];
                 let verdict = if hosted { *under } else { *alone };
-                match after_run(run, verdict, n == 3) {
+                let host = SlowHost { hosted, seen };
+                let stands = earlier && good_run_stands(host, good.as_ref(), run, WANTED);
+                match after_run(&run.run, verdict, n == 3, stands) {
                     A::Again => {}
-                    A::AgainLate => words = true,
+                    A::AgainLate | A::AgainWaived => words = true,
                     A::Pass => return (true, n, words),
                     A::PassLate => return (true, n, true),
+                    A::PassEarlier => {
+                        assert!(good.is_some(), "{sequence:?}");
+                        return (true, n, true);
+                    }
                     A::Refuse => return (false, n, words),
+                }
+                seen = true;
+                if verdict == V::Late {
+                    good = Some(kept(run.run, n as u32 + 1));
                 }
             }
             unreachable!("the last run decides");
@@ -2459,7 +2969,7 @@ mod tests {
             unreachable!("the last run decides");
         };
         let all = runs.len();
-        let (mut new, mut same) = (0, 0);
+        let (mut new, mut same, mut stood) = (0, 0, 0);
         for code in 0..all.pow(4) {
             let sequence = [
                 code % all,
@@ -2468,8 +2978,12 @@ mod tests {
                 code / all.pow(3),
             ];
             let (passed, n) = before(sequence);
-            assert_eq!(end(sequence, false), (passed, n, false), "{sequence:?}");
-            let (passes, m, words) = end(sequence, true);
+            assert_eq!(
+                end(sequence, false, true),
+                (passed, n, false),
+                "{sequence:?}"
+            );
+            let (passes, m, words) = end(sequence, true, true);
             if passed {
                 assert_eq!((passes, m, words), (true, n, false), "{sequence:?}");
                 same += 1;
@@ -2477,8 +2991,21 @@ mod tests {
                 assert!(words, "{sequence:?}");
                 new += 1;
             }
+            // Against item 266's rule alone: what it passed ends the same, and what only item 394 passes had
+            // a good run before the run it was refused at.
+            let without = end(sequence, true, false);
+            if without.0 {
+                assert_eq!((passes, m, words), without, "{sequence:?}");
+            } else if passes {
+                let good = |kind: &usize| runs[*kind].2 == V::Late;
+                assert!(sequence[..without.1].iter().any(good), "{sequence:?}");
+                stood += 1;
+            }
         }
-        assert!(new > 0 && same > 0, "{new} and {same}");
+        assert!(
+            new > 0 && same > 0 && stood > 0,
+            "{new}, {same} and {stood}"
+        );
     }
 
     #[test]
@@ -2591,6 +3118,213 @@ mod tests {
             // ADR-0013 R8, as for the count's figures: no failure's words, no address.
             for word in ["fail", "FAIL", "WRONG", "wrong", "refused", "panic", "0x"] {
                 assert!(!said.contains(word), "{word:?} in {said}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_earlier_run_s_lines_are_pinned_and_short() {
+        let line = |later: LaterRun, number, ppm, then| {
+            alloc::format!(
+                "{}",
+                EarlierLine {
+                    run: later.run,
+                    within: later.within,
+                    number,
+                    of: 4,
+                    ticks: 50,
+                    hz: 100,
+                    limit: LIMIT,
+                    tsc_hz: 1_000_000_000,
+                    ppm,
+                    then,
+                }
+            )
+        };
+        let [short, undecided] = refused_there();
+        // In time, with only its rate undecided: a stall inside the bounds, 512 ms in all.
+        let in_time = later(
+            &stamps(WANTED, PERIOD, 10, 12_000_000),
+            RateVerdict::Undecided,
+        );
+        assert!(!in_time.run.late);
+        // The last seen 4 ms past the limit. The line counts what came within it, as the rule does, so that
+        // "with all 50" says what the good run had and this one had not.
+        let mut s = late_by([30_000; WANTED]);
+        s[WANTED - 1] = LIMIT + 4_000_000;
+        let past = later(&s, RateVerdict::InBounds);
+        assert_eq!((s.len(), past.within), (WANTED, WANTED - 1));
+        for run in [short, past] {
+            assert_eq!(
+                line(run, 4, Some(1_003_888), Then::PassedOn(3)),
+                "intuence-kernel: APIC timer: run 4 of 4 took 49 interrupts at 100 Hz in 2000 ms (period 1003888 ppm), \
+                 late under a hypervisor: passed on run 3, with all 50"
+            );
+        }
+        assert_eq!(
+            line(undecided, 4, None, Then::PassedOn(3)),
+            "intuence-kernel: APIC timer: run 4 of 4 took 50 interrupts at 100 Hz in 1411 ms (period undecided), \
+             late under a hypervisor: passed on run 3, rate right"
+        );
+        assert_eq!(
+            line(in_time, 4, None, Then::PassedOn(3)),
+            "intuence-kernel: APIC timer: run 4 of 4 took 50 interrupts at 100 Hz in 512 ms (period undecided): \
+             passed on run 3, late under a hypervisor, rate right"
+        );
+        assert_eq!(
+            line(short, 2, Some(1_003_888), Then::MeasuredAgain),
+            "intuence-kernel: APIC timer: run 2 of 4 took 49 of 50 interrupts in 2000 ms (period 1003888 ppm), \
+             late under a hypervisor, measured again"
+        );
+        // Before a refusal, what the last run showed and no more: it need not have been late.
+        assert_eq!(
+            line(short, 4, Some(1_003_888), Then::NoAnswer),
+            "intuence-kernel: APIC timer: run 4 of 4 took 49 of 50 interrupts in 2000 ms (period 1003888 ppm)"
+        );
+        assert_eq!(
+            line(in_time, 4, None, Then::NoAnswer),
+            "intuence-kernel: APIC timer: run 4 of 4 took 50 of 50 interrupts in 512 ms (period undecided)"
+        );
+        for run in [short, past, undecided, in_time] {
+            for ppm in [None, Some(RATE_HIGH_PPM)] {
+                for then in [Then::MeasuredAgain, Then::PassedOn(3), Then::NoAnswer] {
+                    let said = line(run, 4, ppm, then);
+                    assert_eq!(said.contains(LATE_WORDS), then != Then::NoAnswer, "{said}");
+                    // What `alpha-qa` and the start files take for the proof's end, there and nowhere before.
+                    assert_eq!(
+                        said.contains("interrupts at 100 Hz"),
+                        then == Then::PassedOn(3)
+                    );
+                    // With its newline.
+                    assert!(said.len() + 1 < 160, "{} bytes: {said}", said.len());
+                    for word in ["fail", "FAIL", "WRONG", "wrong", "refused", "panic", "0x"] {
+                        assert!(!said.contains(word), "{word:?} in {said}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every setting that changed has its line, each value with the run that had it, in the order they ran.
+    #[test]
+    fn each_changed_setting_has_its_pinned_line() {
+        let good = kept(judge_ticks(0, &kinds()[1], WANTED, PERIOD), 3);
+        let lines = |registers| -> alloc::vec::Vec<alloc::string::String> {
+            good.changed(registers)
+                .into_iter()
+                .flatten()
+                .map(|(setting, was, is)| {
+                    alloc::format!(
+                        "{}",
+                        ChangedLine {
+                            setting,
+                            good: (was, good.number),
+                            later: (is, 4),
+                        }
+                    )
+                })
+                .collect()
+        };
+        assert!(lines(REGISTERS).is_empty());
+        let [initial, divide, lvt] = REGISTERS;
+        let said = lines([initial + 1, divide ^ 1, lvt ^ 1]);
+        let start = "intuence-kernel: APIC timer: its settings changed between runs:";
+        assert_eq!(
+            said,
+            [
+                alloc::format!(
+                    "{start} initial count {initial:#x} in run 3, {:#x} in run 4",
+                    initial + 1
+                ),
+                alloc::format!(
+                    "{start} divide configuration {divide:#x} in run 3, {:#x} in run 4",
+                    divide ^ 1
+                ),
+                alloc::format!(
+                    "{start} LVT entry {lvt:#x} in run 3, {:#x} in run 4",
+                    lvt ^ 1
+                ),
+            ]
+        );
+        // With its newline, at the widest a register of 32 bits can be.
+        let widest = ChangedLine {
+            setting: "divide configuration",
+            good: (u64::from(u32::MAX), 3),
+            later: (u64::from(u32::MAX), 4),
+        };
+        assert!(alloc::format!("{widest}").len() + 1 < 160);
+    }
+
+    #[test]
+    fn only_an_interrupt_the_restarted_timer_can_have_raised_is_its_answer() {
+        const START: u64 = 7_000_000_000;
+        let least = PERIOD / 100 * 95;
+        let after = |ticks: &[u64]| {
+            let stamps: alloc::vec::Vec<u64> = ticks.iter().map(|t| START + t).collect();
+            answered(START, &stamps, PERIOD)
+        };
+        // None at all, and one left over from the run before, alone: no answer.
+        assert_eq!(after(&[]), None);
+        assert_eq!(after(&[0]), None);
+        assert_eq!(after(&[PERIOD / 2]), None);
+        // One left over and then the timer's own, whose time it is; and that one alone, in time and late.
+        assert_eq!(after(&[0, PERIOD]), Some(PERIOD));
+        for ticks in [PERIOD, 26 * PERIOD] {
+            assert_eq!(after(&[ticks]), Some(ticks));
+        }
+        // The edge, to the tick.
+        assert_eq!(after(&[least]), Some(least));
+        assert_eq!(after(&[least - 1]), None);
+        assert_eq!(after(&[least - 1, least]), Some(least));
+    }
+
+    #[test]
+    fn the_line_of_the_timer_started_again_is_pinned_and_only_its_refusal_ends_the_proof() {
+        let line = |came| {
+            alloc::format!(
+                "{}",
+                StartedAgainLine {
+                    number: 4,
+                    of: 4,
+                    came,
+                    waited: LIMIT,
+                    tsc_hz: 1_000_000_000,
+                }
+            )
+        };
+        assert_eq!(
+            line(Some(10_400_000)),
+            "intuence-kernel: APIC timer: started again after run 4 of 4: an interrupt after 10 ms"
+        );
+        assert_eq!(
+            line(None),
+            "intuence-kernel: APIC timer: started again after run 4 of 4: no new interrupt in 2000 ms: APIC timer is wrong"
+        );
+        // Neither phrase that `alpha-qa` lets a held start go on, but in the line that refuses.
+        for end in ["interrupts at 100 Hz", "timer is wrong"] {
+            assert!(!line(Some(49 * LIMIT)).contains(end));
+        }
+        assert!(line(None).ends_with(": APIC timer is wrong"));
+        for said in [line(Some(49 * LIMIT)), line(None)] {
+            assert!(said.len() + 1 < 160, "{} bytes: {said}", said.len());
+        }
+    }
+
+    /// The form of a run that is measured again always says "late", so no run that came in time may reach
+    /// it: an undecided one that did is measured again in its old words.
+    #[test]
+    fn no_run_in_time_is_called_late() {
+        use {AfterRun as A, RateVerdict as R};
+        for s in kinds() {
+            let run = judge_ticks(0, &s, WANTED, PERIOD);
+            for rate in [R::InBounds, R::Fast, R::Slow, R::Undecided] {
+                let verdict = hosted_verdict(&run, rate, true, LIMIT);
+                let good = kept(judge_ticks(0, &kinds()[1], WANTED, PERIOD), 1);
+                let later = later(&s, rate);
+                let stands = good_run_stands(SLOW, Some(&good), &later, WANTED);
+                if after_run(&run, verdict, false, stands) == A::AgainWaived {
+                    assert!(run.late || later.within < WANTED, "{rate:?}: {later:?}");
+                }
             }
         }
     }

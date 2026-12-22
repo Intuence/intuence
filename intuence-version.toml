@@ -13,6 +13,8 @@
 [release]
 # Product release version, SemVer 2.0. A pre-release tag marks a development line.
 # Build metadata ("+...") is not allowed here; the build number below carries it.
+# An alpha's number never starts again at 1, whatever the version before it: the page and the
+# package's folder say only the number.
 version = "0.1.0-dev"
 # Monotonic build number for signed releases, incremented by release engineering.
 # 0 means this line has never been released.

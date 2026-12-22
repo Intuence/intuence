@@ -271,14 +271,20 @@ in the copy's own `.git`, with one commit of everything in it:
 - **Never the project's:** it has no remote and is never pushed. It goes when the copy is deleted.
 
 **What a plant's package names as its source** is that commit, the copy's own, and not the
-project's. `cargo xtask package` writes the commit in two places only: the package's name, which
-is its ZIP file's and its folder's (`intuence-operating-system-<version>-<12 digits of the
-commit>-not-for-publication`), and the line `# Source: commit <commit>` of its `MANIFEST.txt`. No
-image in the package holds it. So a plant's package is never taken for a real one:
+project's. `cargo xtask package` writes the commit in two places only: the package's two names, and
+the line `# Source: commit <commit>` of its `MANIFEST.txt`. The names are:
 
-- its name carries a commit that is no commit of the project's: a first commit by `alpha-qa`,
+- **its ZIP file's:** `intuence-operating-system-<version>-<12 digits of the
+  commit>-not-for-publication.zip`;
+- **its folder's,** which has a word in place of the version: `intuence-operating-system-<word>-<12
+  digits of the commit>-not-for-publication`, where the word is `alpha-<number>` for an alpha and
+  `dev` for any other build (TASKS item 393).
+
+No image in the package holds the commit. So a plant's package is never taken for a real one:
+
+- both its names carry a commit that is no commit of the project's: a first commit by `alpha-qa`,
   dated 2000-01-01;
-- like every package, its name says it is not for publication;
+- like every package's, both its names say it is not for publication;
 - it is written only into the copy's own `target/package`, and goes when the copy is deleted.
 
 The project's commit stands in `QA-PLANTS.txt` and in the copy's commit message. Such a package

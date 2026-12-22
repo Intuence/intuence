@@ -90,13 +90,26 @@ pub struct Parts {
     pub licences: Vec<Entry>,
 }
 
-/// The package's name: its ZIP file's, without the ending, and its folder's. It says which commit
-/// it is, and that nobody has published it (the ruling of 2026-12-03, §10).
+/// The name of the package's ZIP file, without the ending. It says which version and commit it is,
+/// and that nobody has published it (the ruling of 2026-12-03, §10).
 #[must_use]
 pub fn name(product: &str, version: &str, commit: &str) -> String {
+    named(product, version, commit)
+}
+
+/// The name of the folder in it. It says the same, but `word` for the version: which alpha it is, or that it is none
+/// (TASKS item 393). Every file's name in the ZIP stands under it, so the version, which can be longer, is not in it.
+/// The commit is, so that two builds unpacked in one place are two folders.
+#[must_use]
+pub fn folder(product: &str, word: &str, commit: &str) -> String {
+    named(product, word, commit)
+}
+
+/// `which` between the product's name and the first 12 digits of `commit`, as [`name`] and [`folder`] have it.
+fn named(product: &str, which: &str, commit: &str) -> String {
     let product = product.to_ascii_lowercase().replace(' ', "-");
     let commit = commit.get(..12).unwrap_or(commit);
-    format!("{product}-{version}-{commit}-not-for-publication")
+    format!("{product}-{which}-{commit}-not-for-publication")
 }
 
 /// `entries`, each in `folder`.
@@ -198,6 +211,14 @@ mod tests {
         assert_eq!(
             name("The System", "1.2.3-dev", "0123456789abcdef"),
             "the-system-1.2.3-dev-0123456789ab-not-for-publication"
+        );
+    }
+
+    #[test]
+    fn the_folder_s_name_says_the_same_with_a_word_for_the_version() {
+        assert_eq!(
+            folder("The System", "alpha-1", "0123456789abcdef"),
+            "the-system-alpha-1-0123456789ab-not-for-publication"
         );
     }
 

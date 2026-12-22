@@ -4,7 +4,7 @@
 
 <h1 align="center">Intuence Operating System</h1>
 
-<p align="center">An original x86-64 operating system, written in Rust.</p>
+<p align="center">A new operating system for modern PCs and servers, written from scratch in Rust.</p>
 
 <p align="center">Founder and Maintainer: <a href="https://github.com/vighnesha-os">VIGHNESHA BOJJA</a></p>
 
@@ -14,149 +14,153 @@
   <a href="PROGRESS.md"><img src="assets/badges/requirements-done.svg" alt="Requirements done: the share and count are on the progress page"></a>
 </p>
 
-[Browse the public source and documentation index](https://vighnesha-os.github.io/intuence/).
+<p align="center">
+  <a href="docs/ALPHA_PLAN.md"><b>The plan, alpha by alpha</b></a> ·
+  <a href="PROGRESS.md">Progress</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="https://vighnesha-os.github.io/intuence/">Website</a>
+</p>
 
-> **A note on names.** The project had earlier working names. Some records keep them as history, and three image files in `assets/branding/` still carry them.
+> **It is in early development and not ready for real use.** So far it runs only in a virtual machine, and there is nothing to download yet.
 
 ## What it is
 
-Intuence Operating System is a new operating system for 64-bit x86 computers, written from scratch in Rust.
+Intuence Operating System is not a version of Linux, Windows or any other system. Its boot loader, kernel, drivers and file formats are its own.
 
-- **Its own kernel**, the Framekernel. A small privileged framework is the only code allowed to use `unsafe` Rust, and everything above it is safe Rust.
-- **Its own drivers, file formats and native SDK.** Every program, the system's own included, reaches the operating system only through the SDK ([ADR-0011](docs/adr/ADR-0011-native-sdk.md)).
-- **Two editions of one release:** Intuence Desktop and Intuence Server. Both share one kernel, one SDK and the same native desktop ([ADR-0014](docs/adr/ADR-0014-server-edition.md)).
-- **Modern hardware only:** 64-bit x86 started by UEFI. That means Intel platforms introduced in 2026 or later, and AMD platforms introduced in 2026 or later with Zen 5 or newer cores ([ADR-0009](docs/adr/ADR-0009-hardware-targets.md)).
+- **Safer by design.** It is written in Rust, a language that prevents many memory mistakes. In the kernel, only a small set of listed files may use Rust's `unsafe` code.
+- **One way in.** Every program, the system's own included, reaches the system only through one native SDK, its set of programming interfaces ([ADR-0011](docs/adr/ADR-0011-native-sdk.md)).
+- **Two editions of one release.** Intuence Desktop and Intuence Server share one kernel, one SDK and one native desktop ([ADR-0014](docs/adr/ADR-0014-server-edition.md)).
+- **Modern hardware only.** It is being built for 64-bit Intel and AMD platforms introduced in 2026 or later, AMD's with Zen 5 or newer cores ([ADR-0009](docs/adr/ADR-0009-hardware-targets.md)). No computer is supported yet.
 
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is a one-page map of how the pieces fit together, with two diagrams: [the layers and their trust boundaries](docs/ARCHITECTURE.md#the-layers), and [how it starts up](docs/ARCHITECTURE.md#starting-up-in-order).
+[The architecture page](docs/ARCHITECTURE.md) shows how the parts fit together, with two diagrams: [the layers](docs/ARCHITECTURE.md#the-layers) and [how it starts up](docs/ARCHITECTURE.md#starting-up-in-order).
 
-## Why Intuence Operating System
+## What works today
 
-It sets out to solve three problems. Each is a goal, not yet a result. Under each are the approach, where it stands today, and the test that will show whether it is met.
+In a virtual machine (QEMU):
 
-**1. On both editions: a computer that no app, and no driver made outside the project, can crash or use to spy on you.**
-- **The approach:** write the system in memory-safe Rust, and allow `unsafe` code in the kernel only in listed files, which an automatic check enforces. Run only the project's own drivers in the kernel, and every other driver as an ordinary program, fenced in by the IOMMU, the hardware that limits which memory a device can reach. Start every program with no rights, and give it only those it declares and is allowed. Make the window system a security boundary, so that each program sees only its own windows and its own input (`CLAUDE.md` §52; [ADR-0022](docs/adr/ADR-0022-typed-input.md) decides who may read the keyboard).
-- **Today:** in a virtual machine, small test programs run isolated from one another, and the kernel's handles and their rights are largely built. A program that breaks a memory rule is ended, and the rest go on. IOMMU support is built for both Intel and AMD. The rules for permissions and for the window system are written down, but neither is built.
-- **The test:** for each rule, a program tries what it may not do and must be refused, on two physical machines, one Intel and one AMD ([`docs/ROADMAP.md`](docs/ROADMAP.md), M4-6 and M4-7). The window system must be built as a security boundary, with its threat model written first (M8-3).
+- It starts through its own boot loader into its own kernel, on more than one processor.
+- It runs small test programs and keeps them apart. A program that breaks a memory rule is ended, and the rest go on.
+- Its programs send each other messages, and one draws a picture on the screen.
+- It writes to a small test disk and reads it back.
+- It fetches one small file over QEMU's own private network.
+- At each start it checks itself and shows the result.
 
-**2. On both editions: updates that cannot leave the machine broken.**
-- **The approach:** install each update as a whole new version of the system, signed, beside the one in use; switch to it in one step, and fall back to the last version that worked (`CLAUDE.md` §64 and §65). Run none of a package's code when it is installed: there are no install scripts. Sign the system and its packages with two signatures, Ed25519 and ML-DSA, and accept them only if both are valid.
-- **Today:** in a virtual machine, the loader checks the kernel's signature, made with a test key, before it starts the kernel. Work on deployments and rollback has not begun (M12).
-- **The test:** updates, recovery and rollback must work on a physical machine, with the power cut during an update (M12-6).
+**It cannot do these yet:** show what you type, take a click, run your own programs, keep your files, reach the internet, be installed, or show a desktop. It does not run programs written for Windows or Linux.
 
-**3. On both editions: running it never needs a terminal or a web page.**
-- **The approach:** a native desktop, the same in both editions, with every setting in the graphical interface. On a server, every administrative action in the graphical interface as well, each a typed call, authenticated and tied to the person who asked, with no shell scripts ([ADR-0011](docs/adr/ADR-0011-native-sdk.md), [ADR-0014](docs/adr/ADR-0014-server-edition.md)).
-- **Today:** in a virtual machine, the test programs reach the kernel only through the SDK's lowest layer. The desktop (M8) has only groundwork so far, such as a software renderer. Work on server administration has not begun.
-- **The test:** every setting and management task must be done in the native GUI, with no terminal (M9-6), and the Server edition must be administered through its native GUI alone (M13-7).
+It has never fully started on a physical computer. A good result in a virtual machine is not proof that it works on real hardware.
 
-None of these ideas is new on its own. The aim is to have all of them on by default, with no old software to stay compatible with, in one system for both desktops and servers.
+## The plan: one alpha at a time
 
-It does not run programs written for Windows or Linux. Its planned route to existing software starts with Rust's standard library, which does not run on it yet. [Where it stands](#where-it-stands) says what it does today.
+An alpha is one package that a tester starts. From Alpha 2 on, each adds something new to try.
 
-## Where it stands
+| Alpha | What you can do with it |
+|---|---|
+| **0** | Start it, watch it check itself, and read the result |
+| **1** | The same, made sturdier, and clearer about why it stopped |
+| **2** | Type in English and see your words |
+| **3** | Move between a label, a button and a text field by keyboard, and edit text |
+| **4** | Install it onto a virtual disk, and start it from that disk |
+| **5** | Write a few lines, save them, start again and find them |
 
-It is in early development, and it is not ready for real use.
+Alpha 0 was reached on 18 December 2026, and Alpha 1 is being built. The others are planned, and none has a date. No alpha has been published.
 
-**What it does today, in a virtual machine (QEMU):**
-- It starts through its own UEFI loader into its own kernel, on more than one processor.
-- It runs small test programs, each isolated from the others.
-- A program that breaks a memory rule is ended, and the rest go on.
-- It writes to a small test disk of its own.
-- It fetches one small file over QEMU's private network.
-- At each start it checks itself and reports the result.
+**[Read the alpha plan](docs/ALPHA_PLAN.md)** for what each alpha holds, how it is tested and what it cannot do.
 
-**What it cannot do yet:**
-- take what you type or click;
-- run your own programs;
-- keep your files;
-- reach the internet;
-- be installed;
-- show a desktop.
+Beyond the alphas, [the roadmap](docs/ROADMAP.md) lists the 14 milestones to a finished system, with the tests that each must pass. [The progress page](PROGRESS.md) counts how many requirements are done.
 
-It has not yet fully started on a physical computer. A result from QEMU, or from a virtual machine on a real processor, is not hardware qualification.
+## What you see when it starts
 
-**How much is done:**
-- [`PROGRESS.md`](PROGRESS.md) gives the share of requirements done, built, in progress and not started, overall, by milestone and by feature. It is regenerated from the requirements matrix with every change, so the page on `main` is always current.
-- [`docs/ROADMAP.md`](docs/ROADMAP.md) lists the 14 milestones, from the toolchain (M0) to production qualification (M13), and the exit tests each must pass before it counts as done.
-- [`docs/STATUS.md`](docs/STATUS.md) is the detailed log of what each task built.
+These are Alpha 0's own screens. When there is a file to download, [the guide for testers](docs/ALPHA_TEST_GUIDE.md) will give its address.
 
-## Try it
-
-A first test build, for anyone with QEMU on a Mac, Linux or Windows computer, is being prepared. **There is nothing to download yet.** [`docs/ALPHA_TEST_GUIDE.md`](docs/ALPHA_TEST_GUIDE.md) is the guide for testers, and it will give the address when there is one.
-
-### What it shows
-
-These are the test build's own screens, from the project's QA run of it on 2026-12-17 ([`docs/engineering/QA_REPORT_ALPHA_9.md`](docs/engineering/QA_REPORT_ALPHA_9.md)). They are QEMU's screen dumps at 1280 by 800, converted to PNG without changing a pixel. The file is `intuence-operating-system-0.1.0-dev-abaacae9c54d-not-for-publication.zip`, SHA-256 `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593`, built from commit `abaacae9`, and it ran on QEMU's software processor.
-
-**The first page** says what the build is and what it is not, then shows its 87 checks as they run.
+**First, it says what it is and what it is not,** then shows its 87 checks as they run:
 
 ![The first page of Intuence Operating System 0.1.0-dev, build 0, a development snapshot. It says never to use it for real data, to use it only in QEMU, that AI tools wrote almost all of it and no person has reviewed it line by line, and that its signature uses a test key. Below, 87 checks run in six rows, with one X expected in the processors row.](docs/assets/alpha/d49cd4d2-abaacae9-page-1.png)
 
-**The picture** a test program draws for about 8 seconds, before the result.
+**Then a test program draws a picture,** for about 8 seconds:
 
 ![A sunset drawn in flat bands: a pale sun half below the horizon, the sky shading from deep blue through violet and pink to gold, and the sun's reflection in broken bars on a dark blue sea.](docs/assets/alpha/d49cd4d2-abaacae9-picture.png)
 
-**The last page**, the result: 86 of 87 checks passed. The one failure is expected: QEMU's software processor has none of the guards against timing attacks between programs that the speculation controls check looks for.
+**Last, the result:** 86 of 87 checks passed. The one failure is expected, because QEMU's software processor lacks the guards that stop one program from learning another's secrets by timing.
 
 ![The result page: 86 of 87 checks passed, and 1 failed, as expected here. Programs, isolation, messages, the disk, the network and the picture all worked. The speculation controls check failed, as it always does on QEMU's software processor.](docs/assets/alpha/d49cd4d2-abaacae9-result.png)
 
-## Build it from source
+They are QEMU's own screen dumps from the test run of 17 December 2026 ([its report](docs/engineering/QA_REPORT_ALPHA_9.md)), converted to PNG without changing a pixel. The alpha plan names [the exact file](docs/ALPHA_PLAN.md#alpha-0-it-starts-checks-itself-and-stops) they come from.
 
-You need:
-- **rustup.** [`rust-toolchain.toml`](rust-toolchain.toml) selects the pinned toolchain, Rust 1.100.1.
-- **QEMU with its EDK2 x86-64 firmware.** CI builds QEMU 11.1.3, and the boot checks are written against what that version prints. On macOS, `brew install qemu`.
+## Why Intuence Operating System
 
-The project is developed on macOS on Apple Silicon. CI builds and boots it on Linux, and compares the images a macOS host builds with the Linux host's.
+It sets out to solve three problems, on desktops and on servers alike. **Each is a goal, not yet a result.** None of the ideas is new on its own. The aim is to have all of them on from the start, in one system, with no old software to stay compatible with.
+
+### 1. A computer that no app, and no driver made outside the project, can crash or use to spy on you
+
+- **How:** a program starts with no rights and gets only those it declares and you allow. Only the project's own drivers run in the kernel. Every other driver runs as an ordinary program, and the IOMMU, a part of the hardware, limits which memory its device can reach. Each program sees only its own windows and its own input.
+- **Today:** in a virtual machine, small test programs run isolated from one another, and IOMMU support is built for Intel and AMD. The rules for permissions and for windows are written down, but neither is built.
+- **The test:** programs try what they may not do, and each must be refused, on two physical computers, one Intel and one AMD ([roadmap](docs/ROADMAP.md), M4-6 and M4-7). The window system has a test of its own (M8-3).
+
+### 2. Updates that cannot leave the machine broken
+
+- **How:** a new version is installed whole, beside the one in use. The switch is one step, and if the new version does not start, the last one that worked comes back, or recovery opens. Installing runs none of a package's code. Two different signatures must both be valid, Ed25519 and ML-DSA.
+- **Today:** in a virtual machine, the loader checks the kernel's signatures, made with a test key, before it starts the kernel. Work on updates and going back has not begun.
+- **The test:** updating, going back and recovery work on a physical computer, with the power cut during an update (M12-6).
+
+### 3. Running it never needs a terminal or a web page
+
+- **How:** every setting is in the native desktop. On a server, so is every administrative action. Each is a typed call, tied to the person who asked, with no shell script behind it.
+- **Today:** the desktop has only groundwork so far, such as a software renderer. Work on server administration has not begun.
+- **The test:** every setting and management task is done in the native desktop alone, on both editions (M9-6 and M13-7).
+
+## Build it yourself
+
+You need [rustup](https://rustup.rs) and QEMU with its x86-64 firmware. On macOS, `brew install qemu` gives you both parts of QEMU. The project uses Rust 1.100.1, which [`rust-toolchain.toml`](rust-toolchain.toml) selects for you. Its tests are written against QEMU 11.1.3, so another version may fail some of them.
 
 ```bash
-bash developer-tools/toolchain/verify.sh --install   # first time: install and verify the pinned toolchain
-cargo xtask check                                    # formatting, Clippy, host tests, concurrency models and the repository's gates
-cargo xtask build                                    # build the UEFI loader and the kernel image
-cargo xtask boot-test                                # boot the loader and the kernel under QEMU + OVMF, and check what they report
-cargo xtask boot-matrix                              # boot-test on every emulated machine; much longer
-cargo xtask run                                      # boot under QEMU with the serial console on this terminal (Ctrl-A X quits)
+bash developer-tools/toolchain/verify.sh --install   # first time: install and check the pinned Rust
+cargo xtask build                                    # build the boot loader and the kernel
+cargo xtask run                                      # start it in QEMU, in this terminal (Ctrl-A, then X, to quit)
+cargo xtask check                                    # formatting, lints, host tests, concurrency models and the repository's own checks
+cargo xtask boot-test                                # start it in QEMU and check everything it reports
+cargo xtask boot-matrix                              # the same on every emulated machine; much longer
 ```
 
-`cargo xtask` alone lists every command. Each image is built for its own target, so plain `cargo build` and `cargo test` at the root reach only the crates that build for the host.
+`cargo xtask` alone lists every command. Use it in place of plain `cargo build`, which reaches only the parts that build for your own computer.
+
+The project is developed on a Mac with Apple Silicon, and GitHub's machines build and start it on Linux. They also check that a Mac builds the same loader and kernel, byte for byte.
 
 ## How it is made
 
-- **One directive.** [`CLAUDE.md`](CLAUDE.md) is the engineering directive that every change follows. The owner's decisions are in [`docs/engineering/OWNER_DECISIONS.md`](docs/engineering/OWNER_DECISIONS.md), and the architecture decisions are in [`docs/adr/`](docs/adr).
-- **Original source.** The system's code is written for this project from published specifications and vendor documents. No code is copied or translated from another operating system (`CLAUDE.md` §3). [`docs/engineering/SOURCE_PROVENANCE.md`](docs/engineering/SOURCE_PROVENANCE.md) records what each crate was written from.
-- **Who wrote it.** AI tools wrote almost all of the code, under the directive. No person has reviewed it line by line. [`docs/AUTHORSHIP.md`](docs/AUTHORSHIP.md) says more.
-- **Tested before it is merged.** Every pull request that changes code runs, in CI, the host tests, the concurrency models, bounded proofs (Kani), the fuzz tests, and boots under QEMU, before it is merged.
+- **By AI tools, under a written directive.** They wrote almost all of the code, and no person has reviewed it line by line. [The statement of authorship](docs/AUTHORSHIP.md) says more, and [`CLAUDE.md`](CLAUDE.md) is the directive.
+- **From published specifications.** No code is copied or translated from another operating system. [The provenance record](docs/engineering/SOURCE_PROVENANCE.md) says what each part was written from.
+- **With its decisions in the open.** Read [the owner's decisions](docs/engineering/OWNER_DECISIONS.md) and [the architecture decisions](docs/adr).
+- **Tested before it is merged.** Every code change passes host tests, concurrency models, bounded proofs with Kani, fuzz tests and starts in QEMU. A few parts also have proofs with Verus.
 
-## Where things are
+## Find your way around
 
 | Folder | What it holds |
 |---|---|
-| [`boot/`](boot) | The UEFI loader, and the boot information it hands to the kernel |
-| [`framekernel/`](framekernel) | The kernel: its small privileged framework (`frame/`), paging, and the generated system-call code |
-| [`firmware/acpi/`](firmware/acpi) | ACPI tables and the AML interpreter |
-| [`security/`](security) | Cryptography and the random-number generator |
-| [`runtime/`](runtime) | The native binary format (VNBF), the ring-3 runtime and `system.core`, and the release version |
-| [`sdk/`](sdk) | Interface definitions in the project's interface language (VIDL), the SDK's first library, and [two example programs](sdk/examples) |
+| [`boot/`](boot) | The UEFI boot loader, and what it hands to the kernel |
+| [`framekernel/`](framekernel) | The kernel |
+| [`firmware/acpi/`](firmware/acpi) | The reader of the computer's ACPI tables |
+| [`security/`](security) | Cryptography and random numbers |
+| [`runtime/`](runtime) | The native file format (VNBF) and what programs run on |
+| [`sdk/`](sdk) | The SDK's interfaces, its first library and [two example programs](sdk/examples) |
 | [`services/`](services) | The first system service |
-| [`developer-tools/`](developer-tools) | `xtask` (the build tool), the VNBF packer and signer, the interface compiler, and the toolchain verification |
-| [`tests/`](tests) | Toolchain regression tests, the programs the kernel carries for its boot checks, and a test-only UEFI program for the emulated machines |
-| [`docs/`](docs) | Everything written down: see below |
+| [`ui/`](ui) | The software renderer |
+| [`developer-tools/`](developer-tools) | The build tool (`xtask`), the packer, the signer and the interface compiler |
+| [`tests/`](tests) | Test programs, fuzz tests and proofs |
+| [`docs/`](docs) | Everything written down |
 
-**In `docs/`:**
-- [`ARCHITECTURE.md`](docs/ARCHITECTURE.md): the one-page map of the system.
-- [`adr/`](docs/adr): the architecture decisions.
-- [`spec/`](docs/spec): the specifications the project defines, such as [VNBF](docs/spec/VNBF.md) and the [interface language](docs/spec/VIDL.md).
-- [`requirements/`](docs/requirements/README.md): the requirements matrix, one row for each statement of the directive and each decision of an ADR.
-- [`research/`](docs/research): what was read before each subsystem was designed, with sources and dates.
-- [`engineering/`](docs/engineering): the task list ([`TASKS.md`](docs/engineering/TASKS.md)), the owner's decisions, provenance, reviews, the threat model and the performance budgets.
-- [`hardware/`](docs/hardware): records of runs on real machines, and the shortlist of test machines.
-- [`toolchain/`](docs/toolchain/VERIFICATION.md): the toolchain's verification report.
+In `docs/`, the pages people look for most:
 
-The release version is written only in `intuence-version.toml`. Every module reads it through the generated `intuence-version` crate, and `cargo xtask check` rejects a version in any Cargo manifest.
+- [`STATUS.md`](docs/STATUS.md) is the detailed log of what each task built, and [`TASKS.md`](docs/engineering/TASKS.md) is the task list.
+- [`spec/`](docs/spec) holds the project's own specifications, such as [VNBF](docs/spec/VNBF.md) and [VIDL](docs/spec/VIDL.md), its interface language.
+- [`requirements/`](docs/requirements/README.md) lists every requirement with its state and its evidence.
+- [`research/`](docs/research) says what was read before each part was designed.
+- [`hardware/`](docs/hardware) has the records of runs on real machines.
 
-## Contributing
+## Taking part
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) says what a contribution needs: it must be original, and every commit carries a sign-off. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md). [`CODEOWNERS`](CODEOWNERS) names the owners of the kernel and of the SDK's interfaces.
-
-Do not put the details of a vulnerability in a public issue or pull request: [`SECURITY.md`](SECURITY.md) says how to report one privately.
+- **Ask a question or share an idea** in the [discussions](https://github.com/vighnesha-os/intuence/discussions).
+- **Contribute:** [`CONTRIBUTING.md`](CONTRIBUTING.md) says what a change needs. It must be original, and every commit carries a sign-off. The [code of conduct](CODE_OF_CONDUCT.md) applies to everyone.
+- **Report a security problem privately,** never in a public issue: [`SECURITY.md`](SECURITY.md) says how.
 
 ## Licence
 
@@ -169,8 +173,8 @@ at your option. Third-party test data in this repository keeps its own licence, 
 
 ## Credits
 
-The system's code is this project's own, written from scratch.
+The idea of a "framekernel", and the word, come from the Asterinas project: a small privileged part that alone may use `unsafe` Rust, with everything above it in safe Rust. This project took the idea from Asterinas's published work: [The Framekernel Architecture](https://asterinas.github.io/book/kernel/the-framekernel-architecture.html) in the Asterinas Book, and Peng et al., [*Asterinas: A Linux ABI-Compatible, Rust-Based Framekernel OS with a Small and Sound TCB*](https://arxiv.org/abs/2506.03876) (USENIX ATC 2025).
 
-The term "framekernel", and the two-part idea it names, were introduced by the Asterinas project: a small privileged framework that alone may use `unsafe` Rust, with everything above it written in safe Rust. This project took that idea from Asterinas's published work. See [The Framekernel Architecture](https://asterinas.github.io/book/kernel/the-framekernel-architecture.html) in the Asterinas Book, and Peng et al., [*Asterinas: A Linux ABI-Compatible, Rust-Based Framekernel OS with a Small and Sound TCB*](https://arxiv.org/abs/2506.03876) (USENIX ATC 2025).
+The code is this project's own. No Asterinas source code is among the references that the [provenance record](docs/engineering/SOURCE_PROVENANCE.md) lists as read. The [architecture decisions](docs/adr) name the published work that each design learned from.
 
-No Asterinas source code is among the references this project's [provenance record](docs/engineering/SOURCE_PROVENANCE.md) lists as read. The system-call interface, the SDK, the file formats and the drivers are designed in this project's own decision records ([`docs/adr/`](docs/adr)), which name the published work each learned from.
+> **A note on names.** The project had earlier working names. Some records keep them as history, and three image files in `assets/branding/` still carry them.

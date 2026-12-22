@@ -14,7 +14,7 @@ use crate::machine::{self, Processor};
 use crate::zip::Entry;
 
 /// The QEMU versions the package is tested with, as the texts say them.
-pub const TESTED: &str = "11.1.3";
+pub const TESTED: &str = "11.2.0";
 
 /// Where else than in the person's `PATH` QEMU is looked for: Homebrew's two folders, and
 /// MacPorts'. A window opened by a double-click may know none of them.
@@ -2512,5 +2512,55 @@ goto stopped
         );
         let rows = "\n  On Windows, to leave such a start before it ends, press Ctrl+C. Windows may\n  then ask you to confirm, for example \"Terminate batch job (Y/N)?\". It may ask\n  more than once. Each time, type the letter for Yes and press Enter.\n\n";
         assert_eq!(text("START-HERE.txt").matches(rows).count(), 1);
+    }
+
+    /// TASKS item 400 (the Chief Security Architect's LC2, 2026-12-22): the Windows file waits for a key at one place
+    /// alone, its `pause`, on the line that asks for a window, and it asks no question of its own. So a question that
+    /// stands in a start without a window after Ctrl+C is Windows'.
+    fn waits_for_a_key_at_one_place(script: &str) -> Result<(), String> {
+        let script = script.to_ascii_lowercase();
+        if script.matches("pause").count() != 1
+            || !script.contains("\nif \"%window%\"==\"yes\" echo( & pause\n")
+        {
+            return Err("`pause` is not at its one place alone".into());
+        }
+        // `cmd.exe` takes `set/p` for `set /p`.
+        let close: String = script
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '\t'))
+            .collect();
+        for other in ["set/p", "choice", "timeout"] {
+            if close.contains(other) {
+                return Err(format!("the file has {other:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_start_with_a_window_waits_for_a_key() {
+        let ended = "set \"ended=1\"\n";
+        holds_and_catches(
+            waits_for_a_key_at_one_place,
+            &[
+                ("a second pause", planted(ended, "set \"ended=1\"\npause\n")),
+                (
+                    "a pause without a window too",
+                    planted("if \"%window%\"==\"yes\" echo( & pause", "echo( & pause"),
+                ),
+                (
+                    "a question of its own",
+                    planted(ended, "SET /P \"ended=Stop? \"\n"),
+                ),
+                (
+                    "a choice",
+                    planted(ended, "choice /c yn\nset \"ended=1\"\n"),
+                ),
+                (
+                    "a wait that a key ends",
+                    planted(ended, "timeout /t 5\nset \"ended=1\"\n"),
+                ),
+            ],
+        );
     }
 }

@@ -1,12 +1,16 @@
-# TASKS item 400's probe, round 5, on a control branch only, never merged (the plan of its fix, accepted by the
-# coordinating session, 2026-12-22). It asks what `cmd.exe` does with the package's start file when Ctrl+C is pressed in
-# a start without a window, what each answer to its question leaves, and whether the fix for an answer of N does what it
-# is for: round 4's starts on the changed start file, one on the file without the fix, and two with a planted fault.
+# TASKS item 400's probe, round 6, on a control branch only, never merged (joint-branch-plan-v1; the Founder session's
+# conditions for the move of Windows' QEMU to 11.2.0, 2026-12-22). Round 5's eleven starts once more, with the installer
+# script and the finished start file of the pull request for TASKS items 400 and 379, each compared by hash before the
+# push. It asks whether the fix for an answer of N does on QEMU 11.2.0 what it did on 11.1.0.
 #
 # On this branch `package-test` builds the package and then runs that probe alone, since the probe turns Ctrl+C on for
-# its whole process. It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no
-# secret, and uploads and keeps nothing: the jobs' logs are the record. A run counts only if its log has the probe's
-# last line, "the probe ended". It is not a person's window.
+# its whole process. So one of the two jobs then also runs the pull request's own `package-test`, from its own commit in
+# a folder of its own: Windows' QEMU is the tested version there for the first time, and the kernel's whole record is
+# compared.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no secret, and uploads and
+# keeps nothing: the jobs' logs are the record. A run counts only if its log has the probe's last line, "the probe
+# ended". It is not a person's window. Each job fetches QEMU's installer once.
 name: TASKS 400 six starts (never merge)
 
 on:
@@ -23,10 +27,11 @@ concurrency:
 jobs:
   six-starts:
     name: Ctrl+C in the package's start, on Windows, run ${{ matrix.run }}
-    # The image of package.yml's Windows job, where rounds 2 to 4 ran.
+    # The image of package.yml's Windows job, where rounds 2 to 5 ran.
     runs-on: windows-2025
-    # The build, then eleven starts: ten of at most 3 minutes each, and the one without the fix of at most 5.
-    timeout-minutes: 75
+    # The build, then eleven starts: ten of at most 3 minutes each, and the one without the fix of at most 5. Then, in
+    # the first job, the pull request's own `package-test`, for which package.yml gives 60 minutes.
+    timeout-minutes: 135
     strategy:
       # The same twice, side by side: a start is as predicted only if both runs say so, and a difference between them is
       # a result of its own.
@@ -51,10 +56,63 @@ jobs:
           cargo clippy --locked --package pseudo-console --all-targets -- -D warnings
           cargo clippy --locked --package xtask --bin xtask
       - name: Install QEMU, as START-HERE.txt says
+        id: qemu
         run: bash .github/ci/install-qemu-windows.sh
       - name: The probe, in package-test's place
         run: bash .github/ci/package-test.sh
+      # The unpacked file, which the probe puts back after each start. It is compared with the pull request's own.
+      - name: The finished start file, by its SHA-256
+        if: ${{ !cancelled() && steps.qemu.outcome == 'success' }}
+        run: |
+          file=$(find target/package -mindepth 3 -maxdepth 3 -path '*Tester*' -name start.cmd)
+          [[ -f $file ]]
+          echo "this branch's finished start.cmd: $(sha256sum < "$file")"
       - name: The job left the checkout as committed
         # Also after a STOP, so that one run shows both.
         if: ${{ !cancelled() }}
         run: bash .github/ci/checkout-unchanged.sh
+      # Whatever the probe's result was, but only with the QEMU that is asked about. The folder is not inside this
+      # checkout, since Cargo would then take this checkout's settings too.
+      - name: The pull request's own commit, in a folder of its own
+        id: commit
+        if: ${{ !cancelled() && matrix.run == 1 && steps.qemu.outcome == 'success' }}
+        env:
+          COMMIT: c9f942d4d221d8f776f76bd1bb944f6909214a89
+        run: |
+          folder=$(cygpath -u "$RUNNER_TEMP")/c2
+          git init --quiet "$folder"
+          git -C "$folder" fetch --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$COMMIT"
+          git -C "$folder" checkout --quiet --detach FETCH_HEAD
+          there=$(git -C "$folder" rev-parse HEAD)
+          echo "the pull request's package-test runs at $there"
+          [[ $there == "$COMMIT" ]]
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+      - name: The pull request's own package-test
+        if: ${{ !cancelled() && steps.commit.outcome == 'success' }}
+        env:
+          # As in package.yml: QEMU's software processor on a shared runner is slow.
+          INTUENCE_BOOT_TEST_TIMEOUT: 600
+          FOLDER: ${{ steps.commit.outputs.folder }}
+        run: |
+          cd "$FOLDER"
+          bash .github/ci/package-test.sh
+          bash .github/ci/checkout-unchanged.sh
+      # A difference is printed and is no failure here: this branch lacks TASKS item 394's change. Whoever reads the log
+      # accounts for each line. diff ends with 1 if there is a difference, and with 2 if it could not compare.
+      - name: The two finished start files, compared line by line
+        if: ${{ !cancelled() && steps.commit.outcome == 'success' }}
+        env:
+          FOLDER: ${{ steps.commit.outputs.folder }}
+        run: |
+          here=$(find target/package -mindepth 3 -maxdepth 3 -path '*Tester*' -name start.cmd)
+          there=$(find "$FOLDER/target/package" -mindepth 3 -maxdepth 3 -path '*Tester*' -name start.cmd)
+          [[ -f $here && -f $there ]]
+          echo "this branch's:       $(sha256sum < "$here")"
+          echo "the pull request's:  $(sha256sum < "$there")"
+          status=0
+          diff "$here" "$there" || status=$?
+          case $status in
+            0) echo "the two are the same, byte for byte" ;;
+            1) echo "each line in which the two differ is above" ;;
+            *) exit "$status" ;;
+          esac

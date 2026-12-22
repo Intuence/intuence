@@ -1,0 +1,137 @@
+# TASKS item 379's last CONTROL on Linux, on a control branch only, never merged (joint-branch-plan-v1, under owner item
+# 440 and SF-49). It runs the pull request's own install-qemu.sh on both images that CI builds QEMU on, and shows that
+# the two scripts it uses can say no, and that configure starts no program that runs containers.
+#
+# Then, on Ubuntu 24.04 alone, it runs the steps of ci.yml's job `aml-oracle` on that same build of QEMU: our AML
+# interpreter against ACPICA's acpiexec, QEMU's own tables among the blocks. They have never run on QEMU 11.2.0, whose
+# tables may differ. ci.yml's comments on each step stand there, and each step's text is ci.yml's own.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It publishes nothing and keeps
+# nothing: the jobs' logs are the record. It boots the two machines whose tables the comparison reads, and no other.
+name: TASKS 379 pin control (never merge)
+
+on:
+  push:
+    branches: [ci-control/t379-pin]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-379-pin-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by a tee.
+    shell: bash
+
+env:
+  # As in ci.yml.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+
+jobs:
+  pin:
+    name: the pull request's own build of QEMU, on ${{ matrix.image }}
+    runs-on: ${{ matrix.image }}
+    strategy:
+      # Each image answers by itself.
+      fail-fast: false
+      matrix:
+        image: [ubuntu-24.04, ubuntu-26.04]
+    # 45 minutes for the build and its controls, and ci.yml's own 30 for the comparison.
+    timeout-minutes: 75
+    env:
+      ACPICA_URL: https://github.com/open-acpica/acpica/releases/download/20260930/acpica-unix-20260930.tar.gz
+      ACPICA_SHA256: aa18901b92e30749be0edc3081c8d550c61fce4fa37546fc6a65d367a4ae71a5
+      BLOCKS: target/aml-oracle/blocks
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build it with the pull request's script, and show that its checks can say no
+        run: bash .github/ci/control-379-pin.sh
+      - name: Install the pinned Rust toolchain
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: bash .github/ci/install-rust.sh
+      - name: Which QEMU the comparison boots
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: |
+          command -v qemu-system-x86_64
+          qemu-system-x86_64 --version
+      - name: Write the blocks, with intuence-aml's results
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: cargo --locked xtask aml-oracle write "$BLOCKS"
+      - name: Write QEMU's own tables, with intuence-aml's results
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: cargo --locked xtask aml-oracle qemu "$BLOCKS"
+      - name: Download ACPICA 20260930 and check it against the pinned digest
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/acpica.tar.gz" "$ACPICA_URL"
+          echo "$ACPICA_SHA256  $RUNNER_TEMP/acpica.tar.gz" | sha256sum --check --strict
+      - name: Install bison and flex, and record their versions
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: |
+          bash .github/ci/apt-ubuntu.sh update
+          bash .github/ci/apt-ubuntu.sh install --yes --no-install-recommends bison flex
+          bison --version | head -n 1
+          flex --version
+      - name: Build acpiexec
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: |
+          mkdir "$RUNNER_TEMP/acpica"
+          tar -xzf "$RUNNER_TEMP/acpica.tar.gz" -C "$RUNNER_TEMP/acpica"
+          top=$(find "$RUNNER_TEMP/acpica" -mindepth 1 -maxdepth 1 -type d)
+          echo "unpacked into: $top"
+          make -C "$top" -j"$(nproc)" acpiexec
+          exe=$(find "$top" -type f -name acpiexec -perm -u+x | head -n 1)
+          test -n "$exe"
+          echo "built: $exe"
+          echo "ACPIEXEC=$exe" >> "$GITHUB_ENV"
+      - name: acpiexec on every block
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: |
+          run() {
+            timeout 120 "$ACPIEXEC" -di -dr -b "$batch" "$aml" </dev/null >> "$stem.acpiexec" 2>&1 \
+              || echo "exit status $?" >> "$stem.acpiexec"
+          }
+          for aml in "$BLOCKS"/*.aml; do
+            stem="${aml%.aml}"
+            # A block is never compared without one of its tables. QEMU's machines have no SSDT.
+            if [ -e "$stem.ssdt1" ]; then
+              echo "::error::$stem has an SSDT, which this step gives acpiexec no way to load"
+              exit 1
+            fi
+            batch="namespace"
+            while IFS= read -r name; do
+              if [ -n "$name" ]; then
+                batch="$batch;evaluate $name"
+              else
+                run
+                printf '\n=== acpiexec again\n' >> "$stem.acpiexec"
+                batch="namespace"
+              fi
+            done < "$stem.names"
+            run
+          done
+      - name: Compare, and fail on any disagreement the ledger does not list
+        if: ${{ matrix.image == 'ubuntu-24.04' }}
+        run: cargo --locked xtask aml-oracle compare "$BLOCKS"
+      - name: acpiexec's output on each block, when the comparison failed
+        if: ${{ failure() && matrix.image == 'ubuntu-24.04' }}
+        run: |
+          for f in "$BLOCKS"/*.acpiexec; do
+            [ -e "$f" ] || continue
+            echo "::group::$(basename "$f")"
+            # QEMU's namespaces are tens of thousands of lines, and compare names each difference.
+            case "$f" in
+              *-qemu-*) sed '/ACPI Namespace (from Namespace Root):/,/Namespace node count:/d' "$f" ;;
+              *) cat "$f" ;;
+            esac
+            echo "::endgroup::"
+          done
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

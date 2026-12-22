@@ -1503,6 +1503,8 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.takes_the_number_file_as_data()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.answers_ctrl_c_s_question()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
             "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
@@ -2705,6 +2707,231 @@ impl Tester<'_> {
         Ok(())
     }
 
+    /// TASKS item 400's probe: on Windows, Ctrl+C in a start without a window, typed into a pseudo console as a
+    /// person's terminal types it, and then each answer to `cmd.exe`'s "Terminate batch job (Y/N)?" in turn: Y, N,
+    /// and none (the input closed). It does so at two moments: (i) while QEMU runs, and (ii) after TASKS item 399's
+    /// row "QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.", with W1 and QE4 planted.
+    /// It reports what each start showed, and fails only on its own faults: if `console_probe` finds no way of
+    /// putting a child in the pseudo console, or if a start left anything running, which it ends by number first and
+    /// names. Where `cmd.exe` is not the shell, it says so.
+    #[cfg(not(windows))]
+    fn answers_ctrl_c_s_question(&self) -> Result {
+        println!(
+            "xtask: package-test: not run: Ctrl+C's question, which only cmd.exe asks (TASKS item 400)"
+        );
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    fn answers_ctrl_c_s_question(&self) -> Result {
+        console_probe::run(|given| self.ctrl_c_cases(given))
+    }
+
+    /// The probe's six starts, each answer at each moment, with the pseudo console and the standard handles given as
+    /// the start that passed had them.
+    #[cfg(windows)]
+    fn ctrl_c_cases(&self, given: pseudo_console::Given) -> Result {
+        let mut left = Vec::new();
+        for answer in [Answer::Yes, Answer::No, Answer::Nothing] {
+            if let Some(ended) = self.ctrl_c_once(given, answer, Moment::WhileQemuRuns)? {
+                left.push(ended);
+            }
+        }
+        for answer in [Answer::Yes, Answer::No, Answer::Nothing] {
+            if let Some(ended) = self.ctrl_c_after_the_row(given, answer)? {
+                left.push(ended);
+            }
+        }
+        if left.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "the probe's starts left programs running, which it ended by number: {}",
+            left.join("; ")
+        ))
+    }
+
+    /// Moment (ii): a start whose QEMU does not act on `quit` (W1: its monitor taken from it, as `says_as_text` does
+    /// for TASKS item 399's case), and whose start file cannot end it (QE4: the check for `taskkill.exe` pointed at a
+    /// file that is not there, so the start file refuses before `taskkill` and says its row), with a record whose last
+    /// line ends the start quietly after 3 s ([`quiet_record`]). Ctrl+C comes once the row is on the screen.
+    #[cfg(windows)]
+    fn ctrl_c_after_the_row(
+        &self,
+        given: pseudo_console::Given,
+        answer: Answer,
+    ) -> Result<Option<String>> {
+        const QE4_CHECK: &str = "if not exist \"%system%\\taskkill.exe\" (echo QE4";
+        const QE4_PLANTED: &str = "if not exist \"%system%\\no-taskkill-400.exe\" (echo QE4";
+        let stops = package::STOPS;
+        let changes: Vec<(String, String)> = quiet_record(START_FILE, 3)
+            .into_iter()
+            .map(|(from, to)| (from, to.replace("-monitor stdio", "-monitor none")))
+            .chain(std::iter::once((
+                QE4_CHECK.to_owned(),
+                QE4_PLANTED.to_owned(),
+            )))
+            .collect();
+        let mut left = None;
+        self.with_start_file(&changes, || {
+            let record = self.folder.join(LOG);
+            fs::write(
+                &record,
+                format!(
+                    "{}firmware\r\n{}the probe's last line (TASKS item 400)\r\n",
+                    stops.loader_prefix, stops.kernel_prefix
+                ),
+            )
+            .map_err(|e| format!("{}: {e}", record.display()))?;
+            left = self.ctrl_c_once(given, answer, Moment::AfterTheRow)?;
+            Ok(())
+        })?;
+        Ok(left)
+    }
+
+    /// One start without a window under a pseudo console, Ctrl+C at `moment`, and `answer` to each question that comes.
+    /// Prints what the screen showed, the questions and where they came, the exit code, run's flags and the time; and
+    /// gives back, as words, what it had to end by number, if anything.
+    #[cfg(windows)]
+    fn ctrl_c_once(
+        &self,
+        given: pseudo_console::Given,
+        answer: Answer,
+        moment: Moment,
+    ) -> Result<Option<String>> {
+        const BOUND: Duration = Duration::from_secs(180);
+        let line = format!(
+            "\"{}\" /d /c .\\{START_FILE} --headless",
+            cmd_exe()?.display()
+        );
+        let began = std::time::SystemTime::now();
+        let clock = Instant::now();
+        let mut console = pseudo_console::PseudoConsole::start(
+            std::ffi::OsStr::new(&line),
+            &self.folder,
+            120,
+            40,
+            given,
+        )
+        .map_err(|e| format!("the pseudo console: {e}"))?;
+        let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let reader = read_into(
+            console
+                .take_output()
+                .ok_or("the pseudo console gave no output")?,
+            std::sync::Arc::clone(&screen),
+        );
+        let shown = || screen_text(&screen.lock().map(|s| s.clone()).unwrap_or_default());
+        let mut beneath: Vec<u32> = Vec::new();
+        let start = console.process_id();
+        let look = |beneath: &mut Vec<u32>| -> Result {
+            for pid in process_tree::beneath(start)? {
+                if !beneath.contains(&pid) {
+                    beneath.push(pid);
+                }
+            }
+            Ok(())
+        };
+        // (i) QEMU runs once the record is this start's and has the kernel's lines; (ii) the row is on the screen.
+        let record = self.folder.join(LOG);
+        let kernel = package::STOPS.kernel_prefix;
+        let ready = || match moment {
+            Moment::WhileQemuRuns => {
+                fs::metadata(&record)
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|at| at >= began)
+                    && fs::read(&record)
+                        .map(|bytes| serial::clean(&bytes).contains(kernel))
+                        .unwrap_or(false)
+            }
+            Moment::AfterTheRow => shown().contains(COULD_NOT_END),
+        };
+        while !ready() {
+            if clock.elapsed() > BOUND || console.wait(Duration::ZERO).ok().flatten().is_some() {
+                break;
+            }
+            look(&mut beneath)?;
+            thread::sleep(Duration::from_millis(200));
+        }
+        look(&mut beneath)?;
+        console
+            .type_bytes(&[0x03])
+            .map_err(|e| format!("Ctrl+C: {e}"))?;
+        let typed_at = clock.elapsed();
+        // Each new question gets the answer; with no answer, the input is closed at the first.
+        let mut answered = 0;
+        let mut code = None;
+        while clock.elapsed() < BOUND {
+            if let Some(ended) = console
+                .wait(Duration::from_millis(200))
+                .map_err(|e| e.to_string())?
+            {
+                code = Some(ended);
+                break;
+            }
+            look(&mut beneath)?;
+            let asked = prompts_in(&shown()).len();
+            if asked > answered {
+                if answer == Answer::Nothing {
+                    console.close_input();
+                } else {
+                    console
+                        .type_bytes(answer.keys())
+                        .map_err(|e| format!("the answer: {e}"))?;
+                }
+                answered = asked;
+            }
+        }
+        let took = clock.elapsed();
+        drop(console);
+        reader.join().ok();
+        let text = shown();
+        let asked = prompts_in(&text);
+        let run = self.folder.join(RUN_FOLDER);
+        let mut flags: Vec<String> = fs::read_dir(&run)
+            .map(|entries| {
+                entries
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        flags.sort();
+        println!(
+            "xtask: package-test: Ctrl+C probe, {moment:?}, answer {answer:?}: Ctrl+C at {:.1} s; {} question(s), at screen line(s) {:?}; {}; {:.1} s in all; run has {} (TASKS item 400)",
+            typed_at.as_secs_f64(),
+            asked.len(),
+            asked,
+            code.map_or_else(
+                || format!("not ended after {} s", BOUND.as_secs()),
+                |c| format!("exit code {c}")
+            ),
+            took.as_secs_f64(),
+            flags.join(", ")
+        );
+        for row in text.lines() {
+            println!("xtask: package-test: Ctrl+C probe, {moment:?}, answer {answer:?}:   | {row}");
+        }
+        let alive = system::commands(&beneath)?;
+        if alive.is_empty() {
+            return Ok(None);
+        }
+        let pids: Vec<u32> = alive.iter().map(|(pid, _)| *pid).collect();
+        system::signal("KILL", &pids)?;
+        let named: Vec<String> = alive
+            .iter()
+            .map(|(pid, command)| format!("{pid} {command}"))
+            .collect();
+        println!(
+            "xtask: package-test: Ctrl+C probe, {moment:?}, answer {answer:?}: left running, then ended by number: {}",
+            named.join("; ")
+        );
+        Ok(Some(format!(
+            "{moment:?}, answer {answer:?}: {}",
+            named.join("; ")
+        )))
+    }
+
     /// TASKS item 399, QE3 with role 16's segment A (`csa-t399-qe3-segment-a-contingency-2026-12-20.md`, 29618ede…,
     /// adopted): on Windows, a number file is taken by the packaged `start.cmd`'s own lines, cut from it at their marks
     /// ([`number_lines`]) and run by `cmd.exe` with no QEMU: the check and the take, then the file's own end where they
@@ -2878,6 +3105,168 @@ struct Start {
     until: Duration,
     /// Each QEMU that was seen beneath it: its number and its command line.
     qemus: Vec<(u32, String)>,
+}
+
+// TASKS item 400's probe, round 2: the starts that show how a child is put in the pseudo console. Its judging has host
+// tests, so it is built for them too.
+#[cfg(any(windows, test))]
+mod console_probe;
+
+/// When the probe types Ctrl+C.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Moment {
+    /// (i) Once the record is this start's and has the kernel's lines: QEMU runs.
+    WhileQemuRuns,
+    /// (ii) Once TASKS item 399's row [`COULD_NOT_END`] is on the screen.
+    AfterTheRow,
+}
+
+/// TASKS item 399's row where the start file could not end its QEMU, as `start.cmd:681` says it.
+#[cfg(windows)]
+const COULD_NOT_END: &str =
+    "QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.";
+
+/// What the probe types after Ctrl+C's question.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Answer {
+    Yes,
+    No,
+    /// No answer: the input is closed.
+    Nothing,
+}
+
+#[cfg(windows)]
+impl Answer {
+    /// The keys typed: the letter, then Enter, which a terminal sends as a carriage return.
+    fn keys(self) -> &'static [u8] {
+        match self {
+            Answer::Yes => b"Y\r",
+            Answer::No => b"N\r",
+            Answer::Nothing => b"",
+        }
+    }
+}
+
+/// `cmd.exe`'s question after Ctrl+C in a batch file, as the English Windows of CI's runner words it. This and the two
+/// functions after it are used on Windows and by their host tests, so they are built for nothing else.
+#[cfg(any(windows, test))]
+const QUESTION: &str = "Terminate batch job (Y/N)?";
+
+/// The screen's text from what a pseudo console wrote: its escape sequences taken out, CSI (ESC `[` to a final byte
+/// from `@` to `~`), OSC (ESC `]` to BEL or ESC `\`) and any other ESC with the one byte after it; CR LF as LF, a
+/// lone CR dropped; and every other byte outside printable ASCII and LF said as `?`, so that what is printed is
+/// text alone.
+#[cfg(any(windows, test))]
+fn screen_text(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            0x1b if bytes.get(i + 1) == Some(&b'[') => {
+                i += 2;
+                while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                    i += 1;
+                }
+                i += 1;
+            }
+            0x1b if bytes.get(i + 1) == Some(&b']') => {
+                i += 2;
+                while i < bytes.len() {
+                    if bytes[i] == 0x07 {
+                        i += 1;
+                        break;
+                    }
+                    if bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\') {
+                        i += 2;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            0x1b => i += 2,
+            b'\r' => i += 1,
+            b'\n' => {
+                text.push('\n');
+                i += 1;
+            }
+            byte @ 0x20..=0x7e => {
+                text.push(char::from(byte));
+                i += 1;
+            }
+            _ => {
+                text.push('?');
+                i += 1;
+            }
+        }
+    }
+    text
+}
+
+/// The screen lines, counted from 0, that hold [`QUESTION`].
+#[cfg(any(windows, test))]
+fn prompts_in(text: &str) -> Vec<usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains(QUESTION))
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// `cmd.exe`, by the system's own folder, never by a search of PATH.
+#[cfg(windows)]
+fn cmd_exe() -> Result<std::path::PathBuf> {
+    let system = std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?;
+    Ok(std::path::Path::new(&system)
+        .join("System32")
+        .join("cmd.exe"))
+}
+
+/// Reads `output` to its end on a thread of its own, into `screen` (page 16: each channel on its own thread).
+#[cfg(windows)]
+fn read_into(
+    mut output: std::fs::File,
+    screen: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut buffer = [0u8; 4096];
+        while let Ok(read) = std::io::Read::read(&mut output, &mut buffer) {
+            if read == 0 {
+                break;
+            }
+            if let Ok(mut screen) = screen.lock() {
+                screen.extend_from_slice(&buffer[..read]);
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod screen_tests {
+    use super::{prompts_in, screen_text};
+
+    /// The escape sequences a pseudo console writes are taken out, and the text between them kept.
+    #[test]
+    fn a_pseudo_console_s_screen_is_its_text_alone() {
+        let written = b"\x1b[?25l\x1b[2J\x1b[m\x1b[HIt is running\r\n\x1b]0;C:\\cmd.exe\x07without a window\x1b[K\r\nTerminate batch job (Y/N)? \x1b[?25h";
+        assert_eq!(
+            screen_text(written),
+            "It is running\nwithout a window\nTerminate batch job (Y/N)? "
+        );
+        // A byte outside printable ASCII is said as `?`; an OSC ended by ESC `\` is taken out too.
+        assert_eq!(screen_text(b"a\x01b\x1b]2;t\x1b\\c"), "a?bc");
+        // Its control: a CSI left in would show its letters, which the stripper must not let through.
+        assert!(!screen_text(b"\x1b[31mred\x1b[0m").contains("31m"));
+    }
+
+    /// The question is found on each line it is on, and on no other.
+    #[test]
+    fn each_question_is_found_on_its_line() {
+        let text = "one\nTerminate batch job (Y/N)? \ntwo\nTerminate batch job (Y/N)? Y\n";
+        assert_eq!(prompts_in(text), [1, 3]);
+        assert_eq!(prompts_in("Terminate batch job (Y/N)"), Vec::<usize>::new());
+    }
 }
 
 impl Start {

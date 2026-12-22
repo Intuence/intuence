@@ -251,6 +251,23 @@ const RING3_ROOTS: &[&str] = &[
 /// What each of [`RING3_ROOTS`] carries.
 const DENY: &str = "#![deny(unsafe_code)]";
 
+/// The one host crate that may hold `unsafe`: the Windows pseudo console that package-test uses on Windows alone
+/// (TASKS item 400; its plan v2.1, §6.3). Only its source files may, and only those listed.
+const HOST_UNSAFE_CRATE: &str = "developer-tools/pseudo-console";
+
+/// Every source file of [`HOST_UNSAFE_CRATE`], and what each needs `unsafe` for. A file of the crate's sources off this
+/// list is refused, with or without `unsafe`; a listed file with none, or gone, is refused too.
+const HOST_UNSAFE_FILES: &[(&str, &str)] = &[
+    (
+        "developer-tools/pseudo-console/src/kernel32.rs",
+        "Kernel32's declarations, in the one `unsafe extern \"system\"` block, each written from Microsoft's reference",
+    ),
+    (
+        "developer-tools/pseudo-console/src/lib.rs",
+        "each call of those declarations, and each handle taken into std's owned types, one operation per block with its SAFETY note",
+    ),
+];
+
 /// Files under [`FRAMEWORK`] that hold no `unsafe` and still cannot carry the attribute: it would
 /// reach the listed modules declared beneath them, and the crate would not compile. The compiler
 /// cannot hold these to the rule, so the gate counts their sites itself.
@@ -389,6 +406,19 @@ pub(crate) fn gate() -> Result {
         ring3.len().saturating_sub(RING3_UNSAFE_FILES.len()),
         RING3_CRATES.len(),
         RING3_ROOTS.len()
+    );
+    let host = read_host(&root)?;
+    let problems = host_problems(&host);
+    if !problems.is_empty() {
+        return Err(format!(
+            "`unsafe` in the host crate {HOST_UNSAFE_CRATE} is for the files the gate lists, and the gate lists every file of its sources (HOST_UNSAFE_FILES in developer-tools/xtask/src/unsafety.rs; TASKS item 400):\n  {}",
+            problems.join("\n  ")
+        ));
+    }
+    let host_sites: usize = host.values().map(|text| count_sites(text)).sum();
+    println!(
+        "xtask: unsafe gate: in the host crate {HOST_UNSAFE_CRATE}, {host_sites} sites in its {} files, every one listed",
+        HOST_UNSAFE_FILES.len()
     );
     let forbidding = scanned.framework.values().filter(|f| f.forbids).count();
     println!(
@@ -673,6 +703,59 @@ fn ring3_problems(files: &BTreeMap<String, String>) -> Vec<String> {
     problems
 }
 
+/// The Rust files of [`HOST_UNSAFE_CRATE`], by their paths from the repository's root.
+fn read_host(root: &Path) -> Result<BTreeMap<String, String>> {
+    let mut paths = Vec::new();
+    collect_files(
+        &root.join(HOST_UNSAFE_CRATE),
+        &|_| false,
+        &|name| name.ends_with(".rs"),
+        &mut paths,
+    )
+    .map_err(|e| format!("unsafe gate: {HOST_UNSAFE_CRATE}: {e}"))?;
+    let mut files = BTreeMap::new();
+    for path in paths {
+        let shown = path
+            .strip_prefix(root)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        files.insert(shown, read(&path)?);
+    }
+    Ok(files)
+}
+
+/// What is wrong with `files`, the host crate's Rust files: a file off the list, with or without `unsafe`; a listed
+/// file with none, or gone.
+fn host_problems(files: &BTreeMap<String, String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    if files.is_empty() {
+        problems.push(format!(
+            "no Rust files found in {HOST_UNSAFE_CRATE}: the gate's path is wrong"
+        ));
+    }
+    for (path, text) in files {
+        if !HOST_UNSAFE_FILES.iter().any(|(p, _)| p == path) {
+            problems.push(format!(
+                "{path}: {} `unsafe` sites, and it is not on the list",
+                count_sites(text)
+            ));
+        }
+    }
+    for (path, _) in HOST_UNSAFE_FILES {
+        match files.get(*path) {
+            None => problems.push(format!("{path}: listed, and not found")),
+            Some(text) if count_sites(text) == 0 => {
+                problems.push(format!(
+                    "{path}: listed, and holds no `unsafe`: take it off"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    problems
+}
+
 fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -943,6 +1026,49 @@ mod tests {
                 .keys()
                 .all(|path| RING3_CRATES.iter().any(|c| path.starts_with(c)))
         );
+    }
+
+    #[test]
+    fn host_unsafe_is_only_in_the_listed_files() {
+        let clean = || -> BTreeMap<String, String> {
+            HOST_UNSAFE_FILES
+                .iter()
+                .map(|(path, _)| ((*path).to_string(), "unsafe { x() }".to_string()))
+                .collect()
+        };
+        assert_eq!(host_problems(&clean()), Vec::<String>::new());
+        // The control: a third file of the crate planted with `unsafe` is refused, by name.
+        let mut planted = clean();
+        planted.insert(
+            "developer-tools/pseudo-console/src/third.rs".to_string(),
+            "fn third() { unsafe { y() } }".to_string(),
+        );
+        assert_eq!(
+            host_problems(&planted),
+            [
+                "developer-tools/pseudo-console/src/third.rs: 1 `unsafe` sites, and it is not on the list"
+            ]
+        );
+        // A file off the list is refused even with no `unsafe`.
+        let mut unlisted = clean();
+        unlisted.insert(
+            "developer-tools/pseudo-console/src/plain.rs".to_string(),
+            "fn plain() {}".to_string(),
+        );
+        assert_eq!(host_problems(&unlisted).len(), 1);
+        // A listed file with none, and one gone.
+        let mut emptied = clean();
+        emptied.insert(HOST_UNSAFE_FILES[0].0.to_string(), "fn a() {}".to_string());
+        emptied.remove(HOST_UNSAFE_FILES[1].0);
+        assert_eq!(host_problems(&emptied).len(), 2);
+    }
+
+    #[test]
+    fn the_host_gate_sees_the_real_tree() {
+        let files = read_host(&repo_root()).expect("the host crate");
+        assert_eq!(host_problems(&files), Vec::<String>::new());
+        assert!(files.keys().all(|path| path.starts_with(HOST_UNSAFE_CRATE)));
+        assert_eq!(files.len(), HOST_UNSAFE_FILES.len());
     }
 
     #[test]

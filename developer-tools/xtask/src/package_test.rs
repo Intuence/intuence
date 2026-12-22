@@ -3104,8 +3104,14 @@ fn scenario(machine: &Settings, version: &str) -> Scenario {
     scenario
 }
 
+/// The checks that a tester's start may leave not measured (TASKS item 394; ADR-0013): those whose own rule in the
+/// kernel lets a slow host be why. Any other check that says it was not measured fails the start until it is put here,
+/// with its rule.
+const MAY_GO_UNMEASURED: [Proof; 3] = [Proof::Weights, Proof::WaitTiming, Proof::CpuAccounting];
+
 /// The names of the checks that could not be measured in the record `log`, if there are any (TASKS item 278). They may
-/// be only where the record shows by another sign that the host was slow ([`slow_host_shown`]), as the kernel requires.
+/// be only where the record shows by another sign that the host was slow ([`slow_host_shown`]), as the kernel requires,
+/// and only those of [`MAY_GO_UNMEASURED`], each by its whole name.
 fn unmeasured(log: &str) -> Result<Option<&str>> {
     accounting_clause(log)?;
     let Some(said) = log.lines().find(|line| line.contains(NOT_MEASURED)) else {
@@ -3116,12 +3122,20 @@ fn unmeasured(log: &str) -> Result<Option<&str>> {
             "a check was {NOT_MEASURED}, and the record shows no other sign of a slow host: {said:?}"
         ));
     }
-    line(log, RECORDED_UNMEASURED)
+    let names = line(log, RECORDED_UNMEASURED)
         .and_then(|l| l.strip_prefix(RECORDED_UNMEASURED))
-        .map(Some)
         .ok_or_else(|| {
             format!("the record has no line that names the checks {NOT_MEASURED}: {said:?}")
-        })
+        })?;
+    let allowed = MAY_GO_UNMEASURED.map(Proof::name);
+    // The kernel puts ", " between them (`alpha_page`).
+    if let Some(other) = names.split(", ").find(|name| !allowed.contains(name)) {
+        return Err(format!(
+            "{other:?} was {NOT_MEASURED}, which only these may be: {}",
+            allowed.join(", ")
+        ));
+    }
+    Ok(Some(names))
 }
 
 /// How the CPU accounting proof's line begins (`accounting_proof::prove`).
@@ -3861,6 +3875,55 @@ mod tests {
             "{said}"
         );
         assert_eq!(unmeasured_line(&[]), None);
+    }
+
+    /// TASKS item 394: on a host that its record shows was slow, a tester's start may leave three checks not measured,
+    /// each by its whole name, and no other. Without that sign, none.
+    #[test]
+    fn only_the_checks_with_a_rule_for_it_may_go_unmeasured() {
+        let sign = "intuence-kernel: scheduler: window of 523 ms, run 1, 0 s of 30 spent: CPU 0's 15th switch at 612 ms, longest gap 40 ms: stalled, run again";
+        let record = |sign: &str, names: &str| {
+            format!("{sign}\na check was {NOT_MEASURED}\n{RECORDED_UNMEASURED}{names}\n")
+        };
+        assert_eq!(
+            MAY_GO_UNMEASURED.map(Proof::name),
+            ["scheduler weights", "wait timing", "CPU accounting"]
+        );
+        for proof in Proof::ALL {
+            let name = proof.name();
+            let log = record(sign, name);
+            if MAY_GO_UNMEASURED.contains(proof) {
+                assert_eq!(unmeasured(&log), Ok(Some(name)));
+            } else {
+                let refused = unmeasured(&log).unwrap_err();
+                assert!(refused.starts_with(&format!("{name:?} was")), "{refused}");
+            }
+            assert!(
+                unmeasured(&record("", name)).is_err_and(|e| e.contains("no other sign")),
+                "{name}"
+            );
+        }
+        let all = "scheduler weights, wait timing, CPU accounting";
+        assert_eq!(unmeasured(&record(sign, all)), Ok(Some(all)));
+        // A fourth beside them, first, between and last; an allowed name with more after it or before it; the
+        // separator otherwise than the kernel writes it; and no name at all.
+        for names in [
+            "scheduler fairness, wait timing",
+            "wait timing, scheduler fairness, CPU accounting",
+            "scheduler weights, wait timing, CPU accounting, scheduler fairness",
+            "wait timing of a thread",
+            "wait timing.",
+            "the wait timing",
+            "Wait timing",
+            "wait timing,CPU accounting",
+            "wait timing, ",
+            "",
+        ] {
+            assert!(
+                unmeasured(&record(sign, names)).is_err_and(|e| e.contains("only these may be")),
+                "{names:?}"
+            );
+        }
     }
 
     /// The CPU accounting proof's line with its first clause `hundredth`, its second `tenth` and its busy time `busy`,

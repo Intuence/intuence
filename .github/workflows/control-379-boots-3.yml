@@ -1,0 +1,376 @@
+# TASKS item 379's third CONTROL, on a control branch only, never merged (its plan v3, accepted by the coordinating
+# session and the Founder session under owner item 440). It boots what the second control could not show on QEMU 11.2.0:
+#   - boot 78, the x2APIC machine on the model "max", with that model's highest basic CPUID leaf set to 0Dh, where QEMU
+#     11.1.3 already ends it. 11.2.0 ends it higher, so the kernel reads leaf 1Fh there and not 0Bh;
+#   - the machines that CI's boot-matrix leaves out: 3 processors, the listed machine, the SMT and two-package machines;
+#   - boots 67 and 78 under KVM, without the setting.
+# The boots go through the second control's own runner (developer-tools/xtask/src/control_379.rs, on these branches
+# only): every missing line is listed, QEMU's error output is printed, and a command lists its boots at its end.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It publishes nothing: each job keeps
+# its own output for 7 days. No boot here qualifies any hardware (§74, rule 30): the devices and the firmware are QEMU's.
+name: TASKS 379 third control (never merge)
+
+on:
+  push:
+    branches: [ci-control/t379-boots-3]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-379-boots-3-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by the tee that keeps its output.
+    shell: bash
+
+env:
+  # As in ci.yml: QEMU's software processor on a shared runner is slow. The same on both versions.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+  INTUENCE_BOOT_TEST_ONLY: kernel boot
+
+jobs:
+  software:
+    name: boots on QEMU's software CPU, QEMU ${{ matrix.qemu }}
+    runs-on: ubuntu-24.04
+    # About 20 minutes on 11.1.3. On 11.2.0 two boots are expected to miss lines, and each waits its whole 600 s.
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        qemu: ['11.1.3', '11.2.0']
+    env:
+      QEMU_VERSION: ${{ matrix.qemu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU ${{ matrix.qemu }}
+        run: bash .github/ci/control-379-qemu.sh "$QEMU_VERSION"
+      # Before any boot: the setting must be in QEMU's own list. Both names, the processor's and the setting's, were
+      # written from memory, and this step decides. No boot runs if either is wrong.
+      - name: QEMU's own list of this processor's settings
+        id: listed
+        run: |
+          kept=$RUNNER_TEMP/control-379
+          mkdir -p "$kept"
+          rc=0
+          qemu-system-x86_64 -device help > "$kept/devices.txt" 2>&1 || rc=$?
+          echo "-device help ended with $rc; its output is kept as devices.txt"
+          rc=0
+          qemu-system-x86_64 -device max-x86_64-cpu,help > "$kept/properties.txt" 2>&1 || rc=$?
+          cat "$kept/properties.txt"
+          if [ "$rc" -ne 0 ] || [ ! -s "$kept/properties.txt" ]; then
+            echo "::error::QEMU $QEMU_VERSION gives no list for the name max-x86_64-cpu (status $rc)"
+            exit 1
+          fi
+          echo "== the setting's own line:"
+          rc=0
+          grep -E '^[[:space:]]*level([=:[:space:]]|$)' "$kept/properties.txt" || rc=$?
+          case $rc in
+            0) ;;
+            1) echo "::error::QEMU $QEMU_VERSION's list for max-x86_64-cpu has no setting named level"; exit 1 ;;
+            *) echo "::error::grep ended with status $rc"; exit "$rc" ;;
+          esac
+      - name: Boot 78, the x2APIC machine, its highest leaf set to 0Dh
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_TOPOLOGY: x2apic
+          INTUENCE_QEMU_CPU: max,level=0xd
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/boot-78.txt"
+      - name: Boot 67, the same machine with Intel's vendor, unchanged
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_TOPOLOGY: x2apic
+          INTUENCE_QEMU_CPU: max,vendor=GenuineIntel
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/boot-67.txt"
+      # Without the setting this model reads leaf 1Fh on both versions, so leaf 0Bh here shows that the setting works.
+      # The test asks for leaf 1Fh, so it is expected to fail, and its own result does not decide this step. A line in
+      # quotation marks is one the test asked for, not one the kernel printed.
+      - name: The setting's own check, on the model that reads leaf 1Fh without it
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_TOPOLOGY: x2apic
+          INTUENCE_QEMU_CPU: max,vendor=GenuineIntel,level=0xd
+          INTUENCE_BOOT_TEST_TIMEOUT: 180
+        run: |
+          log=$RUNNER_TEMP/control-379/cap-check.txt
+          rc=0
+          cargo --locked xtask boot-test 2>&1 | tee "$log" || rc=$?
+          echo "the test itself ended with $rc, which does not decide this step"
+          rc=0
+          grep -E '^[^"]*intuence-kernel: topology: layout from leaf 0Bh: ' "$log" || rc=$?
+          case $rc in
+            0) echo "the kernel read leaf 0Bh, so the setting works on QEMU $QEMU_VERSION" ;;
+            1) echo "::error::the kernel did not say that it read leaf 0Bh on QEMU $QEMU_VERSION; the whole log is above"; exit 1 ;;
+            *) echo "::error::grep ended with status $rc"; exit "$rc" ;;
+          esac
+      - name: 3 processors, Intel's IOMMU
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_SMP: 3
+          INTUENCE_QEMU_IOMMU: intel
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/three-intel.txt"
+      - name: 3 processors, AMD's IOMMU
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_SMP: 3
+          INTUENCE_QEMU_IOMMU: amd
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/three-amd.txt"
+      - name: The listed machine, 2 processors of the 4096 its MADT lists
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        run: cargo --locked xtask boot-listed 2>&1 | tee "$RUNNER_TEMP/control-379/listed.txt"
+      - name: The SMT machine and the two-package machine
+        if: ${{ !cancelled() && steps.listed.outcome == 'success' }}
+        run: cargo --locked xtask boot-domains 2>&1 | tee "$RUNNER_TEMP/control-379/domains.txt"
+      - name: Keep this job's output, for the comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-boots-3-software-${{ matrix.qemu }}
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Keep the failed boots' evidence
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-boots-control-379-boots-3-software-${{ matrix.qemu }}
+          path: target/xtask/failed-boots
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # Both versions on one runner, one after the other, so that both meet the same processor. Without the setting: under
+  # KVM the model follows the host, and 0Dh would hide leaves that the host has.
+  kvm:
+    name: boots 67 and 78 under KVM, QEMU 11.1.3 and then 11.2.0
+    runs-on: ubuntu-24.04
+    # Two builds of QEMU and four boots, each of which could wait its whole 600 s.
+    timeout-minutes: 120
+    env:
+      RUNNER_LABEL: ubuntu-24.04
+      INTUENCE_QEMU_ACCEL: kvm
+      INTUENCE_QEMU_TOPOLOGY: x2apic
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # First, so the processor is on record even if a boot fails.
+      - name: Which processor is this?
+        run: |
+          mkdir -p "$RUNNER_TEMP/control-379"
+          bash .github/ci/processor-report.sh 2>&1 | tee "$RUNNER_TEMP/control-379/processor.txt"
+          case "$(grep -m1 '^vendor_id' /proc/cpuinfo)" in
+            *AuthenticAMD*) echo "::notice::An AMD host: boot 78 asks for leaf 0Bh, so this run does test 11.2.0's change under KVM" ;;
+            *GenuineIntel*) echo "::notice::An Intel host: boot 78 asks for leaf 1Fh, as boot 67 does, so this run does NOT test 11.2.0's change under KVM" ;;
+            *) echo "::error::neither Intel's nor AMD's vendor in /proc/cpuinfo"; exit 1 ;;
+          esac
+      - name: Let this job use KVM
+        run: bash .github/ci/enable-kvm.sh
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Build QEMU 11.1.3
+        run: bash .github/ci/control-379-qemu.sh 11.1.3
+      - name: The QEMU that the next two boots start
+        id: older
+        run: |
+          banner=$(qemu-system-x86_64 --version)
+          echo "$(command -v qemu-system-x86_64): ${banner%%$'\n'*}"
+          case "$banner" in
+            *"version 11.1.3"*) ;;
+            *) echo "::error::this is not QEMU 11.1.3"; exit 1 ;;
+          esac
+      - name: Boot 67 on 11.1.3
+        if: ${{ !cancelled() && steps.older.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_CPU: max,vendor=GenuineIntel
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/11.1.3-boot-67.txt"
+      - name: Boot 78 on 11.1.3
+        if: ${{ !cancelled() && steps.older.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_CPU: max
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/11.1.3-boot-78.txt"
+      # The whole folder goes aside, and 11.2.0 is built into an empty one. Built over it, 11.2.0 would find 11.1.3's
+      # template for the firmware's variables, which it does not have itself (TASKS item 389).
+      - name: Put 11.1.3 aside
+        id: aside
+        if: ${{ !cancelled() && steps.older.outcome == 'success' }}
+        run: |
+          mv "$HOME/qemu" "$HOME/qemu-11.1.3"
+          if [ -e "$HOME/qemu" ]; then
+            echo "::error::the folder that 11.2.0 is built into is not empty"
+            exit 1
+          fi
+      - name: Build QEMU 11.2.0
+        if: ${{ !cancelled() && steps.aside.outcome == 'success' }}
+        run: bash .github/ci/control-379-qemu.sh 11.2.0
+      - name: The QEMU that the last two boots start
+        id: newer
+        if: ${{ !cancelled() && steps.aside.outcome == 'success' }}
+        run: |
+          banner=$(qemu-system-x86_64 --version)
+          echo "$(command -v qemu-system-x86_64): ${banner%%$'\n'*}"
+          case "$banner" in
+            *"version 11.2.0"*) ;;
+            *) echo "::error::this is not QEMU 11.2.0"; exit 1 ;;
+          esac
+      - name: Boot 67 on 11.2.0
+        if: ${{ !cancelled() && steps.newer.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_CPU: max,vendor=GenuineIntel
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/11.2.0-boot-67.txt"
+      - name: Boot 78 on 11.2.0
+        if: ${{ !cancelled() && steps.newer.outcome == 'success' }}
+        env:
+          INTUENCE_QEMU_CPU: max
+        run: cargo --locked xtask boot-test 2>&1 | tee "$RUNNER_TEMP/control-379/11.2.0-boot-78.txt"
+      # Under KVM the test lets three kinds of failed line pass, each a limit of the host and not of the kernel: the
+      # remapped pin's two probes, a tiny step back of the time-stamp counter, and an uneven share of processor time.
+      # So such a line here is no failure by itself. The boot's own result is the line that says "in all".
+      - name: What the four boots came to
+        if: ${{ !cancelled() }}
+        run: |
+          # show LOG PATTERN: the log's lines that hold the pattern. None is an answer, and a failed search is not.
+          show() {
+            local rc=0
+            grep -E "$2" "$1" | sed 's/^/    /' || rc=$?
+            case $rc in
+              0) ;;
+              1) echo "    (no line)" ;;
+              *) echo "::error::the search ended with status $rc"; exit "$rc" ;;
+            esac
+          }
+          for boot in 11.1.3-boot-67 11.2.0-boot-67 11.1.3-boot-78 11.2.0-boot-78; do
+            log=$RUNNER_TEMP/control-379/$boot.txt
+            if [ ! -e "$log" ]; then
+              echo "::error::$boot kept no output"
+              exit 1
+            fi
+            echo "== $boot"
+            show "$log" '^xtask: control 379: in all, '
+            show "$log" '^[^"]*intuence-kernel: topology: layout from leaf '
+            echo "  the kernel's own lines that end in a failure:"
+            show "$log" '^[^"]*intuence-kernel: .* failed$'
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep this job's output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-379-boots-3-kvm
+          path: ${{ runner.temp }}/control-379
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Keep the failed boots' evidence
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-boots-control-379-boots-3-kvm
+          path: target/xtask/failed-boots
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # The software-CPU boots of the two versions beside each other. It fails if a version kept no output, if one has no
+  # list of its boots, or if the two lists differ: a boot that was skipped must not look like one that passed. A
+  # difference in what the boots printed never fails it. Those are read against the plan's predictions.
+  side-by-side:
+    name: QEMU 11.1.3 and 11.2.0, side by side
+    needs: [software]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LOGS: boot-78 boot-67 cap-check three-intel three-amd listed domains
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: control-379-boots-3-software-*
+          path: ${{ runner.temp }}/kept
+      - name: The same boots, on the same machines, on both versions
+        run: |
+          kept=$RUNNER_TEMP/kept/control-379-boots-3-software
+          wrong=0
+          for name in $LOGS; do
+            whole=1
+            for version in 11.1.3 11.2.0; do
+              # Each boot by its number, its machine and its label, and then how many each machine had.
+              if ! grep -E '^xtask: control 379: (ran [0-9]+: |[0-9]+ boot\(s\) on )' "$kept-$version/$name.txt" > "$RUNNER_TEMP/$version.boots"; then
+                echo "::error::QEMU $version kept no $name.txt, or it has no list of its boots, so that command did not end"
+                whole=0
+              fi
+            done
+            if [ "$whole" -eq 0 ]; then
+              wrong=1
+              continue
+            fi
+            echo "$name, the boots on 11.1.3:"
+            cat "$RUNNER_TEMP/11.1.3.boots"
+            rc=0
+            diff -u --label 11.1.3 --label 11.2.0 "$RUNNER_TEMP/11.1.3.boots" "$RUNNER_TEMP/11.2.0.boots" || rc=$?
+            case $rc in
+              0) echo "$name: the same boots on 11.2.0" ;;
+              1) echo "::error::$name: the two versions did not run the same boots"; wrong=1 ;;
+              *) echo "::error::diff ended with status $rc"; exit "$rc" ;;
+            esac
+          done
+          exit "$wrong"
+      - name: What each version's boots came to
+        if: ${{ !cancelled() }}
+        run: |
+          # show LOG PATTERN: the log's lines that hold the pattern. None is an answer, and a failed search is not.
+          show() {
+            local rc=0
+            grep -E "$2" "$1" | sed 's/^/    /' || rc=$?
+            case $rc in
+              0) ;;
+              1) echo "    (no line)" ;;
+              *) echo "::error::the search ended with status $rc"; exit "$rc" ;;
+            esac
+          }
+          for version in 11.1.3 11.2.0; do
+            for name in $LOGS; do
+              log=$RUNNER_TEMP/kept/control-379-boots-3-software-$version/$name.txt
+              echo "== QEMU $version, $name"
+              if [ ! -e "$log" ]; then
+                echo "::warning::QEMU $version kept no $name.txt"
+                continue
+              fi
+              show "$log" '^xtask: control 379: in all, '
+              show "$log" '^[^"]*intuence-kernel: topology: layout from leaf '
+            done
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Each output, 11.1.3 beside 11.2.0
+        if: ${{ !cancelled() }}
+        run: |
+          kept=$RUNNER_TEMP/kept/control-379-boots-3-software
+          for name in properties $LOGS; do
+            echo "::group::$name.txt"
+            if [ ! -e "$kept-11.1.3/$name.txt" ] || [ ! -e "$kept-11.2.0/$name.txt" ]; then
+              echo "a version kept no $name.txt"
+            else
+              rc=0
+              diff -u --label "11.1.3/$name" --label "11.2.0/$name" "$kept-11.1.3/$name.txt" "$kept-11.2.0/$name.txt" || rc=$?
+              case $rc in
+                0) echo "the same on both versions" ;;
+                1) ;;
+                *) echo "::error::diff could not compare $name (status $rc)"; exit "$rc" ;;
+              esac
+            fi
+            echo "::endgroup::"
+          done

@@ -15,7 +15,7 @@
 # Build metadata ("+...") is not allowed here; the build number below carries it.
 # An alpha's number never starts again at 1, whatever the version before it: the page and the
 # package's folder say only the number.
-version = "0.1.0-dev"
+version = "0.1.0-alpha.1"
 # Monotonic build number for signed releases, incremented by release engineering.
 # 0 means this line has never been released.
 build = 0

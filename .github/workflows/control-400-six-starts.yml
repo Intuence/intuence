@@ -1,0 +1,59 @@
+# TASKS item 400's probe, round 4, on a control branch only, never merged (its plan v2, accepted by the coordinating
+# session, 2026-12-22). It asks what `cmd.exe` does with the package's start file when Ctrl+C is pressed in a start
+# without a window, and what each answer to its question leaves.
+#
+# On this branch `package-test` builds the package and then runs that probe alone, since the probe turns Ctrl+C on for
+# its whole process. It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no
+# secret, and uploads and keeps nothing: the jobs' logs are the record. A run counts only if its log has the probe's
+# last line, "the probe ended". It is not a person's window.
+name: TASKS 400 six starts (never merge)
+
+on:
+  push:
+    branches: [ci-control/t400-six-starts]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-400-six-starts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  six-starts:
+    name: Ctrl+C in the package's start, on Windows, run ${{ matrix.run }}
+    # The image of package.yml's Windows job, where rounds 2 and 3 ran.
+    runs-on: windows-2025
+    # The build, then eight starts of at most 3 minutes each.
+    timeout-minutes: 60
+    strategy:
+      # The same twice, side by side: a start is as predicted only if both runs say so, and a difference between them is
+      # a result of its own.
+      fail-fast: false
+      matrix:
+        run: [1, 2]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the files out as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Clippy on the Windows pseudo console and on xtask, as built for Windows
+        run: |
+          cargo clippy --locked --package pseudo-console --all-targets -- -D warnings
+          cargo clippy --locked --package xtask --bin xtask
+      - name: Install QEMU, as START-HERE.txt says
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: The probe, in package-test's place
+        run: bash .github/ci/package-test.sh
+      - name: The job left the checkout as committed
+        # Also after a STOP, so that one run shows both.
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

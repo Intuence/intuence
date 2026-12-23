@@ -17,6 +17,6 @@
 
 ## Narrative
 
-`ends_on_the_kernel_s_own_halts` starts the package twice, without a window, each time with a record whose last line is one of the two halts. Each start must end with status 1 within 30 s, say its rows, make no file and leave nothing running. On the development Mac that is `start.sh`; on CI's Windows job, `start.cmd`.
+`ends_on_the_kernel_s_own_halts` starts the package twice, without a window, each time with a record whose last line is one of the two halts. Each start must end with status 1 within 30 s, say its rows, make no file and leave nothing running. On the development Mac that is `start.sh`; on CI's Windows job, `start.cmd`. **Correction, 2026-12-22:** that nothing is left running was not checked until TASKS item 414. The check knows only a QEMU that was seen while the start ran, and these starts never looked.
 
 `boot_failures` takes the boot-flow line, so xtask's own boots fail at once on it. The relocations halt's line, "intuence-kernel: invalid image", becomes a sixth line of what the loader handed the kernel, `STOP_INVALID_IMAGE`.

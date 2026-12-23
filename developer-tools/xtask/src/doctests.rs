@@ -98,6 +98,7 @@ const TRAP: &str = "framekernel/frame/src/trap.rs";
 const CONTEXTS: &str = "framekernel/frame/sync/src/contexts.rs";
 const SYNC: &str = "framekernel/frame/sync/src/lib.rs";
 const ENDING: &str = "boot/uefi/src/ending.rs";
+const OWN: &str = "ui/controls/src/own.rs";
 
 /// `Slot` public. The attribute on the same line keeps Clippy's `-D warnings` quiet about a
 /// public type with no `Debug`.
@@ -391,6 +392,32 @@ const CONTROLS: &[Control] = &[
         doctests: &[Doctest {
             file: ENDING,
             line: "/// let _ = intuence_boot_uefi::ending::Disarmed(());",
+        }],
+    },
+    // TASKS item 445: a control's name is the program's own words (ADR-0024 T3 (d) and T6 (a)). So
+    // it is never made from a text that was read at run time, and never blank.
+    Control {
+        name: "own-words-from-run-time",
+        edits: &[Edit {
+            file: OWN,
+            from: "pub struct Own(&'static str);\n",
+            to: "pub struct Own(pub &'static str);\n",
+        }],
+        doctests: &[Doctest {
+            file: OWN,
+            line: "///     intuence_controls::Own(read)",
+        }],
+    },
+    Control {
+        name: "own-words-that-are-blank",
+        edits: &[Edit {
+            file: OWN,
+            from: "    let mut visible = false;\n",
+            to: "    let mut visible = true;\n",
+        }],
+        doctests: &[Doctest {
+            file: OWN,
+            line: "/// let blank = intuence_controls::own!(\"   \");",
         }],
     },
 ];

@@ -592,7 +592,8 @@ fn file_group(cx: &mut Context<'_>) -> Result<()> {
     let at = start::unpack(&cx.run.package, &cx.folder("పరీక్ష, కొత్త")?)?;
     let seen = cx.start(&at, &Plan::headless(), "a5")?;
     let record_there = at.folder.join("intuence-log.txt").is_file();
-    let passed = seen.record.finished() && seen.status.is_some_and(|s| s.success()) && record_there;
+    let ended = seen.status.is_some_and(|s| s.success()) && gone(&seen);
+    let passed = seen.record.finished() && ended && record_there;
     cx.check(
         "A5",
         passed,
@@ -613,8 +614,8 @@ fn start_group(
     before: &std::collections::BTreeMap<PathBuf, Option<std::time::SystemTime>>,
 ) -> Result<()> {
     let at = cx.unpacked("start")?;
-    // A headless start ends within a second of its last page, so its pages are read only if a
-    // reading falls in that second. The three starts timed and read are in a window, as
+    // A headless start ends QEMU within a second of its last page, so its pages are read only if
+    // a reading falls in that second. The three starts timed and read are in a window, as
     // `sh start.sh` makes them, with QEMU's window kept off the screen: their last page stays
     // until the tool ends them.
     let headless = cx.start(&at, &Plan::headless(), "headless")?;
@@ -636,7 +637,7 @@ fn start_group(
     // B1 and B4, without a window.
     cx.check(
         "B1, without a window",
-        first.first_page.is_some() && first.record.finished(),
+        first.first_page.is_some() && first.record.finished() && gone(first),
         format!(
             "one command, sh start.sh --headless: {}",
             ended_words(first)
@@ -650,14 +651,15 @@ fn start_group(
         matches!(&first.sockets, Some(Ok(s)) if s.iter().any(|k| k.ends_with("LISTEN")));
     cx.check(
         "B4",
-        !asked && !listening && first.status.is_some_and(|s| s.success()),
+        !asked && !listening && first.status.is_some_and(|s| s.success()) && gone(first),
         format!(
-            "no question was asked on its terminal, which had no input; QEMU {}",
+            "no question was asked on its terminal, which had no input; QEMU {}; {}",
             if listening {
                 "listened on a port"
             } else {
                 "listened on no port"
-            }
+            },
+            left_words(first)
         ),
     )?;
     timing(cx, &seens)?;
@@ -772,10 +774,10 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     }
     cx.check(
         "F1, ended from outside",
-        seen.last_page.is_some() && !seen.qemu_left && seen.status.is_some(),
+        seen.last_page.is_some() && gone(&seen) && seen.status.is_some(),
         format!(
             "asked to quit through QEMU's monitor at the last page, as closing its window does: it ended, and {}",
-            if seen.qemu_left { "QEMU was still there" } else { "no QEMU of ours is left" }
+            left_words(&seen)
         ),
     )?;
     pages(cx, &seen, ", in a window", false, Examples::AS_BUILT)?;
@@ -808,23 +810,21 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
         cx.check_control_c(
             label,
             seen.interrupted,
-            seen.first_page.is_some() && !seen.qemu_left && readable,
+            seen.first_page.is_some() && gone(&seen) && readable,
             format!(
                 "{words} while page 1 was up: {}; the record has {} lines and is readable up to there",
-                if seen.qemu_left { "QEMU was still there" } else { "nothing runs on" },
+                left_words(&seen),
                 seen.record.lines.len()
             ),
         )?;
     }
     // G3: a start after those that were broken off.
     let seen = cx.start(&at, &Plan::headless(), "g3")?;
-    let baseline = cx
-        .baseline
-        .clone()
-        .or_else(|| seen.record.result().map(str::to_owned));
+    let result = seen.record.result().map(str::to_owned);
+    let baseline = cx.baseline.clone().or_else(|| result.clone());
     cx.check(
         "G3",
-        seen.record.finished() && seen.record.result().map(str::to_owned) == baseline,
+        seen.record.finished() && result == baseline && gone(&seen),
         format!(
             "after {} broken off: {}",
             // F2's two starts, less one not made because Control+C reaches no start (T15).
@@ -855,7 +855,7 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     std::fs::remove_dir_all(&moved)?;
     cx.check(
         "G4",
-        started && !moved.exists() && !seen.qemu_left,
+        started && !moved.exists() && gone(&seen),
         format!(
             "from the moved folder: {}; then the folder was deleted, and nothing of it is left",
             ended_words(&seen)
@@ -1129,7 +1129,7 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
     cx.hold("b6-b", &plan, &b)?;
     let both = [&a, &b]
         .iter()
-        .all(|s| s.record.finished() && s.record.result() == Some(baseline));
+        .all(|s| s.record.finished() && s.record.result() == Some(baseline) && gone(s));
     cx.check(
         "B6, from two folders at once",
         both,
@@ -1182,6 +1182,7 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         a.qemu,
         a.record.finished(),
     );
+    let outcome = if gone(&a) { outcome } else { Outcome::Failed };
     cx.add(
         "B6, twice from one folder",
         outcome,
@@ -1206,7 +1207,7 @@ fn b7(cx: &mut Context<'_>, at: &Unpacked, baseline: &str) -> Result<()> {
     let seen = cx.start(at, &plan, "b7")?;
     cx.check(
         "B7",
-        seen.record.finished() && seen.record.result() == Some(baseline),
+        seen.record.finished() && seen.record.result() == Some(baseline) && gone(&seen),
         format!(
             "with no network allowed to the start's own processes (the computer's settings untouched): {}; the last page {}",
             ended_words(&seen),
@@ -1520,10 +1521,10 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         cx.check_control_c(
             "E11",
             seen.interrupted,
-            seen.first.is_some() && leave && !seen.qemu_left && seen.last_page.is_none(),
+            seen.first.is_some() && leave && gone(&seen) && seen.last_page.is_none(),
             format!(
                 "the dots stopped for 60 s; page 1 still says how to leave; Control+C ended it, and {}",
-                if seen.qemu_left { "QEMU was still there" } else { "nothing runs on" }
+                left_words(&seen)
             ),
         )?;
         // TASKS item 264's begin line: the rasterizer's check begins alone, so its line names it
@@ -1747,7 +1748,7 @@ fn d2(rows_there: bool, last_page_seen: bool, raced: bool) -> (Outcome, &'static
     } else if raced {
         (
             Outcome::NotRun,
-            "page 1 had its six rows; the start ended by itself within a second of its last page, and no reading fell on that page (D3 to D5)",
+            "page 1 had its six rows; the start itself ended QEMU within a second of its last page, and no reading fell on that page (D3 to D5)",
         )
     } else {
         (
@@ -1886,7 +1887,7 @@ fn pages(
     cx.add(&format!("D2{label}"), outcome, why)?;
     if raced {
         let why = format!(
-            "the start ended by itself within a second of its last page, and no reading (at least every {:.2} s) stood still on it: none after the record's last line, and no two in a row the same{}",
+            "the start itself ended QEMU within a second of its last page, and no reading (at least every {:.2} s) stood still on it: none after the record's last line, and no two in a row the same{}",
             seen.slowest.as_secs_f64(),
             if seen.last.is_some() {
                 "; one fell on it"
@@ -2329,7 +2330,7 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
             } else {
                 cx.check(
                     &test,
-                    seen.record.finished() && reads && only_expected && !seen.qemu_left,
+                    seen.record.finished() && reads && only_expected && gone(&seen),
                     words,
                 )?;
             }
@@ -2482,7 +2483,7 @@ struct StartFileEnd<'a> {
     status: Option<i32>,
     /// The terminal gave the record's result.
     result: bool,
-    /// QEMU was still there once the start had ended.
+    /// QEMU was still there once the start had ended, or did not end when start.sh asked it to.
     qemu_left: bool,
 }
 
@@ -2657,7 +2658,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             cx.check_control_c(
                 test,
                 seen.interrupted,
-                asked && first_ok && stopped && !seen.qemu_left,
+                asked && first_ok && stopped && gone(&seen),
                 format!(
                     "{asked_words}; page 1 {}; Control+C typed in its terminal: {}; {left}",
                     if seen.first.is_some() { ok_words(first_ok) } else { "never came" },
@@ -2673,7 +2674,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             cx.check_control_c(
                 test,
                 seen.interrupted,
-                asked && first_ok && last_ok && result && !seen.qemu_left,
+                asked && first_ok && last_ok && result && gone(&seen),
                 format!(
                     "{asked_words}; page 1 {}; the last page {}, {}; Control+C typed in its terminal: the terminal {} the result; {left}. {LAST_PAGE_SHOWS}",
                     if seen.first.is_some() { ok_words(first_ok) } else { "never came" },
@@ -2708,7 +2709,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             ended_by_tool: seen.ended_by_tool,
             status: seen.status.and_then(|s| s.code()),
             result,
-            qemu_left: seen.qemu_left,
+            qemu_left: !gone(&seen),
         };
         let words = format!(
             "{}; page 1 {}; the last page {}, {}; {}; the terminal {} the result; QEMU's own error output, quoted and not judged: {}; {}",
@@ -2788,11 +2789,21 @@ fn asked_words(asked: bool) -> &'static str {
     }
 }
 
-fn left_words(seen: &Seen) -> &'static str {
-    if seen.qemu_left {
-        "QEMU was still there"
-    } else {
-        "nothing runs on"
+/// Whether nothing of a start ran on: QEMU is gone, and it went when it was asked to. One that the
+/// start file made quit, or gave up on, counts as one that this tool had to end (TASKS item 443).
+/// Each test asks for this whose words are [`left_words`] or [`ended_words`]. In every other start the
+/// rule on its status looks for the same sentence ([`status::judge`]).
+fn gone(seen: &Seen) -> bool {
+    !seen.qemu_left && start::stayed(&seen.terminal).is_none()
+}
+
+/// What [`gone`] saw, in words.
+fn left_words(seen: &Seen) -> String {
+    match (seen.qemu_left, start::stayed(&seen.terminal)) {
+        (false, None) => "nothing runs on".to_owned(),
+        (true, None) => "QEMU was still there".to_owned(),
+        (false, Some(said)) => said,
+        (true, Some(said)) => format!("QEMU was still there, and {said}"),
     }
 }
 
@@ -2806,7 +2817,10 @@ fn start_file_words(seen: &Seen) -> String {
         None => "the start never came to the signal, so none was sent".to_owned(),
     };
     let ended = if seen.ended_by_tool {
-        "the start did not end within 20 s, so this tool ended its group".to_owned()
+        format!(
+            "the start did not end within {} s, so this tool ended its group",
+            start::GRACE.as_secs()
+        )
     } else {
         match seen.status.map(|s| s.code()) {
             Some(Some(code)) => format!("the start then ended by itself, with status {code}"),
@@ -2841,8 +2855,8 @@ fn secs(d: Option<Duration>) -> String {
 }
 
 /// E4's time limit (TASKS item 375), an upper bound. Since TASKS item 374 the kernel's SMAP stop
-/// has a stop line of its own, and a headless start ends about 3 s after it (TASKS item 338): that
-/// ending comes first, with the stop on the screen for a dozen readings. The limit stays longer
+/// has a stop line of its own, and a headless start ends QEMU about 3 s after it (TASKS item 338):
+/// that ending comes first, with the stop on the screen for a dozen readings. The limit stays longer
 /// than the start file's own 2 minutes without a new line in the record, so a start file without
 /// that stop line still ends by itself first, as report 8's start by script did after 124.9 s.
 /// The start file's words are quoted, not judged.
@@ -2850,8 +2864,8 @@ const E4_LIMIT: Duration = Duration::from_secs(180);
 
 /// When the last page came, for the words "the last page …" (TASKS item 375). Without a time, a
 /// start whose record has its last line had a last page that no reading of the screen fell on,
-/// such as a headless start that ends within a second of it: its time is not measured. Only a
-/// start whose record never finished had no last page (report 8: B7 said "after never").
+/// such as a headless start that ends QEMU within a second of it: its time is not measured. Only
+/// a start whose record never finished had no last page (report 8: B7 said "after never").
 fn page_time(at: Option<Duration>, finished: bool) -> String {
     match at {
         Some(d) => format!("after {:.1} s", d.as_secs_f64()),
@@ -2870,12 +2884,17 @@ fn ok_words(ok: bool) -> &'static str {
     }
 }
 
-/// How a start ended, in words.
+/// How a start ended, in words, and that something of it ran on, if it did.
 fn ended_words(seen: &Seen) -> String {
-    match seen.record.result() {
+    let ended = match seen.record.result() {
         Some(result) => format!("RESULT: {result}"),
         None if seen.timed_out => "it was stopped at its time limit, with no result".to_owned(),
         None => format!("no result; {}", last_words(&seen.terminal)),
+    };
+    if gone(seen) {
+        ended
+    } else {
+        format!("{ended}; {}", left_words(seen))
     }
 }
 
@@ -2897,11 +2916,13 @@ fn told_of_leaving(terminal: &str) -> bool {
         && !start::says(terminal, NOT_STARTED)
 }
 
-/// The two rows in which `start.sh` refuses a second start from one folder, each up to the number of
-/// the process that it names: the first start's `start.sh`, or its QEMU. Which one comes depends on
-/// how far the first start is (TASKS item 424).
+/// The two sentences with which `start.sh` refuses a second start from one folder, each up to the
+/// number of the process that it names: the first start's `start.sh`, or its QEMU. Which one comes
+/// depends on how far the first start is (TASKS item 424). The second goes on in another row, with
+/// the number there (TASKS item 443).
 const ALREADY_RUNNING: &str = "It is already running from this folder, as process";
-const EARLIER_START: &str = "An earlier start still runs from this folder: QEMU, as process";
+const EARLIER_START: &str =
+    "An earlier start still runs, from this folder or from a copy of it: QEMU, as process";
 
 /// B6's result for a second start from one folder, while the first runs there. `start.sh` must
 /// refuse it before QEMU runs, in one of its two rows, and name the process that the first start
@@ -3138,7 +3159,8 @@ mod tests {
             start_sh::rows(
                 &[
                     "",
-                    "An earlier start still runs from this folder: QEMU, as process $left.",
+                    "An earlier start still runs, from this folder or from a copy of it: QEMU, as",
+                    "process $left.",
                     "If you see its window, close it. If you see none, type this line here,",
                     "and press Enter. It ends that QEMU and nothing else:",
                     "  kill $left",
@@ -3234,6 +3256,53 @@ mod tests {
         assert!(!of(&[&all[..], &not_started].concat()));
     }
 
+    #[test]
+    fn a_start_whose_qemu_did_not_end_when_asked_is_not_gone() {
+        // An otherwise good start, with `before` in front of its result on the terminal.
+        let result = "all 87 checks passed.";
+        let lines = [
+            format!("{}{}{result}", record::KERNEL, record::RESULT),
+            record::LAST.to_owned(),
+        ];
+        let gives = start_sh::rows(
+            &[
+                "",
+                "@NAME@ started, checked itself and finished. Its result:",
+                "  ${result:-$verdict}",
+            ],
+            &[("${result:-$verdict}", result)],
+        );
+        let start = |before: &str, qemu_left| Seen {
+            record: Record::parse(lines.join("\r\n").as_bytes()),
+            terminal: format!("{before}{gives}"),
+            qemu_left,
+            ..Seen::default()
+        };
+        let ended = format!("RESULT: {result}");
+        let words = |seen: &Seen| (gone(seen), left_words(seen), ended_words(seen));
+        assert_eq!(
+            words(&start("", false)),
+            (true, "nothing runs on".to_owned(), ended.clone())
+        );
+        let there = "QEMU was still there";
+        assert_eq!(
+            words(&start("", true)),
+            (false, there.to_owned(), format!("{ended}; {there}"))
+        );
+        for stayed in start_sh::qemu_stayed() {
+            let said = start::stayed(&stayed).unwrap();
+            assert_eq!(
+                words(&start(&stayed, false)),
+                (false, said.clone(), format!("{ended}; {said}"))
+            );
+            let both = format!("{there}, and {said}");
+            assert_eq!(
+                words(&start(&stayed, true)),
+                (false, both.clone(), format!("{ended}; {both}"))
+            );
+        }
+    }
+
     const START_SH: Option<u32> = Some(4711);
     const QEMU: Option<u32> = Some(4722);
 
@@ -3250,15 +3319,26 @@ mod tests {
         assert_eq!(outcome, Outcome::Passed, "{seen}");
         assert_eq!(
             seen,
-            "the second said \"An earlier start still runs from this folder: QEMU, as process \
-             4722\", the first's QEMU; it ran no QEMU; the first finished"
+            "the second said \"An earlier start still runs, from this folder or from a copy of it: \
+             QEMU, as process 4722\", the first's QEMU; it ran no QEMU; the first finished"
         );
-        // Broken over rows, as TASKS item 391 may break it.
-        let broken = refusals(4722)[1].replace("QEMU, as process", "QEMU,\n  as process");
-        assert_eq!(
-            b6_row(&broken, false, START_SH, QEMU, true).0,
-            Outcome::Passed
-        );
+    }
+
+    /// The second sentence goes on in another row since TASKS item 443. So each of the two is broken
+    /// once at each of its spaces, the one right before the number among them.
+    #[test]
+    fn b6_reads_the_number_wherever_the_sentence_is_broken() {
+        let [one, two] = [&refusals(4711)[0], &refusals(4722)[1]];
+        assert!(two.contains(" QEMU, as\nprocess 4722.\n"), "{two}");
+        for (right, begins, number) in [(one, "It is", "4711."), (two, "An earlier", "4722.")] {
+            let sentence = right.find(begins).unwrap()..right.find(number).unwrap();
+            for (at, _) in right[sentence.clone()].match_indices([' ', '\n']) {
+                let (before, rest) = right.split_at(sentence.start + at);
+                let broken = format!("{before}\r\n  {}", &rest[1..]);
+                let (outcome, seen) = b6_row(&broken, false, START_SH, QEMU, true);
+                assert_eq!(outcome, Outcome::Passed, "{broken:?}: {seen}");
+            }
+        }
     }
 
     #[test]
@@ -3282,7 +3362,10 @@ mod tests {
         let [one, two] = refusals(4722);
         // `start.sh`'s third refusal: it could not tell what the process is.
         let unsure = start_sh::rows(
-            &["An earlier start may still run from this folder, as process $left."],
+            &[
+                "An earlier start may still run, from this folder or from a copy of it, as",
+                "process $left.",
+            ],
             &[("$left", "4722")],
         );
         let none = two.replace("process 4722.", "process.");

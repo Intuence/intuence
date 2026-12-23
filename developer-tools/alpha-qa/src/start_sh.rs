@@ -75,6 +75,29 @@ pub(crate) fn rows(rows: &[&str], values: &[(&str, &str)]) -> String {
         .collect()
 }
 
+/// What `start.sh` says first of a QEMU that did not end when it was asked to (TASKS item 443): that it
+/// made QEMU quit, and in the other case that QEMU may still run.
+pub(crate) fn qemu_stayed() -> [String; 2] {
+    [
+        rows(
+            &[
+                "",
+                "QEMU did not quit when asked, so after @END_WAIT@ seconds the start file made it quit.",
+            ],
+            &[("@END_WAIT@", "15")],
+        ),
+        rows(
+            &[
+                "",
+                "QEMU may still be running: the start file could not make sure that it ended.",
+                "If you see its window, close it. If it stays, or you see none, nothing is",
+                "urgent: QEMU ends at the latest when you restart your computer.",
+            ],
+            &[],
+        ),
+    ]
+}
+
 /// Whether `start.sh` has `phrase`. Its rows are joined as [`crate::start::says`] joins them, so a
 /// phrase may go on in the next row. It says nothing on whether the file prints those rows one
 /// after the other: only a real start shows that.

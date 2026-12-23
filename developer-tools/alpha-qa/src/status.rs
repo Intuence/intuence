@@ -13,6 +13,10 @@
 //!
 //! A result is whole if the record has the boot's last line, and the result before it. What the
 //! kernel writes after that line is no part of it.
+//!
+//! No status is right for a start whose QEMU did not end when it was asked to, and that the start
+//! file made quit or gave up on (TASKS item 443). This is looked at in every start, whatever its
+//! test is for.
 
 use crate::record::{self, FailedRow, KERNEL, Record, Verdict};
 use crate::report::Outcome;
@@ -23,8 +27,12 @@ use crate::system::Reach;
 const ITS_RESULT: &str = "Its result:";
 /// What the start files say first where somebody told them to stop before a result.
 const STOPPED: &str = "Stopped.";
-/// What the start file says where QEMU ended with an error, in place of a result.
-const QEMU_ERROR: &str = "QEMU stopped with an error.";
+/// What the start file says where QEMU ended with an error, in place of a result: before QEMU's own
+/// words, or where it has none (TASKS item 443).
+const QEMU_ERRORS: [&str; 2] = [
+    "QEMU stopped with an error.",
+    "QEMU stopped with an error, and did not say why.",
+];
 /// What a start file says that asks for a report or a new start, in small letters.
 const REQUESTS: [&str; 3] = ["report it", "start it again", "try again"];
 
@@ -184,6 +192,14 @@ pub struct Judged {
 /// Holds the status of a start that ended as `end` says against the rule.
 #[must_use]
 pub fn judge(shown: &Shown<'_>, end: End) -> Judged {
+    // Before how it ended: this is a failure even where this tool had to end the start as well.
+    if let Some(said) = start::stayed(shown.terminal) {
+        return Judged {
+            case: None,
+            outcome: Outcome::Failed,
+            words: format!("QEMU did not end when it was asked to: {said}"),
+        };
+    }
     let not_run = |words: &str| Judged {
         case: None,
         outcome: Outcome::NotRun,
@@ -284,7 +300,8 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
         return Ok(Case::NoResult);
     };
     if !start::says(shown.terminal, result) {
-        return if start::says(shown.terminal, QEMU_ERROR) {
+        let mut errors = QEMU_ERRORS.iter();
+        return if errors.any(|error| start::says(shown.terminal, error)) {
             without(Case::QemuError)
         } else {
             Err("its record has a result that its terminal doesn't give".to_owned())
@@ -864,6 +881,22 @@ mod tests {
                 (1, 1),
             ),
             ran(
+                "a QEMU that ended without a word, on the last page",
+                WINDOW,
+                finished(ONE_FAILED, EXPECTED, &[MARKED]),
+                start_sh::rows(
+                    &[
+                        "",
+                        "QEMU stopped with an error, and did not say why.",
+                        "",
+                        "@NAME@ was tested with QEMU @TESTED@. Yours is $version.",
+                    ],
+                    &[("@TESTED@", "11.2.0"), ("$version", "11.2.0")],
+                ),
+                Case::QemuError,
+                (1, 1),
+            ),
+            ran(
                 "a window closed before the result",
                 WINDOW,
                 begun(),
@@ -1050,7 +1083,8 @@ mod tests {
             ("STOPPED", &[STOPPED]),
             // The result in the record.
             ("result", &[]),
-            ("QEMU_ERROR", &[QEMU_ERROR]),
+            // One of the two is enough on a terminal, and the start file must have both.
+            ("error", &QEMU_ERRORS),
             // `ITS_RESULT` again, in small letters.
             ("from", &[ITS_RESULT]),
             ("request", &REQUESTS),
@@ -1439,6 +1473,63 @@ mod tests {
             let result = result.expect("a last page has its result");
             assert_eq!(asks_for_nothing(result), good, "{result}");
         }
+    }
+
+    #[test]
+    fn a_start_whose_qemu_did_not_end_when_asked_has_failed() {
+        // TASKS item 443: this tool had to end such a start before, and its test failed. The start
+        // file ends it now, with a result and a status that would be right.
+        let mut statuses = Statuses::default();
+        for (stayed, sentence) in start_sh::qemu_stayed()
+            .iter()
+            .zip(["QEMU did not quit when asked", "QEMU may still be running"])
+        {
+            for row in rows() {
+                let what = row.what;
+                let right = End::Own(Some(row.wanted));
+                assert_eq!(
+                    judge(&row.shown(), right).outcome,
+                    Outcome::Passed,
+                    "{what}"
+                );
+                let terminal = format!("{stayed}{}", row.terminal);
+                let shown = Shown {
+                    terminal: &terminal,
+                    ..row.shown()
+                };
+                for end in [right, End::ByTool, End::Unreached] {
+                    let judged = judge(&shown, end);
+                    assert_eq!(
+                        (judged.case, judged.outcome),
+                        (None, Outcome::Failed),
+                        "{sentence}: {what}: {}",
+                        judged.words
+                    );
+                    let why = "QEMU did not end when it was asked to: its start file said";
+                    let begins = format!("{why} \"{sentence}");
+                    assert!(judged.words.starts_with(&begins), "{}", judged.words);
+                }
+            }
+            // A good start with it, handed over as the run hands over each start.
+            let seen = Seen {
+                status: Some(ExitStatus::from_raw(0)),
+                qemu: Some(4711),
+                record: finished(ALL_87, ALL_PASSED, &[]),
+                terminal: format!("{stayed}{}", gives(ALL_PASSED)),
+                ..Seen::default()
+            };
+            let end = End::of(&seen, &Reach::Reaches);
+            statuses.add("g3", judge(&Shown::of(&Plan::headless(), &seen), end));
+        }
+        let rows = statuses.rows();
+        let [(name, outcome, words)] = rows.as_slice() else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(
+            (name.as_str(), *outcome),
+            ("S, a start that fits no case", Outcome::Failed)
+        );
+        assert!(words.starts_with("2 of 2: g3: QEMU did not end"), "{words}");
     }
 
     #[test]

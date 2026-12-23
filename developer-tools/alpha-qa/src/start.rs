@@ -22,7 +22,7 @@ use crate::{Error, Result, error};
 
 /// How often the screen is read.
 const EVERY: Duration = Duration::from_millis(250);
-/// How often it is read while a last page has not yet stood still: a headless start ends
+/// How often it is read while a last page has not yet stood still: a headless start ends QEMU
 /// within a second of the record's last line, and one reading after that line is enough.
 const QUICKLY: Duration = Duration::from_millis(50);
 /// How often a screen larger than the start file's own 1280 by 800 is read (D9).
@@ -184,7 +184,7 @@ impl Plan {
     }
 
     /// A start in a window, as `sh start.sh` makes it, with QEMU's window kept off the
-    /// screen. Unlike a headless start, which ends within a second of its last page, it
+    /// screen. Unlike a headless start, which ends QEMU within a second of its last page, it
     /// stays on its last page until the tool ends it, so that page is read.
     #[must_use]
     pub fn off_screen() -> Self {
@@ -197,7 +197,28 @@ impl Plan {
 }
 
 /// How long a start is given to end once its ending is reached, before the tool ends its group.
-const GRACE: Duration = Duration::from_secs(20);
+///
+/// A QEMU that does not act on being asked to quit has 15 s before the start file makes it quit. For
+/// 10 s more the start file looks whether it is gone, and then it says what it saw (TASKS item 443).
+/// This is longer than all of that, so the start's last rows and its status are its own even then.
+pub(crate) const GRACE: Duration = Duration::from_secs(40);
+
+/// What the start file says where QEMU did not end on being asked to: it made QEMU quit, or QEMU
+/// may still run (TASKS item 443).
+const QEMU_STAYED: [&str; 2] = [
+    "QEMU did not quit when asked",
+    "QEMU may still be running: the start file could not make sure that it ended.",
+];
+
+/// The words for a start whose file had such a QEMU, by what it wrote to its terminal.
+///
+/// Until TASKS item 443 such a start did not end, and this tool ended it. The start file ends it now,
+/// so this alone tells of it. It still counts as a start that did not end when asked: the rule on its
+/// status fails it ([`crate::status::judge`]), and so does each test that says how it ended.
+pub(crate) fn stayed(terminal: &str) -> Option<String> {
+    let said = QEMU_STAYED.iter().find(|said| says(terminal, said))?;
+    Some(format!("its start file said \"{said}\""))
+}
 
 /// The words for a start that had not ended [`GRACE`] after its ending was reached, so that the
 /// tool ended its group. `asked` is what was asked of it. A start that reached its time limit with
@@ -1196,6 +1217,7 @@ fn describe(screen: &Screen) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::start_sh;
 
     #[test]
     fn a_start_ended_at_its_limit_without_being_asked_says_so() {
@@ -1208,6 +1230,37 @@ mod tests {
         for asked in [Ending::Quit, Ending::Interrupt, Ending::StartFileOnly] {
             assert!(not_ended(Some(asked), Duration::from_secs(90)).contains("when asked"));
         }
+    }
+
+    #[test]
+    fn a_start_has_longer_to_end_than_its_start_file_takes() {
+        // TASKS item 443: both figures are read from the package's own source, so whoever makes one
+        // of them longer there is told of this limit.
+        let figure = |file: &str, before: &str, after: &str| {
+            let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../alpha-package/src");
+            let source = std::fs::read_to_string(package.join(file)).unwrap();
+            let (_, rest) = source.split_once(before).unwrap();
+            let (figure, _) = rest.split_once(after).unwrap();
+            figure.parse::<u64>().unwrap()
+        };
+        let asked = figure("launcher.rs", "\npub const END_WAIT_SECONDS: u32 = ", ";\n");
+        let made = figure("start.sh", " [ $looks -lt $((@END_WAIT@ + ", ")) ]; do\n");
+        // Its loop sleeps for these seconds, and each round's own programs take time too.
+        let longest = Duration::from_secs(asked + made);
+        assert!(GRACE >= longest * 3 / 2, "{GRACE:?} for {longest:?}");
+    }
+
+    #[test]
+    fn a_qemu_that_did_not_end_when_asked_is_told_of() {
+        for phrase in QEMU_STAYED {
+            assert!(start_sh::has(phrase), "{phrase}");
+        }
+        let stopped = start_sh::rows(&["", "Stopped."], &[]);
+        for (said, phrase) in start_sh::qemu_stayed().iter().zip(QEMU_STAYED) {
+            let words = stayed(&format!("{said}{stopped}")).unwrap();
+            assert_eq!(words, format!("its start file said \"{phrase}\""));
+        }
+        assert_eq!(stayed(&stopped), None);
     }
 
     #[test]

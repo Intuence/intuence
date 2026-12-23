@@ -174,8 +174,8 @@ The process is made and its file mapped, and the start record's place and size a
 |---|---|
 | `started` | right before its first instruction |
 | `did not start` | a loan failed, or the second comparison differed, and not because of the keys that take the screen back |
-| `ended by itself` | it asked to end |
-| `ended by a fault: ` and its kind | the kind is a name from the kernel's own list. A refused system call is one, and so is a page of its file that does not match its hash |
+| `ended by itself` | it asked to end (narrowed by the note of 2026-12-23 below) |
+| `ended by a fault: ` and its kind | (one more kind: the note below) the kind is a name from the kernel's own list. A refused system call is one, and so is a page of its file that does not match its hash |
 | `gave the screen back` | it closed its handle to the screen and went on running |
 | `taken back` | a person pressed the keys that take the screen back (ADR-0022, I4), from the first loan on, also before the program's first instruction. A loan that is refused because of them belongs here |
 
@@ -183,6 +183,12 @@ The process is made and its file mapped, and the start record's place and size a
 - **"Taken back" is always a person's act.** Only the interrupt's own handler sees those keys, so the program can neither cause this ending nor imitate it. No words say that the program has ended: it may still run, without screen or keys.
 - **Never in the record:** an address or a register; a fault's error code, of which the program can choose 16 bits; the number of a refused system call; the exit code; how many keys were typed.
 - **Accepted by name:** a program chooses how it ends. With a fixed list of kinds, that tells about one letter, once in a start.
+
+**Note of 2026-12-23, on how the program's own errors are told** (the Founder session, owner items 440 and 615; nothing of it is built). A program that stops on an error of its own asks to end like any other. By the table alone such a start would look as if it had ended well.
+
+- **The typing program ends with exit code 0 only if it ended as it was meant to, and with any other code if not.** That is a promise of this one program, its runtime included, and a test holds it. The kernel looks only at whether the code is 0, and only for this program. It is no rule for other programs: ADR-0011's L14 stays as it is, and how a process's end is reported in general is still to be decided there.
+- **What the record says:** `ended by itself` comes only for exit code 0. Every other code gives `ended by a fault: an error of its own`, one more kind from the kernel's own list. The code itself stays out of the record. If the screen or the keyboard was taken back first, `taken back` stays the one line, whatever the code.
+- **Tests:** the program ends once by a panic, and once by a call that failed. The page, the terminal and status 1 say so. The planted fault: the kernel takes every exit for an ordinary one.
 
 **The verdict and the result stay as they were:** they are about the checks, and the program comes after them. So these lines have to be read:
 

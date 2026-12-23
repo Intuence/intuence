@@ -137,6 +137,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-font"
+version = "0.0.0"
+dependencies = [
+ "made-fonts",
+]
+
+[[package]]
 name = "intuence-frame"
 version = "0.0.0"
 dependencies = [
@@ -155,6 +162,10 @@ version = "0.0.0"
 
 [[package]]
 name = "intuence-keys"
+version = "0.0.0"
+
+[[package]]
+name = "intuence-outline"
 version = "0.0.0"
 
 [[package]]
@@ -216,6 +227,10 @@ dependencies = [
 
 [[package]]
 name = "intuence-version"
+version = "0.0.0"
+
+[[package]]
+name = "made-fonts"
 version = "0.0.0"
 
 [[package]]

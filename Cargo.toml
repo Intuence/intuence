@@ -33,6 +33,8 @@ members = [
     "framekernel/frame/sync",
     "framekernel/paging",
     "ui/rendering",
+    "ui/rendering/outline",
+    "ui/typography/font",
     "framekernel/syscalls",
     "runtime/abi",
     "runtime/core",
@@ -56,6 +58,8 @@ members = [
     "tests/kernel/first-program",
     "tests/kernel/pin-program",
     "tests/kernel/typed-keys",
+    # Writes the made-up fonts of the font reader's tests and fuzz seeds (TASKS item 442).
+    "tests/made-fonts",
     # VNBF's N-version check: the comparison, the first implementation's side and the second
     # parser (VNBF §13 item 6; TASKS item 164).
     "tests/vnbf-nversion/compare",
@@ -88,6 +92,8 @@ default-members = [
     "framekernel/frame/sync",
     "framekernel/paging",
     "ui/rendering",
+    "ui/rendering/outline",
+    "ui/typography/font",
     "framekernel/syscalls",
     "runtime/abi",
     "runtime/keys",
@@ -98,6 +104,7 @@ default-members = [
     "runtime/version",
     "security/crypto",
     "security/random",
+    "tests/made-fonts",
     "tests/vnbf-nversion/compare",
     "tests/vnbf-nversion/second",
 ]

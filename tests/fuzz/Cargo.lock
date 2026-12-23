@@ -117,6 +117,10 @@ name = "intuence-directory"
 version = "0.0.0"
 
 [[package]]
+name = "intuence-font"
+version = "0.0.0"
+
+[[package]]
 name = "intuence-frame"
 version = "0.0.0"
 dependencies = [
@@ -148,11 +152,18 @@ dependencies = [
  "intuence-boot-info",
  "intuence-boot-uefi",
  "intuence-crypto",
+ "intuence-font",
+ "intuence-outline",
  "intuence-spcr",
+ "made-fonts",
  "vnbf-format",
  "vnbf-merkle",
  "vnbf-verify",
 ]
+
+[[package]]
+name = "intuence-outline"
+version = "0.0.0"
 
 [[package]]
 name = "intuence-paging"
@@ -213,6 +224,10 @@ dependencies = [
  "arbitrary",
  "cc",
 ]
+
+[[package]]
+name = "made-fonts"
+version = "0.0.0"
 
 [[package]]
 name = "r-efi"

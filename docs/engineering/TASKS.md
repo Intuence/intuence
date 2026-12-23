@@ -4142,6 +4142,18 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Not changed: test E7 of QA's tool.** Whether it can also require that page 1 was seen depends on a check that needs a QEMU with a window. That check has not run. It is TASKS item 419, after Alpha 1.
     - **Not shown by these runs:** a visible window on Windows, and Windows' question in another language than English; `package-test` on Linux and on Windows, since the run on Windows was the probe alone; `boot-alpha` on 0a6c1884, which changes no file of the kernel, and on CI; a start on Homebrew's QEMU; a run of QA's tool on this package; 0ccb8543 by itself; and any physical computer.
     - **Landed on 2026-12-23** in PR 566, with TASKS item 393: merge `5067f416`, at 00:58:29Z, by the Founder session on its word (owner item 441). The merge has the tree that CI tested. On the head `cd0372f5` "Test x86-64" 51175825635 passed, 44 jobs and 2 skipped by their own conditions. In "Test the package" 51175825639 the Windows job and the three Linux jobs passed. **Its macOS job never ran:** GitHub had no computer for it in three attempts, and "the same bytes on each host" failed for that reason alone. The owner was told and answered "Yes, merge now" (owner item 618). `main`'s own runs at the merge stand in for it, and both ended completely green on their third attempt: "Test the package" 51213654328 at 01:48 UTC and "Test x86-64" 51213654243 at 03:18 UTC. No person has reviewed the change.
+    - **Closed 2026-12-23: the version is `0.1.0-alpha.1.dev`** (lane A). Alpha 1 has been public since 08:09 UTC that day, under the tag `v0.1.0-alpha.1`. The tag names `5067f416`, the commit that Alpha 1's package was built from. After the pull requests for its publishing, this is the first change to the system's code. It changes three lines: one in `intuence-version.toml`, and two in `runtime/version/src/generated.rs`, which `cargo xtask version` writes from it.
+      - **What it does.** No build from here on calls itself Alpha 1. Both pages say "Intuence Operating System, not an alpha", with the version at the row's end. A package says in all four places that it is not for publication.
+      - **The control:** with the new version in `intuence-version.toml` alone, the version crate's test `generated_constants_match_the_repository_file` failed.
+      - **Evidence: the turn `dev-version-1`,** 2026-12-23, on this change's two commits, on one Mac:
+        - the 31 quick gates and the product-name gate passed;
+        - the fuzz corpus, the seeds and the corpus's index were written again, and no committed file changed;
+        - `cargo xtask check`: 4,642 tests passed and none failed. No row of the list of the kernel's stops moved;
+        - `cargo xtask boot-alpha` on QEMU 11.2.0: seven boots started and seven passed;
+        - `cargo xtask package-test`: passed. The package that it built has the words "not for publication" in all four places;
+        - `xtask`'s tests: 1,355 passed and none failed.
+      - **Not shown by it:** any boot on Linux or on Windows, a run of QA's tool on this package, and any physical computer. Nothing in the system compares two versions yet. Whoever builds the updater has to know that `0.1.0-alpha.1.dev` comes after `0.1.0-alpha.1` and before `0.1.0-alpha.2`.
+      - **Landed on 2026-12-23** in PR 574: merge `56b5d7c3`, at 11:42:33Z, by the Founder session on its word (owner item 441). The merge has the tree that CI tested at the head `4677edd5`. "Test x86-64" 51296941377 passed there, 44 jobs and 2 skipped by their own conditions. "Test the package" 51296941342 passed on its third attempt. In the first, the macOS job (158461956434) failed: the kernel refused one start at the timer's first run, with "49 ticks in 2000114 us, not 50 in 500000". The comparison of the hosts' packages (158472798995) failed for that alone. This change touches no code of the timer, and the same package had passed that check in three starts on that computer minutes before. In the second attempt GitHub had no computer for the macOS job (158473929327), and the comparison (158483583025) failed for that alone. In the third both passed (158486275336 and 158498037265). No person has reviewed the change.
 404. **The preemption window's wait ends by its own clock and refuses with a reason (CLAUDE.md §26 and §69). Numbered by the coordinating session on 2026-12-22 at the Founder session's word (owner item 440); lane A, after Alpha 1, plan first.**
     - **Found** while planning TASKS item 394. `run_window` (`framekernel/src/sched.rs`) looks at its time budget and then halts the processor until an interrupt comes. If the boot processor's own timer has died, none comes. The boot then stops with no verdict and no reason.
     - Item 394's extra step refuses a timer that has died by then. One that dies later still stops the boot like this, as on `main` before it.
@@ -4642,6 +4654,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 379 | completed | PR 559, merge `8e63cf4a` |
 | 400 | completed | PR 559, merge `8e63cf4a` |
 | 393 | completed | PR 566, merge `5067f416` |
+| 403 | completed | PR 566, merge `5067f416`; PR 574, merge `56b5d7c3` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

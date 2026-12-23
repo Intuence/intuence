@@ -129,6 +129,7 @@ Every text that a program gives to a control, a name included, is one record:
     - **Not checked:** I believe that Variation_Selector stands in `PropList.txt`, which is not among the 25 files (T4), and that Default_Ignorable_Code_Point covers the same characters (C). The head of `DerivedCoreProperties.txt` says what that property is made of. Whoever starts the work on letters reads it first. If it does not cover them, nobody fetches `PropList.txt`: that is a new question to the owner.
     - **To be settled with the first screen that shows a name from outside:** a few format characters are visible, such as signs that span the digits after them, and need no sign of their own; and a few characters look blank and are in none of these groups, such as the empty Braille pattern U+2800 (C). Telling them apart may need one more data file, which the owner is then asked for.
   - **Decided with the first screen that shows a name from outside,** which Alpha 2 is not: how a person sees where the outside words begin and end, and how a long name is shortened. A file's name is never cut at its end, since that would hide its `.program`. In a question that deletes something or gives a right, the name is shown whole.
+    - **Note of 2026-12-23 to T3 (TASKS item 442; decided by the Founder session, owner items 440 and 615).** One more thing in the list "Decided with the first screen that shows a name from outside": how the drawing of a part from outside is kept off the program's own words. In "Delete *name*?" both share one box, and a name with many accents, each on the one before, could climb over the question.
   - **What the mark does not do:** it protects an honest program from a hostile text. It does not protect a person from a program that lies in its own window.
 
 ### T4. The path from a text to pixels
@@ -278,6 +279,25 @@ Each figure is a hypothesis, set before anything is measured (§53), and each is
 **The careful treatment of outside words is never cut short.** It comes first (T3 (d)) and is not part of the work that is counted. Every fallback keeps it: the signs, the edges between parts, and the cut to the box. Otherwise a hostile text could make itself expensive and so switch its own treatment off.
 
 **Nothing is drawn outside a control's box,** however many marks a letter carries. So a text cannot paint over the control beside it.
+
+**Note of 2026-12-23 to T9 (TASKS item 442; decided by the Founder session, owner items 440 and 615; the code comes with TASKS item 442).** Each figure is a hypothesis, as T9's others are.
+
+| What | Limit | Past it |
+|---|---|---|
+| Parts in one drawing, counted in all | 256 | That drawing is a box |
+| Lines in one drawing, once its curves are cut | 65,536, and never more than the program gives room for | The same |
+| Work in one layout | A count of steps fixed by the length of the text, never by the clock | The letters stand side by side by their own widths, without kerning and without the font's places for accents. That takes no more than a fixed number of steps for each letter |
+| Work in drawing | A count of steps for the call, and a smaller one for each letter, never by the clock. Reading the outline, cutting its curves and filling it all count in the same one | A letter for which too few steps are left is a box |
+
+The last two rows take the place of T9's row "Work in one call". It said that a text past its limit is shown "in plain drawings". A plain drawing can cost as much as any other, so drawing needs a limit of its own.
+
+**Three rules for what a font may do to a letter:**
+
+- **An empty drawing is a box,** with two exceptions: a space, which is a character of the general category `Zs`; and a character that the engine itself leaves undrawn by T3 (d), such as a joiner where the spelling allows one. The engine names both. The font never does.
+- **No letter's place lies on the one before it.** The place where the next letter goes never moves back, and each letter keeps at least half of its own width, whatever the kerning says. A letter whose own width is 0 is a box, and a box has a width of its own. The exceptions are an accent, which is a character of the category `Mn` or `Me`, and what the engine leaves undrawn.
+- **Only an accent is drawn away from its place in the line.** Kerning changes how far away the next letter stands, and nothing else: its shifts to the side and up are left out. The font's rules for accents move only a character that is `Mn` or `Me`, whatever the font calls an accent.
+
+**These rules hold a letter's place, and not what its drawing covers.** A font can still draw a letter outside its own width. Against a font that does so on purpose, only T2 (c) helps: a control takes the release's own fonts and no other. For the release's font, a test, which comes with the font, measures it once for every character that the engine can draw: how far each drawing reaches past its width and past the line's height, the narrowest width, and the most that any pair takes away. The figures stand in the test, so a new version of the font that changes them fails it.
 
 ### T10. One thin layer between a control and the screen (question 4)
 

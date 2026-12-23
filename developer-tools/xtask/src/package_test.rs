@@ -90,6 +90,9 @@ const NOT_BOTH: &str =
 const NOT_HERE: &str =
     "Please start this without --full-screen, which has been tried only on a Mac.\n";
 
+/// How the lines of QEMU's firmware begin. The start files say none of them (TASKS item 424).
+const FIRMWARE_LINE: &str = "BdsDxe: ";
+
 /// How `start.sh` begins where an earlier start's QEMU still runs from its folder, before that QEMU's number (TASKS item
 /// 424).
 const STILL_RUNS: &str = "An earlier start still runs from this folder: QEMU, as process ";
@@ -149,6 +152,23 @@ fn less_memory(name: &str) -> Vec<(String, String)> {
         ));
     }
     less
+}
+
+/// Which ending a start with too little memory had, by the system's last word on it in `log` (TASKS item 424). Another
+/// QEMU hands over another memory map, and so can move a start from one ending to another: `docs/toolchain/QEMU_BUILD.md`
+/// has the two compared before the pinned QEMU moves.
+fn memory_ending(log: &str) -> &'static str {
+    let texts = package::texts();
+    let word = log
+        .lines()
+        .find_map(|line| line.strip_prefix(texts.too_little.as_str()));
+    match word {
+        Some(said) if said.contains(&texts.too_little_at_most) => {
+            "early, before the system knew what it had for its checks"
+        }
+        Some(said) if said.contains(&texts.too_little_free) => "later, as its checks began",
+        _ => "another, without the system's last word on its memory",
+    }
 }
 
 /// The changes that give the machine [`BELOW_THE_BASELINE`] in place of each processor that the start file `name` can
@@ -435,7 +455,9 @@ fn fault_cut(line: &str) -> String {
 
 /// Each kind of line of the record that the start file says, with [`SPECIAL_EVERY`] in it ([`special_every`]), 374's
 /// two quiet endings, and a quiet ending with [`UNPRINTABLE`] (TASKS items 374, 385 and 392; the table of lane C's plan
-/// r3, §3). Each row is the start file's own on this computer: `start.cmd`'s on Windows, whose `:strip_end` keeps what
+/// r3, §3). Then the system's line on too little memory in each form and in neither, the loader's lines on it, a record of
+/// the firmware's alone, and one with nothing in it (TASKS item 424).
+/// Each row is the start file's own on this computer: `start.cmd`'s on Windows, whose `:strip_end` keeps what
 /// comes before the first backquote, and `start.sh`'s elsewhere; each said in printable characters ([`as_said`]) on the
 /// code page this computer has ([`code_page`]).
 fn planted_records() -> Vec<PlantedRecord> {
@@ -542,7 +564,40 @@ fn planted_records() -> Vec<PlantedRecord> {
     );
     let named = format!("{}{s}", stops.exception_named);
     let map = format!("{unusable} {s}");
-    let too_little = "says it had too little memory: 12 MiB free as its checks\nbegan, where they need 34 MiB.\n";
+    let name = texts.name.as_str();
+    // What to do after too little memory, where the start file gave what it came with, up to this QEMU's version.
+    let enough = format!(
+        "The start file gave it {MEMORY_MIB} MiB, which should be enough. Please keep\n{LOG} and report it, with your QEMU's version, "
+    );
+    let little = |said: &str| {
+        vec![format!(
+            "It ended before {name} had finished. Its record,\n{LOG}, says it had too little memory{said}\n{enough}"
+        )]
+    };
+    let short = |rest: &str| format!("{}{rest}. {s}", texts.too_little);
+    let no_memory = |said: &str| {
+        vec![format!(
+            "It ended before {name} had started: its loader could not\nget the memory it needs. Its record, {LOG}, says:\n  {}\n{enough}",
+            fault_cut(&shown(said))
+        )]
+    };
+    let not_allocated = format!("{}12 pages for {s}", launcher::NOT_ALLOCATED);
+    let not_read = format!(
+        "{}\\EFI\\K.VNBF: {} {s}",
+        launcher::NOT_READ,
+        launcher::NO_MEMORY
+    );
+    // A record that has no line of the system's or its loader's.
+    let nothing_ours = |number: &str, what: &str, record: String, rows: String| PlantedRecord {
+        number: number.into(),
+        what: what.into(),
+        record,
+        rows: vec![rows],
+        status: 1,
+        quiet: 3,
+        quits: true,
+        pid: None,
+    };
     vec![
         planted(
             "1",
@@ -637,7 +692,11 @@ fn planted_records() -> Vec<PlantedRecord> {
             "10",
             "memory map it could not use",
             std::slice::from_ref(&map),
-            row(&map),
+            [
+                vec!["it could not use what its loader\n".to_owned()],
+                row(&map),
+            ]
+            .concat(),
             1,
         ),
         planted(
@@ -659,13 +718,64 @@ fn planted_records() -> Vec<PlantedRecord> {
         ),
         planted(
             "14",
-            "too little memory",
-            &[format!(
-                "{}12 MiB free as the checks began, and they need 34 MiB. {s}",
-                texts.too_little
-            )],
-            vec![too_little.into()],
+            "too little memory as the checks began",
+            &[short(&format!("12{}34 MiB", texts.too_little_free))],
+            little(": 12 MiB free as its checks\nbegan, where they need 34 MiB."),
             1,
+        ),
+        planted(
+            "16",
+            "too little memory at most, behind a memory map it could not use,",
+            &[
+                map.clone(),
+                short(&format!("12{}34 MiB", texts.too_little_at_most)),
+            ],
+            little(": it could use 12 MiB at most,\nwhere its checks need 34 MiB."),
+            1,
+        ),
+        planted(
+            "17",
+            "too little memory in another form",
+            &[short("12 MiB here, 34 MiB there")],
+            little("."),
+            1,
+        ),
+        planted(
+            "18",
+            "too little memory with a figure of 5 digits",
+            &[short(&format!("12345{}34 MiB", texts.too_little_at_most))],
+            little("."),
+            1,
+        ),
+        planted(
+            "19",
+            "loader's line on memory it did not get",
+            &[format!("{}{not_allocated}", stops.loader_prefix)],
+            no_memory(&not_allocated),
+            1,
+        ),
+        planted(
+            "20",
+            "loader's line on a file it had no memory for",
+            &[format!("{}{not_read}", stops.loader_prefix)],
+            no_memory(&not_read),
+            1,
+        ),
+        nothing_ours(
+            "21",
+            "a record of the firmware's alone, with the special characters of sh and cmd.exe",
+            format!("{FIRMWARE_LINE}{s}\r\n"),
+            format!(
+                "It ended before {name} had started: QEMU's firmware never\nstarted it. Nothing new came for {QUIET_MINUTES} minutes, so the start file ended it.\nPlease try again: each start is a new one.\nIf it happens again, please keep {LOG} and report it, with your\nQEMU's version, "
+            ),
+        ),
+        nothing_ours(
+            "22",
+            "a record with nothing in it",
+            String::new(),
+            format!(
+                "It ended before {name} had finished: it wrote no record in\n{QUIET_MINUTES} minutes, so the start file ended it.\nPlease try again: each start is a new one.\nIf it happens again, please report it, with your QEMU's version, "
+            ),
         ),
     ]
 }
@@ -1317,7 +1427,11 @@ const HELD: Duration = Duration::from_secs(15);
 /// How far apart its two pictures of the screen are.
 #[cfg(unix)]
 const APART: Duration = Duration::from_secs(10);
-/// How soon the start file must end once QEMU has, as it does when a person closes the window.
+/// How long a start in a window must go on by itself before it is sent Ctrl+C's signal (TASKS item 424).
+#[cfg(unix)]
+const RUNS_ON: Duration = Duration::from_secs(5);
+/// How soon the start file must end once QEMU has, as it does when a person closes the window, or once it was sent Ctrl+C's
+/// signal.
 #[cfg(unix)]
 const CLOSED: Duration = Duration::from_secs(30);
 
@@ -1498,6 +1612,8 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.holds_a_refusal_in_a_window()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.ends_a_window_by_control_c()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_without_smap()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_the_kernel_s_own_halts()?;
@@ -1512,7 +1628,7 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; on macOS and Linux, Ctrl+C in a window ended QEMU and gave a finished start's result, and after that refusal \"Stopped.\" and the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -2250,7 +2366,13 @@ impl Tester<'_> {
                 &package::STOPS.all(),
                 &[],
                 &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again\nfrom the start file, unchanged.\n")],
-            )
+            )?;
+            let log = serial::clean(&read_file(&self.folder.join(LOG))?);
+            println!(
+                "xtask: package-test: the ending of the start with 64 MiB: {}",
+                memory_ending(&log)
+            );
+            Ok(())
         })
     }
 
@@ -2412,19 +2534,7 @@ impl Tester<'_> {
                 // QEMU's own way to end, as a closed window is: `quit` waits until QEMU has ended.
                 monitor.quit()?;
                 // Then the start file must end, as it does for a person who closes the window, and soon.
-                let quit = Instant::now();
-                let status = loop {
-                    if let Some(status) = start.ended()? {
-                        break status;
-                    }
-                    if quit.elapsed() > CLOSED {
-                        return Err(format!(
-                            "QEMU ended on \"quit\", and the start file had not ended {} s after",
-                            CLOSED.as_secs()
-                        ));
-                    }
-                    thread::sleep(Duration::from_millis(100));
-                };
+                let status = start.ends_soon("QEMU ended on \"quit\"")?;
                 if status.code() != Some(0) {
                     return Err(format!("it ended with {status} once its window was closed"));
                 }
@@ -2452,6 +2562,85 @@ impl Tester<'_> {
     fn holds_a_refusal_in_a_window(&self) -> Result {
         println!(
             "xtask: package-test: not run: a refusal held in a window, whose stand-in for QEMU is a POSIX shell script"
+        );
+        Ok(())
+    }
+
+    /// TASKS item 424: Ctrl+C in a window, with the real QEMU. Once the record has the system's last line, it ends QEMU, and
+    /// the start gives the record's own result with status 0, without "Stopped." and without calling QEMU's end an error.
+    /// Where the loader refused the processor, the start says "Stopped." and the processor's rows, with status 130. Each
+    /// is the other's control. At a terminal, Ctrl+C reaches the start file and QEMU at once, and QEMU could then end by
+    /// itself. Here the signal goes to the start file alone, so QEMU ends only because the start file ends it. The start-file
+    /// tests type Ctrl+C at a terminal. The window is the stand-in's, as in [`Tester::holds_a_refusal_in_a_window`].
+    #[cfg(unix)]
+    fn ends_a_window_by_control_c(&self) -> Result {
+        // Each start has a monitor of its own, which the stand-in gives QEMU, and which lives as long as the start.
+        let window = |monitor: &SecondMonitor| -> Result<Start> {
+            let bin = stand_in(&self.said.with_file_name("stand-in"), &monitor.args()?)?;
+            self.begin(&[], true, Some(&bin))
+        };
+        println!("xtask: package-test: starting the package: in a window, with Ctrl+C at its end");
+        let monitor = SecondMonitor::new();
+        let mut start = window(&monitor)?;
+        let finished = start
+            .says(HALT_LINE)
+            .and_then(|()| start.interrupted())
+            .and_then(|status| self.whole(&start, status))
+            .and_then(|_| {
+                let words = start.words();
+                match ["\nStopped.\n", "QEMU stopped with an error"]
+                    .iter()
+                    .find(|said| words.contains(**said))
+                {
+                    Some(said) => Err(format!("it had a result, and it said {said:?}")),
+                    None => Ok(()),
+                }
+            });
+        finished.map_err(|e| start.failed(e))?;
+        println!(
+            "xtask: package-test: in a window, Ctrl+C at its end: QEMU ended with the start file, which gave the record's result"
+        );
+        let what = format!("in a window, QEMU's processor {BELOW_THE_BASELINE}, with Ctrl+C");
+        self.with_start_file(&below_the_baseline(START_FILE), || {
+            println!("xtask: package-test: starting the package: {what}");
+            let monitor = SecondMonitor::new();
+            let mut start = window(&monitor)?;
+            let stopped = start
+                .says(STOP_LOADER_BASELINE)
+                .and_then(|()| start.interrupted())
+                .and_then(|status| {
+                    if status.code() != Some(130) {
+                        return Err(format!(
+                            "it ended with {status}, and not as one that was stopped"
+                        ));
+                    }
+                    let words = start.words();
+                    for wanted in [
+                        "\nStopped.\n",
+                        "says the processor it was given lacks what ",
+                    ] {
+                        if !words.contains(wanted) {
+                            return Err(format!("it did not say {wanted:?}"));
+                        }
+                    }
+                    if words.contains("checked itself") {
+                        return Err("a start that was stopped counted as one that finished".into());
+                    }
+                    Ok(())
+                });
+            stopped.map_err(|e| start.failed(e))?;
+            println!(
+                "xtask: package-test: {what}: QEMU ended with the start file, which said \"Stopped.\" and the processor's rows"
+            );
+            Ok(())
+        })
+    }
+
+    /// Ctrl+C in a window where the stand-in, a POSIX shell script, cannot run (TASKS item 424).
+    #[cfg(not(unix))]
+    fn ends_a_window_by_control_c(&self) -> Result {
+        println!(
+            "xtask: package-test: not run: Ctrl+C in a window, whose stand-in for QEMU is a POSIX shell script"
         );
         Ok(())
     }
@@ -2580,6 +2769,21 @@ impl Tester<'_> {
                                 "it did not say {row:?} after the rows before it"
                             )),
                         }
+                    }
+                    // TASKS item 424: too little memory is said for its own records alone, and never beside a memory map
+                    // that could not be used; and nothing of the firmware's is said at all.
+                    let memory = |text: &str| text.contains("too little memory");
+                    if planted.rows.iter().any(|row| memory(row)) != memory(&words) {
+                        faults.push(format!(
+                            "it {} \"too little memory\"",
+                            if memory(&words) { "said" } else { "did not say" }
+                        ));
+                    }
+                    if memory(&words) && words.contains("what its loader") {
+                        faults.push("it gave the memory map's rows beside those on memory".into());
+                    }
+                    if words.contains(FIRMWARE_LINE) {
+                        faults.push("it said a line of the firmware's".into());
                     }
                     if !planted.quits && words.contains("QEMU stopped with an error") {
                         faults.push(
@@ -3039,6 +3243,46 @@ impl Start {
             }
             thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    /// Waits for its end after `what`, for at most [`CLOSED`].
+    #[cfg(unix)]
+    fn ends_soon(&mut self, what: &str) -> Result<ExitStatus> {
+        let since = Instant::now();
+        loop {
+            if let Some(status) = self.ended()? {
+                return Ok(status);
+            }
+            if since.elapsed() > CLOSED {
+                return Err(format!(
+                    "{what}, and the start file had not ended {} s after",
+                    CLOSED.as_secs()
+                ));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Sends the start file Ctrl+C's signal, and gives how it ended, with its QEMU ended too (TASKS item 424). The start ran on
+    /// for [`RUNS_ON`] before, so its end within [`CLOSED`] shows that the signal came to it, which the sending cannot show:
+    /// a process that has gone is no error there. Where whoever began package-test had that signal ignored, as a script's
+    /// `&` does, the start file never sees it, and this fails.
+    #[cfg(unix)]
+    fn interrupted(&mut self) -> Result<ExitStatus> {
+        let before = Instant::now();
+        while before.elapsed() < RUNS_ON {
+            if let Some(status) = self.ended()? {
+                return Err(format!("it ended with {status} before Ctrl+C"));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        if !self.look()? {
+            return Err("no QEMU ran beneath it before Ctrl+C".into());
+        }
+        system::signal("INT", &[self.pid])?;
+        let status = self.ends_soon("Ctrl+C's signal was sent")?;
+        self.left_nothing("Ctrl+C ended it")?;
+        Ok(status)
     }
 
     /// Waits for `text` in the record.
@@ -3936,6 +4180,23 @@ mod tests {
         );
         assert!(rewritten("a b", &[("x".into(), "c".into())]).is_err());
         assert!(rewritten("a a", &[("a".into(), "c".into())]).is_err());
+    }
+
+    /// TASKS item 424: the ending of a start with too little memory is named by the system's last word on it, from its
+    /// line's beginning on. The controls: a word in neither form, one further on in its line, and none.
+    #[test]
+    fn the_ending_with_too_little_memory_is_named_by_the_system_s_last_word() {
+        use framekernel::bootproof::{TOO_LITTLE_AT_MOST, TOO_LITTLE_FREE, TOO_LITTLE_MEMORY};
+        let word = |between: &str| format!("a: first\n{TOO_LITTLE_MEMORY}12{between}34 MiB\n");
+        assert!(memory_ending(&word(TOO_LITTLE_AT_MOST)).starts_with("early"));
+        assert!(memory_ending(&word(TOO_LITTLE_FREE)).starts_with("later"));
+        for other in [
+            word(" MiB here, "),
+            format!("a: {TOO_LITTLE_MEMORY}12{TOO_LITTLE_AT_MOST}34 MiB\n"),
+            "a: first\n".into(),
+        ] {
+            assert!(memory_ending(&other).starts_with("another"), "{other}");
+        }
     }
 
     /// TASKS item 403: another build's list has another number for each file that a build makes and leaves every other

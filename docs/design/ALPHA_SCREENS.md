@@ -223,15 +223,31 @@ QA's first report (`QA_REPORT_ALPHA_1.md`) found that a check writes its lines w
   `intuence-kernel: too little memory: 79 MiB free as the checks began, and they need 104 MiB`
 
   The need is measured, not derived: the free memory of the least machine with which every check passed, compared to the KiB, so that machine is never called short. It is printed rounded up to a whole MiB, and the figure free rounded down, so a shortfall never reads as enough.
-- **The terminal,** for a start that ended so, in place of the rows for a start that ended early, as for a refused timer (TASKS item 269):
+- **The terminal,** for a start that ended so, in place of the rows for a start that ended early, as for a refused timer (TASKS item 269; since TASKS item 424 in the HCI Architect's words, which the Founder session accepted under item 440 on 2026-12-23):
 
 ```
-It ended before Intuence Operating System had finished. Its record, intuence-log.txt,
-says it had too little memory: 79 MiB free as its checks began, where they need 104 MiB.
-It was started with 96 MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.
+It ended before Intuence Operating System had finished. Its record,
+intuence-log.txt, says it had too little memory: 79 MiB free as its checks
+began, where they need 104 MiB.
 ```
 
-  The third row only where the start file's `-m` is not the 512 MiB it came with. The package refuses a start file whose hash in `MANIFEST.txt` has changed, so a tester meets it only by changing both.
+  A system that stops before it knows what it had for its checks can only say what it could use at most. Both start files know that line too, `intuence-kernel: too little memory: 50 MiB at most, and the checks need 104 MiB`. The system itself writes it from the second part of TASKS item 424 on, and until then no record has it:
+
+```
+It ended before Intuence Operating System had finished. Its record,
+intuence-log.txt, says it had too little memory: it could use 50 MiB at most,
+where its checks need 104 MiB.
+```
+
+  Where the line has neither form, or a figure of more than 4 digits, the sentence ends after "too little memory." and has no figures. What to do comes under it. Where the start file gave the 512 MiB that it came with, that is a fault to report:
+
+```
+The start file gave it 512 MiB, which should be enough. Please keep
+intuence-log.txt and report it, with your QEMU's version, 9.2.0.
+START-HERE.txt says how.
+```
+
+  Where the start file's `-m` was changed, the two rows of the next section's rule for a changed start file come in their place. The package refuses a start file whose hash in `MANIFEST.txt` has changed, so a tester meets them only by changing both.
 - **The last page,** where such a start reaches it and a check failed that is not expected here: one row under the parts' rows, and the result asks for a report as before.
 
 ```
@@ -239,7 +255,7 @@ It was started with 96 MiB. The start file gives it 512 MiB: start it again from
 ```
 
 - **A screen above 1280 by 800** (QA's D9). There the kernel's lines are the screen, a limit this page publishes. The result now calls the software processor's failed "speculation controls" expected, as the pages do: `86 of 87 checks passed. 1 FAILED, as expected here.` The record has each failed check's row of the last page, with its text, one line each, written by the function that writes the page's rows: `intuence-kernel: alpha: FAILED: speculation controls (expected here). QEMU's software processor has none of the guards …`. On that screen this is the reason, as the last lines. The start files print the result and the parts, as before, and not these rows.
-- **(A)** That a tester who reads "too little memory" starts the package again as it came, and does not report it.
+- **(A)** That a tester who changed the start file's memory and reads "too little memory" starts the package again as it came, and does not report it.
 
 ### A start without a window that stops before its result (TASKS item 338)
 
@@ -288,9 +304,16 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
 - **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. So it does after TASKS item 378's two halts, an image whose relocations were not applied and a kernel off its boot flow: both come before the system has a screen. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
-- **Ctrl+C,** in start.sh, without a window as in a full screen: the result, if the start had one, or else "Stopped." and the rows below. Its status is 130. On Windows, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
+- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with status 0, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
+
+**Where the start file's `-m` was changed,** and there is no result, the rows that say what happened stay, and everything after them goes. In its place come these two, for every ending on this page (TASKS item 424, in the HCI Architect's words). So nobody is asked to report a package that was changed, and there is one thing to do and not two. Ctrl+C without a window, where the record gives no reason, keeps its own two rows, which ask for nothing. The two rows:
+
+```
+It was started with 256 MiB. The start file gives it 512 MiB: start it again
+from the start file, unchanged.
+```
 
 The processor (E3), with the same rows whether the system or its loader refused it, under KVM:
 
@@ -332,14 +355,13 @@ Please keep intuence-log.txt and report it. START-HERE.txt says how.
   exception 14 (#PF page fault) at rip 0x77, error code 0x2
 ```
 
-The memory map, or the start-up information, could not be used. Where the start file gives the machine other memory than it came with, TASKS item 264's third row follows, as it does for too little memory:
+The memory map, or the start-up information, could not be used. Where the record also has the system's line on too little memory, that line's rows come, and not these (TASKS item 424):
 
 ```
 It ended before Intuence Operating System had finished: it could not use what its loader
 handed it. Its record, intuence-log.txt, says:
   no usable region can hold the 1234-page frame bitmap and table pool
 Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0. START-HERE.txt says how.
-It was started with 96 MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.
 ```
 
 The loader refused the kernel:
@@ -351,6 +373,17 @@ If it ends so again, please report it. START-HERE.txt says how.
 ```
 
 A fault in the loader's own code: as for the system's, with "It ended before Intuence Operating System had started: its loader stopped on an error in its own code."
+
+The loader could not get memory (TASKS item 424, in the HCI Architect's words). The start file knows it by the loader's own line, which begins with `intuence-boot: cannot allocate `, or with `intuence-boot: cannot read ` and then has `EFI_OUT_OF_RESOURCES` in it. That word alone is not enough: another line of the loader's can hold it, and the start goes on after that one. It is no stop line yet, so a start without a window ends only once nothing new has come for 2 minutes (TASKS item 428 is to change that):
+
+```
+It ended before Intuence Operating System had started: its loader could not
+get the memory it needs. Its record, intuence-log.txt, says:
+  cannot allocate 1738 pages for the kernel
+The start file gave it 512 MiB, which should be enough. Please keep
+intuence-log.txt and report it, with your QEMU's version, 9.2.0.
+START-HERE.txt says how.
+```
 
 Under the reason for a refusal before the system starts, on the screen and in the record, the loader writes two closing lines, and then nothing more (TASKS item 373, in the HCI Architect's words). They are no stop lines, and they do not begin with the loader's first word, so a start that goes quiet after them quotes the refusal's reason:
 
@@ -377,13 +410,24 @@ again: each start is a new one.
 If it happens again, please report it. START-HERE.txt says how.
 ```
 
-Where the record has no such line:
+Where the record has text, but no such line, nothing of ours ever ran (TASKS item 424, in the HCI Architect's words). The rows quote nothing, since the firmware's lines are not ours, and they name no memory, since the firmware's lines are the same for any reason:
 
 ```
-It ended before Intuence Operating System had finished: nothing new came in its record,
-intuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,
-which says how far it came, and try again: each start is a new one.
-If it happens again, please report it. START-HERE.txt says how.
+It ended before Intuence Operating System had started: QEMU's firmware never
+started it. Nothing new came for 2 minutes, so the start file ended it.
+Please try again: each start is a new one.
+If it happens again, please keep intuence-log.txt and report it, with your
+QEMU's version, 9.2.0. START-HERE.txt says how.
+```
+
+Where the record is empty, nobody can say what the firmware did:
+
+```
+It ended before Intuence Operating System had finished: it wrote no record in
+2 minutes, so the start file ended it.
+Please try again: each start is a new one.
+If it happens again, please report it, with your QEMU's version, 9.2.0.
+START-HERE.txt says how.
 ```
 
 Ctrl+C without a window, where the record gives no reason:
@@ -405,6 +449,32 @@ Where it could not end it, it says so in this row, and the start waits for Ctrl+
 QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
 ```
 
+macOS and Linux only: an earlier start file was killed, and its QEMU still runs (TASKS item 424, in the HCI Architect's words). `start.sh` keeps that QEMU's number in `run/machine` from before QEMU runs until it has ended. The next start looks there first, starts no second QEMU beside it, and ends no process itself. Where `ps` shows that the number is this folder's QEMU:
+
+```
+An earlier start still runs from this folder: QEMU, as process 4711.
+If you see its window, close it. If you see none, type this line here,
+and press Enter. It ends that QEMU and nothing else:
+  kill 4711
+Then start this again.
+
+Intuence Operating System was not started.
+```
+
+Where `ps` says nothing about that process, the rows never tell a person to end it:
+
+```
+An earlier start may still run from this folder, as process 4711.
+The start file cannot see what that is: it may be another program of yours.
+If an earlier start's window is still open, close it, and start this again.
+If you see none, do not end that process unless you know what it is.
+You can unpack the ZIP file into a new folder and start it there.
+
+Intuence Operating System was not started.
+```
+
+Where the number is another program's by now, the start goes on.
+
 `start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
 
 **The first row of a start without a window:** "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C." On Windows two rows follow it (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
@@ -419,6 +489,7 @@ All three are written on top of PR 396's change to that file.
 - **(A)** That a person who reads the processor's rows under KVM tries `--software` before reporting it.
 - **(A)** That a fault's one row is enough for a report, since the record has the rest.
 - **(A)** That a person whose start was ended after 2 minutes tries again before reporting it.
+- **(A)** That "and nothing else" takes the fear out of typing `kill`.
 
 ### A QEMU with no template for the firmware's variables (TASKS item 389)
 

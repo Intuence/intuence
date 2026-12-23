@@ -639,6 +639,51 @@ mod tests {
         assert!(source("framekernel/src/report.rs").contains("\"{INVALID_BOOT_INFO}{err:?}\""));
     }
 
+    /// TASKS item 424: the words by which both start files know too little memory, as the package fills them, are those of
+    /// whoever writes them: the kernel's three, and the loader's for memory that it did not get. The kernel writes the form
+    /// of its checks' beginning with them, and the loader ends the start with its two lines.
+    #[test]
+    fn the_words_on_memory_are_the_kernel_s_and_the_loader_s() {
+        use alpha_package::launcher::{NO_MEMORY, NOT_ALLOCATED, NOT_READ};
+        use framekernel::bootproof::{TOO_LITTLE_AT_MOST, TOO_LITTLE_FREE, TOO_LITTLE_MEMORY};
+        let files = alpha_package::launcher::write(&texts());
+        for name in ["start.sh", "start.cmd"] {
+            let file = files.iter().find(|file| file.name == name).expect(name);
+            let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
+            for words in [
+                TOO_LITTLE_MEMORY,
+                TOO_LITTLE_AT_MOST,
+                TOO_LITTLE_FREE,
+                NOT_ALLOCATED,
+                NOT_READ,
+                NO_MEMORY,
+            ] {
+                assert!(text.contains(words), "{name} does not have {words:?}");
+            }
+        }
+        for (path, piece) in [
+            (
+                "framekernel/src/bootproof.rs",
+                format!("\"{{TOO_LITTLE_MEMORY}}{{}}{TOO_LITTLE_FREE}{{}} MiB\""),
+            ),
+            (
+                "boot/uefi/src/main.rs",
+                format!("format_args!(\"{NOT_ALLOCATED}{{span_pages}} pages for the kernel\")"),
+            ),
+            (
+                "boot/uefi/src/main.rs",
+                format!("fail(out, s, format_args!(\"{NOT_READ}{{KERNEL_PATH}}: {{s:?}}\"))"),
+            ),
+            (
+                "boot/uefi/src/uefi.rs",
+                format!("Self::OUT_OF_RESOURCES => \"{NO_MEMORY}\""),
+            ),
+        ] {
+            let written = source(path).contains(&piece);
+            assert!(written, "{path} does not have {piece}");
+        }
+    }
+
     /// TASKS item 338, the Founder session's condition: the frame allocator's two refusals are the stop lines, and its
     /// constructor returns no other. A new error of the allocator does not build here until it is placed below, and
     /// one that the constructor returns fails here until it has a stop line.

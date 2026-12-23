@@ -26,6 +26,8 @@ Three facts found while writing this:
 
 ### I1. Keys reach a program only through `system.core`, from a kernel object, with a right given at the program's start
 
+*2026-12-23: by Amendment 2, a program is lent neither the display nor the keyboard again in a boot in which the chord took one of them back from it.*
+
 Typed input is a kernel interface, not a service domain (R260-3 (a)). The kernel owns the keyboard's controller, its interrupt and its decoder, as it owns the display (ADR-0021 G1). A program reads key events through a call in `system.core` (ADR-0011 N1) on a **keyboard handle**. There is no other door (§48). So typed input does not come before Diagnostics, the first service domain (ADR-0011 N14 step 4).
 
 - **The handle names a new kind of kernel object, the keyboard, and each loan has its own.** The lender makes one keyboard object for each loan, as `lend_display` makes one display object for each loan (`display.rs`), and it is made and charged the way that one is. The object carries its loan's number. No call makes one. Signals belong to an object (ADR-0005 Amendment 7, F14), so one object shared by every loan would let a past holder's handle watch the next holder's keys: it would wake on each key typed to another program, which is exact keystroke timing for keys it has no right to.
@@ -48,6 +50,8 @@ Typed input is a kernel interface, not a service domain (R260-3 (a)). The kernel
   System-call numbers stay private to each release (§42).
 
 ### I2. One holder at a time, by the kernel, and the keyboard follows the display
+
+*2026-12-23: Amendment 2 changes how the keyboard's lender asks (KB2) once TASKS items 313 and 427 are built.*
 
 - **The kernel lends the keyboard to one process at a time.** Only the handle of the present loan receives events. When a loan ends, every event still queued for it is dropped. The old handle stays until it is closed: its `readable` signal stays raised, and its read answers `loan_ended`. (Question 7 puts the other way, in which the old holder can still read what was queued for it, beside this one.)
 - **Until the compositor exists, the keyboard is lent only to the process that holds the display** (ADR-0021 G1), and it is taken back whenever the display is. What a person types then goes to the program whose picture they see, and to no program in the background. When the compositor comes, focus is its decision (M8), and this rule becomes its rule.
@@ -79,6 +83,8 @@ Each event names the key by its **usage page and usage ID** from the USB HID Usa
 
 ### I4. The secure attention key never reaches a program
 
+*2026-12-23: Amendment 2 changes the filter's record (KB5), the chord, and what it ends, once TASKS items 313 and 427 are built.*
+
 The secure attention key (§52, decision item 116) is the chord **Control, Alt and Delete**: either Control (`0xE0` or `0xE4`), either Alt (`0xE2` or `0xE6`), and Delete (`0x4C`, "Delete Forward"). The keypad's Delete (`0x63`) is left out: it is the same key as the keypad's full stop, so the chord would then depend on Num Lock. It is hard to press by accident, and the people who will use this system already know it.
 
 - **The kernel looks for it in the decoder's output, before any queue and before any drop decision,** so a full queue never hides it. When the Delete of the chord is pressed, that press, its repeats and its release go to no program. Control and Alt were already delivered, since nothing shows that a chord is coming until Delete. They are ordinary keys.
@@ -106,6 +112,8 @@ The secure attention key (§52, decision item 116) is the chord **Control, Alt a
 - **How a person sends the chord into QEMU's window is owed, before any page tells them to press it (KB7).** On Windows, the operating system keeps Control, Alt and Delete for itself, so no program receives it, and QEMU's window is a program like any other. When K3 is built, this ADR is amended to say how a person sends the chord on each host the alpha's launcher supports, and QA shows it on each (TASKS item 258). Where a host cannot send it, the page says that the way out is to close QEMU's window. The tester's pages do not change now.
 
 ### I5. The first keyboard: PS/2 on QEMU's q35 machine
+
+*2026-12-23: Amendment 2 changes the Pause key's sequence after a lost byte (KB11) once TASKS items 313 and 427 are built. Its list "Accepted by name" belongs to KB13.*
 
 - **The controller translates.** Its start sets the translation bit, so that set 1 arrives, which `ps2.rs` decodes, in place of clearing it. K3's boot test shows which set arrives, since it sends known keys.
 - **The interrupt takes the route that exists.** The keyboard's interrupt (ISA IRQ 1, through any override the firmware's tables give) takes the same I/O APIC route as the kernel's other I/O APIC interrupts, which `irq.rs` proves with the timer's IRQ 0: once a VT-d unit remaps interrupts, a remappable entry through `iommu::route_ioapic_pin` (ADR-0007 I8), and before that, a compatibility-format entry. It takes no route of its own. Under AMD-Vi the I/O APIC's pins are not routed yet (`iommu::routes_ioapic_pins`), so there the keyboard's interrupt waits for that work; `boot-test`'s q35 machine has a VT-d unit.
@@ -194,7 +202,7 @@ Unmeasured, owed (ADR-0018 V3). The model: each byte from the keyboard costs one
 
 ## Tests and controls (built in K1 to K3)
 
-- **K1, the mapping (host):** every key `ps2.rs` knows, in its one-byte and `E0` forms, gives its page 0x07 usage. The Pause sequence gives Pause and nothing else. An unknown byte or a broken sequence gives no event and leaves the decoder ready for the next key. The US layout, moved above the kernel, keeps its tests. **Fuzzing (KB11):** a fuzz target feeds the decoder any bytes, and it neither panics nor loops. The target joins CI's `fuzz` matrix, as TASKS item 285's targets do. It has a planted fault past the decoder's first state, which CI's 180 seconds find (285's S3), and any input it finds is handled as 285's S4 says.
+- **K1, the mapping (host):** every key `ps2.rs` knows, in its one-byte and `E0` forms, gives its page 0x07 usage. The Pause sequence gives Pause and nothing else. An unknown byte or a broken sequence gives no event and leaves the decoder ready for the next key. The US layout, moved above the kernel, keeps its tests. **Fuzzing (KB11):** a fuzz target feeds the decoder any bytes, and it neither panics nor loops. The target joins CI's `fuzz` matrix, as TASKS item 285's targets do. It has a planted fault past the decoder's first state, which CI's 180 seconds find (285's S3), and any input it finds is handled as 285's S4 says. *(2026-12-23: Amendment 2 changes parts of this once TASKS items 313 and 427 are built.)*
 - **K2, the queue and the loan (host):** the bound of 64; the drop invariant of I7, shown as a property over every sequence of presses, repeats and releases up to a stated length, or over every sequence for a smaller queue with the same rule; *D* capped at 63; the flag on the next event; the queue emptied at a loan's end, and the old handle's read answering `loan_ended`; `readable` raised while an event is queued and after the loan's end, and not otherwise; a release or repeat of a key down before the loan goes to nobody; the modifiers byte counts only this loan's keys; the chord's Delete never enters the queue, and is caught across a hand-over and with a full queue; after the chord, a lend of the keyboard or the display to the escaped process is refused, also before the keyboard's thread has taken the display back, and ending the keyboard's loan a second time leaves the same state (P11); after two escapes in a row, both processes are refused; the chord, then the escaped process closing its display handle, then a lend to another process refused until the mark has moved, and a lend to the escaped process refused for the rest of the boot; an ended loan's handle gets no wake and no packet for keys sent to the next holder.
 - **K3, the boot proof (ADR-0013):** a carried program that holds the display and the keyboard receives, in order, a fixed sequence of keys that xtask types with QEMU's `sendkey` (from QEMU's manual). It waits once with `wait_one` and once through a port with `object_wait_async`, and receives every key of bursts sent while it reads (P10). Then:
   - a process without the right is refused, and so are a lend to a process without the display and a launch whose keyboard entry names no loan;
@@ -231,7 +239,7 @@ Unmeasured, owed (ADR-0018 V3). The model: each byte from the keyboard costs one
   - the call `keyboard_read`, and the keyboard among the objects that `object_wait_async` watches.
 
   Together they are one step of `user-abi` (0.9 on `main` at `2643bb5a`): an ABI decision, which item 440 part 1 gives to the Founder session. Until the start record changes, only the boot proof grants the handle.
-- **The kernel gains one thread, the keyboard's,** made at boot. It sets `readable`, delivers the signal, holds the present loan's object, moves the chord's mark onto the escaped process, while both lenders refuse every lend, takes the display back from it at the chord and writes the console's line (I2, I4, I7).
+- **The kernel gains one thread, the keyboard's,** made at boot. It sets `readable`, delivers the signal, holds the present loan's object, moves the chord's mark onto the escaped process, while both lenders refuse every lend, takes the display back from it at the chord and writes the console's line (I2, I4, I7). *(2026-12-23: Amendment 2 changes parts of this once TASKS items 313 and 427 are built.)*
 - **The names gate gains two names:** the keyboard's lender, held to `lend_display`'s files, and the queue's write function, held to the interrupt handler's file (KB2, KB4).
 - **The threat models (KB13).** `THREAT_MODEL_SYSTEM.md` gains, in the Chief Security Architect's records at `a5de080d`: the input row's state today and under this ADR, EX14 as a way out and not a trusted path, EX17 (keystroke timing), and two rows in "What must exist": the trusted path before any prompt for a secret, and KB7 before any page tells a person to press the chord. The system-call model gains the keyboard's rows when K3 lands, as the display's S rows did.
 - **The tester's pages (KB7):** owed when K3 is built, by the HCI Architect and lane B. Nothing on them changes now.
@@ -280,3 +288,53 @@ The coordinating session sends these, with this draft's recommendations and the 
 **Review.** It was found by an independent AI reading, and the Founder session (AI) read the change. No person has reviewed this change.
 
 **Migration.** None. No interface, number or byte layout changes.
+
+## Amendment 2 (Accepted, 2026-12-23): the keys that take the screen back, after a lost byte and without a keyboard loan
+
+**Status: Accepted by the Founder session on 2026-12-23 under owner items 440 and 615. The text is lane B's and the Chief Security Architect session's, put together by the coordinating session. Not built: TASKS items 313 and 427 build it, with SF-26's part of TASKS item 316, in one pull request.** Read at `main` 5067f416, by reading alone. No person has reviewed it.
+
+**Context.** I4 promises that Control, Alt and Delete are the person's way out of a program that has the screen, and that no program sees them. Four things break that promise. Today none of them leaves a person without a way out, since only the kernel's own checks lend the screen, and it is taken back from their programs after a bounded time.
+
+- **After a lost byte the keys can fail,** or reach the program (SF-22, SF-23). The filter shares its record of the keys that are down with the rule for repeats, and that record is cleared after a loss.
+- **After a lost byte of the Pause key** the decoder waits for another one and swallows the next, which may be the left Control of the keys.
+- **A program that closes its keyboard and keeps the screen** can't be escaped from (SF-51): the keys end the keyboard's loan, and without one they do nothing.
+- **The keyboard's lender asks who holds the screen before the section in which its loan begins** (SF-26).
+
+**Decision.**
+
+- **The filter's own record (I4, KB5)** holds the Control and Alt keys that are down. A press enters a key, and only its release takes it out. Neither a loss, nor a loan's start or end, changes it.
+- **The chord** is any press of Delete while that record holds a Control and an Alt, also if Delete is thought to be down already. It is also the release of a Delete that was not yet a chord's, while both are held. No Delete event that carries both reaches a program. With nothing lent, its repeats write no further line on the console.
+- **A Delete that was pressed before Control or Alt has reached the program as an ordinary key.** Its release ends the loan if both are still held, and goes to nobody. This end leaves no note that a chord's Delete is down, since Delete has just come up.
+- **The chord ends the loan of the display, and the loan of the keyboard with it.** It works while a program has the display or is being given it, with or without the keyboard. "With nothing lent" in I4 now means: no display loan. If there should be no record of the display's loan, the chord still ends the keyboard's loan.
+- **The core keeps a record of the display's loan** under the lock that guards the queue: its number, its holder's process ID, and whether the display has been given yet. The interrupt handler still changes a state only, and takes and drops no reference (P11). A record is never written over: a lender that finds one is refused.
+- **The display's lender** enters the record and takes the display from the console under one hold of that lock. It asks its last question once the loan is open, and gives the handle after that. The question is whether the record of this loan is still there and not marked. If not, it takes the display back, if nobody has yet, and gives no handle. A hand-over that ends early, here or before, is answered "escaped" if the chord marked this process, and only then.
+- **The mark moves onto the process when the display's loan ends,** in place of the keyboard's thread: in one hold of the core's lock the record of the loan goes, the keyboard's loan ends and the mark moves. A lender that gives up a hand-over does the same before the console has the screen again. So a mark never outlives the record of the loan it came from. Until then both lenders refuse every lend, as before.
+- **The keyboard's lender** asks in one section whether the keyboard is up, whether this process is marked, whether it holds the display, and whether the display has been given. Its loan begins in that section (I2, KB2). It asks about the mark before the display, so a loan refused because of the chord says so.
+- **Pause (I5, KB11).** In the middle of its six bytes, a byte that can't belong to it ends the sequence, which is counted, and is read as the first byte of the next key. So a lost byte can give the program a key that nobody pressed, but it can't swallow the next press.
+
+**Accepted by name (KB13):**
+
+- A Control or Alt whose release was lost, or that a lost byte turned into the one on the other side, can make Delete with the other key alone end a loan. It stays so until that key is released, and on a keyboard without it until the next start. If that happens to a Control and to an Alt, Delete alone ends it.
+- Keys that are held until they repeat end a loan that begins meanwhile.
+- After a lost release of the keys' own Delete, the next Delete alone goes to nobody.
+- Keys of which a byte is lost may not be seen. The program then sees ordinary keys, and can guess what was meant. The next press ends the loan.
+
+An end that nobody meant is the safe failure. It costs that process its screen for the rest of the start, and the person whatever it had not saved.
+
+**What has to be shown,** beside the tests that the plan names (`t313-427-429-420-plan.v1.md`, faaac7fe…, and the answer to it, 9bd353d2…):
+
+- After every step of the lenders, the keys, the thread and a program's end, a mark exists only while the record of its loan exists, and names the same process.
+- **The test follows the kernel's own order and not a copy of it.** Either the lender's order is one small piece of code that the kernel and the test both use, or the kernel built for typed keys can be held right before the loan opens while the keys are sent.
+- Planted faults: the last question before the loan is open; the record left in when a lender gives up; the mark moved in a second hold of the lock; and today's code for each of the four things above.
+
+**Alternatives.**
+
+- **Clearing the filter's record after a loss,** as today. The keys then fail in the moment in which a person needs them.
+- **The mark stays with the keyboard's thread.** Its record of the keyboard's loan may not exist, and then nobody could move it.
+- **Refusing a program that closes its keyboard and keeps the display.** That is an ordinary thing for a program that only draws.
+
+**Performance cost (ADR-0018 V3).** The interrupt handler gains two or three operations on one 256-bit set for each key. Lending the display gains two short sections beside the clearing of the whole screen. The system-call entry, the switch between threads and the tick don't change. Measured when it is built.
+
+**In this ADR, when it lands:** I1, I2, I4 and I5 and the rows of KB5, KB11 and KB13 get dated pointers here, and so do K1's case for Pause and the line under "Migration" that says that the keyboard's thread moves the mark onto the process.
+
+**Migration consequences.** `framekernel/src/{keyboard,kbd,display,ps2,keystroke}.rs` change together, with their host tests and the boot for typed keys. The gate on listed names gets the core's record of the display's loan. No interface, number or byte layout changes.

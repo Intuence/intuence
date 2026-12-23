@@ -505,7 +505,8 @@ fn fault_cut(line: &str) -> String {
 /// Each kind of line of the record that the start file says, with [`SPECIAL_EVERY`] in it ([`special_every`]), 374's
 /// two quiet endings, and a quiet ending with [`UNPRINTABLE`] (TASKS items 374, 385 and 392; the table of lane C's plan
 /// r3, §3). Then the system's line on too little memory in each form and in neither, the loader's lines on it, a record of
-/// the firmware's alone, and one with nothing in it (TASKS item 424).
+/// the firmware's alone, and one with nothing in it (TASKS item 424). Last, a stop after the checks had finished, a second
+/// result after their last line, each way round, and two refusals of the loader's with its closing line (TASKS item 428).
 /// Each row is the start file's own on this computer: `start.cmd`'s on Windows, whose `:strip_end` keeps what
 /// comes before the first backquote, and `start.sh`'s elsewhere; each said in printable characters ([`as_said`]) on the
 /// code page this computer has ([`code_page`]).
@@ -636,6 +637,20 @@ fn planted_records() -> Vec<PlantedRecord> {
         launcher::NOT_READ,
         launcher::NO_MEMORY
     );
+    // A good result and one that asks for a report, each as the record has it, and what the start file says of either.
+    let reports = format!("1 of 2 checks passed. 1 FAILED. {}", alpha_page::REPORT);
+    let good = format!("{}{}", texts.result, texts.passed);
+    let bad = format!("{}{reports}", texts.result);
+    let its_result = |result: &str| {
+        format!(
+            "\n{name} started, checked itself and finished. Its result:\n  {result}\nThe full record is in {LOG}, in this folder.\n"
+        )
+    };
+    let not_placed = format!("cannot place the kernel: {s}");
+    let closed = |record: PlantedRecord| PlantedRecord {
+        quiet: 2 * REPEAT_BOUND.as_secs(),
+        ..record
+    };
     // A record that has no line of the system's or its loader's.
     let nothing_ours = |number: &str, what: &str, record: String, rows: String| PlantedRecord {
         number: number.into(),
@@ -826,8 +841,69 @@ fn planted_records() -> Vec<PlantedRecord> {
                 "It ended before {name} had finished: it wrote no record in\n{QUIET_MINUTES} minutes, so the start file ended it.\nPlease try again: each start is a new one.\nIf it happens again, please report it, with your QEMU's version, "
             ),
         ),
+        // The system went on after its checks, and then a fault stopped it: nobody may take its result for the outcome.
+        planted(
+            "23",
+            "stop after its checks' last line",
+            &[
+                good.clone(),
+                texts.last_line.clone(),
+                format!("{} panicked at {place}:", stops.panic),
+                s.to_owned(),
+            ],
+            vec![format!(
+                "\n{name} {STOPPED_AFTER}.\nThat is a fault, even if every check passed.\nWhat it said last is at the end of its record, {LOG}.\nPlease keep that file and report it. START-HERE.txt says how.\n"
+            )],
+            1,
+        ),
+        // What comes after the checks' last line can be a program's in the machine, which could write any result.
+        planted(
+            "24",
+            "second result, which asks for a report after a good one,",
+            &[good.clone(), texts.last_line.clone(), bad.clone()],
+            vec![its_result(&texts.passed)],
+            0,
+        ),
+        planted(
+            "25",
+            "second result, which is good after one that asks for a report,",
+            &[bad, texts.last_line.clone(), good, s.to_owned()],
+            vec![its_result(&reports)],
+            1,
+        ),
+        // The record's quiet could not end these two before the bound: the loader's closing line does.
+        closed(planted(
+            "26",
+            "refusal by the loader that has no rows of its own",
+            &[
+                format!("{}{not_placed}", stops.loader_prefix),
+                alpha::LOADER_CLOSING[0].into(),
+                alpha::LOADER_CLOSING[1].into(),
+            ],
+            vec![format!(
+                "\nIt ended before {name} had started: its loader could not go\non. Its record, {LOG}, says:\n  {}\nPlease keep {LOG} and report it, with your QEMU's version, ",
+                fault_cut(&shown(&not_placed))
+            )],
+            1,
+        )),
+        closed(planted(
+            "27",
+            "refusal by the loader that found no kernel",
+            &[
+                format!("{}{}{s}", stops.loader_prefix, launcher::NO_KERNEL_FILE),
+                alpha::LOADER_CLOSING[0].into(),
+                alpha::LOADER_CLOSING[1].into(),
+            ],
+            vec![format!(
+                "\nIt ended before {name} had started: its loader found no\nkernel that it can use. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n"
+            )],
+            1,
+        )),
     ]
 }
+
+/// How the start files' first row on a system that stopped after its checks goes on after its name (TASKS item 428).
+const STOPPED_AFTER: &str = "finished its checks, and then it stopped by itself";
 
 /// The image of each of `found`'s commands, by its file's name, with how many ran (TASKS item 392, role 16's S1).
 fn images(found: &[(u32, String)]) -> String {
@@ -1877,6 +1953,7 @@ impl Tester<'_> {
     fn whole(&self, start: &Start, status: ExitStatus) -> Result<Finished> {
         let (words, log) = (start.words(), start.log());
         ended_as_its_result(status, &log)?;
+        has_no_stop(&log)?;
         let (chosen, verdict) = self
             .judge(start)?
             .ok_or("the start file did not say which QEMU and processor it took")?;
@@ -2030,6 +2107,7 @@ impl Tester<'_> {
         let judged = start.ends().and_then(|status| {
             let (words, log) = (start.words(), start.log());
             ended_as_its_result(status, &log)?;
+            has_no_stop(&log)?;
             let accel = chosen(&words)
                 .ok_or("the start file did not say which processor it took")?
                 .accel;
@@ -2853,6 +2931,9 @@ impl Tester<'_> {
                     }
                     if words.contains(FIRMWARE_LINE) {
                         faults.push("it said a line of the firmware's".into());
+                    }
+                    if words.contains(STOPPED_AFTER) && words.contains("Its result:") {
+                        faults.push("it said the result of a system that stopped after its checks".into());
                     }
                     // SF-47: whatever the record has, and not in the rows alone.
                     let bytes = start.unprintable()?;
@@ -3971,6 +4052,22 @@ fn ended_as_its_result(status: ExitStatus, log: &str) -> Result {
     ))
 }
 
+/// Fails where `log`, the record of a start that finished, has a line after which neither the system nor its loader goes
+/// on. The start files look for those in a finished record too, and say no result where one stands there (TASKS item 428):
+/// so a line of a good start's that only looks like one would take its result away. That a record has one result,
+/// [`alpha::recorded`] holds.
+fn has_no_stop(log: &str) -> Result {
+    package::STOPS
+        .all()
+        .into_iter()
+        .find(|stop| log.contains(*stop))
+        .map_or(Ok(()), |stop| {
+            Err(format!(
+                "the record of a start that finished has a line that ends one: {stop:?}"
+            ))
+        })
+}
+
 /// What the start file must say at the end of a start whose record is `log`: the kernel's own result, the checks that
 /// failed and the parts that did not work. A late timer is no fault by itself, and so it must be told of where the
 /// result is a good one, and must not be under any other.
@@ -4242,6 +4339,47 @@ mod tests {
                     HALT_LINE.get(..40).unwrap(),
                 ]
             );
+        }
+    }
+
+    /// TASKS item 428: a start's status is held to its record's result: 0 for each of the two good ones, and 1 for any
+    /// other, one that is cut and one that nobody has written yet among them.
+    #[cfg(unix)]
+    #[test]
+    fn a_start_s_status_is_held_to_its_result() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let texts = package::texts();
+        let expected = format!("1 of 2 checks passed. 1 FAILED, {}", texts.expected);
+        let reports = format!("1 of 2 checks passed. 1 FAILED. {}", alpha_page::REPORT);
+        for (result, right) in [
+            (texts.passed.as_str(), 0),
+            (expected.as_str(), 0),
+            (reports.as_str(), 1),
+            ("1 of 2 checks passed.", 1),
+            ("1 of 2 checks passed. Please start it again.", 1),
+        ] {
+            let log = format!("{}{result}\n{}\n", texts.result, texts.last_line);
+            for status in [0, 1, 130] {
+                let ended = ended_as_its_result(ExitStatus::from_raw(status << 8), &log);
+                assert_eq!(ended.is_ok(), status == right, "{status}: {result:?}");
+            }
+        }
+        // No status is right for a record that has no result.
+        assert!(ended_as_its_result(ExitStatus::from_raw(0), &texts.last_line).is_err());
+    }
+
+    /// TASKS item 428: each line that ends a start is found in a finished record, wherever it stands.
+    #[test]
+    fn a_finished_record_has_no_line_that_ends_a_start() {
+        let texts = package::texts();
+        let good = format!("{}{}\n{}\n", texts.result, texts.passed, texts.last_line);
+        assert_eq!(has_no_stop(&good), Ok(()));
+        for stop in package::STOPS.all() {
+            for log in [format!("{stop}\n{good}"), format!("{good}{stop}\n")] {
+                let said = has_no_stop(&log).unwrap_err();
+                assert!(said.contains(&format!("{stop:?}")), "{said}");
+            }
         }
     }
 

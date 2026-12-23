@@ -282,7 +282,7 @@ QA's sixth report found two faults:
 In a window, closing it gave the right rows. The record's last line had the reason in both cases.
 
 - **Why it did not end.** The system never turns the machine off. Where it stops early, it writes why in the record and halts, and QEMU goes on running. Where the loader refuses before the system starts, it writes why and two closing lines, and holds the machine (TASKS item 373). QEMU goes on running there too.
-- **How the start file knows now.** It looks in the record, once a second, for a line after which neither the system nor its loader goes on. Three seconds after one comes, it ends QEMU, prints the rows below, and ends with status 1. The lines are these, each also a failure of every boot test, so no start that passes has one:
+- **How the start file knows now.** It looks in the record, once a second, for a line after which neither the system nor its loader goes on. Three seconds after one comes, it ends QEMU, prints the rows below, and ends with status 1. The lines are these. Each is also a failure of every boot test, but for the loader's closing lines, which it writes in place of starting the system (TASKS item 428). So no start that passes has one:
 
 | What happened | The line |
 |---|---|
@@ -292,7 +292,8 @@ In a window, closing it gave the right rows. The record's last line had the reas
 | The system cannot keep itself from user pages: the processor lacks SMEP or SMAP, or a test of that protection failed (TASKS item 374) | `intuence-kernel: supervisor protection from user pages is not in force`. Where the processor lacks one, the line before it is `intuence-kernel: SMEP false, SMAP true: supervisor isolation from user pages incomplete`, with each `true` or `false` |
 | A fault in the system's own code | `intuence-kernel: panic: `, and an exception's `intuence-kernel: rsp `. A halt with no place to name, said whole as its row (TASKS item 378): `intuence-kernel: the kernel did not start on the boot flow` |
 | The memory map, or the start-up information, that the loader handed it could not be used | `intuence-kernel: the memory map needs more page tables than can be counted`, `intuence-kernel: no usable region can hold the `, `intuence-kernel: frame allocator: TooManyReserved`, `intuence-kernel: frame allocator: BitmapTooSmall`, `intuence-kernel: invalid boot info: `, and the kernel's image whose relocations the loader did not apply, `intuence-kernel: invalid image: ` (TASKS item 378) |
-| The loader refused the kernel | `intuence-boot: kernel rejected` |
+| The loader refused the kernel that it was given | `intuence-boot: kernel rejected` |
+| The loader refused for any reason (TASKS item 428) | A part of the line that it writes under the reason: `for the reason above. Nothing more will happen here.`, or `for the reason above. The firmware` where it gives the machine back |
 | A fault in the loader's own code | `intuence-boot: panic: ` |
 
 - **Nothing new for 2 minutes.** A record that has not grown for 2 minutes is of a start that is stuck, by START-HERE.txt's own rule: "no new dot has come for 2 minutes". Without a window nobody can see the dots, so the start file ends it.
@@ -304,7 +305,10 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
 - **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. So it does after TASKS item 378's two halts, an image whose relocations were not applied and a kernel off its boot flow: both come before the system has a screen. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
-- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with status 0, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
+- **The status** (TASKS item 428, the Founder session's rule) is 0 only where there is a whole result that asks for no report and no new start. It is 130 exactly where the start file says "Stopped." and there is no result: after Ctrl+C or Ctrl+\, when its terminal closes or another program ends it, and for any answer but Enter alone at the full screen's question. It is 1 for everything else: any other result, a window that closed before one, and every stop. Where Windows itself ends start.cmd, after Y at its own question, the status is Windows' choice.
+  - The start files know the two good results, `all N checks passed.`, whole, and one that ends with `as expected here.` They know no bad one, so a result that a later version brings gives 1 from its first day.
+  - The result is the first one before the checks' last line. What comes after that line can be a program's in the machine.
+- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with the status that it has without Ctrl+C, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
 
@@ -315,7 +319,7 @@ It was started with 256 MiB. The start file gives it 512 MiB: start it again
 from the start file, unchanged.
 ```
 
-The processor (E3), with the same rows whether the system or its loader refused it, under KVM:
+The processor (E3), with the same rows whether the system or its loader refused it. For one without NX the start files name `NX` themselves, since the loader's line, `intuence-boot: the processor has no NX bit`, has no names after `missing:` (TASKS item 428). Under KVM:
 
 ```
 It ended before Intuence Operating System had finished. Its record,
@@ -369,17 +373,17 @@ Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0.
 START-HERE.txt says how.
 ```
 
-The loader refused the kernel:
+The loader found no kernel that it can use (TASKS item 428, in the HCI Architect's words). It refused the one it was given, or its file is missing or not whole: `intuence-boot: kernel rejected`, `intuence-boot: no Framekernel image at ` or `intuence-boot: the kernel file cannot be used: `. The rows quote nothing, since there is one thing to do:
 
 ```
-It ended before Intuence Operating System had started: its loader refused the
-kernel it was given. Unpack the ZIP file again.
+It ended before Intuence Operating System had started: its loader found no
+kernel that it can use. Unpack the ZIP file again.
 If it ends so again, please report it. START-HERE.txt says how.
 ```
 
 A fault in the loader's own code: as for the system's, with "It ended before Intuence Operating System had started: its loader stopped on an error in its own code."
 
-The loader could not get memory (TASKS item 424, in the HCI Architect's words). The start file knows it by the loader's own line, which begins with `intuence-boot: cannot allocate `, or with `intuence-boot: cannot read ` and then has `EFI_OUT_OF_RESOURCES` in it. That word alone is not enough: another line of the loader's can hold it, and the start goes on after that one. It is no stop line yet, so a start without a window ends only once nothing new has come for 2 minutes (TASKS item 428 is to change that):
+The loader could not get memory (TASKS item 424, in the HCI Architect's words). The start file knows it by the loader's own line, which begins with `intuence-boot: cannot allocate `, or with `intuence-boot: cannot read ` and then has `EFI_OUT_OF_RESOURCES` in it. That word alone is not enough: another line of the loader's can hold it, and the start goes on after that one. The loader's closing line under it ends a start without a window, as it does under every refusal (TASKS item 428):
 
 ```
 It ended before Intuence Operating System had started: its loader could not
@@ -390,14 +394,26 @@ intuence-log.txt and report it, with your QEMU's version, 9.2.0.
 START-HERE.txt says how.
 ```
 
-Under the reason for a refusal before the system starts, on the screen and in the record, the loader writes two closing lines, and then nothing more (TASKS item 373, in the HCI Architect's words). They are no stop lines, and they do not begin with the loader's first word, so a start that goes quiet after them quotes the refusal's reason:
+Every other refusal of the loader's has one set of rows, which quote its last own line without its first word (TASKS item 428, in the HCI Architect's words). The start files know it by the closing line alone, once they have looked for everything above. So a refusal that a later loader brings has rows from its first day:
+
+````
+It ended before Intuence Operating System had started: its loader could not go
+on. Its record, intuence-log.txt, says:
+  cannot place the kernel: NotWritable(4096)
+Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0.
+START-HERE.txt says how.
+````
+
+The test `every_refusal_of_the_loader_has_rows` in `developer-tools/xtask/src/package.rs` counts the refusals in the loader's source and sorts them by the start files' own marks: the processor 2, memory 7, the kernel's file 3, and all others 23.
+
+Under the reason for a refusal before the system starts, on the screen and in the record, the loader writes two closing lines, and then nothing more (TASKS item 373, in the HCI Architect's words). The first ends a start without a window, 3 seconds after it comes (TASKS item 428). They do not begin with the loader's first word, so its last own line is the refusal's reason:
 
 ```
 This start has stopped, for the reason above. Nothing more will happen here.
 Close this window, or leave full screen. The start file then says what to do.
 ```
 
-Where the loader cannot stay, because the firmware's watchdog could not be turned off or the reason could not be written, it writes one line in their place, also without its first word, and gives the machine back to the firmware, as before TASKS item 373:
+Where the loader cannot stay, because the firmware's watchdog could not be turned off or the reason could not be written, it writes one line in their place, also without its first word, and gives the machine back to the firmware, as before TASKS item 373. This line ends a start without a window too, since nothing in that machine starts the system any more (TASKS item 428):
 
 ```
 This start has stopped, for the reason above. The firmware's own lines follow.
@@ -435,12 +451,62 @@ If it happens again, please report it, with your QEMU's version, 9.2.0.
 START-HERE.txt says how.
 ```
 
-Ctrl+C without a window, where the record gives no reason:
+Ctrl+C without a window, where the record gives no reason. Before there was a record, the second row is "It had not finished, and had written no record yet." (TASKS item 428):
 
 ```
 Stopped.
 It had not finished. Its record, intuence-log.txt, says how far it came.
 ```
+
+A window that closed before the result came, where the record gives no reason (TASKS item 428, in the HCI Architect's words). Somebody who closed it to leave did nothing wrong, so the second row says that first. The status is 1, since there is no result:
+
+````
+There is no result, because the window closed before it came.
+If you closed it to leave, nothing is wrong.
+Did it close by itself, had no new dot come for 2 minutes, or had its page
+given way to small technical lines? Then please keep intuence-log.txt, which
+says how far it came, and try again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+````
+
+Before there was a record, these take the place of the last four:
+
+````
+It had written no record yet. If it closed by itself, or had shown nothing
+for 2 minutes, please start it again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+````
+
+Ctrl+C, or Ctrl+\, in a window or a full screen, where the record gives no reason, with status 130:
+
+````
+Stopped.
+There is no result, because you left before it came.
+If you only wanted to leave, nothing is wrong.
+Had no new dot come for 2 minutes, or had its page given way to small
+technical lines? Then please keep intuence-log.txt, which says how far it
+came, and try again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+````
+
+Before there was a record, these take the place of the last four:
+
+````
+It had written no record yet. If it had shown nothing for 2 minutes,
+please start it again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+````
+
+"Nothing is wrong" never stands where the record says why the system stopped. That reason's rows come there, in a window too.
+
+The system stopped after its checks had finished: the record has their last line, and one of the lines above after which the system does not go on (TASKS item 428, in the HCI Architect's words). The result is not said, so nobody takes it for the outcome. The stop's own line is not quoted, since the person may have typed just before, and people copy these rows into public reports. The status is 1:
+
+````
+Intuence Operating System finished its checks, and then it stopped by itself.
+That is a fault, even if every check passed.
+What it said last is at the end of its record, intuence-log.txt.
+Please keep that file and report it. START-HERE.txt says how.
+````
 
 Windows only, without a window: QEMU did not quit when the start file asked it to (TASKS item 399). The start file waits 15 seconds for it, and then ends that one QEMU itself, by the number QEMU wrote in `run\qemu.pid`, and never another program. This row comes, on the error output, before the rows above for how the start ended (the HCI Architect's words):
 
@@ -652,8 +718,8 @@ In the owner's full screen the page stayed small in the middle, with the file be
   - `To leave, press Command+Tab to come back to this window, and then Control+C.`
   - `Press Enter, and it fills your screen. To stop now, press Control+C.`
 
-- **Stopped before Enter:** `Stopped. Intuence Operating System was not started.` Every refusal ends in the same words.
-- **Control+C once the screen is filled:** the result, as after closing the window. If the system had not finished: `Stopped.`, and under it the three lines that follow a closed window, which ask whether something went wrong and for the record. `Stopped.` and `Stopped. Intuence Operating System was not started.` must stay different, because only the second one says that nothing was started.
+- **Stopped before Enter:** `Stopped. Intuence Operating System was not started.` Every refusal ends in the same words. start.sh says this row wherever it is stopped before its machine runs, with status 130 (TASKS item 428).
+- **Control+C once the screen is filled:** the result, as after closing the window. If the system had not finished: `Stopped.`, and under it the rows for somebody who left before the result came (TASKS item 428). `Stopped.` and `Stopped. Intuence Operating System was not started.` must stay different, because only the second one says that nothing was started.
 - **The normal start on a Mac,** in place of the View menu's line: `To see it fill your screen, close that window and start it again, with --full-screen after start.sh.`, `It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides.` (TASKS item 387, in the HCI Architect's words) and `Please do not click its green button: it does not make the page larger, and it hides the window's buttons.` Whoever presses the green button no longer sees the terminal, and has to know it before. The line is a request alone and names no way back, since nobody has shown one from there (the Founder session, 2026-12-05). The HCI Architect would give one as soon as it has been seen to work: Command and Tab back to the terminal, and then Control and C.
 - **Where no screen can be filled,** one sentence each, which says what to do:
   - with `--headless`: `Please leave one out: --full-screen fills the screen, and --headless has no window.`

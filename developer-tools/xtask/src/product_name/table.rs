@@ -926,26 +926,6 @@ pub(super) const PAGE_FIXES: &[(&[&str], Fix)] = &[
     ),
     (
         &[
-            "framekernel/src/alpha_page/first.txt",
-            "framekernel/src/alpha_page/last.txt",
-            "framekernel/src/alpha_page/last-kvm.txt",
-            "docs/design/ALPHA_SCREENS.md",
-        ],
-        Fix {
-            path: "",
-            old: concat!(
-                "Intuence Operating System 0.1.0-dev, build 0",
-                "                        A development snapshot"
-            ),
-            new: concat!(
-                "Intuence Operating System 0.1.0-dev, build 0",
-                "        A development snapshot"
-            ),
-            why: "the pages' title, its gap computed from the longer name (ending at column 76)",
-        },
-    ),
-    (
-        &[
             "framekernel/src/alpha_page/last.txt",
             "framekernel/src/alpha_page/last-kvm.txt",
             "docs/design/ALPHA_SCREENS.md",

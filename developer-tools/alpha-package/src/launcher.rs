@@ -14,7 +14,7 @@ use crate::machine::{self, Processor};
 use crate::zip::Entry;
 
 /// The QEMU versions the package is tested with, as the texts say them.
-pub const TESTED: &str = "11.1.3";
+pub const TESTED: &str = "11.2.0";
 
 /// Where else than in the person's `PATH` QEMU is looked for: Homebrew's two folders, and
 /// MacPorts'. A window opened by a double-click may know none of them.
@@ -161,8 +161,13 @@ impl Stops {
 pub struct Texts {
     /// The system's name.
     pub name: String,
-    /// Its version and build, as its first page has them.
+    /// Which build it is, after the name and a comma: which alpha, or that it is none, and its version (TASKS item 403).
     pub version: String,
+    /// What follows that in a start's first row: that it is a development snapshot, for an alpha, and nothing for a
+    /// build that is none, whose words say it.
+    pub snapshot: String,
+    /// What the package says of its publication, for START-HERE.txt's second line.
+    pub label: contents::Label,
     /// What it must not be trusted with, a sentence or two each.
     pub limits: Vec<String>,
     /// How the line of the record begins that has the last page's result, in one sentence.
@@ -235,6 +240,8 @@ fn fill(template: &str, texts: &Texts) -> String {
     let values = [
         ("@NAME@", texts.name.clone()),
         ("@VERSION@", texts.version.clone()),
+        ("@SNAPSHOT@", texts.snapshot.clone()),
+        ("@LABEL@", texts.label.heading().into()),
         ("@LIMITS@", limits.trim_end().into()),
         ("@TESTED@", TESTED.into()),
         ("@X2APIC_SINCE@", X2APIC_SINCE.to_string()),
@@ -580,7 +587,9 @@ mod tests {
     fn texts() -> Texts {
         Texts {
             name: "The System".into(),
-            version: "1.2.3, build 0".into(),
+            version: "Alpha 1 (1.2.3-alpha.1)".into(),
+            snapshot: ", a development snapshot".into(),
+            label: contents::Label::Unmarked,
             limits: vec!["Never use it.".into(), "Do not.".into()],
             result: "The result: ".into(),
             passed: "All passed.".into(),
@@ -700,14 +709,62 @@ mod tests {
         let text = text("START-HERE.txt");
         let wide = text.lines().find(|line| line.chars().count() > 80);
         assert_eq!(wide, None);
-        // The heading: the name and the version on a line of their own, and a rule as long as the longer of its two
-        // lines (TASKS item 338).
-        let heading = format!(
-            "The System 1.2.3, build 0\nA development snapshot, not for publication\n{}\n\n",
-            "=".repeat(43)
-        );
-        assert!(text.starts_with(&heading), "{text}");
+        // The heading: the name and the version on a line of their own, the label's words, and a rule as long as the
+        // longer of the two lines (TASKS items 338 and 403).
+        let mut texts = texts();
+        for (label, second, width) in [
+            (contents::Label::Unmarked, "A development snapshot", 35),
+            (
+                contents::Label::NotForPublication,
+                "A development snapshot, not for publication",
+                43,
+            ),
+        ] {
+            texts.label = label;
+            let files = write(&texts);
+            let start_here = files
+                .iter()
+                .find(|file| file.name == "START-HERE.txt")
+                .unwrap();
+            let text = std::str::from_utf8(&start_here.bytes).unwrap();
+            let heading = format!(
+                "The System, Alpha 1 (1.2.3-alpha.1)\n{second}\n{}\n\n",
+                "=".repeat(width)
+            );
+            assert!(text.starts_with(&heading), "{text}");
+        }
         assert!(text.contains("\n  * Never use it.\n  * Do not.\n\n"));
+    }
+
+    /// TASKS item 403: both start files say first which build they start, with an alpha's last words after it, or with
+    /// nothing after it.
+    #[test]
+    fn both_start_files_say_first_which_build_it_is() {
+        let mut texts = texts();
+        for (version, snapshot, row) in [
+            (
+                "Alpha 1 (1.2.3-alpha.1)",
+                ", a development snapshot",
+                "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot",
+            ),
+            (
+                "not an alpha (1.2.3-alpha.1.dev)",
+                "",
+                "The System, not an alpha (1.2.3-alpha.1.dev)",
+            ),
+        ] {
+            texts.version = version.into();
+            texts.snapshot = snapshot.into();
+            let files = write(&texts);
+            for (name, line) in [
+                ("start.sh", format!("\nsay \"{row}\" \"\"\n")),
+                ("start.cmd", format!("\r\necho {row}\r\n")),
+            ] {
+                let file = files.iter().find(|file| file.name == name).unwrap();
+                let text = std::str::from_utf8(&file.bytes).unwrap();
+                assert_eq!(text.matches(&line).count(), 1, "{name}: {line:?}");
+            }
+        }
     }
 
     #[test]
@@ -2411,6 +2468,155 @@ goto stopped
                     planted("\necho quit\n", "\necho quit\necho said\n"),
                 ),
                 ("no number file", planted(" -pidfile run\\qemu.pid", "")),
+            ],
+        );
+    }
+
+    /// TASKS item 400: the lines by which the half that watches the record leaves once QEMU has ended. Only this
+    /// start's number file counts, by `may_end` (the Chief Security Architect's S1, 2026-12-22).
+    const LEAVES: &str = "if defined may_end if exist run\\qemu.pid set \"begun=yes\"\nif defined begun if not exist run\\qemu.pid (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))\nif defined gone exit /b\n";
+
+    /// That half's first look at the record.
+    const FIRST_LOOK: &str = "\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul && goto asked\n";
+
+    /// TASKS item 400: after Ctrl+C the machine's half stands at Windows' own question and writes no status until the
+    /// other half has ended. So that one leaves, before it looks at the record, once QEMU's number file was there and is
+    /// gone and the file of QEMU's errors can be opened for writing again; and what it goes by is empty at first and set
+    /// nowhere else. This holds the text. What Windows does with it, a start on Windows shows.
+    fn leaves_once_qemu_has_ended(script: &str) -> Result<(), String> {
+        let half = segment(script, "\n:its_end\n", "\n:asked\n")?;
+        let lines: Vec<&str> = half
+            .lines()
+            .filter(|line| !line.starts_with("rem "))
+            .collect();
+        let begins = format!(
+            "\n:its_end\nset \"since=0\"\nset \"quiet=0\"\nset \"size=\"\nset \"begun=\"\nset \"gone=\"\n:its_end_again\nif exist run\\status exit /b\n{LEAVES}{FIRST_LOOK}"
+        );
+        if !lines.join("\n").starts_with(&begins) {
+            return Err(format!("the half does not leave as it must:\n{half}"));
+        }
+        for name in ["set \"begun=", "set \"gone="] {
+            if script.matches(name).count() != 2 {
+                return Err(format!("{name} is not in its two places alone"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_end_s_half_leaves_once_qemu_has_ended() {
+        let after = format!("{FIRST_LOOK}{LEAVES}");
+        holds_and_catches(
+            leaves_once_qemu_has_ended,
+            &[
+                (
+                    "a number file that never was there",
+                    planted(
+                        "if defined begun if not exist run\\qemu.pid (",
+                        "if not exist run\\qemu.pid (",
+                    ),
+                ),
+                (
+                    "a number file that is still there",
+                    planted(
+                        "if defined begun if not exist run\\qemu.pid (",
+                        "if defined begun (",
+                    ),
+                ),
+                (
+                    "an error file that QEMU still has open",
+                    planted(
+                        "(2>nul (>>run\\qemu-said.txt set \"gone=yes\"))",
+                        "set \"gone=yes\"",
+                    ),
+                ),
+                (
+                    "leaving only after the look for the last line",
+                    planted(LEAVES, "").replacen(FIRST_LOOK, &after, 1),
+                ),
+                (
+                    "a number file of an earlier start",
+                    planted(
+                        "if defined may_end if exist run\\qemu.pid set",
+                        "if exist run\\qemu.pid set",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 400, in the HCI Architect's words, which the owner approved on 2026-12-22: a start without a window
+    /// says what Windows may ask after Ctrl+C, directly after the row that names Ctrl+C and before anything runs.
+    fn says_what_windows_may_ask(script: &str) -> Result<(), String> {
+        let rows = "\n:without_a_window\necho It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C.\necho Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".\necho It may ask more than once. Each time, type the letter for Yes and press Enter.\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n";
+        if !script.contains(rows) {
+            return Err("the rows on Ctrl+C are not as they must be".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn both_texts_say_what_windows_may_ask_after_ctrl_c() {
+        holds_and_catches(
+            says_what_windows_may_ask,
+            &[(
+                "no second row",
+                planted(
+                    "echo It may ask more than once. Each time, type the letter for Yes and press Enter.\n",
+                    "",
+                ),
+            )],
+        );
+        let rows = "\n  On Windows, to leave such a start before it ends, press Ctrl+C. Windows may\n  then ask you to confirm, for example \"Terminate batch job (Y/N)?\". It may ask\n  more than once. Each time, type the letter for Yes and press Enter.\n\n";
+        assert_eq!(text("START-HERE.txt").matches(rows).count(), 1);
+    }
+
+    /// TASKS item 400 (the Chief Security Architect's LC2, 2026-12-22): the Windows file waits for a key at one place
+    /// alone, its `pause`, on the line that asks for a window, and it asks no question of its own. So a question that
+    /// stands in a start without a window after Ctrl+C is Windows'.
+    fn waits_for_a_key_at_one_place(script: &str) -> Result<(), String> {
+        let script = script.to_ascii_lowercase();
+        if script.matches("pause").count() != 1
+            || !script.contains("\nif \"%window%\"==\"yes\" echo( & pause\n")
+        {
+            return Err("`pause` is not at its one place alone".into());
+        }
+        // `cmd.exe` takes `set/p` for `set /p`.
+        let close: String = script
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '\t'))
+            .collect();
+        for other in ["set/p", "choice", "timeout"] {
+            if close.contains(other) {
+                return Err(format!("the file has {other:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_start_with_a_window_waits_for_a_key() {
+        let ended = "set \"ended=1\"\n";
+        holds_and_catches(
+            waits_for_a_key_at_one_place,
+            &[
+                ("a second pause", planted(ended, "set \"ended=1\"\npause\n")),
+                (
+                    "a pause without a window too",
+                    planted("if \"%window%\"==\"yes\" echo( & pause", "echo( & pause"),
+                ),
+                (
+                    "a question of its own",
+                    planted(ended, "SET /P \"ended=Stop? \"\n"),
+                ),
+                (
+                    "a choice",
+                    planted(ended, "choice /c yn\nset \"ended=1\"\n"),
+                ),
+                (
+                    "a wait that a key ends",
+                    planted(ended, "timeout /t 5\nset \"ended=1\"\n"),
+                ),
             ],
         );
     }

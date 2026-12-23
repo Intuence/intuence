@@ -10,12 +10,14 @@ Read on 2026-12-19 (UTC) by lane C, through GitHub's API (read only) and public 
 - **The commits:** `403337f1e661` ("edk2: drop 32-bit binaries (ia32 and arm)", 2026-09-01) removed the files, and `1f03378bb49f` ("edk2: drop 32-bit build config (ia32 and arm), update aarch64 vars", 2026-09-01) their build and install lines.
 - **The list that still names it:** `pc-bios/descriptors/60-edk2-x86_64.json` names `@DATADIR@/edk2-i386-vars.fd` as its `nvram-template` at `v11.2.0`, and at `master` `fed0d8d56bfb` (2026-12-17).
 - **Not yet seen:** a QEMU 11.2.0 built and installed. TASKS item 389's control branch builds one from the archive in CI and lists what it installs, and the length of its code file.
+  *2026-12-22 (TASKS item 379):* seen. CI's build installs 120 files under `share/qemu`, and none is a variables file for i386 or x86-64 (run 51009692950). Its x86-64 code file has 3,653,632 bytes.
 
 ## Who has 11.2.0
 
 - **Homebrew:** its `qemu` formula moved to 11.2.0 in commit `2614f8978a` (2026-12-18 05:48 UTC), with bottles in `a4a14374d8` (06:43 UTC). It builds the archive with `./configure` and `make install`, and adds nothing for EDK2. It gives the archive's SHA-256 as `baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5`.
 - **CI's macOS package job** installs QEMU with `brew install qemu`. In `main`'s run 50400773987, on 2026-12-18 at 22:22 UTC and again in the coordinating session's rerun, its runner's Homebrew still gave 11.1.4.
 - **Windows:** QEMU's page leads to `qemu.weilnetz.de/w64/`. Its newest installer, of 2026-12-18, is one the site labels 12.0.0, built from its own sources that follow QEMU's `master`. It has no 11.2 installer. Whether that installer has a variables file is not known here.
+  *2026-12-22 (TASKS item 379):* the site now has an installer for 11.2.0, `qemu-w64-setup-20261218.exe`. Its page says "2026-12-18 : New QEMU installer (11.2.0).", and `microsoft/winget-pkgs` lists the same address for 11.2.0 with a SHA-256 of its own. On CI it had 199,224,856 bytes, the program said "QEMU emulator version 11.2.0 (v11.2.0-12142-g6a538989ad)", and `package-test` found no firmware template of QEMU's own (run 51050578132).
 
 ## The layouts, from EDK2's own document
 

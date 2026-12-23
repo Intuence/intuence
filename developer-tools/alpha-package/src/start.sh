@@ -36,7 +36,7 @@ if [ "$(id -u)" = 0 ]; then
 fi
 CDPATH='' cd -- "$(dirname -- "$0")" || stop "Its own folder cannot be opened."
 
-say "@NAME@ @VERSION@, a development snapshot" ""
+say "@NAME@, @VERSION@@SNAPSHOT@" ""
 cat <<'TEXT'
 @LIMITS@
 TEXT

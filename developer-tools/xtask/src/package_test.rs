@@ -11,8 +11,8 @@
 //! `run` and the records.
 //!
 //! **And of the starts that must not work:** one beside another, one that a signal ends, one with
-//! a changed file, and one whose changed kernel has its number in the manifest too, which the
-//! loader refuses.
+//! another build's list of files, one with a changed file, and one whose changed kernel has its
+//! number in the manifest too, which the loader refuses.
 //!
 //! **And of one whose machine lacks parts:** it has no test disk, no IOMMU and one processor. No other
 //! check fails there than with them, and the result must ask for a report and name all three all the
@@ -799,8 +799,8 @@ fn store_name() -> String {
 }
 
 /// Whether the start file's line in [`FIRMWARE_VARIABLES_FROM`], `took`, names the template of QEMU's own build of its
-/// firmware, `edk2-i386-vars.fd`, as Homebrew's, QEMU's Windows installer's and CI's pinned build have it, and not
-/// another firmware's, as Ubuntu's `ovmf` has `OVMF_VARS_4M.fd` (TASKS item 389).
+/// firmware, `edk2-i386-vars.fd`, and not another firmware's, as Ubuntu's `ovmf` has `OVMF_VARS_4M.fd`. QEMU 11.1's
+/// builds have that file, Homebrew's among them. CI's pinned 11.2.0 has none (TASKS items 389 and 379).
 fn qemus_own_template(took: &str) -> bool {
     took.strip_prefix(QEMUS_TEMPLATE) == Some(launcher::QEMUS_FIRMWARE[1])
 }
@@ -1503,6 +1503,8 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.takes_the_number_file_as_data()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.refuses_another_build_s_list()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
             "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
@@ -1947,10 +1949,10 @@ impl Tester<'_> {
     /// all.
     ///
     /// **Which firmware must start from it** (decided before any run, the Founder session's word): QEMU's own build of
-    /// its firmware, whose template is `edk2-i386-vars.fd` (Homebrew's, QEMU's Windows installer's, CI's pinned build),
-    /// or a QEMU with no template at all, whose starts take the store already. Where `first` took another firmware's
-    /// template, as on Ubuntu with its `ovmf`, the starts are **reporting only**: no tester's start pairs that firmware
-    /// with the package's store, since its own template is there, so what they come to is said and fails nothing.
+    /// its firmware, whose template is `edk2-i386-vars.fd` (as in QEMU 11.1's builds), or a QEMU with no template at
+    /// all, as CI's pinned 11.2.0, whose starts take the store already. Where `first` took another firmware's template,
+    /// as on Ubuntu with its `ovmf`, the starts are **reporting only**: no tester's start pairs that firmware with the
+    /// package's store, since its own template is there, so what they come to is said and fails nothing.
     ///
     /// Afterwards, and only then, the package's store must be as it was packaged, QEMU 11.1.3's own template by its
     /// SHA-256 ([`contents::STORE_SHA256`]): after the starts, so that a store changed on purpose is caught by a start
@@ -2126,6 +2128,62 @@ impl Tester<'_> {
             "xtask: package-test: a full screen was refused where there can be none, and nothing was started"
         );
         Ok(())
+    }
+
+    /// The files of this build under another build's list, as where two packages are mixed in one folder: the start
+    /// file names each file that a build makes, and no other, and starts nothing (TASKS item 403). Its control, in every
+    /// run: with its check of the files taken out, the start file names none and goes on past that place.
+    fn refuses_another_build_s_list(&self) -> Result {
+        let records = || [LOG, LOG_BEFORE].map(|name| fs::read(self.folder.join(name)).ok());
+        let before = records();
+        let (words, names) = self.starts_with_another_build_s_list()?;
+        if names.len() < 2 || named_as_damaged(&words) != names || words.contains(UNCHECKED) {
+            return Err(format!(
+                "with another build's list, the start file must name {names:?}, and it said: {words}"
+            ));
+        }
+        self.with_start_file(&without_its_check(START_FILE), || {
+            let (words, _) = self.starts_with_another_build_s_list()?;
+            if !named_as_damaged(&words).is_empty() || !words.contains(UNCHECKED) {
+                return Err(format!(
+                    "the start file without its check of the files must go on past it, and it said: {words}"
+                ));
+            }
+            Ok(())
+        })?;
+        if records() != before {
+            return Err("a start with another build's list changed the records".into());
+        }
+        println!(
+            "xtask: package-test: with another build's list, the start file named the {} files that a build makes, and nothing was started; without its check of the files it named none",
+            names.len()
+        );
+        Ok(())
+    }
+
+    /// One start with another build's list in the manifest's place ([`another_build_s`]): what the start file said, and
+    /// the names of the files whose numbers are another build's. It must end by itself with status 1 and choose no
+    /// processor. The manifest is put back, whatever came.
+    fn starts_with_another_build_s_list(&self) -> Result<(String, Vec<String>)> {
+        let path = self.folder.join(manifest::NAME);
+        let good = read_file(&path)?;
+        let list = String::from_utf8(good.clone()).map_err(|e| e.to_string())?;
+        let (other, names) = another_build_s(&list);
+        fs::write(&path, other).map_err(|e| format!("{}: {e}", path.display()))?;
+        let said = self.start(&[]).and_then(|mut start| {
+            let ended = start.ends().and_then(|status| {
+                let words = start.words();
+                if status.code() == Some(1) && chosen(&words).is_none() {
+                    return Ok(words);
+                }
+                Err(format!(
+                    "with another build's list the package was started: {status}"
+                ))
+            });
+            ended.map_err(|e| start.failed(e))
+        });
+        fs::write(&path, &good).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok((said?, names))
     }
 
     /// The kernel with one byte changed: refused by the start file, and, once the manifest has the
@@ -3104,8 +3162,14 @@ fn scenario(machine: &Settings, version: &str) -> Scenario {
     scenario
 }
 
+/// The checks that a tester's start may leave not measured (TASKS item 394; ADR-0013): those whose own rule in the
+/// kernel lets a slow host be why. Any other check that says it was not measured fails the start until it is put here,
+/// with its rule.
+const MAY_GO_UNMEASURED: [Proof; 3] = [Proof::Weights, Proof::WaitTiming, Proof::CpuAccounting];
+
 /// The names of the checks that could not be measured in the record `log`, if there are any (TASKS item 278). They may
-/// be only where the record shows by another sign that the host was slow ([`slow_host_shown`]), as the kernel requires.
+/// be only where the record shows by another sign that the host was slow ([`slow_host_shown`]), as the kernel requires,
+/// and only those of [`MAY_GO_UNMEASURED`], each by its whole name.
 fn unmeasured(log: &str) -> Result<Option<&str>> {
     accounting_clause(log)?;
     let Some(said) = log.lines().find(|line| line.contains(NOT_MEASURED)) else {
@@ -3116,12 +3180,20 @@ fn unmeasured(log: &str) -> Result<Option<&str>> {
             "a check was {NOT_MEASURED}, and the record shows no other sign of a slow host: {said:?}"
         ));
     }
-    line(log, RECORDED_UNMEASURED)
+    let names = line(log, RECORDED_UNMEASURED)
         .and_then(|l| l.strip_prefix(RECORDED_UNMEASURED))
-        .map(Some)
         .ok_or_else(|| {
             format!("the record has no line that names the checks {NOT_MEASURED}: {said:?}")
-        })
+        })?;
+    let allowed = MAY_GO_UNMEASURED.map(Proof::name);
+    // The kernel puts ", " between them (`alpha_page`).
+    if let Some(other) = names.split(", ").find(|name| !allowed.contains(name)) {
+        return Err(format!(
+            "{other:?} was {NOT_MEASURED}, which only these may be: {}",
+            allowed.join(", ")
+        ));
+    }
+    Ok(Some(names))
 }
 
 /// How the CPU accounting proof's line begins (`accounting_proof::prove`).
@@ -3229,6 +3301,78 @@ fn step_summary(line: &str) {
     if let Err(e) = added {
         println!("xtask: package-test: the job's summary, {path}: {e}");
     }
+}
+
+/// `list`, the package's manifest, as another build's: another number for each file that a build makes, and the names of
+/// those files in its order. A build makes START-HERE.txt and the two start files, which say which build it is, the boot
+/// partition's files, the test disk and what QEMU's network serves. The others are the same files in every build.
+fn another_build_s(list: &str) -> (String, Vec<String>) {
+    let made = |name: &str| {
+        [
+            "START-HERE.txt",
+            "start.cmd",
+            "start.sh",
+            contents::TEST_DISK,
+        ]
+        .contains(&name)
+            || name.split_once('/').is_some_and(|(folder, _)| {
+                [contents::BOOT_FOLDER, contents::NETWORK_FOLDER].contains(&folder)
+            })
+    };
+    let (mut other, mut names) = (String::new(), Vec::new());
+    for line in list.lines() {
+        match line.split_once("  ") {
+            Some((number, name)) if !line.starts_with('#') && made(name) => {
+                other += &format!("{}  {name}\n", manifest::sha256(number.as_bytes()));
+                names.push(name.to_owned());
+            }
+            _ => other += &format!("{line}\n"),
+        }
+    }
+    (other, names)
+}
+
+/// The files that the start file's `words` call missing or damaged, in its order. `start.sh` gives the lines of the
+/// program that checked them, which end with ": FAILED", and `start.cmd` a margin and the name.
+fn named_as_damaged(words: &str) -> Vec<&str> {
+    words
+        .lines()
+        .skip_while(|line| {
+            *line != "These files are missing or damaged. Unpack the ZIP file again:"
+        })
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .map(|line| {
+            let name = line.trim();
+            name.strip_suffix(": FAILED").unwrap_or(name)
+        })
+        .collect()
+}
+
+/// What a start file says once [`without_its_check`] has taken its check of the package's files out.
+const UNCHECKED: &str = "This start file did not check the files of the package.";
+
+/// The changes that take the check of the package's files out of the start file `name`. It then says [`UNCHECKED`] right
+/// after that place and starts nothing, before it looks for QEMU.
+fn without_its_check(name: &str) -> Vec<(String, String)> {
+    let (from, to) = if name == "start.cmd" {
+        (
+            concat!(
+                "for /f \"usebackq eol=# tokens=1,*\" %%h in (\"MANIFEST.txt\") do call :check \"%%h\" \"%%i\"\r\n",
+                "if defined damaged goto not_started\r\n",
+            ),
+            format!("echo {UNCHECKED}\r\ngoto not_started\r\n"),
+        )
+    } else {
+        (
+            concat!(
+                "fi || stop \"These files are missing or damaged. Unpack the ZIP file again:\" \\\n",
+                "    \"$(printf '%s\\n' \"$checked\" | grep -v ': OK$')\"\n",
+            ),
+            format!("fi\nstop \"{UNCHECKED}\"\n"),
+        )
+    };
+    vec![(from.into(), to)]
 }
 
 /// What the start file took, by its own words.
@@ -3697,6 +3841,8 @@ mod tests {
     fn the_start_file_says_what_is_read() {
         let texts = alpha_package::launcher::Texts {
             name: "N".into(),
+            snapshot: ", s".into(),
+            label: alpha_package::contents::Label::Unmarked,
             version: "V".into(),
             limits: Vec::new(),
             result: "r".into(),
@@ -3744,7 +3890,11 @@ mod tests {
         for name in ["start.sh", "start.cmd"] {
             let file = files.iter().find(|file| file.name == name).expect(name);
             let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
-            for changes in [less_memory(name), below_the_baseline(name)] {
+            for changes in [
+                less_memory(name),
+                below_the_baseline(name),
+                without_its_check(name),
+            ] {
                 let changed = rewritten(&text, &changes).unwrap_or_else(|e| panic!("{name}: {e}"));
                 for (from, to) in &changes {
                     assert!(
@@ -3766,6 +3916,55 @@ mod tests {
         );
         assert!(rewritten("a b", &[("x".into(), "c".into())]).is_err());
         assert!(rewritten("a a", &[("a".into(), "c".into())]).is_err());
+    }
+
+    /// TASKS item 403: another build's list has another number for each file that a build makes and leaves every other
+    /// line as it was, and what either start file says of it is read to the same names. The controls: a list without
+    /// such a file names none, and so do words that call no file damaged.
+    #[test]
+    fn another_build_s_list_has_other_numbers_for_what_a_build_makes() {
+        let files = [
+            "LICENSE-MIT",
+            "START-HERE.txt",
+            "boot/EFI/a.vnbf",
+            "bootable.txt",
+            "net/b.tar",
+            "start.cmd",
+            "start.sh",
+            "test-disk.img",
+        ];
+        let in_every_build = |name: &str| ["LICENSE-MIT", "bootable.txt"].contains(&name);
+        let number = |name: &str| manifest::sha256(name.as_bytes());
+        let mut list = "# A build\n# Source: commit 0123\n".to_owned();
+        let mut wanted = list.clone();
+        for name in files {
+            list += &format!("{}  {name}\n", number(name));
+            let other = if in_every_build(name) {
+                number(name)
+            } else {
+                number(&number(name))
+            };
+            wanted += &format!("{other}  {name}\n");
+        }
+        let (other, names) = another_build_s(&list);
+        assert_eq!(other, wanted);
+        let made: Vec<&str> = files
+            .into_iter()
+            .filter(|name| !in_every_build(name))
+            .collect();
+        assert_eq!(names, made);
+        for (margin, end) in [("", ": FAILED"), ("  ", "")] {
+            let rows = made.join(&format!("{end}\n{margin}"));
+            let said = format!(
+                "First words.\n\nThese files are missing or damaged. Unpack the ZIP file again:\n{margin}{rows}{end}\n\nN was not started.\n"
+            );
+            assert_eq!(named_as_damaged(&said), made);
+        }
+        assert_eq!(
+            another_build_s("# A build\n"),
+            ("# A build\n".to_owned(), Vec::new())
+        );
+        assert!(named_as_damaged("First words.\n\nN was not started.\n").is_empty());
     }
 
     /// A late timer must be told of where the result is a good one, and must not be under any other: not where it asks
@@ -3861,6 +4060,55 @@ mod tests {
             "{said}"
         );
         assert_eq!(unmeasured_line(&[]), None);
+    }
+
+    /// TASKS item 394: on a host that its record shows was slow, a tester's start may leave three checks not measured,
+    /// each by its whole name, and no other. Without that sign, none.
+    #[test]
+    fn only_the_checks_with_a_rule_for_it_may_go_unmeasured() {
+        let sign = "intuence-kernel: scheduler: window of 523 ms, run 1, 0 s of 30 spent: CPU 0's 15th switch at 612 ms, longest gap 40 ms: stalled, run again";
+        let record = |sign: &str, names: &str| {
+            format!("{sign}\na check was {NOT_MEASURED}\n{RECORDED_UNMEASURED}{names}\n")
+        };
+        assert_eq!(
+            MAY_GO_UNMEASURED.map(Proof::name),
+            ["scheduler weights", "wait timing", "CPU accounting"]
+        );
+        for proof in Proof::ALL {
+            let name = proof.name();
+            let log = record(sign, name);
+            if MAY_GO_UNMEASURED.contains(proof) {
+                assert_eq!(unmeasured(&log), Ok(Some(name)));
+            } else {
+                let refused = unmeasured(&log).unwrap_err();
+                assert!(refused.starts_with(&format!("{name:?} was")), "{refused}");
+            }
+            assert!(
+                unmeasured(&record("", name)).is_err_and(|e| e.contains("no other sign")),
+                "{name}"
+            );
+        }
+        let all = "scheduler weights, wait timing, CPU accounting";
+        assert_eq!(unmeasured(&record(sign, all)), Ok(Some(all)));
+        // A fourth beside them, first, between and last; an allowed name with more after it or before it; the
+        // separator otherwise than the kernel writes it; and no name at all.
+        for names in [
+            "scheduler fairness, wait timing",
+            "wait timing, scheduler fairness, CPU accounting",
+            "scheduler weights, wait timing, CPU accounting, scheduler fairness",
+            "wait timing of a thread",
+            "wait timing.",
+            "the wait timing",
+            "Wait timing",
+            "wait timing,CPU accounting",
+            "wait timing, ",
+            "",
+        ] {
+            assert!(
+                unmeasured(&record(sign, names)).is_err_and(|e| e.contains("only these may be")),
+                "{names:?}"
+            );
+        }
     }
 
     /// The CPU accounting proof's line with its first clause `hundredth`, its second `tenth` and its busy time `busy`,
@@ -4713,6 +4961,8 @@ mod tests {
     fn three_parts_can_be_taken_out_of_both_start_files() {
         let texts = alpha_package::launcher::Texts {
             name: "N".into(),
+            snapshot: ", s".into(),
+            label: alpha_package::contents::Label::Unmarked,
             version: "V".into(),
             limits: Vec::new(),
             result: "r".into(),

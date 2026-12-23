@@ -109,6 +109,10 @@ const DEVICES: &[&str] = &["con", "prn", "aux", "nul", "com", "lpt"];
 /// part that ends with a dot, or one of Windows' device names.
 pub fn check_name(name: &str) -> Result<(), Error> {
     let refuse = |why| Err(Error::Name(name.into(), why));
+    // Why it is 100 was never recorded (TASKS item 393): the limit came with commit 953e9a5f on 2026-12-03, which gives
+    // no reason. What the code needs is a bound, because the name's length goes into a field of 16 bits, which `write`
+    // fills without a check of its own. Whether 100 was chosen for the length of a whole path on a tester's system is
+    // not known.
     if name.len() > 100 {
         return refuse("it is longer than 100 bytes");
     }

@@ -15,11 +15,14 @@ const WRITTEN_AT: usize = 84;
 
 /// `page` as the document shows it, with the number that grows with the kernel. "83 of 84" keeps the 1 that did not
 /// pass, whatever the count, and is read first: "83 of 84 checks" holds "84 checks" too (TASKS item 253, a correction).
+/// The document's first row is Alpha 1's. In its place stands this build's own (TASKS item 403).
 fn shown(page: &str) -> String {
     let total = Proof::ALL.len();
     let of = format!(" of {WRITTEN_AT}");
+    let sample = FIRST.lines().next().expect("a first row");
+    let page = page.replacen(sample, &title_row(STAGE, VERSION), 1);
     let mut shown = String::new();
-    let mut rest = page;
+    let mut rest = page.as_str();
     while let Some(at) = rest.find(&of) {
         let before = rest[..at].trim_end_matches(|c: char| c.is_ascii_digit());
         let passed: usize = rest[before.len()..at]
@@ -54,6 +57,13 @@ fn text(page: &Page) -> String {
         text.push('\n');
     }
     text
+}
+
+/// The first row of both pages in a build that is `stage`, of the version `version`.
+fn title_row(stage: Stage, version: &str) -> String {
+    let mut page = Page::new();
+    title(&mut page, stage, version).unwrap();
+    text(&page).lines().next().unwrap().to_string()
 }
 
 fn first_on(tally: Tally, known: Known) -> Page {
@@ -187,6 +197,32 @@ fn until(row: Proof, ended: usize, failed: &[Proof]) -> Tally {
         tally.record(proof, !failed.contains(&proof));
     }
     tally
+}
+
+/// TASKS item 403: Alpha 1's first row is the document's, on each page that has one, and a build that is no alpha says
+/// so and has its own version there. Each ends at column 76, and the longest version still has two blanks before it. The
+/// control: one character more leaves one blank.
+#[test]
+fn the_first_row_says_which_alpha_it_is_or_that_it_is_none() {
+    let alpha = title_row(Stage::of("alpha.1"), "0.1.0-alpha.1");
+    for page in [FIRST, LAST, LAST_KVM] {
+        assert_eq!(page.lines().next(), Some(alpha.as_str()));
+    }
+    let after = title_row(Stage::of("alpha.1.dev"), "0.1.0-alpha.1.dev");
+    assert_eq!(
+        after,
+        format!("  {PUBLIC_NAME}, not an alpha                  0.1.0-alpha.1.dev")
+    );
+    let twelfth = title_row(Stage::of("alpha.12"), "0.1.0-alpha.12");
+    assert!(twelfth.starts_with(&format!("  {PUBLIC_NAME}, Alpha 12  ")));
+    let version = "1".repeat(LONGEST_VERSION);
+    let longest = title_row(Stage::NotAnAlpha, &version);
+    assert!(longest.ends_with(&format!(", not an alpha  {version}")));
+    for row in [&alpha, &after, &twelfth, &longest] {
+        assert_eq!(row.len(), 76, "{row:?}");
+    }
+    let longer = title_row(Stage::NotAnAlpha, &format!("{version}1"));
+    assert!(longer.ends_with(&format!(", not an alpha {version}1")));
 }
 
 #[test]

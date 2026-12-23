@@ -1,4 +1,4 @@
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   This is an early test version of a new operating system, not a product.
   * NEVER use it for real data.

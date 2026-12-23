@@ -68,6 +68,12 @@ Measured on the host's QEMU 11.1.3, every IO_PAGE_FAULT QEMU writes differs from
 - One fault is logged per bounced 4-byte access: a blocked 4 KiB device write produced 1,025 page faults and filled the 256-entry log.
 - **Interrupt-remapping failures are never logged** (only `failed to remap interrupt from devid 0x…`, once, on QEMU's stderr).
 
+*2026-12-22 (TASKS item 379): what QEMU 11.2.0 reports instead,* read from the kernel's own lines and from the table's bytes in the guest (run 50964487233, at `34b57176`). Its source was not read.
+- **IVinfo** 0x203441, which the kernel reads as 52-bit physical and 64-bit virtual addresses.
+- **EFR** 0x28D5, in the register and in the 11h block's copy: bits 1 and 8 are now clear.
+- **The 10h block:** flags 0x51 and feature reporting 0xA0000065. The devices, the bases and the two blocks are as before.
+- **The event log:** the address of a blocked DMA is now recorded, and it is the one that the kernel had unmapped. A blocked interrupt still leaves no record.
+
 ### 2.6 virtio (A2, A4)
 
 `iommu_platform=on` is needed for translation (plus `disable-legacy=on` on the root bus, as here), the driver must accept `VIRTIO_F_ACCESS_PLATFORM`, and `dma-remap=on` is still required.

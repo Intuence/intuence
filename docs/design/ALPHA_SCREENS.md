@@ -23,7 +23,7 @@ The leaf chooses words and nothing else. The verdict, the counts and the record 
 Drawn before the first check, and left there until the last has ended. So it can be read in peace, and a person whose start hangs still sees how to leave. Here in case (a), while it runs:
 
 ```text
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   This is an early test version of a new operating system, not a product.
   * NEVER use it for real data.
@@ -68,7 +68,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 ### In case (a)
 
 ```text
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.
 
@@ -97,7 +97,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 This is one of the longest pages: 24 rows, as many as a last page can have. With one failure, only that one's rows stand there, and the first line says `83 of 84` and `1 FAILED`.
 
 ```text
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   RESULT: 82 of 84 checks passed. 2 FAILED, as expected here.
 
@@ -288,7 +288,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
 - **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. So it does after TASKS item 378's two halts, an image whose relocations were not applied and a kernel off its boot flow: both come before the system has a screen. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
-- **Ctrl+C,** in start.sh, without a window as in a full screen: the result, if the start had one, or else "Stopped." and the rows below. Its status is 130. start.cmd is written to do the same, and has never been run on Windows.
+- **Ctrl+C,** in start.sh, without a window as in a full screen: the result, if the start had one, or else "Stopped." and the rows below. Its status is 130. On Windows, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
 
@@ -407,12 +407,12 @@ QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
 
 `start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
 
-**The first row of a start without a window:** "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C."
+**The first row of a start without a window:** "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C." On Windows two rows follow it (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
 
 **START-HERE.txt:**
 - in the row for `--headless`: "without a window. It ends by itself, with its result or with why it stopped.";
 - in "If something goes wrong": "Close the window, or leave the full screen as in 3. Without a window, it ends by itself after 2 minutes with nothing new in its record. Then start again: the next start is a new try.";
-- **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name and the version have the title's line to themselves, and "A development snapshot, not for publication" is the next line. The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
+- **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name, which alpha it is (or that it is none) and the version have the title's line to themselves, and "A development snapshot" is the next line, with ", not for publication" at its end in every build that is not an alpha (TASKS item 403). The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
 
 All three are written on top of PR 396's change to that file.
 
@@ -449,7 +449,8 @@ Intuence Operating System was not started.
 | On the page | From |
 |---|---|
 | `Intuence Operating System` | One constant, written once and used everywhere on both pages. Not `intuence_version::PRODUCT`: the files still carry the earlier names, and the name's last word is the owner's |
-| `0.1.0-dev`, `0` | `intuence_version::VERSION` and `BUILD` |
+| `Alpha 1` | `intuence_version::STAGE`, which reads the version: `0.1.0-alpha.1` in these blocks. An alpha's first row ends with `A development snapshot`, and its version is not on the page (TASKS item 403) |
+| `  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev` | The first row of both pages in every build that is not an alpha, such as those after Alpha 1. It ends with the build's own version, in the column where an alpha's row ends |
 | `84` and the counts | `Proof::ALL.len()`, and the tally: passed, failed and, if any, `, 6 did not run`. They add up to the total |
 | "expected", and the notes on page 1 | `alpha_page::known`: who runs the processor, what each processor recorded of the speculation controls, and what the filter's check saw (TASKS item 253, the sixth part). Never the name of the machine, and never a person's word |
 | Dots and X | Each `Tally::record`. Row 1 starts at `Backtrace`, 2 at `ApicTimer`, 3 at `Iommu`, 4 at `Preemption`, 5 at `Pcie`, 6 at `Vfs` |
@@ -483,7 +484,7 @@ By the AI sessions that built the pages. The words are the ones above: the kerne
 - **The last page's result is in the record too,** in the same sentence from the same function, on a line of its own before the record's last one: `intuence-kernel: alpha: RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.` The start files print it in the terminal at the end, with the names of the checks that failed under it, and judge nothing themselves. So a person whose window is closed, or who started without one, reads the same as on the page. The verdict in the record comes before the picture, and cannot say that the picture failed.
 - **The parts that did not work are in the record too,** on a line of their own under the result's, only if there is one: `intuence-kernel: alpha: did not work, or was not tested: disk, second processor`. First come the rows Disk, Network and Picture that do not begin with "Worked", as `disk`, `network` and `picture`. After them come those without a row: `device protection`, `second processor`, `device interrupts`, `disk interrupts`, `firmware tables`, `random value from the loader` and `full record`. The start files print it under the failed checks: `Did not work, or was not tested: disk, second processor`.
 - **A late timer in the terminal.** `Your computer was probably busy or slow, so some checks took longer. That is no fault.` stands under the two results that say that nothing is wrong, and under no other: `all 84 checks passed.`, whole, and one that ends with `as expected here.` A result that asks for a report has nothing beside it that calms, and neither has one that is cut or mixed with another line.
-- **A check not measured** *(TASKS item 278, 2026-12-06, under owner item 478's amendment A: the building session's words, which the Founder session accepted the same day)*. Only "wait timing" can be one, and only where a hypervisor runs the processor and the start showed earlier that its computer was slow. Its mark on the first page is `?`, and the row under the legend says what it means: `A ? means not measured: see the result.` (since TASKS item 288, `A ? means not measured or not checked: see the result.`, above). The Founder session chose that row: the legend's own row has no room for it within 80 columns, so it stays word for word. The result counts it apart and asks for a report: `RESULT: 83 of 85 checks passed. 1 FAILED, 1 not measured. Please report it.` A result longer than its row goes on in the next one. Under it, with the failures, stands `NOT MEASURED: wait timing`. When no more than two checks failed or were not measured, two rows follow it: `The computer had too much else to do at the time to measure this check.` and `It is not counted as passed. A start on an idle computer may measure it.` The record has `intuence-kernel: alpha: not measured: wait timing` under its result, and the start files print the same row and its two rows under theirs. Nothing calming stands beside it, so the word "busy" is not used.
+- **A check not measured** *(TASKS item 278, 2026-12-06, under owner item 478's amendment A: the building session's words, which the Founder session accepted the same day)*. Three checks can be one: "wait timing", "CPU accounting" (TASKS item 103) and "scheduler weights" (TASKS item 394). "Wait timing" and "scheduler weights" can be one only where a hypervisor runs the processor and the start showed earlier that its computer was slow. Its mark on the first page is `?`, and the row under the legend says what it means: `A ? means not measured: see the result.` (since TASKS item 288, `A ? means not measured or not checked: see the result.`, above). The Founder session chose that row: the legend's own row has no room for it within 80 columns, so it stays word for word. The result counts it apart and asks for a report: `RESULT: 83 of 85 checks passed. 1 FAILED, 1 not measured. Please report it.` A result longer than its row goes on in the next one. Under it, with the failures, stands `NOT MEASURED: wait timing`. When no more than two checks failed or were not measured, two rows follow it: `The computer had too much else to do at the time to measure this check.` and `It is not counted as passed. A start on an idle computer may measure it.` The record has `intuence-kernel: alpha: not measured: wait timing` under its result, and the start files print the same row and its two rows under theirs. Nothing calming stands beside it, so the word "busy" is not used.
 - **The row on a Mac's full screen** is on both pages, because a Mac hides the window's buttons there and "close this window" cannot be done as it stands. It speaks only of a Mac, where Command and Tab are right. (A): that a person finds it in time, and that the two keys work when a person presses them; only a program has pressed them (CI).
 - **Picture, not tested:** "Not tested. It has no screen that this picture can be drawn on."
 - **When it cannot go on:** the whole log takes the page's place, at today's size, once the reason is on the serial port. One case leaves page 1: a report that fails in its turn on a processor that has no number yet.

@@ -1,6 +1,6 @@
 //! The canonical Intuence Operating System release identity (CLAUDE.md §62–§63).
 //!
-//! Every constant except the two names is generated from the repository's `intuence-version.toml`,
+//! Every constant except the two names and [`STAGE`] is generated from the repository's `intuence-version.toml`,
 //! the only place a version is written by hand: `cargo xtask version` writes `generated.rs`,
 //! and `cargo xtask check` fails when the two are out of step. The crate has no build script,
 //! so nothing an image links depends on a program built for the host (TASKS item 44). The
@@ -17,6 +17,97 @@ pub const PRODUCT: &str = "Intuence Operating System";
 pub const PUBLIC_NAME: &str = "Intuence Operating System";
 
 include!("generated.rs");
+
+/// What this build is. [`VERSION_PRE`] is read for it here, and nowhere else.
+pub const STAGE: Stage = Stage::of(VERSION_PRE);
+
+/// What a version's pre-release text says a build is (TASKS items 393 and 403). The word in the name of the package's
+/// folder and the words in the title a tester sees both come from this one answer, so they cannot disagree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// The text is `alpha.` and a number from 1, and nothing else: the alpha of that number.
+    Alpha(u32),
+    /// Any other text. This is the default, so that a text nobody planned for never passes for an alpha.
+    NotAnAlpha,
+    /// No text: a release.
+    Release,
+}
+
+impl Stage {
+    /// What the pre-release text `pre` says. A number that starts with 0, or that a `u32` cannot hold, is no alpha's.
+    #[must_use]
+    pub const fn of(pre: &str) -> Self {
+        let text = pre.as_bytes();
+        if text.is_empty() {
+            return Self::Release;
+        }
+        let [b'a', b'l', b'p', b'h', b'a', b'.', digits @ ..] = text else {
+            return Self::NotAnAlpha;
+        };
+        if !matches!(digits, [b'1'..=b'9', ..]) {
+            return Self::NotAnAlpha;
+        }
+        let mut number = 0u32;
+        let mut rest = digits;
+        while let [digit, after @ ..] = rest {
+            if !digit.is_ascii_digit() {
+                return Self::NotAnAlpha;
+            }
+            let Some(tens) = number.checked_mul(10) else {
+                return Self::NotAnAlpha;
+            };
+            let Some(sum) = tens.checked_add((*digit - b'0') as u32) else {
+                return Self::NotAnAlpha;
+            };
+            number = sum;
+            rest = after;
+        }
+        Self::Alpha(number)
+    }
+
+    /// Its word in the name of the package's folder: `alpha-1`, or `dev`. A release has none yet.
+    #[must_use]
+    pub const fn folder(self) -> Option<Words> {
+        self.words("alpha-", "dev")
+    }
+
+    /// Its words in the title: `Alpha 1`, or `not an alpha`, which says nothing of the version. A release has none yet.
+    #[must_use]
+    pub const fn title(self) -> Option<Words> {
+        self.words("Alpha ", "not an alpha")
+    }
+
+    const fn words(self, alpha: &'static str, other: &'static str) -> Option<Words> {
+        match self {
+            Self::Alpha(number) => Some(Words {
+                text: alpha,
+                number: Some(number),
+            }),
+            Self::NotAnAlpha => Some(Words {
+                text: other,
+                number: None,
+            }),
+            Self::Release => None,
+        }
+    }
+}
+
+/// What [`Stage::folder`] and [`Stage::title`] give, to be written with `{}`: a text, and an alpha's number after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words {
+    text: &'static str,
+    number: Option<u32>,
+}
+
+impl core::fmt::Display for Words {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.text)?;
+        match self.number {
+            Some(number) => write!(f, "{number}"),
+            None => Ok(()),
+        }
+    }
+}
 
 #[cfg(test)]
 #[path = "../manifest.rs"]
@@ -48,6 +139,48 @@ user-abi = "0.1"
 
     fn error_of(text: &str) -> String {
         parse(text).expect_err("expected a parse error")
+    }
+
+    /// TASKS item 393's rule. The folder's word and the title's words are given together for each text, so a rule that
+    /// changes one without the other fails here, and so does one that takes more texts for an alpha: with `alpha.1.dev`
+    /// taken for Alpha 1, the build after Alpha 1 would carry its name. No text panics.
+    #[test]
+    fn the_folder_and_the_title_agree() {
+        let words = |pre: &str| {
+            let stage = Stage::of(pre);
+            [stage.folder(), stage.title()].map(|words| words.map(|words| words.to_string()))
+        };
+        let both = |folder: &str, title: &str| [folder, title].map(|words| Some(words.to_owned()));
+        for (pre, folder, title) in [
+            ("alpha.1", "alpha-1", "Alpha 1"),
+            ("alpha.12", "alpha-12", "Alpha 12"),
+            // The largest number there can be.
+            ("alpha.4294967295", "alpha-4294967295", "Alpha 4294967295"),
+        ] {
+            assert_eq!(words(pre), both(folder, title), "{pre:?}");
+        }
+        for pre in [
+            "alpha.1.dev",
+            "dev",
+            "alpha",
+            "alpha.",
+            "alpha.0",
+            "alpha.01",
+            // One more than a `u32` holds, and a number ten times as long.
+            "alpha.4294967296",
+            "alpha.42949672950",
+            "alpha.1a",
+            "alpha.1.2",
+            "alpha.+1",
+            "alpha-1",
+            "Alpha.1",
+            "rc.1",
+        ] {
+            assert_eq!(words(pre), both("dev", "not an alpha"), "{pre:?}");
+        }
+        // A release has no words yet, for either.
+        assert_eq!(Stage::of(""), Stage::Release);
+        assert_eq!(words(""), [None, None]);
     }
 
     #[test]

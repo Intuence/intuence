@@ -1264,6 +1264,50 @@ mod tests {
         assert_eq!(r.memory().count(), 0);
     }
 
+    /// The same boot's IVRS from QEMU 11.2.0, as CI read it from the guest's memory (run 50964487233; TASKS item 379):
+    /// the table above but for these bytes. In their order: the checksum, IVinfo, the 10h block's flags and its
+    /// attributes, and the 11h block's copy of the feature register.
+    fn qemu_11_2_ivrs() -> [u8; 192] {
+        let changed: [(usize, &[u8]); 5] = [
+            (0x09, &[0xEE]),
+            (0x24, &[0x41, 0x34, 0x20, 0x00]),
+            (0x31, &[0x51]),
+            (0x44, &[0x65, 0x00, 0x00, 0xA0]),
+            (0x88, &[0xD5, 0x28]),
+        ];
+        let mut table = QEMU_IVRS;
+        for (at, bytes) in changed {
+            table[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        table
+    }
+
+    #[test]
+    fn the_table_qemu_11_2_builds() {
+        let table = qemu_11_2_ivrs();
+        assert_eq!(crate::acpi::check_table(&table, b"IVRS"), Ok(()));
+        let (r, before) = (parse(&table).unwrap(), parse(&QEMU_IVRS).unwrap());
+        assert_eq!((r.revision, r.info), (1, 0x20_3441));
+        assert!(r.efr_supported() && !r.dma_remap());
+        assert_eq!((r.physical_bits(), r.virtual_bits()), (52, 64));
+        assert_eq!(r.units().count(), 1);
+        assert_eq!(r.memory().count(), 0);
+        // The same IOMMU with the same devices, in both of its blocks.
+        assert_eq!(r.hardware().count(), before.hardware().count());
+        for (now, then) in r.hardware().zip(before.hardware()) {
+            assert_eq!(
+                (now.kind, now.device_id, now.base, now.segment),
+                (then.kind, then.device_id, then.base, then.segment)
+            );
+            assert!(now.entries().eq(then.entries()));
+        }
+        let unit = r.units().next().unwrap();
+        assert_eq!((unit.efr, unit.efr2), (Some(0x28D5), Some(0)));
+        assert!(!unit.performance_counters());
+        let legacy = r.hardware().next().unwrap();
+        assert_eq!((legacy.flags, legacy.attributes), (0x51, 0xA000_0065));
+    }
+
     /// A two-IOMMU platform in two segments, described with every block and entry type: IOMMU
     /// A (segment 0) as a 10h block and again as a 40h block, IOMMU B (segment 1) as an 11h
     /// block with an "all" entry, and IVMDs after each.

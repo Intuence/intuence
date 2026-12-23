@@ -115,6 +115,8 @@ An IVRS that fails any check fails the boot proof loudly; an IOMMU the firmware 
 ### A10. What the QEMU proofs cannot show (CLAUDE.md §74)
 QEMU 11.1's `amd-iommu` translates emulated devices only with `dma-remap=on`, writes every event with address 0 (undefined behaviour in its event encoder, fixed only after 11.1), logs no interrupt-remapping fault and caches no IRTEs. The kernel follows the specification on each point. The AMD-Vi boot test pins QEMU's behaviour (address 0, no interrupt fault record, QEMU's own stderr line for the blocked interrupt), so a QEMU that changes is noticed; **hardware qualification must require the IOVA in the fault record and the interrupt fault event.**
 
+*Note of 2026-12-22 (TASKS item 379): the boot tests' QEMU is now 11.2.0. Its `amd-iommu` records the address of a blocked DMA access, and the boot test wants that address. It still logs no interrupt-remapping fault. The kernel keeps both allowances until TASKS item 407.*
+
 ## Consequences
 *Since Amendment 1 (2026-11-13), a device that firmware-reserved memory names is attached with identity maps instead of refused; its consequences are in the amendment.*
 *Since Amendment 3 (2026-12-10), the I/O APIC's pins are routed under AMD-Vi as well; where the bullets below say they are not, the amendment holds.*

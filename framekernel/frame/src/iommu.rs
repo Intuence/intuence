@@ -2176,7 +2176,7 @@ pub fn unmap_words() -> &'static str {
 
 /// Whether the interrupt proof must find the blocked interrupt in the IOMMU's fault record.
 /// VT-d records it (reason 22h), and QEMU's model does. AMD-Vi logs it too (an I/O page fault,
-/// §2.5.3, Table 44), but QEMU 11.1's `amd-iommu` logs no interrupt-remapping fault (it only prints
+/// §2.5.3, Table 44), but QEMU 11.2's `amd-iommu` logs no interrupt-remapping fault (it only prints
 /// one on its stderr), so under AMD-Vi the proof requires only that the interrupt was not
 /// delivered, and the boot test expects the record to be absent: a QEMU that starts logging is
 /// noticed. Hardware qualification must require the record (§74).
@@ -2185,11 +2185,11 @@ pub fn interrupt_record_required() -> bool {
 }
 
 /// Whether the DMA proof must find the blocked IOVA in the fault record's address. VT-d
-/// records it, and QEMU's model does. AMD-Vi records it too (§2.5.3), but QEMU 11.1's
-/// `amd-iommu` writes every event with address 0: its event encoder stores the address
+/// records it, and QEMU's model does. AMD-Vi records it too (§2.5.3), and so does QEMU 11.2's
+/// `amd-iommu`. QEMU 11.1's wrote every event with address 0: its event encoder stored the address
 /// through a 64-bit-wide mask built with a shift by 64, undefined in C and empty in practice.
-/// So under AMD-Vi the proof also accepts address 0 — never another address — and the boot
-/// test expects 0: a QEMU that starts recording the address is noticed. Hardware
+/// So under AMD-Vi the proof also accepts address 0 — never another address — until TASKS item 407.
+/// The boot test expects the address itself, so a QEMU that writes 0 again is noticed. Hardware
 /// qualification must require the address (§74).
 pub fn fault_address_required() -> bool {
     !amd::active()

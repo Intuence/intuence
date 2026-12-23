@@ -30,8 +30,10 @@ use crate::runqueue::{
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, ThisCpu, rdtsc};
 use crate::process::UserContext;
+use crate::slow_host::{MarginsLine, NotMeasuredLine, WeightsOutcome, WeightsRun, weights_outcome};
 use crate::threads::{self, Placed};
 use crate::timer::{self, X2Apic};
+use intuence_frame::cpuident::Signature;
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::percpu::PerCpu;
 use intuence_frame::stack::{FpuArea, GuardedStack, StackSlot, State as SlotState, ThreadStart};
@@ -2969,34 +2971,80 @@ fn run_weighted(far: CpuIndex, tsc_hz: u64) -> Option<WeightedRun> {
 /// the shares are wrong and the processor lost ticks or was away for over a tenth of the
 /// window, it is measured again, within a small budget. A wrong result with the ticks all
 /// there and the processor present fails at once.
-fn prove_weights(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> bool {
+///
+/// Where the budget runs out on such a run, the proof is not measured, rather than failed, only under a
+/// hypervisor and in a boot that had shown before this proof began that its host was slow
+/// ([`weights_outcome`]; TASKS item 394). The run that decided is on a line of its own on every boot
+/// ([`MarginsLine`]), directly before the proof's.
+fn prove_weights(
+    com1: &mut Console,
+    cpus: &[CpuIndex],
+    bsp: CpuIndex,
+    tsc_hz: u64,
+) -> WeightsOutcome {
     let far = cpus.iter().copied().find(|&c| c != bsp).unwrap_or(bsp);
     let window_ticks = WEIGHTS_SECONDS * timer::HZ;
+    // The sign of a slow host is read before the proof begins, so that it comes from other proofs' measures
+    // and not from this one's.
+    let slow_host = timer::slow_host_seen();
+    let leaf1 = cpu::cpuid(1);
+    let hosted = Signature::new(cpu::cpuid(0), leaf1[0], leaf1[2]).hosted;
     let mut attempts = 0;
-    let (shares, ran_ms, ok) = loop {
+    let (shares, ran_ms, ticks, judged) = loop {
         attempts += 1;
         let Some(run) = run_weighted(far, tsc_hz) else {
             let _ = writeln!(
                 com1,
                 "intuence-kernel: scheduler: cannot spawn: scheduler failed"
             );
-            return false;
+            return WeightsOutcome::Failed;
         };
         let total: u64 = run.ran.iter().sum();
         let sum_weights: u32 = WEIGHTS.iter().sum();
-        let mut ok = run.exited && total > 0;
+        let mut near = true;
         let mut shares = [0u64; 3];
         for (i, (&ran, &w)) in run.ran.iter().zip(&WEIGHTS).enumerate() {
             let share = per_mille(ran, total);
             shares[i] = share;
-            ok &= ran > 0 && share_near_weight(share, w, sum_weights);
+            near &= share_near_weight(share, w, sum_weights);
         }
-        let disturbed = run.ticks + TICKS_LOST_TO_A_STALL <= window_ticks
-            || total.saturating_mul(10) < (WEIGHTS_SECONDS * tsc_hz).saturating_mul(9);
-        if ok || !run.exited || !disturbed || attempts == WEIGHTS_ATTEMPTS {
-            break (shares, total / (tsc_hz / 1000).max(1), ok);
+        let judged = WeightsRun {
+            exited: run.exited,
+            all_ran: run.ran.iter().all(|&ran| ran > 0),
+            near,
+            disturbed: run.ticks + TICKS_LOST_TO_A_STALL <= window_ticks
+                || total.saturating_mul(10) < (WEIGHTS_SECONDS * tsc_hz).saturating_mul(9),
+        };
+        if !judged.again(attempts, WEIGHTS_ATTEMPTS) {
+            break (shares, total / (tsc_hz / 1000).max(1), run.ticks, judged);
         }
     };
+    let ok = judged.passes();
+    let outcome = weights_outcome(judged, attempts == WEIGHTS_ATTEMPTS, hosted, slow_host);
+    let _ = writeln!(
+        com1,
+        "{}",
+        MarginsLine {
+            run: attempts,
+            of: WEIGHTS_ATTEMPTS,
+            ticks,
+            window_ticks,
+            ran_ms,
+            window_ms: WEIGHTS_SECONDS * 1000,
+        }
+    );
+    if outcome == WeightsOutcome::NotMeasured {
+        let _ = writeln!(
+            com1,
+            "{}",
+            NotMeasuredLine {
+                shares,
+                run: attempts,
+                of: WEIGHTS_ATTEMPTS,
+            }
+        );
+        return outcome;
+    }
     let _ = writeln!(
         com1,
         "intuence-kernel: scheduler: weights 1, 4 and 16 on CPU {far} for {WEIGHTS_SECONDS} s: shares {}, {} and {} per mille (ideal 47, 190 and 761) over {ran_ms} ms of running{}{}",
@@ -3010,7 +3058,7 @@ fn prove_weights(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u
         },
         if ok { "" } else { ": scheduler failed" }
     );
-    ok
+    outcome
 }
 
 /// On the boot processor, with its timer running: yields must alternate two threads, a
@@ -3726,7 +3774,10 @@ pub(crate) fn prove(
     proofs.record(Proof::Preemption, ok);
     proofs.record(Proof::Fairness, fair_everywhere);
     crate::bootproof::begins(com1, &[Proof::Weights]);
-    proofs.record(Proof::Weights, prove_weights(com1, cpus, bsp, tsc_hz));
+    match prove_weights(com1, cpus, bsp, tsc_hz) {
+        WeightsOutcome::NotMeasured => proofs.record_unmeasured(Proof::Weights),
+        outcome => proofs.record(Proof::Weights, outcome == WeightsOutcome::Passed),
+    }
     crate::bootproof::begins(com1, &[Proof::SimdState]);
     proofs.record(Proof::SimdState, prove_simd(com1, bsp, tsc_hz));
     crate::bootproof::begins(com1, &[Proof::ThreadLifecycle]);

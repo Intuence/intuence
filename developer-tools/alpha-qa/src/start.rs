@@ -1154,7 +1154,7 @@ mod tests {
     #[test]
     fn marks_are_counted_on_the_progress_rows_alone() {
         let rows = [
-            "  Intuence Operating System 0.1.0-dev, build 0",
+            "  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev",
             "  1 Memory             .....",
             "  3 Processors         ....X..?.......   One X is expected in this row.",
             "  5 Disk and network",

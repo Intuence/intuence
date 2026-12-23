@@ -10,7 +10,7 @@
 
 ## 1. The watch list: where each item is, and how its revision is checked
 
-"Baseline" is what CLAUDE.md 7.10 §17 or the tree pins. The check is what a sweep reads; where it failed on 2026-12-05, the fallback is named.
+"Baseline" is what CLAUDE.md 7.10 §17 or the tree pins. The check is what a sweep reads; where it failed on 2026-12-05, the fallback is named. **The checks of W4, W13, W15 (errata only), W21 and W22 changed on 2026-12-23: use §1.1's rows for them, not the ones here.**
 
 | # | Item | Baseline | Official address | How the revision is checked |
 |---|---|---|---|---|
@@ -40,6 +40,26 @@
 | W24 | Intel product security | — | `https://www.intel.com/content/www/us/en/security-center/default.html` | As W23. Not read on 2026-12-05 |
 | W25 | Processor errata | — | Intel's specification updates per family; AMD's revision guides (docs.amd.com, as W22) | Revision and date of each document for a family in the declared scope. Not read on 2026-12-05 |
 | W26 | GitHub Actions | runner labels `ubuntu-24.04`, `ubuntu-26.04`, `macos-26`, `windows-2025`; actions pinned by commit | `github.com/actions/runner-images`, issues labelled "Announcement" | Open announcements, through GitHub's public interface; each checked against the labels the workflows name |
+
+### 1.1 Rows whose check changed on 2026-12-23
+
+Added on 2026-12-23 by the Chief Researcher session. No person has reviewed it. Since 2026-12-22 a sweep reads each site's robots rules before anything else and keeps to them. The sweep of 2026-12-23 found that those rules close five of the sources above. The first sweep used all of them but the errata list, and this ledger does not record that it read their robots rules. Its findings in §2 stand as a record of that day. From now on these rows apply; the old ones stay above as history.
+
+| # | Item | What the robots rules say (2026-12-23) | The check from now on |
+|---|---|---|---|
+| W4 | NVMe Base, NVM Command Set, PCIe Transport | `nvmexpress.org` closes the site to Claude by name | A web search for NVM Express's release announcement and for anything newer. For certainty, the owner's own look at `https://nvmexpress.org/specifications/` |
+| W13 | x86-64 psABI | `gitlab.com` closes its public interface to all robots | The owner's own look at the project's page. A web search is weak evidence here: no announcement is known that a search would find. Until someone looks, a sweep records "not read" |
+| W15, errata only | RFC 8032, 8949, 8878 | `www.rfc-editor.org/errata/…` now leads to `errata.rfc-editor.org`, which closes to all robots | The `.json` files stay as W15 says, since `www.rfc-editor.org` is open. For the errata lists, the owner's own look before a decision rests on one |
+| W21 | Intel SDM and the ISE reference | `cdrdv2.intel.com` closes to all robots, `HEAD` requests included. `www.intel.com` answered 403 to the request for its robots file | A web search for a newer order number or revision. For certainty, the owner's own look at Intel's page, as when the owner downloads a manual |
+| W22 | AMD APM and the IOMMU specification | `docs.amd.com` closes its interface (`/api/`) to all robots. Its reading pages (`/v/u/…`) are open | A web search for a newer revision. A reading page's address holds a revision number, so it can confirm a known revision and does not show a newer one. No sweep has tried this yet. For certainty, the owner's own look |
+
+What a web search finds is weaker than the publisher's page, and a sweep says which of the two it used.
+
+Three more rows lean on the same or another closed address:
+
+- **W20:** the commit of QEMU's firmware came through GitLab's interface, so W13's rule applies. EDK II's releases on GitHub stay.
+- **W25:** AMD's revision guides came as in W22, so W22's rule applies.
+- **W18:** `static.rust-lang.org` closes to all robots. The releases of `github.com/rust-lang/rust` and the Rust blog give the version and its date.
 
 ## 2. What the first sweep found
 

@@ -67,6 +67,51 @@
 //!   anew, with no trace in the source.
 //! - **A tidy report is no proof.** The proposal says what the images show under the list's rules.
 //!   Whether a rule or a reason is right, only its reader can say.
+//!
+//! # The bounds that reasons name
+//!
+//! Some reasons rest on a bound that many rows share, by a name. Each holds for the files named
+//! here.
+//!
+//! - **B-geometry** (`fbconsole.rs`): a `Screen` is 1 to 16,384 pixels wide and high, and a line of
+//!   it has at least 4 bytes for each pixel. Its scale is at least 1, and it has at least one column
+//!   and one row, which all fit the display at that scale.
+//! - **B-cell** (`fbconsole.rs`): the row of a cell that is painted is below the rows, and its
+//!   column at most the columns, and below them for a glyph.
+//! - **B-stroke** (`fbconsole.rs`): while a stroke is painted, its `x` lies between its left and its
+//!   right end and its `y` between its top and its bottom, and all four lie on the display. A
+//!   glyph's stroke is one cell wide.
+//! - **B-queue** (`linequeue.rs`): the start of a line queue is below its size `N`, and its length
+//!   at most `N`. Text goes in only where `has_room` has said that it fits.
+//! - **B-run** (`userspace.rs`): a range of pages is checked against the end of the user half before
+//!   anything is done with it, so each record's page ends there at the latest.
+//! - **B-records** (`userspace.rs`): a place among a space's records is at most their number, and
+//!   one round takes at most `CHUNK` of them.
+//! - **B-cursor** (`userspace.rs`): a round starts at the end of its range at the latest, so the
+//!   last record that it takes doesn't come before the first.
+//! - **B-sealed** (`userspace.rs`): the pages mapped from a sealed image are pages that the image
+//!   has.
+//! - **B-display** (`userspace.rs`): the display's memory ends at 2^52 at the latest, and the place
+//!   where it is mapped is 0 or a checked run.
+//! - **B-slot** (`stack.rs`): the number of a kernel stack's slot is one of the region's, and the
+//!   whole region lies in its window, which ends far below 2^64.
+//! - **B-pages** (`stack.rs`): a kernel stack has at most `MAX_PAGES` pages, which is half of its
+//!   slot.
+//! - **B-live** (`heap.rs`): the heap counts pages and bytes only while they are given out, so never
+//!   more than the machine has.
+//! - **B-slab** (`heap.rs`): the count of slabs is at most the table's size, a slab has at most as
+//!   many blocks in use as it holds, and its page is a frame's address.
+//! - **B-bit** (`heap.rs`): a block's bit is set for as long as the block is given out, and the
+//!   counts rise and fall with it.
+//! - **I-layout** (`heap.rs`): memory is freed with the layout that it was asked for with, which is
+//!   `GlobalAlloc`'s contract, so what comes off a count was added before.
+//! - **B-frames** (`frames.rs`): a frame's number is below `frames`, which is itself below 2^52,
+//!   since it is an address divided by 4,096, and `free` is the number of frames whose bit is clear.
+//! - **L-place** (`launch.rs`): the pages that get a random place fit between it and the end of
+//!   their region: `PROGRAM_HIGH` for `system.core`, a program and a stack, and `RECORD_HIGH` for a
+//!   start record.
+//! - **L-check** (`launch.rs`, `program.rs`): a program's segments, slots and entry lie within its
+//!   span, in order, and the span is at most 2 GiB.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -2484,10 +2529,10 @@ mod tests {
     //! The list's controls (piece 2's plan, section 4), on a small image built here: each plants
     //! one change and shows that `judge` refuses it, where the unchanged image passes.
 
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
 
     use super::super::{Call, Image, Location, Shape, instruction};
-    use super::{Data, MARK, Model, Which, escaping, judge, table_failures};
+    use super::{DIGESTS, Data, MARK, Model, SITES, STOPS, Which, escaping, judge, table_failures};
 
     /// The synthetic kernel's functions.
     pub(super) const SYMBOLS: &[(u64, &str)] = &[
@@ -3204,5 +3249,71 @@ mod tests {
             "100c: mov eax, 0x1",
             "1011: ret",
         ]));
+    }
+
+    // --- the bounds that reasons name ---
+
+    /// The names of bounds in `text`: `B-`, `I-` or `L-` and small letters, where a word begins.
+    fn bounds_in(text: &str) -> BTreeSet<&str> {
+        let begins = |at: usize| {
+            !text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_')
+        };
+        ["B-", "I-", "L-"]
+            .into_iter()
+            .flat_map(|kind| text.match_indices(kind))
+            .filter(|&(at, _)| begins(at))
+            .filter_map(|(at, kind)| {
+                let word = &text[at + kind.len()..];
+                let end = word
+                    .find(|c: char| !c.is_ascii_lowercase())
+                    .unwrap_or(word.len());
+                (end > 0).then(|| &text[at..at + kind.len() + end])
+            })
+            .collect()
+    }
+
+    /// What is out of step between the bounds that the last column of `tables` names and those that
+    /// `head` explains.
+    fn bounds_out_of_step(tables: &[&str], head: &str) -> Vec<String> {
+        let named: BTreeSet<&str> = tables
+            .iter()
+            .flat_map(|table| table.lines())
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.rsplit('\t').next())
+            .flat_map(bounds_in)
+            .collect();
+        let explained: BTreeSet<&str> = head
+            .lines()
+            .filter_map(|line| line.strip_prefix("//! - **")?.split_once("** ("))
+            .map(|(name, _)| name)
+            .filter(|name| bounds_in(name).contains(name))
+            .collect();
+        let unexplained = named
+            .difference(&explained)
+            .map(|name| format!("{name} has no sentence"));
+        let unused = explained
+            .difference(&named)
+            .map(|name| format!("no reason names {name}"));
+        unexplained.chain(unused).collect()
+    }
+
+    /// A reason may rest on a bound by its name only if this file's head says what the name means,
+    /// and the head explains none that no reason names (TASKS item 413).
+    #[test]
+    fn every_bound_that_a_reason_names_is_explained() {
+        let head = include_str!("kernel_stops.rs");
+        assert_eq!(
+            bounds_out_of_step(&[STOPS, SITES, DIGESTS], head),
+            Vec::<String>::new()
+        );
+        // The controls: a name that nobody explained, and a sentence that nobody needs.
+        let row = "a\tb\tB-queue: below `N`, by L-place.\n#\tB-comment\nc\tSUB-word and B-\n";
+        let both = "//! - **B-queue** (`a.rs`): x.\n//! - **L-place** (`b.rs`): y.\n";
+        assert_eq!(bounds_out_of_step(&[row], both), Vec::<String>::new());
+        let one = "//! - **B-queue** (`a.rs`): x.\n//! - **B-older** (`b.rs`): y.\n";
+        assert_eq!(
+            bounds_out_of_step(&[row], one),
+            ["L-place has no sentence", "no reason names B-older"]
+        );
     }
 }

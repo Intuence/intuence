@@ -272,7 +272,9 @@ impl Tester {
             "{}: the machine was left running: {said}",
             self.shell
         );
-        assert!(!self.folder().join("run/process").exists(), "{said}");
+        for name in ["run/process", "run/machine"] {
+            assert!(!self.folder().join(name).exists(), "{name}: {said}");
+        }
         Ended {
             status: status.code(),
             said,
@@ -567,7 +569,9 @@ fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
         "{options:?}, {how:?}: the machine was left running: {}",
         ended.said
     );
-    assert!(!tester.folder().join("run/process").exists());
+    for name in ["run/process", "run/machine"] {
+        assert!(!tester.folder().join(name).exists(), "{options:?}: {name}");
+    }
     ended
 }
 
@@ -2010,6 +2014,8 @@ fn signal(signal: &str, pid: &str) -> bool {
     sent.expect("kill").status.success()
 }
 
+/// The program in QEMU's place becomes `sleep` here, so nothing shows it as a QEMU, and the start file that still runs is
+/// what refuses the second start.
 #[test]
 fn a_second_start_is_refused_and_a_stopped_one_leaves_nothing_running() {
     in_each_shell("twice", |tester| {
@@ -2047,6 +2053,199 @@ fn a_second_start_is_refused_and_a_stopped_one_leaves_nothing_running() {
         );
         tester.has_qemu(FINISHES, "none");
         assert_eq!(tester.starts(&["--headless"]).status, Some(0));
+    });
+}
+
+/// The end of a start that found an earlier one's QEMU, `machine`, still running (TASKS item 424).
+fn still_runs_rows(machine: &str) -> String {
+    format!(
+        "\n\
+         An earlier start still runs from this folder: QEMU, as process {machine}.\n\
+         If you see its window, close it. If you see none, type this line here,\n\
+         and press Enter. It ends that QEMU and nothing else:\n\
+         \x20 kill {machine}\n\
+         Then start this again.\n\
+         \n\
+         The System was not started.\n"
+    )
+}
+
+/// The same where nothing can say what the process `machine` is.
+fn may_run_rows(machine: &str) -> String {
+    format!(
+        "\n\
+         An earlier start may still run from this folder, as process {machine}.\n\
+         The start file cannot see what that is: it may be another program of yours.\n\
+         If an earlier start's window is still open, close it, and start this again.\n\
+         If you see none, do not end that process unless you know what it is.\n\
+         You can unpack the ZIP file into a new folder and start it there.\n\
+         \n\
+         The System was not started.\n"
+    )
+}
+
+/// Kills a start with `options` once its machine runs, which goes on without it, and gives the machine's number. The
+/// program in QEMU's place stays one to its end here, a minute later, so that `ps` shows its name and its words as it
+/// does a real one's.
+fn left_behind(tester: &Tester, options: &[&str]) -> String {
+    let _ = fs::remove_file(tester.pid());
+    tester.has_qemu(
+        &format!(
+            "printf 'a: first\\r\\n' >intuence-log.txt; echo $$ >'{}'; i=0; while [ $i -lt 600 ]; do i=$((i + 1)); sleep 0.1; done",
+            tester.pid().display()
+        ),
+        "none\ncocoa",
+    );
+    let mut start = tester
+        .command(options)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("a shell");
+    wait_for("the machine's start", || {
+        fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n'))
+    });
+    start.kill().expect("a signal");
+    start.wait().expect("its end");
+    let machine = fs::read_to_string(tester.pid()).expect("its number");
+    assert!(
+        signal("-0", machine.trim()),
+        "the machine ended with its start"
+    );
+    assert_eq!(tester.file("run/machine"), machine.as_bytes());
+    machine.trim().to_string()
+}
+
+/// A second start beside `machine` is refused with exactly `rows` at its end. It starts no QEMU, changes nothing in the
+/// folder, and leaves the machine running.
+fn leaves_alone(tester: &Tester, machine: &str, rows: &str) {
+    let _ = fs::remove_file(tester.root.join("given"));
+    let before = tester.everything();
+    let ended = tester.starts(&["--headless"]);
+    ended.refused(&[]);
+    assert!(ended.said.ends_with(rows), "{}", ended.said);
+    assert!(!ended.said.contains("already running"), "{}", ended.said);
+    assert!(tester.given().is_empty(), "QEMU was started again");
+    assert!(tester.everything() == before, "the folder was changed");
+    assert!(signal("-0", machine), "the machine was ended");
+}
+
+/// TASKS item 424: a start file that was killed leaves its QEMU running, without a window and in one. The next start
+/// names that QEMU and starts none beside it, also where another program has got the old start file's number by now.
+/// Once the QEMU has ended, a start goes on, and its number is gone with it.
+#[test]
+fn a_machine_that_outlived_its_start_is_named_and_gets_no_other_beside_it() {
+    in_each_shell_at_once("outlived", |tester| {
+        for options in [&["--headless"][..], &[]] {
+            let machine = left_behind(tester, options);
+            let rows = still_runs_rows(&machine);
+            leaves_alone(tester, &machine, &rows);
+            // This test's own number, of a program that lives.
+            write(
+                &tester.folder().join("run/process"),
+                format!("{}\n", std::process::id()).as_bytes(),
+                0o644,
+            );
+            leaves_alone(tester, &machine, &rows);
+            fs::remove_file(tester.folder().join("run/process")).expect("the file");
+            assert!(tester.machine_runs());
+            wait_for("the machine's end", || !signal("-0", &machine));
+
+            tester.has_qemu(FINISHES, "none\ncocoa");
+            let ended = tester.starts(&["--headless"]);
+            assert_eq!(ended.status, Some(0), "{}", ended.said);
+            ended.said_all(&[ITS_RESULT]);
+            assert!(!tester.folder().join("run/machine").exists());
+        }
+        // A window's machine that ends by itself.
+        tester.has_qemu(&writes(&["a: first"]), "cocoa");
+        let ended = tester.starts(&[]);
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
+        assert!(!tester.folder().join("run/machine").exists());
+    });
+}
+
+/// TASKS item 424: where `ps` cannot say what the living number is, the start is refused too, and nobody is told to end
+/// that process.
+#[test]
+fn a_process_that_cannot_be_looked_at_is_never_to_be_ended() {
+    in_each_shell_at_once("unseen", |tester| {
+        write(
+            &tester.qemu().with_file_name("ps"),
+            b"#!/bin/sh\nexit 1\n",
+            0o755,
+        );
+        let machine = left_behind(tester, &["--headless"]);
+        let rows = may_run_rows(&machine);
+        assert!(!rows.contains("kill"));
+        leaves_alone(tester, &machine, &rows);
+        assert!(tester.machine_runs());
+    });
+}
+
+/// TASKS item 424: a number in `run/machine` that is another program's by now, a person's own QEMU among them, or no
+/// process's, or no number at all, stops no start, and the start ends no such program.
+#[test]
+fn a_number_that_is_not_this_folder_s_qemu_stops_no_start() {
+    in_each_shell_at_once("stranger", |tester| {
+        let number = tester.folder().join("run/machine");
+        let goes_on = |left: &str| {
+            write(&number, left.as_bytes(), 0o644);
+            let ended = tester.starts(&["--headless"]);
+            assert_eq!(ended.status, Some(0), "{left:?}: {}", ended.said);
+            ended.said_all(&[ITS_RESULT]);
+            assert!(!number.exists(), "{left:?}");
+        };
+        let own = tester.root.join("own/qemu-system-x86_64");
+        write(
+            &own,
+            b"i=0; while [ $i -lt 600 ]; do i=$((i + 1)); sleep 0.1; done\n",
+            0o644,
+        );
+        let mut sleep = Command::new("sleep");
+        sleep.arg("60");
+        let mut own_qemu = Command::new("/bin/sh");
+        own_qemu.arg(&own).args(["-drive", "file=own.img"]);
+        for mut stranger in [sleep, own_qemu] {
+            let mut stranger = stranger.spawn().expect("a program");
+            goes_on(&format!("{}\n", stranger.id()));
+            assert!(
+                stranger.try_wait().expect("its state").is_none(),
+                "the start ended another program"
+            );
+            let _ = stranger.kill();
+            let _ = stranger.wait();
+        }
+        let mut gone = Command::new("true").spawn().expect("a program");
+        let dead = gone.id().to_string();
+        gone.wait().expect("its end");
+        for left in [
+            format!("{dead}\n").as_str(),
+            dead.as_str(),
+            "",
+            "0\n",
+            "-1\n",
+            "12 34\n",
+            "abc\n",
+            "99999999999\n",
+        ] {
+            goes_on(left);
+        }
+    });
+}
+
+/// TASKS item 424: where the machine's number cannot be written, no machine is started, and the rows speak of the folder and
+/// not of an error of QEMU's.
+#[test]
+fn a_start_that_cannot_write_its_machine_s_number_starts_none() {
+    in_each_shell("no-number", |tester| {
+        fs::create_dir_all(tester.folder().join("run/machine")).expect("a folder in its place");
+        for options in [&["--headless"][..], &[]] {
+            let ended = tester.starts(options);
+            ended.refused(&["could not be copied into run/. Is the disk full?"]);
+            assert!(!ended.said.contains("QEMU stopped"), "{}", ended.said);
+            assert!(tester.given().is_empty(), "QEMU was started");
+        }
     });
 }
 

@@ -63,6 +63,35 @@ if ! mkdir -p run 2>/dev/null || [ ! -w run ] || [ ! -w . ]; then
     stop "This folder cannot be written to. Move it to a place of your own, for example your" \
         "Documents, and start it there."
 fi
+# A QEMU that outlived its start file, which was killed, would write to the same record and disk as this start's.
+# run/machine has the number of this folder's QEMU, from before it runs until its start file has seen it end. No process
+# is ended here: the rows name it, and the person decides (TASKS item 424). This look comes first, since the advice of
+# the next one takes run/machine away.
+left=$(cat run/machine 2>/dev/null)
+case $left in
+'' | 0* | *[!0-9]*) ;;
+*)
+    if kill -0 "$left" 2>/dev/null; then
+        # Another program can have that number by now, and then this start goes on. Where ps says nothing, nobody can tell.
+        case $(ps -ww -o args= -p "$left" 2>/dev/null) in
+        '')
+            stop "An earlier start may still run from this folder, as process $left." \
+                "The start file cannot see what that is: it may be another program of yours." \
+                "If an earlier start's window is still open, close it, and start this again." \
+                "If you see none, do not end that process unless you know what it is." \
+                "You can unpack the ZIP file into a new folder and start it there."
+            ;;
+        *qemu-system-x86_64*run/test-disk.img*)
+            stop "An earlier start still runs from this folder: QEMU, as process $left." \
+                "If you see its window, close it. If you see none, type this line here," \
+                "and press Enter. It ends that QEMU and nothing else:" \
+                "  kill $left" \
+                "Then start this again."
+            ;;
+        esac
+    fi
+    ;;
+esac
 other=$(cat run/process 2>/dev/null)
 case $other in
 '' | *[!0-9]*) ;;
@@ -250,7 +279,7 @@ fi
 rm -f run/test-disk.img run/firmware-variables.fd
 cp test-disk.img run/test-disk.img && cp "$variables" run/firmware-variables.fd &&
     chmod u+w run/test-disk.img run/firmware-variables.fd &&
-    printf '%s\n' "$from" >run/@VARIABLES_FROM@ ||
+    printf '%s\n' "$from" >run/@VARIABLES_FROM@ && { printf '' >run/machine; } 2>/dev/null ||
     stop "The files that the machine writes to could not be copied into run/. Is the disk full?"
 [ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@
 
@@ -516,6 +545,10 @@ unfinished() {
         "way to small technical lines? Then please keep @LOG@, which says how" \
         "far it came, and try again: each start is a new one."
 }
+# QEMU is begun by a shell that writes its own number into run/machine and then becomes QEMU. So the number is there
+# before QEMU runs, even if this start file is killed in that moment (TASKS item 424). The file was made empty above, so
+# that a folder which cannot take it is told of there, and not as an error of QEMU's.
+begin='echo $$ >run/machine && exec "$0" "$@"'
 if [ $window = yes ]; then
     # Where it fills the screen, how to leave was said before.
     if [ $filled = no ]; then
@@ -544,7 +577,7 @@ if [ $window = yes ]; then
     # it has.
     stopping=
     trap 'stopping=yes' HUP INT QUIT TERM
-    "$qemu" "$@" 2>run/qemu-said.txt &
+    /bin/sh -c "$begin" "$qemu" "$@" 2>run/qemu-said.txt &
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
@@ -553,6 +586,7 @@ if [ $window = yes ]; then
         status=$?
         kill -0 $machine 2>/dev/null || break
     done
+    rm -f run/machine
     # A second Ctrl+C does not take the result away.
     trap '' HUP INT QUIT TERM
     if [ -n "$stopping" ]; then
@@ -568,7 +602,7 @@ else
     # leaves QEMU running. Ctrl+\ is one of them: a shell keeps it from what runs behind it (TASKS item 424).
     stopping=
     trap 'stopping=yes' HUP INT QUIT TERM
-    "$qemu" "$@" 2>run/qemu-said.txt &
+    /bin/sh -c "$begin" "$qemu" "$@" 2>run/qemu-said.txt &
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
@@ -603,6 +637,7 @@ else
         ended_with=$?
         kill -0 $machine 2>/dev/null || break
     done
+    rm -f run/machine
     # A second Ctrl+C does not take the result away.
     trap '' HUP INT QUIT TERM
     [ -n "$status" ] || status=$ended_with

@@ -90,6 +90,10 @@ const NOT_BOTH: &str =
 const NOT_HERE: &str =
     "Please start this without --full-screen, which has been tried only on a Mac.\n";
 
+/// How `start.sh` begins where an earlier start's QEMU still runs from its folder, before that QEMU's number (TASKS item
+/// 424).
+const STILL_RUNS: &str = "An earlier start still runs from this folder: QEMU, as process ";
+
 /// How the kernel's line about the time begins.
 const WALL_CLOCK: &str = "intuence-kernel: wall clock: ";
 
@@ -1774,7 +1778,18 @@ impl Tester<'_> {
             .output()
             .map_err(|e| format!("cannot start the package again: {e}"))?;
         let said = String::from_utf8_lossy(&second.stdout);
-        if second.status.code() != Some(1) || !said.contains("It is already running") {
+        // Where the start file is `start.sh`, it looks for the QEMU itself, and says its number and how to end it (TASKS
+        // item 424). `look` has seen that QEMU by now, or sees it here.
+        start.look()?;
+        let refused = if cfg!(windows) {
+            said.contains("It is already running")
+        } else {
+            start.qemus.iter().any(|(pid, _)| {
+                said.contains(&format!("{STILL_RUNS}{pid}.\n"))
+                    && said.contains(&format!("\n  kill {pid}\n"))
+            })
+        };
+        if second.status.code() != Some(1) || !refused {
             return Err(format!(
                 "a second start was not refused: {}: {said}",
                 second.status
@@ -3880,6 +3895,8 @@ mod tests {
             "unfinished \"Stopped.\"",
             "if [ \"$1\" = \"It ended before N had finished.\" ]; then say \"\"; else say \"\" \"$1\"; fi",
             "\"It is already running from this folder, ",
+            &format!("\"{STILL_RUNS}$left.\""),
+            "\"  kill $left\"",
             SLOW.trim(),
             &format!("    stop \"{}\"\n", NOT_BOTH.trim()),
         ] {

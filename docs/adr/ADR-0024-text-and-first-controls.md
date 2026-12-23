@@ -7,7 +7,7 @@
 | Leaves | Which style of Arabic, until M8; colours, spacing and looks, which a design page gives; windows, focus between programs and pointers (M8); who may read another program's controls, and typing methods (item 588); the clipboard; undo |
 | Requires | `CLAUDE.md` 7.13 §1 (roles 20, 61, 65 and 66), §3 to §5, §7, §10, §13, §18, §48 to §53, §58, §61, §72; ADR-0011 N3, N7, N8, Amendment 2 L4 and Amendment 4 T3 and T5; ADR-0021 G1 to G5, **and its Amendment 2**; ADR-0022 I1 to I7; items 457, 492, 583, 588, 597, 598, 599 and 604 |
 | Performance cost | Unmeasured, owed: see "Cost". Ledger row CL85, and budget row B28 |
-| Code | None changed. None lands before this record is on `main`. Letters and line breaks are TASKS item 441, and the font's reader and its drawing TASKS item 442 |
+| Code | None changed. None lands before this record is on `main`. Letters and line breaks are TASKS item 441, the font's reader and its drawing TASKS item 442, the keyboard layouts and the first controls TASKS item 445, and the program TASKS item 444 |
 | Evidence | Read at `main` `7a62af4f`, some of them in part: `ui/rendering/src/lib.rs`, `runtime/keys/src/lib.rs`, `runtime/rt/src/lib.rs`, `framekernel/src/text.rs`, `framekernel/src/editbuffer.rs`, `framekernel/src/display.rs`, `sdk/interfaces/system.kernel.iface`, `docs/spec/VIDL.md`, `docs/engineering/THREAT_MODEL_SYSTEM.md`, and the ADRs above. Items 574 to 613 were read in a draft of the decision sheet, and items 615 and 616 in the Founder session's own note of 2026-12-22; the sheet on `main` has them all since 2026-12-23 |
 
 **Two marks.** **(A)** is an assumption that nobody has tried with people; no usability test has been run. **(C)** is a fact about a published standard that I state from general knowledge and nobody has checked for this draft. Five are left (see "Open"). The Chief Researcher has the list of the first four. Each stays until it is confirmed or corrected: the acceptance confirms no fact. What they have read has lost its mark. It rests on their ledger, `docs/research/2026-12-22-fonts-and-unicode-data.md`, at commits `b35807de`, `30da8d3c`, `ac848d6a` and `b5451d70`, which lands with this record. I read its sections 2 to 7, their own summaries of section 1 and of the third commit, and what the fourth changed, and none of the sources myself. They opened no font and no data file.
@@ -298,6 +298,12 @@ A control knows two things about the world, and nothing else: a **canvas** to dr
 - **An event a control does not know is skipped,** and is never an error (item 583's rule).
 - **The program draws in its own memory,** and the layer copies the changed rectangles to the screen. It never reads the screen back. A full picture of 1280 by 800 is 4,096,000 bytes.
 
+**Note, 2026-12-23 (TASKS item 445; decided by the Founder session under items 440 and 615; the code comes with TASKS item 445).** Alpha 2's program tells a person two things that the table above has no event for. So there is one mark more and one event more:
+
+- **A key event also says that keys were lost before it.** It is bit 0 of ADR-0022's `flags`. The kernel sets it on whatever event is read next, so it can stand on a key that was pressed, repeated or released, and it reaches the controls on each of them.
+- **One event more: the number pad is off.** It comes when a digit or the full stop of the number pad is pressed or held while Num Lock is off. Nothing is typed then.
+- **Where keys were lost, an accent that waits for its letter (T11) is cleared first.** Its letter may be among the lost keys, and the accent would join the wrong one. That is one more thing for the list in T11 (c).
+
 ### T11. Keyboard layouts are a small machine with a memory (question 4)
 
 Key events go in, and words come out. Today's `to_char` gives one character or none, and remembers nothing.
@@ -476,6 +482,7 @@ The attackers are whoever made a font, whoever made a text, and a program that w
 - **After it:** a published interface only grows (rule 39). What would be costly to change then is a position's side (T5), the node's parts (T6), units (T8) and the events (T10). That is why they are settled before the first program.
 - **If a lawyer says no to the papers on the font's format** (T2 (i)): the crate with the font's reader is written again. Its interface, the controls and the programs stay. Copies that are already published still hold the old one.
 - **Existing code:** `ui/rendering` gains one call, which fills a shape from its shades of grey. `runtime/keys` becomes the US layout's table under T11 and keeps its tests. `text.rs` and `editbuffer.rs` move out of the kernel, where no code uses them. That move waits for TASKS item 416, which settles how a new crate enters the coverage list.
+  - **Note, 2026-12-23 (TASKS item 445; decided by the Founder session under items 440 and 615; the code comes with TASKS item 445):** `editbuffer.rs` is deleted and not moved, in a commit of its own. Nothing in the kernel uses it but the lines in `lib.rs` that name it, and the text field in `ui/controls` keeps its text in another way. `text.rs` waits until the letters and line breaks of TASKS item 441 stand. Then the same question is asked of it.
 
 ## Open
 
@@ -493,7 +500,7 @@ The attackers are whoever made a font, whoever made a text, and a program that w
 **With the coordinating session, after Alpha 1's steps:**
 
 6. **Who may lend the screen and the keyboard to Alpha 2's program.** Today only a boot proof may (ADR-0021 G4). **Answered on 2026-12-23 by ADR-0021's Amendment 2:** one named place in the kernel starts one signed program after the verdict, and the kernel itself lends it both. The Loader Service makes the program ready and never holds either. The threat rows FS1 to FS8 go with it.
-7. **Tasks:** those of the amendment, which the coordinating session has numbered; TASKS item 441, letters and line breaks; and TASKS item 442, the font's reader and its drawing. TASKS item 313 comes before the program.
+7. **Tasks:** those of the amendment, which the coordinating session has numbered; TASKS item 441, letters and line breaks; TASKS item 442, the font's reader and its drawing; TASKS item 445, the keyboard layouts and the first controls; and TASKS item 444, the program. TASKS item 313 comes before the program.
 
 ## The questions: what is decided, and by whom
 

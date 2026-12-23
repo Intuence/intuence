@@ -286,7 +286,7 @@ impl Tester {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        let said = fs::read_to_string(&said).expect("its words");
+        let said = String::from_utf8_lossy(&fs::read(&said).expect("its words")).into_owned();
         assert!(
             !self.machine_runs(),
             "{}: the machine was left running: {said}",
@@ -314,7 +314,8 @@ impl Tester {
     /// A firmware list called `name`, `text` with `@ROOT@` for the folder of its files.
     fn has_firmware(&self, name: &str, code: &str, text: &str) {
         let files = self.root.join("firmware");
-        write(&files.join(code), b"code", 0o444);
+        // Its own name, so that a test can tell which one was copied.
+        write(&files.join(code), code.as_bytes(), 0o444);
         write(&files.join("variables.fd"), b"variables", 0o444);
         let text = text.replace("@ROOT@", files.to_str().expect("UTF-8"));
         write(&self.lists().join(name), text.as_bytes(), 0o644);
@@ -406,6 +407,7 @@ impl Tester {
             "intuence-log-before.txt",
             "run/test-disk.img",
             "run/firmware-variables.fd",
+            "run/firmware-code.fd",
             "run/qemu-said.txt",
         ] {
             let bytes = format!("an earlier start's {name}");
@@ -774,9 +776,13 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         assert_eq!(value(&given, "-display", ""), "none");
         assert_eq!(value(&given, "-serial", ""), "file:intuence-log.txt");
         assert_eq!(value(&given, "-cpu", ""), "max");
-        // The firmware's own file is only read, and a comma in its path is QEMU's way of writing it.
-        let code = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-        assert!(code.ends_with("/firmware/code,, 1.fd"), "{code}");
+        // QEMU gets a copy of its firmware's code, and only reads it. So it isn't told where that file lies, which can
+        // hold the person's name (TASKS item 390).
+        assert_eq!(
+            value(&given, "-drive", "if=pflash,format=raw,readonly=on,"),
+            "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd"
+        );
+        assert_eq!(tester.file("run/firmware-code.fd"), b"code, 1.fd");
         // What the machine writes is a copy, which it can write to whatever the first one's mode is.
         assert_eq!(tester.file("run/firmware-variables.fd"), b"variables");
         assert_eq!(tester.file("run/test-disk.img"), b"disk");
@@ -835,11 +841,11 @@ fn a_qemu_without_a_template_gets_the_package_s_store() {
             assert_eq!(tester.file(&name), packaged, "{name} was written to");
         }
         let given = tester.given();
-        let code_given = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-        assert!(
-            code_given.ends_with("/firmware/code,, 1.fd"),
-            "{code_given}"
+        assert_eq!(
+            value(&given, "-drive", "if=pflash,format=raw,readonly=on,"),
+            "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd"
         );
+        assert_eq!(tester.file("run/firmware-code.fd"), vec![0x5A; length]);
     });
 }
 
@@ -903,15 +909,12 @@ fn what_was_copied_is_named_and_never_by_its_path() {
             }
             let ended = tester.starts(&["--headless", "--software"]);
             assert_eq!(ended.status, Some(0), "{how}: {}", ended.said);
-            let code_given = value(
-                &tester.given(),
-                "-drive",
-                "if=pflash,format=raw,readonly=on,file=",
-            )
-            .to_string();
+            // It is that folder's firmware, and no word that QEMU is given names the folder (TASKS item 390).
+            assert_eq!(tester.file("run/firmware-code.fd"), vec![0x5A; code]);
+            let given = tester.given();
             assert!(
-                code_given.contains("/a-person/qemu/code,, 1.fd"),
-                "{code_given}"
+                !given.iter().any(|word| word.contains("a-person")),
+                "{given:?}"
             );
             let named =
                 String::from_utf8(tester.file("run/firmware-variables-from.txt")).expect("UTF-8");
@@ -998,7 +1001,7 @@ node,nodeid=1,memdev=onuma1
 -numa
 dist,src=0,dst=1,val=21
 -drive
-if=pflash,format=raw,readonly=on,file=@ROOT@/firmware/code,, 1.fd
+if=pflash,format=raw,readonly=on,file=run/firmware-code.fd
 -drive
 if=pflash,format=raw,file=run/firmware-variables.fd
 -device
@@ -1078,9 +1081,8 @@ fn each_start_gives_qemu_these_words_and_no_other() {
             tester.starts(options)
         };
         assert_eq!(ended.status, Some(0), "{options:?}: {}", ended.said);
-        let machine = MACHINE.replace("@ROOT@", tester.root.to_str().expect("UTF-8"));
         let expected = format!(
-            "{processor}{machine}-display\n{window}\n-monitor\nnone\n-serial\nfile:intuence-log.txt\n"
+            "{processor}{MACHINE}-display\n{window}\n-monitor\nnone\n-serial\nfile:intuence-log.txt\n"
         );
         let given = fs::read_to_string(tester.root.join("given")).expect("its words");
         assert_eq!(given, expected, "{options:?} with {displays}");
@@ -1962,9 +1964,7 @@ fn the_firmware_is_the_one_that_qemus_lists_put_first() {
         let used = || {
             let ended = tester.starts(&["--headless"]);
             assert_eq!(ended.status, Some(0), "{}", ended.said);
-            let given = tester.given();
-            let code = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-            code.rsplit('/').next().unwrap_or_default().to_string()
+            String::from_utf8(tester.file("run/firmware-code.fd")).expect("UTF-8")
         };
         assert_eq!(used(), "1.fd");
         // The person's own lists go before QEMU's of the same name, and an empty one hides it.
@@ -3097,6 +3097,188 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
                 });
             }
         });
+    });
+}
+
+/// Bytes that a terminal would act on, or that are no printable ASCII, as a program in the machine may write them (SF-47,
+/// role 16's list): ESC with a CSI and with an OSC sequence, which a BEL ends; ESC alone; DEL; a CR inside a line; a NUL;
+/// a byte that is no UTF-8; and C1's CSI, as the byte 0x9B and as U+009B. The CR stands right before the NUL: a filter
+/// that drops a line's CR before it has replaced the bytes can lose it there.
+const ACTS: &[u8] = b"\x1b[2J\x1b]0;t\x07\x1b\x7f\r\0\xff\x9b\xc2\x9b";
+
+/// `bytes` as a start may say them: each one that is no printable ASCII is a "?".
+fn shown(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            b' '..=b'~' => char::from(byte),
+            _ => '?',
+        })
+        .collect()
+}
+
+/// `text`, with [`ACTS`] in the place of each "@".
+fn acting(text: &str) -> Vec<u8> {
+    text.split('@')
+        .map(str::as_bytes)
+        .collect::<Vec<_>>()
+        .join(ACTS)
+}
+
+/// Asserts that all that the last start of `tester` said, on both of its outputs, is printable ASCII and line ends.
+fn said_only_printable_ascii(tester: &Tester, what: &str) {
+    let said = fs::read(tester.root.join("said")).expect("its words");
+    let wrong: Vec<u8> = said
+        .iter()
+        .copied()
+        .filter(|byte| !matches!(byte, b'\n' | b' '..=b'~'))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{}: {what}: the terminal got the bytes {wrong:x?}: {}",
+        tester.shell,
+        shown(&said)
+    );
+}
+
+/// SF-47, HT1 and HT3: a program in the machine can write any byte to the record, and can cause lines among QEMU's words.
+/// Whatever part of either a start says, the terminal gets printable ASCII alone, with a "?" for each other byte, and the
+/// rest of the line is still said. The bytes are in each kind of line that a start quotes, and on both outputs of the
+/// program in QEMU's place, with and without a window. The record itself keeps every byte.
+#[test]
+fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
+    let result = format!(
+        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{LAST_LINE}\r\n"
+    );
+    let too_little = format!("{TOO_LITTLE}@\r\n");
+    // The record, and the rows that say the part of it with the bytes.
+    let cases: [(&str, &str, &str); 10] = [
+        (
+            "words",
+            "intuence-kernel: panic: panicked at x.rs:1:2:\r\nlost @.\r\n",
+            "  panic: lost @. (at x.rs:1:2)\n",
+        ),
+        (
+            "place",
+            "intuence-kernel: panic: panicked at @.rs:1:2:\r\n",
+            "  panic: panicked at @.rs:1:2\n",
+        ),
+        (
+            "exception",
+            "intuence-kernel: exception 14 @ at\r\nintuence-kernel: rsp 0x0\r\n",
+            "  exception 14 @ at\n",
+        ),
+        (
+            "map",
+            "intuence-kernel: no usable region can hold @ pages\r\n",
+            "  no usable region can hold @ pages\n",
+        ),
+        (
+            "check",
+            "intuence-kernel: boot refused: heap @ failed; the rest\r\n",
+            "without:\nheap @.\n",
+        ),
+        (
+            "isolation",
+            "intuence-kernel: supervisor protection from user pages is not in force: user @ failed\r\n",
+            "without:\nuser @.\n",
+        ),
+        (
+            "processor",
+            "intuence-kernel: below; missing: AVX2 @ FMA: CPU baseline failed\r\n",
+            "needs: AVX2 @ FMA.\n",
+        ),
+        (
+            "loader",
+            "intuence-boot: cannot allocate @ pages\r\n",
+            "  cannot allocate @ pages\n",
+        ),
+        ("memory", &too_little, BARE_ROWS),
+        (
+            "result",
+            &result,
+            "\n  8 of 9 checks @\n  FAILED: @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n",
+        ),
+    ];
+    in_each_shell_at_once("bytes", |tester| {
+        std::thread::scope(|scope| {
+            for (name, record, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("bytes-{name}"), tester.shell);
+                    let record = acting(record);
+                    write(&tester.root.join("record"), &record, 0o644);
+                    write(&tester.root.join("acts"), &acting("qemu: @\n"), 0o644);
+                    tester.has_qemu(
+                        &format!(
+                            "cat '{root}/record' >intuence-log.txt; cat '{root}/acts'; cat '{root}/acts' >&2; exit 0",
+                            root = tester.root.display()
+                        ),
+                        "none\ncocoa",
+                    );
+                    let rows = rows.replace('@', &shown(ACTS));
+                    for options in [&["--headless", "--software"][..], &["--software"]] {
+                        let what = format!("{name}, {options:?}");
+                        let ended = tester.ends_by_itself(options, Duration::from_secs(30));
+                        said_only_printable_ascii(&tester, &what);
+                        assert!(ended.said.contains(&rows), "{what}: {}", ended.said);
+                        // The program in QEMU's place wrote on both outputs, and none of it is QEMU's failure.
+                        assert!(!ended.said.contains("qemu: "), "{what}: {}", ended.said);
+                        assert_eq!(tester.file("intuence-log.txt"), record, "{what}");
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// SF-47: the same for the last line of a start that went quiet, whose row a program in the machine can choose.
+#[test]
+fn a_quiet_start_s_last_line_is_printable_ascii_in_the_terminal() {
+    in_each_shell_at_once("quiet-bytes", |tester| {
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        let record = acting("intuence-kernel: begins: @ objects\r\n");
+        write(&tester.root.join("record"), &record, 0o644);
+        tester.has_qemu(
+            &format!(
+                "cat '{}' >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+                tester.root.join("record").display(),
+                tester.pid().display()
+            ),
+            "none",
+        );
+        let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+        said_only_printable_ascii(tester, "quiet");
+        let row = format!("\n  intuence-kernel: begins: {} objects\n", shown(ACTS));
+        assert!(ended.said.contains(&row), "{}", ended.said);
+    });
+}
+
+/// SF-47 and TASKS item 390: where QEMU fails, its own words are said through the same filter, from both of its outputs,
+/// and the person's home folder in them is "~". They are said whatever the record has, since nothing in them can act.
+#[test]
+fn the_words_of_a_qemu_that_failed_are_printable_ascii_without_the_home_folder() {
+    in_each_shell_at_once("failed-bytes", |tester| {
+        let home = tester.root.join("home");
+        let words = format!("qemu: {0}/a @: no, {0}/b\n", home.display());
+        write(&tester.root.join("acts"), &acting(&words), 0o644);
+        tester.has_qemu(
+            &format!(
+                "echo 'intuence-kernel: begins' >intuence-log.txt; cat '{root}/acts'; cat '{root}/acts' >&2; exit 1",
+                root = tester.root.display()
+            ),
+            "none\ncocoa",
+        );
+        let row = format!("qemu: ~/a {}: no, ~/b\n", shown(ACTS));
+        for options in [&["--headless", "--software"][..], &["--software"]] {
+            let ended = tester.ends_by_itself(options, Duration::from_secs(30));
+            assert_eq!(ended.status, Some(1), "{options:?}: {}", ended.said);
+            said_only_printable_ascii(tester, "failed");
+            assert!(
+                ended.said.contains(&format!("It said:\n{row}{row}")),
+                "{options:?}: {}",
+                ended.said
+            );
+        }
     });
 }
 

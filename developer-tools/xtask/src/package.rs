@@ -740,11 +740,14 @@ mod tests {
     }
 
     /// The rows that ask a tester to take their own details out before a report is posted, in the HCI Architect's
-    /// words (`t391-report-privacy-words.md`, bab8fb1f..., placed in the second pull request by its plan's section 4).
-    const REPORT_ROWS: [&str; 3] = [
-        "  A report there is public. Before you add the file, or anything you copied",
+    /// words (`t391-report-privacy-words.md`, bab8fb1f..., placed in the second pull request by its plan's section 4;
+    /// the last two rows are of TASKS item 390, `t390-start-here-paths-sentence.md`, 9f514087...).
+    const REPORT_ROWS: [&str; 5] = [
+        "  A report there is public. Before you add a file, or anything you copied",
         "  from the terminal, please look in it for your user name and anything else",
         "  about you, and take them out. Your user name can be part of a folder's name.",
+        "  In qemu-said.txt, look for paths such as C:\\Users\\yourname\\Downloads\\file,",
+        "  and write X in place of the folders.",
     ];
 
     /// The one line those rows took the place of.
@@ -776,7 +779,7 @@ mod tests {
 
     /// The second pull request's plan, section 4: START-HERE.txt, as the package fills it, asks a tester right under the
     /// address of the project's issues to take their user name and anything else about them out of what they post.
-    /// Its control: the old line in place of the three rows fails the same check.
+    /// Its control: the old line in place of the five rows fails the same check.
     #[test]
     fn start_here_asks_for_personal_details_out_before_a_report() {
         let files = alpha_package::launcher::write(&texts());
@@ -793,6 +796,147 @@ mod tests {
             asks_for_personal_details_out(&old).is_err(),
             "the control missed the old line"
         );
+    }
+
+    /// The bytes of `text` that are neither printable ASCII nor a line's end, LF or CR LF, each with the number of its
+    /// line.
+    fn beyond_printable_ascii(text: &[u8]) -> Vec<(usize, u8)> {
+        let mut found = Vec::new();
+        for (at, line) in text.split(|&byte| byte == b'\n').enumerate() {
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            for &byte in line {
+                if !matches!(byte, b' '..=b'~') {
+                    found.push((at + 1, byte));
+                }
+            }
+        }
+        found
+    }
+
+    /// SF-47, role 16's fourth rule: a start file asks the record itself whether a mark is in it, and says a line only
+    /// after its filter, which makes a "?" of each byte that is no printable ASCII. So a mark with such a byte would be
+    /// found by the question and lost in the line. Both start files, filled with the package's real texts, have none.
+    /// Its control: the same with a section sign in one mark, which both files take.
+    #[test]
+    fn every_mark_that_a_start_file_looks_for_is_printable_ascii() {
+        let of = |texts: &Texts| -> Vec<(String, Vec<(usize, u8)>)> {
+            alpha_package::launcher::write(texts)
+                .into_iter()
+                .filter(|file| file.name.starts_with("start."))
+                .map(|file| (file.name, beyond_printable_ascii(&file.bytes)))
+                .collect()
+        };
+        let clean = [("start.cmd", vec![]), ("start.sh", vec![])]
+            .map(|(name, found)| (name.to_owned(), found));
+        assert_eq!(of(&texts()), clean);
+        let mut planted = texts();
+        planted.stops.panic = "intuence-kernel: \u{a7} panic:";
+        for (name, found) in of(&planted) {
+            assert!(!found.is_empty(), "the control missed {name}");
+            assert!(
+                found.iter().all(|(_, byte)| [0xc2, 0xa7].contains(byte)),
+                "{name}: {found:?}"
+            );
+        }
+    }
+
+    /// The files in a tester's folder that hold what the machine or QEMU wrote, byte for byte.
+    const AS_WRITTEN: [&str; 3] = [
+        "intuence-log.txt",
+        "intuence-log-before.txt",
+        "qemu-said.txt",
+    ];
+
+    /// The commands that people give for a file to be shown in a terminal, on macOS, on Linux and on Windows.
+    const PRINTS: [&str; 10] = [
+        "bat",
+        "cat",
+        "gc",
+        "get-content",
+        "head",
+        "less",
+        "more",
+        "strings",
+        "tail",
+        "type",
+    ];
+
+    /// Each command of `text` that prints one of [`AS_WRITTEN`]: a word of [`PRINTS`] whose next word, options and
+    /// numbers left out, names one, in quotation marks or not, in a folder or not, on the same line or the next.
+    fn printing_commands(text: &str) -> Vec<String> {
+        let bare = |word: &str| {
+            word.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+                .to_ascii_lowercase()
+        };
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let mut found = Vec::new();
+        for (at, word) in words.iter().enumerate() {
+            if !PRINTS.contains(&bare(word).as_str()) {
+                continue;
+            }
+            let file = words[at + 1..]
+                .iter()
+                .find(|word| !word.starts_with('-') && !word.bytes().all(|b| b.is_ascii_digit()));
+            if let Some(file) = file
+                && AS_WRITTEN.iter().any(|name| bare(file).ends_with(name))
+            {
+                found.push(format!("{word} {file}"));
+            }
+        }
+        found
+    }
+
+    /// SF-47, HT4: a person who prints the record, or QEMU's words, has their terminal act on what the machine wrote,
+    /// past the start file's filter. So no text of the package gives a command for that: not START-HERE.txt, no row that
+    /// a start file says, and no licence or notice. The start files' own commands are not rows, and `launcher`'s tests
+    /// hold them.
+    #[test]
+    fn no_text_of_the_package_has_a_person_print_what_the_machine_wrote() {
+        let mut read: Vec<(String, String)> = alpha_package::launcher::write(&texts())
+            .into_iter()
+            .map(|file| {
+                let text = String::from_utf8(file.bytes).expect("UTF-8");
+                let text = text.replace("\r\n", "\n");
+                let said = match file.name.as_str() {
+                    "start.sh" => rows_of_sh(&text).join("\n"),
+                    "start.cmd" => rows_of_cmd(&text).join("\n"),
+                    _ => text,
+                };
+                (file.name, said)
+            })
+            .collect();
+        read.extend(LICENCES.map(|name| (name.to_owned(), source(name))));
+        read.push((
+            alpha_package::notices::NAME.to_owned(),
+            alpha_package::notices::write(),
+        ));
+        let names: Vec<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
+        for name in ["start.sh", "start.cmd", "START-HERE.txt"] {
+            assert!(names.contains(&name), "{name} was not read: {names:?}");
+        }
+        for (name, text) in &read {
+            assert!(!text.is_empty(), "{name} has no text");
+            assert_eq!(printing_commands(text), Vec::<String>::new(), "{name}");
+        }
+        // The controls: a command for each kind of computer, in each of the texts.
+        for plant in [
+            "cat intuence-log.txt",
+            "type intuence-log.txt",
+            "tail -n 20 \"run/qemu-said.txt\"",
+            "Get-Content run\\qemu-said.txt.",
+            "type\n  intuence-log-before.txt",
+        ] {
+            for (name, text) in &read {
+                let planted = format!("{text}\n  To see it: {plant}\n");
+                assert_eq!(
+                    printing_commands(&planted).len(),
+                    1,
+                    "the control missed {plant:?} in {name}"
+                );
+            }
+        }
+        // A sentence that only names the file is no command.
+        assert!(printing_commands("The full record is in intuence-log.txt.").is_empty());
     }
 
     /// TASKS item 338, the Founder session's piece on QA's seventh report: START-HERE.txt as testers read it, filled

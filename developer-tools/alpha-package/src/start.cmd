@@ -166,12 +166,16 @@ echo This QEMU has no window of its own. Without a window: start.cmd --headless
 goto not_started
 :shown
 
-del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing 2>nul
+del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\@OWN_CODE@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing 2>nul
 rem Without a window, the other half ends only this start's QEMU, by the number in run\qemu.pid, and only where none of
 rem its files is left from an earlier start (TASKS item 399).
 set "may_end="
 if not exist run\qemu.pid if not exist run\ended if not exist run\made-quit if not exist run\ended-nothing set "may_end=yes"
+rem QEMU's own lines name the files that it is given, and where its firmware lies can hold the person's name. So every
+rem file that it is given here comes from this folder, a copy of its firmware's code too (TASKS item 390).
+copy /b /y "%firmware%\@CODE@" run\@OWN_CODE@ >nul || goto not_copied
 copy /b /y @TEST_DISK@ run\@TEST_DISK@ >nul && copy /b /y "%variables%" run\@OWN_VARIABLES@ >nul && goto copied
+:not_copied
 echo(
 echo The files that the machine writes to could not be copied into run\.
 echo Is the disk full?
@@ -183,9 +187,7 @@ setlocal EnableDelayedExpansion
 endlocal
 if exist @LOG@ move /y @LOG@ @LOG_BEFORE@ >nul
 
-rem The machine. A comma inside a path is written twice for QEMU.
-set "code=%firmware%\@CODE@"
-set "code=%code:,=,,%"
+rem The machine. Every file of it is named from this folder.
 set machine=^
 @CMD_MACHINE@
 
@@ -205,7 +207,7 @@ echo Your mouse pointer can leave the window, whatever its title says.
 echo If not, press Ctrl, Alt and G together.
 rem The system draws no mouse pointer, and SDL would hide the person's own while it is over the window.
 if "%display%"=="sdl" set "display=sdl,show-cursor=on"
-"%qemu%" %machine% -display %display% -monitor none -serial file:@LOG@ 2>run\qemu-said.txt
+"%qemu%" %machine% -display %display% -monitor none -serial file:@LOG@ >run\qemu-said.txt 2>&1
 set "ended=%errorlevel%"
 goto ended
 :without_a_window
@@ -227,8 +229,18 @@ if defined may_end if exist run\ended-nothing set "ended=0"
 
 if "%ended%"=="0" goto finished
 echo(
+rem A program in the machine can cause lines among QEMU's words, so they count as its own (SF-47). None has run where the
+rem record has no line of the system's or its loader's, and only then are QEMU's words said here.
+"%system%\findstr.exe" /l /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
 echo QEMU stopped with an error. It said:
 type run\qemu-said.txt
+goto said_by_qemu
+:said_in_its_file
+echo QEMU stopped with an error. What it said is in run\qemu-said.txt.
+echo If you did not end it yourself, please copy that file and @LOG@ to
+echo another folder before you start again, since the next start replaces them.
+echo Then report it, with both files. START-HERE.txt says how.
+:said_by_qemu
 echo(
 echo @NAME@ was tested with QEMU @TESTED@. Yours is %version%.
 exit /b

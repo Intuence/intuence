@@ -53,6 +53,10 @@ const WINDOWS_QEMU_FOLDER: &str = r"%ProgramFiles%\qemu";
 /// copy the package's one store, for code of the one length it carries a store for ([`FIRMWARE_LAYOUT`]).
 pub const QEMUS_FIRMWARE: [&str; 2] = ["edk2-x86_64-code.fd", "edk2-i386-vars.fd"];
 
+/// The copy of the firmware's code that QEMU reads, in [`RUN_FOLDER`] (TASKS item 390). QEMU's own lines name the files that
+/// it is given, and where its firmware lies can hold the person's name.
+pub const FIRMWARE_CODE: &str = "firmware-code.fd";
+
 /// The one firmware layout that the package carries a store for: the length in bytes of the firmware's code file, and
 /// of its variables store, which lies below the code in the flash. It is the 4 MB layout of EDK2's own `OvmfPkg/README`,
 /// under "OVMF Flash Layout" (its blob `1dbcaad1`, the same at QEMU 11.2.0's EDK2 submodule `2970e569`): 256 KiB of
@@ -347,6 +351,7 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@CODE@", QEMUS_FIRMWARE[0].into()),
         ("@VARIABLES@", QEMUS_FIRMWARE[1].into()),
         ("@OWN_VARIABLES@", FIRMWARE_VARIABLES.into()),
+        ("@OWN_CODE@", FIRMWARE_CODE.into()),
         ("@VARIABLES_FROM@", FIRMWARE_VARIABLES_FROM.into()),
         ("@LAYOUTS@", layouts_for_sh()),
         ("@CMD_LAYOUTS@", layouts_for_cmd()),
@@ -494,15 +499,10 @@ fn options(
     lines
 }
 
-/// One argument as a POSIX shell's word. The firmware's code is in the script's variable `code`,
-/// and every other file has its place below the package's folder.
+/// One argument as a POSIX shell's word. Every file of the machine's has its place below the package's folder.
 fn word(argument: &Argument) -> String {
     match argument {
         Argument::Text(text) => quoted(text),
-        Argument::Path {
-            before,
-            place: Place::FirmwareCode,
-        } => format!("{}\"$code\"", quoted(before)),
         Argument::Path { before, place } => quoted(&path_value(before, &below(*place))),
     }
 }
@@ -514,8 +514,9 @@ fn below(place: Place) -> String {
         Place::NetworkFiles => NETWORK_FOLDER.into(),
         Place::TestDisk => format!("{RUN_FOLDER}/{TEST_DISK}"),
         Place::FirmwareVariables => format!("{RUN_FOLDER}/{FIRMWARE_VARIABLES}"),
-        // `word` puts the firmware's code in, and the package's machine has no such table.
-        Place::FirmwareCode | Place::ProcessorTable => String::new(),
+        Place::FirmwareCode => format!("{RUN_FOLDER}/{FIRMWARE_CODE}"),
+        // The package's machine has no such table.
+        Place::ProcessorTable => String::new(),
     }
 }
 
@@ -533,16 +534,11 @@ fn plain(text: &str) -> bool {
     !text.is_empty() && text.chars().all(plain)
 }
 
-/// One argument as `cmd.exe` hands it on and a Windows program reads it. The firmware's code is in
-/// the script's variable `code`. A host test keeps what quotation marks do not hold out of the
-/// machine's own words.
+/// One argument as `cmd.exe` hands it on and a Windows program reads it. A host test keeps what quotation marks do not
+/// hold out of the machine's own words.
 fn batch_word(argument: &Argument) -> String {
     let text = match argument {
         Argument::Text(text) => text.clone(),
-        Argument::Path {
-            before,
-            place: Place::FirmwareCode,
-        } => format!("{before}%code%"),
         Argument::Path { before, place } => path_value(before, &below(*place)),
     };
     if plain(&text) {
@@ -839,7 +835,7 @@ set -- "$@" \
     -numa node,nodeid=0,memdev=onuma0 \
     -numa node,nodeid=1,memdev=onuma1 \
     -numa dist,src=0,dst=1,val=21 \
-    -drive if=pflash,format=raw,readonly=on,file="$code" \
+    -drive if=pflash,format=raw,readonly=on,file=run/firmware-code.fd \
     -drive if=pflash,format=raw,file=run/firmware-variables.fd \
     -device intel-iommu,intremap=on,eim=on \
     -drive if=none,id=nvme0,format=raw,file=run/test-disk.img \
@@ -876,7 +872,7 @@ set machine=^
  -numa node,nodeid=0,memdev=onuma0 ^
  -numa node,nodeid=1,memdev=onuma1 ^
  -numa dist,src=0,dst=1,val=21 ^
- -drive "if=pflash,format=raw,readonly=on,file=%code%" ^
+ -drive if=pflash,format=raw,readonly=on,file=run/firmware-code.fd ^
  -drive if=pflash,format=raw,file=run/firmware-variables.fd ^
  -device intel-iommu,intremap=on,eim=on ^
  -drive if=none,id=nvme0,format=raw,file=run/test-disk.img ^
@@ -892,7 +888,7 @@ set machine=^
         assert!(script.contains(expected), "{script}");
         // Quotation marks do not keep these from `cmd.exe`, and it must find none but the script's.
         for argument in machine::rest(&texts().name) {
-            let word = batch_word(&argument).replace("%code%", "");
+            let word = batch_word(&argument);
             assert!(!word.contains(['%', '^', '!']), "{word}");
             assert!(word.matches('"').count().is_multiple_of(2), "{word}");
         }
@@ -1127,7 +1123,7 @@ goto stopped
             "unfinished() {\n",
             "    if recorded 'kernel: too little memory: '; then\n",
             // The first line that begins so, in one of its two forms, with figures of 1 to 4 digits (TASKS item 424).
-            "        short=$(LC_ALL=C sed -n -e '/^kernel: too little memory: /!d' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB at most, and the checks need \\([0-9]\\{1,4\\}\\) MiB.*$/most \\1 \\2/p' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB free as the checks began, and they need \\([0-9]\\{1,4\\}\\) MiB.*$/free \\1 \\2/p' \\\n            -e q intuence-log.txt)\n",
+            "        short=$(plain intuence-log.txt | LC_ALL=C sed -n -e '/^kernel: too little memory: /!d' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB at most, and the checks need \\([0-9]\\{1,4\\}\\) MiB.*$/most \\1 \\2/p' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB free as the checks began, and they need \\([0-9]\\{1,4\\}\\) MiB.*$/free \\1 \\2/p' \\\n            -e q)\n",
             "            say \"$ended Its record,\" \\\n                \"intuence-log.txt, says it had too little memory: it could use ${figures% *} MiB at most,\" \\\n                \"where its checks need ${figures#* } MiB.\"\n",
             "            say \"$ended Its record,\" \\\n                \"intuence-log.txt, says it had too little memory: ${figures% *} MiB free as its checks\" \\\n                \"began, where they need ${figures#* } MiB.\"\n",
             "        *) say \"$ended Its record,\" \"intuence-log.txt, says it had too little memory.\" ;;\n",
@@ -1380,7 +1376,7 @@ goto stopped
         assert_eq!(windows.matches("goto lacks\n").count(), 2);
         let script = text("start.sh");
         assert!(script.contains(
-            "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' intuence-log.txt | head -n 1)\n        lacking \"$lacks\"\n"
+            "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(plain intuence-log.txt | LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' | head -n 1)\n        lacking \"$lacks\"\n"
         ), "{script}");
         assert!(script.contains(
             "\nlacking() {\n    say \"$ended Its record,\" \"intuence-log.txt, says the processor it was given lacks what\" \"The System needs:$1.\"\n"
@@ -1418,7 +1414,7 @@ goto stopped
         );
         let script = text("start.sh");
         assert!(script.contains(
-            "    if recorded 'intuence-kernel: supervisor protection from user pages is not in force'; then\n        lead \"$1\"\n        lacks=\n        for feature in SMEP SMAP; do\n            LC_ALL=C grep -F ': supervisor isolation from user pages incomplete' intuence-log.txt 2>/dev/null | LC_ALL=C grep -q -F \"$feature false\" &&\n                lacks=\"$lacks $feature\"\n        done\n"
+            "    if recorded 'intuence-kernel: supervisor protection from user pages is not in force'; then\n        lead \"$1\"\n        lacks=\n        for feature in SMEP SMAP; do\n            plain intuence-log.txt | LC_ALL=C grep -F ': supervisor isolation from user pages incomplete' | LC_ALL=C grep -q -F \"$feature false\" &&\n                lacks=\"$lacks $feature\"\n        done\n"
         ), "{script}");
     }
 
@@ -1919,6 +1915,174 @@ goto stopped
         let found = stray_exclamation_marks(&planted);
         assert_eq!(found.len(), 1, "{found:#?}");
         assert!(found[0].contains("Hello! It ended before"), "{found:#?}");
+    }
+
+    /// Every way in which `start.sh` may touch the record or the file of QEMU's words without saying a part of either as
+    /// it came (SF-47): the filter; the question whether a mark is in it; its size; its name for QEMU and for `mv`; and
+    /// what QEMU writes.
+    const ALLOWED: [&str; 10] = [
+        "plain @LOG@ | ",
+        "LC_ALL=C tr '\\000' '?' <run/qemu-said.txt | LC_ALL=C awk '",
+        "LC_ALL=C grep -q -F \"$1\" @LOG@ 2>/dev/null",
+        "LC_ALL=C grep -q -F @STOP_LINES@ @LOG@ 2>/dev/null",
+        "if grep -q \"'fat'\\|vvfat\" run/qemu-said.txt; then",
+        "[ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@",
+        "[ ! -s @LOG@ ]",
+        "LC_ALL=C wc -c @LOG@ 2>/dev/null",
+        "-serial file:@LOG@",
+        ">run/qemu-said.txt 2>&1 &",
+    ];
+
+    /// The lines of the `start.sh` template `template` that could put a byte of the record's or of QEMU's on the terminal
+    /// without the filter, each with its number. That is a line which still names either file once the ways of
+    /// [`ALLOWED`] are taken out of it, unless it does so only inside a row's quotation marks, with no command there; and
+    /// a line that starts the machine and leaves an output of its on the terminal.
+    fn unfiltered(template: &str) -> Vec<String> {
+        let names = |text: &str| {
+            ["@LOG@", "@LOG_BEFORE@", "qemu-said.txt"]
+                .iter()
+                .any(|name| text.contains(name))
+        };
+        let mut found = Vec::new();
+        for (at, line) in template.lines().enumerate() {
+            let line = line.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            let begins = line.contains("\"$qemu\" \"$@\"");
+            let left = ALLOWED
+                .iter()
+                .fold(line.replace("\\\"", ""), |left, way| left.replace(way, ""));
+            let outside = left.split('"').step_by(2).any(names);
+            let command = names(&left) && (left.contains("$(") || left.contains('`'));
+            if outside || command || (begins && !line.ends_with(" >run/qemu-said.txt 2>&1 &")) {
+                found.push(format!("{}: {line}", at + 1));
+            }
+        }
+        found
+    }
+
+    /// SF-47, HT1 and HT3: a program in the machine can write to the record, and can cause lines among QEMU's words. So
+    /// `start.sh` says neither before its filter has seen it. Each planted copy has one line that would.
+    #[test]
+    fn start_sh_says_the_record_and_qemu_s_words_only_through_its_filter() {
+        let template = include_str!("start.sh");
+        assert_eq!(unfiltered(template), Vec::<String>::new());
+        // The filter itself, by role 16's rules: each step in the C locale; one CR right before a line's end goes, and
+        // every byte but the line's end and 0x20 to 0x7E is a "?". No other program sees a byte before `tr` has.
+        let filter = "\nplain() {\n    {\n        LC_ALL=C cat \"$@\" | LC_ALL=C tr -c '\\012\\015\\040-\\176' '?' |\n            LC_ALL=C sed \"s/$(printf '\\r')\\$//\" | LC_ALL=C tr '\\015' '?'\n    } 2>/dev/null\n}\n";
+        assert_eq!(template.matches(filter).count(), 1);
+        // QEMU's words end in it, after the home folder's name is out of them.
+        assert_eq!(template.matches("\n        }' | plain\n").count(), 1);
+        assert_eq!(template.matches("\"$qemu\" \"$@\"").count(), 2);
+        let last = "    say \"The full record is in @LOG@, in this folder.\"\n";
+        assert_eq!(template.matches(last).count(), 1);
+        for (what, line) in [
+            ("the record as it is", "    cat @LOG@"),
+            ("its last line", "    tail -n 1 @LOG@"),
+            (
+                "a part of it in a row",
+                "    say \"  $(LC_ALL=C sed -n 1p @LOG@)\"",
+            ),
+            (
+                "a part of it, with quotation marks inside",
+                "    say \"  $(LC_ALL=C sed -n \"s/^x//p\" @LOG@)\"",
+            ),
+            ("the record from its start", "    head -n 3 <@LOG@"),
+            ("the record before it", "    cat @LOG_BEFORE@"),
+            ("QEMU's words as they are", "    cat run/qemu-said.txt"),
+            (
+                "a filter that comes too late",
+                "    grep -F '@RESULT@' @LOG@ | plain",
+            ),
+            (
+                "a start with an output on the terminal",
+                "    /bin/sh -c \"$begin\" \"$qemu\" \"$@\" 2>run/qemu-said.txt &",
+            ),
+        ] {
+            let planted = template.replacen(last, &format!("{line}\n{last}"), 1);
+            let found = unfiltered(&planted);
+            assert_eq!(found.len(), 1, "the control missed {what}: {found:#?}");
+            assert!(found[0].ends_with(line.trim()), "{what}: {found:#?}");
+        }
+    }
+
+    /// Whether `script`, `start.cmd` as the package fills it, keeps role 16's rule on QEMU's words (section 3 of its
+    /// answer on SF-47): both starts of the machine write its outputs to a file or to nothing; and its words are said
+    /// once, right after the question whether the record has a line of the system's or its loader's, anywhere in a row,
+    /// has gone to the rows that name the file.
+    fn qemu_s_words_wait_for_an_empty_record(script: &str) -> Result<(), String> {
+        let starts: Vec<&str> = script
+            .lines()
+            .filter(|line| line.starts_with("\"%qemu%\" %machine% "))
+            .collect();
+        if starts.len() != 2 {
+            return Err(format!("{} starts of the machine", starts.len()));
+        }
+        for line in starts {
+            if !line.ends_with(" >run\\qemu-said.txt 2>&1")
+                && !line.ends_with(" >nul 2>run\\qemu-said.txt")
+            {
+                return Err(format!("an output is left on the terminal: {line}"));
+            }
+        }
+        let stops = &texts().stops;
+        let rows = format!(
+            "\n\"%system%\\findstr.exe\" /l /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\n:said_by_qemu\necho(\n",
+            stops.loader_prefix, stops.kernel_prefix
+        );
+        if script.matches(&rows).count() != 1 {
+            return Err("the question and its rows are not there as they were read".into());
+        }
+        let said = script
+            .lines()
+            .map(str::trim_start)
+            .filter(|line| line.starts_with("type ") || line.contains(" type "))
+            .filter(|line| !line.starts_with("rem ") && !line.starts_with("echo "))
+            .count();
+        if said != 1 {
+            return Err(format!("{said} lines say a file as it is"));
+        }
+        Ok(())
+    }
+
+    /// SF-47 in `start.cmd`, held to its text here: `package-test` runs it on Windows.
+    #[test]
+    fn the_windows_file_says_qemu_s_words_only_where_nothing_of_ours_ran() {
+        holds_and_catches(
+            qemu_s_words_wait_for_an_empty_record,
+            &[
+                (
+                    "a window whose QEMU writes on the terminal",
+                    planted(" >run\\qemu-said.txt 2>&1\n", " 2>run\\qemu-said.txt\n"),
+                ),
+                (
+                    "a question for a line's beginning alone",
+                    planted(
+                        "findstr.exe\" /l /c:\"intuence-boot: \" /c:",
+                        "findstr.exe\" /b /l /c:\"intuence-boot: \" /c:",
+                    ),
+                ),
+                (
+                    "no question",
+                    planted(" >nul 2>nul && goto said_in_its_file\n", " >nul 2>nul\n"),
+                ),
+                (
+                    "the record said as it is",
+                    planted(
+                        "\n:said_by_qemu\n",
+                        "\n:said_by_qemu\ntype intuence-log.txt\n",
+                    ),
+                ),
+                (
+                    "the rows without the file's name",
+                    planted(
+                        "echo QEMU stopped with an error. What it said is in run\\qemu-said.txt.\n",
+                        "echo QEMU stopped with an error.\n",
+                    ),
+                ),
+            ],
+        );
     }
 
     /// `start.cmd` as the package fills it, with its lines ended as elsewhere.
@@ -2617,10 +2781,9 @@ goto stopped
                 .ok_or_else(|| format!("there is no {piece:?}"))
         };
         let read = at("\nif defined may_end if exist run\\made-quit set \"ended=0\"\n")?;
-        let error = at(
-            "\nif \"%ended%\"==\"0\" goto finished\necho(\necho QEMU stopped with an error. It said:\n",
-        )?;
-        if read > error {
+        let error = at("\nif \"%ended%\"==\"0\" goto finished\necho(\n")?;
+        let rows = at("\necho QEMU stopped with an error.")?;
+        if read > error || error > rows {
             return Err("the flag is read after the error's rows".into());
         }
         Ok(())

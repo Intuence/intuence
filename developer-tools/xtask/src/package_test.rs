@@ -205,18 +205,67 @@ const SPECIAL: &str = "a & b | c < d > e ^ f % g ! h";
 const SPECIAL_CUT: &str = "a & b | c < d > e ^ f % g ! h, and \"on\": i \u{a7} & j | k < l > m ^ n % o ! p, past the cut: \"q\"\t& r | s < t > u ^ v % w ! x";
 
 /// TASKS item 385's characters outside printable ASCII: ESC with a screen's erase after it, TAB, a section sign, which
-/// UTF-8 writes in two bytes, and DEL.
-const UNPRINTABLE: &str = "\u{1b}[2J \t \u{a7} \u{7f}";
+/// UTF-8 writes in two bytes, and DEL; and role 16's two more on SF-47: ESC with a window's title after it, which a BEL
+/// ends, and the one character, U+009B, that does what ESC and "[" do.
+const UNPRINTABLE: &str = "\u{1b}[2J \u{1b}]0;t\u{7} \u{9b}2J \t \u{a7} \u{7f}";
 
-/// [`SPECIAL_EVERY`] as this computer's start file says it in every row: on Windows with [`UNPRINTABLE`] after it,
-/// since `start.cmd` says every value of the record's in printable characters (TASKS items 385 and 392; lane C's plan
-/// r3, §3); elsewhere as it is, since `start.sh` filters only the quiet ending's line, until TASKS item 390.
+/// [`SPECIAL_EVERY`] with [`UNPRINTABLE`] after it, as a line of the record has it: both start files say every value of
+/// the record's in printable characters (TASKS items 385, 390 and 392; lane C's plan r3, §3).
 fn special_every() -> String {
-    if cfg!(windows) {
-        format!("{SPECIAL_EVERY} {UNPRINTABLE}")
+    format!("{SPECIAL_EVERY} {UNPRINTABLE}")
+}
+
+/// The bytes of `said` that are neither printable ASCII nor a line's end, LF or CR LF: a terminal could act on one, so a
+/// start file says none that the machine or QEMU wrote (SF-47).
+fn unprintable(said: &[u8]) -> Vec<u8> {
+    said.split(|&byte| byte == b'\n')
+        .flat_map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .copied()
+        .filter(|byte| !matches!(byte, b' '..=b'~'))
+        .collect()
+}
+
+/// The changes that take its filter out of the start file `name`, for the controls of [`unprintable`] (SF-47):
+/// `start.sh`'s has neither of the two steps that put a "?" for a byte, and `start.cmd`'s returns at once.
+fn without_filter(name: &str) -> Vec<(String, String)> {
+    if name == "start.cmd" {
+        vec![(
+            "\r\n:printable\r\nif not defined %1 exit /b\r\n".into(),
+            "\r\n:printable\r\nexit /b\r\n".into(),
+        )]
     } else {
-        SPECIAL_EVERY.into()
+        vec![
+            (
+                " | LC_ALL=C tr -c '\\012\\015\\040-\\176' '?' |\n".into(),
+                " |\n".into(),
+            ),
+            (" | LC_ALL=C tr '\\015' '?'\n".into(), "\n".into()),
+        ]
     }
+}
+
+/// The change that has `start.cmd` say QEMU's words whatever the record has, for the control of role 16's rule on them
+/// (SF-47). `start.sh` says them through its filter and asks nothing.
+fn without_question() -> Vec<(String, String)> {
+    vec![(
+        " >nul 2>nul && goto said_in_its_file\r\n".into(),
+        " >nul 2>nul\r\n".into(),
+    )]
+}
+
+/// The change to the start file `name` that gives QEMU `code` for its firmware's code, in place of the copy in `run`
+/// (TASKS item 390). QEMU fails at once where `code` is not there, and its error has that name.
+fn firmware_at(name: &str, code: &str) -> (String, String) {
+    let code = code.replace(',', ",,");
+    let given = if name == "start.cmd" {
+        code
+    } else {
+        format!("'{}'", code.replace('\'', "'\\''"))
+    };
+    (
+        format!("file={RUN_FOLDER}/{}", launcher::FIRMWARE_CODE),
+        format!("file={given}"),
+    )
 }
 
 /// The code page that `cmd.exe` reads the record in on this computer, as `chcp` says it (TASKS item 385), or `None`
@@ -949,7 +998,7 @@ fn named_not_a_path(took: &str) -> Result {
 /// Each mark is said by its kind alone, never its value, which would put this computer's places in a job's public log.
 fn host_marks(folder: &Path) -> Vec<(&'static str, String)> {
     let mut marks: Vec<(&'static str, String)> = ["/Users/", "/home/", "C:\\Users\\"]
-        .map(|place| ("a folder of people's homes", place.to_string()))
+        .map(|place| (HOMES, place.to_string()))
         .to_vec();
     marks.push(("the package's own folder", folder.display().to_string()));
     for name in ["HOME", "USERPROFILE"] {
@@ -971,6 +1020,22 @@ fn host_marks(folder: &Path) -> Vec<(&'static str, String)> {
     marks.sort();
     marks.dedup();
     marks
+}
+
+/// The kind of [`host_marks`]'s three places that hold people's homes on any computer.
+const HOMES: &str = "a folder of people's homes";
+
+/// Those of `marks` that the file `name`, as the package's folder has it, may not hold: all of them, but for the copy of
+/// QEMU's firmware ([`launcher::FIRMWARE_CODE`]), which is QEMU's file byte for byte. Whoever built it can have left a
+/// folder of their own in it, and QEMU 11.2.0's has one. So [`HOMES`] are not looked for there; this computer's own
+/// folders and its person's name are (TASKS item 390).
+fn marks_for(name: &Path, marks: &[(&'static str, String)]) -> Vec<(&'static str, String)> {
+    let firmware = name == Path::new(RUN_FOLDER).join(launcher::FIRMWARE_CODE);
+    marks
+        .iter()
+        .filter(|(kind, _)| !(firmware && *kind == HOMES))
+        .cloned()
+        .collect()
 }
 
 /// The kind of the first of `marks` that `bytes` hold, as UTF-8 or as UTF-16 with its low byte first, in which UEFI's
@@ -1620,6 +1685,8 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.quotes_its_last_line_as_text()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.says_a_failed_qemu_s_words_safely()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_a_qemu_that_does_not_quit()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.takes_the_number_file_as_data()?;
@@ -1628,7 +1695,7 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.refuses_a_changed_file()?;
         println!(
-            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; on macOS and Linux, Ctrl+C in a window ended QEMU and gave a finished start's result, and after that refusal \"Stopped.\" and the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
+            "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; on macOS and Linux, Ctrl+C in a window ended QEMU and gave a finished start's result, and after that refusal \"Stopped.\" and the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; no byte that a terminal could act on was said of the record or of a failed QEMU's words, and a QEMU that could not open its firmware's file named no folder of this computer's; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
@@ -2049,7 +2116,9 @@ impl Tester<'_> {
         let mut read = Vec::new();
         for path in &files {
             let bytes = read_file(path)?;
-            let name = path.strip_prefix(&self.folder).unwrap_or(path).display();
+            let name = path.strip_prefix(&self.folder).unwrap_or(path);
+            let marks = marks_for(name, &marks);
+            let name = name.display();
             if let Some(kind) = holds_a_mark(&bytes, &marks) {
                 return Err(format!(
                     "after {after}, {name} holds {kind}, in a file that a report could carry"
@@ -2785,6 +2854,14 @@ impl Tester<'_> {
                     if words.contains(FIRMWARE_LINE) {
                         faults.push("it said a line of the firmware's".into());
                     }
+                    // SF-47: whatever the record has, and not in the rows alone.
+                    let bytes = start.unprintable()?;
+                    if !bytes.is_empty() {
+                        faults.push(format!(
+                            "the terminal got bytes that are no printable ASCII: {}",
+                            hex(&bytes)
+                        ));
+                    }
                     if !planted.quits && words.contains("QEMU stopped with an error") {
                         faults.push(
                             "it said that QEMU stopped with an error, where the start file made it quit"
@@ -2909,6 +2986,139 @@ impl Tester<'_> {
                 Err(faults.join("; "))
             }
         })
+    }
+
+    /// One start without a window that must end by itself with 1, with the record that is there kept, which is `record`,
+    /// and the start file changed as `changes` say. It gives the start's words, and the bytes among them that a
+    /// terminal could act on.
+    fn ends_with_record(
+        &self,
+        what: &str,
+        record: &str,
+        changes: &[(String, String)],
+    ) -> Result<(String, Vec<u8>)> {
+        let mut came = (String::new(), Vec::new());
+        self.with_start_file(changes, || {
+            let path = self.folder.join(LOG);
+            fs::write(&path, record).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("xtask: package-test: starting the package: {what}");
+            let mut start = self.start(&[])?;
+            let ended = start.ends_within(REPEAT_BOUND).and_then(|status| {
+                if status.code() != Some(1) {
+                    return Err(format!("it ended with {status}, and not with 1"));
+                }
+                start.left_nothing("it ended by itself")?;
+                Ok((start.words(), start.unprintable()?))
+            });
+            came = ended.map_err(|e| start.failed(e))?;
+            Ok(())
+        })?;
+        Ok(came)
+    }
+
+    /// TASKS item 390 and SF-47: what the start file says and leaves of QEMU's own words, where QEMU fails. A program in
+    /// the machine can cause lines among them, so no byte of them may act on the terminal: `start.sh` says them through
+    /// its filter, and `start.cmd`, which has none for a whole file, says them only where the record has no line of the
+    /// system's or its loader's (role 16's section 3), and else names the file. Every file that QEMU is given comes from
+    /// the package's folder, so what it says of one that it cannot open names no folder of this computer's. It may
+    /// still name its own program or its own files, which this does not show.
+    ///
+    /// The real QEMU fails here at once, since the start file gives it a firmware file that is not there, and its error
+    /// has that file's name. The controls: the filter, or on Windows the question, taken out, which must let the byte
+    /// through; the filter taken out for a line of the record; and a firmware file in the person's home folder, as the
+    /// start files named it before, which must be found in what a report could carry.
+    fn says_a_failed_qemu_s_words_safely(&self) -> Result {
+        const FAILED: &str = "QEMU stopped with an error. It said:\n";
+        let stops = package::STOPS;
+        let run = self.folder.join(RUN_FOLDER).join("qemu-said.txt");
+        let none = format!("{RUN_FOLDER}/package-test-none.fd");
+        let acts = format!("{RUN_FOLDER}/package-test-\u{1b}[2J.fd");
+        let begun = format!("{}firmware\r\n", stops.loader_prefix);
+        let changed = |code: &str, more: Vec<(String, String)>| {
+            let mut changes = kept_record(START_FILE);
+            changes.push(firmware_at(START_FILE, code));
+            changes.extend(more);
+            changes
+        };
+
+        // Nothing of ours ran: its words are said, and these name no folder of this computer's.
+        let what = "a QEMU that fails before anything of ours ran";
+        let (words, bytes) = self.ends_with_record(what, "", &changed(&none, Vec::new()))?;
+        let said = words.split_once(FAILED).map_or("", |(_, said)| said);
+        if !said.contains("package-test-none.fd") || !bytes.is_empty() {
+            return Err(format!(
+                "{what}: QEMU's words are not said as they should be; bytes that are no printable ASCII: {}; it said:\n{words}",
+                hex(&bytes)
+            ));
+        }
+        self.leaves_no_host_path(what)?;
+
+        // The loader's line is in the record, and a byte that acts is in QEMU's words.
+        let what = "a QEMU that fails after the system's loader ran, with ESC in its words";
+        let (words, bytes) = self.ends_with_record(what, &begun, &changed(&acts, Vec::new()))?;
+        if !read_file(&run)?.contains(&0x1b) {
+            return Err(format!(
+                "{what}: QEMU's words have no ESC, so this start showed nothing"
+            ));
+        }
+        let right = if cfg!(windows) {
+            !words.contains("package-test-")
+                && words.contains(
+                    "QEMU stopped with an error. What it said is in run\\qemu-said.txt.\n",
+                )
+        } else {
+            words.contains("package-test-?[2J.fd")
+        };
+        if !right || !bytes.is_empty() {
+            return Err(format!(
+                "{what}: QEMU's words are not said as they should be; bytes that are no printable ASCII: {}; it said:\n{words}",
+                hex(&bytes)
+            ));
+        }
+        self.leaves_no_host_path(what)?;
+
+        // The first control: without the filter, or on Windows without the question, the byte comes through.
+        let open = if cfg!(windows) {
+            without_question()
+        } else {
+            without_filter(START_FILE)
+        };
+        let what = "the control: QEMU's words with ESC, and nothing between them and the terminal";
+        let (_, bytes) = self.ends_with_record(what, &begun, &changed(&acts, open))?;
+        if !bytes.contains(&0x1b) {
+            return Err(format!("{what}: no ESC came, so the check would miss one"));
+        }
+
+        // The second: the same for the record's last line, whose filter on Windows is another.
+        let written = format!("{}a {UNPRINTABLE} e", stops.kernel_prefix);
+        let mut changes = quiet_record(START_FILE, 3);
+        changes.extend(without_filter(START_FILE));
+        let what = "the control: the record's last line with ESC, and no filter";
+        let (_, bytes) = self.ends_with_record(what, &format!("{begun}{written}\r\n"), &changes)?;
+        if !bytes.contains(&0x1b) {
+            return Err(format!("{what}: no ESC came, so the check would miss one"));
+        }
+
+        // The third: a firmware file in the person's home folder.
+        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = env::var(name).map_err(|e| format!("{name}: {e}"))?;
+        let at_home = Path::new(&home).join("package-test-none.fd");
+        if at_home.exists() {
+            return Err(format!("{name} has a file package-test-none.fd"));
+        }
+        let what = "the control: a QEMU that is given a path in the person's home folder";
+        let changes = changed(&at_home.to_string_lossy(), Vec::new());
+        let (words, _) = self.ends_with_record(what, "", &changes)?;
+        if holds_a_mark(&read_file(&run)?, &host_marks(&self.folder)).is_none() {
+            return Err(format!("{what}: the folder was not found in QEMU's words"));
+        }
+        if !cfg!(windows) && (words.contains(&home) || !words.contains("~/package-test-none.fd")) {
+            return Err(format!("{what}: the start file did not say it as \"~\""));
+        }
+        println!(
+            "xtask: package-test: QEMU's words after a failure: no byte that acts on a terminal was said, and its words on a file that it could not open named no folder of this computer's; three controls were caught"
+        );
+        Ok(())
     }
 
     /// TASKS item 399 (W1), with role 16's QE6: on Windows, a QEMU that does not act on `quit` is ended by the start
@@ -3165,6 +3375,11 @@ impl Start {
             |_| String::new(),
             |bytes| String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
         )
+    }
+
+    /// The bytes among what the start file has said that a terminal could act on ([`unprintable`]).
+    fn unprintable(&self) -> Result<Vec<u8>> {
+        Ok(unprintable(&read_file(&self.said)?))
     }
 
     /// The record, once this start has begun it.
@@ -4158,6 +4373,8 @@ mod tests {
                 less_memory(name),
                 below_the_baseline(name),
                 without_its_check(name),
+                without_filter(name),
+                vec![firmware_at(name, "run/package-test-none.fd")],
             ] {
                 let changed = rewritten(&text, &changes).unwrap_or_else(|e| panic!("{name}: {e}"));
                 for (from, to) in &changes {
@@ -4174,12 +4391,53 @@ mod tests {
                 .filter(|line| line.trim_start().starts_with("-m 64M "));
             assert_eq!(lines.count(), 1, "{name}");
         }
+        let cmd = files.iter().find(|file| file.name == "start.cmd");
+        let cmd = String::from_utf8(cmd.expect("start.cmd").bytes.clone()).expect("UTF-8");
+        assert_ne!(
+            rewritten(&cmd, &without_question()).expect("the question"),
+            cmd
+        );
         assert_eq!(
             rewritten("a b", &[("a".into(), "c".into())]).expect("one"),
             "c b"
         );
         assert!(rewritten("a b", &[("x".into(), "c".into())]).is_err());
         assert!(rewritten("a a", &[("a".into(), "c".into())]).is_err());
+    }
+
+    /// TASKS item 390: the copy of QEMU's firmware alone is let off [`HOMES`], and off nothing else; every other file,
+    /// QEMU's words among them, is held to every mark.
+    #[test]
+    fn only_the_firmware_s_copy_may_name_another_computer_s_home() {
+        let marks = host_marks(Path::new("the package"));
+        let homes = marks.iter().filter(|(kind, _)| *kind == HOMES).count();
+        assert_eq!(homes, 3);
+        let run = Path::new(RUN_FOLDER);
+        let firmware = marks_for(&run.join(launcher::FIRMWARE_CODE), &marks);
+        assert_eq!(firmware.len(), marks.len() - homes);
+        for (_, place) in marks.iter().filter(|(kind, _)| *kind == HOMES) {
+            assert_eq!(holds_a_mark(place.as_bytes(), &marks), Some(HOMES));
+            assert!(holds_a_mark(place.as_bytes(), &firmware).is_none());
+        }
+        assert!(holds_a_mark(b"the package/x", &firmware).is_some());
+        for name in ["qemu-said.txt", FIRMWARE_VARIABLES, FIRMWARE_VARIABLES_FROM] {
+            assert_eq!(marks_for(&run.join(name), &marks), marks, "{name}");
+        }
+        assert_eq!(marks_for(Path::new(LOG), &marks), marks);
+        assert_eq!(marks_for(Path::new(launcher::FIRMWARE_CODE), &marks), marks);
+    }
+
+    /// SF-47: the bytes that a terminal could act on are found wherever they stand, as bytes and not as text; a line's
+    /// end is none, and a CR elsewhere is one.
+    #[test]
+    fn a_byte_that_a_terminal_could_act_on_is_found() {
+        assert!(unprintable(b"").is_empty());
+        assert!(unprintable(b"a ~\r\nb\n").is_empty());
+        assert_eq!(unprintable(b"a\rb\n"), b"\r");
+        assert_eq!(unprintable(b"\x1b[2J\0\t\n\x7f\x9b"), b"\x1b\0\t\x7f\x9b");
+        assert_eq!(unprintable("\u{a7}".as_bytes()), [0xc2, 0xa7]);
+        // Each of what the starts plant has bytes that are found, ESC first.
+        assert_eq!(unprintable(special_every().as_bytes()).first(), Some(&0x1b));
     }
 
     /// TASKS item 424: the ending of a start with too little memory is named by the system's last word on it, from its

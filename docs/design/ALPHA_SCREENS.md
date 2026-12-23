@@ -482,6 +482,28 @@ Where the number is another program's by now, the start goes on.
 
 `start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
 
+**Where QEMU stops with an error** (TASKS item 390). Both start files say what QEMU said, and the version that was tested:
+
+````
+QEMU stopped with an error. It said:
+qemu-system-x86_64: (QEMU's own words)
+
+Intuence Operating System was tested with QEMU 11.2.0. Yours is 11.2.10.
+````
+
+In `start.cmd` that is so only where the record has no line of the system's or its loader's. Where it has one, a program in the machine may have caused some of QEMU's words, and `start.cmd` cannot take out of them what a terminal would act on. So these rows take the place of the first row and QEMU's words:
+
+````
+QEMU stopped with an error. What it said is in run\qemu-said.txt.
+If you did not end it yourself, please copy that file and intuence-log.txt to
+another folder before you start again, since the next start replaces them.
+Then report it, with both files. START-HERE.txt says how.
+````
+
+`start.sh` says QEMU's words in both cases, since its filter has been over them: each byte that is no printable ASCII is a "?" (SF-47), and the person's home folder is "~". Every line that it quotes from the record goes through the same filter.
+
+Every file that a start file hands to QEMU comes from the package's folder, a copy of its firmware's code too, since QEMU's words name the files that it is given. QEMU can still name its own program or its own files, and those can lie in a folder with the person's name. So START-HERE.txt says what to look for before a report.
+
 **How wide a row is** (TASKS item 391). No row of a start file's own has more than 79 characters, with the longest value that it can have, so a window of 80 columns breaks none of them. Where this page quotes a sentence inside a paragraph, the start files may print it on two rows. A value without a limit, such as a path or the names of failed checks, has a row of its own or ends one. The test `every_row_of_the_start_files_fits_a_window_of_80_columns` in `developer-tools/xtask/src/package.rs` finds the rows of both files, as the package fills them, by itself.
 
 **The first two rows of a start without a window:** "It is running without a window, and ends when it has finished or has stopped." and "To leave before, press Ctrl+C." On Windows two rows follow them (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.

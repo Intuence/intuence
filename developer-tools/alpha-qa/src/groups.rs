@@ -11,6 +11,7 @@ use crate::letters::{Letters, Screen};
 use crate::options::{Group, Options, Run, USAGE};
 use crate::plant::{self, PLANTS};
 use crate::ppm;
+use crate::printed::Terminals;
 use crate::record::{self, Record};
 use crate::report::{Outcome, Report};
 use crate::screens::{self, Last, Screens};
@@ -215,6 +216,8 @@ struct Context<'a> {
     control_c: Reach,
     /// Each start's status, held against the rule (TASKS item 428).
     statuses: Statuses,
+    /// What each start printed, byte by byte (H4).
+    terminals: Terminals,
 }
 
 impl Context<'_> {
@@ -308,16 +311,19 @@ impl Context<'_> {
                 "is gone"
             }
         ))?;
-        self.hold_status(label, plan, &seen)?;
+        self.hold(label, plan, &seen)?;
         Ok(seen)
     }
 
-    /// Holds the status of the start `label` against the rule, says so in the results, and keeps it
-    /// for the rows at the run's end (TASKS item 428).
-    fn hold_status(&mut self, label: &str, plan: &Plan, seen: &Seen) -> Result<()> {
+    /// Holds the start `label` against what is asked of every start, for the rows at the run's end:
+    /// its status against the rule, which the results say at once (TASKS item 428), and every byte
+    /// that it printed (H4).
+    fn hold(&mut self, label: &str, plan: &Plan, seen: &Seen) -> Result<()> {
         let judged = status::judge(&Shown::of(plan, seen), End::of(seen, &self.control_c));
         self.note(&format!("start {label}: {}", judged.words))?;
         self.statuses.add(label, judged);
+        let input_ended = seen.answered.is_some() && matches!(plan.answer, Some(Answer::End));
+        self.terminals.add(label, &seen.printed, input_ended);
         Ok(())
     }
 
@@ -396,6 +402,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         baseline: None,
         control_c: system::control_c(),
         statuses: Statuses::default(),
+        terminals: Terminals::default(),
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -452,6 +459,9 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
     }
     if let Some(words) = cx.statuses.unseen() {
         cx.note(&words)?;
+    }
+    if let Some((outcome, seen)) = cx.terminals.row() {
+        cx.add("H4", outcome, seen)?;
     }
     for (test, why) in FOR_A_PERSON {
         cx.add(test, Outcome::ForAPerson, *why)?;
@@ -723,6 +733,7 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     plan.stay = Duration::from_secs(3);
     let seen = cx.start(&at, &plan, "window-1")?;
     cx.keep(&seen, "window-1")?;
+    open_files(cx, &seen, "in a window")?;
     let said_window = start::says(&seen.terminal, "It is running in its own window");
     cx.check(
         "B1, in a window",
@@ -1114,8 +1125,8 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
-    cx.hold_status("b6-a", &plan, &a)?;
-    cx.hold_status("b6-b", &plan, &b)?;
+    cx.hold("b6-a", &plan, &a)?;
+    cx.hold("b6-b", &plan, &b)?;
     let both = [&a, &b]
         .iter()
         .all(|s| s.record.finished() && s.record.result() == Some(baseline));
@@ -1162,8 +1173,8 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
-    cx.hold_status("b6-again", &plan, &a)?;
-    cx.hold_status("b6-second", &plan, &b)?;
+    cx.hold("b6-again", &plan, &a)?;
+    cx.hold("b6-second", &plan, &b)?;
     let (outcome, seen) = b6_row(
         &b.terminal,
         !b.command_line.is_empty(),
@@ -2092,6 +2103,28 @@ fn record_checks(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
     )
 }
 
+/// H2's second half, a look that is not judged yet: what QEMU itself had open while page 1 was up.
+fn open_files(cx: &mut Context<'_>, seen: &Seen, how: &str) -> Result<()> {
+    // QEMU's own folder is the one above the folder of its program. On Linux that is /usr.
+    let program = cx.real.canonicalize()?;
+    let Some(program) = program.parent().and_then(Path::parent) else {
+        return error("QEMU's program lies in no folder of its own");
+    };
+    let words = match &seen.open_files {
+        Some(Ok(files)) => host_checks::where_they_lie(files, &seen.folder, program),
+        Some(Err(why)) => why.clone(),
+        None => "QEMU's process was never seen with page 1 up".to_owned(),
+    };
+    // A file's name can have a value of the person's in it, and then nothing of it is written.
+    let kinds = cx.personal.found_in(&words);
+    let words = if kinds.is_empty() {
+        words
+    } else {
+        format!("a name there has a {} in it", kinds.join(" and a "))
+    };
+    cx.note(&format!("H2, a look and not judged, {how}: {words}"))
+}
+
 /// H1 to H3 for one start.
 fn host_safety(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
     match &seen.sockets {
@@ -2111,49 +2144,23 @@ fn host_safety(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
             "QEMU's process was never seen with page 1 up",
         )?,
     }
-    let prefix = cx
-        .real
-        .parent()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    let mut outside = Vec::new();
-    for arg in &seen.command_line {
-        for part in arg.split(',') {
-            let path = part
-                .strip_prefix("file=")
-                .or_else(|| part.strip_prefix("file:"))
-                .or_else(|| part.strip_prefix("tftp="))
-                .or_else(|| part.strip_prefix("fat:"));
-            if let Some(path) = path {
-                let p = Path::new(path.trim_start_matches("fat:"));
-                let inside = p.is_relative() && !path.contains("..")
-                    || p.starts_with(&prefix)
-                    || p.starts_with(&seen.folder);
-                if !inside {
-                    outside.push(path.to_owned());
-                }
-            }
-        }
-        if arg.starts_with("/dev/") || arg.contains("host=") {
-            outside.push(arg.clone());
-        }
-    }
-    cx.check(
-        "H2",
-        !seen.command_line.is_empty() && outside.is_empty(),
-        if outside.is_empty() {
-            format!(
-                "{} arguments; every file is the package's own, in its folder, or QEMU's firmware",
-                seen.command_line.len()
-            )
-        } else {
-            format!(
-                "outside the package's folder and QEMU's: {}",
-                outside.join(", ")
-            )
-        },
-    )?;
+    let outside = host_checks::elsewhere(&seen.command_line, &seen.folder);
+    let count = seen.command_line.len();
+    let (outcome, words) = if !outside.is_empty() {
+        let words = format!(
+            "{count} arguments; outside the package's folder: {}",
+            outside.join(", ")
+        );
+        (Outcome::Failed, words)
+    } else if count == 0 || seen.first_page.is_none() {
+        let why = "QEMU's arguments were not read, or page 1 never came";
+        (Outcome::NotRun, why.to_owned())
+    } else {
+        let words = format!("{count} arguments; every file is in the package's folder");
+        (Outcome::Passed, words)
+    };
+    cx.add("H2", outcome, words)?;
+    open_files(cx, seen, "without a window")?;
     let netdevs: Vec<&String> = seen
         .command_line
         .iter()

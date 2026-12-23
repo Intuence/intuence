@@ -13,6 +13,7 @@ use crate::leftover::Note;
 use crate::letters::{Letters, Screen};
 use crate::monitor::Monitor;
 use crate::ppm::Image;
+use crate::printed;
 use crate::record::Record;
 use crate::screens::{self, Kind};
 use crate::shim::{self, Change, Settings};
@@ -234,7 +235,9 @@ pub struct Seen {
     pub status: Option<ExitStatus>,
     /// Whether it was stopped at its limit.
     pub timed_out: bool,
-    /// What the start file wrote to its terminal.
+    /// Every byte in the start's terminal, as it stands there (H4). Empty if it could not be read.
+    pub printed: Vec<u8>,
+    /// The same as text ([`printed::text`]), which every other test reads.
     pub terminal: String,
     /// The record.
     pub record: Record,
@@ -287,6 +290,8 @@ pub struct Seen {
     pub qemu_left: bool,
     /// QEMU's internet sockets while page 1 was up, from `lsof`, or why they were not listed (H1).
     pub sockets: Option<std::result::Result<Vec<String>, String>>,
+    /// The files and folders that QEMU had open then, or why they were not listed (H2's look).
+    pub open_files: Option<std::result::Result<Vec<PathBuf>, String>>,
     /// The window's size, or why it was not read (D7).
     pub window: Option<crate::window::Size>,
     /// What went wrong in the tool while it watched, if anything did.
@@ -481,7 +486,7 @@ fn watched(
             }
             // The answer, once the start file has asked for Enter in its terminal.
             if let Some(answer) = pending.take() {
-                if std::fs::read_to_string(terminal).is_ok_and(|t| says(&t, QUESTION)) {
+                if std::fs::read(terminal).is_ok_and(|t| says(&printed::text(&t), QUESTION)) {
                     match answer {
                         Answer::Enter => started.input(b"\n")?,
                         Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
@@ -632,9 +637,8 @@ fn watched(
         }
         // Read before the note is done with: that removes the start's temporary folder, which
         // holds the command line.
-        seen.terminal = std::fs::read_to_string(terminal)
-            .unwrap_or_default()
-            .replace("\r\n", "\n");
+        seen.printed = std::fs::read(terminal).unwrap_or_default();
+        seen.terminal = printed::text(&seen.printed);
         seen.record =
             Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default());
         seen.command_line = std::fs::read_to_string(&settings.command_line)
@@ -771,6 +775,7 @@ fn look(
                 && let Some(pid) = seen.qemu
             {
                 seen.sockets = Some(crate::host_checks::sockets(pid));
+                seen.open_files = Some(crate::host_checks::open_files(pid));
             }
             if plan.window
                 && seen.window.is_none()

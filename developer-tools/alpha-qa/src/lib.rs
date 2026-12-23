@@ -34,6 +34,7 @@ pub mod letters;
 pub mod options;
 pub mod plant;
 pub mod ppm;
+pub mod printed;
 pub mod record;
 pub mod report;
 pub mod screens;

@@ -256,6 +256,25 @@ every group ([`src/status.rs`](src/status.rs)):
 - **A start that this tool had to end** has no status of its own. It is "not run", which is no
   pass. So a start that has not ended at its limit is first ended as closing its window does.
 
+### The files that QEMU is given, and what a start prints
+
+- **H2: every file that the start file gives QEMU lies in the package's own folder**
+  (TASKS item 390). The tool keeps no list of the options that take a file. It parts each argument
+  at `,`, `=`, `:` and `"`. H2 is FAILED if a part begins with `/` or `~`, goes through `..`, or
+  leads out of the folder by a link, or if an argument has `host=` in it. The result names the
+  option and the file's name, never its folder and never an address. Alpha 1's file fails H2: it
+  gives QEMU the firmware from QEMU's own folder.
+- **What QEMU itself has open** while page 1 is up stands in a note, and is not judged yet. The
+  note counts the files by place, from `lsof`, and names only those that lie in none of the places
+  it knows, without their folders. If one of the person's own values is in such a name, no name is
+  written.
+- **H4: a start prints printable ASCII and line ends, and nothing else**
+  ([`src/printed.rs`](src/printed.rs)). It is one row at the run's end, for every start of every
+  group. A CR counts as a line's end only right before the LF. A start that printed nothing fails
+  too. The result gives the first other byte's place and number, never the byte itself. In a
+  terminal of its own, a Mac prints `^D` and two backspaces where a test ends the input. Those two
+  alone are allowed, and in that test alone.
+
 ## The groups
 
 | Group | Tests |

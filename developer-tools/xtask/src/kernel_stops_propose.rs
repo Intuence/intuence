@@ -24,8 +24,8 @@ use std::fmt::Write as _;
 
 use super::super::{Call, Image, Insn};
 use super::{
-    Data, Facts, MARK, Model, StopFact, StopKey, Walk, Which, judge, kinds_text, proof_named, rows,
-    table_failures,
+    Data, Facts, MARK, Model, StopFact, StopKey, Walk, Which, by_reading, judge, kinds_text,
+    proof_named, rows, table_failures,
 };
 
 /// One kernel, as `check` reads it.
@@ -864,6 +864,60 @@ fn digests(table: &mut Table<'_>, which: Which, facts: &Facts, names: &Names) {
     }
 }
 
+/// The digests that the readings need, from the stops as they are proposed: one for each function with a stop that was read
+/// or waits for its reader. Without it nothing would say later that the body is not the one that was read.
+fn read_digests(
+    table: &mut Table<'_>,
+    which: Which,
+    facts: &Facts,
+    names: &Names,
+    stops: &Table<'_>,
+) {
+    let (slot, text) = (which.slot(), stops.text());
+    let read: BTreeSet<&str> = rows(&text)
+        .filter(|c| c[5 + slot] != "0" && (by_reading(c[7 + slot]) || c[7 + slot] == "?"))
+        .map(|c| c[4])
+        .collect();
+    let mut lines: HashMap<&str, usize> = HashMap::new();
+    let mut block = Vec::new();
+    for row in table.rows.clone() {
+        if row.c[0] != which.name() {
+            continue;
+        }
+        block.push(row.line);
+        let Some((name, _)) = names
+            .now(row.c[1])
+            .and_then(|now| names.today.get_key_value(now))
+        else {
+            continue;
+        };
+        if row.c[3] == "read" && !read.contains(name.as_str()) {
+            table.drop_row(&row, "no stop in its function was read any more");
+        } else {
+            lines.insert(name, row.line);
+        }
+    }
+    let order: Vec<&str> = facts
+        .functions
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    for (at, (name, digest)) in facts.functions.iter().enumerate() {
+        // A proof has its own line, and a name that two functions have can't have one: the gate refuses it.
+        let wanted = read.contains(name.as_str())
+            && !lines.contains_key(name.as_str())
+            && !proof_named(name)
+            && !names.twice.contains(name);
+        if wanted {
+            let cells = [which.name(), name, digest, "read"];
+            table.new.push((
+                Table::place(&order, at, &lines, block.iter().copied()),
+                format!("{}\t{}", cells.join("\t"), new_reason()),
+            ));
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The stops
 // ---------------------------------------------------------------------------------------------
@@ -873,11 +927,6 @@ type Said = (usize, BTreeSet<&'static str>);
 
 /// Whether a listed stop and a place of today's, of one kind and one text in one file and function, may be the same stop.
 type Alike = fn(&Row<'_>, &StopKey) -> bool;
-
-/// A class that somebody gave by reading.
-fn by_reading(class: &str) -> bool {
-    matches!(class, "U" | "I" | "NT")
-}
 
 /// The class of a stop that `said` describes: the listed one if it was given by reading, or else what the walk
 /// makes of it. `?` is no class, and `check` refuses it: a system call or a fault reaches the stop, and
@@ -1142,13 +1191,15 @@ pub(in crate::instances) fn propose(
         growths(&mut site_table, names, walk, complete, &mut notes);
         digests(&mut digest_table, walk.which, facts, names);
     }
-    let digests_text = digest_table.text();
     if complete {
-        let test_code: BTreeSet<(String, String)> = rows(&digests_text)
+        let test_code: BTreeSet<(String, String)> = rows(&digest_table.text())
             .filter(|c| c.len() == 5 && c[3] == "proof-tc")
             .map(|c| (c[0].to_string(), c[1].to_string()))
             .collect();
         stops(&mut stop_table, &facts, &walks, &names, &test_code);
+        for (walk, (facts, names)) in walks.iter().zip(facts.iter().zip(&names)) {
+            read_digests(&mut digest_table, walk.which, facts, names, &stop_table);
+        }
     } else {
         stops_so_far(&mut stop_table, &names);
     }
@@ -1186,7 +1237,7 @@ pub(in crate::instances) fn propose(
         changes: shown.iter().any(|t| t.differs()),
         stops: stop_table.text(),
         sites: site_table.text(),
-        digests: digests_text,
+        digests: digest_table.text(),
         report,
         facts: facts.each_ref().map(facts_text),
         first,
@@ -1343,8 +1394,14 @@ mod tests {
                 digest(RUN)
             )
         });
-        let digests =
-            each(&|which| format!("{which}\t{proof}\t{}\tproof-tc\ta proof\n", digest(proof)));
+        let digests = each(&|which| {
+            format!(
+                "{which}\t{helper}\t{}\tread\tits stop was read\n\
+                 {which}\t{proof}\t{}\tproof-tc\ta proof\n",
+                digest(helper),
+                digest(proof)
+            )
+        });
         Texts([
             stops,
             format!("# the calls\n{sites}"),
@@ -1443,19 +1500,25 @@ mod tests {
         let proposal = proposed(&kernels, &list);
         let texts = Texts::of(&proposal);
         let (new, old) = differ(&list.0[0], &texts.0[0]);
-        assert_eq!((new.len(), old.len()), (1, 1), "{new:#?}");
-        // A system call reaches it and nobody has read it, so it has no class.
+        assert_eq!((new.len(), old.len()), (2, 2), "{new:#?}");
+        // The stop that was read in `helper` is where it was, and its function has another body.
         assert!(
-            new[0].contains(&format!(
-                "(line 11 not read)\t9\t{HELPER}\t1\t1\t?\t?\tR1,R2\tR1,R2\t"
-            )) && new[0].ends_with(&format!("\t{MARK} new")),
+            new[0].ends_with(&format!("\t{MARK} was: a bound"))
+                && proposal.report.contains("its function's body changed"),
             "{new:#?}"
         );
-        assert!(old[0].contains("5spare"), "{old:#?}");
+        // A system call reaches the new one and nobody has read it, so it has no class.
+        assert!(
+            new[1].contains(&format!(
+                "(line 11 not read)\t9\t{HELPER}\t1\t1\t?\t?\tR1,R2\tR1,R2\t"
+            )) && new[1].ends_with(&format!("\t{MARK} new")),
+            "{new:#?}"
+        );
+        assert!(old[1].contains("5spare"), "{old:#?}");
         assert!(
             proposal
                 .report
-                .contains("3 listed = 2 kept + 0 changed + 1 gone; 3 proposed")
+                .contains("3 listed = 1 kept + 1 changed + 1 gone; 3 proposed")
         );
         // It stands after the row before it in the image.
         let at = |has: &str| texts.0[0].lines().position(|l| l.contains(has)).unwrap();
@@ -1499,11 +1562,7 @@ mod tests {
         let texts = Texts::of(&proposal);
         for (old, new, why) in [
             (&proof, &new_proof, "the same body"),
-            (
-                &helper,
-                &new_helper,
-                "the same name but for the compiler's numbers, and the same stops",
-            ),
+            (&helper, &new_helper, "the same body"),
         ] {
             assert!(
                 proposal
@@ -1627,7 +1686,7 @@ mod tests {
                 )),
                 "{report}"
             );
-            let digest = half.row(2, &format!("{which}\t"));
+            let digest = half.row(2, &format!("{which}\t{PROOF}\t"));
             assert!(
                 digest.ends_with(&format!("\t{MARK} was: a proof")),
                 "{digest}"
@@ -1646,6 +1705,89 @@ mod tests {
         let proposal = proposed(&kernels, &read);
         assert_eq!(proposal.first, 0);
         assert_eq!(Texts::of(&proposal), read, "{}", proposal.report);
+    }
+
+    /// A reading is of a body. The function of a stop that was read has its digest in the list, so another body marks the
+    /// stop, also where the function has no indirect call and isn't a proof, and nothing else of it is listed.
+    #[test]
+    fn a_changed_body_marks_what_was_read_in_it_wherever_it_is() {
+        let list = listed();
+        let kernels = kernels(&[], &[("5005: ret", "5005: nop;5006: ret")], &PLACES);
+        // The gate takes `main`'s list no more, and says which function it is.
+        let said = refused(&kernels, &list.data());
+        for which in ["release", "alpha"] {
+            assert!(
+                said.iter()
+                    .any(|f| f.contains(&format!("{HELPER} (read) changed (digest "))),
+                "{which}: {said:#?}"
+            );
+        }
+        let proposal = proposed(&kernels, &list);
+        assert_eq!(proposal.first, 0);
+        let texts = Texts::of(&proposal);
+        let stop = texts.row(0, HELPER);
+        assert!(
+            stop.ends_with(&format!("\tU\tU\tR1,R2\tR1,R2\t{MARK} was: a bound")),
+            "{stop}"
+        );
+        for which in ["release", "alpha"] {
+            let digest = texts.row(2, &format!("{which}\t{HELPER}\t"));
+            assert!(
+                digest.ends_with(&format!("\tread\t{MARK} was: its stop was read")),
+                "{digest}"
+            );
+            assert!(!texts.row(2, &format!("{which}\t{PROOF}\t")).contains(MARK));
+        }
+        assert_eq!(texts.0[0].matches(MARK).count(), 1);
+        assert_eq!(texts.0[1], list.0[1]);
+    }
+
+    /// The list gets a function's digest with the first stop in it that has to be read, and loses it with the last.
+    #[test]
+    fn a_function_has_its_digest_for_as_long_as_a_stop_in_it_is_read() {
+        // Without its digests the list is refused, and the tool puts them where they belong, marked.
+        let mut without = listed();
+        without.0[2] = without.0[2]
+            .lines()
+            .filter(|l| !l.contains(HELPER))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let missing = |which: &str| {
+            format!(
+                "{which} kernel: {HELPER}: a stop in it was read, and the list holds no digest of it"
+            )
+        };
+        let mut said = refused(&small(), &without.data());
+        said.retain(|f| f.contains("the list holds no digest"));
+        assert_eq!(said, [missing("release"), missing("alpha")]);
+        let proposal = proposed(&small(), &without);
+        let read = format!("\tread\t{MARK} new\n");
+        let mut texts = Texts::of(&proposal);
+        assert_eq!(texts.0[2].matches(&read).count(), 2, "{}", proposal.report);
+        texts.0[2] = texts.0[2].replace(&read, "\tread\tits stop was read\n");
+        assert_eq!(texts, listed());
+        // The system call goes to `spare` now, so that stop waits for its reader, and nothing reaches the other one.
+        let spare = "_RNvNt11framekernel4work5spare";
+        let mut list = listed();
+        list.0[1] = list.0[1].replace(
+            &format!("\texact\t{HELPER}\t"),
+            &format!("\texact\t{spare}\t"),
+        );
+        list.0[0] = list.0[0].replace("\tU\tU\tR1,R2\tR1,R2\ta bound", "\tNP\tNP\t-\t-\tno path");
+        let proposal = proposed(&small(), &list);
+        let texts = Texts::of(&proposal);
+        for which in ["release", "alpha"] {
+            let row = texts.row(2, &format!("{which}\t{spare}\t"));
+            assert!(row.ends_with(&format!("\tread\t{MARK} new")), "{row}");
+        }
+        assert!(!texts.0[2].contains(HELPER), "{}", texts.0[2]);
+        assert!(
+            proposal
+                .report
+                .contains("gone: no stop in its function was read any more"),
+            "{}",
+            proposal.report
+        );
     }
 
     /// The fault that this tool had: it paired the calls of a changed body by their text and their order, so a reading

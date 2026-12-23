@@ -29,8 +29,10 @@
 //!   growths, whose holders and the functions their reading rests on are held by digest.
 //! - **The digests** (`kernel_stops_digests.tsv`): the functions the list rests on by a digest of
 //!   their whole normalised body: the one that sends the shootdown interrupts, which bounds
-//!   `stack::reclaim`'s counts, and every boot proof. A function named like a proof that is not
-//!   on the list fails.
+//!   `stack::reclaim`'s counts, every boot proof, and every function with a stop that was read
+//!   (`read`; TASKS item 413). A function named like a proof that is not on the list fails, and so
+//!   does one with a stop that was read and no digest here: nothing else would say that its body
+//!   changed since.
 //!
 //! The reaching definitions behind an `exact` site are not recomputed: they were read once, and
 //! its holder's digest, with its callers' where the reading went through them, holds them.
@@ -59,12 +61,14 @@
 //! 5. **`--tables b`** alone must say that both kernels hold the list. Then the three files replace
 //!    those beside this one, in the commit that changes the kernel, and `check` has the last word.
 //!
-//! Three things to know:
+//! Four things to know:
 //!
 //! - **The tool takes no mark away.** A mark says that nobody has read the row since its facts
 //!   changed, and [`table_failures`] refuses it.
 //! - **More can change than you touched.** The compiler can build the callers of a changed function
 //!   anew, with no trace in the source.
+//! - **A digest covers one function.** If you change a check that a bound below rests on, read the
+//!   rows that name the bound again.
 //! - **A tidy report is no proof.** The proposal says what the images show under the list's rules.
 //!   Whether a rule or a reason is right, only its reader can say.
 //!
@@ -2243,6 +2247,11 @@ fn jump_table(m: &Model<'_>, f: usize, site: &Site) -> std::result::Result<(), S
 // The judgement
 // ---------------------------------------------------------------------------------------------
 
+/// A class that somebody gave by reading.
+pub(super) fn by_reading(class: &str) -> bool {
+    matches!(class, "U" | "I" | "NT")
+}
+
 /// Whether a class contradicts the kinds of root that reach the stop.
 fn class_refused(class: &str, kinds: &BTreeSet<&str>, proof_holder: bool) -> Option<&'static str> {
     match class {
@@ -2297,8 +2306,11 @@ pub(super) fn judge(
     // `proof-tc`: no deciding value it holds can come from state a program makes or leaves, by
     // the script the list's reading records. Every other proof is `proof`, and its stops `KW`.
     let (mut proofs, mut test_code) = (BTreeSet::new(), BTreeSet::new());
+    // Every function whose digest the list holds, and those that it holds for a reading alone.
+    let (mut held, mut held_to_read) = (BTreeSet::new(), BTreeSet::new());
     for c in rows(data.digests).filter(|c| c.len() >= 4 && c[0] == which.name()) {
         let (name, want, role) = (c[1], c[2], c[3]);
+        held.insert(name);
         match walk.m.unique(name) {
             Ok(f) => {
                 let got = walk.m.digest(f);
@@ -2314,6 +2326,9 @@ pub(super) fn judge(
                     "proof-tc" => {
                         proofs.insert(f);
                         test_code.insert(f);
+                    }
+                    "read" => {
+                        held_to_read.insert(name);
                     }
                     "tie" => {}
                     _ => walk.fail(format!("{name}: no role `{role}`")),
@@ -2424,6 +2439,25 @@ pub(super) fn judge(
                 key.kind, key.file, key.column, key.text, key.holder
             ));
         }
+    }
+    // A reading is of a body, so the list holds the digest of each function with a stop that was read, and of no other
+    // for that reason alone. `?` is a stop that waits for its reader, whose function's digest is there already.
+    let holders = |of: fn(&str) -> bool| -> BTreeSet<&str> {
+        listed
+            .iter()
+            .filter(|(_, row)| row.counts[slot] > 0 && of(row.class[slot]))
+            .map(|(key, _)| key.holder.as_str())
+            .collect()
+    };
+    for name in holders(by_reading).difference(&held) {
+        walk.fail(format!(
+            "{name}: a stop in it was read, and the list holds no digest of it"
+        ));
+    }
+    for name in held_to_read.difference(&holders(|class| by_reading(class) || class == "?")) {
+        walk.fail(format!(
+            "{name} (read): no stop in it was read, so its digest goes"
+        ));
     }
     walk.failures
 }
@@ -2692,7 +2726,7 @@ mod tests {
     pub(super) const PROOF: &str = "_RNvNt11framekernel9ipc_proof5prove";
 
     /// The tables of a clean image: the hook's site resolved exactly to `helper`, the dispatch's
-    /// to the hooks, and the three stops as the walk finds them.
+    /// to the hooks, and the three stops as the walk finds them. `helper`'s was read, so its digest is there.
     fn clean(p: &Probe, helper_count: usize) -> (String, String, String) {
         let file = "framekernel/src/planted.rs\t(line {} not read)\t9";
         let stops = [
@@ -2721,7 +2755,9 @@ mod tests {
             ),
         ]
         .join("\n");
-        let digests = format!("release\t{PROOF}\t{}\tproof-tc\tread", p.digest(PROOF));
+        let digests = [(HELPER, "read"), (PROOF, "proof-tc")]
+            .map(|(name, role)| format!("release\t{name}\t{}\t{role}\tread", p.digest(name)))
+            .join("\n");
         (stops, sites, digests)
     }
 
@@ -2975,6 +3011,73 @@ mod tests {
             got.iter().any(|f| f.contains("(proof-tc) changed")),
             "{got:#?}"
         );
+    }
+
+    /// What the gate adds once `change` was made to the clean tables' stops and digests.
+    fn with_tables(change: &dyn Fn(&Probe, String, String) -> (String, String)) -> Vec<String> {
+        planted(
+            &baseline(),
+            run(FEED, SITE, 0, &|p| {
+                let (stops, sites, digests) = clean(p, 1);
+                let (stops, digests) = change(p, stops, digests);
+                (stops, sites, digests)
+            }),
+        )
+    }
+
+    /// The fault that the list had: a function with a stop that was read could change its body, and nothing said so
+    /// where the list held no digest of it.
+    #[test]
+    fn a_read_stop_holds_its_function_s_digest() {
+        let without = |digests: &str, name: &str| -> String {
+            let left: Vec<&str> = digests.lines().filter(|l| !l.contains(name)).collect();
+            assert_eq!(left.len() + 1, digests.lines().count());
+            left.join("\n")
+        };
+        let missing = format!(
+            "release kernel: {HELPER}: a stop in it was read, and the list holds no digest of it"
+        );
+        for class in ["U", "I", "NT"] {
+            let got = with_tables(&|_, stops, digests| {
+                let stops = stops.replace("\tU\t-\tR1,R2", &format!("\t{class}\t-\tR1,R2"));
+                (stops, without(&digests, HELPER))
+            });
+            assert_eq!(got, [missing.as_str()], "{class}");
+        }
+        // Another body than the one that was read.
+        let got = with_tables(&|p, stops, digests| {
+            let row = format!("{HELPER}\t{}", p.digest(HELPER));
+            assert!(digests.contains(&row));
+            (
+                stops,
+                digests.replace(&row, &format!("{HELPER}\t{}", "0".repeat(16))),
+            )
+        });
+        assert_eq!(got.len(), 1, "{got:#?}");
+        assert!(
+            got[0].starts_with(&format!("release kernel: {HELPER} (read) changed (digest ")),
+            "{got:#?}"
+        );
+        // A digest that no reading needs any more.
+        let got = with_tables(&|p, stops, digests| {
+            let spare = "_RNvNt11framekernel4work5spare";
+            let more = format!(
+                "{digests}\nrelease\t{spare}\t{}\tread\tread",
+                p.digest(spare)
+            );
+            (stops, more)
+        });
+        assert_eq!(
+            got,
+            [
+                "release kernel: _RNvNt11framekernel4work5spare (read): no stop in it was read, so its digest goes"
+            ]
+        );
+        // A proof's own line holds what was read in it.
+        let got = with_tables(&|_, stops, digests| {
+            (stops.replace("\tTC\t-\tR6bsp", "\tU\t-\tR6bsp"), digests)
+        });
+        assert_eq!(got, Vec::<String>::new());
     }
 
     // ---- The tables' own form (TASKS item 413): what the walk would skip or take in silence.

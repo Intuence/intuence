@@ -1,7 +1,14 @@
 # TASKS items 350 and 367: the functions the list rests on, by the digest of their normalised body.
-# image	function	digest	role (tie | proof | proof-tc)	reason
+# image	function	digest	role (tie | proof | proof-tc | read)	reason
 release	_RNCINvMs8_Nt13intuence_sync9shootdownINtB8_9ShootdownNtNt14intuence_frame3tlb6TablesE5shootNtB15_8HardwareE0B17_	74a622df40b2ee59	tie	TASKS item 350, owner item 440 term 1: stack::reclaim's u64 counts rise by at most one per ICR write. The one sending form is here, inlined: the request loop (`Shootdown::shoot` in frame/sync/src/shootdown.rs, processors += 1 beside hardware.send_ipi(id)), tlb.rs's send_ipi (ICR_ASSERT | SHOOTDOWN_VECTOR: fixed delivery, physical destination, no shorthand) and timer.rs's X2Apic::send_ipi: mov ecx, 0x830 (the x2APIC ICR); mov eax, 0x40f0; wrmsr, once per target. A broadcast or another form changes this digest.
+release	_RNCNCNvNt14intuence_frame5stack7reclaim0s_0B7_	7129bc050735438f	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMNt14intuence_frame6framesNtB2_14FrameAllocator12allocate_run	59186d6dc3d5e3bc	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMNt14intuence_frame6framesNtB2_14FrameAllocator8free_run	555727163887fc05	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMNt4core5sliceSNtNt14intuence_frame9userspace7Mapping12rotate_rightBy_	196600bf36639191	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt14intuence_frame5stack7reclaim	1a945cdcb76f9cf6	tie	TASKS item 350: the counts the tie bounds (frame/src/stack.rs, Reclaimed).
+release	_RNvNt14intuence_frame5stack8slot_top	8d2a30bc8c2d8aa2	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame6memory10free_frame	b0dfbe869721fc86	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame6memory14allocate_frame	1d743b866926e4b9	read	its body as read at 5067f416 (TASKS item 413)
 release	_RINvMNt11framekernel7storageNtB3_4Nvme3runNCNvB3_8prove_ios0_0EB5_	0a67978aaaa8815b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvMNt11framekernel7storageNtB3_4Nvme3runNCNvB3_8prove_ios1_0EB5_	13c034c894ef3d46	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvMNt12intuence_aml3pciINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBX_8BootHostEE12with_addressNtNtB5_6object3ValNCNvMNtB5_5valueBB_6exports_0EBZ_	f6345ce07a273eca	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -9,6 +16,8 @@ release	_RINvMNt12intuence_aml3pciINtB5_11InterpreterINtNt11framekernel9aml_proo
 release	_RINvMNt12intuence_aml4execINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBY_8BootHostEE6expectNCNvB2_5field0EB10_	e2b01f617d8c248b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvMNt12intuence_aml4execINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBY_8BootHostEE6expectNCNvB2_5fields0_0EB10_	29b4b31ad350fce1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvMNt12intuence_aml9namespaceNtB3_9Namespace7unaliasNCNvMNtB5_4execINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB1F_8BootHostEE11string_paths1_0EB1H_	6d20bd214337ac84	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RINvMs0_Nt11framekernel9fbconsoleNtB6_6Screen5paintINtNtB8_7console7CountedNtNt14intuence_frame7display7DrawingEEB8_	95db464037fa285a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RINvMs0_Nt11framekernel9fbconsoleNtB6_6Screen5paintNtNt14intuence_frame7display7DrawingEB8_	f1922435a1d7676b	read	its body as read at 5067f416 (TASKS item 413)
 release	_RINvMs_Nt11framekernel9bootproofNtB5_5Tally13write_verdictNtNtB7_7console7ConsoleEB7_	b299e233fdb5c42a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvMsm_Nt4core5arrayAyj2_7try_mapINtNtNtB8_3ops9try_trait17NeverShortCircuitNtNtNt11framekernel9ipc_proof12sealed_image7EnteredENCINvMBN_BK_10wrap_mut_1yNCNvB1t_6readers_0E0EB1x_	a5c9b8c2ce5386fd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvMsm_Nt4core5arrayAyj2_7try_mapINtNtNtB8_3ops9try_trait17NeverShortCircuityENCINvMBN_BK_10wrap_mut_1yNCNvNtNt11framekernel9ipc_proof12sealed_image14against_unmapss3_0E0EB20_	3341b539cdecd296	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -23,6 +32,7 @@ release	_RINvNt11framekernel5sched11yield_untilNCNvNtNtB4_9ipc_proof7display5fir
 release	_RINvNt11framekernel5sched11yield_untilNCNvNtNtB4_9ipc_proof7display5stale0EB4_	84ec6758b24dc40b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt11framekernel5sched11yield_untilNCNvNtNtB4_9ipc_proof8core_pin11prove_images1_0EB4_	ca84c4563e845ac7	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt11framekernel5sched11yield_untilNvNtNtB4_9ipc_proof7display16with_the_consoleEB4_	82dbc008dee27dd5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RINvNt11framekernel5sched12moved_or_whyNCNvB2_9move_once0EB4_	01ed9aae991ae40c	read	its body as read at 5067f416 (TASKS item 413)
 release	_RINvNt11framekernel5sched15wait_for_othersNCNvNtB4_13program_proof13refused_wholes_0EB4_	aa862859a0fea8a1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt11framekernel9aml_proof13named_resultsINtB2_8RecorderNtB2_8BootHostENtNtB4_7console7ConsoleNtB2_4BootEB4_	4dd928cce1cac940	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt11framekernel9aml_proof4loadNtB2_8BootHostNtNtB4_7console7ConsoleNtB2_4BootEB4_	55207aefc62415fc	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -32,6 +42,7 @@ release	_RINvNt11framekernel9aml_proof7cut_offNtNtB4_7console7ConsoleNtB2_4BootE
 release	_RINvNt11framekernel9aml_proof7lend_ifNtB2_4BootEB4_	6fa690fcc17f7b7e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt11framekernel9bootproof18write_short_memoryNtNtB4_7console7ConsoleEB4_	2d5d42331e920768	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt11framekernel9bootproof6beginsNtNtB4_7console7ConsoleEB4_	21134790726d7622	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RINvNt13intuence_sync7threads6searchNtNt11framekernel7threads5StateNtNtNtBQ_5sched6waking12KernelQueuesEBQ_	98a7595c72f9d6b2	read	its body as read at 5067f416 (TASKS item 413)
 release	_RINvNt14intuence_frame5clock12closest_readNCNvNt11framekernel4time10prove_hpet0EBY_	5b3c1b97d6bd691f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt14intuence_frame5clock12closest_readNCNvNt11framekernel4time14prove_pm_timers0_0EBY_	49699c5087d6def0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt4core3ptr9drop_glueINt12intuence_aml11InterpreterINtNt11framekernel9aml_proof8RecorderNtB1m_8BootHostEEEB1o_	a2460da368a95d3d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -44,6 +55,7 @@ release	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof14memory_objects
 release	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof14memory_objects3RunuEEBI_	9dd642b476f8c230	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof9directory5ChildNtBE_11ClientMarksEEBI_	9dd642b476f8c230	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof9directory5ChildNtBE_12ServiceMarksEEBI_	9dd642b476f8c230	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RINvNt4core3ptr9drop_glueNtNt11framekernel5sched8PinGuardEBF_	e9be8e4e8b6479cb	read	its body as read at 5067f416 (TASKS item 413)
 release	_RINvNt4core3ptr9drop_glueNtNt11framekernel9ipc_proof5ImageEBF_	71e03aa148c83b3d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt4core3ptr9drop_glueNtNt11framekernel9ipc_proof8ScriptedEBF_	71e03aa148c83b3d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RINvNt4core3ptr9drop_glueNtNtNt11framekernel9ipc_proof12sealed_image6ReaderEBH_	fa47925118d0a580	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -65,11 +77,13 @@ release	_RNCNvMNt12intuence_aml5storeINtB6_11InterpreterINtNt11framekernel9aml_p
 release	_RNCNvMs_Nt12intuence_aml6engineINtB8_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB13_8BootHostEE4loads0_0B15_	2fd786e31b96792e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel11frame_proof6launchs_0B5_	1c6dbf9a7136ce3f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel13balance_proof9pair_cases_0B5_	595885f0f8fa9e68	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNCNvNt11framekernel13memory_object3put0B5_	339ee59eb9d70b43	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNCNvNt11framekernel14keyboard_proof6launch0B5_	1cb85ba258a33050	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel14keyboard_proof7refuseds1_0B5_	4b41c52ef72d0e93	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel15migration_proof16integrity_threads2_0B5_	b69c5f79b385d59a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel3irq5proves1_0B5_	f979fd47eed5bb0a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel3irq5proves_0B5_	f979fd47eed5bb0a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNCNvNt11framekernel5sched5carry0B5_	dce18ab7ec57bc25	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNCNvNt11framekernel5sched5proves1_0B5_	a8c5e6595747d7d2	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel6kernel11prove_sysfss0_0B5_	ed2b28e046a1a4ab	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel7console14prove_sections0B5_	049bdd3899b05546	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -86,6 +100,7 @@ release	_RNCNvNt11framekernel9ipc_proof16refused_launches0B5_	f19b93171deef4b6	p
 release	_RNCNvNt11framekernel9virtionet5proves1_0B5_	04bf8f79e20c14be	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel9virtionet5proves2_0B5_	1f3ecea5049000a4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNt11framekernel9virtionet5proves7_0B5_	6306125ed9fa3bd4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNCNvNtNt11framekernel5sched4pull13periodic_looks1_0B7_	42d4ce11de13f049	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNCNvNtNt11framekernel9ipc_proof12events_ports13canceled_waits0_0B7_	df8888d132ef8a14	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNtNt11framekernel9ipc_proof12events_ports13canceled_waits_0B7_	b40c888a14b6b414	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNCNvNtNt11framekernel9ipc_proof12sealed_image11not_allowed0B7_	163c195d4c9648a2	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -117,10 +132,13 @@ release	_RNSNvYNCNvNt11framekernel7console19prove_uart_sectionss2_0INtNtNt4core3
 release	_RNSNvYNCNvNtNt11framekernel9ipc_proof12sealed_image14against_unmapss0_0INtNtNt4core3ops8function6FnOnceuE9call_once6vtableBc_	30ce5cbab8540ede	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNSNvYNCNvNtNt11framekernel9ipc_proof12sealed_image14against_unmapss1_0INtNtNt4core3ops8function6FnOnceuE9call_once6vtableBc_	b9003cf3ac3e9efa	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNSNvYNvNt11framekernel14keyboard_proof9lend_keysINtNtNt4core3ops8function6FnOnceTRINtNt14intuence_frame6objref9ObjectRefNtNtB8_7process7ProcessEEE9call_once6vtableB8_	c8151046c92b0c33	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNv7___rustc17rust_begin_unwind	64e63e631123abef	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMNt11framekernel14keyboard_proofNtB2_8Launched5until	b103e43eb4675f2f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNt11framekernel14keyboard_proofNtB2_8Launched6let_go	f53321f81eb3bc00	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNt11framekernel15migration_proofNtB2_6Shared10for_pulled	58024ff56a79b93d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNt11framekernel9ipc_proofNtB2_6Script8reported	430021fb613a3c34	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMNt11framekernel9linequeueINtB2_9LineQueueKj1000_E4pushB4_	135c99cc74660d90	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMNt11framekernel9linequeueINtB2_9LineQueueKj2000_E4pushB4_	835db4fc2c3c62f1	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMNt12intuence_aml3pciINtB4_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBW_8BootHostEE10unresolvedBY_	0de79ebf32270c7b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNt12intuence_aml3pciINtB4_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBW_8BootHostEE11end_resolveBY_	c9e337cc057e75cf	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNt12intuence_aml3pciINtB4_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBW_8BootHostEE12after_bridgeBY_	ecf9e75844f77f8a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -208,10 +226,50 @@ release	_RNvMNtNt11framekernel9ipc_proof5readyNtB2_5Ready7faulted	4a5892839178e0
 release	_RNvMNtNt11framekernel9ipc_proof7displayNtB2_12DrawsForEver6frames	1659f3d971107920	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNtNtNt18intuence_directory16system_directory9directory6clientINtB2_15DirectoryClientNtNtNt11framekernel9ipc_proof9directory6ReplayE7connectB1I_	37de9c1aeeb485d0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMNtNtNt18intuence_directory16system_directory9directory6clientINtB2_15DirectoryClientNtNtNt11framekernel9ipc_proof9directory9RecordingE7connectB1I_	17cc25f892065473	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMs0_Nt11framekernel7handlesINtB5_11HandleTableNtNtB7_3ipc6ObjectE6insertB7_	b2a53ab994ff0cbd	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs0_Nt11framekernel8keyboardINtB5_8KeyboardKj40_E11queue_eventB7_	281af09ebfc3358b	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs0_Nt11framekernel9fbconsoleNtB5_6Screen10glyph_cell	abf192746e32b539	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs0_Nt11framekernel9fbconsoleNtB5_6Screen5begin	68fd53d16966d315	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMs0_Nt11framekernel9ipc_proofNtB5_8Scripted3new	8dc69906be2b1399	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs0_Nt11framekernel9ipc_proofNtB5_8Scripted5start	7b50bb7d9ecd9b6e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMs1_Nt11framekernel7handlesINtB5_11HandleTableNtNtB7_3ipc6ObjectE6removeB7_	436391a1f86bdf02	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs1_Nt11framekernel7processNtB5_7Process10write_page	7f740baea680a46a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs1_Nt11framekernel7processNtB5_7Process11with_origin	83d8fdbac591e01c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs1_Nt11framekernel7processNtB5_7Process12thread_ended	bd6cea9a35baef38	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs1_Nt11framekernel7processNtB5_7Process8map_page	147bd4debaf38c13	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs2_Nt11framekernel7consoleNtB5_5Sinks13paint_section	9542e8296151c307	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs2_Nt11framekernel7consoleNtB5_5Sinks4send	e868fdde31693a2c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs2_Nt11framekernel7consoleNtB5_5Sinks9make_room	ecd545453aa785d7	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMs2_NtNt11framekernel9ipc_proof9directoryNtB7_6Script13report_writer	6b50ad2e231c58ab	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs3_Nt14intuence_frame5earlyNtB5_5Early20prove_user_isolation	ecc2b19af4bb1bd4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMs6_Nt14intuence_frame4trapNtB5_10MintHolder4mint	eb6f773cc2b570aa	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs8_Nt14intuence_frame9userspaceNtB5_5State14map_device_run	4a1063bcab6c717a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINtNtNt4core4sync6atomic6AtomicbEE8not_heldB6_	d6af241861ebc062	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINtNtNt4core4sync6atomic6AtomicmEE8not_heldB6_	2b41940d7a230a48	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINtNtNt4core4sync6atomic6AtomicyEE8not_heldB6_	a033c19006eca6e4	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNtB6_11speculation6LedgerE8not_heldB6_	0cae8e5be73d595c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNtB6_3cpu8CpuLocalE8not_heldB6_	398ae9636a7ea3e7	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNtB6_6random4SlotE8not_heldB6_	f09d294b6bab41a6	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt13intuence_sync8contexts8ContextsE8not_heldB6_	58bbfd698f95c28c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_NtNt14intuence_frame4stop7machineNtB4_5Claim11stop_others	5f47871a5d1f22d3	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace10map_sealed	a5e16863ab3aa451	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace11write_frame	7609c0832ed6a6b3	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace12enter_sealed	7354d0ab36557f17	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace12take_display	8aab1152ee609844	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace14map_shared_run	7fbf6260e2edd906	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace17processors_loaded	5ed017c2f6782109	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace7copy_in	8d18153985a2b3f1	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace8copy_out	d12e892fbb7fd58a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace8map_page	2e15300f8cf28288	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame2vm17unmap_stack_pages	8f0c7c32f15fe31d	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame3cpu14contexts_cover	82e2e8b3bd1f9402	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame3cpu17recover_msr_probe	1f2ac62c468199b8	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame3cpu20interrupt_stack_tops	9cdf53c286fdee2c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame3cpu6resume	532775c786b72677	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame3cpu8dispatch	9ce84ed3e7ea5dc8	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame3tlb7service	1585e473590eb2b8	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame5stack6broken	4fc969c501b029e1	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame5stack6in_use	c8c28d63c54ba547	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMs3_NtNt11framekernel9ipc_proof9directoryINtB5_5ChildNtB5_11ClientMarksE5bytesB9_	43da28dba2e92cee	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs3_NtNt11framekernel9ipc_proof9directoryINtB5_5ChildNtB5_11ClientMarksE5valueB9_	f29972f9c01a97bf	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs3_NtNt11framekernel9ipc_proof9directoryINtB5_5ChildNtB5_11ClientMarksE6writerB9_	3ca24bf5f76c61d0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -222,7 +280,13 @@ release	_RNvMs7_Nt11framekernel15migration_proofNtB5_6Bounds4read	308da84c2c8efc
 release	_RNvMs7_Nt11framekernel9bootproofNtB5_5Proof11consequence	6208382e9ddac965	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs7_Nt11framekernel9bootproofNtB5_5Proof4name	d6a602f1a9a08959	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs7_Nt5alloc7raw_vecINtB5_6RawVecNtNt11framekernel9ipc_proof4StepE8grow_oneBQ_	1329891555a56c17	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMs8_Nt11framekernel7consoleNtB5_7Console10flush_with	4749a83cf51ffe11	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs8_Nt11framekernel7consoleNtB5_7Console11take_screen	98efe750b327cd7d	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs8_Nt11framekernel7consoleNtB5_7Console12leave_screen	fdbc89fd6daca3f0	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMs_Nt11framekernel11frame_proofNtB4_8Launched6let_go	fc8059000366cc4c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMs_Nt11framekernel13memory_objectNtB4_12MemoryObject6create	116b8efba965b10a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt11framekernel3ipcNtB4_8Waitable2of	b636af71831a8f4d	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt11framekernel5eventNtB4_5Event6create	880af5d7a119a95f	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMs_Nt11framekernel9ipc_proofNtB4_5Image12from_process	55928fd414acbc09	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_Nt11framekernel9ipc_proofNtB4_5Image12write_script	5c9c67f000dc7ef3	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_Nt11framekernel9ipc_proofNtB4_5Image3new	2818c703ba987bf5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -272,6 +336,11 @@ release	_RNvMs_Nt12intuence_aml6engineINtB6_11InterpreterINtNt11framekernel9aml_
 release	_RNvMs_Nt12intuence_aml6engineINtB6_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB11_8BootHostEE9push_callB13_	fa63169fec49abb5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_Nt12intuence_aml6engineINtB6_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB11_8BootHostEE9read_nodeB13_	f47a20d2d044594d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_Nt5alloc3vecINtB4_3VecNtNt11framekernel9ipc_proof4StepE10insert_mutBI_	44a8b3bed6d6afdd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuAINtNtNt4core4sync6atomic6AtomicyEj2_E8not_held11framekernel	5ef14c75f77415f8	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINt13intuence_sync8SpinLockINtNt11framekernel8runqueue8RunQueueNtNtB1E_7threads6PlacedEEE8not_heldB1E_	d61e198cbcfa0508	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt11framekernel4wait9WaitQueueE8not_heldBY_	6695215f4de3e638	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt11framekernel7threads9ProcessorE8not_heldBY_	aa04461d268fad32	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt13intuence_sync7balance7ElementE8not_held11framekernel	91945d1ea05743fc	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMs_NtNt11framekernel9ipc_proof12events_portsNtB4_7Program3new	be0b8c11b044f9f9	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_NtNt11framekernel9ipc_proof12sealed_imageNtB4_6Reader14sent_the_image	ea384e76a79054d6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_NtNt11framekernel9ipc_proof12sealed_imageNtB4_6Reader2at	17076d30a7b6fb77	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -287,6 +356,9 @@ release	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunNtB4_6HMarks
 release	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunjE10faulted_atB8_	60c4a2ea9f85606d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunjE8statusesB8_	ef473e17b9c62f2a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunuE8statusesB8_	ef473e17b9c62f2a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvMsa_Nt11framekernel8runqueueINtB5_8RunQueueNtNtB7_7threads6PlacedE16preempt_for_wakeB7_	6114c8f7fb61611a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsa_Nt11framekernel8runqueueINtB5_8RunQueueNtNtB7_7threads6PlacedE6censusB7_	edbe7627a3bcbc83	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsa_Nt11framekernel8runqueueINtB5_8RunQueueNtNtB7_7threads6PlacedE6switchB7_	32b3426b9f4a4cd0	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvMsn_Nt5alloc4syncINtB5_3ArcNtNt11framekernel13balance_proof6SharedE9drop_slowBK_	2cd601f06a0068ec	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMsn_Nt5alloc4syncINtB5_3ArcNtNt11framekernel14affinity_proof6SharedE9drop_slowBK_	1aaf7f35b8ce18c5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvMsn_Nt5alloc4syncINtB5_3ArcNtNt11framekernel15migration_proof6SharedE9drop_slowBK_	a3a9acca8aaac3d8	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -294,6 +366,7 @@ release	_RNvNt11framekernel11acpi_census5prove	0cbb11119215a44d	proof	A proof; i
 release	_RNvNt11framekernel11frame_proof3crc	725af8e35eaa1420	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel11frame_proof5prove	b5293e4bdcb37741	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel11frame_proof6launch	5ea6d3669a51526b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel11last_report5begin	d338956ad03a67b0	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel13balance_proof10new_shared	c29487ab165bfc93	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel13balance_proof3end	ec8ff046c065df94	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel13balance_proof3hog	3a88da4d1620da99	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -308,6 +381,11 @@ release	_RNvNt11framekernel13classes_proof5mover	7955e138f6507be1	proof	A proof;
 release	_RNvNt11framekernel13classes_proof5prove	3a223f676a110e3b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel13classes_proof7counter	a5f1b56a477fecb5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel13classes_proof7spinner	08b46b31cbae447a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel13memory_object10process_of	9c8d568fe2f94f23	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel13memory_object3map	8f3acebfc73b937c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel13memory_object5unmap	8be2b1663efe696d	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel13memory_object7protect	629cb28321ecc977	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel13memory_object9object_of	a5b52ea2ec3e65b0	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel13program_proof13refused_whole	5d501e869d3e740f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel13program_proof5prove	dfd4e21b69f45b41	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel13program_proof6launch	770168b99e04ac4a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -319,6 +397,7 @@ release	_RNvNt11framekernel14keyboard_proof6holder	8d1bc74213b94a78	proof	A proo
 release	_RNvNt11framekernel14keyboard_proof6launch	e4e9dbde43bec761	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel14measured_stack13prove_at_boot	26511ce3877c66d6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel14measured_stack15prove_in_thread	353645bfbb2d7e1b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel14measured_stack5level	831a655283bcc5cb	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel15migration_proof11taking_part	1166f4c94e5910ac	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel15migration_proof12want_helpers	79cd83bf1ffd2773	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel15migration_proof13bracket_after	c7fe4ce195113cf6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -345,20 +424,38 @@ release	_RNvNt11framekernel16accounting_proof5prove	e03059af592af922	proof	A pro
 release	_RNvNt11framekernel16accounting_proof7reading	99d00514ac86d707	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel16accounting_proof7spinner	9a1e23277432c1e4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel16accounting_proof7yielder	bcd94ec6b1dab30b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel3ipc10channel_of	e10dd9bdb5385fd0	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel3ipc11reap_closed	08a6691cf6935f85	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel3ipc12handle_close	4c9c598d07e548d3	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel3ipc13channel_write	16cc8ae22ad78f01	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel3ipc14create_channel	9cb703a6a633e224	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel3irq12on_interrupt	c378f41f7dc22333	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel3irq14prove_remapped	073d2e3cdb46c7ac	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel3irq5prove	b289051e4f880173	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel3kbd13lend_keyboard	24f00549e3888224	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel3kbd4read	947e1268b41fbef6	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel3tlb5prove	6c7fe00ce6cc313e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel4pcie19prove_bus_mastering	9fb27317f913e217	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel4port4bind	1742c3d281c7e8ac	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel4port6create	4646ba0d65754a3a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel4port7port_of	45b38e5348f9afd4	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel4time15prove_monotonic	27cf8821e2785b60	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel4time16prove_consistent	e0f1e948eefd95b1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel4user5prove	ca80aa9d1c1061b3	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel4wait5prove	7622a6ac805b5b5c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel5block5prove	9f7060b98a444e0c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel5i804212on_interrupt	815e42ba77c7d006	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel5sched10prove_simd	897a3e68f1fa4c55	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel5sched12current_user	4e963e20c9da586a	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel5sched12reap_zombies	7f717b9b10105c09	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel5sched13prove_weights	503f4b4936b1a91f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel5sched15prove_lifecycle	31065fee33f3efba	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel5sched17wake_inconsistent	fe35d30ccff86922	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel5sched19prove_spawn_refused	d674e03a0594370b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel5sched3pin	960d0c388d0df304	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel5sched4reap	cf5d005a869123cf	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel5sched5prove	9c64ab002ba7715a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel5sched7on_tick	3951d9c06cf09bb9	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel6aspace17prove_kernel_half	463f629f4e738eb5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6aspace5prove	d432b8d5530bea2c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel10prove_ibpb	80385a46d126493d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -379,10 +476,21 @@ release	_RNvNt11framekernel6kernel17prove_stack_value	db0f7583a8fe06d9	proof	A p
 release	_RNvNt11framekernel6kernel9prove_net	288f7dd3bf18bee9	proof-tc	Test code: by piece 2's TC check (owner item 440), no deciding value it holds can come from state a program makes or leaves.
 release	_RNvNt11framekernel6kernel9prove_tcp	876997e90e83b273	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel9prove_vfs	70f555e767bb7703	proof-tc	Test code: by piece 2's TC check (owner item 440), no deciding value it holds can come from state a program makes or leaves.
+release	_RNvNt11framekernel6launch11place_stack	fa5dfe79eeb928d8	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel6launch12load_program	bbc5a5f332dd7ad0	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel6launch9map_image	0626a986f7acd6f1	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel6stacks5prove	d4fe4c037b65969a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel7console11send_urgent	7c8e17c6c2a42459	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel7console12pump_section	9905cf6d7827521f	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel7console14prove_sections	345f828629d370fc	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel7console16report_exception	e152f655fda5320e	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel7console19prove_uart_sections	7f336985f5bf81ee	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel7console5prove	b6f77cc23d256f29	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel7console6finish	ad8f76c3ba4acc03	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel7display12lend_display	4267af0cc449a28f	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel7mapping5check	6df5e726da32ed90	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel7mapping8user_run	ec709a526cdd3797	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt11framekernel7program9fill_page	3e968baeefc6ab51	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt11framekernel7storage11prove_iommu	99bc2d639695d5e7	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel7storage12prove_x2apic	33f7567248d5e421	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel7storage13prove_per_cpu	d99ea862a93f2c45	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -411,7 +519,33 @@ release	_RNvNt11framekernel9ipc_proof5prove	868b7f9e243f314b	proof	A proof; its 
 release	_RNvNt11framekernel9ipc_proof7not_run	293146c1d626ba79	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel9ipc_proof9await_end	3b154c9ab2097a23	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel9virtionet5prove	7b49f49f96ed4392	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNtNt11framekernel5sched4pull13periodic_look	62425e45a70654b9	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNtNt11framekernel5sched4pull13tick_balanced	9cb99c68d2a2479c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNtNt11framekernel5sched4pull4kick	523576d483a17e5d	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNtNt11framekernel5sched4pull7publish	6d71add62986bb3b	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNtNt11framekernel5sched8affinity6allows	c302fda971be53a9	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNtNt11framekernel5sched8affinity9give_back	845243c705e23813	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNt14intuence_frame6random11prove_stack	48331a276f633df4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt14intuence_frame6random8on_stack	0f396a2852231c21	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame7domains12write_groups	8c0763d58dbcb5b5	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt14intuence_frame9monotonic15monotonic_nanos	a82bb5c41ff00de3	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt14intuence_frame6memoryNtB2_6FramesNtNtB4_4heap10PageSource10free_pages	77caea98de66def1	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt14intuence_frame6memoryNtB2_6FramesNtNtB4_4heap10PageSource14allocate_pages	f3a466fb8bda6ab7	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs0_Nt14intuence_frame6memoryNtB5_15KernelAllocatorNtNtNt4core5alloc6global11GlobalAlloc5alloc	f4a4bdbd1ce85f12	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs0_Nt14intuence_frame6memoryNtB5_15KernelAllocatorNtNtNt4core5alloc6global11GlobalAlloc7dealloc	af62bde359f066dd	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs0_Nt14intuence_frame8topologyNtB5_6LayoutNtNt4core3fmt7Display3fmt	d82fe660f1cc42e5	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs1_Nt14intuence_frame5stackNtB5_12GuardedStackNtNtNt4core3ops4drop4Drop4drop	2da65bf3f3f404a6	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs1_Nt14intuence_frame6randomNtB5_6KernelNtNt15intuence_random5drive8Platform4step	76bae18fae78eecb	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs1_Nt14intuence_frame6randomNtB5_6KernelNtNt15intuence_random5drive8Platform9root_step	76bae18fae78eecb	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXsa_Nt14intuence_frame9userspaceNtB5_9UnmappingNtNt13intuence_sync9shootdown6Rounds5round	6ca2b0c4e351c7a2	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXsb_Nt14intuence_frame9userspaceNtB5_12ReprotectingNtNt13intuence_sync9shootdown6Rounds5round	86c9fb22a483cf68	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXsb_Nt14intuence_frame9userspaceNtB5_12ReprotectingNtNt13intuence_sync9shootdown6Rounds7prepare	ed77a52a1dd6b145	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXse_Nt14intuence_frame9userspaceNtB5_9UserSpaceNtNtNt4core3ops4drop4Drop4drop	e35443150d88a13c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNv7___rustc25___rdl_alloc_error_handler	ce437eb93de644d6	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNt5alloc7raw_vec17capacity_overflow	29e3b2e0770ed068	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMs0_NtNt4core3fmt3numo10__fmt_inner	0a8427533cd0b1e3	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvMsa_Nt4core3fmtNtB5_9Formatter26debug_struct_fields_finish	9f1f12ff14c63243	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvNtNtNtNt4core5slice4sort6shared9smallsort22panic_on_ord_violation	24808bcbc6719d03	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvNtNt11framekernel9aml_proof8fallible10string_arg	e7f42767d9528075	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNtNt11framekernel9aml_proof8fallible7one_arg	083bde37ca34a1ba	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNtNt11framekernel9ipc_proof12events_ports13packets_right	7cbcf99b36f2f54c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -468,8 +602,16 @@ release	_RNvNtNt11framekernel9ipc_proof9directory14service_script	b3e5971ca66e4d
 release	_RNvNtNt11framekernel9ipc_proof9directory15prove_directory	5977b6182fb6cb2c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNtNt11framekernel9ipc_proof9directory16directory_script	e5a31fd03abc9360	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNtNt11framekernel9ipc_proof9directory8exchange	b39652cc6c4a149c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvXNt11framekernel11last_reportNtB2_6OthersNtNt4core3fmt7Display3fmt	56587a44794d90f2	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls11debug_write	9dd24ddbd28074e0	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls13channel_write	2ba99ae489527e0d	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls13keyboard_read	84b2195a3fdd737c	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls13object_signal	f5ac92338ff34219	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls16handle_duplicate	65ca749b2317c3fb	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvXNt11framekernel9bootproofNtB2_5NamesNtNt4core3fmt7Display3fmt	940df5e65401eba1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXNtNt5alloc3vec21spec_from_iter_nestedINtB4_3VecyEINtB2_18SpecFromIterNestedyINtNtNtNt4core4iter8adapters10filter_map9FilterMapINtNtB1z_5chain5ChainINtNtNtB1D_5slice4iter4IterNtNt11framekernel9ipc_proof4StepEB2R_ENCNvNtB3k_12events_ports13canceled_waits2_0EE9from_iterB3m_	ec2dacd1da383b41	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvXs0_Nt11framekernel11acpi_censusNtB5_9NeverLentNtNt4core3fmt7Display3fmt	e081138662463033	read	its body as read at 5067f416 (TASKS item 413)
+release	_RNvXs0_Nt11framekernel7qemunetNtB5_4StopNtNt4core3fmt7Display3fmt	62395cbc5d89a2d1	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvXs0_NtNt11framekernel9ipc_proof9directoryNtB5_9RecordingNtNt18intuence_directory7vidl_rt9Transport4call	0c427fe2c1cf11bd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXs1_Nt11framekernel13balance_proofNtB5_12PeriodicallyNtNt4core3fmt7Display3fmt	0862e964c45adf70	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXs1_Nt11framekernel9ipc_proofNtB5_6NotRunNtNt4core3fmt7Display3fmt	04948d61f592953d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -477,7 +619,9 @@ release	_RNvXs2_Nt11framekernel11frame_proofNtB5_8NotDrawnNtNt4core3fmt7Display3
 release	_RNvXs3_Nt11framekernel11frame_proofNtB5_5FirstNtNt4core3fmt7Display3fmt	4680cdba9cd33b93	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXs3_Nt11framekernel9aml_proofNtB5_9ToleranceNtNt4core3fmt7Display3fmt	8bad412cf3570749	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXs4_Nt11framekernel11frame_proofNtB5_8NoScreenNtNt4core3fmt7Display3fmt	9c4c98ee947a1898	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvXs4_Nt11framekernel3ipcNtB5_10ChannelEndNtNtNt4core3ops4drop4Drop4drop	3fb7cfdbb35a2b09	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvXs5_Nt11framekernel9aml_proofINtB5_8RecorderNtB5_8BootHostENtNt12intuence_aml4host4Host6reportB7_	a760e2c8da3a8285	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvXs9_Nt11framekernel7consoleNtB5_7ConsoleNtNt4core3fmt5Write9write_str	b2985f32f677eefa	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvXs9_Nt11framekernel9aml_proofNtB5_7VerdictNtNt4core3fmt7Display3fmt	231c9952016f6886	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXs9_NtNt4core3fmt8buildersINtB5_6FromFnNCNCNvNt11framekernel15migration_proof17delivery_by_movessb_00ENtB7_7Display3fmtB10_	ea7026ad9772032c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvXs9_NtNt4core3fmt8buildersINtB5_6FromFnNCNCNvNt11framekernel7storage14prove_reservedsc_00ENtB7_7Display3fmtB10_	7421e16d20c4cb8d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -538,11 +682,20 @@ release	_RNvYNCINvNt11framekernel9aml_proof13named_resultsINtB7_8RecorderNtB7_8B
 release	_RNvYNCNvNt11framekernel14examples_proof14prove_messages0INtNtNt4core3ops8function6FnOnceTQNtNtB8_7console7ConsoleRNtB6_5EndedEE9call_onceB8_	124dd0c1a71063b0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvYNCNvNt11framekernel14examples_proof15prove_isolation0INtNtNt4core3ops8function6FnOnceTQNtNtB8_7console7ConsoleRNtB6_5EndedEE9call_onceB8_	32e878b38794e5aa	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvYNCNvNvNt11framekernel9aml_proof13named_results5check0INtNtNt4core3ops8function6FnOnceuE9call_onceBa_	3e03c5e6bd825092	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write10write_charB6_	065181690b7616f9	read	its body as read at 5067f416 (TASKS item 413)
 release	_RNvYNvNt11framekernel14keyboard_proof9lend_keysINtNtNt4core3ops8function2FnTRINtNt14intuence_frame6objref9ObjectRefNtNtB6_7process7ProcessEEE4callB6_	c8151046c92b0c33	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvYNvNt11framekernel14keyboard_proof9lend_keysINtNtNt4core3ops8function5FnMutTRINtNt14intuence_frame6objref9ObjectRefNtNtB6_7process7ProcessEEE8call_mutB6_	c8151046c92b0c33	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvYNvNtNt11framekernel9ipc_proof14memory_objects6untoldINtNtNt4core3ops8function2FnTyEE4callB8_	d2dedfddbd7446b6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RINvMs_Nt14intuence_frame4heapNtB5_4Heap7releaseNtNtB7_6memory6FramesEB7_	f253f4069c5d26b9	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNCINvMs8_Nt13intuence_sync9shootdownINtB8_9ShootdownNtNt14intuence_frame3tlb6TablesE5shootNtB15_8HardwareE0B17_	74a622df40b2ee59	tie	TASKS item 350, owner item 440 term 1: stack::reclaim's u64 counts rise by at most one per ICR write. The one sending form is here, inlined: the request loop (`Shootdown::shoot` in frame/sync/src/shootdown.rs, processors += 1 beside hardware.send_ipi(id)), tlb.rs's send_ipi (ICR_ASSERT | SHOOTDOWN_VECTOR: fixed delivery, physical destination, no shorthand) and timer.rs's X2Apic::send_ipi: mov ecx, 0x830 (the x2APIC ICR); mov eax, 0x40f0; wrmsr, once per target. A broadcast or another form changes this digest.
+alpha	_RNCNCNvNt14intuence_frame5stack7reclaim0s_0B7_	7129bc050735438f	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMNt14intuence_frame6framesNtB2_14FrameAllocator12allocate_run	59186d6dc3d5e3bc	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMNt14intuence_frame6framesNtB2_14FrameAllocator8free_run	555727163887fc05	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMNt4core5sliceSNtNt14intuence_frame9userspace7Mapping12rotate_rightBy_	196600bf36639191	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt14intuence_frame5stack7reclaim	1a945cdcb76f9cf6	tie	TASKS item 350: the counts the tie bounds (frame/src/stack.rs, Reclaimed).
+alpha	_RNvNt14intuence_frame5stack8slot_top	8d2a30bc8c2d8aa2	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame6memory10free_frame	b0dfbe869721fc86	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame6memory14allocate_frame	1d743b866926e4b9	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RINvMNt11framekernel7storageNtB3_4Nvme3runNCNvB3_8prove_ios0_0EB5_	0a67978aaaa8815b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvMNt11framekernel7storageNtB3_4Nvme3runNCNvB3_8prove_ios1_0EB5_	13c034c894ef3d46	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvMNt12intuence_aml3pciINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBX_8BootHostEE12with_addressNtNtB5_6object3ValNCNvMNtB5_5valueBB_6exports_0EBZ_	f6345ce07a273eca	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -550,6 +703,8 @@ alpha	_RINvMNt12intuence_aml3pciINtB5_11InterpreterINtNt11framekernel9aml_proof8
 alpha	_RINvMNt12intuence_aml4execINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBY_8BootHostEE6expectNCNvB2_5field0EB10_	e2b01f617d8c248b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvMNt12intuence_aml4execINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBY_8BootHostEE6expectNCNvB2_5fields0_0EB10_	29b4b31ad350fce1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvMNt12intuence_aml9namespaceNtB3_9Namespace7unaliasNCNvMNtB5_4execINtB5_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB1F_8BootHostEE11string_paths1_0EB1H_	6d20bd214337ac84	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RINvMs0_Nt11framekernel9fbconsoleNtB6_6Screen5paintINtNtB8_7console7CountedNtNtB8_5alpha7SurfaceEEB8_	efa72564b103494b	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RINvMs0_Nt11framekernel9fbconsoleNtB6_6Screen5paintNtNtB8_5alpha7SurfaceEB8_	8e1f33871943b1fa	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RINvMs_Nt11framekernel9bootproofNtB5_5Tally13write_verdictNtNtB7_7console7ConsoleEB7_	b299e233fdb5c42a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvMsm_Nt4core5arrayAyj2_7try_mapINtNtNtB8_3ops9try_trait17NeverShortCircuitNtNtNt11framekernel9ipc_proof12sealed_image7EnteredENCINvMBN_BK_10wrap_mut_1yNCNvB1t_6readers_0E0EB1x_	a5c9b8c2ce5386fd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvMsm_Nt4core5arrayAyj2_7try_mapINtNtNtB8_3ops9try_trait17NeverShortCircuityENCINvMBN_BK_10wrap_mut_1yNCNvNtNt11framekernel9ipc_proof12sealed_image14against_unmapss3_0E0EB20_	3341b539cdecd296	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -564,6 +719,7 @@ alpha	_RINvNt11framekernel5sched11yield_untilNCNvNtNtB4_9ipc_proof7display5first
 alpha	_RINvNt11framekernel5sched11yield_untilNCNvNtNtB4_9ipc_proof7display5stale0EB4_	84ec6758b24dc40b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt11framekernel5sched11yield_untilNCNvNtNtB4_9ipc_proof8core_pin11prove_images1_0EB4_	ca84c4563e845ac7	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt11framekernel5sched11yield_untilNvNtNtB4_9ipc_proof7display16with_the_consoleEB4_	82dbc008dee27dd5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RINvNt11framekernel5sched12moved_or_whyNCNvB2_9move_once0EB4_	01ed9aae991ae40c	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RINvNt11framekernel5sched15wait_for_othersNCNvNtB4_13program_proof13refused_wholes_0EB4_	aa862859a0fea8a1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt11framekernel9aml_proof13named_resultsINtB2_8RecorderNtB2_8BootHostENtNtB4_7console7ConsoleNtB2_4BootEB4_	4dd928cce1cac940	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt11framekernel9aml_proof4loadNtB2_8BootHostNtNtB4_7console7ConsoleNtB2_4BootEB4_	55207aefc62415fc	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -572,6 +728,7 @@ alpha	_RINvNt11framekernel9aml_proof7checkedNtNtB4_7console7ConsoleEB4_	9f63dc40
 alpha	_RINvNt11framekernel9aml_proof7cut_offNtNtB4_7console7ConsoleNtB2_4BootEB4_	daa9f666aea4b1cc	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt11framekernel9aml_proof7lend_ifNtB2_4BootEB4_	6fa690fcc17f7b7e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt11framekernel9bootproof6beginsNtNtB4_7console7ConsoleEB4_	21134790726d7622	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RINvNt13intuence_sync7threads6searchNtNt11framekernel7threads5StateNtNtNtBQ_5sched6waking12KernelQueuesEBQ_	98a7595c72f9d6b2	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RINvNt14intuence_frame5clock12closest_readNCNvNt11framekernel4time10prove_hpet0EBY_	5b3c1b97d6bd691f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt14intuence_frame5clock12closest_readNCNvNt11framekernel4time14prove_pm_timers0_0EBY_	49699c5087d6def0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt4core3ptr9drop_glueINt12intuence_aml11InterpreterINtNt11framekernel9aml_proof8RecorderNtB1m_8BootHostEEEB1o_	a2460da368a95d3d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -584,6 +741,7 @@ alpha	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof14memory_objects3R
 alpha	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof14memory_objects3RunuEEBI_	9dd642b476f8c230	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof9directory5ChildNtBE_11ClientMarksEEBI_	9dd642b476f8c230	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt4core3ptr9drop_glueINtNtNt11framekernel9ipc_proof9directory5ChildNtBE_12ServiceMarksEEBI_	9dd642b476f8c230	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RINvNt4core3ptr9drop_glueNtNt11framekernel5sched8PinGuardEBF_	e9be8e4e8b6479cb	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RINvNt4core3ptr9drop_glueNtNt11framekernel9ipc_proof5ImageEBF_	71e03aa148c83b3d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt4core3ptr9drop_glueNtNt11framekernel9ipc_proof8ScriptedEBF_	71e03aa148c83b3d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RINvNt4core3ptr9drop_glueNtNtNt11framekernel9ipc_proof12sealed_image6ReaderEBH_	fa47925118d0a580	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -602,14 +760,17 @@ alpha	_RNCNCNvNt11framekernel14affinity_proof8directeds2_0sb_0B7_	fbf077f15e5c42
 alpha	_RNCNCNvNtNt11framekernel9ipc_proof12kernel_bound25objects_go_with_the_space00B9_	eb87a7874f362205	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvMNt11framekernel14keyboard_proofNtB4_8Launched5until0B6_	dbfcf3d60b58bce5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvMNt12intuence_aml5storeINtB6_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB10_8BootHostEE12copy_package0B12_	2a63cf466bb2205e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNCNvMs2_Nt11framekernel7consoleNtB7_5Sinks13paint_section0B9_	cd03e9404df9781d	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNCNvMs_Nt12intuence_aml6engineINtB8_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB13_8BootHostEE4loads0_0B15_	2fd786e31b96792e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel11frame_proof6launchs_0B5_	1c6dbf9a7136ce3f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel13balance_proof9pair_cases_0B5_	595885f0f8fa9e68	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNCNvNt11framekernel13memory_object3put0B5_	339ee59eb9d70b43	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNCNvNt11framekernel14keyboard_proof6launch0B5_	1cb85ba258a33050	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel14keyboard_proof7refuseds1_0B5_	4b41c52ef72d0e93	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel15migration_proof16integrity_threads2_0B5_	b69c5f79b385d59a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel3irq5proves1_0B5_	f979fd47eed5bb0a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel3irq5proves_0B5_	f979fd47eed5bb0a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNCNvNt11framekernel5sched5carry0B5_	dce18ab7ec57bc25	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNCNvNt11framekernel5sched5proves1_0B5_	a8c5e6595747d7d2	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel6kernel11prove_sysfss0_0B5_	ed2b28e046a1a4ab	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel7console14prove_sections0B5_	049bdd3899b05546	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -626,6 +787,7 @@ alpha	_RNCNvNt11framekernel9ipc_proof16refused_launches0B5_	f19b93171deef4b6	pro
 alpha	_RNCNvNt11framekernel9virtionet5proves1_0B5_	04bf8f79e20c14be	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel9virtionet5proves2_0B5_	1f3ecea5049000a4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNt11framekernel9virtionet5proves7_0B5_	6306125ed9fa3bd4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNCNvNtNt11framekernel5sched4pull13periodic_looks1_0B7_	42d4ce11de13f049	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNCNvNtNt11framekernel9ipc_proof12events_ports13canceled_waits0_0B7_	df8888d132ef8a14	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNtNt11framekernel9ipc_proof12events_ports13canceled_waits_0B7_	b40c888a14b6b414	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNCNvNtNt11framekernel9ipc_proof12sealed_image11not_allowed0B7_	163c195d4c9648a2	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -657,10 +819,13 @@ alpha	_RNSNvYNCNvNt11framekernel7console19prove_uart_sectionss2_0INtNtNt4core3op
 alpha	_RNSNvYNCNvNtNt11framekernel9ipc_proof12sealed_image14against_unmapss0_0INtNtNt4core3ops8function6FnOnceuE9call_once6vtableBc_	30ce5cbab8540ede	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNSNvYNCNvNtNt11framekernel9ipc_proof12sealed_image14against_unmapss1_0INtNtNt4core3ops8function6FnOnceuE9call_once6vtableBc_	b9003cf3ac3e9efa	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNSNvYNvNt11framekernel14keyboard_proof9lend_keysINtNtNt4core3ops8function6FnOnceTRINtNt14intuence_frame6objref9ObjectRefNtNtB8_7process7ProcessEEE9call_once6vtableB8_	c8151046c92b0c33	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNv7___rustc17rust_begin_unwind	897e4d246a11d1d3	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMNt11framekernel14keyboard_proofNtB2_8Launched5until	b103e43eb4675f2f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNt11framekernel14keyboard_proofNtB2_8Launched6let_go	f53321f81eb3bc00	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNt11framekernel15migration_proofNtB2_6Shared10for_pulled	58024ff56a79b93d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNt11framekernel9ipc_proofNtB2_6Script8reported	430021fb613a3c34	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMNt11framekernel9linequeueINtB2_9LineQueueKj1000_E4pushB4_	135c99cc74660d90	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMNt11framekernel9linequeueINtB2_9LineQueueKj2000_E4pushB4_	835db4fc2c3c62f1	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMNt12intuence_aml3pciINtB4_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBW_8BootHostEE10unresolvedBY_	0de79ebf32270c7b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNt12intuence_aml3pciINtB4_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBW_8BootHostEE11end_resolveBY_	c9e337cc057e75cf	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNt12intuence_aml3pciINtB4_11InterpreterINtNt11framekernel9aml_proof8RecorderNtBW_8BootHostEE12after_bridgeBY_	ecf9e75844f77f8a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -748,10 +913,50 @@ alpha	_RNvMNtNt11framekernel9ipc_proof5readyNtB2_5Ready7faulted	4a5892839178e022
 alpha	_RNvMNtNt11framekernel9ipc_proof7displayNtB2_12DrawsForEver6frames	1659f3d971107920	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNtNtNt18intuence_directory16system_directory9directory6clientINtB2_15DirectoryClientNtNtNt11framekernel9ipc_proof9directory6ReplayE7connectB1I_	37de9c1aeeb485d0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMNtNtNt18intuence_directory16system_directory9directory6clientINtB2_15DirectoryClientNtNtNt11framekernel9ipc_proof9directory9RecordingE7connectB1I_	17cc25f892065473	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMs0_Nt11framekernel7handlesINtB5_11HandleTableNtNtB7_3ipc6ObjectE6insertB7_	b2a53ab994ff0cbd	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs0_Nt11framekernel8keyboardINtB5_8KeyboardKj40_E11queue_eventB7_	281af09ebfc3358b	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs0_Nt11framekernel9fbconsoleNtB5_6Screen10glyph_cell	abf192746e32b539	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs0_Nt11framekernel9fbconsoleNtB5_6Screen5begin	68fd53d16966d315	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMs0_Nt11framekernel9ipc_proofNtB5_8Scripted3new	8dc69906be2b1399	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs0_Nt11framekernel9ipc_proofNtB5_8Scripted5start	7b50bb7d9ecd9b6e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMs1_Nt11framekernel7handlesINtB5_11HandleTableNtNtB7_3ipc6ObjectE6removeB7_	436391a1f86bdf02	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs1_Nt11framekernel7processNtB5_7Process10write_page	7f740baea680a46a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs1_Nt11framekernel7processNtB5_7Process11with_origin	83d8fdbac591e01c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs1_Nt11framekernel7processNtB5_7Process12thread_ended	bd6cea9a35baef38	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs1_Nt11framekernel7processNtB5_7Process8map_page	147bd4debaf38c13	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs2_Nt11framekernel7consoleNtB5_5Sinks13paint_section	d84f7196e3fa1a06	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs2_Nt11framekernel7consoleNtB5_5Sinks4send	e868fdde31693a2c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs2_Nt11framekernel7consoleNtB5_5Sinks9make_room	ecd545453aa785d7	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMs2_NtNt11framekernel9ipc_proof9directoryNtB7_6Script13report_writer	6b50ad2e231c58ab	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs3_Nt14intuence_frame5earlyNtB5_5Early20prove_user_isolation	ecc2b19af4bb1bd4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMs6_Nt14intuence_frame4trapNtB5_10MintHolder4mint	eb6f773cc2b570aa	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs8_Nt14intuence_frame9userspaceNtB5_5State14map_device_run	4a1063bcab6c717a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINtNtNt4core4sync6atomic6AtomicbEE8not_heldB6_	d6af241861ebc062	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINtNtNt4core4sync6atomic6AtomicmEE8not_heldB6_	2b41940d7a230a48	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINtNtNt4core4sync6atomic6AtomicyEE8not_heldB6_	a033c19006eca6e4	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNtB6_11speculation6LedgerE8not_heldB6_	0cae8e5be73d595c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNtB6_3cpu8CpuLocalE8not_heldB6_	398ae9636a7ea3e7	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNtB6_6random4SlotE8not_heldB6_	f09d294b6bab41a6	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt13intuence_sync8contexts8ContextsE8not_heldB6_	58bbfd698f95c28c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_NtNt14intuence_frame4stop7machineNtB4_5Claim11stop_others	5f47871a5d1f22d3	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace10map_sealed	a5e16863ab3aa451	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace11write_frame	7609c0832ed6a6b3	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace12enter_sealed	7354d0ab36557f17	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace12take_display	8aab1152ee609844	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace14map_shared_run	7fbf6260e2edd906	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace17processors_loaded	5ed017c2f6782109	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace7copy_in	8d18153985a2b3f1	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace8copy_out	d12e892fbb7fd58a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsd_Nt14intuence_frame9userspaceNtB5_9UserSpace8map_page	2e15300f8cf28288	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame2vm17unmap_stack_pages	8f0c7c32f15fe31d	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame3cpu14contexts_cover	82e2e8b3bd1f9402	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame3cpu17recover_msr_probe	1f2ac62c468199b8	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame3cpu20interrupt_stack_tops	9cdf53c286fdee2c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame3cpu6resume	532775c786b72677	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame3cpu8dispatch	9ce84ed3e7ea5dc8	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame3tlb7service	1585e473590eb2b8	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame5stack6broken	4fc969c501b029e1	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame5stack6in_use	c8c28d63c54ba547	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMs3_NtNt11framekernel9ipc_proof9directoryINtB5_5ChildNtB5_11ClientMarksE5bytesB9_	43da28dba2e92cee	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs3_NtNt11framekernel9ipc_proof9directoryINtB5_5ChildNtB5_11ClientMarksE5valueB9_	f29972f9c01a97bf	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs3_NtNt11framekernel9ipc_proof9directoryINtB5_5ChildNtB5_11ClientMarksE6writerB9_	3ca24bf5f76c61d0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -762,7 +967,13 @@ alpha	_RNvMs7_Nt11framekernel15migration_proofNtB5_6Bounds4read	308da84c2c8efcf1
 alpha	_RNvMs7_Nt11framekernel9bootproofNtB5_5Proof11consequence	6208382e9ddac965	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs7_Nt11framekernel9bootproofNtB5_5Proof4name	d6a602f1a9a08959	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs7_Nt5alloc7raw_vecINtB5_6RawVecNtNt11framekernel9ipc_proof4StepE8grow_oneBQ_	1329891555a56c17	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMs8_Nt11framekernel7consoleNtB5_7Console10flush_with	4749a83cf51ffe11	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs8_Nt11framekernel7consoleNtB5_7Console11take_screen	98efe750b327cd7d	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs8_Nt11framekernel7consoleNtB5_7Console12leave_screen	fdbc89fd6daca3f0	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMs_Nt11framekernel11frame_proofNtB4_8Launched6let_go	fc8059000366cc4c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMs_Nt11framekernel13memory_objectNtB4_12MemoryObject6create	116b8efba965b10a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt11framekernel3ipcNtB4_8Waitable2of	b636af71831a8f4d	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt11framekernel5eventNtB4_5Event6create	880af5d7a119a95f	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMs_Nt11framekernel9ipc_proofNtB4_5Image12from_process	55928fd414acbc09	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_Nt11framekernel9ipc_proofNtB4_5Image12write_script	5c9c67f000dc7ef3	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_Nt11framekernel9ipc_proofNtB4_5Image3new	2818c703ba987bf5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -812,6 +1023,11 @@ alpha	_RNvMs_Nt12intuence_aml6engineINtB6_11InterpreterINtNt11framekernel9aml_pr
 alpha	_RNvMs_Nt12intuence_aml6engineINtB6_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB11_8BootHostEE9push_callB13_	fa63169fec49abb5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_Nt12intuence_aml6engineINtB6_11InterpreterINtNt11framekernel9aml_proof8RecorderNtB11_8BootHostEE9read_nodeB13_	f47a20d2d044594d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_Nt5alloc3vecINtB4_3VecNtNt11framekernel9ipc_proof4StepE10insert_mutBI_	44a8b3bed6d6afdd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuAINtNtNt4core4sync6atomic6AtomicyEj2_E8not_held11framekernel	5ef14c75f77415f8	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuINt13intuence_sync8SpinLockINtNt11framekernel8runqueue8RunQueueNtNtB1E_7threads6PlacedEEE8not_heldB1E_	d61e198cbcfa0508	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt11framekernel4wait9WaitQueueE8not_heldBY_	6695215f4de3e638	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt11framekernel7threads9ProcessorE8not_heldBY_	aa04461d268fad32	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs_Nt14intuence_frame6percpuINtB4_6PerCpuNtNt13intuence_sync7balance7ElementE8not_held11framekernel	91945d1ea05743fc	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMs_NtNt11framekernel9ipc_proof12events_portsNtB4_7Program3new	be0b8c11b044f9f9	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_NtNt11framekernel9ipc_proof12sealed_imageNtB4_6Reader14sent_the_image	ea384e76a79054d6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_NtNt11framekernel9ipc_proof12sealed_imageNtB4_6Reader2at	17076d30a7b6fb77	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -827,15 +1043,20 @@ alpha	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunNtB4_6HMarksE8
 alpha	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunjE10faulted_atB8_	60c4a2ea9f85606d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunjE8statusesB8_	ef473e17b9c62f2a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMs_NtNt11framekernel9ipc_proof14memory_objectsINtB4_3RunuE8statusesB8_	ef473e17b9c62f2a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvMsa_Nt11framekernel8runqueueINtB5_8RunQueueNtNtB7_7threads6PlacedE16preempt_for_wakeB7_	6114c8f7fb61611a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsa_Nt11framekernel8runqueueINtB5_8RunQueueNtNtB7_7threads6PlacedE6censusB7_	edbe7627a3bcbc83	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsa_Nt11framekernel8runqueueINtB5_8RunQueueNtNtB7_7threads6PlacedE6switchB7_	32b3426b9f4a4cd0	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvMsn_Nt5alloc4syncINtB5_3ArcNtNt11framekernel13balance_proof6SharedE9drop_slowBK_	2cd601f06a0068ec	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMsn_Nt5alloc4syncINtB5_3ArcNtNt11framekernel14affinity_proof6SharedE9drop_slowBK_	1aaf7f35b8ce18c5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvMsn_Nt5alloc4syncINtB5_3ArcNtNt11framekernel15migration_proof6SharedE9drop_slowBK_	a3a9acca8aaac3d8	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel10alpha_page5title	0c493c71706ac8ac	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel11acpi_census5prove	0cbb11119215a44d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel11frame_proof3crc	725af8e35eaa1420	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel11frame_proof4draw	3b67cda50c97fd85	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel11frame_proof5prove	161f300b0c48f123	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel11frame_proof6launch	5ea6d3669a51526b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel11frame_proof7entries	61fae438b6d26549	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel11last_report5begin	183b402ace42594a	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel13balance_proof10new_shared	c29487ab165bfc93	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel13balance_proof3end	ec8ff046c065df94	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel13balance_proof3hog	3a88da4d1620da99	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -850,6 +1071,11 @@ alpha	_RNvNt11framekernel13classes_proof5mover	7955e138f6507be1	proof	A proof; i
 alpha	_RNvNt11framekernel13classes_proof5prove	3a223f676a110e3b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel13classes_proof7counter	a5f1b56a477fecb5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel13classes_proof7spinner	08b46b31cbae447a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel13memory_object10process_of	9c8d568fe2f94f23	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel13memory_object3map	8f3acebfc73b937c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel13memory_object5unmap	8be2b1663efe696d	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel13memory_object7protect	629cb28321ecc977	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel13memory_object9object_of	a5b52ea2ec3e65b0	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel13program_proof13refused_whole	5d501e869d3e740f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel13program_proof5prove	dfd4e21b69f45b41	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel13program_proof6launch	770168b99e04ac4a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -861,6 +1087,7 @@ alpha	_RNvNt11framekernel14keyboard_proof6holder	8d1bc74213b94a78	proof	A proof;
 alpha	_RNvNt11framekernel14keyboard_proof6launch	e4e9dbde43bec761	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel14measured_stack13prove_at_boot	26511ce3877c66d6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel14measured_stack15prove_in_thread	353645bfbb2d7e1b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel14measured_stack5level	831a655283bcc5cb	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel15migration_proof11taking_part	1166f4c94e5910ac	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel15migration_proof12want_helpers	79cd83bf1ffd2773	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel15migration_proof13bracket_after	c7fe4ce195113cf6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -887,20 +1114,39 @@ alpha	_RNvNt11framekernel16accounting_proof5prove	e03059af592af922	proof	A proof
 alpha	_RNvNt11framekernel16accounting_proof7reading	99d00514ac86d707	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel16accounting_proof7spinner	9a1e23277432c1e4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel16accounting_proof7yielder	bcd94ec6b1dab30b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel3ipc10channel_of	e10dd9bdb5385fd0	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel3ipc11reap_closed	08a6691cf6935f85	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel3ipc12handle_close	4c9c598d07e548d3	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel3ipc13channel_write	16cc8ae22ad78f01	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel3ipc14create_channel	9cb703a6a633e224	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel3irq12on_interrupt	c378f41f7dc22333	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel3irq14prove_remapped	c644223e0c79db15	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel3irq5prove	b289051e4f880173	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel3kbd13lend_keyboard	24f00549e3888224	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel3kbd4read	947e1268b41fbef6	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel3tlb5prove	6c7fe00ce6cc313e	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel4pcie19prove_bus_mastering	9fb27317f913e217	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel4port4bind	1742c3d281c7e8ac	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel4port6create	4646ba0d65754a3a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel4port7port_of	45b38e5348f9afd4	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel4time15prove_monotonic	27cf8821e2785b60	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel4time16prove_consistent	e0f1e948eefd95b1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel4user5prove	ca80aa9d1c1061b3	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel4wait5prove	1a6f6f4a84fb9667	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel5alpha6reveal	d2877ef2312909e3	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel5block5prove	9f7060b98a444e0c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel5i804212on_interrupt	815e42ba77c7d006	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel5sched10prove_simd	897a3e68f1fa4c55	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel5sched12current_user	4e963e20c9da586a	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel5sched12reap_zombies	7f717b9b10105c09	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel5sched13prove_weights	503f4b4936b1a91f	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel5sched15prove_lifecycle	31065fee33f3efba	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel5sched17wake_inconsistent	fe35d30ccff86922	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel5sched19prove_spawn_refused	d674e03a0594370b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel5sched3pin	960d0c388d0df304	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel5sched4reap	cf5d005a869123cf	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel5sched5prove	80ea86bf9a7fd9b0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel5sched7on_tick	3951d9c06cf09bb9	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel6aspace17prove_kernel_half	463f629f4e738eb5	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6aspace5prove	d432b8d5530bea2c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel10prove_ibpb	80385a46d126493d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -921,10 +1167,22 @@ alpha	_RNvNt11framekernel6kernel17prove_stack_value	db0f7583a8fe06d9	proof	A pro
 alpha	_RNvNt11framekernel6kernel9prove_net	288f7dd3bf18bee9	proof-tc	Test code: by piece 2's TC check (owner item 440), no deciding value it holds can come from state a program makes or leaves.
 alpha	_RNvNt11framekernel6kernel9prove_tcp	876997e90e83b273	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel9prove_vfs	70f555e767bb7703	proof-tc	Test code: by piece 2's TC check (owner item 440), no deciding value it holds can come from state a program makes or leaves.
+alpha	_RNvNt11framekernel6launch11place_stack	fa5dfe79eeb928d8	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel6launch12load_program	bbc5a5f332dd7ad0	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel6launch9map_image	0626a986f7acd6f1	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel6stacks5prove	d4fe4c037b65969a	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel7console11send_urgent	0393770ef5658810	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel7console12pump_section	9905cf6d7827521f	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel7console14prove_sections	345f828629d370fc	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel7console15stop_for_report	104f10b68255a669	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel7console16report_exception	fc01446c45f849cd	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel7console19prove_uart_sections	7f336985f5bf81ee	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel7console5prove	b6f77cc23d256f29	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel7console6finish	4f06ade2aa102950	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel7display12lend_display	4267af0cc449a28f	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel7mapping5check	6df5e726da32ed90	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel7mapping8user_run	ec709a526cdd3797	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt11framekernel7program9fill_page	3e968baeefc6ab51	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt11framekernel7storage11prove_iommu	99bc2d639695d5e7	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel7storage12prove_x2apic	33f7567248d5e421	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel7storage13prove_per_cpu	d99ea862a93f2c45	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -953,7 +1211,33 @@ alpha	_RNvNt11framekernel9ipc_proof5prove	868b7f9e243f314b	proof	A proof; its st
 alpha	_RNvNt11framekernel9ipc_proof7not_run	293146c1d626ba79	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel9ipc_proof9await_end	3b154c9ab2097a23	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel9virtionet5prove	7b49f49f96ed4392	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNtNt11framekernel5sched4pull13periodic_look	62425e45a70654b9	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNtNt11framekernel5sched4pull13tick_balanced	9cb99c68d2a2479c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNtNt11framekernel5sched4pull4kick	523576d483a17e5d	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNtNt11framekernel5sched4pull7publish	6d71add62986bb3b	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNtNt11framekernel5sched8affinity6allows	c302fda971be53a9	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNtNt11framekernel5sched8affinity9give_back	845243c705e23813	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNt14intuence_frame6random11prove_stack	48331a276f633df4	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt14intuence_frame6random8on_stack	0f396a2852231c21	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame7domains12write_groups	8c0763d58dbcb5b5	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt14intuence_frame9monotonic15monotonic_nanos	a82bb5c41ff00de3	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt14intuence_frame6memoryNtB2_6FramesNtNtB4_4heap10PageSource10free_pages	77caea98de66def1	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt14intuence_frame6memoryNtB2_6FramesNtNtB4_4heap10PageSource14allocate_pages	f3a466fb8bda6ab7	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs0_Nt14intuence_frame6memoryNtB5_15KernelAllocatorNtNtNt4core5alloc6global11GlobalAlloc5alloc	f4a4bdbd1ce85f12	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs0_Nt14intuence_frame6memoryNtB5_15KernelAllocatorNtNtNt4core5alloc6global11GlobalAlloc7dealloc	af62bde359f066dd	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs0_Nt14intuence_frame8topologyNtB5_6LayoutNtNt4core3fmt7Display3fmt	d82fe660f1cc42e5	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs1_Nt14intuence_frame5stackNtB5_12GuardedStackNtNtNt4core3ops4drop4Drop4drop	2da65bf3f3f404a6	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs1_Nt14intuence_frame6randomNtB5_6KernelNtNt15intuence_random5drive8Platform4step	76bae18fae78eecb	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs1_Nt14intuence_frame6randomNtB5_6KernelNtNt15intuence_random5drive8Platform9root_step	76bae18fae78eecb	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXsa_Nt14intuence_frame9userspaceNtB5_9UnmappingNtNt13intuence_sync9shootdown6Rounds5round	6ca2b0c4e351c7a2	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXsb_Nt14intuence_frame9userspaceNtB5_12ReprotectingNtNt13intuence_sync9shootdown6Rounds5round	86c9fb22a483cf68	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXsb_Nt14intuence_frame9userspaceNtB5_12ReprotectingNtNt13intuence_sync9shootdown6Rounds7prepare	ed77a52a1dd6b145	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXse_Nt14intuence_frame9userspaceNtB5_9UserSpaceNtNtNt4core3ops4drop4Drop4drop	e35443150d88a13c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNv7___rustc25___rdl_alloc_error_handler	ce437eb93de644d6	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNt5alloc7raw_vec17capacity_overflow	29e3b2e0770ed068	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMs0_NtNt4core3fmt3numo10__fmt_inner	0a8427533cd0b1e3	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvMsa_Nt4core3fmtNtB5_9Formatter26debug_struct_fields_finish	9f1f12ff14c63243	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvNtNtNtNt4core5slice4sort6shared9smallsort22panic_on_ord_violation	24808bcbc6719d03	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvNtNt11framekernel9aml_proof8fallible10string_arg	e7f42767d9528075	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNtNt11framekernel9aml_proof8fallible7one_arg	083bde37ca34a1ba	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNtNt11framekernel9ipc_proof12events_ports13packets_right	7cbcf99b36f2f54c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -1010,16 +1294,28 @@ alpha	_RNvNtNt11framekernel9ipc_proof9directory14service_script	b3e5971ca66e4d1b
 alpha	_RNvNtNt11framekernel9ipc_proof9directory15prove_directory	5977b6182fb6cb2c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNtNt11framekernel9ipc_proof9directory16directory_script	e5a31fd03abc9360	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNtNt11framekernel9ipc_proof9directory8exchange	b39652cc6c4a149c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvXNt11framekernel11last_reportNtB2_6OthersNtNt4core3fmt7Display3fmt	56587a44794d90f2	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls11debug_write	9dd24ddbd28074e0	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls13channel_write	2ba99ae489527e0d	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls13keyboard_read	84b2195a3fdd737c	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls13object_signal	f5ac92338ff34219	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXNt11framekernel7syscallNtNtB4_7process11UserContextNtNtNtNt17intuence_syscalls13system_kernel6kernel6server5Calls16handle_duplicate	65ca749b2317c3fb	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvXNt11framekernel9bootproofNtB2_5NamesNtNt4core3fmt7Display3fmt	940df5e65401eba1	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXNtNt5alloc3vec21spec_from_iter_nestedINtB4_3VecyEINtB2_18SpecFromIterNestedyINtNtNtNt4core4iter8adapters10filter_map9FilterMapINtNtB1z_5chain5ChainINtNtNtB1D_5slice4iter4IterNtNt11framekernel9ipc_proof4StepEB2R_ENCNvNtB3k_12events_ports13canceled_waits2_0EE9from_iterB3m_	ec2dacd1da383b41	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvXs0_Nt11framekernel10alpha_pageNtB5_4PageNtNt4core3fmt5Write9write_str	7c132d0130209c65	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs0_Nt11framekernel11acpi_censusNtB5_9NeverLentNtNt4core3fmt7Display3fmt	e081138662463033	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvXs0_Nt11framekernel7qemunetNtB5_4StopNtNt4core3fmt7Display3fmt	62395cbc5d89a2d1	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvXs0_NtNt11framekernel9ipc_proof9directoryNtB5_9RecordingNtNt18intuence_directory7vidl_rt9Transport4call	0c427fe2c1cf11bd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs1_Nt11framekernel13balance_proofNtB5_12PeriodicallyNtNt4core3fmt7Display3fmt	0862e964c45adf70	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs1_Nt11framekernel9ipc_proofNtB5_6NotRunNtNt4core3fmt7Display3fmt	04948d61f592953d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvXs2_Nt11framekernel10alpha_pageNtB5_8SentenceNtNt4core3fmt5Write9write_str	58dc58ca2503519c	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvXs2_Nt11framekernel11frame_proofNtB5_8NotDrawnNtNt4core3fmt7Display3fmt	0ce0ad846857f40d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs3_Nt11framekernel11frame_proofNtB5_5FirstNtNt4core3fmt7Display3fmt	4680cdba9cd33b93	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs3_Nt11framekernel9aml_proofNtB5_9ToleranceNtNt4core3fmt7Display3fmt	8bad412cf3570749	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs4_Nt11framekernel11frame_proofNtB5_8NoScreenNtNt4core3fmt7Display3fmt	9c4c98ee947a1898	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvXs4_Nt11framekernel3ipcNtB5_10ChannelEndNtNtNt4core3ops4drop4Drop4drop	3fb7cfdbb35a2b09	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvXs5_Nt11framekernel9aml_proofINtB5_8RecorderNtB5_8BootHostENtNt12intuence_aml4host4Host6reportB7_	a760e2c8da3a8285	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvXs9_Nt11framekernel7consoleNtB5_7ConsoleNtNt4core3fmt5Write9write_str	b2985f32f677eefa	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvXs9_Nt11framekernel9aml_proofNtB5_7VerdictNtNt4core3fmt7Display3fmt	231c9952016f6886	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs9_NtNt4core3fmt8buildersINtB5_6FromFnNCNCNvNt11framekernel15migration_proof17delivery_by_movessb_00ENtB7_7Display3fmtB10_	ea7026ad9772032c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvXs9_NtNt4core3fmt8buildersINtB5_6FromFnNCNCNvNt11framekernel7storage14prove_reservedsc_00ENtB7_7Display3fmtB10_	7421e16d20c4cb8d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -1080,6 +1376,10 @@ alpha	_RNvYNCINvNt11framekernel9aml_proof13named_resultsINtB7_8RecorderNtB7_8Boo
 alpha	_RNvYNCNvNt11framekernel14examples_proof14prove_messages0INtNtNt4core3ops8function6FnOnceTQNtNtB8_7console7ConsoleRNtB6_5EndedEE9call_onceB8_	124dd0c1a71063b0	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvYNCNvNt11framekernel14examples_proof15prove_isolation0INtNtNt4core3ops8function6FnOnceTQNtNtB8_7console7ConsoleRNtB6_5EndedEE9call_onceB8_	32e878b38794e5aa	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvYNCNvNvNt11framekernel9aml_proof13named_results5check0INtNtNt4core3ops8function6FnOnceuE9call_onceBa_	3e03c5e6bd825092	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvYNtNt11framekernel10alpha_page4PageNtNt4core3fmt5Write10write_charB6_	13febdfb74f9b9ab	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvYNtNt11framekernel10alpha_page8SentenceNtNt4core3fmt5Write10write_charB6_	04ed32897a56fe14	read	its body as read at 5067f416 (TASKS item 413)
+alpha	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write10write_charB6_	065181690b7616f9	read	its body as read at 5067f416 (TASKS item 413)
 alpha	_RNvYNvNt11framekernel14keyboard_proof9lend_keysINtNtNt4core3ops8function2FnTRINtNt14intuence_frame6objref9ObjectRefNtNtB6_7process7ProcessEEE4callB6_	c8151046c92b0c33	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvYNvNt11framekernel14keyboard_proof9lend_keysINtNtNt4core3ops8function5FnMutTRINtNt14intuence_frame6objref9ObjectRefNtNtB6_7process7ProcessEEE8call_mutB6_	c8151046c92b0c33	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvYNvNtNt11framekernel9ipc_proof14memory_objects6untoldINtNtNt4core3ops8function2FnTyEE4callB8_	d2dedfddbd7446b6	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RINvMs_Nt14intuence_frame4heapNtB5_4Heap7releaseNtNtB7_6memory6FramesEB7_	f253f4069c5d26b9	read	its body as read at 5067f416 (TASKS item 413)

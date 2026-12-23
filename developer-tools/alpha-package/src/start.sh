@@ -359,22 +359,36 @@ said() {
 lead() {
     if [ "$1" = "It ended before @NAME@ had finished." ]; then say ""; else say "" "$1"; fi
 }
-# Where this file was changed to give the machine other memory than it came with, and the manifest with it: how much,
-# and that the start file gives what it came with (TASKS items 264 and 338). Nothing, where it can't tell how much.
-given_row() {
-    [ -z "$given" ] || [ "$given" = @GIVEN_MIB@ ] ||
+# Whether this file was changed to give the machine other memory than it came with, and the manifest with it. No, where it
+# can't tell how much.
+changed() { [ -n "$given" ] && [ "$given" != @GIVEN_MIB@ ]; }
+# What to do after a start without a result, "$@", a row each. Where this file was changed, one thing takes the place of
+# all that, a report too: a start from the file as it came, with how much this one gave (TASKS items 264, 338 and 424).
+advice() {
+    if changed; then
         say "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again" \
             "from the start file, unchanged."
+    else
+        say "$@"
+    fi
+}
+# The same after a start that had too little memory: with what this file gives, that is a fault of the system's. Nothing,
+# where it can't tell how much that was.
+enough() {
+    [ -z "$given" ] ||
+        advice "The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep" \
+            "@LOG@ and report it, with your QEMU's version, $version." \
+            "START-HERE.txt says how."
 }
 # The rows for a processor that lacks what the system needs, whose names are "$1", each after a space (QA's E3,
 # TASKS items 22, 338 and 374). The version is this computer's.
 lacking() {
     say "$ended Its record, @LOG@," "says the processor it was given lacks what @NAME@ needs:$1."
     if [ $processor = kvm ]; then
-        say "That is your computer's own processor, through KVM. Start it again as before, with --software" \
+        advice "That is your computer's own processor, through KVM. Start it again as before, with --software" \
             "after start.sh. If that ends so too, please keep @LOG@ and report it. START-HERE.txt says how."
     else
-        say "It was given QEMU's software processor, which should have all that @NAME@" \
+        advice "It was given QEMU's software processor, which should have all that @NAME@" \
             "needs. Please keep @LOG@ and report it, with your QEMU's version, $version." \
             "START-HERE.txt says how."
     fi
@@ -382,8 +396,8 @@ lacking() {
 # The rows for a check that failed which the system cannot go on without, whose names are "$1" (ADR-0013, TASKS items
 # 338 and 374).
 refusing() {
-    say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $1. So it stopped." \
-        "Please keep @LOG@ and report it. START-HERE.txt says how."
+    say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $1. So it stopped."
+    advice "Please keep @LOG@ and report it. START-HERE.txt says how."
 }
 # For whoever left a start that had not finished: whether something went wrong, and what to keep then.
 unfinished() {
@@ -393,8 +407,8 @@ unfinished() {
         # the place of the three below, and the first of them begins as the start that ended early does.
         lead "$1"
         say "$ended Its record, @LOG@, says \"@TIMER_WORDS@\"." \
-            "That can happen when your computer is slow or has too much else to do." \
-            "Close other programs and try again: each start is a new one." \
+            "That can happen when your computer is slow or has too much else to do."
+        advice "Close other programs and try again: each start is a new one." \
             "If it happens again, please keep @LOG@ and report it. START-HERE.txt says how."
         return
     fi
@@ -422,14 +436,7 @@ unfinished() {
             ;;
         *) say "$ended Its record," "@LOG@, says it had too little memory." ;;
         esac
-        # With the memory that this file gives, that is a fault of the system's.
-        if [ "$given" = @GIVEN_MIB@ ]; then
-            say "The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep" \
-                "@LOG@ and report it, with your QEMU's version, $version." \
-                "START-HERE.txt says how."
-        else
-            given_row
-        fi
+        enough
         return
     fi
     # The other lines after which the system or its loader stops, each with rows of its own in place of the three below
@@ -468,7 +475,7 @@ unfinished() {
         lead "$1"
         say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
         if recorded '@PANIC@'; then said '@PANIC@' panic; else said '@EXCEPTION@' before '@EXCEPTION_NAMED@'; fi
-        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
     fi
     # A halt on an error in its own code that has no place to name, such as a kernel that did not start on its boot flow
@@ -478,7 +485,7 @@ unfinished() {
         lead "$1"
         say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
         said "$line" line
-        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
     done
     # The memory map and the start-up information that the loader handed it, which it could not use.
@@ -487,14 +494,14 @@ unfinished() {
         lead "$1"
         say "${ended%.}: it could not use what its loader" "handed it. Its record, @LOG@, says:"
         said "$line" line
-        say "Please keep @LOG@ and report it, with your QEMU's version, $version. START-HERE.txt says how."
-        given_row
+        advice "Please keep @LOG@ and report it, with your QEMU's version, $version. START-HERE.txt says how."
         return
     done
     if recorded '@REJECTED@'; then
         lead "$1"
-        say "It ended before @NAME@ had started: its loader refused the kernel" \
-            "it was given. Unpack the ZIP file again." \
+        say "It ended before @NAME@ had started: its loader refused the kernel"
+        ! changed || say "it was given."
+        advice "it was given. Unpack the ZIP file again." \
             "If it ends so again, please report it. START-HERE.txt says how."
         return
     fi
@@ -503,11 +510,38 @@ unfinished() {
         say "It ended before @NAME@ had started: its loader stopped on an error in its own" \
             "code. Its record, @LOG@, says:"
         said '@LOADER_PANIC@' panic
-        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it. START-HERE.txt says how."
+        return
+    fi
+    # The loader could not get memory for the kernel or for what it hands it, and ended the start (TASKS item 424). Its
+    # line has no first word here, and is said as the last line below is. "@NO_MEMORY@" alone is no such line.
+    last=$(LC_ALL=C awk -v width=@FAULT_WIDTH@ -v loader='@LOADER_PREFIX@' '
+        index($0, loader) == 1 {
+            line = substr($0, length(loader) + 1)
+            sub(/\r$/, "", line)
+            if (index(line, "@NOT_ALLOCATED@") != 1 &&
+                !(index(line, "@NOT_READ@") == 1 && index(line, "@NO_MEMORY@"))) next
+            gsub(/[^ -~]/, "?", line)
+            if (length(line) > width) line = substr(line, 1, width - 3) "..."
+            print "  " line
+            exit
+        }' @LOG@ 2>/dev/null)
+    if [ -n "$last" ]; then
+        lead "$1"
+        say "It ended before @NAME@ had started: its loader could not" \
+            "get the memory it needs. Its record, @LOG@, says:" "$last"
+        enough
         return
     fi
     if [ -n "${silent:-}" ]; then
         lead "$1"
+        if [ ! -s @LOG@ ]; then
+            say "${ended%.}: it wrote no record in" "@QUIET_WORDS@, so the start file ended it."
+            advice "Please try again: each start is a new one." \
+                "If it happens again, please report it, with your QEMU's version, $version." \
+                "START-HERE.txt says how."
+            return
+        fi
         # The last line of the system's or its loader's own in the record, whole with its first word, two spaces in, as
         # printable ASCII and cut to @FAULT_WIDTH@ characters with "..." (TASKS item 374), so that a stop without its
         # own rows does not end bare.
@@ -523,15 +557,17 @@ unfinished() {
         if [ -n "$last" ]; then
             say "${ended%.}: nothing new came in its record," \
                 "@LOG@, for @QUIET_WORDS@, so the start file ended it." \
-                "The last line it wrote there was:" "$last" \
-                "Please keep @LOG@, which says how far it came, and try" \
+                "The last line it wrote there was:" "$last"
+            advice "Please keep @LOG@, which says how far it came, and try" \
                 "again: each start is a new one." \
                 "If it happens again, please report it. START-HERE.txt says how."
         else
-            say "${ended%.}: nothing new came in its record," \
-                "@LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@," \
-                "which says how far it came, and try again: each start is a new one." \
-                "If it happens again, please report it. START-HERE.txt says how."
+            # The record has lines of the firmware's alone, or of nobody that is ours. None of them is said here.
+            say "It ended before @NAME@ had started: QEMU's firmware never" \
+                "started it. Nothing new came for @QUIET_WORDS@, so the start file ended it."
+            advice "Please try again: each start is a new one." \
+                "If it happens again, please keep @LOG@ and report it, with your" \
+                "QEMU's version, $version. START-HERE.txt says how."
         fi
         return
     fi
@@ -540,8 +576,8 @@ unfinished() {
         say "" "$1" "It had not finished. Its record, @LOG@, says how far it came."
         return
     fi
-    say "" "$1" \
-        "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given" \
+    say "" "$1"
+    advice "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given" \
         "way to small technical lines? Then please keep @LOG@, which says how" \
         "far it came, and try again: each start is a new one."
 }

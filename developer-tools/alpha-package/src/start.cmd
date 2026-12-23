@@ -304,10 +304,12 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@ >nul 2>nul && goto unusable
 "%system%\findstr.exe" /l /c:"@REJECTED@" @LOG@ >nul 2>nul && goto rejected
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked
+"%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@ >nul 2>nul && goto no_memory
 if not defined interrupted if exist run\quiet goto quiet
 if defined interrupted goto stopped_early
 echo(
 echo It ended before @NAME@ had finished.
+if defined changed goto changed_rows
 echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given
 echo way to small technical lines? Then please keep @LOG@, which says how
 echo far it came, and try again: each start is a new one.
@@ -338,6 +340,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
 echo says the processor it was given lacks what @NAME@ needs:!lacks!.
 endlocal
+if defined changed goto changed_rows
 echo It was given QEMU's software processor, which should have all that @NAME@
 echo needs. Please keep @LOG@ and report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
@@ -371,6 +374,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
 echo says what failed that it cannot go on without: !checks!. So it stopped.
 endlocal
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :panicked
@@ -378,6 +382,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :panic_row "@PANIC@"
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :excepted
@@ -385,6 +390,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :named_exception
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 rem A halt on an error in its own code that has no place to name, such as a kernel that did not start on its boot flow
@@ -396,6 +402,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :row
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :unusable
@@ -405,12 +412,14 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it could not use what its loader
 echo handed it. Its record, @LOG@, says:
 call :row
-echo Please keep @LOG@ and report it, with your QEMU's version, %version%. START-HERE.txt says how.
 if defined changed goto changed_rows
+echo Please keep @LOG@ and report it, with your QEMU's version, %version%. START-HERE.txt says how.
 goto told_early
 :rejected
 if not defined interrupted echo(
 echo It ended before @NAME@ had started: its loader refused the kernel
+if defined changed echo it was given.
+if defined changed goto changed_rows
 echo it was given. Unpack the ZIP file again.
 echo If it ends so again, please report it. START-HERE.txt says how.
 goto told_early
@@ -419,17 +428,33 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had started: its loader stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :panic_row "@LOADER_PANIC@"
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
+rem The loader could not get memory for the kernel or for what it hands it, and ended the start (TASKS item 424). Only
+rem its line that says so counts: the firmware's word for it alone is in lines after which the loader goes on.
+:no_memory
+set "line="
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@^"') do if not defined line set "line=%%r"
+if not defined interrupted echo(
+echo It ended before @NAME@ had started: its loader could not
+echo get the memory it needs. Its record, @LOG@, says:
+call :row
+goto enough
 rem The record stayed the same for the bound. Its last line of the system's or its loader's own is said whole, two
 rem spaces in and cut to @FAULT_WIDTH@ characters with "...", so that a stop without its own rows does not end bare
-rem (TASKS item 374).
+rem (TASKS item 374). Where none is there, only the firmware wrote, and none of its lines is said here; and a record
+rem with nothing in it, or none at all, has rows of its own (TASKS item 424).
 :quiet
+if not defined interrupted echo(
+set "size="
+for %%f in (@LOG@) do set "size=%%~zf"
+if not defined size goto no_record
+if "%size%"=="0" goto no_record
 set "last="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
-if not defined interrupted echo(
+if not defined last goto never_started
 echo It ended before @NAME@ had finished: nothing new came in its record,
-if not defined last goto quiet_bare
 echo @LOG@, for @QUIET_WORDS@, so the start file ended it.
 echo The last line it wrote there was:
 setlocal EnableDelayedExpansion
@@ -437,14 +462,26 @@ call :printable last @FAULT_WIDTH@
 if not "!last:~@FAULT_WIDTH@!"=="" set "last=!last:~0,@FAULT_CUT@!..."
 echo(  !last!
 endlocal
+if defined changed goto changed_rows
 echo Please keep @LOG@, which says how far it came, and try
 echo again: each start is a new one.
 echo If it happens again, please report it. START-HERE.txt says how.
 goto told_early
-:quiet_bare
-echo @LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@,
-echo which says how far it came, and try again: each start is a new one.
-echo If it happens again, please report it. START-HERE.txt says how.
+:never_started
+echo It ended before @NAME@ had started: QEMU's firmware never
+echo started it. Nothing new came for @QUIET_WORDS@, so the start file ended it.
+if defined changed goto changed_rows
+echo Please try again: each start is a new one.
+echo If it happens again, please keep @LOG@ and report it, with your
+echo QEMU's version, %version%. START-HERE.txt says how.
+goto told_early
+:no_record
+echo It ended before @NAME@ had finished: it wrote no record in
+echo @QUIET_WORDS@, so the start file ended it.
+if defined changed goto changed_rows
+echo Please try again: each start is a new one.
+echo If it happens again, please report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
 :told_early
 if "%window%"=="yes" set "status=0"
 exit /b
@@ -453,6 +490,7 @@ rem The system refused its timer, which a busy or slow computer can make it do (
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@, says "@TIMER_WORDS@".
 echo That can happen when your computer is slow or has too much else to do.
+if defined changed goto changed_rows
 echo Close other programs and try again: each start is a new one.
 echo If it happens again, please keep @LOG@ and report it. START-HERE.txt says how.
 if "%window%"=="yes" set "status=0"
@@ -481,6 +519,7 @@ if "%form%"=="free" echo began, where they need !need! MiB.
 if not defined form echo @LOG@, says it had too little memory.
 endlocal
 rem With the memory that this file gives, that is a fault of the system's. Nothing, where it cannot tell how much it gave.
+:enough
 if not defined given goto told_early
 if defined changed goto changed_rows
 echo The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep

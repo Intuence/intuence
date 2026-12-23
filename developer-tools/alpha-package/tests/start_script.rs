@@ -86,6 +86,24 @@ fn given_rows(mib: u32) -> String {
          from the start file, unchanged.\n"
     )
 }
+/// The rows of a start whose loader could not get memory, by its own line `said` (TASKS item 424).
+fn loader_memory_rows(said: &str) -> String {
+    format!(
+        "It ended before The System had started: its loader could not\n\
+         get the memory it needs. Its record, intuence-log.txt, says:\n\
+         \x20 {said}\n"
+    )
+}
+/// The rows of a start without a window in whose record nothing of the system's or its loader's had come (TASKS item 424).
+const NEVER_STARTED_ROWS: &str = "\
+It ended before The System had started: QEMU's firmware never
+started it. Nothing new came for 2 minutes, so the start file ended it.
+";
+/// The same where nothing at all had come.
+const NO_RECORD_ROWS: &str = "\
+It ended before The System had finished: it wrote no record in
+2 minutes, so the start file ended it.
+";
 /// The lines after which the system or its loader never goes on, in the kernel's and the loader's own words (TASKS
 /// item 338).
 const STOPS: Stops = Stops {
@@ -2371,8 +2389,8 @@ fn too_little_memory_is_told_of_in_place_of_the_rows_for_a_start_that_ended_earl
         (
             &["a: first", NO_REGION],
             256,
-            format!("{map_rows}{}", given_rows(256)),
-            &["too little memory", "should be enough"],
+            format!("{}{}", what_happened(&map_rows), given_rows(256)),
+            &["too little memory", "should be enough", "report it"],
         ),
         (
             &["a: first", begins],
@@ -2454,6 +2472,233 @@ fn the_figures_of_too_little_memory_are_the_first_line_s_and_only_where_it_is_wh
     });
 }
 
+/// TASKS item 424: a start without a window whose loader could not get memory says so with the loader's own line, in place
+/// of the rows for a record that went quiet. Only a line of the loader's that says it ended the start is one: a file that
+/// could not be read for another reason is none, and neither is the line after which the loader goes on, though it can hold
+/// the firmware's same word. A record with nothing at all has rows of its own.
+#[test]
+fn a_loader_without_memory_is_told_of_by_its_own_line_and_no_other() {
+    let read = r"cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_OUT_OF_RESOURCES";
+    let not_found = r"intuence-boot: cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_NOT_FOUND";
+    let goes_on = "intuence-boot: no program: EFI_OUT_OF_RESOURCES: no memory for its page hashes: cannot allocate 1 pages";
+    let quiet = |last: &str| {
+        format!(
+            "It ended before The System had finished: nothing new came in its record,\n\
+             intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+             The last line it wrote there was:\n\
+             \x20 {last}\n\
+             Please keep intuence-log.txt, which says how far it came, and try\n\
+             again: each start is a new one.\n\
+             If it happens again, please report it. START-HERE.txt says how.\n"
+        )
+    };
+    let loader = |said: &str| format!("{}{ENOUGH_ROWS}", loader_memory_rows(said));
+    let long = format!("cannot allocate {} pages for the kernel", "1".repeat(80));
+    let cases: Vec<(&str, Vec<String>, String)> = vec![
+        (
+            "pages",
+            vec!["intuence-boot: cannot allocate 1738 pages for the kernel".into()],
+            loader("cannot allocate 1738 pages for the kernel"),
+        ),
+        ("read", vec![format!("intuence-boot: {read}")], loader(read)),
+        (
+            "long",
+            vec![format!("intuence-boot: {long}")],
+            loader(&format!("{}...", &long[..FAULT_WIDTH - 3])),
+        ),
+        ("not-found", vec![not_found.into()], quiet(not_found)),
+        (
+            "goes-on",
+            vec![goes_on.into()],
+            quiet(&format!("{}...", &goes_on[..FAULT_WIDTH - 3])),
+        ),
+    ];
+    in_each_shell_at_once("loader-memory", |tester| {
+        std::thread::scope(|scope| {
+            for (name, lines, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("loader-{name}"), tester.shell);
+                    tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+                    let mut all = vec!["BdsDxe: loading Boot0001", "intuence-boot: firmware"];
+                    all.extend(lines.iter().map(String::as_str));
+                    all.push("BdsDxe: failed to start Boot0001");
+                    tester.has_qemu(&halts_after(&all, &tester.pid()), "none");
+                    let ended = tester
+                        .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+                    assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
+                    let rows = format!("\n\n{rows}");
+                    assert!(ended.said.ends_with(&rows), "{name}: {}", ended.said);
+                });
+            }
+        });
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        let nothing = format!(
+            ": >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+            tester.pid().display()
+        );
+        tester.has_qemu(&nothing, "none");
+        let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+        assert_eq!(ended.status, Some(1), "{}", ended.said);
+        let rows = format!(
+            "\n\n{NO_RECORD_ROWS}\
+             Please try again: each start is a new one.\n\
+             If it happens again, please report it, with your QEMU's version, 9.0.4.\n\
+             START-HERE.txt says how.\n"
+        );
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        // A start whose record has such a line of the loader's, and which finished, gives its result alone.
+        tester.has_qemu(&FINISHES.replace("a: first", goes_on), "none");
+        let ended = tester.starts(&["--headless"]);
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
+        ended.said_all(&[ITS_RESULT]);
+        assert!(
+            !ended.said.contains("its loader could not"),
+            "{}",
+            ended.said
+        );
+    });
+}
+
+/// TASKS item 424: where the start file was changed to give other memory, every ending without a result says what
+/// happened, and then only how much it was started with and to start it again unchanged. Nobody is asked to report a
+/// package that was changed, or to try anything else. A start with a result is told of as any other.
+#[test]
+fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
+    let line = |text: &str| text.to_string();
+    let cases: Vec<(&str, Vec<String>, String)> = vec![
+        ("nothing", vec![], NO_RECORD_ROWS.into()),
+        (
+            "firmware",
+            vec![line("BdsDxe: failed to load Boot0002: Not Found")],
+            NEVER_STARTED_ROWS.into(),
+        ),
+        (
+            "quiet",
+            vec![line("intuence-kernel: begins: memory objects")],
+            line(
+                "It ended before The System had finished: nothing new came in its record,\nintuence-log.txt, for 2 minutes, so the start file ended it.\nThe last line it wrote there was:\n  intuence-kernel: begins: memory objects\n",
+            ),
+        ),
+        (
+            "loader-memory",
+            vec![line(
+                "intuence-boot: cannot allocate 1738 pages for the kernel",
+            )],
+            loader_memory_rows("cannot allocate 1738 pages for the kernel"),
+        ),
+        (
+            "timer",
+            vec![
+                line(REFUSED[0]),
+                line(
+                    "intuence-kernel: boot refused: APIC timer failed; the kernel stops rather than run without it (ADR-0013)",
+                ),
+            ],
+            line(
+                "It ended before The System had finished. Its record, intuence-log.txt, says \"APIC timer is wrong\".\nThat can happen when your computer is slow or has too much else to do.\n",
+            ),
+        ),
+        ("below", vec![line(BELOW)], BELOW_ROWS.into()),
+        (
+            "unisolated",
+            vec![line(UNISOLATED)],
+            what_happened(UNISOLATED_ROWS).into(),
+        ),
+        (
+            "panic",
+            vec![
+                line("intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:"),
+                line("boom"),
+            ],
+            what_happened(&fault_rows("panic: boom (at framekernel/src/x.rs:10:5)")).into(),
+        ),
+        (
+            "halted",
+            vec![line(BOOT_FLOW)],
+            what_happened(&fault_rows("the kernel did not start on the boot flow")).into(),
+        ),
+        (
+            "map",
+            vec![line(NO_REGION)],
+            what_happened(&unusable_rows("9.0.4")).into(),
+        ),
+        (
+            "rejected",
+            vec![line("intuence-boot: kernel rejected: bad signature")],
+            line(
+                "It ended before The System had started: its loader refused the kernel\nit was given.\n",
+            ),
+        ),
+        (
+            "loader-panic",
+            vec![
+                line("intuence-boot: panic: panicked at boot/uefi/src/main.rs:1:2:"),
+                line("boom"),
+            ],
+            line(
+                "It ended before The System had started: its loader stopped on an error in its own\ncode. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\n",
+            ),
+        ),
+    ];
+    let changed = |tester: &Tester| {
+        tester.script_says_once("    -m 512M \\\n", "    -m 48M \\\n");
+    };
+    in_each_shell_at_once("changed", |tester| {
+        std::thread::scope(|scope| {
+            for (name, lines, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("changed-{name}"), tester.shell);
+                    tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+                    changed(&tester);
+                    let lines: String = lines
+                        .iter()
+                        .map(|line| format!("printf '%s\\r\\n' '{line}'; "))
+                        .collect();
+                    let machine = format!(
+                        "{{ :; {lines}}} >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+                        tester.pid().display()
+                    );
+                    tester.has_qemu(&machine, "none");
+                    let ended = tester
+                        .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+                    assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
+                    let end = format!("\n\n{rows}{}", given_rows(48));
+                    assert!(ended.said.ends_with(&end), "{name}: {}", ended.said);
+                    for never in ["report it", "Please", "Unpack", "--software"] {
+                        assert!(!rows.contains(never), "{name}: {never}: {rows}");
+                    }
+                });
+            }
+        });
+        // A window that closed, a machine that ended by itself without one, and Control and C in a window.
+        changed(tester);
+        tester.has_qemu(&writes(&["a: first"]), "gtk");
+        for (options, status) in [(&[][..], 0), (&["--headless"], 1)] {
+            let ended = tester.starts(options);
+            assert_eq!(ended.status, Some(status), "{}", ended.said);
+            let rows = format!(
+                "\n\nIt ended before The System had finished.\n{}",
+                given_rows(48)
+            );
+            assert!(ended.said.ends_with(&rows), "{options:?}: {}", ended.said);
+        }
+        tester.has_qemu(&machine(tester, "early"), "gtk");
+        let ended = stopped(tester, &[], "\x03");
+        let rows = format!("\nStopped.\n{}", given_rows(48));
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        // With a result, nothing of it is said.
+        tester.has_qemu(FINISHES, "none");
+        let ended = tester.starts(&["--headless"]);
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
+        ended.said_all(&[ITS_RESULT]);
+        assert!(
+            !ended.said.contains("It was started with"),
+            "{}",
+            ended.said
+        );
+    });
+}
+
 /// What a program in QEMU's place does as a kernel that writes `lines` and then halts, as the system does where it
 /// stops early: it goes on running, as QEMU does (TASKS item 338). Its number is in `pid`.
 fn halts_after(lines: &[&str], pid: &Path) -> String {
@@ -2517,6 +2762,11 @@ fn unusable_rows(version: &str) -> String {
         version,
         "no usable region can hold the 1234-page frame bitmap and table pool",
     )
+}
+/// `rows` without the last one, which says what to do.
+fn what_happened(rows: &str) -> &str {
+    let before = rows.trim_end().rfind('\n').expect("two rows");
+    &rows[..=before]
 }
 /// The rows of a start that ended on a line of [`Stops::unusable`] that the row says as `said`, with this QEMU's
 /// `version`.
@@ -2757,8 +3007,15 @@ fn a_start_whose_record_stays_the_same_ends_by_itself() {
         tester.has_qemu(&halts_after(&["a: first"], &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
         assert_eq!(ended.status, Some(1), "{}", ended.said);
-        let rows = "\nIt ended before The System had finished: nothing new came in its record,\nintuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,\nwhich says how far it came, and try again: each start is a new one.\nIf it happens again, please report it. START-HERE.txt says how.\n";
-        assert!(ended.said.ends_with(rows), "{}", ended.said);
+        let rows = format!(
+            "\n{NEVER_STARTED_ROWS}\
+             Please try again: each start is a new one.\n\
+             If it happens again, please keep intuence-log.txt and report it, with your\n\
+             QEMU's version, 9.0.4. START-HERE.txt says how.\n"
+        );
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        // Lane A's starts say why this row names no memory: the firmware's lines are the same for any reason.
+        assert!(!ended.said.contains("memory"), "{}", ended.said);
         // A line every 2 seconds, for 8, and then the result.
         let pid = tester.pid();
         tester.has_qemu(
@@ -2951,7 +3208,8 @@ fn a_row_has_this_qemu_s_version_and_the_memory_the_start_file_gave() {
         tester.script_says_once("    -m 512M \\\n", "    -m 96M \\\n");
         tester.has_qemu(&halts_after(&[NO_REGION], &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
-        let rows = format!("\n{}{}", unusable_rows("9.0.4"), given_rows(96));
+        let rows = unusable_rows("9.0.4");
+        let rows = format!("\n{}{}", what_happened(&rows), given_rows(96));
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
     });
 }

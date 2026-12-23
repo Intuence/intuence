@@ -296,7 +296,6 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 613 | none | "Publish without them", the owner's answer in the Founder session on 2026-12-22 to "Should three people outside the project try Alpha 1 before you publish it: yes, three first, or publish without them?". For Alpha 1 alone. `docs/ALPHA_PLAN.md`. |
 | 614 | none | "Yes, prepare it", the owner's answer in the Founder session on 2026-12-22, and "Yes, take it out" in the session that built it: an alpha's package no longer says "not for publication". TASKS item 403. |
 | 615 | none | The owner's own words in the Founder session on 2026-12-22: "You can take decisions behalf of me, sometimes other roles/subagents/agents waiting for decisions/confirmation/acceptance." Who decides what, which no row carries. |
-| 616 | none | ADR-0024, text and the first controls: decided by the Founder session on 2026-12-22 under items 440 and 615. Its two licences were the owner's, and item 625 answered them on 2026-12-23. The attorney's questions stay open, by item 628 before the first full release. The rows of §50 and §51 follow with the design record. |
 | 617 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-22: two sentences of `AGENTS.md`. How the project works, which no row carries. |
 | 618 | none | "Yes, merge now", the owner's answer in the Founder session on 2026-12-23: PR 566 merged before its macOS package test had run, and `main`'s own runs at `5067f416` have to be green before Alpha 1 is published. For that pull request alone. |
 | 619 | none | "The lock is on" and "Not outside, can we start blog posts on HN Show and in reddut?", the owner's answers in the Founder session on 2026-12-23: Alpha 1's release is locked, and its SHA-256 stands on GitHub alone. A repository's setting and a way of working, which no row carries. `docs/ALPHA_PLAN.md`. |
@@ -305,10 +304,8 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 622 | none | The owner's own words in the Founder session on 2026-12-23: "Now start Alpha 2 and fix these issues and tests must pass". `docs/ALPHA_PLAN.md`; TASKS items 424 and 425. |
 | 623 | none | "Yes, add the paragraph", the owner's answer in the Founder session on 2026-12-23 to whether the signed tag may be pushed and Alpha 1's page published: public since 08:09 UTC that day, with one more paragraph. A release for testing; no row of §76 changes with it. |
 | 624 | none | "Yes, post it", the owner's answer in the Founder session on 2026-12-23: Alpha 1's announcement goes into the project's Discussions and is pinned there. How the project speaks outside, which no row carries. |
-| 625 | none | "Yes, accept both", the owner's answer in the Founder session on 2026-12-23: the Unicode License v3 for 25 named files of Unicode 18.0.0, and the SIL Open Font License 1.1 for 3 named files of Noto Sans. The rows of §51 follow with ADR-0024. |
 | 626 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-23: one named tool isn't counted in the coverage measurement. How the project tests, which no row carries. TASKS item 416. |
 | 627 | none | "Yes, count it", the owner's answer in the Founder session on 2026-12-23: for Alpha 2 alone, the small-screen half of test D9 counts as passed on a file built for it. TASKS item 425. |
-| 628 | none | "Yes, go ahead", the owner's answer in the Founder session on 2026-12-23: the project writes its own reader for font files from the published descriptions, and asks an attorney before the first full release. The rows of §51 follow with ADR-0024. |
 
 ## Scope changes
 

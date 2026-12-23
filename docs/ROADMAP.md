@@ -515,6 +515,12 @@ These tests need a keyboard and a pointer: ADR-0014 S3 has the GUI take input fr
 |---|---|
 | A22-Am2 | The keys that take the screen back, after a lost byte and without a keyboard loan (ADR-0022 Amendment 2) |
 
+**Thirteen more rows placed here (owner items 616, 625 and 628, 2026-12-23).** Accepted with ADR-0024, text and the first controls. TASKS items 441 and 442 build the first of them; in no exit test, and they change none.
+
+| Rows | Subject |
+|---|---|
+| A24-T1 to A24-T13 | Text and the first controls: where the text engine runs, the font, what a text and a place in it are, the path to pixels, named controls and their keys, units and scales, limits, the thin layer, keyboard layouts, Alpha 2's program, and what programs may rely on (ADR-0024) |
+
 **One more row placed here (item 463, 2026-12-03).** In no exit test, and it changes none.
 
 | Rows | Subject |

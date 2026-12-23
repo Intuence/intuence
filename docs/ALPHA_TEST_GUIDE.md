@@ -191,6 +191,8 @@ With either, the full record calls the result "degraded".
 
 If the first window says under the result that your computer was probably busy or slow, so some checks took longer, you need not report that: it is no fault. If it says so of a start that ended early, close other programs and start it again: each start is a new one. Report it only if it happens again, and keep `intuence-log.txt` for that.
 
+**Some checks have nothing to test here, and still count as passed.** In Alpha 1 these are three of the 87: two are for a keyboard, which this simulated computer does not have, and one is for a signed program, which Alpha 1 does not carry. With QEMU's software processor there is a fourth, for a guard that this processor lacks. A few more can test only a part. `intuence-log.txt` says so for each.
+
 **On a slow computer, or on one that is itself a virtual machine,** three things can come from the computer and not from a fault in the system:
 
 - **"APIC timer is wrong"** in the first window: the system found its timer far too slow each time it measured it, or got no answer from it, and stopped rather than trust it.

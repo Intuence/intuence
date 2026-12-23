@@ -476,7 +476,7 @@ fn watched(
             }
             // The answer, once the start file has asked for Enter in its terminal.
             if let Some(answer) = pending.take() {
-                if std::fs::read_to_string(terminal).is_ok_and(|t| t.contains(QUESTION)) {
+                if std::fs::read_to_string(terminal).is_ok_and(|t| says(&t, QUESTION)) {
                     match answer {
                         Answer::Enter => started.input(b"\n")?,
                         Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
@@ -1094,6 +1094,45 @@ fn count_marks(screen: &Screen) -> usize {
         .sum()
 }
 
+/// The spaces that a row may end or begin with: the start files indent the rows that go on.
+const INDENT: [char; 2] = [' ', '\t'];
+
+/// Whether a start's terminal says `phrase`, whole and inside one message. The start files break
+/// a sentence over as many rows as it needs, so a phrase may go on in the next row
+/// (TASKS item 391). A blank line ends a message, and no phrase is read across it.
+///
+/// A phrase is one line. One with a line break in it could never match, so it is refused.
+pub fn says(terminal: &str, phrase: &str) -> bool {
+    let one_line = !phrase.contains(['\n', '\r']);
+    debug_assert!(one_line, "the phrase {phrase:?} holds a line break");
+    one_line && messages(terminal).iter().any(|m| m.contains(phrase))
+}
+
+/// The messages in a start's terminal, each as one line. Inside a message a line break, with the
+/// spaces and tabs around it, is one space. A row with nothing but spaces and tabs ends the
+/// message before it. Every other character stays as it was printed.
+fn messages(terminal: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut message: Option<String> = None;
+    // `lines` ends a row at "\n" or "\r\n", and at nothing else.
+    for row in terminal.lines() {
+        if row.trim_matches(INDENT).is_empty() {
+            all.extend(message.take());
+            continue;
+        }
+        message = Some(match message {
+            None => row.to_owned(),
+            Some(before) => format!(
+                "{} {}",
+                before.trim_end_matches(INDENT),
+                row.trim_start_matches(INDENT)
+            ),
+        });
+    }
+    all.extend(message);
+    all
+}
+
 /// What a screen that is no page shows, in a few words.
 fn describe(screen: &Screen) -> String {
     let rows: Vec<&String> = screen
@@ -1149,6 +1188,86 @@ mod tests {
         for line in BEFORE_ENTER {
             assert!(document.contains(&format!("`{line}`")), "{line}");
         }
+    }
+
+    /// A sentence of the start files that is longer than a terminal's row.
+    const LONG: &str =
+        "Please leave one out: --full-screen fills the screen, and --headless has no window.";
+
+    #[test]
+    fn a_phrase_within_one_row_is_read() {
+        let terminal = format!("Before.\n\n{LONG}\nAfter.\n");
+        assert!(says(&terminal, LONG));
+        assert!(says(&terminal, "fills the screen"));
+        assert!(!says(&terminal, "fills your screen"));
+        // Letters, case, punctuation and the spaces inside a row stay as they were printed.
+        assert!(!says(&terminal, "Fills the screen"));
+        assert!(!says(&terminal, "fills  the screen"));
+        assert!(!says("", LONG));
+    }
+
+    #[test]
+    fn a_phrase_that_goes_on_in_the_next_row_is_read() {
+        for terminal in [
+            "Please leave one out: --full-screen fills the screen, and --headless\n  has no window.\n",
+            // Two breaks, a space left at a row's end, and a tab before the next row.
+            "Please leave one out: --full-screen fills \n\tthe screen, and --headless\n  has no window.",
+        ] {
+            assert!(!terminal.contains(LONG), "one row would test nothing");
+            assert!(says(terminal, LONG), "{terminal:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_ends_as_windows_ends_it_goes_on_too() {
+        // A start in a terminal of its own ends its rows with "\r\n" as well.
+        let terminal = "Please leave one out: --full-screen fills the screen, and --headless\r\n  has no window.\r\n";
+        assert!(says(terminal, LONG));
+        assert!(!says("Did it end\r\n\r\nby itself", "Did it end by itself"));
+    }
+
+    #[test]
+    fn the_question_is_read_when_its_row_is_broken() {
+        let (first, rest) = QUESTION.split_once(". ").unwrap();
+        let terminal = format!("{}\n{first}.\n  {rest}\n", BEFORE_ENTER[0]);
+        assert!(!terminal.contains(QUESTION), "one row would test nothing");
+        assert!(says(&terminal, QUESTION));
+        assert!(says(&terminal, BEFORE_ENTER[0]));
+        assert!(!says(&terminal, BEFORE_ENTER[1]));
+    }
+
+    #[test]
+    fn other_words_between_a_phrases_words_are_no_match() {
+        for terminal in [
+            "Did it end\n  quickly by itself",
+            "Did it end, quickly, by itself",
+        ] {
+            assert!(!says(terminal, "Did it end by itself"), "{terminal:?}");
+        }
+    }
+
+    #[test]
+    fn no_phrase_is_read_across_a_blank_line() {
+        for terminal in [
+            "Did it end\n\nby itself",
+            "Did it end\n   \n  by itself",
+            "Did it end\n\t\nby itself",
+            "This came in its record. Did it end\n\nby itself, the next message begins.",
+        ] {
+            assert!(!says(terminal, "Did it end by itself"), "{terminal:?}");
+        }
+        assert_eq!(
+            messages("\n One\n  two \n three\n\n \nFour\n\n"),
+            [" One two three", "Four"]
+        );
+        assert!(messages(" \n\n").is_empty());
+    }
+
+    /// A debug build stops at such a phrase and names it. A release build reads nothing in it.
+    #[test]
+    #[cfg_attr(debug_assertions, should_panic(expected = "holds a line break"))]
+    fn a_phrase_with_a_line_break_is_refused() {
+        assert!(!says("Did it end\nby itself", "Did it end\nby itself"));
     }
 
     #[test]

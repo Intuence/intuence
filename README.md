@@ -62,7 +62,7 @@ An alpha is one package that a tester starts. From Alpha 2 on, each adds somethi
 | **4** | Install it onto a virtual disk, and start it from that disk |
 | **5** | Write a few lines, save them, start again and find them |
 
-Alpha 0 was reached on 18 December 2026, and Alpha 1 is being built. The others are planned, and none has a date. No alpha has been published.
+Alpha 0 was reached on 18 December 2026, and Alpha 1 on 23 December 2026. The others are planned, and none has a date. No alpha has been published.
 
 **[Read the alpha plan](docs/ALPHA_PLAN.md)** for what each alpha holds, how it is tested and what it cannot do.
 

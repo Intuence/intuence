@@ -53,6 +53,7 @@ rem hidden. An error in the start is shown.
 set "alone="
 set "status=1"
 set "interrupted="
+set "after="
 3>&2 2>nul (
     9>run\process call :start 2>&3
 )
@@ -247,17 +248,26 @@ echo @NAME@ was tested with QEMU @TESTED@. Yours is %version%.
 exit /b
 :finished
 "%system%\findstr.exe" /l /c:"@LAST_LINE@" @LOG@ >nul 2>nul || goto early
+rem A line after which the system does not go on, in a record that has the checks' last line: it went on after them, and
+rem then a fault stopped it, so its result is not said (TASKS item 428).
+"%system%\findstr.exe" /l @CMD_STOP_LINES@ @LOG@ >nul 2>nul && set "after=yes"
+if defined after goto early
+rem The number of the checks' last line in the record. What stands after it can be a program's in the machine, and is none
+rem of the result (TASKS item 428). So each line below is the first that begins so, and only if it comes before that one.
+set "at="
+for /f "delims=:" %%a in ('^""%system%\findstr.exe" /n /l /c:"@LAST_LINE@" @LOG@^"') do if not defined at set "at=%%a"
+set /a until=at >nul
 rem The result is the last page's own sentence, which says whether a failure is expected. That is the
 rem system's to say and not this file's: it knows more of the machine than the names of the checks.
 set "result="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@RESULT@" @LOG@^"') do set "result=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@RESULT@" @LOG@^"') do if not defined result if %%a lss %until% set "result=%%b"
 set "verdict="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@VERDICT@" @LOG@^"') do set "verdict=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@VERDICT@" @LOG@^"') do if not defined verdict if %%a lss %until% set "verdict=%%b"
 set "parts="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@PARTS@" @LOG@^"') do set "parts=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PARTS@" @LOG@^"') do if not defined parts if %%a lss %until% set "parts=%%b"
 rem The checks that could not be measured, which are not counted as passed (TASKS item 278).
 set "unmeasured="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@UNMEASURED@" @LOG@^"') do set "unmeasured=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNMEASURED@" @LOG@^"') do if not defined unmeasured if %%a lss %until% set "unmeasured=%%b"
 rem The record's text, read above with delayed expansion off, is touched from here to :told only under it, so that
 rem it is never read again as a command, and is said in the printable characters alone (TASKS items 385 and 392).
 setlocal EnableDelayedExpansion
@@ -289,20 +299,25 @@ call :printable unmeasured 8191
 echo(  NOT MEASURED: !unmeasured!
 @CMD_UNMEASURED@
 :measured
-rem The kernel's timer came late, and it went on. That alone is no fault, and it is said only where the
-rem result says that nothing else is one: not under a result that asks for a report, and not under one
-rem that is not whole. What ends as below has nothing left once all up to there is taken away.
+rem Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
+rem other leaves it 1, so one that asks for a report, one that is not whole, none at all, and one that a later system
+rem brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only
+rem under those two. What ends as below has nothing left once all up to there is taken away.
 if not defined result goto told
 if "!result:*@EXPECTED@=!"=="" goto late
 if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
 :late
-"%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul || goto told
+"%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul || goto good
 echo   Your computer was probably busy or slow, so some checks took longer.
 echo   That is no fault.
+:good
+endlocal
+set "status=0"
+goto kept
 :told
 endlocal
+:kept
 echo The full record is in @LOG@, in this folder.
-set "status=0"
 exit /b
 :early
 rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: its own
@@ -312,6 +327,7 @@ for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') d
 if defined given set "given=%given:M=%"
 set "changed="
 if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
+if defined after goto stopped_after
 rem After Ctrl+C without a window, "Stopped." comes first, and the status is 130, as start.sh's (TASKS item 338).
 if defined interrupted set "status=130"
 if defined interrupted echo(
@@ -331,17 +347,51 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked
 "%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@ >nul 2>nul && goto no_memory
 if not defined interrupted if exist run\quiet goto quiet
+rem Whether the record has anything in it, for the rows of a start that somebody left (TASKS item 428).
+set "size="
+for %%f in (@LOG@) do set "size=%%~zf"
+if not defined size set "size=0"
 if defined interrupted goto stopped_early
+if "%window%"=="yes" goto window_closed
 echo(
 echo It ended before @NAME@ had finished.
 if defined changed goto changed_rows
 echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given
 echo way to small technical lines? Then please keep @LOG@, which says how
 echo far it came, and try again: each start is a new one.
-if "%window%"=="yes" set "status=0"
 exit /b
 :stopped_early
-echo It had not finished. Its record, @LOG@, says how far it came.
+if "%size%"=="0" echo It had not finished, and had written no record yet.
+if not "%size%"=="0" echo It had not finished. Its record, @LOG@, says how far it came.
+exit /b
+rem The window is gone, and the record gives no reason. Here alone nothing may be wrong, and the rows say that before they
+rem ask whether something was (TASKS item 428).
+:window_closed
+echo(
+echo There is no result, because the window closed before it came.
+echo If you closed it to leave, nothing is wrong.
+if defined changed goto changed_rows
+if "%size%"=="0" goto closed_unrecorded
+echo Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page
+echo given way to small technical lines? Then please keep @LOG@, which
+echo says how far it came, and try again: each start is a new one.
+echo If that happens again, please report it. START-HERE.txt says how.
+exit /b
+:closed_unrecorded
+if defined changed goto changed_rows
+echo It had written no record yet. If it closed by itself, or had shown nothing
+echo for @QUIET_WORDS@, please start it again: each start is a new one.
+echo If that happens again, please report it. START-HERE.txt says how.
+exit /b
+rem The system finished its checks, went on, and then a fault stopped it. Neither the result nor the stop's own line is
+rem said: nobody should take the first for the outcome, and the person may have typed just before the second.
+:stopped_after
+echo(
+echo @NAME@ finished its checks, and then it stopped by itself.
+echo That is a fault, even if every check passed.
+echo What it said last is at the end of its record, @LOG@.
+if defined changed goto changed_rows
+echo Please keep that file and report it. START-HERE.txt says how.
 exit /b
 rem The processor lacks what the system needs: its names, from the record. Where its loader refused it, before the
 rem system started, the rows are the same (TASKS item 22). Each line is read with delayed expansion off, and its text
@@ -513,7 +563,6 @@ echo Please try again: each start is a new one.
 echo If it happens again, please report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
 :told_early
-if "%window%"=="yes" set "status=0"
 exit /b
 rem The system refused its timer, which a busy or slow computer can make it do (TASKS item 269).
 :refused_timer
@@ -525,7 +574,6 @@ if defined changed goto changed_rows
 echo Close other programs and try again: each start is a new one.
 echo If it happens again, please keep @LOG@ and report it.
 echo START-HERE.txt says how.
-if "%window%"=="yes" set "status=0"
 exit /b
 rem The system had too little memory for its checks, and said so last (TASKS item 264). The first line that begins so
 rem counts, and its words say how early the system stopped: before it knew what it had for its checks, or after (TASKS

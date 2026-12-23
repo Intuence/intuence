@@ -9,6 +9,13 @@ stop() {
     say "" "$@" "" "@NAME@ was not started."
     exit 1
 }
+# Until its machine runs, Ctrl+C, Ctrl+\, a terminal that closes and a program that ends this start all come here. The
+# status 130 is for "Stopped." without a result, and for nothing else (TASKS item 428).
+not_started() {
+    say "" "Stopped. @NAME@ was not started."
+    exit 130
+}
+trap not_started HUP INT QUIT TERM
 
 window=yes
 software=no
@@ -104,7 +111,6 @@ case $other in
 esac
 echo $$ >run/process
 trap 'rm -f run/process' EXIT
-trap 'exit 130' HUP INT QUIT TERM
 
 # QEMU itself.
 qemu=$(command -v qemu-system-x86_64)
@@ -267,17 +273,11 @@ if [ $filled = yes ]; then
         stop "Please start this in Terminal: --full-screen waits until you press Enter there."
     # It hides this window, so how to leave comes first, with the time that a person needs to read it. Nothing of an
     # earlier start has been touched yet.
-    not_started() {
-        say "" "Stopped. @NAME@ was not started."
-        exit 130
-    }
-    trap not_started HUP INT QUIT TERM
     say "" "In full screen, a Mac hides the window's buttons." \
         "To leave, press Command+Tab to come back to this window, and then Control+C." \
         "Press Enter, and it fills your screen. To stop now, press Control+C."
     # An input that ends without Enter is no Enter, and neither is a "no", or a line typed before the question.
     read -r answer && [ -z "$answer" ] || not_started
-    trap 'exit 130' HUP INT QUIT TERM
 fi
 
 # QEMU's own lines name the files that it is given, and where its firmware lies can hold the person's name. So every file
@@ -584,15 +584,52 @@ unfinished() {
         fi
         return
     fi
-    # Ctrl+C without a window: the person chose to leave, and saw no dots or page to ask about.
-    if [ "$1" = Stopped. ] && [ $window = no ]; then
-        say "" "$1" "It had not finished. Its record, @LOG@, says how far it came."
-        return
-    fi
-    say "" "$1"
-    advice "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given" \
-        "way to small technical lines? Then please keep @LOG@, which says how" \
-        "far it came, and try again: each start is a new one."
+    # The person chose to leave, or the window is gone, and the record gives no reason. Here alone nothing may be wrong,
+    # and the rows say that before they ask whether something was (TASKS item 428). Without a window the person saw no
+    # dots or page to ask about.
+    case "$window $1" in
+    "no Stopped.")
+        if [ ! -s @LOG@ ]; then
+            say "" "$1" "It had not finished, and had written no record yet."
+        else
+            say "" "$1" "It had not finished. Its record, @LOG@, says how far it came."
+        fi
+        ;;
+    "yes Stopped.")
+        say "" "$1" "There is no result, because you left before it came." \
+            "If you only wanted to leave, nothing is wrong."
+        if [ ! -s @LOG@ ]; then
+            advice "It had written no record yet. If it had shown nothing for @QUIET_WORDS@," \
+                "please start it again: each start is a new one." \
+                "If that happens again, please report it. START-HERE.txt says how."
+        else
+            advice "Had no new dot come for @QUIET_WORDS@, or had its page given way to small" \
+                "technical lines? Then please keep @LOG@, which says how far it" \
+                "came, and try again: each start is a new one." \
+                "If that happens again, please report it. START-HERE.txt says how."
+        fi
+        ;;
+    "yes "*)
+        say "" "There is no result, because the window closed before it came." \
+            "If you closed it to leave, nothing is wrong."
+        if [ ! -s @LOG@ ]; then
+            advice "It had written no record yet. If it closed by itself, or had shown nothing" \
+                "for @QUIET_WORDS@, please start it again: each start is a new one." \
+                "If that happens again, please report it. START-HERE.txt says how."
+        else
+            advice "Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page" \
+                "given way to small technical lines? Then please keep @LOG@, which" \
+                "says how far it came, and try again: each start is a new one." \
+                "If that happens again, please report it. START-HERE.txt says how."
+        fi
+        ;;
+    *)
+        say "" "$1"
+        advice "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given" \
+            "way to small technical lines? Then please keep @LOG@, which says how" \
+            "far it came, and try again: each start is a new one."
+        ;;
+    esac
 }
 # QEMU is begun by a shell that writes its own number into run/machine and then becomes QEMU. So the number is there
 # before QEMU runs, even if this start file is killed in that moment (TASKS item 424). The file was made empty above, so
@@ -730,30 +767,53 @@ if [ $status != 0 ]; then
     exit 1
 fi
 if finished; then
-    said_after() { plain @LOG@ | LC_ALL=C sed -n "s/^$1//p" | tail -n 1; }
+    # A line after which the system does not go on, in a record that has the checks' last line: it went on after them, and
+    # then a fault stopped it. Nobody should take the result for the outcome, so it is not said. Nor is the stop's own
+    # line: the person may have typed just before, and people copy these rows into public reports (TASKS item 428).
+    if stopped; then
+        say "" "@NAME@ finished its checks, and then it stopped by itself." \
+            "That is a fault, even if every check passed." \
+            "What it said last is at the end of its record, @LOG@."
+        advice "Please keep that file and report it. START-HERE.txt says how."
+        exit 1
+    fi
+    # What follows "$1" in the first line of the record that begins with it, before the checks' last line. What stands
+    # after that line can be a program's in the machine, and is none of the result (TASKS item 428).
+    said_before() {
+        plain @LOG@ | LC_ALL=C awk -v begins="$1" -v last='@LAST_LINE@' '
+            index($0, last) { exit }
+            index($0, begins) == 1 {
+                print substr($0, length(begins) + 1)
+                exit
+            }'
+    }
     # The result is the last page's own sentence, which says whether a failure is expected. That is the system's
     # to say and not this file's: it knows more of the machine than the names of the checks.
-    result=$(said_after '@RESULT@')
-    verdict=$(said_after '@VERDICT@' | sed 's/ proofs / checks /')
+    result=$(said_before '@RESULT@')
+    verdict=$(said_before '@VERDICT@' | sed 's/ proofs / checks /')
     say "" "@NAME@ started, checked itself and finished. Its result:" "  ${result:-$verdict}"
     failed=${verdict#*; failed: }
     [ -z "$result" ] || [ "$failed" = "$verdict" ] || say "  FAILED: $failed"
-    parts=$(said_after '@PARTS@')
+    parts=$(said_before '@PARTS@')
     [ -z "$parts" ] || say "  Did not work, or was not tested: $parts"
     # The checks that could not be measured, which are not counted as passed (TASKS item 278).
-    unmeasured=$(said_after '@UNMEASURED@')
+    unmeasured=$(said_before '@UNMEASURED@')
     [ -z "$unmeasured" ] || say "  NOT MEASURED: $unmeasured" @UNMEASURED_SAY@
-    # The kernel's timer came late, and it went on. That alone is no fault, and it is said only where the result says
-    # that nothing else is one: not under a result that asks for a report, and not under one that is not whole.
+    # Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
+    # other gives 1, so one that asks for a report, one that is not whole, none at all, and one that a later system brings
+    # (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only under
+    # those two.
+    status=1
     case $result in
     '@PASSED@' | *'@EXPECTED@')
+        status=0
         ! recorded '@LATE@' ||
             say "  Your computer was probably busy or slow, so some checks took longer." \
                 "  That is no fault."
         ;;
     esac
     say "The full record is in @LOG@, in this folder."
-    exit 0
+    exit $status
 fi
 unfinished "It ended before @NAME@ had finished."
-[ $window = yes ] || exit 1
+exit 1

@@ -999,8 +999,8 @@ goto stopped
             "/c:\"The parts: \" intuence-log.txt",
             "if defined parts set \"parts=!parts:~11!\"\ncall :printable parts 8191\nif defined parts echo(  Did not work, or was not tested: !parts!\n",
             "if not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
-            "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto told\necho   Your computer ",
-            "\n:told\nendlocal\necho The full record is in ",
+            "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto good\necho   Your computer ",
+            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\necho The full record is in ",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1008,7 +1008,7 @@ goto stopped
         }
         let script = text("start.sh");
         assert!(script.contains(
-            "    case $result in\n    'All passed.' | *'as expected.')\n        ! recorded 'came late' ||\n"
+            "    status=1\n    case $result in\n    'All passed.' | *'as expected.')\n        status=0\n        ! recorded 'came late' ||\n"
         ));
     }
 
@@ -1031,7 +1031,7 @@ goto stopped
         let script = text("start.sh");
         let order = [
             "say \"  Did not work, or was not tested: $parts\"\n",
-            "    unmeasured=$(said_after 'kernel: not measured: ')\n    [ -z \"$unmeasured\" ] || say \"  NOT MEASURED: $unmeasured\" '    It was not measured.' '    Try it'\\''s 100% again.'\n",
+            "    unmeasured=$(said_before 'kernel: not measured: ')\n    [ -z \"$unmeasured\" ] || say \"  NOT MEASURED: $unmeasured\" '    It was not measured.' '    Try it'\\''s 100% again.'\n",
             "    case $result in\n",
         ];
         let mut rest = script.as_str();
@@ -1058,7 +1058,7 @@ goto stopped
             // Too little memory's branch (TASKS item 264) comes next, then the other stop lines' (TASKS item 338), then
             // the start that ended early.
             "\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
-            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
+            "\nif defined interrupted goto stopped_early\nif \"%window%\"==\"yes\" goto window_closed\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:refused_timer\nif not defined interrupted echo(\n",
         ];
         let mut rest = windows.as_str();
@@ -1108,7 +1108,7 @@ goto stopped
             "\n:early\n",
             "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
             "&& goto refused_timer\n\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
-            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
+            "\nif defined interrupted goto stopped_early\nif \"%window%\"==\"yes\" goto window_closed\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:too_little\n",
         ];
         let mut rest = windows.as_str();
@@ -1318,9 +1318,15 @@ goto stopped
                 asked = false;
             }
             asked |= line == "if defined changed goto changed_rows";
-            let advises = ["lease ", "try again", "Unpack", "Did it end by itself"]
-                .iter()
-                .any(|word| line.contains(word));
+            let advises = [
+                "lease ",
+                "try again",
+                "Unpack",
+                "Did it end by itself",
+                "Did it close by itself",
+            ]
+            .iter()
+            .any(|word| line.contains(word));
             if line.starts_with("echo ") && advises {
                 rows += 1;
                 if !asked {
@@ -1343,6 +1349,18 @@ goto stopped
             &[
                 ("the timer's rows", unasked("echo Close other programs")),
                 ("any other ending", unasked("echo Did it end by itself")),
+                (
+                    "a window that is gone",
+                    unasked("if \"%size%\"==\"0\" goto closed_unrecorded"),
+                ),
+                (
+                    "a window that is gone, without a record",
+                    unasked("echo It had written no record yet. If it closed"),
+                ),
+                (
+                    "a system that stopped after its checks",
+                    unasked("echo Please keep that file and report it."),
+                ),
                 (
                     "the firmware's",
                     unasked(
@@ -1898,7 +1916,7 @@ goto stopped
     #[test]
     fn no_record_text_is_percent_expanded() {
         let template = include_str!("start.cmd");
-        let read = "do set \"verdict=%%r\"";
+        let read = "set \"verdict=%%b\"";
         assert_eq!(template.matches(read).count(), 1);
         let planted_lines: Vec<&str> = SECOND_VARIABLES
             .into_iter()
@@ -2195,6 +2213,223 @@ goto stopped
             assert_ne!(*copy, script, "{what}: the plant changed nothing");
             assert!(check(copy).is_err(), "the control missed {what}");
         }
+    }
+
+    /// Where `piece` stands in `script`, which must have it once.
+    fn once(script: &str, piece: &str) -> Result<usize, String> {
+        match script.matches(piece).count() {
+            1 => Ok(script.find(piece).unwrap_or_default()),
+            other => Err(format!("{piece:?} is there {other} times, and not once")),
+        }
+    }
+
+    /// TASKS item 428: which endings of `start.cmd` give 0. The status is 1 from a start's beginning on. It becomes 0 at one
+    /// place, behind the question whether the result is one of the two good ones, and 130 at one, after Ctrl+C without a
+    /// result. So a window that is gone, a result that asks for a report and one that nobody knows here all give 1.
+    fn only_a_good_result_gives_0(script: &str) -> Result<(), String> {
+        for piece in [
+            "set \"status=0\"",
+            "set \"status=130\"",
+            "goto good\n",
+            "goto kept\n",
+            "\nset \"alone=\"\nset \"status=1\"\nset \"interrupted=\"\nset \"after=\"\n",
+            "\nif not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
+            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\necho The full record is in intuence-log.txt, in this folder.\nexit /b\n:early\n",
+            "\nif defined interrupted set \"status=130\"\n",
+        ] {
+            once(script, piece)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_gives_0_for_a_good_result_alone() {
+        holds_and_catches(
+            only_a_good_result_gives_0,
+            &[
+                (
+                    "0 for every result",
+                    planted(
+                        "\n:told\nendlocal\n",
+                        "\n:told\nendlocal\nset \"status=0\"\n",
+                    ),
+                ),
+                (
+                    "0 for a result that nobody knows here",
+                    planted("if not \"!result:~12!\"==\"All passed.\" goto told\n", ""),
+                ),
+                (
+                    "0 for a window without a result",
+                    planted(
+                        "\n:told_early\n",
+                        "\n:told_early\nif \"%window%\"==\"yes\" set \"status=0\"\n",
+                    ),
+                ),
+                (
+                    "1 for a good result without a late timer",
+                    planted(" >nul 2>nul || goto good\n", " >nul 2>nul || goto told\n"),
+                ),
+                (
+                    "130 after a result",
+                    planted(
+                        "\n:kept\n",
+                        "\n:kept\nif defined interrupted set \"status=130\"\n",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 428: what `start.cmd` says of a finished start comes from before the checks' last line, and each part of
+    /// it is the first line that begins so. What stands after that line can be a program's in the machine.
+    fn the_result_is_from_before_the_last_line(script: &str) -> Result<(), String> {
+        let mut rest = segment(
+            script,
+            "\n:finished\n",
+            "\nsetlocal EnableDelayedExpansion\n",
+        )?;
+        let until = "\nset \"at=\"\nfor /f \"delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /l /c:\"kernel: the end\" intuence-log.txt^\"') do if not defined at set \"at=%%a\"\nset /a until=at >nul\n";
+        let texts = texts();
+        let parts = [
+            ("result", &texts.result),
+            ("verdict", &texts.verdict),
+            ("parts", &texts.parts),
+            ("unmeasured", &texts.unmeasured),
+        ]
+        .map(|(name, begins)| {
+            format!(
+                "\nset \"{name}=\"\nfor /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"{begins}\" intuence-log.txt^\"') do if not defined {name} if %%a lss %until% set \"{name}=%%b\""
+            )
+        });
+        for piece in [until.to_owned()].into_iter().chain(parts) {
+            once(script, &piece)?;
+            rest = rest
+                .split_once(piece.as_str())
+                .ok_or_else(|| format!("{piece:?} is not in its place"))?
+                .1;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_takes_the_result_from_before_the_last_line() {
+        holds_and_catches(
+            the_result_is_from_before_the_last_line,
+            &[
+                (
+                    "the last line that begins so",
+                    planted("do if not defined result if", "do if"),
+                ),
+                (
+                    "a result after the last line",
+                    planted(
+                        "if not defined result if %%a lss %until% set",
+                        "if not defined result set",
+                    ),
+                ),
+                (
+                    "parts after the last line",
+                    planted(
+                        "if not defined parts if %%a lss %until% set",
+                        "if not defined parts set",
+                    ),
+                ),
+                (
+                    "the last line's words at their last place",
+                    planted("do if not defined at set", "do set"),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 428, the check that the HCI Architect asked for most: "nothing is wrong" never stands where the record
+    /// says why the system stopped. `start.cmd` says it at one place, once every question for a reason has gone its own
+    /// way. A line after which the system does not go on, behind its checks' last line, has rows of its own, without the
+    /// result. And after Ctrl+C a record with nothing in it is said to be so.
+    fn nothing_is_wrong_only_without_a_reason(script: &str) -> Result<(), String> {
+        let stops = texts().stops.all();
+        let after = format!(
+            "\n:finished\n\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul || goto early\n\"%system%\\findstr.exe\" /l {} intuence-log.txt >nul 2>nul && set \"after=yes\"\nif defined after goto early\n",
+            findstr_words(&stops)
+        );
+        if !code_of(script).contains(&after) {
+            return Err("a stop after the checks' last line is not asked for".into());
+        }
+        for piece in [
+            "nothing is wrong",
+            "and then it stopped by itself",
+            "goto stopped_after\n",
+        ] {
+            once(script, piece)?;
+        }
+        let early = once(script, "\n:early\n")?;
+        let gone = once(script, "\nif \"%window%\"==\"yes\" goto window_closed\n")?;
+        let asked = script
+            .get(early..gone)
+            .ok_or("the window is asked for before the reasons")?;
+        for stop in stops
+            .iter()
+            .copied()
+            .chain([": the timer is wrong", "kernel: too little memory: "])
+        {
+            if !asked.contains(&format!(" /c:\"{stop}\"")) {
+                return Err(format!("{stop:?} is not asked for before the window"));
+            }
+        }
+        for way in [
+            "\nif defined after goto stopped_after\n",
+            " goto no_memory\n",
+            "\nif not defined interrupted if exist run\\quiet goto quiet\n",
+        ] {
+            if !asked.contains(way) {
+                return Err(format!("{way:?} does not come before the window"));
+            }
+        }
+        for rows in [
+            "\n:stopped_early\nif \"%size%\"==\"0\" echo It had not finished, and had written no record yet.\nif not \"%size%\"==\"0\" echo It had not finished. Its record, intuence-log.txt, says how far it came.\nexit /b\n",
+            "\n:window_closed\necho(\necho There is no result, because the window closed before it came.\necho If you closed it to leave, nothing is wrong.\nif defined changed goto changed_rows\nif \"%size%\"==\"0\" goto closed_unrecorded\necho Did it close by itself, had no new dot come for 2 minutes, or had its page\necho given way to small technical lines? Then please keep intuence-log.txt, which\necho says how far it came, and try again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
+            "\n:closed_unrecorded\nif defined changed goto changed_rows\necho It had written no record yet. If it closed by itself, or had shown nothing\necho for 2 minutes, please start it again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
+            "\n:stopped_after\necho(\necho The System finished its checks, and then it stopped by itself.\necho That is a fault, even if every check passed.\necho What it said last is at the end of its record, intuence-log.txt.\nif defined changed goto changed_rows\necho Please keep that file and report it. START-HERE.txt says how.\nexit /b\n",
+        ] {
+            once(script, rows)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_says_that_nothing_is_wrong_only_where_the_record_has_no_reason() {
+        let window = "if \"%window%\"==\"yes\" goto window_closed\n";
+        holds_and_catches(
+            nothing_is_wrong_only_without_a_reason,
+            &[
+                (
+                    "the window before the reasons",
+                    planted(window, "").replacen("\n:early\n", &format!("\n:early\n{window}"), 1),
+                ),
+                (
+                    "the calm row in another ending",
+                    planted(
+                        "\n:no_record\n",
+                        "\n:no_record\necho If you closed it to leave, nothing is wrong.\n",
+                    ),
+                ),
+                (
+                    "a result although the system stopped after it",
+                    planted("if defined after goto early\n", ""),
+                ),
+                (
+                    "a stop after the checks taken for one before them",
+                    planted("if defined after goto stopped_after\n", ""),
+                ),
+                (
+                    "a record that is empty, said to be there",
+                    planted(
+                        "\nif not \"%size%\"==\"0\" echo It had not finished. Its",
+                        "\necho It had not finished. Its",
+                    ),
+                ),
+            ],
+        );
     }
 
     /// TASKS item 385: `start.cmd` has the 95 printable characters of ASCII in one variable, set before either half of a

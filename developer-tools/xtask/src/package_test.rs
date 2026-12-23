@@ -664,7 +664,7 @@ fn planted_records() -> Vec<PlantedRecord> {
                 format!("\n  Did not work, or was not tested: {}\n", shown(s)),
                 format!("\n  NOT MEASURED: {}\n", shown(s)),
             ],
-            0,
+            1,
         ),
         planted(
             "2",
@@ -674,7 +674,7 @@ fn planted_records() -> Vec<PlantedRecord> {
                 texts.last_line.clone(),
             ],
             vec![format!("\n  1 of 2 checks passed; {}\n", shown(s))],
-            0,
+            1,
         ),
         planted(
             "3",
@@ -1875,14 +1875,11 @@ impl Tester<'_> {
 
     /// A start that has ended by itself, judged whole.
     fn whole(&self, start: &Start, status: ExitStatus) -> Result<Finished> {
-        let words = start.words();
-        if !status.success() {
-            return Err(format!("the start file ended with {status}"));
-        }
+        let (words, log) = (start.words(), start.log());
+        ended_as_its_result(status, &log)?;
         let (chosen, verdict) = self
             .judge(start)?
             .ok_or("the start file did not say which QEMU and processor it took")?;
-        let log = start.log();
         let scenario = scenario(&self.machine(&chosen), &chosen.version);
         verdict.unwrap_or_else(|| {
             let markers: Vec<&str> = scenario.markers.iter().map(String::as_str).collect();
@@ -2031,10 +2028,8 @@ impl Tester<'_> {
 
         let mut start = self.start(&[])?;
         let judged = start.ends().and_then(|status| {
-            if !status.success() {
-                return Err(format!("the start file ended with {status}"));
-            }
             let (words, log) = (start.words(), start.log());
+            ended_as_its_result(status, &log)?;
             let accel = chosen(&words)
                 .ok_or("the start file did not say which processor it took")?
                 .accel;
@@ -2553,8 +2548,9 @@ impl Tester<'_> {
     /// the loader's two closing lines and none of the firmware's after-return lines, the terminal has none of the
     /// start file's rows yet (the plan's answer Q5 (a)), and two pictures of the screen [`APART`] apart are the same
     /// and of more than one colour. Closing the window, as `quit` on QEMU's monitor does, then gives the processor's
-    /// rows, with nothing left running. The window is QEMU's `-display none`, which a stand-in first in `PATH` gives
-    /// QEMU in place of the one the start file chose ([`stand_in`]), so the case runs where no window can be shown.
+    /// rows and the status 1, with nothing left running, and never says that nothing is wrong (TASKS item 428). The
+    /// window is QEMU's `-display none`, which a stand-in first in `PATH` gives QEMU in place of the one the start file
+    /// chose ([`stand_in`]), so the case runs where no window can be shown.
     #[cfg(unix)]
     fn holds_a_refusal_in_a_window(&self) -> Result {
         // The first of the processor's rows.
@@ -2604,11 +2600,15 @@ impl Tester<'_> {
                 monitor.quit()?;
                 // Then the start file must end, as it does for a person who closes the window, and soon.
                 let status = start.ends_soon("QEMU ended on \"quit\"")?;
-                if status.code() != Some(0) {
+                if status.code() != Some(1) {
                     return Err(format!("it ended with {status} once its window was closed"));
                 }
-                if !start.words().contains(LACKS) {
+                let words = start.words();
+                if !words.contains(LACKS) {
                     return Err("it did not give the processor's rows".into());
+                }
+                if words.contains("nothing is wrong") {
+                    return Err("it said that nothing is wrong, where the loader refused the processor".into());
                 }
                 start.left_nothing("its window was closed")
             });
@@ -2636,7 +2636,7 @@ impl Tester<'_> {
     }
 
     /// TASKS item 424: Ctrl+C in a window, with the real QEMU. Once the record has the system's last line, it ends QEMU, and
-    /// the start gives the record's own result with status 0, without "Stopped." and without calling QEMU's end an error.
+    /// the start gives the record's own result with its status, without "Stopped." and without calling QEMU's end an error.
     /// Where the loader refused the processor, the start says "Stopped." and the processor's rows, with status 130. Each
     /// is the other's control. At a terminal, Ctrl+C reaches the start file and QEMU at once, and QEMU could then end by
     /// itself. Here the signal goes to the start file alone, so QEMU ends only because the start file ends it. The start-file
@@ -3957,6 +3957,20 @@ fn calming(said: &str) -> Vec<&str> {
     said.lines().filter(calms).collect()
 }
 
+/// Fails unless `status`, with which a start ended, is the one of the result in its record `log`: 0 for a good result, and
+/// 1 for any other (TASKS item 428).
+fn ended_as_its_result(status: ExitStatus, log: &str) -> Result {
+    let ended = format!("the start file ended with {status}");
+    let result = alpha::recorded(log).map_err(|e| format!("{ended}: {e}"))?;
+    let wanted = i32::from(!alpha_page::is_good(result));
+    if status.code() == Some(wanted) {
+        return Ok(());
+    }
+    Err(format!(
+        "{ended}, and not with {wanted}, where its result is {result:?}"
+    ))
+}
+
 /// What the start file must say at the end of a start whose record is `log`: the kernel's own result, the checks that
 /// failed and the parts that did not work. A late timer is no fault by itself, and so it must be told of where the
 /// result is a good one, and must not be under any other.
@@ -4894,7 +4908,7 @@ mod tests {
         text: &str,
         remark: &str,
         asks: &str,
-        refused: &[String; 2],
+        refused: &[String],
     ) -> Result<()> {
         let printed: Vec<&str> = text
             .lines()
@@ -4930,8 +4944,12 @@ mod tests {
     /// files can print, one sentence says so (the other line with such a word prints nothing: it asks for the end of a
     /// good result), and they say that one behind the result alone, where it is one of the two good ones (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`). The last page says "expected" in prose only
     /// where its result is one, and elsewhere only as a failed check's mark where the result asks for a report (owner
-    /// item 500). The refused timer's lines (TASKS item 269) are the only others, each one whole line
-    /// matched exactly (owner item 499): in each file, its condition, and the row that quotes the kernel.
+    /// item 500). The refused timer's lines (TASKS item 269) and three rows of TASKS item 428 are the only others, each
+    /// one whole line matched exactly (owner item 499). Of the timer's, each file has its condition, and the row that
+    /// quotes the kernel. Of item 428's, a start without a result says that nothing is wrong to who closed its window or
+    /// left it, at one place, which only a record without a reason comes to
+    /// (`a_window_that_is_gone_says_the_record_s_reason_and_never_that_nothing_is_wrong` in `alpha-package`); and a system
+    /// that stopped after its checks is called a fault.
     #[test]
     fn nobody_who_is_asked_to_report_hears_that_nothing_is_wrong() {
         let texts = package::texts();
@@ -4942,24 +4960,32 @@ mod tests {
         // start.cmd compares the record's text under delayed expansion (TASKS item 392): its guard's per cent form is one
         // of SF-48's sites, which `no_record_text_is_percent_expanded` in alpha-package forbids.
         let cmd_asks = format!("if \"!result:*{expected}=!\"==\"\" goto late");
-        let cmd_refused = [
+        let cmd_refused = vec![
             // A condition that prints nothing.
             format!(
                 "\"%system%\\findstr.exe\" /l /c:\"{wrong}\" {LOG} >nul 2>nul && goto refused_timer"
             ),
             // A quote of the kernel's failure word.
             format!("echo {LOG}, says \"{words}\"."),
+            // A window that is gone, whose record gives no reason, and a system that stopped after its checks.
+            "echo If you closed it to leave, nothing is wrong.".into(),
+            "echo That is a fault, even if every check passed.".into(),
         ];
         for (name, remark, asks, refused) in [
             (
                 "start.sh",
                 "#",
                 format!("'{passed}' | *'{expected}')"),
-                [
+                vec![
                     // A condition that prints nothing.
                     format!("if recorded '{wrong}'; then"),
                     // A quote of the kernel's failure word.
                     format!("say \"$ended Its record,\" \"{LOG}, says \\\"{words}\\\".\" \\"),
+                    // Who left a window whose record gives no reason, or whose window is gone, and a system that
+                    // stopped after its checks.
+                    "\"If you only wanted to leave, nothing is wrong.\"".into(),
+                    "\"If you closed it to leave, nothing is wrong.\"".into(),
+                    "\"That is a fault, even if every check passed.\" \\".into(),
                 ],
             ),
             ("start.cmd", "rem ", cmd_asks.clone(), cmd_refused.clone()),

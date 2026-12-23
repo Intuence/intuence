@@ -116,7 +116,8 @@ pub(crate) fn check() -> Result {
     ] {
         images.push(loader(name, feature)?);
     }
-    let mut failures = Vec::new();
+    // TASKS item 413: what the list's own tables get wrong, a row that nobody has read among it.
+    let mut failures = kernel_stops::table_failures(&kernel_stops::Data::builtin());
     for image in &images {
         let insns = instructions(&image.listing()?);
         let calls = image.calls(&insns);
@@ -165,6 +166,147 @@ pub(crate) fn check() -> Result {
             failures.join("\n  ")
         ))
     }
+}
+
+/// `cargo xtask kernel-stops` (TASKS item 413): the comparison of both kernels with the list of their
+/// stops, by itself, in place of the whole of `check`.
+///
+/// - `--tables <folder>` takes the three tables from that folder, by their names in the tree.
+/// - `--propose <folder>` writes there, into a folder that must not exist yet, the tables as the kernels need
+///   them, a report with each old row beside its new one, and what each kernel says by itself. It
+///   changes nothing in the tree, and marks every row that must be read ([`kernel_stops::MARK`]).
+pub(crate) fn kernel_stops_command(args: &[&str]) -> Result {
+    const USAGE: &str =
+        "usage: cargo xtask kernel-stops [--tables <folder>] [--propose <new folder>]";
+    let (mut tables, mut propose) = (None, None);
+    let mut rest = args.iter();
+    while let Some(option) = rest.next() {
+        let place = match *option {
+            "--tables" => &mut tables,
+            "--propose" => &mut propose,
+            _ => return Err(format!("{USAGE}\nno option `{option}`")),
+        };
+        let folder = rest.next().ok_or(USAGE)?;
+        if place.replace(PathBuf::from(folder)).is_some() {
+            return Err(format!("{USAGE}\n`{option}` twice"));
+        }
+    }
+    let names = kernel_stops::table_names();
+    let given = match &tables {
+        Some(folder) => {
+            let mut texts = Vec::new();
+            for name in names {
+                let path = folder.join(name);
+                texts.push(
+                    std::fs::read_to_string(&path)
+                        .map_err(|e| format!("{}: {e}", path.display()))?,
+                );
+            }
+            Some(texts)
+        }
+        None => None,
+    };
+    let data = match given.as_deref() {
+        Some([stops, sites, digests]) => kernel_stops::Data {
+            stops,
+            sites,
+            digests,
+        },
+        _ => kernel_stops::Data::builtin(),
+    };
+    // Before anything is built, so that a folder that is there already costs no build.
+    if let Some(folder) = &propose {
+        std::fs::create_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    let kernels = [
+        kernel(
+            "the kernel",
+            &crate::build_kernel()?,
+            kernel_stops::Which::Release,
+        )?,
+        kernel(
+            "the alpha's kernel",
+            &alpha_kernel()?,
+            kernel_stops::Which::Alpha,
+        )?,
+    ];
+    let Some(folder) = propose else {
+        let mut failures = kernel_stops::table_failures(&data);
+        for k in &kernels {
+            failures.extend(kernel_stops::judge(
+                &k.image, &k.insns, &k.calls, k.which, &data,
+            ));
+        }
+        if failures.is_empty() {
+            println!("xtask: kernel-stops: both kernels hold the list");
+            return Ok(());
+        }
+        return Err(format!(
+            "the kernels and the list of their stops differ:\n  {}",
+            failures.join("\n  ")
+        ));
+    };
+    let proposal = kernel_stops::propose::propose(&kernels, &data)?;
+    let write = |name: &str, text: &str| {
+        let path = folder.join(name);
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let [stops_name, sites_name, digests_name] = names;
+    write(stops_name, &proposal.stops)?;
+    write(sites_name, &proposal.sites)?;
+    write(digests_name, &proposal.digests)?;
+    write("report.txt", &proposal.report)?;
+    for (k, facts) in kernels.iter().zip(&proposal.facts) {
+        write(&format!("facts-{}.tsv", k.which.name()), facts)?;
+    }
+    if proposal.first != 0 {
+        println!(
+            "xtask: kernel-stops: {} indirect call(s) must be read before the stops can be proposed; {} says which",
+            proposal.first,
+            folder.join("report.txt").display()
+        );
+        return Ok(());
+    }
+    let whole = kernel_stops::Data {
+        stops: &proposal.stops,
+        sites: &proposal.sites,
+        digests: &proposal.digests,
+    };
+    let refused = kernel_stops::propose::refused(&kernels, &whole);
+    if !refused.is_empty() {
+        return Err(format!(
+            "the proposal in {} does not hold beyond its marks. Where its report.txt gives no reason for a line below, that is a fault of this tool:\n  {}",
+            folder.display(),
+            refused.join("\n  ")
+        ));
+    }
+    println!(
+        "xtask: kernel-stops: {} in {}",
+        if proposal.changes {
+            "the proposal is written; every row that differs is marked, and report.txt has them,"
+        } else {
+            "nothing changes; the same tables are"
+        },
+        folder.display()
+    );
+    Ok(())
+}
+
+/// A kernel's ELF, listed and with its calls found.
+fn kernel(
+    what: &str,
+    elf: &Path,
+    which: kernel_stops::Which,
+) -> Result<kernel_stops::propose::Kernel> {
+    let image = Image::elf(what, elf, true)?;
+    let insns = instructions(&image.listing()?);
+    let calls = image.calls(&insns);
+    Ok(kernel_stops::propose::Kernel {
+        image,
+        insns,
+        calls,
+        which,
+    })
 }
 
 /// The alpha's kernel ELF, built as the package builds it.

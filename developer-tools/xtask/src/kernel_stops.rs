@@ -34,11 +34,47 @@
 //!
 //! The reaching definitions behind an `exact` site are not recomputed: they were read once, and
 //! its holder's digest, with its callers' where the reading went through them, holds them.
+//!
+//! # A kernel change, step by step
+//!
+//! `check` refuses a kernel that needs other rows than the tables have. `cargo xtask kernel-stops`
+//! (TASKS item 413, [`propose`]) makes the same comparison alone, in minutes, and writes the rows.
+//! It never changes the tables in the tree.
+//!
+//! 1. **`cargo xtask kernel-stops --propose a`** writes into the new folder `a`: the three tables,
+//!    `report.txt`, and what each kernel says by itself. "Nothing changes" ends it here.
+//! 2. **If it says that calls must be read first,** each of them stands in
+//!    `a/kernel_stops_sites.tsv` with the rule `?`. Read it in the kernel's listing. Write its rule,
+//!    its targets and its reason, and take the mark away. Where a function's body changed, the
+//!    report has its old rows beside today's. They are there for comparison alone, since nothing
+//!    tells which old call is which new one.
+//! 3. **`--tables a --propose b`** goes on from there. A rule can lead to functions that nothing
+//!    reached before, so step 2 can come again.
+//! 4. **Read every row that begins its last column with [`MARK`]**, in all three tables, and write
+//!    what you found there: what changed, and why the class still holds. A stop with the class `?`
+//!    is one that a system call or a fault reaches and that nobody has read. It is `U`, `I` or `NT`
+//!    with its reason, or the kernel has to change. If a program, a device, the network or the
+//!    firmware can set it off, nothing about it goes into a public text before the fix is on
+//!    `main`: report it as `SECURITY.md` says.
+//! 5. **`--tables b`** alone must say that both kernels hold the list. Then the three files replace
+//!    those beside this one, in the commit that changes the kernel, and `check` has the last word.
+//!
+//! Three things to know:
+//!
+//! - **The tool takes no mark away.** A mark says that nobody has read the row since its facts
+//!   changed, and [`table_failures`] refuses it.
+//! - **More can change than you touched.** The compiler can build the callers of a changed function
+//!   anew, with no trace in the source.
+//! - **A tidy report is no proof.** The proposal says what the images show under the list's rules.
+//!   Whether a rule or a reason is right, only its reader can say.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use super::{Call, Image, Insn, Shape, ends_block, u16_at, u32_at, u64_at};
+
+#[path = "kernel_stops_propose.rs"]
+pub(super) mod propose;
 
 /// The list of stops.
 const STOPS: &str = include_str!("kernel_stops.tsv");
@@ -66,6 +102,66 @@ impl Data<'static> {
     }
 }
 
+/// How the last column of a row begins that nobody has read since its facts changed (TASKS item 413).
+/// The tool that proposes rows writes it, and only a person or a session that read the row takes it
+/// away. It is not the word "unread", which reasons of the class `KW` have.
+pub(super) const MARK: &str = "[NOT READ]";
+
+/// Each table's name, its number of columns, and how many of the first ones are a row's key.
+const TABLES: [(&str, usize, usize); 3] = [
+    ("kernel_stops.tsv", 12, 5),
+    ("kernel_stops_sites.tsv", 10, 3),
+    ("kernel_stops_digests.tsv", 5, 2),
+];
+
+/// The three tables' names in the tree: the stops, the indirect sites and the digests.
+pub(super) fn table_names() -> [&'static str; 3] {
+    TABLES.map(|(name, _, _)| name)
+}
+
+impl<'d> Data<'d> {
+    /// The three tables' texts, in [`TABLES`]' order.
+    fn texts(&self) -> [&'d str; 3] {
+        [self.stops, self.sites, self.digests]
+    }
+}
+
+/// What the tables themselves get wrong, before any image is looked at (TASKS item 413): a row with
+/// another number of columns, of a kernel there is not, that stands twice, or that gives no reason,
+/// all of which the walk would skip or take in silence; and a row that still holds [`MARK`].
+pub(super) fn table_failures(data: &Data<'_>) -> Vec<String> {
+    let mut out = Vec::new();
+    for ((name, columns, key), text) in TABLES.into_iter().zip(data.texts()) {
+        let mut seen = BTreeSet::new();
+        for c in rows(text) {
+            let row = c[..key.min(c.len())].join(" ");
+            if c.len() != columns {
+                out.push(format!(
+                    "{name}: a row with {} columns, and not {columns}: {row}",
+                    c.len()
+                ));
+                continue;
+            }
+            // The stops' table has one row for both kernels; the other two name theirs first.
+            if name != TABLES[0].0 && Which::of(c[0]).is_none() {
+                out.push(format!("{name}: no kernel `{}`: {row}", c[0]));
+            }
+            if !seen.insert(c[..key].to_vec()) {
+                out.push(format!("{name}: a row that stands twice: {row}"));
+            }
+            if c[columns - 1].trim().is_empty() {
+                out.push(format!("{name}: a row without a reason: {row}"));
+            }
+            if c.iter().any(|cell| cell.contains(MARK)) {
+                out.push(format!(
+                    "{name}: nobody has read this row since it changed: read it, write the reason, take the mark {MARK} away: {row}"
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// Which kernel image: the list keeps a count and a reach for each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Which {
@@ -74,7 +170,14 @@ pub(super) enum Which {
 }
 
 impl Which {
-    fn name(self) -> &'static str {
+    const ALL: [Self; 2] = [Which::Release, Which::Alpha];
+
+    /// The kernel that a table calls `name`.
+    fn of(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|which| which.name() == name)
+    }
+
+    pub(super) fn name(self) -> &'static str {
         match self {
             Which::Release => "release",
             Which::Alpha => "alpha",
@@ -1563,6 +1666,92 @@ impl Sources {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The facts: what an image says by itself
+// ---------------------------------------------------------------------------------------------
+
+/// A stop's place, and each call there: the function that holds it, and its address.
+#[derive(Clone, Debug)]
+struct StopFact {
+    key: StopKey,
+    calls: Vec<(usize, u64)>,
+}
+
+/// Every place with a located stop, in the image's order. No table is among the arguments (TASKS item
+/// 413), so what `check` and the tool compare with the list comes from the image and the source alone.
+fn stop_facts(m: &Model<'_>, calls: &[Call], sources: &mut Sources) -> Vec<StopFact> {
+    let mut out: Vec<StopFact> = Vec::new();
+    let mut at: HashMap<StopKey, usize> = HashMap::new();
+    for c in calls {
+        let (Some(first), Some((f, _))) = (c.locations.first(), m.image.holder(c.at)) else {
+            continue;
+        };
+        let callee = c.target.and_then(|t| m.image.symbol_at(t)).unwrap_or("?");
+        let (file, text) = sources.line(&first.file, first.line);
+        let key = StopKey {
+            kind: stop_kind(callee),
+            file,
+            text,
+            column: first.column,
+            holder: m.plain_names[f].clone(),
+        };
+        let i = *at.entry(key.clone()).or_insert_with(|| {
+            out.push(StopFact {
+                key,
+                calls: Vec::new(),
+            });
+            out.len() - 1
+        });
+        out[i].calls.push((f, c.at));
+    }
+    out
+}
+
+/// An indirect call or jump, as the list would hold it.
+#[derive(Clone, Debug)]
+struct SiteFact {
+    holder: String,
+    ordinal: usize,
+    text: String,
+    digest: String,
+}
+
+/// All that the tool takes from one image before it looks at a table.
+struct Facts {
+    stops: Vec<StopFact>,
+    /// Every indirect call or jump of every function, whether a root reaches it or not.
+    sites: Vec<SiteFact>,
+    /// Every function with a body: its name and its body's digest.
+    functions: Vec<(String, String)>,
+}
+
+impl Facts {
+    /// The image's own facts, each kind in the image's order. No table is among the arguments.
+    fn of(m: &mut Model<'_>, calls: &[Call]) -> Self {
+        let stops = stop_facts(m, calls, &mut Sources::new());
+        let (mut sites, mut functions) = (Vec::new(), Vec::new());
+        for f in 0..m.names.len() {
+            if m.body(f).is_empty() {
+                continue;
+            }
+            let digest = m.digest(f);
+            let holder = m.plain_names[f].clone();
+            sites.extend(m.sites[f].iter().map(|site| SiteFact {
+                holder: holder.clone(),
+                ordinal: site.ordinal,
+                text: m.site_text(f, site),
+                digest: digest.clone(),
+            }));
+            functions.push((holder, digest));
+        }
+        Self {
+            stops,
+            sites,
+            functions,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The walk
 // ---------------------------------------------------------------------------------------------
 
@@ -1766,6 +1955,14 @@ impl<'a> Walk<'a> {
             kinds.insert("R6bsp");
         }
         kinds
+    }
+
+    /// The kinds of root that reach any of `calls`.
+    fn kinds_of_all(&self, calls: &[(usize, u64)]) -> BTreeSet<&'static str> {
+        calls
+            .iter()
+            .flat_map(|&(f, at)| self.kinds_of(f, at))
+            .collect()
     }
 
     /// The allocation machinery: every function of `alloc` or `core` from which either
@@ -2042,9 +2239,11 @@ pub(super) fn judge(
 ) -> Vec<String> {
     let mut walk = Walk::new(image, insns, calls, which, data);
     for (f, ordinal) in walk.missing.clone() {
+        // With its digest: for a function that the compiler renamed, no other line gives it (TASKS item 413).
+        let digest = walk.m.digest(f);
         let site = &walk.m.sites[f][ordinal];
         let why = format!(
-            "{} site {ordinal} at {:#x} (`{}`) is reached and on no line of the sites' list",
+            "{} site {ordinal} at {:#x} (`{}`) is reached and on no line of the sites' list (digest {digest})",
             walk.m.plain_names[f], site.at, site.text
         );
         walk.fail(why);
@@ -2137,26 +2336,14 @@ pub(super) fn judge(
         edges.len()
     );
     // The stops.
-    let mut sources = Sources::new();
-    let mut counts: BTreeMap<StopKey, (usize, BTreeSet<&'static str>, usize)> = BTreeMap::new();
-    for c in calls {
-        let (Some(first), Some((f, _))) = (c.locations.first(), image.holder(c.at)) else {
-            continue;
-        };
-        let callee = c.target.and_then(|t| image.symbol_at(t)).unwrap_or("?");
-        let (file, text) = sources.line(&first.file, first.line);
-        let key = StopKey {
-            kind: stop_kind(callee),
-            file,
-            text,
-            column: first.column,
-            holder: walk.m.plain_names[f].clone(),
-        };
-        let kinds = walk.kinds_of(f, c.at);
-        let entry = counts.entry(key).or_insert((0, BTreeSet::new(), f));
-        entry.0 += 1;
-        entry.1.extend(kinds);
-    }
+    let counts: BTreeMap<StopKey, (usize, BTreeSet<&'static str>, usize)> =
+        stop_facts(&walk.m, calls, &mut Sources::new())
+            .into_iter()
+            .map(|fact| {
+                let kinds = walk.kinds_of_all(&fact.calls);
+                (fact.key, (fact.calls.len(), kinds, fact.calls[0].0))
+            })
+            .collect();
     let listed = stop_rows(data);
     let slot = which.slot();
     for (key, (n, kinds, f)) in &counts {
@@ -2300,10 +2487,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::super::{Call, Image, Location, Shape, instruction};
-    use super::{Data, Model, Which, escaping, judge};
+    use super::{Data, MARK, Model, Which, escaping, judge, table_failures};
 
     /// The synthetic kernel's functions.
-    const SYMBOLS: &[(u64, &str)] = &[
+    pub(super) const SYMBOLS: &[(u64, &str)] = &[
         (0x1000, "_RNvNtCs1_14intuence_frame3cpu8dispatch"),
         (0x2000, "_RNvNtCs2_11framekernel6kernel11kernel_main"),
         (0x3000, "_RNvNtCs3_11framekernel7syscall3run"),
@@ -2327,7 +2514,7 @@ mod tests {
     /// The listing: kernel_main installs the hooks, registers an IRQ, spawns a thread, launches
     /// and then runs its proof; the system call's hook calls `helper` through a register; the
     /// dispatch calls the hooks through a table.
-    fn listing(helper_feed: &str, site: &str) -> Vec<String> {
+    pub(super) fn listing(helper_feed: &str, site: &str) -> Vec<String> {
         [
             "1000: call qword ptr [rip + 0x2000] # 0x3006".to_string(),
             "1006: ret".to_string(),
@@ -2452,12 +2639,12 @@ mod tests {
         }
     }
 
-    const FEED: &str = "mov rax, qword ptr [rdi + 0x18]";
-    const SITE: &str = "call rax";
-    const HELPER: &str = "_RNvNt11framekernel4work6helper";
-    const RUN: &str = "_RNvNt11framekernel7syscall3run";
-    const DISPATCH: &str = "_RNvNt14intuence_frame3cpu8dispatch";
-    const PROOF: &str = "_RNvNt11framekernel9ipc_proof5prove";
+    pub(super) const FEED: &str = "mov rax, qword ptr [rdi + 0x18]";
+    pub(super) const SITE: &str = "call rax";
+    pub(super) const HELPER: &str = "_RNvNt11framekernel4work6helper";
+    pub(super) const RUN: &str = "_RNvNt11framekernel7syscall3run";
+    pub(super) const DISPATCH: &str = "_RNvNt14intuence_frame3cpu8dispatch";
+    pub(super) const PROOF: &str = "_RNvNt11framekernel9ipc_proof5prove";
 
     /// The tables of a clean image: the hook's site resolved exactly to `helper`, the dispatch's
     /// to the hooks, and the three stops as the walk finds them.
@@ -2743,6 +2930,76 @@ mod tests {
             got.iter().any(|f| f.contains("(proof-tc) changed")),
             "{got:#?}"
         );
+    }
+
+    // ---- The tables' own form (TASKS item 413): what the walk would skip or take in silence.
+
+    /// Small tables in their form: two stops, a site of each kernel and a digest.
+    const FORM: [&str; 3] = [
+        "# a comment\nbounds\ta.rs\tx[i]\t5\tf\t1\t1\tU\tU\tR1\tR1\ta bound\nbounds\ta.rs\tx[i]\t9\tf\t1\t0\tKW\t-\tR3\t-\tunread",
+        "release\tf\t0\tcall rax\t00\tcoarse\t-\t-\t-\tread\nalpha\tf\t0\tcall rax\t00\tcoarse\t-\t-\t-\tread",
+        "release\tprove\t00\tproof\tread",
+    ];
+
+    /// What [`table_failures`] says once `from` in the table at `which` is `to`.
+    fn form(which: usize, from: &str, to: &str) -> Vec<String> {
+        let mut tables = FORM.map(str::to_string);
+        assert!(tables[which].contains(from), "{from:?}");
+        tables[which] = tables[which].replacen(from, to, 1);
+        table_failures(&Data {
+            stops: &tables[0],
+            sites: &tables[1],
+            digests: &tables[2],
+        })
+    }
+
+    #[test]
+    fn tables_in_their_form_are_not_refused() {
+        // "unread" is a word of reasons, and not the mark.
+        assert_eq!(form(0, "unread", "unread"), Vec::<String>::new());
+        assert_eq!(table_failures(&Data::builtin()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_mark_of_an_unread_row_is_refused_in_each_table() {
+        for (which, from, name) in [
+            (0, "a bound", "kernel_stops.tsv"),
+            (1, "read", "kernel_stops_sites.tsv"),
+            (2, "\tread", "kernel_stops_digests.tsv"),
+        ] {
+            let to = format!("{}{MARK} was: read", if which == 2 { "\t" } else { "" });
+            let got = form(which, from, &to);
+            assert_eq!(got.len(), 1, "{got:#?}");
+            assert!(
+                got[0].starts_with(name)
+                    && got[0].contains("read it, write the reason, take the mark"),
+                "{got:#?}"
+            );
+        }
+        // Anywhere in the row, and not only where the tool puts it.
+        assert_eq!(form(0, "a bound", &format!("a bound {MARK}")).len(), 1);
+    }
+
+    #[test]
+    fn a_row_out_of_form_is_refused_and_not_skipped() {
+        for (which, from, to, want) in [
+            (0, "\tR1\tR1\t", "\tR1\t", "with 11 columns, and not 12"),
+            (
+                1,
+                "\tcoarse\t",
+                "\t\tcoarse\t",
+                "with 11 columns, and not 10",
+            ),
+            (0, "x[i]\t9\tf", "x[i]\t5\tf", "stands twice"),
+            (1, "alpha", "release", "stands twice"),
+            (1, "alpha", "beta", "no kernel `beta`"),
+            (2, "release", "Release", "no kernel `Release`"),
+            (0, "a bound", " ", "without a reason"),
+        ] {
+            let got = form(which, from, to);
+            assert_eq!(got.len(), 1, "{want}: {got:#?}");
+            assert!(got[0].contains(want), "{want}: {got:#?}");
+        }
     }
 
     // ---- The escape analysis's forms (owner item 440: nine planted forms, each with its negative).

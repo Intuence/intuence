@@ -1466,6 +1466,41 @@ fn a_start_without_a_window_that_is_stopped_leaves_nothing_running() {
     });
 }
 
+/// TASKS item 443: zsh is a Mac's own shell, and somebody types `zsh start.sh`. It keeps names for itself that `sh` does
+/// not. `status` is one, and a start died of it, without a window with its QEMU left running. So each kind of end is
+/// tried with zsh here. A host that has no zsh tries nothing.
+#[test]
+fn a_start_by_zsh_ends_as_any_other() {
+    const ZSH: &str = "/bin/zsh";
+    if !Path::new(ZSH).exists() {
+        println!("not tried: this host has no {ZSH}");
+        return;
+    }
+    let tester = &Tester::new("by-zsh", ZSH);
+    let told = format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+    let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
+    assert_eq!(ended.status, Some(0), "{}", ended.said);
+    assert!(ended.said.ends_with(&told), "{}", ended.said);
+
+    for how in WAYS {
+        tells_of_its_result(tester, &[], "cocoa", how);
+        tester.has_qemu(&machine(tester, "early"), "none");
+        let ended = stopped(tester, &["--headless"], how);
+        assert_eq!(ended.status, Some(130), "{how:?}: {}", ended.said);
+        ended.said_all(&["\nStopped.\nIt had not finished. "]);
+    }
+
+    tester.has_qemu("echo 'no such thing' >&2; exit 1", "cocoa");
+    for options in [&["--headless"][..], &[]] {
+        let ended = tester.starts(options);
+        assert_eq!(ended.status, Some(1), "{options:?}: {}", ended.said);
+        ended.said_all(&["\nQEMU stopped with an error. It said:\nno such thing\n"]);
+    }
+    tester
+        .starts(&["--no-such-option"])
+        .refused(&["It does not know the option \"--no-such-option\"."]);
+}
+
 /// Who presses Control+C once more, or Control+Backslash, while the result is read from the record, still gets it, in a
 /// full screen and in a window. They come from an `awk` of the test's own, which the start file uses there. It sends
 /// them as a terminal does, to every program of the start and not to its shell alone: the shell would go on in any case,

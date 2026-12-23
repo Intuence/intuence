@@ -1034,7 +1034,7 @@ goto stopped
         }
         let script = text("start.sh");
         assert!(script.contains(
-            "    status=1\n    case $result in\n    'All passed.' | *'as expected.')\n        status=0\n        ! recorded 'came late' ||\n"
+            "    outcome=1\n    case $result in\n    'All passed.' | *'as expected.')\n        outcome=0\n        ! recorded 'came late' ||\n"
         ));
     }
 

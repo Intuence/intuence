@@ -704,7 +704,7 @@ if [ $window = yes ]; then
     [ -z "$stopping" ] || kill $machine 2>/dev/null
     while :; do
         wait $machine
-        status=$?
+        outcome=$?
         kill -0 $machine 2>/dev/null || break
     done
     rm -f run/machine
@@ -715,7 +715,7 @@ if [ $window = yes ]; then
             unfinished "Stopped."
             exit 130
         }
-        status=0
+        outcome=0
     fi
 else
     say "It is running without a window, and ends when it has finished or has stopped." \
@@ -732,28 +732,29 @@ else
     # neither the system nor its loader goes on, so that what they write right after it is in the record too. A record
     # that has not grown for @QUIET@ seconds is of a start that is stuck, by START-HERE.txt's own rule, which nobody
     # can see here (TASKS item 338). Each round takes a second at least, so neither ends it sooner than its count says.
-    status=
+    # Not "status": zsh keeps that name for itself. A start by zsh died here, and left its QEMU running (TASKS item 443).
+    outcome=
     since=0
     quiet=0
     size=
     silent=
     while [ -z "$stopping" ] && kill -0 $machine 2>/dev/null; do
         if finished; then
-            status=0
+            outcome=0
         elif stopped; then
             since=$((since + 1))
-            [ $since -le @SETTLE@ ] || status=0
+            [ $since -le @SETTLE@ ] || outcome=0
         fi
         now=$(LC_ALL=C wc -c @LOG@ 2>/dev/null)
         if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else size=$now; quiet=0; fi
         [ $quiet -lt @QUIET@ ] || {
             silent=yes
-            status=0
+            outcome=0
         }
-        [ -z "$status" ] || break
+        [ -z "$outcome" ] || break
         sleep 1
     done
-    [ -z "$status" ] || kill $machine 2>/dev/null
+    [ -z "$outcome" ] || kill $machine 2>/dev/null
     while :; do
         wait $machine
         ended_with=$?
@@ -762,18 +763,18 @@ else
     rm -f run/machine
     # A second Ctrl+C does not take the result away.
     trap '' HUP INT QUIT TERM
-    [ -n "$status" ] || status=$ended_with
+    [ -n "$outcome" ] || outcome=$ended_with
     # Ctrl+C, as in a window: the result, if it had one, or else what to do with the record.
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."
             exit 130
         }
-        status=0
+        outcome=0
     fi
 fi
 
-if [ $status != 0 ]; then
+if [ $outcome != 0 ]; then
     if grep -q "'fat'\|vvfat" run/qemu-said.txt; then
         say "" "This QEMU cannot show a folder as a disk," "and @NAME@ needs that to start." \
             "Some Linux distributions leave it out. QEMU said:"
@@ -832,17 +833,17 @@ if finished; then
     # other gives 1, so one that asks for a report, one that is not whole, none at all, and one that a later system brings
     # (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only under
     # those two.
-    status=1
+    outcome=1
     case $result in
     '@PASSED@' | *'@EXPECTED@')
-        status=0
+        outcome=0
         ! recorded '@LATE@' ||
             say "  Your computer was probably busy or slow, so some checks took longer." \
                 "  That is no fault."
         ;;
     esac
     say "The full record is in @LOG@, in this folder."
-    exit $status
+    exit $outcome
 fi
 unfinished "It ended before @NAME@ had finished."
 exit 1

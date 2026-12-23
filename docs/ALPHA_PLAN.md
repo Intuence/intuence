@@ -2,15 +2,15 @@
 
 An alpha is one package of Intuence Operating System that a tester starts. This page says what each alpha lets you do, what it is waiting for, how it is tested, and what it cannot do.
 
-**Where we are:** Alphas 0 and 1 are reached, and Alpha 2 comes next. **No alpha has been published, so there is nothing to download yet.**
+**Where we are:** Alphas 0 and 1 are reached, and Alpha 2 is being built. **Alpha 1 is published for testing:** [the guide for testers](ALPHA_TEST_GUIDE.md) says how to get it and start it.
 
 ## At a glance
 
 | Alpha | What you can do with it | What has to come first | State |
 |---|---|---|---|
 | [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |
-| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | Nothing: it is done | **Reached** on 23 December 2026 |
-| [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | Starting a signed program from a file; one design for text and controls | Planned |
+| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | Nothing: it is done | **Reached** on 23 December 2026, and [published](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1) |
+| [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | The faults that Alpha 1's tests found; starting a signed program from a file; one design for text and controls | **Being built** |
 | [**3**](#alpha-3-the-first-controls) | Move between a label, a button and a text field by keyboard, and edit text | The same design as for Alpha 2 | Planned |
 | [**4**](#alpha-4-it-installs-onto-a-virtual-disk) | Install it onto a virtual disk, and start it from that disk | A design for what runs outside the kernel, and for how a driver runs | Planned |
 | [**5**](#alpha-5-you-save-a-file-and-find-it-again) | Write a few lines, save them, start again and find them | Two designs: the filesystem and encryption | Planned |
@@ -72,7 +72,7 @@ From Alpha 1 on, an alpha's first page gives the number that this page gives, su
 
 ## Alpha 1: the same, made sturdier
 
-**Reached on 23 December 2026. Not published yet.** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
+**Reached on 23 December 2026, and [published for testing](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1).** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
 
 The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/TASKS.md).
 
@@ -126,10 +126,13 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 
 - On a slow computer, three checks can end as "not measured": scheduler weights, wait timing and CPU accounting. The start says so, and it never counts as a pass (item 411).
 - With only 64 MiB of memory, a start on QEMU 11.2.0 stops early, and its message doesn't say that memory was the reason. The start file gives 512 MiB, and says so if somebody has changed that (item 424).
+- Without a window, Ctrl and `\` ends the start file and leaves QEMU running unseen. That was seen on a Mac, and Linux should do the same (item 424).
 
 ## Alpha 2: you type, and a program shows it
 
-**Planned.** You type in English, and a program shows your words. **That program is a signed file of its own.** In Alphas 0 and 1, the program that draws the picture is part of the kernel's file.
+**Being built.** You type in English, and a program shows your words. **That program is a signed file of its own.** In Alphas 0 and 1, the program that draws the picture is part of the kernel's file.
+
+**First come the faults and gaps that Alpha 1's tests left** (item 424 among them). QA's whole list has to pass on Alpha 2, and no test is made easier for it.
 
 - **Built already:** the kernel hands typed keys to the one program that has the right to the keyboard ([ADR-0022](adr/ADR-0022-typed-input.md)). The boot loader can check a signed program's file, and the kernel checks each of its pages (items 244 and 245). Nothing starts such a program yet.
 - **To build, so that a program starts from its file:** the calls that make and start a program, the service that loads one, and the first signed program (items 246 to 248). A bad signature, a changed page and a program that is not on the list must each be refused.
@@ -191,7 +194,7 @@ A changed file begins again at step 1. When an alpha is reached, its section abo
 Reaching an alpha is not publishing it. All of these come first:
 
 - **The owner's word,** and a trademark search for the name.
-- **A decision on the signing key.** Today's test key is public, so anyone can sign with it. Alpha 1 keeps it, and says so on its first page. Its SHA-256 is published beside it, and once it is published, GitHub's lock keeps the file from being swapped (owner item 619). The first public release needs the project's own key.
+- **A decision on the signing key.** Today's test key is public, so anyone can sign with it. Alpha 1 keeps it, and says so on its first page. Its SHA-256 is published beside it, and GitHub's lock keeps the file from being swapped (owner item 619). The first public release needs the project's own key.
 - **The licences** of everything in the package. Testers install QEMU themselves.
 - **No open finding from the fuzz tests.** Findings stay private until they are fixed, and the coordinating session checks this before a file goes to anyone.
 

@@ -1,6 +1,6 @@
 # Security policy
 
-Intuence Operating System is in early development. No version has been released, so there is no supported release: a report is read against the `main` branch.
+Intuence Operating System is in early development. No release is out yet, so none is supported. Alpha 1 is a development snapshot for testing. A report is read against the `main` branch.
 
 ## Reporting a vulnerability
 

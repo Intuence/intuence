@@ -4797,3 +4797,14 @@ The other eight are the Founder session's, under item 440. You were told that th
   2. Its provenance entry lists each page that was read, with its address, its date and its terms. Nothing is copied: no text, no table as it stands, no sample code. Apple's manual is read only where Microsoft's pages leave a gap, and the entry names the gap.
 - **Checked against:** `CLAUDE.md` 7.13 §3, §4 and §51; items 597, 615, 616 and 625. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
 - **Where it is written:** this sheet; ADR-0024, when it lands; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 2 keeps its plan, with typing in it (item 629): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 629, answered | Should I keep typing in Alpha 2 […], or make it a smaller one with only the fixes […]? | **"Keep the plan"** |
+
+- **What you asked first:** when Alpha 2 will be ready. The Founder session answered with estimates. An estimate is no promise, and no alpha has a date in the project's plan, so the two times that the question named are left out here and stand in no public page.
+- **What it settles:** Alpha 2's scope stays as `docs/ALPHA_PLAN.md` has it, with typing in it. Item 622 stands: every test on Alpha 2's list has to pass.
+- **Checked against:** items 605, 621 and 622; `docs/ALPHA_PLAN.md`. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

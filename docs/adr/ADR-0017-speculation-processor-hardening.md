@@ -375,6 +375,8 @@ The decisions above stand as accepted. This section records what building six of
 
 *Nothing the kernel does changed. The source is the Chief Researcher's ledger, §4 to §6, at c28fd72f; no AMD document was read for it. One AI session wrote it, and no person has reviewed it.*
 
+*Noted 2026-12-23 by the Chief Security Architect session; it changes no decision. S1's list of products for CVE-2026-0004 is not the whole list: AMD-SB-4018 lists Ryzen products for it too. Ryzen AI 400, which is in the declared scope, is one of them, with firmware of July and August 2026 (read by the Chief Researcher session that day; `docs/research/2026-12-05-amd-sb-3055-tsa.md`, section 7). By points 2 and 3 the kernel already executes VERW on such a processor, unless it reports itself safe from all three variants: it goes by the maker, the family and the bits, and not by product names. That S2's measure answers this CVE there is an inference from the CVE's number: S1 refers to S2 and marks a change in the operating system as needed, while AMD-SB-4018 names no guidance and recommends firmware only. Which variant the CVE is stays unknown (G2). The kernel has run on no such machine. No person has reviewed this note.*
+
 ## What this does not prove
 
 - **Anything about a processor.** No processor in scope has been run (§74, rule 30). Six of the decisions are code now ("As built" above), run only under an emulator that has none of the controls.

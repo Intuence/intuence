@@ -28,7 +28,7 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 **Built today:** the kernel draws its own pages with one font, 8 by 16 pixels, of the printable ASCII characters, drawn by hand for this project. Programs have a software renderer, a library that fills and blends rectangles, and one program uses it to draw a frame on a screen the kernel lends it. No program can show text yet. The program that shows text will be a signed one, loaded from a file (item 593); TASKS items 246 to 248, which are not on this page, build that for Alpha 2.
 
-**To decide first, in one ADR:**
+**Decided first, in one ADR: [ADR-0024](adr/ADR-0024-text-and-first-controls.md), accepted on 2026-12-22 and 2026-12-23.** What it had to answer:
 
 - **The font,** with its licence and source recorded (`CLAUDE.md` §4 and §51). Only English is built now (owner item 604). But the font, or its family, must be able to cover Latin, Devanagari for Hindi, and Telugu: the installer of the first public release offers all three languages ([INTERACTION.md](design/INTERACTION.md) §4 and §5; owner item 457), and adding one must change no control. Drawing our own, as the console font was drawn, is practical only for Latin at one size. An openly licensed font is the other way: `CLAUDE.md` §4 permits it as a non-code asset.
 - **The Unicode 18.0 data** and its licence, recorded the same way.
@@ -43,7 +43,7 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 - **Keyboard layouts, as a small state machine** (item 597; [ADR-0022](adr/ADR-0022-typed-input.md) leaves them to this ADR). Key events go in and text comes out: any number of characters for one key, or none; keys that wait for the next one, such as an accent before its letter; layers, such as the one on the right Alt key; and Caps Lock. Today's US layout gives at most one character for a key and remembers nothing. The ADR says what clears a waiting key, which layout comes first for Hindi and for Telugu and from which free source, and how a field takes text, so that a typing method (item 588) can give it too.
 - **Arabic and text that runs right to left** are designed in from the start, though they are built with M8: Unicode's bidirectional algorithm (UAX #9), and Arabic's joining and shaping. The font, or its family, covers Arabic too.
 
-**Task 2, Unicode's rules** (2 to 3 batches, estimate, not a promise). Normalization, the division of text into what a reader sees as one letter and into words, and line breaking. Each is tested on the development computer against Unicode's own test files.
+**Task 2, Unicode's rules** (2 to 3 batches, estimate, not a promise). Normalization, the division of text into what a reader sees as one letter and into words, and line breaking. ADR-0024 splits it: letters and line breaks come with Alpha 2 (TASKS item 441), words with Alpha 3, and normalization when something first compares two texts. Each is tested on the development computer against Unicode's own test files.
 
 **Task 3, fonts, and Latin text on the screen** (2 to 3 batches, estimate, not a promise). A reader for the chosen font's files and a rasterizer that draws its letters. A font file is untrusted input, so the reader is fuzzed. A program shows a line of English.
 

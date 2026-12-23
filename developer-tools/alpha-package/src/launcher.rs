@@ -94,6 +94,16 @@ pub const PROCESSOR_NEEDS: [(&str, &str); 21] = [
     ("XSAVE", "xsave"),
 ];
 
+/// How the loader's two lines go on, after its first word, that say it could not get memory (TASKS item 424): what it could
+/// not allocate, and the kernel's file that it could not read. The second is one only where it holds
+/// [`NO_MEMORY`] too, since a file can be unreadable for other reasons.
+pub const NOT_ALLOCATED: &str = "cannot allocate ";
+/// See [`NOT_ALLOCATED`].
+pub const NOT_READ: &str = "cannot read ";
+/// The firmware's name for memory that is not there, as the loader writes it. Alone it says nothing of a stop: the loader
+/// goes on after "no program: ...", which can hold it.
+pub const NO_MEMORY: &str = "EFI_OUT_OF_RESOURCES";
+
 /// The lines of the record after which neither the system nor its loader goes on (TASKS item 338). A start without a
 /// window ends a few seconds after one of them, and the start files say why, with rows for each. Each is part of a
 /// line, as `grep -F` and `findstr /l` find it, and none has a quotation mark, a per cent sign, or an exclamation mark,
@@ -192,6 +202,11 @@ pub struct Texts {
     /// where it stopped or a check failed for it (TASKS item 264). The start files say so, with its figures, in place of
     /// the rows for any start that ended early.
     pub too_little: String,
+    /// What stands between that line's two figures where the system stopped before it knew what it had for its checks:
+    /// the first is all it could use (TASKS item 424).
+    pub too_little_at_most: String,
+    /// What stands between them where it knew: the first is what was free as its checks began.
+    pub too_little_free: String,
     /// How the line of the record begins that names the checks that could not be measured, if there are any.
     pub unmeasured: String,
     /// What is said under them, a row each.
@@ -263,6 +278,8 @@ fn fill(template: &str, texts: &Texts) -> String {
         ),
         ("@TOO_LITTLE@", texts.too_little.clone()),
         ("@TOO_LITTLE_LENGTH@", texts.too_little.len().to_string()),
+        ("@TOO_LITTLE_AT_MOST@", texts.too_little_at_most.clone()),
+        ("@TOO_LITTLE_FREE@", texts.too_little_free.clone()),
         ("@GIVEN_MIB@", machine::MEMORY_MIB.to_string()),
         ("@UNMEASURED@", texts.unmeasured.clone()),
         ("@UNMEASURED_SAY@", unmeasured_say),
@@ -291,6 +308,9 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@EXCEPTION_NAMED@", texts.stops.exception_named.into()),
         ("@REJECTED@", texts.stops.rejected.into()),
         ("@LOADER_PANIC@", texts.stops.loader_panic.into()),
+        ("@NOT_ALLOCATED@", NOT_ALLOCATED.into()),
+        ("@NOT_READ@", NOT_READ.into()),
+        ("@NO_MEMORY@", NO_MEMORY.into()),
         ("@KERNEL_PREFIX@", texts.stops.kernel_prefix.into()),
         (
             "@KERNEL_PREFIX_LENGTH@",
@@ -600,6 +620,8 @@ mod tests {
             late: "came late".into(),
             timer_wrong: ": the timer is wrong".into(),
             too_little: "kernel: too little memory: ".into(),
+            too_little_at_most: " MiB at most, and the checks need ".into(),
+            too_little_free: " MiB free as the checks began, and they need ".into(),
             unmeasured: "kernel: not measured: ".into(),
             unmeasured_text: vec!["It was not measured.".into(), "Try it's 100% again.".into()],
             stops: EXAMPLE_STOPS,
@@ -1031,14 +1053,23 @@ goto stopped
             // Too little memory's branch (TASKS item 264) comes next, then the other stop lines' (TASKS item 338), then
             // the start that ended early.
             "\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
-            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\necho Did it end by itself",
+            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:refused_timer\nif not defined interrupted echo(\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
-        let echoed: String = rows.lines().map(|row| format!("echo {row}\n")).collect();
+        // What to do comes behind the question whether the file was changed (TASKS item 424).
+        let echoed = rows
+            .lines()
+            .map(|row| format!("echo {row}\n"))
+            .collect::<String>()
+            .replacen(
+                "echo Close",
+                "if defined changed goto changed_rows\necho Close",
+                1,
+            );
         assert!(rest.starts_with(&echoed), "{rest}");
         let script = text("start.sh");
         let said = rows.replace('"', "\\\"");
@@ -1046,7 +1077,7 @@ goto stopped
         let order = [
             "unfinished() {\n    ended=\"It ended before The System had finished.\"\n    if recorded ': the timer is wrong'; then\n",
             &format!(
-                "        say \"{}\" \\\n            \"{}\" \\\n            \"{}\" \\\n            \"{}\"\n        return\n    fi\n",
+                "        say \"{}\" \\\n            \"{}\"\n        advice \"{}\" \\\n            \"{}\"\n        return\n    fi\n",
                 said[0].replace("It ended before The System had finished.", "$ended"),
                 said[1],
                 said[2],
@@ -1066,16 +1097,12 @@ goto stopped
     fn too_little_memory_has_rows_of_its_own_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
+            // Whether the file gives the machine other memory than the package's, before any row.
+            "\n:early\n",
+            "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
             "&& goto refused_timer\n\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
-            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\necho Did it end by itself",
+            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:too_little\n",
-            // Each figure is the digits that its place begins with, under delayed expansion (TASKS item 392).
-            "/c:\"kernel: too little memory: \" intuence-log.txt^\"') do if not defined short set \"short=%%r\"\nsetlocal EnableDelayedExpansion\nset \"free=\"\nset \"need=\"\nif defined short set \"free=!short:~27!\"\nif defined short set \"need=!short:*they need =!\"\ncall :digits free\ncall :digits need\n",
-            "if not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says it had too little memory: !free! MiB free as its checks began, where they need !need! MiB.\nendlocal\ncall :given_row\nif \"%window%\"==\"yes\" set \"status=0\"\nexit /b\n",
-            // The memory that the file gives the machine, where that is not the package's: a section of its own, which
-            // the rows of TASKS item 338 share.
-            "\n:given_row\n",
-            "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nif not \"%given%\"==\"512\" echo It was started with %given% MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.\nexit /b\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1090,16 +1117,244 @@ goto stopped
         let script = text("start.sh");
         let order = [
             "    [ \"$argument\" != -m ] || next=yes\n",
-            "given_row() {\n    [ \"$given\" = 512 ] ||\n        say \"It was started with $given MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.\"\n}\n",
+            "changed() { [ -n \"$given\" ] && [ \"$given\" != 512 ]; }\n",
+            "advice() {\n    if changed; then\n        say \"It was started with $given MiB. The start file gives it 512 MiB: start it again\" \\\n            \"from the start file, unchanged.\"\n    else\n        say \"$@\"\n    fi\n}\n",
+            "enough() {\n    [ -z \"$given\" ] ||\n        advice \"The start file gave it 512 MiB, which should be enough. Please keep\" \\\n            \"intuence-log.txt and report it, with your QEMU's version, $version.\" \\\n            \"START-HERE.txt says how.\"\n}\n",
             "unfinished() {\n",
             "    if recorded 'kernel: too little memory: '; then\n",
-            "s/^kernel: too little memory: \\([0-9]*\\) MiB free as the checks began, and they need \\([0-9]*\\) MiB.*$/\\1 \\2/p' intuence-log.txt | head -n 1)\n",
-            "        say \"$ended Its record, intuence-log.txt,\" \\\n            \"says it had too little memory: ${short% *} MiB free as its checks began, where they need ${short#* } MiB.\"\n        given_row\n        return\n    fi\n",
+            // The first line that begins so, in one of its two forms, with figures of 1 to 4 digits (TASKS item 424).
+            "        short=$(LC_ALL=C sed -n -e '/^kernel: too little memory: /!d' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB at most, and the checks need \\([0-9]\\{1,4\\}\\) MiB.*$/most \\1 \\2/p' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB free as the checks began, and they need \\([0-9]\\{1,4\\}\\) MiB.*$/free \\1 \\2/p' \\\n            -e q intuence-log.txt)\n",
+            "            say \"$ended Its record,\" \\\n                \"intuence-log.txt, says it had too little memory: it could use ${figures% *} MiB at most,\" \\\n                \"where its checks need ${figures#* } MiB.\"\n",
+            "            say \"$ended Its record,\" \\\n                \"intuence-log.txt, says it had too little memory: ${figures% *} MiB free as its checks\" \\\n                \"began, where they need ${figures#* } MiB.\"\n",
+            "        *) say \"$ended Its record,\" \"intuence-log.txt, says it had too little memory.\" ;;\n",
+            "        enough\n        return\n    fi\n",
         ];
         let mut rest = script.as_str();
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
+    }
+
+    /// TASKS item 424: `start.cmd` says too little memory as `start.sh` does, by the two forms of the kernel's line. K1:
+    /// each form's words once, and a form only where the line is so from its beginning to its second " MiB". K2: both
+    /// figures by `:digits`, of 1 to 4 digits. K3: each form's rows, and those of a line in neither. K4: a report asked for
+    /// only where this file gave what it came with, and never by the memory map's rows. K5: neither that nor the changed
+    /// file's rows where this file's own line says nothing. K6: the first line that begins so counts.
+    fn memory_in_two_forms(script: &str) -> Result<(), String> {
+        let part = segment(script, "\n:too_little\n", "\n:changed_rows\n")?;
+        let form = segment(script, "\n:figures\n", "\n\n")?;
+        let gap = "echo The start file gave it 512 MiB, which should be enough. Please keep\n";
+        for (what, within, piece) in [
+            (
+                "K6",
+                part,
+                "/c:\"kernel: too little memory: \" intuence-log.txt^\"') do if not defined short set \"short=%%r\"\n",
+            ),
+            (
+                "K1, the forms",
+                part,
+                "\nset \"rest=\"\nif defined short set \"rest=!short:~27!\"\nset \"form=\"\ncall :figures at_most \" MiB at most, and the checks need \"\nif not defined form call :figures free \" MiB free as the checks began, and they need \"\n",
+            ),
+            (
+                "K3",
+                part,
+                "\necho It ended before The System had finished. Its record,\nif \"%form%\"==\"at_most\" echo intuence-log.txt, says it had too little memory: it could use !had! MiB at most,\nif \"%form%\"==\"at_most\" echo where its checks need !need! MiB.\nif \"%form%\"==\"free\" echo intuence-log.txt, says it had too little memory: !had! MiB free as its checks\nif \"%form%\"==\"free\" echo began, where they need !need! MiB.\nif not defined form echo intuence-log.txt, says it had too little memory.\nendlocal\n",
+            ),
+            ("K5", part, "\nif not defined given goto told_early\n"),
+            (
+                "K4",
+                part,
+                "\nif defined changed goto changed_rows\necho The start file gave it 512 MiB, which should be enough. Please keep\necho intuence-log.txt and report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\ngoto told_early\n",
+            ),
+            (
+                "K2",
+                form,
+                "\nset \"had=!rest!\"\nset \"need=\"\nif defined rest set \"need=!rest:*%~2=!\"\ncall :digits had\ncall :digits need\nif not defined had exit /b\nif not defined need exit /b\nif not \"!had:~4!\"==\"\" exit /b\nif not \"!need:~4!\"==\"\" exit /b\n",
+            ),
+            (
+                "K1, the whole line",
+                form,
+                "\nset \"figures=!had!%~2!need! MiB\"\nfor /f \"delims=\" %%l in (\"!figures!\") do if \"!figures!!rest:*%%l=!\"==\"!rest!\" set \"form=%1\"\n",
+            ),
+        ] {
+            if within.matches(piece).count() != 1 {
+                return Err(format!("{what}: there is not one {piece:?}"));
+            }
+        }
+        if script.matches(gap).count() != 1 {
+            return Err("K4: a report is asked for elsewhere".into());
+        }
+        if !script.contains(
+            "\n:changed_rows\necho It was started with %given% MiB. The start file gives it 512 MiB: start it again\necho from the start file, unchanged.\ngoto told_early\n",
+        ) {
+            return Err("K3: the changed file's rows".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_says_too_little_memory_in_its_two_forms() {
+        let gone = |piece: &str| planted(piece, "");
+        holds_and_catches(
+            memory_in_two_forms,
+            &[
+                (
+                    "K1, the early form",
+                    gone("call :figures at_most \" MiB at most, and the checks need \"\n"),
+                ),
+                (
+                    "K1, the later form",
+                    gone(
+                        "if not defined form call :figures free \" MiB free as the checks began, and they need \"\n",
+                    ),
+                ),
+                (
+                    "K1, a line that only begins so",
+                    planted("if \"!figures!!rest:*%%l=!\"==\"!rest!\" set", "set"),
+                ),
+                (
+                    "K2, a first figure of 5 digits",
+                    gone("if not \"!had:~4!\"==\"\" exit /b\n"),
+                ),
+                (
+                    "K2, a second figure of 5 digits",
+                    gone("if not \"!need:~4!\"==\"\" exit /b\n"),
+                ),
+                (
+                    "K3, a line in neither form",
+                    gone(
+                        "if not defined form echo intuence-log.txt, says it had too little memory.\n",
+                    ),
+                ),
+                (
+                    "K4, a report whatever this file gave",
+                    planted(
+                        "if defined changed goto changed_rows\necho The start file gave",
+                        "echo The start file gave",
+                    ),
+                ),
+                (
+                    "K4, a report for the memory map",
+                    planted(
+                        "\n:unusable\n",
+                        "\n:unusable\necho The start file gave it 512 MiB, which should be enough. Please keep\n",
+                    ),
+                ),
+                (
+                    "K5, a line of its own that says nothing",
+                    gone("if not defined given goto told_early\n"),
+                ),
+                (
+                    "K6, the last line that begins so",
+                    planted("do if not defined short set", "do set"),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 424: a loader that could not get memory, in `start.cmd`: known by its own line from the beginning on,
+    /// said as a stop's row, with what to do as after the system's own too little memory. The firmware's word is looked for
+    /// only behind a file that the loader could not read. `start.sh`'s rows are run by the start-file tests.
+    fn loader_memory_by_its_own_line(script: &str) -> Result<(), String> {
+        let find = "/b /r /c:\"intuence-boot: cannot allocate \" /c:\"intuence-boot: cannot read .*EFI_OUT_OF_RESOURCES\" intuence-log.txt";
+        for piece in [
+            format!(
+                "&& goto loader_panicked\n\"%system%\\findstr.exe\" {find} >nul 2>nul && goto no_memory\nif not defined interrupted if exist run\\quiet goto quiet\n"
+            ),
+            format!(
+                "\n:no_memory\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" {find}^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had started: its loader could not\necho get the memory it needs. Its record, intuence-log.txt, says:\ncall :row\ngoto enough\n"
+            ),
+        ] {
+            if script.matches(piece.as_str()).count() != 1 {
+                return Err(format!("there is not one {piece:?}"));
+            }
+        }
+        if script.matches(NO_MEMORY).count() != 2 {
+            return Err("the firmware's word is looked for elsewhere".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_knows_a_loader_without_memory_by_its_own_line() {
+        holds_and_catches(
+            loader_memory_by_its_own_line,
+            &[
+                (
+                    "the firmware's word alone",
+                    planted("cannot read .*EFI_OUT", "EFI_OUT"),
+                ),
+                (
+                    "a file that could not be read for another reason",
+                    planted("cannot read .*EFI_OUT_OF_RESOURCES", "cannot read "),
+                ),
+                (
+                    "a line that has it further on",
+                    planted(
+                        "/b /r /c:\"intuence-boot: cannot allocate ",
+                        "/r /c:\"intuence-boot: cannot allocate ",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 424: after a start without a result, each row of `start.cmd` that says what to do comes behind the
+    /// question whether this file was changed, in the same part of the file. So nobody is asked to report, or to try
+    /// something else with, a package that was changed; and a new ending without the question is found here.
+    fn advice_only_of_an_unchanged_file(script: &str) -> Result<(), String> {
+        let endings = segment(script, "\n:early\n", "\n:changed_rows\n")?;
+        let mut asked = false;
+        let mut rows = 0;
+        for line in endings.lines() {
+            if line.starts_with(':') {
+                asked = false;
+            }
+            asked |= line == "if defined changed goto changed_rows";
+            let advises = ["lease ", "try again", "Unpack", "Did it end by itself"]
+                .iter()
+                .any(|word| line.contains(word));
+            if line.starts_with("echo ") && advises {
+                rows += 1;
+                if !asked {
+                    return Err(format!("{line:?} is said of a changed file too"));
+                }
+            }
+        }
+        if rows < 15 {
+            return Err(format!("only {rows} rows that say what to do were found"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_changed_windows_file_is_never_told_to_report_or_to_try_anything_else() {
+        let unasked =
+            |row: &str| planted(&format!("if defined changed goto changed_rows\n{row}"), row);
+        holds_and_catches(
+            advice_only_of_an_unchanged_file,
+            &[
+                ("the timer's rows", unasked("echo Close other programs")),
+                ("any other ending", unasked("echo Did it end by itself")),
+                (
+                    "the firmware's",
+                    unasked(
+                        "echo Please try again: each start is a new one.\necho If it happens again, please keep",
+                    ),
+                ),
+                (
+                    "the memory map's",
+                    unasked("echo Please keep intuence-log.txt and report it, with your"),
+                ),
+                (
+                    "a new ending",
+                    planted(
+                        "\n:halted\n",
+                        "\n:new_ending\necho Please keep intuence-log.txt and report it.\n:halted\n",
+                    ),
+                ),
+            ],
+        );
     }
 
     /// TASKS item 22: where the loader refused the processor, before the system started, both start files give the
@@ -1177,7 +1432,7 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the memory map needs more page tables",
-            "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error in its own\necho code. Its record, intuence-log.txt, says:\ncall :row\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
+            "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error in its own\necho code. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1197,18 +1452,19 @@ goto stopped
     }
 
     /// TASKS item 374: at the quiet ending, `start.cmd` says the record's last line of the system's or its loader's
-    /// own, whole, two spaces in and cut to [`FAULT_WIDTH`] characters with "...", as `start.sh` does, and its four
-    /// rows as before where the record has none. `start.sh`'s rows are run by the start-file tests; `start.cmd`'s are
-    /// held to its text here.
+    /// own, whole, two spaces in and cut to [`FAULT_WIDTH`] characters with "...", as `start.sh` does. Where the record
+    /// has none, or is empty, it says that and quotes nothing (TASKS item 424). `start.sh`'s rows are run by the
+    /// start-file tests; `start.cmd`'s are held to its text here.
     #[test]
     fn the_quiet_rows_say_the_last_line_the_system_wrote_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
-        assert!(
-            windows.contains(
-                ":quiet\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: nothing new came in its record,\nif not defined last goto quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\necho Please keep intuence-log.txt, which says how far it came, and try\necho again: each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n:quiet_bare\necho intuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,\necho which says how far it came, and try again: each start is a new one.\n"
-            ),
-            "{windows}"
-        );
+        for part in [
+            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its record,\necho intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try\necho again: each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
+            "\n:never_started\necho It ended before The System had started: QEMU's firmware never\necho started it. Nothing new came for 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please keep intuence-log.txt and report it, with your\necho QEMU's version, %version%. START-HERE.txt says how.\ngoto told_early\n",
+            "\n:no_record\necho It ended before The System had finished: it wrote no record in\necho 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\n:told_early\n",
+        ] {
+            assert!(windows.contains(part), "{part}\n\n{windows}");
+        }
         let script = text("start.sh");
         assert!(
             script.contains("\"The last line it wrote there was:\" \"$last\""),

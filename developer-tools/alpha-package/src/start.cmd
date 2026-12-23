@@ -280,6 +280,13 @@ echo The full record is in @LOG@, in this folder.
 set "status=0"
 exit /b
 :early
+rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: its own
+rem line that begins with -m says how much. No, where that line cannot be read (TASKS items 264, 338 and 424).
+set "given="
+for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
+if defined given set "given=%given:M=%"
+set "changed="
+if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
 rem After Ctrl+C without a window, "Stopped." comes first, and the status is 130, as start.sh's (TASKS item 338).
 if defined interrupted set "status=130"
 if defined interrupted echo(
@@ -297,13 +304,15 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@ >nul 2>nul && goto unusable
 "%system%\findstr.exe" /l /c:"@REJECTED@" @LOG@ >nul 2>nul && goto rejected
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked
+"%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@ >nul 2>nul && goto no_memory
 if not defined interrupted if exist run\quiet goto quiet
 if defined interrupted goto stopped_early
 echo(
 echo It ended before @NAME@ had finished.
-echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given way to small
-echo technical lines? Then please keep @LOG@, which says how far it came, and try
-echo again: each start is a new one.
+if defined changed goto changed_rows
+echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given
+echo way to small technical lines? Then please keep @LOG@, which says how
+echo far it came, and try again: each start is a new one.
 if "%window%"=="yes" set "status=0"
 exit /b
 :stopped_early
@@ -331,6 +340,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
 echo says the processor it was given lacks what @NAME@ needs:!lacks!.
 endlocal
+if defined changed goto changed_rows
 echo It was given QEMU's software processor, which should have all that @NAME@
 echo needs. Please keep @LOG@ and report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
@@ -364,6 +374,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@,
 echo says what failed that it cannot go on without: !checks!. So it stopped.
 endlocal
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :panicked
@@ -371,6 +382,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :panic_row "@PANIC@"
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :excepted
@@ -378,6 +390,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :named_exception
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 rem A halt on an error in its own code that has no place to name, such as a kernel that did not start on its boot flow
@@ -389,6 +402,7 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :row
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :unusable
@@ -398,12 +412,14 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had finished: it could not use what its loader
 echo handed it. Its record, @LOG@, says:
 call :row
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it, with your QEMU's version, %version%. START-HERE.txt says how.
-call :given_row
 goto told_early
 :rejected
 if not defined interrupted echo(
 echo It ended before @NAME@ had started: its loader refused the kernel
+if defined changed echo it was given.
+if defined changed goto changed_rows
 echo it was given. Unpack the ZIP file again.
 echo If it ends so again, please report it. START-HERE.txt says how.
 goto told_early
@@ -412,17 +428,33 @@ if not defined interrupted echo(
 echo It ended before @NAME@ had started: its loader stopped on an error in its own
 echo code. Its record, @LOG@, says:
 call :panic_row "@LOADER_PANIC@"
+if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
+rem The loader could not get memory for the kernel or for what it hands it, and ended the start (TASKS item 424). Only
+rem its line that says so counts: the firmware's word for it alone is in lines after which the loader goes on.
+:no_memory
+set "line="
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@^"') do if not defined line set "line=%%r"
+if not defined interrupted echo(
+echo It ended before @NAME@ had started: its loader could not
+echo get the memory it needs. Its record, @LOG@, says:
+call :row
+goto enough
 rem The record stayed the same for the bound. Its last line of the system's or its loader's own is said whole, two
 rem spaces in and cut to @FAULT_WIDTH@ characters with "...", so that a stop without its own rows does not end bare
-rem (TASKS item 374).
+rem (TASKS item 374). Where none is there, only the firmware wrote, and none of its lines is said here; and a record
+rem with nothing in it, or none at all, has rows of its own (TASKS item 424).
 :quiet
+if not defined interrupted echo(
+set "size="
+for %%f in (@LOG@) do set "size=%%~zf"
+if not defined size goto no_record
+if "%size%"=="0" goto no_record
 set "last="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
-if not defined interrupted echo(
+if not defined last goto never_started
 echo It ended before @NAME@ had finished: nothing new came in its record,
-if not defined last goto quiet_bare
 echo @LOG@, for @QUIET_WORDS@, so the start file ended it.
 echo The last line it wrote there was:
 setlocal EnableDelayedExpansion
@@ -430,14 +462,26 @@ call :printable last @FAULT_WIDTH@
 if not "!last:~@FAULT_WIDTH@!"=="" set "last=!last:~0,@FAULT_CUT@!..."
 echo(  !last!
 endlocal
+if defined changed goto changed_rows
 echo Please keep @LOG@, which says how far it came, and try
 echo again: each start is a new one.
 echo If it happens again, please report it. START-HERE.txt says how.
 goto told_early
-:quiet_bare
-echo @LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@,
-echo which says how far it came, and try again: each start is a new one.
-echo If it happens again, please report it. START-HERE.txt says how.
+:never_started
+echo It ended before @NAME@ had started: QEMU's firmware never
+echo started it. Nothing new came for @QUIET_WORDS@, so the start file ended it.
+if defined changed goto changed_rows
+echo Please try again: each start is a new one.
+echo If it happens again, please keep @LOG@ and report it, with your
+echo QEMU's version, %version%. START-HERE.txt says how.
+goto told_early
+:no_record
+echo It ended before @NAME@ had finished: it wrote no record in
+echo @QUIET_WORDS@, so the start file ended it.
+if defined changed goto changed_rows
+echo Please try again: each start is a new one.
+echo If it happens again, please report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
 :told_early
 if "%window%"=="yes" set "status=0"
 exit /b
@@ -446,39 +490,48 @@ rem The system refused its timer, which a busy or slow computer can make it do (
 if not defined interrupted echo(
 echo It ended before @NAME@ had finished. Its record, @LOG@, says "@TIMER_WORDS@".
 echo That can happen when your computer is slow or has too much else to do.
+if defined changed goto changed_rows
 echo Close other programs and try again: each start is a new one.
 echo If it happens again, please keep @LOG@ and report it. START-HERE.txt says how.
 if "%window%"=="yes" set "status=0"
 exit /b
-rem The system had too little memory for its checks, and said so last (TASKS item 264). The figures are the record's,
-rem and the memory this file gives the machine is its own line that begins with -m. Each figure is the digits that its
-rem place begins with, taken under delayed expansion (TASKS item 392).
+rem The system had too little memory for its checks, and said so last (TASKS item 264). The first line that begins so
+rem counts, and its words say how early the system stopped: before it knew what it had for its checks, or after (TASKS
+rem item 424). The figures are the record's, each the digits that its place begins with, taken under delayed expansion
+rem (TASKS item 392), and 1 to 4 of them. A line in neither form is said without figures.
 :too_little
 set "short="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@TOO_LITTLE@" @LOG@^"') do if not defined short set "short=%%r"
 setlocal EnableDelayedExpansion
-set "free="
-set "need="
-if defined short set "free=!short:~@TOO_LITTLE_LENGTH@!"
-if defined short set "need=!short:*they need =!"
-call :digits free
+set "rest="
+if defined short set "rest=!short:~@TOO_LITTLE_LENGTH@!"
+set "form="
+call :figures at_most "@TOO_LITTLE_AT_MOST@"
+if not defined form call :figures free "@TOO_LITTLE_FREE@"
+call :digits had
 call :digits need
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished. Its record, @LOG@,
-echo says it had too little memory: !free! MiB free as its checks began, where they need !need! MiB.
+echo It ended before @NAME@ had finished. Its record,
+if "%form%"=="at_most" echo @LOG@, says it had too little memory: it could use !had! MiB at most,
+if "%form%"=="at_most" echo where its checks need !need! MiB.
+if "%form%"=="free" echo @LOG@, says it had too little memory: !had! MiB free as its checks
+if "%form%"=="free" echo began, where they need !need! MiB.
+if not defined form echo @LOG@, says it had too little memory.
 endlocal
-call :given_row
-if "%window%"=="yes" set "status=0"
-exit /b
-
-rem Where this file was changed to give the machine other memory than it came with, and the manifest with it: how much,
-rem and that the start file gives what it came with (TASKS items 264 and 338). Its own line that begins with -m says it.
-:given_row
-set "given="
-for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
-if defined given set "given=%given:M=%"
-if not "%given%"=="@GIVEN_MIB@" echo It was started with %given% MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged.
-exit /b
+rem With the memory that this file gives, that is a fault of the system's. Nothing, where it cannot tell how much it gave.
+:enough
+if not defined given goto told_early
+if defined changed goto changed_rows
+echo The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep
+echo @LOG@ and report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
+goto told_early
+rem This file was changed to give the machine other memory than it came with: how much, and that the start file gives
+rem what it came with (TASKS items 264 and 338).
+:changed_rows
+echo It was started with %given% MiB. The start file gives it @GIVEN_MIB@ MiB: start it again
+echo from the start file, unchanged.
+goto told_early
 
 rem The first line of the record that has %1, in line.
 :line
@@ -516,6 +569,24 @@ if not defined %1 exit /b
 set "figure="
 for /l %%i in (0,1,19) do if "!figure!"=="!%1:~0,%%i!" for %%d in (0 1 2 3 4 5 6 7 8 9) do if "!%1:~%%i,1!"=="%%d" set "figure=!figure!%%d"
 set "%1=!figure!"
+exit /b
+
+rem Whether the variable rest is, from its beginning, a figure, the words %2, a second figure and " MiB", each figure of 1
+rem to 4 digits: then form is %1. The figures are had and need. The words are looked for without regard to capitals, so
+rem the line is put together again from what was found and compared as it is (TASKS item 424). It runs in its caller's
+rem block, under delayed expansion, and its for variable carries the figures and this file's words, never the record's.
+:figures
+set "had=!rest!"
+set "need="
+if defined rest set "need=!rest:*%~2=!"
+call :digits had
+call :digits need
+if not defined had exit /b
+if not defined need exit /b
+if not "!had:~4!"=="" exit /b
+if not "!need:~4!"=="" exit /b
+set "figures=!had!%~2!need! MiB"
+for /f "delims=" %%l in ("!figures!") do if "!figures!!rest:*%%l=!"=="!rest!" set "form=%1"
 exit /b
 
 rem What the record says of a stop, on one row two spaces in, without the first word of its line, in the printable

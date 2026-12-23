@@ -149,3 +149,5 @@ On Ubuntu 24.04 `gcc-13-x86-64-linux-gnu` and `g++-13-x86-64-linux-gnu` have the
 2. Run the job, compare the table of section 2 with what it prints on both images, and act on each "not in the record" line.
 3. Compare the versions of the archive's Python packages with section 1.
 4. The boot tests are written against one version: `TESTED` in `developer-tools/alpha-package/src/launcher.rs` and the pages for testers move with it.
+
+**Before the pin moves,** the starts with too little memory are run on the old version and on the new one, and the ending of each is compared: stopped early, stopped later, or another. `package-test` prints that ending for its start with 64 MiB. If the two differ, the difference is explained in the pull request that moves the pin. Another version of QEMU hands over another memory map, and on 11.2.0 a start with 64 MiB ended in another place than on 11.1.3 (TASKS item 424).

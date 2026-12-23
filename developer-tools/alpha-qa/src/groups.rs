@@ -1138,16 +1138,17 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
-    cx.check(
+    let (outcome, seen) = b6_row(
+        &b.terminal,
+        !b.command_line.is_empty(),
+        a.start_sh,
+        a.qemu,
+        a.record.finished(),
+    );
+    cx.add(
         "B6, twice from one folder",
-        b.command_line.is_empty()
-            && start::says(&b.terminal, "already running")
-            && a.record.finished(),
-        format!(
-            "the second: {}; the first: {}",
-            last_words(&b.terminal),
-            ended_words(&a)
-        ),
+        outcome,
+        format!("{seen}: {}", ended_words(&a)),
     )?;
     Ok(())
 }
@@ -2837,6 +2838,84 @@ fn ended_words(seen: &Seen) -> String {
     }
 }
 
+/// The two rows in which `start.sh` refuses a second start from one folder, each up to the number of
+/// the process that it names: the first start's `start.sh`, or its QEMU. Which one comes depends on
+/// how far the first start is (TASKS item 424).
+const ALREADY_RUNNING: &str = "It is already running from this folder, as process";
+const EARLIER_START: &str = "An earlier start still runs from this folder: QEMU, as process";
+
+/// B6's result for a second start from one folder, while the first runs there. `start.sh` must
+/// refuse it before QEMU runs, in one of its two rows, and name the process that the first start
+/// really has: `start_sh` or `qemu`, which this tool knows without `start.sh`'s word. `ran` says
+/// whether the second ran QEMU, and `finished` whether the first came to its end all the same.
+fn b6_row(
+    terminal: &str,
+    ran: bool,
+    start_sh: Option<u32>,
+    qemu: Option<u32>,
+    finished: bool,
+) -> (Outcome, String) {
+    let rows = [
+        (ALREADY_RUNNING, "start.sh", start_sh),
+        (EARLIER_START, "QEMU", qemu),
+    ];
+    let said: Vec<_> = rows
+        .into_iter()
+        .filter(|(row, ..)| start::says(terminal, row))
+        .collect();
+    let (outcome, second) = match said.as_slice() {
+        [] => (
+            Outcome::Failed,
+            format!(
+                "the second did not say that a start runs here, but \"{}\"",
+                last_words(terminal)
+            ),
+        ),
+        [(row, whose, real)] => match (start::number_after(terminal, row), *real) {
+            (None, _) => (
+                Outcome::Failed,
+                format!("the second said \"{row}\", and no number"),
+            ),
+            (Some(named), Some(real)) if named == real => (
+                Outcome::Passed,
+                format!("the second said \"{row} {named}\", the first's {whose}"),
+            ),
+            (Some(named), Some(real)) => (
+                Outcome::Failed,
+                format!(
+                    "the second said \"{row} {named}\", and the first's {whose} is process {real}"
+                ),
+            ),
+            (Some(named), None) => (
+                Outcome::NotRun,
+                format!(
+                    "the second said \"{row} {named}\", and this tool did not see the number of the first's {whose}"
+                ),
+            ),
+        },
+        _ => (
+            Outcome::Failed,
+            "the second gave both of its refusals".to_owned(),
+        ),
+    };
+    let beside = if ran {
+        "it ran QEMU beside the first"
+    } else {
+        "it ran no QEMU"
+    };
+    let first = if finished {
+        "the first finished"
+    } else {
+        "the first did not finish"
+    };
+    let outcome = if ran || !finished {
+        Outcome::Failed
+    } else {
+        outcome
+    };
+    (outcome, format!("{second}; {beside}; {first}"))
+}
+
 /// The last two lines a text has that are not empty.
 fn last_words(text: &str) -> String {
     let lines: Vec<&str> = text
@@ -2981,6 +3060,103 @@ fn panicked_on_page_two(last_page_seen: bool, record: &Record) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `start.sh`'s two refusals of a second start (TASKS item 424), with `n` as the number.
+    fn refusals(n: u32) -> [String; 2] {
+        [
+            format!(
+                "\nIt is already running from this folder, as process {n}. Close its window first.\n\
+                 If it is not running, delete the folder run and start this again.\n\n\
+                 Intuence Operating System was not started.\n"
+            ),
+            format!(
+                "\nAn earlier start still runs from this folder: QEMU, as process {n}.\n\
+                 If you see its window, close it. If you see none, type this line here,\n\
+                 and press Enter. It ends that QEMU and nothing else:\n  kill {n}\n\
+                 Then start this again.\n\nIntuence Operating System was not started.\n"
+            ),
+        ]
+    }
+
+    const START_SH: Option<u32> = Some(4711);
+    const QEMU: Option<u32> = Some(4722);
+
+    #[test]
+    fn b6_takes_either_refusal_with_the_running_ones_number() {
+        let (outcome, seen) = b6_row(&refusals(4711)[0], false, START_SH, QEMU, true);
+        assert_eq!(outcome, Outcome::Passed, "{seen}");
+        assert_eq!(
+            seen,
+            "the second said \"It is already running from this folder, as process 4711\", \
+             the first's start.sh; it ran no QEMU; the first finished"
+        );
+        let (outcome, seen) = b6_row(&refusals(4722)[1], false, START_SH, QEMU, true);
+        assert_eq!(outcome, Outcome::Passed, "{seen}");
+        assert_eq!(
+            seen,
+            "the second said \"An earlier start still runs from this folder: QEMU, as process \
+             4722\", the first's QEMU; it ran no QEMU; the first finished"
+        );
+        // Broken over rows, as TASKS item 391 may break it.
+        let broken = refusals(4722)[1].replace("QEMU, as process", "QEMU,\n  as process");
+        assert_eq!(
+            b6_row(&broken, false, START_SH, QEMU, true).0,
+            Outcome::Passed
+        );
+    }
+
+    #[test]
+    fn b6_fails_for_another_number_and_says_both() {
+        // Each row with the number that would be right in the other one, and with a third.
+        for (row, named, real) in [
+            (0, 4722, 4711),
+            (0, 99, 4711),
+            (1, 4711, 4722),
+            (1, 99, 4722),
+        ] {
+            let (outcome, seen) = b6_row(&refusals(named)[row], false, START_SH, QEMU, true);
+            assert_eq!(outcome, Outcome::Failed, "{seen}");
+            assert!(seen.contains(&format!("as process {named}\"")), "{seen}");
+            assert!(seen.contains(&format!("is process {real};")), "{seen}");
+        }
+    }
+
+    #[test]
+    fn b6_fails_without_one_refusal_that_names_a_process() {
+        let [one, two] = refusals(4722);
+        // `start.sh`'s third refusal: it could not tell what the process is.
+        let unsure = "An earlier start may still run from this folder, as process 4722.\n";
+        let none = two.replace("process 4722.", "process.");
+        for terminal in ["", unsure, &none, &format!("{one}{two}")] {
+            let (outcome, seen) = b6_row(terminal, false, START_SH, QEMU, true);
+            assert_eq!(outcome, Outcome::Failed, "{seen}");
+        }
+    }
+
+    #[test]
+    fn b6_fails_where_the_second_ran_qemu_or_the_first_did_not_finish() {
+        for right in [&refusals(4711)[0], &refusals(4722)[1]] {
+            for (ran, finished) in [(true, true), (false, false), (true, false)] {
+                let (outcome, seen) = b6_row(right, ran, START_SH, QEMU, finished);
+                assert_eq!(outcome, Outcome::Failed, "{seen}");
+                assert_eq!(seen.contains("it ran QEMU beside the first"), ran, "{seen}");
+                assert_eq!(seen.contains("the first finished"), finished, "{seen}");
+            }
+        }
+    }
+
+    #[test]
+    fn b6_is_not_run_where_the_running_ones_number_is_not_known() {
+        let right = &refusals(4722)[1];
+        let outcome =
+            |ran, start_sh, qemu, finished| b6_row(right, ran, start_sh, qemu, finished).0;
+        assert_eq!(outcome(false, START_SH, None, true), Outcome::NotRun);
+        // A fault that is seen all the same is still one.
+        assert_eq!(outcome(false, START_SH, None, false), Outcome::Failed);
+        assert_eq!(outcome(true, START_SH, None, true), Outcome::Failed);
+        // The other row's number is not needed.
+        assert_eq!(outcome(false, None, QEMU, true), Outcome::Passed);
+    }
 
     #[test]
     fn control_c_rows_are_not_run_only_where_it_cannot_reach() {

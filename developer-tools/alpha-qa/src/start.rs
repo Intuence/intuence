@@ -241,6 +241,9 @@ pub struct Seen {
     pub command_line: Vec<String>,
     /// QEMU's process number.
     pub qemu: Option<u32>,
+    /// `start.sh`'s own process number, which this tool knows from starting it. `None` where
+    /// another program stood between the two: a sandbox, or a terminal of its own.
+    pub start_sh: Option<u32>,
     /// What stood on the screen before page 1, one line each.
     pub before: Vec<String>,
     /// From the start until page 1 was first read (C1).
@@ -431,6 +434,7 @@ fn watched(
     let wall = now_by_files(folder)?;
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
+    seen.start_sh = (plan.sandbox.is_none() && plan.answer.is_none()).then_some(started.group);
     // Noted at once, so that a run cut short from here on leaves a note for the next run, which
     // ends the start if it is still running and removes its temporary folder. A start that cannot
     // be noted does not run.
@@ -1108,6 +1112,19 @@ pub fn says(terminal: &str, phrase: &str) -> bool {
     one_line && messages(terminal).iter().any(|m| m.contains(phrase))
 }
 
+/// The number right after `phrase` in the first message of a start's terminal that says it. The two
+/// may stand in two rows, as a phrase's own words may. `None` where no message says the phrase, or
+/// where something else than a space and a number comes after it.
+pub fn number_after(terminal: &str, phrase: &str) -> Option<u32> {
+    let all = messages(terminal);
+    let (_, rest) = all.iter().find_map(|m| m.split_once(phrase))?;
+    let rest = rest.strip_prefix(' ')?;
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
+}
+
 /// Whether a start's terminal has a row that says `words` and nothing else. The rows are read as
 /// they were printed, and none is joined to the next.
 pub fn has_row(terminal: &str, words: &str) -> bool {
@@ -1280,6 +1297,30 @@ mod tests {
         // Words that are there only once two rows are joined are no row.
         assert!(!has_row("It has\n  stopped.\n", "It has stopped."));
         assert!(says("It has\n  stopped.\n", "It has stopped."));
+    }
+
+    #[test]
+    fn a_number_is_read_right_after_its_phrase() {
+        let phrase = "QEMU, as process";
+        for terminal in [
+            "It runs: QEMU, as process 4711.\nMore.",
+            "It runs: QEMU, as process 4711",
+            "It runs: QEMU, as\n  process\n  4711.\n",
+        ] {
+            assert_eq!(number_after(terminal, phrase), Some(4711), "{terminal:?}");
+        }
+        for terminal in [
+            "",
+            "It runs, as process 4711.",
+            "It runs: QEMU, as process.\n  kill 4711",
+            "It runs: QEMU, as process of 4711.",
+            "It runs: QEMU, as process4711.",
+            "It runs: QEMU, as process\n\n4711.",
+            // More than a process number can be.
+            "It runs: QEMU, as process 4294967296.",
+        ] {
+            assert_eq!(number_after(terminal, phrase), None, "{terminal:?}");
+        }
     }
 
     /// A debug build stops at such a phrase and names it. A release build reads nothing in it.

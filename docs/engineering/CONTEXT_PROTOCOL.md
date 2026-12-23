@@ -59,6 +59,10 @@ Read this at the start of a session, after [`AGENTS.md`](../../AGENTS.md). Intue
 4. **The merge request** is made once for a pull request, when every check is green at its exact head. Item 430 has a shorter rule for a pull request of documents only.
 5. **A request names every changed file under `.github/`, and any change to the merge rule's own code, and says that the asking session read it.** GitHub takes a pull request's workflow files from the pull request itself, so a change there can change the check that judges it, and no gate here stops that (TASKS item 229).
 6. **A sensitive batch is named so in its merge request:** one that touches a file allowed `unsafe`, any assembly, the system-call, IPC or capability paths, cryptography, the loader and the boot's chain of trust, speculation hardening, or the IOMMU and DMA. The Founder session chooses which of them the owner's free runs of ultrareview, the AI review in Anthropic's cloud, look at; the merge does not wait for one. Its record reads "AI review (ultrareview), started by the owner, <date>, <n> findings", and it is never called a human review (items 485 and 486).
+7. **A turn that stops is reported to the Founder session, with its fix, before the next turn starts.** For two kinds of stop, the coordinating session's own reading is enough (the Founder session, 2026-12-22, item 440):
+   - **Formatting alone,** shown by comparing the files without their white space.
+   - **Clippy alone,** when all of this holds: Clippy names the lint, and the fix is its own suggestion, applied exactly; the coordinating session has read it in place, and no printed word and no behaviour changes; it adds no `allow`; and it touches no `unsafe` block, assembly, atomic ordering, lock, or arithmetic that can wrap or overflow. The turn runs again from its start, and the Founder session gets the stop and its fix in one line.
+8. **A push that must wait for a result checks for it in its own script,** which stops unless the named result file is there (the Founder session, 2026-12-22, item 440). A branch once went out before the runs it was to wait for (TASKS item 394).
 
 ## 4. What is written where
 
@@ -71,6 +75,19 @@ Read this at the start of a session, after [`AGENTS.md`](../../AGENTS.md). Intue
 | A lesson about working here | §5 below |
 
 **Private notes may hold a draft, never the only copy of something another session needs.** These stay out of the repository: personal data, contact details, another person's machine, money, account limits and session identifiers. Owner item 514 makes one exception: the reviewers' names and e-mail addresses, and the crates.io publisher entries, that cargo-vet writes into `supply-chain/*/imports.lock` for the audit sets it imports. They stay in those files exactly as cargo-vet writes them, and are copied nowhere else.
+
+### Reading outside sites
+
+The Founder session's rule of 2026-12-22 (item 440), for every session and every agent that one starts. `git` and `gh` keep their own rules.
+
+1. **The site's robots rules come first, then one request at a time,** never several in one command or loop. The first refusal, notice or rate limit ends the reading of that site, and is reported in one line.
+2. **Under an honest name:** a general one that says an automated reader is asking, never a browser's, with nothing in it about the owner, the project or an address. Where a site asks automated readers for a contact, it is not read until the owner has answered. Where a site refuses a reader that names itself honestly, that is a refusal.
+3. **A refusal is never worked around:** no other network, proxy, cached copy or mirror, and no request to see whether it still stands. The IACR's ePrint archive refused on 2026-12-22, so no session contacts it.
+4. **What cannot be read is written down as not read,** and nothing is claimed from it. A paper may come from the standard itself, from its publisher's open page or from an author's own page, where that site allows it.
+
+### Signing commits
+
+Until the plan of TASKS item 410 is accepted, nobody changes a Git setting for signing, in one worktree or for the whole computer (owner item 608; TASKS item 410). How and where a key is kept goes in no public record.
 
 ## 5. Lessons
 
@@ -108,6 +125,7 @@ Each one comes from a run, a merge or a record that went wrong, or nearly did. `
 | Give copied and restored files new modification times | Cargo took a restored file for an unchanged one, and used the planted build again | TASKS items 166 and 204 |
 | A test of a wait, a retry or a race must show that it happened | Three mechanisms had passing checks and never ran, because the emulator's timing never needed them. Make the condition happen, and check that it did | The handoff, "A passing check can hide a path that never ran" |
 | Try a new timing rule on the 65- and 67-processor machines before you build on it | Two rulings made without figures from them failed correct kernels | TASKS item 66; ADR-0020 S23 |
+| Before the first compile, search every crate that uses a changed public struct or function, the build tool included | A field was added after a search of the kernel's crates alone, and the build tool's no longer compiled | TASKS item 394 |
 
 ### Records and decisions
 
@@ -116,6 +134,8 @@ Each one comes from a run, a merge or a record that went wrong, or nearly did. `
 | Follow a finding to the code that guards it before you report it | A finding said that the boot proofs write to any disk. Every write had waited on a check of the disk for 18 days | TASKS item 171 |
 | Before you ask for a decision on a specification, search its errata and the decision sheet | Nine readings found by comparing two parsers were already settled, so nothing was asked | Items 385 to 407 |
 | Correct a wrong record where it stands, with the date and what was wrong | Others may have acted on the first text, and must be able to see that it changed | Items 381 and 415 |
+| Check a sentence that others will repeat against the code, word by word, before you send it | "Loosens no bound" was sent to two sessions about a change that waives one on purpose. The first correction still missed a part | TASKS item 394 |
+| Check a "done" line against what was built, not against its plan | The alpha plan said that the kernel refuses a request. The change had made two counters wider, and refuses nothing | TASKS items 350 and 367 |
 
 ## 6. Adding a lesson
 

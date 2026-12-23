@@ -218,6 +218,8 @@ M3-6 needs the prerequisites in "Before a first boot on a machine in scope".
 | A13-Am3 | A kernel stack lost to a stalled shootdown reported, not failed, or its boot run once more, on the oversubscribed software-processor machines (ADR-0013 Amendment 3, items 313, 314 and 316; placed by the coordinating session under item 264's rule, in no exit test). Ended by the change that lands TASKS item 73 (2026-11-20), and removed from scope (item 316) |
 | A13-Am4 | The network card's proof joins the verdict (ADR-0013 Amendment 4, item 460; placed by the coordinating session under item 264's rule, in no exit test). Built by TASKS item 255, step P6, for the developer alpha |
 | A13-Am5 | A network that is not QEMU's own is "not checked" (ADR-0013 Amendment 5, item 496; placed by the coordinating session under item 264's rule, in no exit test). Built by TASKS item 288, for the developer alpha |
+| A13-Am6 | A proof that had nothing to test is not "passed" (ADR-0013 Amendment 6, items 440 and 615; placed by the coordinating session under item 264's rule, in no exit test). TASKS item 430, for Alpha 2 |
+| A13-Am7 | The keyboard's proof can end as "not checked" when a person kept pressing keys (ADR-0013 Amendment 7, items 440 and 615; placed by the coordinating session under item 264's rule, in no exit test). TASKS item 429, for Alpha 2 |
 | A09-H4, A09-H5 | The first machines, one hybrid and one with SMT, as M3-6 asks; what to check before buying |
 | S13-05 | Explicit memory ordering |
 | S18-03, S18-04 | ADRs for the scheduler and for locking (TASKS item 27) |
@@ -506,6 +508,12 @@ These tests need a keyboard and a pointer: ADR-0014 S3 has the GUI take input fr
 | Rows | Subject |
 |---|---|
 | A22-Am1 | Where the loan's record may be dropped (ADR-0022 Amendment 1) |
+
+**One more row placed here (items 440 and 615, 2026-12-23).** To be built by TASKS items 313 and 427, in no exit test, and it changes none.
+
+| Rows | Subject |
+|---|---|
+| A22-Am2 | The keys that take the screen back, after a lost byte and without a keyboard loan (ADR-0022 Amendment 2) |
 
 **One more row placed here (item 463, 2026-12-03).** In no exit test, and it changes none.
 

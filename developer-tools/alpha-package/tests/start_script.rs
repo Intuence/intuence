@@ -2589,11 +2589,80 @@ fn a_second_start_is_refused_and_a_stopped_one_leaves_nothing_running() {
     });
 }
 
+/// TASKS item 443: a QEMU that ended with an error and without a word, as one does that something else ended, is said
+/// not to have told why. One that wrote an empty row has said something. And no shell adds a row of its own.
+#[test]
+fn a_qemu_that_did_not_say_why_is_told_of_as_one() {
+    in_each_shell_at_once("no-words", |tester| {
+        for options in [&["--headless"][..], &[]] {
+            for (does, says) in [
+                ("exit 1", ", and did not say why.\n"),
+                ("kill -KILL $$", ", and did not say why.\n"),
+                ("echo >&2; exit 1", ". It said:\n\n"),
+            ] {
+                tester.has_qemu(does, "gtk");
+                let ended = tester.starts(options);
+                assert_eq!(ended.status, Some(1), "{does}: {}", ended.said);
+                let rows = format!(
+                    "\nQEMU stopped with an error{says}\nThe System was tested with QEMU {TESTED}. Yours is 9.0.4.\n"
+                );
+                assert!(ended.said.ends_with(&rows), "{does}: {}", ended.said);
+                no_row_of_the_shell_s(&ended);
+            }
+        }
+    });
+}
+
+/// TASKS item 443: the two rows for a start file that was changed to give other memory come after an error of QEMU's
+/// too, which can refuse such a start. They say MiB, whichever letter stood behind the number. Where the start file
+/// cannot tell how much it gives, and where it gives what it came with, they do not come.
+#[test]
+fn a_changed_memory_is_said_in_mib_after_an_error_too() {
+    in_each_shell_at_once("given", |tester| {
+        std::thread::scope(|scope| {
+            for (gives, mib) in [
+                ("48M", Some(48)),
+                ("1G", Some(1024)),
+                ("2g", Some(2048)),
+                ("96", Some(96)),
+                ("512", None),
+                ("0", None),
+                ("lots", None),
+                ("1M5", None),
+                ("G1", None),
+            ] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("given-{gives}"), tester.shell);
+                    tester.script_says_once("    -m 512M \\\n", &format!("    -m {gives} \\\n"));
+                    let rows = mib.map_or_else(String::new, given_rows);
+                    for options in [&["--headless"][..], &[]] {
+                        tester.has_qemu("echo 'no such memory' >&2; exit 1", "gtk");
+                        let ended = tester.starts(options);
+                        assert_eq!(ended.status, Some(1), "{gives}: {}", ended.said);
+                        let end = format!(
+                            "\nno such memory\n\nThe System was tested with QEMU {TESTED}. Yours is 9.0.4.\n{rows}"
+                        );
+                        assert!(ended.said.ends_with(&end), "{gives}: {}", ended.said);
+
+                        tester.has_qemu(&writes(&["a: first"]), "gtk");
+                        let ended = tester.starts(options);
+                        assert_eq!(ended.status, Some(1), "{gives}: {}", ended.said);
+                        assert!(ended.said.ends_with(&rows), "{gives}: {}", ended.said);
+                        let said = ended.said.contains("It was started with");
+                        assert_eq!(said, mib.is_some(), "{gives}: {}", ended.said);
+                    }
+                });
+            }
+        });
+    });
+}
+
 /// The end of a start that found an earlier one's QEMU, `machine`, still running (TASKS item 424).
 fn still_runs_rows(machine: &str) -> String {
     format!(
         "\n\
-         An earlier start still runs from this folder: QEMU, as process {machine}.\n\
+         An earlier start still runs, from this folder or from a copy of it: QEMU, as\n\
+         process {machine}.\n\
          If you see its window, close it. If you see none, type this line here,\n\
          and press Enter. It ends that QEMU and nothing else:\n\
          \x20 kill {machine}\n\
@@ -2607,7 +2676,8 @@ fn still_runs_rows(machine: &str) -> String {
 fn may_run_rows(machine: &str) -> String {
     format!(
         "\n\
-         An earlier start may still run from this folder, as process {machine}.\n\
+         An earlier start may still run, from this folder or from a copy of it, as\n\
+         process {machine}.\n\
          The start file cannot see what that is: it may be another program of yours.\n\
          If an earlier start's window is still open, close it, and start this again.\n\
          If you see none, do not end that process unless you know what it is.\n\
@@ -2681,6 +2751,11 @@ fn a_machine_that_outlived_its_start_is_named_and_gets_no_other_beside_it() {
             );
             leaves_alone(tester, &machine, &rows);
             fs::remove_file(tester.folder().join("run/process")).expect("the file");
+            // A copy of the folder that has that QEMU's number: its words are the same, so the rows speak of both.
+            let copy = Tester::new("outlived-copy", tester.shell);
+            let number = format!("{machine}\n");
+            write(&copy.folder().join("run/machine"), number.as_bytes(), 0o644);
+            leaves_alone(&copy, &machine, &rows);
             assert!(tester.machine_runs());
             wait_for("the machine's end", || !signal("-0", &machine));
 

@@ -95,7 +95,8 @@ const FIRMWARE_LINE: &str = "BdsDxe: ";
 
 /// How `start.sh` begins where an earlier start's QEMU still runs from its folder, before that QEMU's number (TASKS item
 /// 424).
-const STILL_RUNS: &str = "An earlier start still runs from this folder: QEMU, as process ";
+const STILL_RUNS: &str =
+    "An earlier start still runs, from this folder or from a copy of it: QEMU, as\nprocess ";
 
 /// How the kernel's line about the time begins.
 const WALL_CLOCK: &str = "intuence-kernel: wall clock: ";
@@ -152,6 +153,13 @@ fn less_memory(name: &str) -> Vec<(String, String)> {
         ));
     }
     less
+}
+
+/// The change that gives the machine 1 GiB in the line of `-m` alone, as a person would make it in the start file `name`,
+/// where the machine's two nodes keep their sizes (TASKS item 443).
+fn memory_alone(name: &str) -> Vec<(String, String)> {
+    let (line, less) = less_memory(name).swap_remove(0);
+    vec![(line, less.replace("64M", "1G"))]
 }
 
 /// Which ending a start with too little memory had, by the system's last word on it in `log` (TASKS item 424). Another
@@ -1749,6 +1757,8 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_with_too_little_memory()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
+        self.says_a_changed_memory_after_an_error()?;
+        self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_below_the_baseline()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.holds_a_refusal_in_a_window()?;
@@ -2494,6 +2504,20 @@ impl Tester<'_> {
         println!(
             "xtask: package-test: a kernel with one byte changed was refused by the start file, and by the loader once the manifest had its number"
         );
+        Ok(())
+    }
+
+    /// A start whose `-m` was changed alone (TASKS item 443): QEMU refuses it, since the machine's two nodes no longer add
+    /// up to it, and the start file says after QEMU's words how much it was started with, in MiB.
+    fn says_a_changed_memory_after_an_error(&self) -> Result {
+        let what = "a start file that gives 1G in its line of -m alone";
+        let (words, _) = self.ends_with_record(what, "", &memory_alone(START_FILE))?;
+        let rows = format!(
+            "It was started with 1024 MiB. The start file gives it {MEMORY_MIB} MiB: start it again\nfrom the start file, unchanged.\n"
+        );
+        if !words.contains("QEMU stopped with an error. It said:\n") || !words.ends_with(&rows) {
+            return Err(format!("{what}: it did not say so:\n{words}"));
+        }
         Ok(())
     }
 
@@ -4499,7 +4523,7 @@ mod tests {
             "unfinished \"Stopped.\"",
             "if [ \"$1\" = \"It ended before N had finished.\" ]; then say \"\"; else say \"\" \"$1\"; fi",
             "\"It is already running from this folder, ",
-            &format!("\"{STILL_RUNS}$left.\""),
+            &format!("\"{}$left.\"", STILL_RUNS.replace('\n', "\" \"")),
             "\"  kill $left\"",
             &SLOW.trim().replace('\n', "\" \\\n                \""),
             &format!("    stop \"{}\"\n", NOT_BOTH.trim().replace('\n', "\" \"")),
@@ -4523,6 +4547,7 @@ mod tests {
             let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
             for changes in [
                 less_memory(name),
+                memory_alone(name),
                 below_the_baseline(name),
                 without_its_check(name),
                 without_filter(name),

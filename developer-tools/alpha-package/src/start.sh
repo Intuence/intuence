@@ -82,14 +82,14 @@ case $left in
         # Another program can have that number by now, and then this start goes on. Where ps says nothing, nobody can tell.
         case $(ps -ww -o args= -p "$left" 2>/dev/null) in
         '')
-            stop "An earlier start may still run from this folder, as process $left." \
+            stop "An earlier start may still run, from this folder or from a copy of it, as" "process $left." \
                 "The start file cannot see what that is: it may be another program of yours." \
                 "If an earlier start's window is still open, close it, and start this again." \
                 "If you see none, do not end that process unless you know what it is." \
                 "You can unpack the ZIP file into a new folder and start it there."
             ;;
         *qemu-system-x86_64*run/test-disk.img*)
-            stop "An earlier start still runs from this folder: QEMU, as process $left." \
+            stop "An earlier start still runs, from this folder or from a copy of it: QEMU, as" "process $left." \
                 "If you see its window, close it. If you see none, type this line here," \
                 "and press Enter. It ends that QEMU and nothing else:" \
                 "  kill $left" \
@@ -303,11 +303,19 @@ set -- "$@" \
     -monitor none \
     -serial file:@LOG@
 # The MiB of memory that this file gives the machine, after its -m, for a start that had too little (TASKS item 264).
+# QEMU takes a number alone and one with M as MiB, and one with G as GiB. Nothing, where it is none of these (TASKS item
+# 443).
 given=
 next=no
 for argument in "$@"; do
     if [ $next = yes ]; then
-        given=${argument%M}
+        given=${argument%[MmGg]}
+        case $given in
+        '' | 0* | *[!0-9]*) given= ;;
+        esac
+        case $argument in
+        *[Gg]) [ -z "$given" ] || given=$((given * 1024)) ;;
+        esac
         break
     fi
     [ "$argument" != -m ] || next=yes
@@ -808,7 +816,10 @@ else
 fi
 
 if [ $outcome != 0 ]; then
-    if grep -q "'fat'\|vvfat" run/qemu-said.txt; then
+    # By QEMU's own text, before the filter below. It has none where something else ended QEMU (TASKS item 443).
+    if [ ! -s run/qemu-said.txt ]; then
+        say "" "QEMU stopped with an error, and did not say why."
+    elif grep -q "'fat'\|vvfat" run/qemu-said.txt; then
         say "" "This QEMU cannot show a folder as a disk," "and @NAME@ needs that to start." \
             "Some Linux distributions leave it out. QEMU said:"
     else
@@ -827,6 +838,8 @@ if [ $outcome != 0 ]; then
             print row $0
         }' | plain
     say "" "@NAME@ was tested with QEMU @TESTED@. Yours is $version."
+    # The two rows for a file that was changed, as after every other ending without a result (TASKS item 443).
+    ! changed || advice
     exit 1
 fi
 if finished; then

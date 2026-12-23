@@ -312,7 +312,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
 
-**Where the start file's `-m` was changed,** and there is no result, the rows that say what happened stay, and everything after them goes. In its place come these two, for every ending on this page (TASKS item 424, in the HCI Architect's words). So nobody is asked to report a package that was changed, and there is one thing to do and not two. Ctrl+C without a window, where the record gives no reason, keeps its own two rows, which ask for nothing. The two rows:
+**Where the start file's `-m` was changed,** and there is no result, the rows that say what happened stay, and everything after them goes. In its place come these two, for every ending on this page (TASKS item 424, in the HCI Architect's words). So nobody is asked to report a package that was changed, and there is one thing to do and not two. Ctrl+C without a window, where the record gives no reason, keeps its own two rows, which ask for nothing. After an error of QEMU's, which can refuse a changed memory, they come after the row on its version (TASKS item 443). They say MiB also where the file has the number in GiB. The two rows:
 
 ```
 It was started with 256 MiB. The start file gives it 512 MiB: start it again
@@ -533,7 +533,8 @@ do not end that process unless you know what it is.
 macOS and Linux only: an earlier start file was killed, and its QEMU still runs (TASKS item 424, in the HCI Architect's words). `start.sh` keeps that QEMU's number in `run/machine` from before QEMU runs until it has ended. The next start looks there first, starts no second QEMU beside it, and ends no process itself. Where `ps` shows that the number is this folder's QEMU:
 
 ```
-An earlier start still runs from this folder: QEMU, as process 4711.
+An earlier start still runs, from this folder or from a copy of it: QEMU, as
+process 4711.
 If you see its window, close it. If you see none, type this line here,
 and press Enter. It ends that QEMU and nothing else:
   kill 4711
@@ -545,7 +546,8 @@ Intuence Operating System was not started.
 Where `ps` says nothing about that process, the rows never tell a person to end it:
 
 ```
-An earlier start may still run from this folder, as process 4711.
+An earlier start may still run, from this folder or from a copy of it, as
+process 4711.
 The start file cannot see what that is: it may be another program of yours.
 If an earlier start's window is still open, close it, and start this again.
 If you see none, do not end that process unless you know what it is.
@@ -554,7 +556,7 @@ You can unpack the ZIP file into a new folder and start it there.
 Intuence Operating System was not started.
 ```
 
-Where the number is another program's by now, the start goes on.
+Where the number is another program's by now, the start goes on. A copy of the folder gives its QEMU the same words, so where a copy's QEMU has the number by now, nobody can tell it from this folder's, and the rows speak of both (TASKS item 443).
 
 `start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
 
@@ -567,7 +569,13 @@ qemu-system-x86_64: (QEMU's own words)
 Intuence Operating System was tested with QEMU 11.2.0. Yours is 11.2.10.
 ````
 
-In `start.cmd` that is so only where the record has no line of the system's or its loader's. Where it has one, a program in the machine may have caused some of QEMU's words, and `start.cmd` cannot take out of them what a terminal would act on. So these rows take the place of the first row and QEMU's words:
+Where QEMU wrote nothing, as one does that something else ended, one row takes the place of the first two. Nothing asks for a report there (TASKS item 443, in the HCI Architect's words):
+
+````
+QEMU stopped with an error, and did not say why.
+````
+
+`start.cmd` says QEMU's words only where the record has no line of the system's or its loader's. Where it has one, a program in the machine may have caused some of QEMU's words, and `start.cmd` cannot take out of them what a terminal would act on. So these rows take the place of the first row and QEMU's words:
 
 ````
 QEMU stopped with an error. What it said is in run\qemu-said.txt.

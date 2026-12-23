@@ -5,7 +5,7 @@
 | Required by | CLAUDE.md §58 ("Threat-model every privileged interface"), §32, §47 |
 | Covers | In `framekernel/frame/src/`: `iommu.rs`, `iommu/amd.rs`, `dma.rs`, `pci.rs`, `vtd.rs`, `amdvi.rs`, `dmar.rs`, `ivrs.rs` and `reserved.rs`. In `framekernel/src/`: `dma.rs` and `pcie.rs`. ADR-0007 |
 | Written | 2026-11-08, **after** the implementation. §58 and §83 step 12 expect this during design. |
-| Evidence | QEMU only. "Proven" below means a boot proof with a negative control under QEMU 11.1. Nothing has run on hardware (§74). Every VT-d encoding has been checked against Rev 5.20 (research ledger, last section). |
+| Evidence | QEMU only. "Proven" below means a boot proof with a negative control in QEMU. They were made on QEMU 11.1. The boot tests moved to 11.2.0 on 2026-12-22 and passed there, under AMD's IOMMU too (TASKS item 379); which of the negative controls ran again on it isn't recorded here. Nothing has run on hardware (§74). Every VT-d encoding has been checked against Rev 5.20 (research ledger, last section). |
 
 ## What is being protected
 

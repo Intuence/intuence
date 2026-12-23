@@ -14,6 +14,9 @@
 use crate::bytes::{Bytes, entry, first};
 use crate::{Font, GDEF, GPOS, Glyph, Refusal, Tag, TooMuchWork, pay};
 
+#[cfg(test)]
+pub(crate) mod slowly;
+
 /// The most rules that are used.
 const MAX_RULES: usize = 32;
 /// The most scripts, and the most features of one script, that are looked at.
@@ -77,7 +80,13 @@ pub struct Placed {
     pub y: i32,
     /// How many drawings before this one the one is that it sits on. 0: on none.
     back: usize,
+    /// How far its place in the line is from that of the last letter: 0 for a letter itself.
+    along: i32,
 }
+
+/// A program keeps one for each letter of a text, so its size is part of the memory that a text
+/// takes.
+const _: () = assert!(size_of::<Placed>() == 32);
 
 impl Placed {
     /// A drawing that [`Font::place`] has not placed yet. `accent` says whether its character is
@@ -91,6 +100,7 @@ impl Placed {
             x: 0,
             y: 0,
             back: 0,
+            along: 0,
         }
     }
 }
@@ -156,10 +166,11 @@ impl Font<'_> {
     /// kerning changes how far away the next drawing stands and nothing else, and it can take at
     /// most half of a drawing's own width away.
     ///
-    /// It takes one from `steps` for each drawing or table of rules that it looks at. If they run
-    /// out, the drawings stand side by side by their own widths, without kerning and without the
-    /// font's places for accents, and the counter is empty. They can still be drawn, from the count
-    /// for drawing (ADR-0024 T9).
+    /// It takes one from `steps` for each drawing or table of rules that it looks at. With one font,
+    /// the steps grow no faster than the line, whatever is in it. If they run out, the drawings
+    /// stand side by side by their own widths, without kerning and without the font's places for
+    /// accents, and the counter is empty. They can still be drawn, from the count for drawing
+    /// (ADR-0024 T9).
     pub fn place(&self, line: &mut [Placed], steps: &mut u32) -> Result<(), TooMuchWork> {
         self.plain(line);
         pay(steps, line.len())?;
@@ -552,6 +563,10 @@ fn pair(table: Bytes<'_>, left: Glyph, right: Glyph) -> Option<(i32, Option<i32>
 /// A rule for accents, over the whole line: each is set on the letter before it, or on the accent
 /// before it. Whatever the font says of a letter, it is not moved, and no accent passes over it to
 /// one further back (ADR-0024 T9).
+///
+/// The line is walked once, and what the next accent can stand on is kept on the way. To look for it
+/// backwards from each accent would cost steps by the square of the accents on one letter, and a
+/// text can have as many of those as it likes.
 fn accents(
     rule: Bytes<'_>,
     form: u16,
@@ -559,36 +574,25 @@ fn accents(
     line: &mut [Placed],
     steps: &mut u32,
 ) -> Result<(), TooMuchWork> {
-    let mut from = 1;
-    while let Some(index) = next(line, from, passes, steps)? {
-        from = index.saturating_add(1);
-        let Some((before, [this, ..])) = line.split_at_mut_checked(index) else {
-            break;
-        };
-        if !this.accent {
-            continue;
-        }
-        let mut back: usize = 0;
-        let mut under = None;
-        for placed in before.iter().rev() {
-            pay(steps, 1)?;
-            back = back.saturating_add(1);
-            // A letter carries all the accents after it, so a rule for letters passes over the other
-            // accents, and a rule for accents over those that it does not see.
-            let seen = form == ACCENT_ON_ACCENT && !passes.over(placed.glyph);
-            if seen || !placed.accent {
-                under = Some(placed.glyph);
-                break;
-            }
-        }
-        let Some(under) = under else {
-            continue;
-        };
+    let mut under: Option<(usize, Glyph)> = None;
+    // The numbers come from a range, since `enumerate` could panic, as in `next`.
+    for (index, this) in (0..line.len()).zip(line) {
+        pay(steps, 1)?;
         let glyph = this.glyph;
-        if let Some((x, y)) = search(rule, form, steps, |table| meet(table, glyph, under))? {
+        let seen = !passes.over(glyph);
+        if seen
+            && this.accent
+            && let Some((at, below)) = under
+            && let Some((x, y)) = search(rule, form, steps, |table| meet(table, glyph, below))?
+        {
             this.x = x;
             this.y = y;
-            this.back = back;
+            this.back = index.saturating_sub(at);
+        }
+        // A letter carries all the accents after it, so a rule for letters passes over the other
+        // accents, and a rule for accents over those that it does not see.
+        if !this.accent || (seen && form == ACCENT_ON_ACCENT) {
+            under = Some((index, glyph));
         }
     }
     Ok(())
@@ -632,30 +636,37 @@ fn point(anchor: Bytes<'_>) -> Option<(i32, i32)> {
 /// Leaves every drawing the least part of its own width, so that no letter's place lies on the one
 /// before it. Then every width in the line is known, and each accent goes where it belongs: from its
 /// own place, back over all that lies between, to the place of the drawing it sits on.
+///
+/// What lies between is not added up for each accent, for the same reason as in [`accents`]. Each
+/// drawing keeps how far it stands from the last letter, and the difference of two is what lies
+/// between them. The one that an accent sits on is never before that letter.
+///
+/// At 2³¹ units from the letter that sum stands still, and an accent past there can land elsewhere.
+/// It takes nearly 2,000 accents on one letter to come so far, in a font that gives them the greatest
+/// width there is and moves them apart as far as it can.
 fn settle(line: &mut [Placed], steps: &mut u32) -> Result<(), TooMuchWork> {
-    for placed in line.iter_mut() {
-        let least = placed.width.div_ceil(KEPT);
-        placed.advance = placed.advance.max(least.into());
-    }
+    let mut along: i32 = 0;
     for index in 0..line.len() {
-        let Some((before, [accent, ..])) = line.split_at_mut_checked(index) else {
+        pay(steps, 1)?;
+        let Some((before, [placed, ..])) = line.split_at_mut_checked(index) else {
             break;
         };
-        if accent.back == 0 {
-            continue;
+        if !placed.accent {
+            along = 0;
         }
-        let between = index
-            .checked_sub(accent.back)
-            .and_then(|under| before.get(under..));
-        let Some(between @ [under, ..]) = between else {
-            continue;
-        };
-        // The one under it comes first in the line, so its own place is settled.
-        accent.x = accent.x.saturating_add(under.x);
-        accent.y = accent.y.saturating_add(under.y);
-        for placed in between {
-            pay(steps, 1)?;
-            accent.x = accent.x.saturating_sub(placed.advance);
+        placed.along = along;
+        let least = placed.width.div_ceil(KEPT);
+        placed.advance = placed.advance.max(least.into());
+        along = along.saturating_add(placed.advance);
+        // With a `back` of 0 there is none: the drawing itself is not among those before it.
+        let under = index
+            .checked_sub(placed.back)
+            .and_then(|under| before.get(under));
+        if let Some(under) = under {
+            // It comes first in the line, so its own place is settled.
+            let between = placed.along.saturating_sub(under.along);
+            placed.x = placed.x.saturating_add(under.x).saturating_sub(between);
+            placed.y = placed.y.saturating_add(under.y);
         }
     }
     Ok(())

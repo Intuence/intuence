@@ -5,11 +5,14 @@
 //! and its drawings are filled at 16 pixels, as the text engine will do it. Each run is judged:
 //!
 //! - **T1:** nothing panics, and no run takes more steps than [`STEPS`], by the counter that goes
-//!   through every call. libFuzzer's time limit catches a loop that does not count.
+//!   through every call. T4's second drawing and T5's lines have counters of their own. libFuzzer's
+//!   time limit catches a loop that does not count.
 //! - **T2:** each drawing keeps half of its own width, so the line never moves back, and only an
 //!   accent is drawn away from its place in the line.
 //! - **T3:** what a drawing's lines and curves reach lies in its box, and each contour is closed.
 //! - **T4:** nothing is written past a mask, and the same drawing gives the same mask again.
+//! - **T5:** the steps for setting a line grow no faster than the line. One twice as long may take
+//!   two and a half times as many: twice, and the rest for how a line begins and ends.
 //!
 //! **The filler target.** Any lines and curves, on any mask, with any room and any count of steps:
 //!
@@ -33,6 +36,15 @@ const GUARD_BYTE: u8 = 0xA5;
 
 /// Pairs, accents and accents on accents, and characters of one, two, three and four bytes.
 const TEXT: &str = "AVA Vo e\u{301}\u{300}\u{e9}A\u{300}V\u{a0}\u{20ac}\u{1f600}";
+/// The lines of T5: how each begins, what then comes again and again, and its name.
+const GROWING: [(&str, &str, &str); 2] = [
+    ("", TEXT, "the text"),
+    ("e", "\u{301}\u{300}\u{301}", "a pile of accents"),
+];
+/// How often it comes in the shorter line. In the longer one it comes twice as often.
+const TIMES: usize = 16;
+/// The most steps for one of T5's lines. A font that needs more says nothing about how they grow.
+const GROWING_STEPS: u32 = 50_000;
 
 /// The `font` target.
 pub fn raw(data: &[u8]) {
@@ -58,14 +70,8 @@ pub fn raw_planted(data: &[u8]) {
 fn exercise(data: &[u8]) -> Option<Vec<Placed>> {
     let font = Font::open(data).ok()?;
     let _ = std::hint::black_box((font.measures(), font.placing()));
-    let mut line: Vec<_> = TEXT
-        .chars()
-        .filter_map(|character| {
-            // The accents of the text are all from this one block.
-            let accent = matches!(character, '\u{300}'..='\u{36f}');
-            Some(Placed::new(font.glyph(character)?, accent))
-        })
-        .collect();
+    judge_growth(&font);
+    let mut line = unplaced(&font, TEXT);
     let mut steps = STEPS;
     let placed = font.place(&mut line, &mut steps);
     for one in &line {
@@ -99,6 +105,35 @@ fn exercise(data: &[u8]) -> Option<Vec<Placed>> {
         }
     }
     Some(line)
+}
+
+/// The drawings that the font has for `text`, not placed yet.
+fn unplaced(font: &Font<'_>, text: &str) -> Vec<Placed> {
+    text.chars()
+        .filter_map(|character| {
+            // The accents of these texts are all from this one block.
+            let accent = matches!(character, '\u{300}'..='\u{36f}');
+            Some(Placed::new(font.glyph(character)?, accent))
+        })
+        .collect()
+}
+
+/// T5.
+fn judge_growth(font: &Font<'_>) {
+    for (start, again, name) in GROWING {
+        let steps = |times| {
+            let mut line = unplaced(font, &(start.to_owned() + &again.repeat(times)));
+            let mut steps = GROWING_STEPS;
+            font.place(&mut line, &mut steps).ok()?;
+            Some(GROWING_STEPS - steps)
+        };
+        if let Some((once, twice)) = steps(TIMES).zip(steps(2 * TIMES)) {
+            assert!(
+                2 * twice <= 5 * once,
+                "T5: {name}: {once} steps, and {twice} for twice as much"
+            );
+        }
+    }
 }
 
 /// T3.

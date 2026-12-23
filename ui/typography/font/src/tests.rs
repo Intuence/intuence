@@ -1033,7 +1033,7 @@ fn f5_pairs_come_together_and_accents_find_their_place() {
     );
     // An accent with nothing before it stays where it is.
     assert_eq!(set(&font, "\u{301}e"), [(0, 0, 0), (440, 0, 0)]);
-    // A line without a letter has no second place, where the rules for accents begin to look.
+    // Nothing to place is no fault.
     assert!(set(&font, "").is_empty());
 }
 
@@ -1298,6 +1298,141 @@ fn f5_an_accent_that_finds_no_letter_does_not_end_the_rule() {
         set(&font, "\u{301}\u{300}e\u{301}"),
         [(0, 0, 0), (0, 0, 150), (440, 0, 0), (0, -290, -50)]
     );
+}
+
+/// A table of kinds that says the acute is an accent of class 1 and the grave one of class 2.
+fn accent_classes() -> Vec<u8> {
+    let kinds = made::classes(&[(A, E, 1), (ACUTE, ACUTE, 3), (GRAVE, GRAVE, 3)]);
+    let classes = made::classes(&[(ACUTE, ACUTE, 1), (GRAVE, GRAVE, 2)]);
+    made::with(made::words([1, 0, 0, 0, 0, 0]), [(4, kinds), (10, classes)])
+}
+
+/// Each drawing goes where the slow way puts it (`placing/slowly.rs`): in every line of one to four
+/// drawings, and in 100 long ones. The accents have widths of their own, the pairs move letters and
+/// accents, once by more than half of a letter, and the caller calls an A an accent and an acute a
+/// letter.
+#[test]
+fn f5_accents_land_where_the_slow_way_puts_them() {
+    let marks = [(A, 0, 30, 20), (ACUTE, 0, 50, 500), (GRAVE, 1, 10, 540)];
+    let kerning = made::pairs_by_list(&[
+        (A, &[(E, -50), (ACUTE, -400)]),
+        (E, &[(A, -400), (GRAVE, 70)]),
+        (ACUTE, &[(ACUTE, 25)]),
+    ]);
+    let on_letters = made::accents(
+        &marks,
+        &[
+            (A, &[Some((300, 700)), None]),
+            (E, &[Some((200, 450)), Some((220, 460))]),
+        ],
+        2,
+    );
+    let on_accents = made::accents(
+        &marks,
+        &[
+            (A, &[Some((310, 710)), Some((320, 720))]),
+            (ACUTE, &[Some((50, 650)), Some((60, 640))]),
+            (GRAVE, &[None, Some((40, 700))]),
+        ],
+        2,
+    );
+    let kinds = [
+        (A, false),
+        (E, false),
+        (ACUTE, true),
+        (GRAVE, true),
+        (A, true),
+        (ACUTE, false),
+    ];
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    for length in 1..=4 {
+        for number in 0..6_usize.pow(length) {
+            let digits = (0..length).map(|digit| number / 6_usize.pow(digit) % 6);
+            lines.push(digits.collect());
+        }
+    }
+    // The long ones look random and are the same in every run.
+    let mut state: u32 = 442;
+    for _ in 0..100 {
+        let numbers = (0..60).map(|_| {
+            state = state.wrapping_mul(1_103_045).wrapping_add(12_347);
+            usize::try_from(state >> 24).unwrap() % 6
+        });
+        lines.push(numbers.collect());
+    }
+    let mut moved = 0;
+    // What each of the three rules passes over: nothing, letters, accents, or all accents but those
+    // of one class.
+    for flags in [
+        [0x0008, 0, 0],
+        [0, 0, 0],
+        [0x0008, 0x0100, 0x0200],
+        [0x0008, 0x0200, 0x0100],
+        [0x0008, 0x0008, 0],
+        [0, 0x0002, 0x0002],
+        [0x0200, 0, 0x0008],
+    ] {
+        let [pairs, letters, accents] = flags;
+        let rules = [
+            made::rule(2, pairs, std::slice::from_ref(&kerning)),
+            made::rule(4, letters, std::slice::from_ref(&on_letters)),
+            made::rule(6, accents, std::slice::from_ref(&on_accents)),
+        ];
+        let mut font = ruled(&[(*b"kern", &[0, 1, 2])], &rules)
+            .set16(b"hmtx", 4 * usize::from(ACUTE), 100)
+            .set16(b"hmtx", 4 * usize::from(GRAVE), 71);
+        *font.table(b"GDEF") = accent_classes();
+        let file = font.write();
+        let font = Font::open(&file).unwrap();
+        assert_eq!(font.placing().used, 3);
+        for line in &lines {
+            let mut quick: Vec<_> = line
+                .iter()
+                .map(|&kind| Placed::new(Glyph(kinds[kind].0), kinds[kind].1))
+                .collect();
+            let mut slow = quick.clone();
+            let mut steps = PLENTY;
+            font.place(&mut quick, &mut steps).unwrap();
+            crate::placing::slowly::place(&font, &mut slow).unwrap();
+            let places = |line: &[Placed]| -> Vec<_> {
+                line.iter()
+                    .map(|one| (one.width, one.advance, one.x, one.y))
+                    .collect()
+            };
+            assert_eq!(
+                places(&quick),
+                places(&slow),
+                "{flags:x?}: the slow way puts {line:?} elsewhere"
+            );
+            moved += quick.iter().filter(|one| (one.x, one.y) != (0, 0)).count();
+        }
+    }
+    assert!(moved > 10_000, "only {moved} accents were moved at all");
+}
+
+/// How far an accent goes back is counted from the last letter, and not from the line's start: these
+/// letters together are wider than 32 bits can hold.
+#[test]
+fn f5_a_long_line_keeps_its_accents() {
+    let file = Made::good()
+        .set16(b"hmtx", 4 * usize::from(E), u16::MAX)
+        .write();
+    let font = Font::open(&file).unwrap();
+    let line = set(&font, &("e".repeat(40_000) + "\u{301}"));
+    // 150 to the right and 50 down from the letter's place, which is 65,535 back.
+    assert_eq!(line[39_999..], [(65_535, 0, 0), (0, -65_385, -50)]);
+
+    // Here the accents are as wide, so one letter's own go that far. The sum stands still, and the
+    // last accent stops 151 to the right of the furthest place that 32 bits hold. The slow way would
+    // put it at that place. Nobody can draw either.
+    let on_letters = made::accents(&[(ACUTE, 0, 50, 500)], &[(E, &[Some((200, 450))])], 1);
+    let file = ruled(&[(*b"mark", &[0])], &[made::rule(4, 0, &[on_letters])])
+        .set16(b"hmtx", 4 * usize::from(ACUTE), u16::MAX)
+        .write();
+    let font = Font::open(&file).unwrap();
+    let line = set(&font, &("e".to_owned() + &"\u{301}".repeat(40_000)));
+    assert_eq!(line[1], (65_535, -290, -50));
+    assert_eq!(line[40_000], (65_535, 150 - i32::MAX, -50));
 }
 
 /// What is an accent is the caller's to say, and not the font's. Here the font calls A an accent, or
@@ -1676,11 +1811,10 @@ fn the_steps_of_placing_are_counted() {
     // - 5 widths;
     // - pairs: 7 drawings looked at, since V and e are looked at twice and the accents are passed
     //   over, and 3 tables asked: one for A and V, two for V and e;
-    // - accents on letters: 4 drawings, and for the two accents 2 tables, and backwards 1 from the
-    //   acute, and 2 from the grave past the acute to e;
-    // - accents on accents: 4 drawings, 2 tables, and backwards 1 each;
-    // - 1 width between each accent and what it stands on.
-    assert_eq!(taken, 5 + (7 + 3) + (4 + 2 + 3) + (4 + 2 + 2) + 2);
+    // - accents on letters: 5 drawings, and 2 tables for the two accents;
+    // - accents on accents: the same;
+    // - 5 drawings that go to their places.
+    assert_eq!(taken, 5 + (7 + 3) + (5 + 2) + (5 + 2) + 5);
     let mut exact = taken;
     let mut placed = line();
     assert_eq!(font.place(&mut placed, &mut exact), Ok(()));
@@ -1700,6 +1834,64 @@ fn the_steps_of_placing_are_counted() {
             .collect();
         assert_eq!(plain, [600, 600, 440, 0, 0].map(|width| (width, 0, 0)));
     }
+}
+
+/// Twice as many accents on one letter cost at most twice the steps, over the whole of
+/// [`Font::place`]. A walk back from each accent would cost four times as many, and so would a sum
+/// for each of what lies between it and the letter. A text can have as many accents as it likes, so
+/// one letter could then use up the steps of all that is placed with it.
+#[test]
+fn the_steps_grow_no_faster_than_the_line() {
+    // A rule that sets both accents on `under`, as `form` and `flags` say.
+    let on = |form: u16, flags: u16, under: u16| {
+        let marks = [(ACUTE, 0, 50, 500), (GRAVE, 0, 50, 500)];
+        made::rule(
+            form,
+            flags,
+            &[made::accents(&marks, &[(under, &[Some((200, 450))])], 1)],
+        )
+    };
+    let nine_and_one = "\u{301}".repeat(9) + "\u{300}";
+    let mut faster = Vec::new();
+    for (rules, pile, name) in [
+        (
+            vec![on(4, 0, E)],
+            "\u{301}",
+            "all of them stand on the letter",
+        ),
+        (
+            vec![on(4, 0, E), on(6, 0, ACUTE)],
+            "\u{301}",
+            "each stands on the one before it",
+        ),
+        (
+            // They see accents of class 2 alone, so the graves.
+            vec![on(4, 0x0200, E), on(6, 0x0200, GRAVE)],
+            nine_and_one.as_str(),
+            "the rules pass over most of them",
+        ),
+    ] {
+        let numbers: Vec<u16> = (0..).take(rules.len()).collect();
+        let mut font = ruled(&[(*b"mark", &numbers[..])], &rules);
+        *font.table(b"GDEF") = accent_classes();
+        let file = font.write();
+        let font = Font::open(&file).unwrap();
+        assert_eq!(font.placing().used, rules.len(), "{name}");
+        let steps = |accents: usize| {
+            let text = "e".to_owned() + &pile.repeat(accents / pile.chars().count());
+            let mut line = unplaced(&font, &text);
+            assert_eq!(line.len(), 1 + accents, "{name}");
+            let mut steps = PLENTY;
+            font.place(&mut line, &mut steps).unwrap();
+            assert_ne!(line[accents].y, 0, "{name}: the last one has its place");
+            PLENTY - steps
+        };
+        let (once, twice) = (steps(1_000), steps(2_000));
+        if twice > 2 * once {
+            faster.push(format!("{name}: {once} steps, then {twice}"));
+        }
+    }
+    assert!(faster.is_empty(), "too many steps: {}", faster.join("; "));
 }
 
 #[test]

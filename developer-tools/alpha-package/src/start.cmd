@@ -228,23 +228,46 @@ if defined may_end if exist run\ended-nothing set "interrupted=yes"
 if defined may_end if exist run\ended-nothing set "ended=0"
 :ended
 
+rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: the word
+rem after the first -m of what QEMU got says how much. No, where it cannot be read (TASKS items 264, 338 and 424). QEMU
+rem takes a number alone and one with M as MiB, and one with G as GiB. Anything else is none here (TASKS item 443).
+set "given=%machine:* -m =%"
+for /f "tokens=1" %%m in ("%given%") do set "given=%%m"
+if defined given for /f "delims=0123456789MmGg" %%u in ("%given%") do set "given="
+set "gib="
+if defined given if /i "%given:~-1%"=="G" set "gib=yes"
+if defined gib set "given=%given:~0,-1%"
+if not defined gib if defined given if /i "%given:~-1%"=="M" set "given=%given:~0,-1%"
+if defined given for /f "delims=0123456789" %%u in ("%given%") do set "given="
+if defined given if "%given:~0,1%"=="0" set "given="
+if defined gib if defined given set /a given*=1024 >nul
+set "changed="
+if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
+
 if "%ended%"=="0" goto finished
 echo(
 rem A program in the machine can cause lines among QEMU's words, so they count as its own (SF-47). None has run where the
 rem record has no line of the system's or its loader's, and only then are QEMU's words said here.
 rem It has /i, as every search here for more than one text has: one that heeds upper and lower case can miss a line.
+rem Before that, whether QEMU said anything: it did not where something else ended it (TASKS item 443).
+for %%s in (run\qemu-said.txt) do if "%%~zs"=="0" goto did_not_say
 "%system%\findstr.exe" /l /i /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
 echo QEMU stopped with an error. It said:
 type run\qemu-said.txt
 goto said_by_qemu
 :said_in_its_file
 echo QEMU stopped with an error. What it said is in run\qemu-said.txt.
+if defined changed goto said_by_qemu
 echo If you did not end it yourself, please copy that file and @LOG@ to
 echo another folder before you start again, since the next start replaces them.
 echo Then report it, with both files. START-HERE.txt says how.
+goto said_by_qemu
+:did_not_say
+echo QEMU stopped with an error, and did not say why.
 :said_by_qemu
 echo(
 echo @NAME@ was tested with QEMU @TESTED@. Yours is %version%.
+if defined changed goto changed_rows
 exit /b
 :finished
 "%system%\findstr.exe" /l /c:"@LAST_LINE@" @LOG@ >nul 2>nul || goto early
@@ -320,13 +343,6 @@ endlocal
 echo The full record is in @LOG@, in this folder.
 exit /b
 :early
-rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: its own
-rem line that begins with -m says how much. No, where that line cannot be read (TASKS items 264, 338 and 424).
-set "given="
-for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
-if defined given set "given=%given:M=%"
-set "changed="
-if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
 if defined after goto stopped_after
 rem After Ctrl+C without a window, "Stopped." comes first, and the status is 130, as start.sh's (TASKS item 338).
 if defined interrupted set "status=130"

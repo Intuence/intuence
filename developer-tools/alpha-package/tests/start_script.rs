@@ -540,6 +540,17 @@ impl<'a> Terminal<'a> {
         input.write_all(keys.as_bytes()).expect("its input");
     }
 
+    /// Holds Control+C down for three seconds, or until the start has ended.
+    fn holds(&mut self) {
+        for _ in 0..60 {
+            if self.said().contains("\nended: ") {
+                break;
+            }
+            self.types("\x03");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Sends `name` to the start itself, and not to what it started.
     fn gets(&self, name: &str) {
         let start = self.tester.file("run/process");
@@ -595,6 +606,9 @@ impl<'a> Terminal<'a> {
 /// program that ends it.
 const WAYS: [&str; 5] = ["\x03", "\x03\x03", "\x1c", "HUP", "TERM"];
 
+/// One more, for the test of it alone: Control+C held down.
+const HELD: &str = "held";
+
 /// Stops a start with `options` in the way `how`, once its machine runs, in a terminal that outlives it. Nothing may be
 /// left running, and its file of who runs from the folder must be gone.
 fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
@@ -609,6 +623,7 @@ fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
     });
     match how {
         "HUP" | "TERM" => terminal.gets(how),
+        HELD => terminal.holds(),
         keys => terminal.types(keys),
     }
     let (ended, left) = terminal.ends_while_open();
@@ -620,7 +635,14 @@ fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
     for name in ["run/process", "run/machine"] {
         assert!(!tester.folder().join(name).exists(), "{options:?}: {name}");
     }
+    no_row_of_the_shell_s(&ended);
     ended
+}
+
+/// Fails where a shell said on the terminal how a program behind it ended, as bash does: with the start file's name, the
+/// number of a line of it, and the words of the start (TASKS item 443).
+fn no_row_of_the_shell_s(ended: &Ended) {
+    assert!(!ended.said.contains(": line "), "{}", ended.said);
 }
 
 /// What the program in QEMU's place does in a start that somebody stops: it has `finished`; it is `slow`, and writes the
@@ -1463,6 +1485,195 @@ fn a_start_without_a_window_that_is_stopped_leaves_nothing_running() {
             let rows = "\nStopped.\nIt had not finished. Its record, intuence-log.txt, says how far it came.\n";
             assert!(ended.said.ends_with(rows), "{how:?}: {}", ended.said);
         }
+    });
+}
+
+/// TASKS item 443: zsh is a Mac's own shell, and somebody types `zsh start.sh`. It keeps names for itself that `sh` does
+/// not. `status` is one, and a start died of it, without a window with its QEMU left running. So each kind of end is
+/// tried with zsh here. A host that has no zsh tries nothing.
+#[test]
+fn a_start_by_zsh_ends_as_any_other() {
+    const ZSH: &str = "/bin/zsh";
+    if !Path::new(ZSH).exists() {
+        println!("not tried: this host has no {ZSH}");
+        return;
+    }
+    let tester = &Tester::new("by-zsh", ZSH);
+    let told = format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+    let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
+    assert_eq!(ended.status, Some(0), "{}", ended.said);
+    assert!(ended.said.ends_with(&told), "{}", ended.said);
+
+    for how in WAYS {
+        tells_of_its_result(tester, &[], "cocoa", how);
+        tester.has_qemu(&machine(tester, "early"), "none");
+        let ended = stopped(tester, &["--headless"], how);
+        assert_eq!(ended.status, Some(130), "{how:?}: {}", ended.said);
+        ended.said_all(&["\nStopped.\nIt had not finished. "]);
+    }
+
+    tester.has_qemu("echo 'no such thing' >&2; exit 1", "cocoa");
+    for options in [&["--headless"][..], &[]] {
+        let ended = tester.starts(options);
+        assert_eq!(ended.status, Some(1), "{options:?}: {}", ended.said);
+        ended.said_all(&["\nQEMU stopped with an error. It said:\nno such thing\n"]);
+    }
+    tester
+        .starts(&["--no-such-option"])
+        .refused(&["It does not know the option \"--no-such-option\"."]);
+}
+
+/// The row of a start that made its QEMU quit, where QEMU did not act on being asked.
+const MADE_IT_QUIT: &str =
+    "\nQEMU did not quit when asked, so after 15 seconds the start file made it quit.\n";
+
+/// The rows where nobody can say that the QEMU with the number `machine` has ended.
+fn may_still_run_rows(machine: &str) -> String {
+    format!(
+        "\n\
+         QEMU may still be running: the start file could not make sure that it ended.\n\
+         If you see its window, close it. If it stays, or you see none, nothing is\n\
+         urgent: QEMU ends at the latest when you restart your computer.\n\
+         It ran as process {machine}. Another program can have that number by now, so\n\
+         do not end that process unless you know what it is.\n"
+    )
+}
+
+/// What the program in QEMU's place does where it ignores every signal that it can: `first`, its number, and a minute.
+fn deaf(tester: &Tester, first: &str) -> String {
+    format!(
+        "trap '' HUP INT QUIT TERM; {first}; echo $$ >'{}'; i=0; while [ $i -lt 60 ]; do i=$((i + 1)); sleep 1; done",
+        tester.pid().display()
+    )
+}
+
+/// TASKS item 443: a QEMU that does not act on being asked to end is made to quit, in a window, in a full screen and
+/// without a window, for each way to stop a start. Until then no key got the person out. The result still comes, if
+/// there is one.
+#[test]
+fn a_qemu_that_does_not_end_when_asked_is_made_to_quit() {
+    let finished = "printf 'a: first\\r\\nkernel: RESULT: all 84 checks passed.\\r\\nkernel: the end\\r\\n' >intuence-log.txt";
+    in_each_shell_at_once("deaf", |tester| {
+        std::thread::scope(|scope| {
+            for (name, options, display) in [
+                ("window", &[][..], "gtk"),
+                ("full", &["--full-screen"][..], "cocoa"),
+                ("none", &["--headless"][..], "none"),
+            ] {
+                for (number, how) in WAYS.into_iter().enumerate() {
+                    scope.spawn(move || {
+                        let tester = Tester::new(&format!("deaf-{name}-{number}"), tester.shell);
+                        tester.has_qemu(&deaf(&tester, ": >intuence-log.txt"), display);
+                        let ended = stopped(&tester, options, how);
+                        assert_eq!(ended.status, Some(130), "{name}, {how:?}: {}", ended.said);
+                        ended.said_all(&[&format!("{MADE_IT_QUIT}\nStopped.\n")]);
+                    });
+                }
+            }
+            for (name, options) in [("told", &[][..]), ("told-none", &["--headless"][..])] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("deaf-{name}"), tester.shell);
+                    tester.has_qemu(&deaf(&tester, finished), "gtk");
+                    // Without a window the start file asks QEMU to end by itself, once the system has finished.
+                    let ended = if name == "told" {
+                        stopped(&tester, options, "\x03")
+                    } else {
+                        tester.ends_by_itself(options, Duration::from_secs(40))
+                    };
+                    assert_eq!(ended.status, Some(0), "{name}: {}", ended.said);
+                    ended.said_all(&[MADE_IT_QUIT, "Its result:\n  all 84 checks passed.\n"]);
+                    assert!(!ended.said.contains("Stopped."), "{name}: {}", ended.said);
+                    no_row_of_the_shell_s(&ended);
+                });
+            }
+        });
+    });
+}
+
+/// TASKS item 443: where `ps` cannot say whose the number is, or shows another program, the start file ends nothing. It
+/// still ends itself after both its waits, of 25 seconds in all, says that QEMU may still run, and leaves the number for
+/// the next start.
+#[test]
+fn a_qemu_that_cannot_be_looked_at_is_left_and_the_start_still_ends() {
+    in_each_shell_at_once("deaf-unseen", |tester| {
+        std::thread::scope(|scope| {
+            for (kind, looks) in [("silent", "exit 1"), ("other", "echo 'sleep 60'")] {
+                for options in [&[][..], &["--headless"][..]] {
+                    scope.spawn(move || {
+                        let name = format!("deaf-{kind}-{}", options.len());
+                        let tester = Tester::new(&name, tester.shell);
+                        let ps = format!("#!/bin/sh\n{looks}\n");
+                        write(&tester.qemu().with_file_name("ps"), ps.as_bytes(), 0o755);
+                        let record = "printf 'a: first\\r\\n' >intuence-log.txt";
+                        tester.has_qemu(&deaf(&tester, record), "gtk");
+                        let mut start = tester
+                            .command(options)
+                            .stdout(Stdio::piped())
+                            .stderr(Stdio::piped())
+                            .spawn()
+                            .expect("a shell");
+                        wait_for("the machine's start", || {
+                            fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n'))
+                        });
+                        let machine = fs::read_to_string(tester.pid()).expect("its number");
+                        let began = Instant::now();
+                        assert!(signal("-TERM", &start.id().to_string()));
+                        while start.try_wait().expect("its end").is_none() {
+                            if began.elapsed() > Duration::from_secs(40) {
+                                let _ = start.kill();
+                                let _ = signal("-KILL", machine.trim());
+                                panic!("{name}: it did not end within 40 s");
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        let ended = Ended::new(&start.wait_with_output().expect("its words"));
+                        let runs = signal("-0", machine.trim());
+                        let kept = tester.file("run/machine");
+                        let _ = signal("-KILL", machine.trim());
+                        assert!(
+                            runs,
+                            "{name}: the start ended a program that it did not know"
+                        );
+                        assert_eq!(kept, machine.as_bytes(), "{name}");
+                        assert_eq!(ended.status, Some(130), "{name}: {}", ended.said);
+                        let rows = may_still_run_rows(machine.trim());
+                        ended.said_all(&[&format!("{rows}\nStopped.\n")]);
+                        assert!(
+                            !ended.said.contains("made it quit"),
+                            "{name}: {}",
+                            ended.said
+                        );
+                        no_row_of_the_shell_s(&ended);
+                    });
+                }
+            }
+        });
+    });
+}
+
+/// TASKS item 443: who holds Control+C down still gets the result. Each further one would end the start file's `sleep`
+/// and its `ps` too, and use up within the three seconds all the time that QEMU has to end. The program in QEMU's place
+/// takes eight seconds for that, and writes the last of its record only then.
+#[test]
+fn held_keys_do_not_use_up_the_time_that_the_machine_has_to_end() {
+    let told = &format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+    in_each_shell_at_once("held", |tester| {
+        std::thread::scope(|scope| {
+            for options in [&[][..], &["--headless"][..]] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("held-{}", options.len()), tester.shell);
+                    let slow = machine(&tester, "slow");
+                    let slower = slow.replace("{ sleep 1; ", "{ trap '' TERM; sleep 8; ");
+                    assert_ne!(slow, slower);
+                    tester.has_qemu(&slower, "gtk");
+                    let ended = stopped(&tester, options, HELD);
+                    let unsure = "QEMU may still be running";
+                    assert!(!ended.said.contains(unsure), "{options:?}: {}", ended.said);
+                    assert_eq!(ended.status, Some(0), "{options:?}: {}", ended.said);
+                    assert!(ended.said.ends_with(told), "{options:?}: {}", ended.said);
+                });
+            }
+        });
     });
 }
 
@@ -2378,11 +2589,80 @@ fn a_second_start_is_refused_and_a_stopped_one_leaves_nothing_running() {
     });
 }
 
+/// TASKS item 443: a QEMU that ended with an error and without a word, as one does that something else ended, is said
+/// not to have told why. One that wrote an empty row has said something. And no shell adds a row of its own.
+#[test]
+fn a_qemu_that_did_not_say_why_is_told_of_as_one() {
+    in_each_shell_at_once("no-words", |tester| {
+        for options in [&["--headless"][..], &[]] {
+            for (does, says) in [
+                ("exit 1", ", and did not say why.\n"),
+                ("kill -KILL $$", ", and did not say why.\n"),
+                ("echo >&2; exit 1", ". It said:\n\n"),
+            ] {
+                tester.has_qemu(does, "gtk");
+                let ended = tester.starts(options);
+                assert_eq!(ended.status, Some(1), "{does}: {}", ended.said);
+                let rows = format!(
+                    "\nQEMU stopped with an error{says}\nThe System was tested with QEMU {TESTED}. Yours is 9.0.4.\n"
+                );
+                assert!(ended.said.ends_with(&rows), "{does}: {}", ended.said);
+                no_row_of_the_shell_s(&ended);
+            }
+        }
+    });
+}
+
+/// TASKS item 443: the two rows for a start file that was changed to give other memory come after an error of QEMU's
+/// too, which can refuse such a start. They say MiB, whichever letter stood behind the number. Where the start file
+/// cannot tell how much it gives, and where it gives what it came with, they do not come.
+#[test]
+fn a_changed_memory_is_said_in_mib_after_an_error_too() {
+    in_each_shell_at_once("given", |tester| {
+        std::thread::scope(|scope| {
+            for (gives, mib) in [
+                ("48M", Some(48)),
+                ("1G", Some(1024)),
+                ("2g", Some(2048)),
+                ("96", Some(96)),
+                ("512", None),
+                ("0", None),
+                ("lots", None),
+                ("1M5", None),
+                ("G1", None),
+            ] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("given-{gives}"), tester.shell);
+                    tester.script_says_once("    -m 512M \\\n", &format!("    -m {gives} \\\n"));
+                    let rows = mib.map_or_else(String::new, given_rows);
+                    for options in [&["--headless"][..], &[]] {
+                        tester.has_qemu("echo 'no such memory' >&2; exit 1", "gtk");
+                        let ended = tester.starts(options);
+                        assert_eq!(ended.status, Some(1), "{gives}: {}", ended.said);
+                        let end = format!(
+                            "\nno such memory\n\nThe System was tested with QEMU {TESTED}. Yours is 9.0.4.\n{rows}"
+                        );
+                        assert!(ended.said.ends_with(&end), "{gives}: {}", ended.said);
+
+                        tester.has_qemu(&writes(&["a: first"]), "gtk");
+                        let ended = tester.starts(options);
+                        assert_eq!(ended.status, Some(1), "{gives}: {}", ended.said);
+                        assert!(ended.said.ends_with(&rows), "{gives}: {}", ended.said);
+                        let said = ended.said.contains("It was started with");
+                        assert_eq!(said, mib.is_some(), "{gives}: {}", ended.said);
+                    }
+                });
+            }
+        });
+    });
+}
+
 /// The end of a start that found an earlier one's QEMU, `machine`, still running (TASKS item 424).
 fn still_runs_rows(machine: &str) -> String {
     format!(
         "\n\
-         An earlier start still runs from this folder: QEMU, as process {machine}.\n\
+         An earlier start still runs, from this folder or from a copy of it: QEMU, as\n\
+         process {machine}.\n\
          If you see its window, close it. If you see none, type this line here,\n\
          and press Enter. It ends that QEMU and nothing else:\n\
          \x20 kill {machine}\n\
@@ -2396,7 +2676,8 @@ fn still_runs_rows(machine: &str) -> String {
 fn may_run_rows(machine: &str) -> String {
     format!(
         "\n\
-         An earlier start may still run from this folder, as process {machine}.\n\
+         An earlier start may still run, from this folder or from a copy of it, as\n\
+         process {machine}.\n\
          The start file cannot see what that is: it may be another program of yours.\n\
          If an earlier start's window is still open, close it, and start this again.\n\
          If you see none, do not end that process unless you know what it is.\n\
@@ -2470,6 +2751,11 @@ fn a_machine_that_outlived_its_start_is_named_and_gets_no_other_beside_it() {
             );
             leaves_alone(tester, &machine, &rows);
             fs::remove_file(tester.folder().join("run/process")).expect("the file");
+            // A copy of the folder that has that QEMU's number: its words are the same, so the rows speak of both.
+            let copy = Tester::new("outlived-copy", tester.shell);
+            let number = format!("{machine}\n");
+            write(&copy.folder().join("run/machine"), number.as_bytes(), 0o644);
+            leaves_alone(&copy, &machine, &rows);
             assert!(tester.machine_runs());
             wait_for("the machine's end", || !signal("-0", &machine));
 

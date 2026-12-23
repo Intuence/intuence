@@ -82,14 +82,14 @@ case $left in
         # Another program can have that number by now, and then this start goes on. Where ps says nothing, nobody can tell.
         case $(ps -ww -o args= -p "$left" 2>/dev/null) in
         '')
-            stop "An earlier start may still run from this folder, as process $left." \
+            stop "An earlier start may still run, from this folder or from a copy of it, as" "process $left." \
                 "The start file cannot see what that is: it may be another program of yours." \
                 "If an earlier start's window is still open, close it, and start this again." \
                 "If you see none, do not end that process unless you know what it is." \
                 "You can unpack the ZIP file into a new folder and start it there."
             ;;
         *qemu-system-x86_64*run/test-disk.img*)
-            stop "An earlier start still runs from this folder: QEMU, as process $left." \
+            stop "An earlier start still runs, from this folder or from a copy of it: QEMU, as" "process $left." \
                 "If you see its window, close it. If you see none, type this line here," \
                 "and press Enter. It ends that QEMU and nothing else:" \
                 "  kill $left" \
@@ -303,11 +303,19 @@ set -- "$@" \
     -monitor none \
     -serial file:@LOG@
 # The MiB of memory that this file gives the machine, after its -m, for a start that had too little (TASKS item 264).
+# QEMU takes a number alone and one with M as MiB, and one with G as GiB. Nothing, where it is none of these (TASKS item
+# 443).
 given=
 next=no
 for argument in "$@"; do
     if [ $next = yes ]; then
-        given=${argument%M}
+        given=${argument%[MmGg]}
+        case $given in
+        '' | 0* | *[!0-9]*) given= ;;
+        esac
+        case $argument in
+        *[Gg]) [ -z "$given" ] || given=$((given * 1024)) ;;
+        esac
         break
     fi
     [ "$argument" != -m ] || next=yes
@@ -664,6 +672,40 @@ unfinished() {
 # before QEMU runs, even if this start file is killed in that moment (TASKS item 424). The file was made empty above, so
 # that a folder which cannot take it is told of there, and not as an error of QEMU's.
 begin='echo $$ >run/machine && exec "$0" "$@"'
+# Sees QEMU end, which ended by itself or was asked to. One that does not act on that has @END_WAIT@ seconds, and then
+# this file makes it quit, once a second for 10 more at most, so that this start ends in any case (TASKS item 443). A
+# shell may have collected the ended process already, and its number can be another program's by then. So ps has to
+# show QEMU with this folder's disk each time, as for an earlier start's, before anything is made to quit. Where QEMU is
+# not seen to end, run/machine stays, and the next start tells of it.
+# bash says on the terminal how a program behind it ended, if a signal ended it, with the words of its start. Nobody can
+# use that row, so it goes where the errors of each wait go, here and below.
+sees_it_end() {
+    looks=0
+    forced=no
+    ended_with=1
+    while kill -0 $machine 2>/dev/null && [ $looks -lt $((@END_WAIT@ + 10)) ]; do
+        if [ $looks -ge @END_WAIT@ ]; then
+            case $(ps -ww -o args= -p $machine 2>/dev/null) in
+            *qemu-system-x86_64*run/test-disk.img*) kill -9 $machine 2>/dev/null && forced=yes ;;
+            esac
+        fi
+        looks=$((looks + 1))
+        sleep 1
+    done 2>/dev/null
+    if kill -0 $machine 2>/dev/null; then
+        say "" "QEMU may still be running: the start file could not make sure that it ended." \
+            "If you see its window, close it. If it stays, or you see none, nothing is" \
+            "urgent: QEMU ends at the latest when you restart your computer." \
+            "It ran as process $machine. Another program can have that number by now, so" \
+            "do not end that process unless you know what it is."
+        return
+    fi
+    wait $machine 2>/dev/null
+    ended_with=$?
+    rm -f run/machine
+    [ $forced = no ] ||
+        say "" "QEMU did not quit when asked, so after @END_WAIT@ seconds the start file made it quit."
+}
 if [ $window = yes ]; then
     # Where it fills the screen, how to leave was said before.
     if [ $filled = no ]; then
@@ -702,20 +744,23 @@ if [ $window = yes ]; then
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
-    while :; do
-        wait $machine
-        status=$?
+    # Once a signal has come, the wait has a bound. A signal that comes right before a "wait" begins does not end that
+    # one: the next signal does (TASKS item 443).
+    while [ -z "$stopping" ]; do
+        wait $machine 2>/dev/null
+        outcome=$?
         kill -0 $machine 2>/dev/null || break
     done
-    rm -f run/machine
-    # A second Ctrl+C does not take the result away.
+    # A second Ctrl+C does not take the result away. Nor do held keys use up the time that QEMU has to end: each would
+    # end the sleep and the ps in there too (TASKS item 443).
     trap '' HUP INT QUIT TERM
+    sees_it_end
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."
             exit 130
         }
-        status=0
+        outcome=0
     fi
 else
     say "It is running without a window, and ends when it has finished or has stopped." \
@@ -732,49 +777,49 @@ else
     # neither the system nor its loader goes on, so that what they write right after it is in the record too. A record
     # that has not grown for @QUIET@ seconds is of a start that is stuck, by START-HERE.txt's own rule, which nobody
     # can see here (TASKS item 338). Each round takes a second at least, so neither ends it sooner than its count says.
-    status=
+    # Not "status": zsh keeps that name for itself. A start by zsh died here, and left its QEMU running (TASKS item 443).
+    outcome=
     since=0
     quiet=0
     size=
     silent=
     while [ -z "$stopping" ] && kill -0 $machine 2>/dev/null; do
         if finished; then
-            status=0
+            outcome=0
         elif stopped; then
             since=$((since + 1))
-            [ $since -le @SETTLE@ ] || status=0
+            [ $since -le @SETTLE@ ] || outcome=0
         fi
         now=$(LC_ALL=C wc -c @LOG@ 2>/dev/null)
         if [ "$now" = "$size" ]; then quiet=$((quiet + 1)); else size=$now; quiet=0; fi
         [ $quiet -lt @QUIET@ ] || {
             silent=yes
-            status=0
+            outcome=0
         }
-        [ -z "$status" ] || break
+        [ -z "$outcome" ] || break
         sleep 1
-    done
-    [ -z "$status" ] || kill $machine 2>/dev/null
-    while :; do
-        wait $machine
-        ended_with=$?
-        kill -0 $machine 2>/dev/null || break
-    done
-    rm -f run/machine
-    # A second Ctrl+C does not take the result away.
+    done 2>/dev/null
+    [ -z "$outcome" ] || kill $machine 2>/dev/null
+    # As in a window: from here on no signal takes the result away, or QEMU's time to end.
     trap '' HUP INT QUIT TERM
-    [ -n "$status" ] || status=$ended_with
+    sees_it_end
+    # Nobody asked it to end, so how it ended counts.
+    [ -n "$stopping$outcome" ] || outcome=$ended_with
     # Ctrl+C, as in a window: the result, if it had one, or else what to do with the record.
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."
             exit 130
         }
-        status=0
+        outcome=0
     fi
 fi
 
-if [ $status != 0 ]; then
-    if grep -q "'fat'\|vvfat" run/qemu-said.txt; then
+if [ $outcome != 0 ]; then
+    # By QEMU's own text, before the filter below. It has none where something else ended QEMU (TASKS item 443).
+    if [ ! -s run/qemu-said.txt ]; then
+        say "" "QEMU stopped with an error, and did not say why."
+    elif grep -q "'fat'\|vvfat" run/qemu-said.txt; then
         say "" "This QEMU cannot show a folder as a disk," "and @NAME@ needs that to start." \
             "Some Linux distributions leave it out. QEMU said:"
     else
@@ -793,6 +838,8 @@ if [ $status != 0 ]; then
             print row $0
         }' | plain
     say "" "@NAME@ was tested with QEMU @TESTED@. Yours is $version."
+    # The two rows for a file that was changed, as after every other ending without a result (TASKS item 443).
+    ! changed || advice
     exit 1
 fi
 if finished; then
@@ -832,17 +879,17 @@ if finished; then
     # other gives 1, so one that asks for a report, one that is not whole, none at all, and one that a later system brings
     # (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only under
     # those two.
-    status=1
+    outcome=1
     case $result in
     '@PASSED@' | *'@EXPECTED@')
-        status=0
+        outcome=0
         ! recorded '@LATE@' ||
             say "  Your computer was probably busy or slow, so some checks took longer." \
                 "  That is no fault."
         ;;
     esac
     say "The full record is in @LOG@, in this folder."
-    exit $status
+    exit $outcome
 fi
 unfinished "It ended before @NAME@ had finished."
 exit 1

@@ -38,9 +38,9 @@ pub const QUIET_MINUTES: u32 = 2;
 /// its place, cut with "..." (TASKS item 338, the Founder session's condition 4).
 pub const FAULT_WIDTH: usize = 76;
 
-/// How many seconds `start.cmd`, without a window, waits for QEMU to quit once it has told it to, before it ends that
-/// QEMU itself by its own number (TASKS item 399): QEMU on Windows has been seen not to act on `quit`. The wait and the
-/// row that says it take this one figure.
+/// How many seconds a start file waits for QEMU to end once it has asked it to, before it ends that QEMU itself by its
+/// own number: `start.cmd` without a window (TASKS item 399), since QEMU on Windows has been seen not to act on `quit`,
+/// and `start.sh` in every start (TASKS item 443). Each wait and the row that says it take this one figure.
 pub const END_WAIT_SECONDS: u32 = 15;
 
 /// The same on Windows: the folder of the installer that QEMU's download page leads to, which puts
@@ -1034,7 +1034,7 @@ goto stopped
         }
         let script = text("start.sh");
         assert!(script.contains(
-            "    status=1\n    case $result in\n    'All passed.' | *'as expected.')\n        status=0\n        ! recorded 'came late' ||\n"
+            "    outcome=1\n    case $result in\n    'All passed.' | *'as expected.')\n        outcome=0\n        ! recorded 'came late' ||\n"
         ));
     }
 
@@ -1123,6 +1123,18 @@ goto stopped
         }
     }
 
+    /// What `%machine:* -m =%` leaves of the machine's words in `windows`: `cmd.exe` takes away all up to the first " -m ",
+    /// in upper or lower case, and nothing where there is none. In lower case here.
+    fn after_the_first_m(windows: &str) -> String {
+        let (_, words) = windows.split_once("\nset machine=^\n").expect("a machine");
+        let (words, _) = words.split_once("\n\n").expect("its end");
+        let words = words.replace("^\n", "").to_lowercase();
+        match words.split_once(" -m ") {
+            Some((_, after)) => after.into(),
+            None => words,
+        }
+    }
+
     /// A start that ended with too little memory for the system's checks, in both files: its own rows in place of those
     /// of any start that ended early, with the record's figures, and the memory that the file gives the machine only where
     /// that is not the package's (TASKS item 264).
@@ -1130,9 +1142,13 @@ goto stopped
     fn too_little_memory_has_rows_of_its_own_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
-            // Whether the file gives the machine other memory than the package's, before any row.
-            "\n:early\n",
-            "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
+            // Whether the file gives the machine other memory than the package's, in MiB, before any row, those on an error
+            // of QEMU's too, which end with the changed file's (TASKS item 443).
+            "\n:ended\n",
+            "\nset \"given=%machine:* -m =%\"\nfor /f \"tokens=1\" %%m in (\"%given%\") do set \"given=%%m\"\nif defined given for /f \"delims=0123456789MmGg\" %%u in (\"%given%\") do set \"given=\"\nset \"gib=\"\nif defined given if /i \"%given:~-1%\"==\"G\" set \"gib=yes\"\nif defined gib set \"given=%given:~0,-1%\"\nif not defined gib if defined given if /i \"%given:~-1%\"==\"M\" set \"given=%given:~0,-1%\"\nif defined given for /f \"delims=0123456789\" %%u in (\"%given%\") do set \"given=\"\nif defined given if \"%given:~0,1%\"==\"0\" set \"given=\"\nif defined gib if defined given set /a given*=1024 >nul\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
+            "\nif \"%ended%\"==\"0\" goto finished\n",
+            "Yours is %version%.\nif defined changed goto changed_rows\nexit /b\n:finished\n",
+            "\n:early\nif defined after goto stopped_after\n",
             "&& goto refused_timer\n\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
             "\nif defined interrupted goto stopped_early\nif \"%window%\"==\"yes\" goto window_closed\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:too_little\n",
@@ -1141,12 +1157,23 @@ goto stopped
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
-        // The file's own line that `findstr` finds: the one that gives the machine its memory, and no other.
+        // The file's own line that gives the machine its memory, which `package-test` changes, and no other.
         let lines: Vec<&str> = windows
             .lines()
             .filter(|line| line.starts_with(" -m "))
             .collect();
         assert_eq!(lines, [" -m 512M ^"]);
+        // What `start.cmd` reads there: that memory first, and no quotation mark, which would end the text that `for` is
+        // given. The control: an option before it that differs in its case alone. And no program is given this file's
+        // whole path, whose letters it may not know (TASKS item 443).
+        let after = after_the_first_m(&windows);
+        assert!(
+            after.starts_with("512m ") && !after.contains('"'),
+            "{after}"
+        );
+        let other = windows.replacen("\n -cpu max ^\n", "\n -cpu max ^\n -M q35 ^\n", 1);
+        assert!(after_the_first_m(&other).starts_with("q35 "));
+        assert!(!windows.contains("%~f0"));
         let script = text("start.sh");
         let order = [
             "    [ \"$argument\" != -m ] || next=yes\n",
@@ -2119,11 +2146,12 @@ goto stopped
     /// Every way in which `start.sh` may touch the record or the file of QEMU's words without saying a part of either as
     /// it came (SF-47): the filter; the question whether a mark is in it; its size; its name for QEMU and for `mv`; and
     /// what QEMU writes.
-    const ALLOWED: [&str; 10] = [
+    const ALLOWED: [&str; 11] = [
         "plain @LOG@ | ",
         "LC_ALL=C tr '\\000' '?' <run/qemu-said.txt | LC_ALL=C awk '",
         "LC_ALL=C grep -q -F \"$1\" @LOG@ 2>/dev/null",
         "LC_ALL=C grep -q -F @STOP_LINES@ @LOG@ 2>/dev/null",
+        "if [ ! -s run/qemu-said.txt ]; then",
         "if grep -q \"'fat'\\|vvfat\" run/qemu-said.txt; then",
         "[ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@",
         "[ ! -s @LOG@ ]",
@@ -2191,6 +2219,10 @@ goto stopped
             ("the record before it", "    cat @LOG_BEFORE@"),
             ("QEMU's words as they are", "    cat run/qemu-said.txt"),
             (
+                "the question whether QEMU spoke, which also prints its words",
+                "    if [ ! -s run/qemu-said.txt ] || cat run/qemu-said.txt; then",
+            ),
+            (
                 "a filter that comes too late",
                 "    grep -F '@RESULT@' @LOG@ | plain",
             ),
@@ -2227,7 +2259,7 @@ goto stopped
         }
         let stops = &texts().stops;
         let rows = format!(
-            "\n\"%system%\\findstr.exe\" /l /i /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\n:said_by_qemu\necho(\n",
+            "\nfor %%s in (run\\qemu-said.txt) do if \"%%~zs\"==\"0\" goto did_not_say\n\"%system%\\findstr.exe\" /l /i /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\nif defined changed goto said_by_qemu\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\ngoto said_by_qemu\n:did_not_say\necho QEMU stopped with an error, and did not say why.\n:said_by_qemu\necho(\n",
             stops.loader_prefix, stops.kernel_prefix
         );
         if script.matches(&rows).count() != 1 {
@@ -2272,6 +2304,17 @@ goto stopped
                         "\n:said_by_qemu\n",
                         "\n:said_by_qemu\ntype intuence-log.txt\n",
                     ),
+                ),
+                (
+                    "a silent QEMU that is said to have spoken",
+                    planted(
+                        "for %%s in (run\\qemu-said.txt) do if \"%%~zs\"==\"0\" goto did_not_say\n",
+                        "",
+                    ),
+                ),
+                (
+                    "a report of a package that was changed",
+                    planted("if defined changed goto said_by_qemu\n", ""),
                 ),
                 (
                     "the rows without the file's name",

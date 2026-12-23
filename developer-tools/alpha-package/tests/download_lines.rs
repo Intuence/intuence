@@ -168,6 +168,8 @@ fn files() -> Vec<Entry> {
             late: "came late".into(),
             timer_wrong: ": the timer is wrong".into(),
             too_little: "too little memory: ".into(),
+            too_little_at_most: " MiB at most, and the checks need ".into(),
+            too_little_free: " MiB free as the checks began, and they need ".into(),
             unmeasured: "not measured: ".into(),
             unmeasured_text: vec!["It was not measured.".into()],
             stops: alpha_package::launcher::Stops {

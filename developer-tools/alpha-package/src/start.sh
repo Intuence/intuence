@@ -63,6 +63,35 @@ if ! mkdir -p run 2>/dev/null || [ ! -w run ] || [ ! -w . ]; then
     stop "This folder cannot be written to. Move it to a place of your own, for example your" \
         "Documents, and start it there."
 fi
+# A QEMU that outlived its start file, which was killed, would write to the same record and disk as this start's.
+# run/machine has the number of this folder's QEMU, from before it runs until its start file has seen it end. No process
+# is ended here: the rows name it, and the person decides (TASKS item 424). This look comes first, since the advice of
+# the next one takes run/machine away.
+left=$(cat run/machine 2>/dev/null)
+case $left in
+'' | 0* | *[!0-9]*) ;;
+*)
+    if kill -0 "$left" 2>/dev/null; then
+        # Another program can have that number by now, and then this start goes on. Where ps says nothing, nobody can tell.
+        case $(ps -ww -o args= -p "$left" 2>/dev/null) in
+        '')
+            stop "An earlier start may still run from this folder, as process $left." \
+                "The start file cannot see what that is: it may be another program of yours." \
+                "If an earlier start's window is still open, close it, and start this again." \
+                "If you see none, do not end that process unless you know what it is." \
+                "You can unpack the ZIP file into a new folder and start it there."
+            ;;
+        *qemu-system-x86_64*run/test-disk.img*)
+            stop "An earlier start still runs from this folder: QEMU, as process $left." \
+                "If you see its window, close it. If you see none, type this line here," \
+                "and press Enter. It ends that QEMU and nothing else:" \
+                "  kill $left" \
+                "Then start this again."
+            ;;
+        esac
+    fi
+    ;;
+esac
 other=$(cat run/process 2>/dev/null)
 case $other in
 '' | *[!0-9]*) ;;
@@ -75,7 +104,7 @@ case $other in
 esac
 echo $$ >run/process
 trap 'rm -f run/process' EXIT
-trap 'exit 130' HUP INT TERM
+trap 'exit 130' HUP INT QUIT TERM
 
 # QEMU itself.
 qemu=$(command -v qemu-system-x86_64)
@@ -250,7 +279,7 @@ fi
 rm -f run/test-disk.img run/firmware-variables.fd
 cp test-disk.img run/test-disk.img && cp "$variables" run/firmware-variables.fd &&
     chmod u+w run/test-disk.img run/firmware-variables.fd &&
-    printf '%s\n' "$from" >run/@VARIABLES_FROM@ ||
+    printf '%s\n' "$from" >run/@VARIABLES_FROM@ && { printf '' >run/machine; } 2>/dev/null ||
     stop "The files that the machine writes to could not be copied into run/. Is the disk full?"
 [ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@
 
@@ -330,21 +359,36 @@ said() {
 lead() {
     if [ "$1" = "It ended before @NAME@ had finished." ]; then say ""; else say "" "$1"; fi
 }
-# Where this file was changed to give the machine other memory than it came with, and the manifest with it: how much,
-# and that the start file gives what it came with (TASKS items 264 and 338).
-given_row() {
-    [ "$given" = @GIVEN_MIB@ ] ||
-        say "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged."
+# Whether this file was changed to give the machine other memory than it came with, and the manifest with it. No, where it
+# can't tell how much.
+changed() { [ -n "$given" ] && [ "$given" != @GIVEN_MIB@ ]; }
+# What to do after a start without a result, "$@", a row each. Where this file was changed, one thing takes the place of
+# all that, a report too: a start from the file as it came, with how much this one gave (TASKS items 264, 338 and 424).
+advice() {
+    if changed; then
+        say "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again" \
+            "from the start file, unchanged."
+    else
+        say "$@"
+    fi
+}
+# The same after a start that had too little memory: with what this file gives, that is a fault of the system's. Nothing,
+# where it can't tell how much that was.
+enough() {
+    [ -z "$given" ] ||
+        advice "The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep" \
+            "@LOG@ and report it, with your QEMU's version, $version." \
+            "START-HERE.txt says how."
 }
 # The rows for a processor that lacks what the system needs, whose names are "$1", each after a space (QA's E3,
 # TASKS items 22, 338 and 374). The version is this computer's.
 lacking() {
     say "$ended Its record, @LOG@," "says the processor it was given lacks what @NAME@ needs:$1."
     if [ $processor = kvm ]; then
-        say "That is your computer's own processor, through KVM. Start it again as before, with --software" \
+        advice "That is your computer's own processor, through KVM. Start it again as before, with --software" \
             "after start.sh. If that ends so too, please keep @LOG@ and report it. START-HERE.txt says how."
     else
-        say "It was given QEMU's software processor, which should have all that @NAME@" \
+        advice "It was given QEMU's software processor, which should have all that @NAME@" \
             "needs. Please keep @LOG@ and report it, with your QEMU's version, $version." \
             "START-HERE.txt says how."
     fi
@@ -352,8 +396,8 @@ lacking() {
 # The rows for a check that failed which the system cannot go on without, whose names are "$1" (ADR-0013, TASKS items
 # 338 and 374).
 refusing() {
-    say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $1. So it stopped." \
-        "Please keep @LOG@ and report it. START-HERE.txt says how."
+    say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $1. So it stopped."
+    advice "Please keep @LOG@ and report it. START-HERE.txt says how."
 }
 # For whoever left a start that had not finished: whether something went wrong, and what to keep then.
 unfinished() {
@@ -363,19 +407,36 @@ unfinished() {
         # the place of the three below, and the first of them begins as the start that ended early does.
         lead "$1"
         say "$ended Its record, @LOG@, says \"@TIMER_WORDS@\"." \
-            "That can happen when your computer is slow or has too much else to do." \
-            "Close other programs and try again: each start is a new one." \
+            "That can happen when your computer is slow or has too much else to do."
+        advice "Close other programs and try again: each start is a new one." \
             "If it happens again, please keep @LOG@ and report it. START-HERE.txt says how."
         return
     fi
     if recorded '@TOO_LITTLE@'; then
         # The system had too little memory for its checks, and said so last (TASKS item 264). These rows take the place
-        # of the three below, as the timer's do. The figures are the record's.
+        # of the three below, as the timer's do. The first line that begins so counts, and its words say how early the
+        # system stopped: before it knew what it had for its checks, or after (TASKS item 424). The figures are the
+        # record's, each of 1 to 4 digits; a line in neither form is said without them.
         lead "$1"
-        short=$(LC_ALL=C sed -n 's/^@TOO_LITTLE@\([0-9]*\) MiB free as the checks began, and they need \([0-9]*\) MiB.*$/\1 \2/p' @LOG@ | head -n 1)
-        say "$ended Its record, @LOG@," \
-            "says it had too little memory: ${short% *} MiB free as its checks began, where they need ${short#* } MiB."
-        given_row
+        short=$(LC_ALL=C sed -n -e '/^@TOO_LITTLE@/!d' \
+            -e 's/^@TOO_LITTLE@\([0-9]\{1,4\}\)@TOO_LITTLE_AT_MOST@\([0-9]\{1,4\}\) MiB.*$/most \1 \2/p' \
+            -e 's/^@TOO_LITTLE@\([0-9]\{1,4\}\)@TOO_LITTLE_FREE@\([0-9]\{1,4\}\) MiB.*$/free \1 \2/p' \
+            -e q @LOG@)
+        figures=${short#* }
+        case ${short%% *} in
+        most)
+            say "$ended Its record," \
+                "@LOG@, says it had too little memory: it could use ${figures% *} MiB at most," \
+                "where its checks need ${figures#* } MiB."
+            ;;
+        free)
+            say "$ended Its record," \
+                "@LOG@, says it had too little memory: ${figures% *} MiB free as its checks" \
+                "began, where they need ${figures#* } MiB."
+            ;;
+        *) say "$ended Its record," "@LOG@, says it had too little memory." ;;
+        esac
+        enough
         return
     fi
     # The other lines after which the system or its loader stops, each with rows of its own in place of the three below
@@ -414,7 +475,7 @@ unfinished() {
         lead "$1"
         say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
         if recorded '@PANIC@'; then said '@PANIC@' panic; else said '@EXCEPTION@' before '@EXCEPTION_NAMED@'; fi
-        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
     fi
     # A halt on an error in its own code that has no place to name, such as a kernel that did not start on its boot flow
@@ -424,7 +485,7 @@ unfinished() {
         lead "$1"
         say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
         said "$line" line
-        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
     done
     # The memory map and the start-up information that the loader handed it, which it could not use.
@@ -433,14 +494,14 @@ unfinished() {
         lead "$1"
         say "${ended%.}: it could not use what its loader" "handed it. Its record, @LOG@, says:"
         said "$line" line
-        say "Please keep @LOG@ and report it, with your QEMU's version, $version. START-HERE.txt says how."
-        given_row
+        advice "Please keep @LOG@ and report it, with your QEMU's version, $version. START-HERE.txt says how."
         return
     done
     if recorded '@REJECTED@'; then
         lead "$1"
-        say "It ended before @NAME@ had started: its loader refused the kernel" \
-            "it was given. Unpack the ZIP file again." \
+        say "It ended before @NAME@ had started: its loader refused the kernel"
+        ! changed || say "it was given."
+        advice "it was given. Unpack the ZIP file again." \
             "If it ends so again, please report it. START-HERE.txt says how."
         return
     fi
@@ -449,11 +510,38 @@ unfinished() {
         say "It ended before @NAME@ had started: its loader stopped on an error in its own" \
             "code. Its record, @LOG@, says:"
         said '@LOADER_PANIC@' panic
-        say "Please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it. START-HERE.txt says how."
+        return
+    fi
+    # The loader could not get memory for the kernel or for what it hands it, and ended the start (TASKS item 424). Its
+    # line has no first word here, and is said as the last line below is. "@NO_MEMORY@" alone is no such line.
+    last=$(LC_ALL=C awk -v width=@FAULT_WIDTH@ -v loader='@LOADER_PREFIX@' '
+        index($0, loader) == 1 {
+            line = substr($0, length(loader) + 1)
+            sub(/\r$/, "", line)
+            if (index(line, "@NOT_ALLOCATED@") != 1 &&
+                !(index(line, "@NOT_READ@") == 1 && index(line, "@NO_MEMORY@"))) next
+            gsub(/[^ -~]/, "?", line)
+            if (length(line) > width) line = substr(line, 1, width - 3) "..."
+            print "  " line
+            exit
+        }' @LOG@ 2>/dev/null)
+    if [ -n "$last" ]; then
+        lead "$1"
+        say "It ended before @NAME@ had started: its loader could not" \
+            "get the memory it needs. Its record, @LOG@, says:" "$last"
+        enough
         return
     fi
     if [ -n "${silent:-}" ]; then
         lead "$1"
+        if [ ! -s @LOG@ ]; then
+            say "${ended%.}: it wrote no record in" "@QUIET_WORDS@, so the start file ended it."
+            advice "Please try again: each start is a new one." \
+                "If it happens again, please report it, with your QEMU's version, $version." \
+                "START-HERE.txt says how."
+            return
+        fi
         # The last line of the system's or its loader's own in the record, whole with its first word, two spaces in, as
         # printable ASCII and cut to @FAULT_WIDTH@ characters with "..." (TASKS item 374), so that a stop without its
         # own rows does not end bare.
@@ -469,15 +557,17 @@ unfinished() {
         if [ -n "$last" ]; then
             say "${ended%.}: nothing new came in its record," \
                 "@LOG@, for @QUIET_WORDS@, so the start file ended it." \
-                "The last line it wrote there was:" "$last" \
-                "Please keep @LOG@, which says how far it came, and try" \
+                "The last line it wrote there was:" "$last"
+            advice "Please keep @LOG@, which says how far it came, and try" \
                 "again: each start is a new one." \
                 "If it happens again, please report it. START-HERE.txt says how."
         else
-            say "${ended%.}: nothing new came in its record," \
-                "@LOG@, for @QUIET_WORDS@, so the start file ended it. Please keep @LOG@," \
-                "which says how far it came, and try again: each start is a new one." \
-                "If it happens again, please report it. START-HERE.txt says how."
+            # The record has lines of the firmware's alone, or of nobody that is ours. None of them is said here.
+            say "It ended before @NAME@ had started: QEMU's firmware never" \
+                "started it. Nothing new came for @QUIET_WORDS@, so the start file ended it."
+            advice "Please try again: each start is a new one." \
+                "If it happens again, please keep @LOG@ and report it, with your" \
+                "QEMU's version, $version. START-HERE.txt says how."
         fi
         return
     fi
@@ -486,19 +576,44 @@ unfinished() {
         say "" "$1" "It had not finished. Its record, @LOG@, says how far it came."
         return
     fi
-    say "" "$1" \
-        "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given way to small" \
-        "technical lines? Then please keep @LOG@, which says how far it came, and try" \
-        "again: each start is a new one."
+    say "" "$1"
+    advice "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given" \
+        "way to small technical lines? Then please keep @LOG@, which says how" \
+        "far it came, and try again: each start is a new one."
 }
-if [ $filled = yes ]; then
-    # How to leave was said before. Ctrl+C in this window is the way, and does what closing the machine's does:
-    # the machine ends, and then comes its result, if it had one, or else what to do with the record. Ctrl+C reaches
-    # QEMU too, or not, since a shell starts a program behind it without that signal. The same is true of Ctrl+\. So the
-    # machine is asked to end here as well, and the record is whole only once it has.
+# QEMU is begun by a shell that writes its own number into run/machine and then becomes QEMU. So the number is there
+# before QEMU runs, even if this start file is killed in that moment (TASKS item 424). The file was made empty above, so
+# that a folder which cannot take it is told of there, and not as an error of QEMU's.
+begin='echo $$ >run/machine && exec "$0" "$@"'
+if [ $window = yes ]; then
+    # Where it fills the screen, how to leave was said before.
+    if [ $filled = no ]; then
+        say "It is running in its own window. To leave, close that window."
+        # It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on alone it would open so
+        # small that nobody can read it. On a Mac another start fills the screen. In GTK's window another size is
+        # the person's to choose. SDL's has no way that we have seen work.
+        case $display in
+        cocoa)
+            say "To see it fill your screen, close that window and start it again, with --full-screen after start.sh." \
+                "It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides." \
+                "Please do not click its green button: it does not make the page larger, and it hides the window's buttons."
+            ;;
+        gtk) say "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together." ;;
+        esac
+        # The machine's tablet keeps QEMU from taking the pointer. A Mac's title and SDL's speak of releasing it all the
+        # same, and the keys are for a QEMU that does take it.
+        keys="Ctrl, Alt and G"
+        [ $display != cocoa ] || keys="Control, Option and G"
+        say "Your mouse pointer can leave the window, whatever its title says. If not, press $keys together."
+    fi
+    # Ctrl+C in this window does what closing the machine's does: the machine ends, and then comes its result, if it had
+    # one, or else what to do with the record. It is how to leave a full screen, and in any other window it must not end
+    # in silence (TASKS item 424). Ctrl+C reaches QEMU too, or not, since a shell starts a program behind it without that
+    # signal. The same is true of Ctrl+\. So the machine is asked to end here as well, and the record is whole only once
+    # it has.
     stopping=
     trap 'stopping=yes' HUP INT QUIT TERM
-    "$qemu" "$@" 2>run/qemu-said.txt &
+    /bin/sh -c "$begin" "$qemu" "$@" 2>run/qemu-said.txt &
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
@@ -507,6 +622,7 @@ if [ $filled = yes ]; then
         status=$?
         kill -0 $machine 2>/dev/null || break
     done
+    rm -f run/machine
     # A second Ctrl+C does not take the result away.
     trap '' HUP INT QUIT TERM
     if [ -n "$stopping" ]; then
@@ -516,35 +632,15 @@ if [ $filled = yes ]; then
         }
         status=0
     fi
-elif [ $window = yes ]; then
-    say "It is running in its own window. To leave, close that window."
-    # It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on alone it would open so
-    # small that nobody can read it. On a Mac another start fills the screen. In GTK's window another size is
-    # the person's to choose. SDL's has no way that we have seen work.
-    case $display in
-    cocoa)
-        say "To see it fill your screen, close that window and start it again, with --full-screen after start.sh." \
-            "It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides." \
-            "Please do not click its green button: it does not make the page larger, and it hides the window's buttons."
-        ;;
-    gtk) say "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together." ;;
-    esac
-    # The machine's tablet keeps QEMU from taking the pointer. A Mac's title and SDL's speak of releasing it all the
-    # same, and the keys are for a QEMU that does take it.
-    keys="Ctrl, Alt and G"
-    [ $display != cocoa ] || keys="Control, Option and G"
-    say "Your mouse pointer can leave the window, whatever its title says. If not, press $keys together."
-    "$qemu" "$@" 2>run/qemu-said.txt
-    status=$?
 else
     say "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C."
     # A signal that comes before the machine's number is known is acted on once it is, so that none
-    # leaves QEMU running.
+    # leaves QEMU running. Ctrl+\ is one of them: a shell keeps it from what runs behind it (TASKS item 424).
     stopping=
-    trap 'stopping=yes' HUP INT TERM
-    "$qemu" "$@" 2>run/qemu-said.txt &
+    trap 'stopping=yes' HUP INT QUIT TERM
+    /bin/sh -c "$begin" "$qemu" "$@" 2>run/qemu-said.txt &
     machine=$!
-    trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT TERM
+    trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
     # The machine is ended here once the record has the system's last line, or @SETTLE@ seconds after a line after which
     # neither the system nor its loader goes on, so that what they write right after it is in the record too. A record
@@ -577,10 +673,11 @@ else
         ended_with=$?
         kill -0 $machine 2>/dev/null || break
     done
+    rm -f run/machine
     # A second Ctrl+C does not take the result away.
-    trap '' HUP INT TERM
+    trap '' HUP INT QUIT TERM
     [ -n "$status" ] || status=$ended_with
-    # Ctrl+C, as in a full screen: the result, if it had one, or else what to do with the record.
+    # Ctrl+C, as in a window: the result, if it had one, or else what to do with the record.
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."

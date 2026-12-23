@@ -1,0 +1,96 @@
+# Alpha 1 as a tester on Windows gets it: from its public address (TASKS item 253, the step that is
+# still owed for the day of publication). On a control branch alone, never merged.
+#
+# Before Alpha 1 is published, the address gives nothing. Then the guide's lines must refuse, and the
+# job is red at "What the lines left", before anything else is fetched. After the publishing, the
+# same run is started again, and every step must pass. Only then is anybody told.
+#
+# It publishes nothing and has no secret. It reads the repository for one script, which installs QEMU
+# as package.yml's Windows job does. What it starts is the published file and nothing built here.
+name: Alpha 1 from its public address, on Windows
+
+on:
+  push:
+    branches: [ci-control/alpha-1-from-its-page]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpha-1-from-its-page
+
+env:
+  NUMBER: 22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25
+  FOLDER: intuence-operating-system-alpha-1-5067f4165a29
+
+jobs:
+  windows:
+    name: Windows, the published file
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      # Between BEGIN and END are the guide's own lines, letter for letter. GitHub stops a PowerShell
+      # step at its first error, and a person's window goes on, so the first line sets it to go on.
+      - name: The guide's lines, in Windows PowerShell
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          "Windows PowerShell $($PSVersionTable.PSVersion)"
+          # BEGIN: the guide's lines
+          New-Item -ItemType Directory -Force "$HOME\intuence-test" | Out-Null
+          Set-Location "$HOME\intuence-test"
+          curl.exe --fail --location --output intuence.zip "https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip"
+          if ((Get-FileHash intuence.zip -Algorithm SHA256).Hash -eq "22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25") {
+              Expand-Archive intuence.zip . -Force -ErrorAction Stop
+              "This is the published file, and it is unpacked. You can start it."
+          } else {
+              "Do NOT start it. This is not the published file, or it did not arrive whole."
+          }
+          # END: the guide's lines
+          $global:LASTEXITCODE = 0
+      # What the lines did is judged here, by another program than theirs.
+      - name: What the lines left
+        shell: bash
+        run: |
+          cd ~/intuence-test
+          if [[ ! -f intuence.zip ]]; then
+            echo "::error::nothing came from the address, and the lines refused: Alpha 1 is not published there"
+            exit 1
+          fi
+          stat -c 'intuence.zip: %s bytes' intuence.zip
+          echo "$NUMBER *intuence.zip" | sha256sum --check --strict -
+          [[ -f "$FOLDER/start.cmd" ]] || { echo "::error::the lines unpacked no $FOLDER/start.cmd"; exit 1; }
+          cd "$FOLDER"
+          sed -n '1,3p' MANIFEST.txt
+          grep -v '^#' MANIFEST.txt | sha256sum --check --strict -
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install QEMU, as START-HERE.txt says
+        shell: bash
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: Start it without a window
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $began = Get-Date
+          & "$HOME\intuence-test\intuence-operating-system-alpha-1-5067f4165a29\start.cmd" --headless | Tee-Object -Variable said
+          $code = $LASTEXITCODE
+          $took = [math]::Round(((Get-Date) - $began).TotalSeconds, 1)
+          "start.cmd ended after $took s with exit code $code"
+          $want = '  86 of 87 checks passed. 1 FAILED, as expected here.'
+          $rows = @($said | Where-Object { $_ -ceq $want }).Count
+          "rows that say `"$($want.Trim())`": $rows"
+          if ($code -ne 0 -or $rows -ne 1) {
+              "::error::the published file did not come to its result"
+              exit 1
+          }
+          exit 0
+      - name: Its record, in short
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          record=~/intuence-test/$FOLDER/intuence-log.txt
+          [[ -f $record ]] || { echo "there is no record"; exit 0; }
+          wc -l < "$record"
+          grep -a -E 'intuence-kernel: (boot verdict|alpha: RESULT)' "$record" || echo "no verdict in it"

@@ -333,7 +333,7 @@ An end that nobody meant is the safe failure. It costs that process its screen f
 - **The mark stays with the keyboard's thread.** Its record of the keyboard's loan may not exist, and then nobody could move it.
 - **Refusing a program that closes its keyboard and keeps the display.** That is an ordinary thing for a program that only draws.
 
-**Performance cost (ADR-0018 V3).** The interrupt handler gains two or three operations on one 256-bit set for each key. Lending the display gains two short sections beside the clearing of the whole screen. The system-call entry, the switch between threads and the tick don't change. Measured when it is built.
+**Performance cost (ADR-0018 V3).** Unmeasured, owed, in cost row CL73. The interrupt handler gains two or three operations on one 256-bit set for each key. Lending the display gains two short sections beside the clearing of the whole screen. The system-call entry, the switch between threads and the tick don't change. Measured when it is built.
 
 **In this ADR, when it lands:** I1, I2, I4 and I5 and the rows of KB5, KB11 and KB13 get dated pointers here, and so do K1's case for Pause and the line under "Migration" that says that the keyboard's thread moves the mark onto the process.
 

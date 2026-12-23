@@ -1906,7 +1906,7 @@ The transmit ring's result holds when every frame was sent and taken back and no
 
 **What did not change:** the table of R7 and every proof's class; what stops a boot (R4, R5); "did not run", which counts proofs that a failure prevented; and `not measured` and `not checked`.
 
-**Performance cost (ADR-0018 V3).** None expected: a value is handed back where a line is written already, once a boot. The binary's size is measured when it is built.
+**Performance cost (ADR-0018 V3).** None, by construction: a value is handed back where a line is written already, once a boot, and nothing runs after the verdict. The binary's size is measured when it is built.
 
 **Alternatives.**
 
@@ -1965,7 +1965,7 @@ The transmit ring's result holds when every frame was sent and taken back and no
 
 **What it costs.** A keyboard that sends keys by itself leads to a request for a new start, and not at once to a report. The testers' guide says what to do then: "If you pressed none and it comes a second time, please report it." A start in which nobody presses a key takes no longer than before.
 
-**Performance cost (ADR-0018 V3).** None expected: one count where a loan of the keyboard begins, one reading of the clock where a loan of the screen ends, and a short list of keys in the proof, once a boot. A disturbed start waits some seconds longer.
+**Performance cost (ADR-0018 V3).** Unmeasured, owed, in cost row CL73: one count where a loan of the keyboard begins, one reading of the clock where a loan of the screen ends, and a short list of keys in the proof, once a boot. A disturbed start waits some seconds longer.
 
 **Alternatives.**
 

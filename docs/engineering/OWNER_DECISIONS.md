@@ -4397,14 +4397,14 @@ The other eight are the Founder session's, under item 440. You were told that th
 
 | # | Ruling | State on 2026-12-22 |
 |---|---|---|
-| 596 | F1. The run queue holds ready threads only. A one-shot timer comes later, after TASKS item 404 | Not built. After Alpha 1 |
-| 597 | F2. Rules for the design of text and controls, from their first line | On paper beside Alpha 1. The text system is designed for every language (item 604) |
-| 598 | F3. What happens at a start: one full-screen program after the verdict, and which checks may leave a start | The threats are written. After Alpha 1, and before Alpha 2 |
-| 599 | F4. Seeing a slowdown, and tests that keep testing | Not built |
-| 600 | F5. One design record on locking | Not written. Before TASKS item 105 |
-| 601 | F6. Records that a newcomer can use | After Alpha 1. With them, the table at the top of this sheet, which stops at item 341 |
-| 602 | F7. Three hardware corrections. One amends item 247 | Not written |
-| 603 | F8. Your words recorded properly: from now on an entry names who read them, in which session, and when | In force. The check of 34 older entries is still to be made |
+| 596, answered | F1. The run queue holds ready threads only. A one-shot timer comes later, after TASKS item 404 | Not built. After Alpha 1 |
+| 597, answered | F2. Rules for the design of text and controls, from their first line | On paper beside Alpha 1. The text system is designed for every language (item 604) |
+| 598, answered | F3. What happens at a start: one full-screen program after the verdict, and which checks may leave a start | The threats are written. After Alpha 1, and before Alpha 2 |
+| 599, answered | F4. Seeing a slowdown, and tests that keep testing | Not built |
+| 600, answered | F5. One design record on locking | Not written. Before TASKS item 105 |
+| 601, answered | F6. Records that a newcomer can use | After Alpha 1. With them, the table at the top of this sheet, which stops at item 341 |
+| 602, answered | F7. Three hardware corrections. One amends item 247 | Not written |
+| 603, answered | F8. Your words recorded properly: from now on an entry names who read them, in which session, and when | In force. The check of 34 older entries is still to be made |
 
 - **Checked against:** `CLAUDE.md` 7.13, all 22 ADRs and items 1 to 573, by the review itself; items 440 and 575. Given in the Founder session's chat and relayed by it on 2026-12-22 to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed. All the reviewers and checkers are the same AI model, and no person has reviewed the review.
 - **Where it is written:** this sheet; `docs/engineering/DESIGN_REVIEW_2026-12-22.md`; `docs/engineering/TASKS.md`; the list of items without rows in `docs/requirements/README.md`.
@@ -4598,12 +4598,12 @@ The other eight are the Founder session's, under item 440. You were told that th
 
 | # | Question | Decided |
 |---|---|---|
-| 616 (1) | Is the text engine a library inside each program (T1)? | **Yes.** |
-| 616 (2) | Are the system's own words drawn only in the system's own fonts, with no other font in this version (T2)? | **Yes.** |
-| 616 (3) | Is a control a named node from its first line, with this label, button and text field, and these keys (T6, T7)? | **Yes.** |
-| 616 (4) | This form of a text, a position, a size, an event and a layout, and Unicode's rules for words moved from Alpha 2 to Alpha 3 (T3, T4, T5, T8, T10, T11)? | **Yes.** |
-| 616 (5) | Alpha 2's program, ended with Esc (T12)? | **Yes.** |
-| 616 (6) | Does all of it stay free to change until the first public SDK (T13)? | **Yes.** |
+| 616 (1), answered | Is the text engine a library inside each program (T1)? | **Yes.** |
+| 616 (2), answered | Are the system's own words drawn only in the system's own fonts, with no other font in this version (T2)? | **Yes.** |
+| 616 (3), answered | Is a control a named node from its first line, with this label, button and text field, and these keys (T6, T7)? | **Yes.** |
+| 616 (4), answered | This form of a text, a position, a size, an event and a layout, and Unicode's rules for words moved from Alpha 2 to Alpha 3 (T3, T4, T5, T8, T10, T11)? | **Yes.** |
+| 616 (5), answered | Alpha 2's program, ended with Esc (T12)? | **Yes.** |
+| 616 (6), answered | Does all of it stay free to change until the first public SDK (T13)? | **Yes.** |
 | 616 (7) | Is Unicode's data used under Unicode's licence? | Not decided here: it was yours. *(2026-12-23: answered by item 625, yes)* |
 | 616 (8) | Which font? | Noto Sans, unchanged, as the choice. Its licence and its file were yours. *(2026-12-23: answered by item 625, yes)* |
 

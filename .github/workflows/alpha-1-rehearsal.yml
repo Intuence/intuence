@@ -1,0 +1,78 @@
+# A rehearsal for alpha-1-from-its-page.yml (TASKS item 253): whether a start of start.cmd from a
+# PowerShell step works on GitHub's Windows at all. On a control branch alone, never merged.
+#
+# It builds the package on this computer, as package.yml's Windows job does, and puts it where the
+# guide's lines would. Its last two steps are the other file's, letter for letter. So a red end there
+# after the publishing can be told from a fault of the job. It says nothing about the published file.
+name: Rehearsal, a start from a PowerShell step, on Windows
+
+on:
+  push:
+    branches: [ci-control/alpha-1-rehearsal]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alpha-1-rehearsal
+
+env:
+  FOLDER: intuence-operating-system-alpha-1-5067f4165a29
+
+jobs:
+  windows:
+    name: Windows, a file built here
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - name: Check the files out as they are in the repository
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        run: bash .github/ci/install-rust.sh
+      - name: Build the package
+        shell: bash
+        run: cargo --locked xtask package
+      - name: Unpack it where the guide's lines would
+        shell: powershell
+        run: |
+          $zip = @(Get-ChildItem target\package\*.zip)
+          if ($zip.Count -ne 1) { "::error::not one package"; exit 1 }
+          New-Item -ItemType Directory -Force "$HOME\intuence-test" | Out-Null
+          Expand-Archive $zip[0].FullName "$HOME\intuence-test"
+          Rename-Item @(Get-ChildItem "$HOME\intuence-test")[0].FullName $env:FOLDER
+          Get-Content "$HOME\intuence-test\$env:FOLDER\MANIFEST.txt" -TotalCount 3
+      - name: Install QEMU, as START-HERE.txt says
+        shell: bash
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: Start it without a window
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $began = Get-Date
+          & "$HOME\intuence-test\intuence-operating-system-alpha-1-5067f4165a29\start.cmd" --headless | Tee-Object -Variable said
+          $code = $LASTEXITCODE
+          $took = [math]::Round(((Get-Date) - $began).TotalSeconds, 1)
+          "start.cmd ended after $took s with exit code $code"
+          $want = '  86 of 87 checks passed. 1 FAILED, as expected here.'
+          $rows = @($said | Where-Object { $_ -ceq $want }).Count
+          "rows that say `"$($want.Trim())`": $rows"
+          if ($code -ne 0 -or $rows -ne 1) {
+              "::error::the published file did not come to its result"
+              exit 1
+          }
+          exit 0
+      - name: Its record, in short
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          record=~/intuence-test/$FOLDER/intuence-log.txt
+          [[ -f $record ]] || { echo "there is no record"; exit 0; }
+          wc -l < "$record"
+          grep -a -E 'intuence-kernel: (boot verdict|alpha: RESULT)' "$record" || echo "no verdict in it"

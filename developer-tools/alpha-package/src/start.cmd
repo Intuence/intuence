@@ -335,6 +335,7 @@ if defined interrupted echo Stopped.
 "%system%\findstr.exe" /l /c:"@TIMER_WRONG@" @LOG@ >nul 2>nul && goto refused_timer
 "%system%\findstr.exe" /b /l /c:"@TOO_LITTLE@" @LOG@ >nul 2>nul && goto too_little
 rem The other lines after which the system or its loader stops, each with rows of its own (TASKS item 338).
+"%system%\findstr.exe" /l /c:"@NO_NX@" @LOG@ >nul 2>nul && goto no_nx
 "%system%\findstr.exe" /l /c:"@BASELINE@" @LOG@ >nul 2>nul && goto below
 "%system%\findstr.exe" /l /c:"@LOADER_BASELINE@" @LOG@ >nul 2>nul && goto loader_below
 "%system%\findstr.exe" /l /c:"@ISOLATION@" @LOG@ >nul 2>nul && goto unprotected
@@ -343,9 +344,10 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l /c:"@EXCEPTION@" @LOG@ >nul 2>nul && goto excepted
 "%system%\findstr.exe" /l @CMD_HALTED@ @LOG@ >nul 2>nul && goto halted
 "%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@ >nul 2>nul && goto unusable
-"%system%\findstr.exe" /l /c:"@REJECTED@" @LOG@ >nul 2>nul && goto rejected
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked
 "%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@ >nul 2>nul && goto no_memory
+"%system%\findstr.exe" /l @CMD_NO_KERNEL@ @LOG@ >nul 2>nul && goto no_kernel
+"%system%\findstr.exe" /l @CMD_LOADER_CLOSED@ @LOG@ >nul 2>nul && goto loader_refused
 if not defined interrupted if exist run\quiet goto quiet
 rem Whether the record has anything in it, for the rows of a start that somebody left (TASKS item 428).
 set "size="
@@ -396,6 +398,11 @@ exit /b
 rem The processor lacks what the system needs: its names, from the record. Where its loader refused it, before the
 rem system started, the rows are the same (TASKS item 22). Each line is read with delayed expansion off, and its text
 rem touched only under it, in one block to its rows' endlocal; the host's own text comes after that (TASKS item 392).
+rem The loader's line on NX names nothing after "missing:", so the name is this file's (TASKS item 428).
+:no_nx
+setlocal EnableDelayedExpansion
+set "lacks= NX"
+goto lacks
 :loader_below
 call :line "@LOADER_BASELINE@"
 setlocal EnableDelayedExpansion
@@ -495,12 +502,14 @@ if defined changed goto changed_rows
 echo Please keep @LOG@ and report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
 goto told_early
-:rejected
+rem The loader found no kernel that it can use: it refused the one it was given, or its file is missing or not whole
+rem (TASKS item 428).
+:no_kernel
 if not defined interrupted echo(
-echo It ended before @NAME@ had started: its loader refused the
-if defined changed echo kernel it was given.
+echo It ended before @NAME@ had started: its loader found no
+if defined changed echo kernel that it can use.
 if defined changed goto changed_rows
-echo kernel it was given. Unpack the ZIP file again.
+echo kernel that it can use. Unpack the ZIP file again.
 echo If it ends so again, please report it. START-HERE.txt says how.
 goto told_early
 :loader_panicked
@@ -521,6 +530,19 @@ echo It ended before @NAME@ had started: its loader could not
 echo get the memory it needs. Its record, @LOG@, says:
 call :row
 goto enough
+rem The loader's closing line stands under every refusal. So one that has no rows of its own is told of here with the
+rem loader's reason, which is its last own line, and so is one that a later loader brings (TASKS item 428).
+:loader_refused
+set "line="
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@LOADER_PREFIX@" @LOG@^"') do set "line=%%r"
+if not defined interrupted echo(
+echo It ended before @NAME@ had started: its loader could not go
+echo on. Its record, @LOG@, says:
+call :row
+if defined changed goto changed_rows
+echo Please keep @LOG@ and report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
+goto told_early
 rem The record stayed the same for the bound. Its last line of the system's or its loader's own is said whole, two
 rem spaces in and cut to @FAULT_WIDTH@ characters with "...", so that a stop without its own rows does not end bare
 rem (TASKS item 374). Where none is there, only the firmware wrote, and none of its lines is said here; and a record

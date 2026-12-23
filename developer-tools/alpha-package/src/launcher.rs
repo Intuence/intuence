@@ -108,6 +108,23 @@ pub const NOT_READ: &str = "cannot read ";
 /// goes on after "no program: ...", which can hold it.
 pub const NO_MEMORY: &str = "EFI_OUT_OF_RESOURCES";
 
+/// How the loader's line goes on, after its first word, that refuses a processor without NX. The rows are a processor's
+/// that lacks what the system needs, since KVM lends the computer's own (TASKS item 428).
+pub const NO_NX: &str = "the processor has no NX bit";
+/// How its two lines go on that say, beside [`Stops::rejected`], that it found no kernel it can use: there is no such file,
+/// or it is not whole.
+pub const NO_KERNEL_FILE: &str = "no Framekernel image at ";
+/// See [`NO_KERNEL_FILE`].
+pub const BAD_KERNEL_FILE: &str = "the kernel file cannot be used: ";
+/// A part of each line that the loader writes under a refusal, whatever the reason: where it stays, and where it goes back
+/// to the firmware (TASKS item 428). Neither it nor the system goes on after one, so each ends a start without a window.
+/// The second stops short of an apostrophe, which would end a quoted word in `start.sh`. No line of a loader that is
+/// built for a real computer has either.
+pub const LOADER_CLOSED: [&str; 2] = [
+    "for the reason above. Nothing more will happen here.",
+    "for the reason above. The firmware",
+];
+
 /// The lines of the record after which neither the system nor its loader goes on (TASKS item 338). A start without a
 /// window ends a few seconds after one of them, and the start files say why, with rows for each. Each is part of a
 /// line, as `grep -F` and `findstr /l` find it, and none has a quotation mark, a per cent sign, or an exclamation mark,
@@ -166,6 +183,7 @@ impl Stops {
         all.extend_from_slice(self.halted);
         all.extend_from_slice(self.unusable);
         all.extend([self.rejected, self.loader_panic]);
+        all.extend(LOADER_CLOSED);
         all
     }
 }
@@ -256,6 +274,10 @@ fn fill(template: &str, texts: &Texts) -> String {
         .map(quoted)
         .collect::<Vec<_>>()
         .join(" ");
+    // The loader's lines that say it found no kernel it can use.
+    let loader_says = |rest: &str| format!("{}{rest}", texts.stops.loader_prefix);
+    let files = [NO_KERNEL_FILE, BAD_KERNEL_FILE].map(loader_says);
+    let no_kernel = [texts.stops.rejected, &files[0], &files[1]];
     let values = [
         ("@NAME@", texts.name.clone()),
         ("@VERSION@", texts.version.clone()),
@@ -310,7 +332,11 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@PANIC@", texts.stops.panic.into()),
         ("@EXCEPTION@", texts.stops.exception.into()),
         ("@EXCEPTION_NAMED@", texts.stops.exception_named.into()),
-        ("@REJECTED@", texts.stops.rejected.into()),
+        ("@NO_NX@", loader_says(NO_NX)),
+        ("@NO_KERNEL@", words(&no_kernel)),
+        ("@CMD_NO_KERNEL@", findstr_words(&no_kernel)),
+        ("@LOADER_CLOSED@", words(&LOADER_CLOSED)),
+        ("@CMD_LOADER_CLOSED@", findstr_words(&LOADER_CLOSED)),
         ("@LOADER_PANIC@", texts.stops.loader_panic.into()),
         ("@NOT_ALLOCATED@", NOT_ALLOCATED.into()),
         ("@NOT_READ@", NOT_READ.into()),
@@ -1266,7 +1292,7 @@ goto stopped
         let find = "/b /r /c:\"intuence-boot: cannot allocate \" /c:\"intuence-boot: cannot read .*EFI_OUT_OF_RESOURCES\" intuence-log.txt";
         for piece in [
             format!(
-                "&& goto loader_panicked\n\"%system%\\findstr.exe\" {find} >nul 2>nul && goto no_memory\nif not defined interrupted if exist run\\quiet goto quiet\n"
+                "&& goto loader_panicked\n\"%system%\\findstr.exe\" {find} >nul 2>nul && goto no_memory\n\"%system%\\findstr.exe\" /l /i /c:\"intuence-boot: kernel rejected\" "
             ),
             format!(
                 "\n:no_memory\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" {find}^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had started: its loader could not\necho get the memory it needs. Its record, intuence-log.txt, says:\ncall :row\ngoto enough\n"
@@ -1397,8 +1423,9 @@ goto stopped
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
         assert_eq!(windows.matches(":loader_below\n").count(), 1);
-        // From the loader's line, and from user isolation's where the processor lacks a feature (TASKS item 374).
-        assert_eq!(windows.matches("goto lacks\n").count(), 2);
+        // From the loader's two lines, and from user isolation's where the processor lacks a feature (TASKS items 374
+        // and 428).
+        assert_eq!(windows.matches("goto lacks\n").count(), 3);
         let script = text("start.sh");
         assert!(script.contains(
             "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(plain intuence-log.txt | LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' | head -n 1)\n        lacking \"$lacks\"\n"
@@ -1406,6 +1433,81 @@ goto stopped
         assert!(script.contains(
             "\nlacking() {\n    say \"$ended Its record,\" \"intuence-log.txt, says the processor it was given lacks what\" \"The System needs:$1.\"\n"
         ), "{script}");
+    }
+
+    /// TASKS item 428: in `start.cmd`, every refusal of the loader's has rows. One of a processor without NX has the
+    /// processor's. The others are asked for in the HCI Architect's order: an error in the loader's own code, memory, the
+    /// kernel's file, and then its closing line, which stands under each of them. So a refusal that has no mark here is told
+    /// of too, by the loader's last own line. The record's quiet ending comes only after that. `start.sh`'s rows are run by
+    /// the start-file tests.
+    fn every_refusal_of_the_loader_has_rows(script: &str) -> Result<(), String> {
+        let asks = |find: &str, part: &str| {
+            format!("\"%system%\\findstr.exe\" {find} intuence-log.txt >nul 2>nul && goto {part}\n")
+        };
+        let processor = [
+            asks(
+                "/l /c:\"intuence-boot: the processor has no NX bit\"",
+                "no_nx",
+            ),
+            asks("/l /c:\": CPU baseline failed\"", "below"),
+        ];
+        let others = [
+            asks("/l /c:\"intuence-boot: panic:\"", "loader_panicked"),
+            asks(
+                "/b /r /c:\"intuence-boot: cannot allocate \" /c:\"intuence-boot: cannot read .*EFI_OUT_OF_RESOURCES\"",
+                "no_memory",
+            ),
+            asks(
+                "/l /i /c:\"intuence-boot: kernel rejected\" /c:\"intuence-boot: no Framekernel image at \" /c:\"intuence-boot: the kernel file cannot be used: \"",
+                "no_kernel",
+            ),
+            asks(
+                "/l /i /c:\"for the reason above. Nothing more will happen here.\" /c:\"for the reason above. The firmware\"",
+                "loader_refused",
+            ),
+            "if not defined interrupted if exist run\\quiet goto quiet\n".into(),
+        ];
+        for piece in [
+            processor.concat().as_str(),
+            others.concat().as_str(),
+            "\n:no_nx\nsetlocal EnableDelayedExpansion\nset \"lacks= NX\"\ngoto lacks\n",
+            "\n:no_kernel\nif not defined interrupted echo(\necho It ended before The System had started: its loader found no\nif defined changed echo kernel that it can use.\nif defined changed goto changed_rows\necho kernel that it can use. Unpack the ZIP file again.\necho If it ends so again, please report it. START-HERE.txt says how.\ngoto told_early\n",
+            "\n:loader_refused\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had started: its loader could not go\necho on. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\ngoto told_early\n",
+        ] {
+            once(script, piece)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_tells_of_every_refusal_of_the_loader() {
+        let closing = "\"%system%\\findstr.exe\" /l /i /c:\"for the reason above. Nothing more will happen here.\" /c:\"for the reason above. The firmware\" intuence-log.txt >nul 2>nul && goto loader_refused\n";
+        let memory = "\"%system%\\findstr.exe\" /b /r /c:\"intuence-boot: cannot allocate ";
+        holds_and_catches(
+            every_refusal_of_the_loader_has_rows,
+            &[
+                (
+                    "all others before memory",
+                    planted(closing, "").replacen(memory, &format!("{closing}{memory}"), 1),
+                ),
+                ("no question for all others", planted(closing, "")),
+                (
+                    "a missing file, with the rows of all others",
+                    planted(" /c:\"intuence-boot: no Framekernel image at \"", ""),
+                ),
+                (
+                    "the loader's first line in place of its last",
+                    planted(
+                        "/b /l /c:\"intuence-boot: \" intuence-log.txt^\"') do set",
+                        "/b /l /c:\"intuence-boot: \" intuence-log.txt^\"') do if not defined line set",
+                    ),
+                ),
+                (
+                    "no NX, with the rows of all others",
+                    planted(" && goto no_nx\n", "\n"),
+                ),
+            ],
+        );
     }
 
     /// TASKS item 374: where the system stops as it cannot keep itself from user pages, both start files give the
@@ -1522,7 +1624,7 @@ goto stopped
         let script = text("start.sh");
         let batch = text("start.cmd").replace("\r\n", "\n");
         let all = EXAMPLE_STOPS.all();
-        assert_eq!(all.len(), 15);
+        assert_eq!(all.len(), 17);
         let grep: Vec<String> = all.iter().map(|line| format!("-e '{line}'")).collect();
         assert!(
             script.contains(&format!(
@@ -2378,7 +2480,9 @@ goto stopped
         }
         for way in [
             "\nif defined after goto stopped_after\n",
+            " goto no_nx\n",
             " goto no_memory\n",
+            " goto no_kernel\n",
             "\nif not defined interrupted if exist run\\quiet goto quiet\n",
         ] {
             if !asked.contains(way) {

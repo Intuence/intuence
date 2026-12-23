@@ -96,6 +96,32 @@ fn loader_memory_rows(said: &str) -> String {
          \x20 {said}\n"
     )
 }
+/// The two lines that the loader writes under a refusal where it stays, as `boot/uefi/src/ending.rs` has them (TASKS items
+/// 373 and 428).
+const CLOSES: [&str; 2] = [
+    "This start has stopped, for the reason above. Nothing more will happen here.",
+    "Close this window, or leave full screen. The start file then says what to do.",
+];
+/// The line that it writes there where it goes back to the firmware, with its apostrophe as a word of a shell's in single
+/// quotation marks has it: so [`writes`] and [`halts_after`] take it.
+const GOES_BACK: &str =
+    r"This start has stopped, for the reason above. The firmware'\''s own lines follow.";
+/// The rows of a start whose loader found no kernel that it can use (TASKS item 428).
+const NO_KERNEL_ROWS: &str = "\
+It ended before The System had started: its loader found no
+kernel that it can use. Unpack the ZIP file again.
+If it ends so again, please report it. START-HERE.txt says how.
+";
+/// The rows of a start that its loader ended for a reason without rows of its own, by its own line `said` (TASKS item 428).
+fn loader_refused_rows(said: &str) -> String {
+    format!(
+        "It ended before The System had started: its loader could not go\n\
+         on. Its record, intuence-log.txt, says:\n\
+         \x20 {said}\n\
+         Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\n\
+         START-HERE.txt says how.\n"
+    )
+}
 /// The rows of a start without a window in whose record nothing of the system's or its loader's had come (TASKS item 424).
 const NEVER_STARTED_ROWS: &str = "\
 It ended before The System had started: QEMU's firmware never
@@ -2757,7 +2783,8 @@ fn the_figures_of_too_little_memory_are_the_first_line_s_and_only_where_it_is_wh
 /// TASKS item 424: a start without a window whose loader could not get memory says so with the loader's own line, in place
 /// of the rows for a record that went quiet. Only a line of the loader's that says it ended the start is one: a file that
 /// could not be read for another reason is none, and neither is the line after which the loader goes on, though it can hold
-/// the firmware's same word. A record with nothing at all has rows of its own.
+/// the firmware's same word. A record with nothing at all has rows of its own. The loader's closing line stands under the
+/// lines on memory too, and they still have the rows on memory (TASKS item 428).
 #[test]
 fn a_loader_without_memory_is_told_of_by_its_own_line_and_no_other() {
     let read = r"cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_OUT_OF_RESOURCES";
@@ -2779,13 +2806,20 @@ fn a_loader_without_memory_is_told_of_by_its_own_line_and_no_other() {
     let cases: Vec<(&str, Vec<String>, String)> = vec![
         (
             "pages",
-            vec!["intuence-boot: cannot allocate 1738 pages for the kernel".into()],
+            vec![
+                "intuence-boot: cannot allocate 1738 pages for the kernel".into(),
+                CLOSES[0].into(),
+            ],
             loader("cannot allocate 1738 pages for the kernel"),
         ),
-        ("read", vec![format!("intuence-boot: {read}")], loader(read)),
+        (
+            "read",
+            vec![format!("intuence-boot: {read}"), CLOSES[0].into()],
+            loader(read),
+        ),
         (
             "long",
-            vec![format!("intuence-boot: {long}")],
+            vec![format!("intuence-boot: {long}"), CLOSES[0].into()],
             loader(&format!("{}...", &long[..FAULT_WIDTH - 3])),
         ),
         ("not-found", vec![not_found.into()], quiet(not_found)),
@@ -2904,8 +2938,16 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
             "rejected",
             vec![line("intuence-boot: kernel rejected: bad signature")],
             line(
-                "It ended before The System had started: its loader refused the\nkernel it was given.\n",
+                "It ended before The System had started: its loader found no\nkernel that it can use.\n",
             ),
+        ),
+        (
+            "loader-refused",
+            vec![
+                line("intuence-boot: cannot place the kernel"),
+                line(CLOSES[0]),
+            ],
+            what_happened(&loader_refused_rows("cannot place the kernel")),
         ),
         (
             "loader-panic",
@@ -3104,6 +3146,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
     );
     let violated =
         "intuence-kernel: page protection violated: a user page read from the kernel: Read";
+    let long = format!("intuence-boot: cannot place {}", "1".repeat(80));
     let cases: Vec<(&str, Vec<&str>, String)> = vec![
         (
             "below",
@@ -3187,6 +3230,45 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
             ],
             "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
         ),
+        // TASKS item 428: every other refusal of the loader's has its closing line under it, and ends by that. A processor
+        // without NX has the processor's rows, and a kernel that it cannot use says to unpack the ZIP file again. For any
+        // other, the rows quote its last own line, whether the loader stays or goes back to the firmware, and also where no
+        // start file has ever heard of the reason.
+        (
+            "no-nx",
+            vec!["intuence-boot: firmware", "intuence-boot: the processor has no NX bit", CLOSES[0], CLOSES[1]],
+            lacking_rows(" NX"),
+        ),
+        (
+            "no-kernel",
+            vec!["intuence-boot: firmware", r"intuence-boot: no Framekernel image at \EFI\INTUENCE\KERNEL.VNBF", CLOSES[0], CLOSES[1]],
+            NO_KERNEL_ROWS.into(),
+        ),
+        (
+            "short-kernel",
+            vec!["intuence-boot: firmware", "intuence-boot: the kernel file cannot be used: Short", CLOSES[0], CLOSES[1]],
+            NO_KERNEL_ROWS.into(),
+        ),
+        (
+            "unread",
+            vec!["intuence-boot: firmware", r"intuence-boot: cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_DEVICE_ERROR", CLOSES[0], CLOSES[1]],
+            loader_refused_rows(r"cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_DEVICE_ERROR"),
+        ),
+        (
+            "not-placed",
+            vec!["intuence-boot: firmware", "intuence-boot: cannot place the kernel: NotWritable(4096)", CLOSES[0], CLOSES[1]],
+            loader_refused_rows("cannot place the kernel: NotWritable(4096)"),
+        ),
+        (
+            "unheard-of",
+            vec!["intuence-boot: firmware", "intuence-boot: a reason that nobody has written yet", GOES_BACK, "BdsDxe: failed to start Boot0001"],
+            loader_refused_rows("a reason that nobody has written yet"),
+        ),
+        (
+            "long-refusal",
+            vec![long.as_str(), CLOSES[0], CLOSES[1]],
+            loader_refused_rows(&format!("cannot place {}...", "1".repeat(FAULT_WIDTH - 3 - 13))),
+        ),
     ];
     in_each_shell_at_once("stops", |tester| {
         std::thread::scope(|scope| {
@@ -3218,8 +3300,8 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 );
                 let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                 assert_eq!(ended.status, Some(1), "{}", ended.said);
-                let rows = "\nIt ended before The System had started: its loader refused the\nkernel it was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n";
-                assert!(ended.said.ends_with(rows), "{}", ended.said);
+                let rows = format!("\n{NO_KERNEL_ROWS}");
+                assert!(ended.said.ends_with(&rows), "{}", ended.said);
             });
         });
     });
@@ -3343,15 +3425,12 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
             "  intuence-boot: loading the kernel",
         ),
         ("long", vec!["a: first", long.as_str()], cut.as_str()),
-        // TASKS item 373: the loader's two closing lines after a refusal that is no stop line have no first word of
-        // its own, so the row is still the refusal's reason.
+        // A refusal whose closing line never came: only that line says that the loader does not go on (TASKS item 428).
         (
-            "closing",
+            "unclosed",
             vec![
                 "intuence-boot: firmware",
                 "intuence-boot: cannot read the kernel: NOT_FOUND",
-                "This start has stopped, for the reason above. Nothing more will happen here.",
-                "Close this window, or leave full screen. The start file then says what to do.",
             ],
             "  intuence-boot: cannot read the kernel: NOT_FOUND",
         ),
@@ -3434,7 +3513,12 @@ fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
     );
     let too_little = format!("{TOO_LITTLE}@\r\n");
     // The record, and the rows that say the part of it with the bytes.
-    let cases: [(&str, &str, &str); 10] = [
+    let cases: [(&str, &str, &str); 11] = [
+        (
+            "refusal",
+            "intuence-boot: cannot place @\r\nThis start has stopped, for the reason above. Nothing more will happen here.\r\n",
+            "says:\n  cannot place @\n",
+        ),
         (
             "words",
             "intuence-kernel: panic: panicked at x.rs:1:2:\r\nlost @.\r\n",
@@ -3711,6 +3795,21 @@ fn a_processor_without_smap_under_kvm_is_told_to_try_the_software_one() {
         let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
         assert_eq!(ended.status, Some(1), "{}", ended.said);
         let rows = "\nIt ended before The System had finished. Its record,\nintuence-log.txt, says the processor it was given lacks what\nThe System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n";
+        assert!(ended.said.ends_with(rows), "{}", ended.said);
+    });
+}
+
+/// TASKS item 428: so is one that KVM lends without NX, which `start.sh` does not look for before it takes KVM, and which
+/// the loader refuses.
+#[test]
+fn a_processor_without_nx_under_kvm_is_told_to_try_the_software_one() {
+    in_each_shell_at_once("no-nx-kvm", |tester| {
+        tester.is_a_linux_pc().lends_its_processor();
+        let lines = ["intuence-boot: the processor has no NX bit", CLOSES[0]];
+        tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
+        let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
+        assert_eq!(ended.status, Some(1), "{}", ended.said);
+        let rows = "\nIt ended before The System had finished. Its record,\nintuence-log.txt, says the processor it was given lacks what\nThe System needs: NX.\nThat is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n";
         assert!(ended.said.ends_with(rows), "{}", ended.said);
     });
 }

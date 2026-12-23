@@ -2411,7 +2411,7 @@ impl Tester<'_> {
             &[],
             &[STOP_REJECTED],
             &alpha::LOADER_CLOSING,
-            &["its loader refused the\nkernel it was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n"],
+            &["its loader found no\nkernel that it can use. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n"],
         )?;
         println!(
             "xtask: package-test: a kernel with one byte changed was refused by the start file, and by the loader once the manifest had its number"

@@ -322,7 +322,8 @@ fi
 recorded() { LC_ALL=C grep -q -F "$1" @LOG@ 2>/dev/null; }
 finished() { recorded '@LAST_LINE@'; }
 # Whether the record has a line after which neither the system nor its loader goes on: a refusal, a processor that lacks
-# what the system needs, a fault in its own code, or a kernel that the loader refused (TASKS item 338).
+# what the system needs, a fault in its own code, or the loader's closing line, which stands under every refusal of its own
+# (TASKS items 338 and 428).
 stopped() { LC_ALL=C grep -q -F @STOP_LINES@ @LOG@ 2>/dev/null; }
 # The text of the file "$1", or without one of what comes in, as a terminal may have it (SF-47). A program in the machine
 # can write to the record, and can cause lines among QEMU's words. So this is the first step of whatever says a part of
@@ -338,7 +339,7 @@ plain() {
 # characters with "..." (TASKS item 338). "$1" is what the start file looked for, and "$2" which line to say:
 #   line    the line that has "$1";
 #   before  the last line before it that has "$3", which names an exception, where "$1" has only its registers;
-#   fault   a fault's line, whose words Rust writes on the next line: those words first, if that line is not the
+#   panic   a fault's line, whose words Rust writes on the next line: those words first, if that line is not the
 #           system's or its loader's own, and then the place, without its colon.
 said() {
     plain @LOG@ | LC_ALL=C awk -v from="$1" -v how="$2" -v named="${3:-}" -v width=@FAULT_WIDTH@ \
@@ -465,6 +466,13 @@ unfinished() {
         lacking "$lacks"
         return
     fi
+    # Its loader refused a processor without NX. That line names nothing after "missing:", so the name is this file's
+    # (TASKS item 428).
+    if recorded '@NO_NX@'; then
+        lead "$1"
+        lacking " NX"
+        return
+    fi
     # The system cannot keep itself from user pages (TASKS item 374). Where the line before names a feature of the
     # processor as false, the rows are the processor's, naming it; where the processor has them all and a test of them
     # failed, they are those of a check that failed, named as the record names it.
@@ -514,14 +522,6 @@ unfinished() {
             "START-HERE.txt says how."
         return
     done
-    if recorded '@REJECTED@'; then
-        lead "$1"
-        say "It ended before @NAME@ had started: its loader refused the"
-        ! changed || say "kernel it was given."
-        advice "kernel it was given. Unpack the ZIP file again." \
-            "If it ends so again, please report it. START-HERE.txt says how."
-        return
-    fi
     if recorded '@LOADER_PANIC@'; then
         lead "$1"
         say "It ended before @NAME@ had started: its loader stopped on an" \
@@ -548,6 +548,35 @@ unfinished() {
         enough
         return
     fi
+    # The loader found no kernel that it can use: it refused the one it was given, or its file is missing or not whole
+    # (TASKS item 428).
+    for line in @NO_KERNEL@; do
+        recorded "$line" || continue
+        lead "$1"
+        say "It ended before @NAME@ had started: its loader found no"
+        ! changed || say "kernel that it can use."
+        advice "kernel that it can use. Unpack the ZIP file again." \
+            "If it ends so again, please report it. START-HERE.txt says how."
+        return
+    done
+    # Its closing line stands under every refusal. So one that has no rows above is told of here with the loader's reason,
+    # and so is one that a later loader brings. That is its last own line, said as the one on memory is (TASKS item 428).
+    for line in @LOADER_CLOSED@; do
+        recorded "$line" || continue
+        lead "$1"
+        say "It ended before @NAME@ had started: its loader could not go" \
+            "on. Its record, @LOG@, says:"
+        plain @LOG@ | LC_ALL=C awk -v width=@FAULT_WIDTH@ -v loader='@LOADER_PREFIX@' '
+            index($0, loader) == 1 { line = substr($0, length(loader) + 1) }
+            END {
+                if (line == "") exit
+                if (length(line) > width) line = substr(line, 1, width - 3) "..."
+                print "  " line
+            }'
+        advice "Please keep @LOG@ and report it, with your QEMU's version, $version." \
+            "START-HERE.txt says how."
+        return
+    done
     if [ -n "${silent:-}" ]; then
         lead "$1"
         if [ ! -s @LOG@ ]; then

@@ -244,6 +244,10 @@ The VIDL grammar, the Driver ABI, the graphics path, any POSIX layer, how `std` 
 
 **Trade-offs.** Under L1 each change to a carried program rebuilds and re-signs the kernel, until the Loader Service exists. Under L4 a synchronous call is three system calls until the fast path is designed. L8 keeps two kinds of process, with two pins, while the proof programs stay off `system.core`. L9 and L12 let steps 4 and 5 go ahead with no evidence from a declared machine, and nothing may be claimed from them.
 
+**Note of 2026-12-23 to L3 and L7, for the Loader Service** (owner items 440 and 615, decided by the Founder session; TASKS item 247).
+- **L3.** The Loader Service is the one program that holds the places of `system.core`'s exports, from the same build. The kernel refuses it beside another `system.core`, as it does every carried program.
+- **L7.** The Loader Service does not map `system.core`: the kernel itself maps it into the child (ADR-0005 K2). So its base is recorded as it is today.
+
 **Migration consequences.** None for programs outside the tree: `user-abi` is at major 0 (ADR-0005 P12). When the Loader Service exists, L1's carried programs become EXE images it maps, and how L7's base is recorded then is decided with the Loader Service.
 
 **What stays unknown.** The ledger's section 6: whether a naked function can ever be duplicated by the compiler (L6's gate holds the rule either way); whether `system.core` links with nothing to relocate; the form of the kernel-private description; the round trip's cost; the psABI revision. When built, step 4 runs under QEMU and as KVM guests in CI. Nothing will have run on a declared machine.

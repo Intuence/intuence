@@ -235,6 +235,14 @@ pub const SHORT_MEMORY: &str = "intuence-kernel: memory: too little for the chec
 /// How the boot's last word on memory begins, where it had too little for its checks ([`write_short_memory`]).
 pub const TOO_LITTLE_MEMORY: &str = "intuence-kernel: too little memory: ";
 
+/// What stands between that line's two figures where the boot stopped before it had sized its root: the first is all the
+/// memory it could ever use (TASKS item 424). The start files tell the line's two forms apart by it.
+pub const TOO_LITTLE_AT_MOST: &str = " MiB at most, and the checks need ";
+
+/// What stands between them where the root was sized: the first is what was free as the checks began
+/// ([`write_short_memory`]; TASKS item 424).
+pub const TOO_LITTLE_FREE: &str = " MiB free as the checks began, and they need ";
+
 /// Writes the line that says, as the root is sized, that the checks will have too little memory: what was free, and what
 /// they need.
 ///

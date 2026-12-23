@@ -4301,3 +4301,122 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 - **When it was written:** `CLAUDE.md` §79 asks for a decision's record as soon as you accept it. This one followed PR 521 by some hours: the kernel batch also changed the end of `docs/requirements/README.md`'s list, where this item's line goes, and the development Mac's turns (M1 and M2) held the records. The Founder session agreed, and asked for no pull request of its own.
 - **Checked against:** `CLAUDE.md` §1 and §79; items 252 and 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; `docs/ALPHA_PLAN.md`.
+
+**The next eight items are here because people who read about Alpha 1 will look for them.** Items 574 to 603, 606 to 609, 611, 615 to 617, 620 and 621 come with the next records pull request, and some of the eight name them. So do the TASKS items from 401 on that `TASKS.md` doesn't have yet.
+
+### English first, other languages later (item 604): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 604, your question | — (your question) | **"Can we think of adding languages later, English is good, what do you think?"** |
+| 604, answered | Should I move Hindi and Telugu out of Alpha 3, or keep them there? | **"Yes, move them"** |
+
+- **What you were told first:** the Founder session recommended English first.
+- **What it decides:**
+  - Every alpha, and the first small desktop, is in English only. Alpha 3 is the first controls, in English.
+  - Hindi and Telugu come before the first public release with an installer, or are decided again then. Item 457's three languages at that release stand.
+  - The text system is still designed for every language from its first line (items 492 and 597).
+- **What it changes:** one line of item 589, the smallest desktop. It said English, Hindi and Telugu; for that first step it is English. TASKS item 405 and task 4 of `AFTER_THE_ALPHA.md` wait for the later point.
+- **Checked against:** `CLAUDE.md` 7.13 §51 and §76; items 457, 492, 589 and 597. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`. With the next records pull request: the line beside item 589, `docs/AFTER_THE_ALPHA.md` and TASKS item 405.
+
+### The plan for Alphas 2 to 5 (item 605): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 605, answered | Do you approve the new alpha plan, or would you like to change something? | **"Yes, approve it"** |
+
+- **What you were told first:** a table of the alphas, in the message and as a one-page file, with what each lets a person do and what has to come before it.
+- **What it decides:** the order and the content of Alphas 2 to 5 and of the smallest desktop after them, as `docs/ALPHA_PLAN.md` gives them. No alpha has a date.
+- **Checked against:** items 573, 589, 593 and 604. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md` (PR 554, merge `e64ffd0e`); the list of items without rows in `docs/requirements/README.md`. With the next records pull request: `docs/AFTER_THE_ALPHA.md`.
+
+### No rewriting of history, and one signed tag for Alpha 1 (item 610): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 610, your question | — (your question) | **"Can we update or rebase git history or commits or commits history cleanly with verified commits or signed commits"** |
+| 610, answered | Should we keep the history as it is and add one signed tag for Alpha 1, or do you want no tag? | **"Yes, add the tag"** |
+
+- **What you were told first,** counted at `main` `769b6ab7`: `main` has 4,191 commits. 289 of them carry a signature, all GitHub's own, and a rewrite would remove those. Three record files name commits 5,447 times, and 269 pull requests are merged. No tag exists. Old commits get no "Verified" badge one by one. The tag shows that the history hasn't changed since it was signed, and not who wrote each commit. The Founder session recommended against rewriting, and for one signed tag.
+- **What it decides:**
+  1. No history is rewritten, on `main` or on any pushed branch, to add signatures.
+  2. One signed tag marks Alpha 1. You sign it in person, with your own key. No session signs it or holds that key.
+- **The Founder session's rules for it,** the same day, under item 440:
+  1. The tag names exactly the commit that Alpha 1's package was built from and that QA report 10 tested, and never a later one.
+  2. It comes after your own start of Alpha 1 (since item 612: after the start on your behalf), once your key is set up. It holds up no step of Alpha 1.
+  3. It publishes nothing. Publishing the package stays a decision of its own.
+- **What the tag rests on:** each commit names the one before it by Git's SHA-1 hash.
+- **Checked against:** `CLAUDE.md` 7.13 §60 and §75; items 440, 591 and 608. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed. The coordinating session counted the commits, the signatures and the tags again and got the same figures. It did not count the 5,447 and the 269. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`. With the next records pull request: TASKS item 410.
+
+### The Founder session starts Alpha 1 in your place (item 612): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 612, your question | — (your question) | **"when will be the Alpha 1 ready?"** |
+| 612, answered | (not a question: the answer listed the steps, and the last was: "You start it and decide") | **"You test behalf of me"** |
+
+- **What you were told:** most likely 24 December. After the test of the whole package and the Founder session's own start, you would start it yourself, which takes a few minutes, and decide whether to publish it.
+- **What it decides:** the Founder session, an AI session, does the owner's start of Alpha 1 on your behalf, after QA report 10. It starts the final package in a window, follows `START-HERE.txt` line by line, and sends you the pictures of the screens. You don't have to start anything.
+- **What it changes:** the third step that every alpha passes (item 573, `docs/ALPHA_PLAN.md`), for Alpha 1 alone. Alpha 0's third step was your own start, on 18 December.
+- **What stays yours:** whether Alpha 1 is published. That is asked after the start.
+- **What our texts may say:** that Claude did this start on the owner's behalf. No text says that a person started or tested Alpha 1, unless one has.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and rule 35; items 440 and 573. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1 may be published without three people from outside (item 613): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 613, answered | Should three people outside the project try Alpha 1 before you publish it: yes, three first, or publish without them? | **"Publish without them"** |
+
+- **What you were told first:** the Founder session recommended the other choice, three people first. Since item 612 no person at all would try Alpha 1 before the public does, and nobody has started any version on Windows or Linux themselves. It would have meant finding three people, and publishing probably a few days later. Without them, the plan changes and says openly that no person has tried it.
+- **What it decides:** Alpha 1 can be published without three people from outside the project trying it first.
+- **What it changes:** the sentence about the three people in `docs/ALPHA_PLAN.md`, "Before any alpha is published", for Alpha 1 alone. The rule stands for later alphas.
+- **What it is not:** your word to publish. That is asked after QA report 10 and the start on your behalf, on the finished file. The decision on the signing key comes before it.
+- **What our texts say:** Alpha 1's section will say that no person tried it before it was published.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 573 and 612. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha packages no longer say "not for publication" (item 614): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 614, answered | Shall we leave "not for publication" out of Alpha 1's file and later alphas' files: yes, prepare it (which I recommend), or keep the words for now? | **"Yes, prepare it"** |
+| 614, answered again in the session that builds it | May alpha packages, Alpha 1 and later, stop saying "not for publication"? | **"Yes, take it out"** |
+
+- **What you were told:** a yes doesn't publish anything.
+- **What it decides:** for Alpha 1 and for later alphas, the words go from the ZIP's name, from the name of the folder inside it, from `START-HERE.txt` and from `MANIFEST.txt`.
+- **What stays:** every build that isn't an alpha still says "not for publication". Today's test key stays.
+- **What it is not:** your word to publish. Each alpha still needs that word of its own.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440, 573, 612 and 613. The first answer was given in the Founder session's chat, and the coordinating session read the question and the answer in that session's own record. The second was given in the building session's chat. The coordinating session found its words in that session's record, and has its question from that session's report. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 403; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1's code merges before its macOS package test has run (item 618): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 618, answered | Shall I merge pull request 566 now and make the Mac test a condition for publishing: "Yes, merge now" or "Wait for the Mac"? | **"Yes, merge now"** |
+
+- **What you were told first:** every check that GitHub requires for a merge had passed. One test had not run: the package's test on macOS, because GitHub had no computer free for it. The risk was named too. If that test finds a fault later, the fault is fixed and the last round of tests runs again; nothing would be public by then.
+- **What it decides:** pull request 566 merges without that one test. It merged at 00:58 UTC as `5067f4165a294b61fb8901eca0ce244a900ef34b`.
+- **Its two limits, as the Founder session wrote them:**
+  - it holds for pull request 566 alone. For every later pull request with code the rule stays: each job is read, and has passed, before the merge;
+  - Alpha 1 isn't published before `main`'s own two runs at that commit are green, with the macOS package test and the comparison of the package's bytes between the hosts.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions", "Enforce release gates") and §76; items 440, 441 and 615. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1's release is locked, and its number stands on GitHub alone (item 619): your words, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 619, answered | Have you turned on the release lock on GitHub? | **"The lock is on"** |
+| 619, answered | Where will you post Alpha 1's check number, outside GitHub? | **"Not outside, can we start blog posts on HN Show and in reddut?"** |
+
+- **What the lock does:** once a release is published, GitHub lets nobody change its file or move its tag. It counts for releases that are published after it was switched on. You switched it on in person, and the Founder session read it back.
+- **What it decides:** Alpha 1's SHA-256 stands on its page on GitHub and in the tag's text, and in no second place outside. No page of the project says that there is one.
+- **What goes with it, by the Founder session under item 440:** Alpha 1 keeps the test key that anyone can sign with, as the Chief Security Architect proposed on 2026-12-22, and its page says so in plain words. The first public release needs the project's own key.
+- **Not decided:** posts on Hacker News and Reddit. The Founder session answered that question in its own chat, and you haven't chosen yet.
+- **Checked against:** `CLAUDE.md` 7.13 §60 and §76; `docs/ALPHA_PLAN.md` ("Before any alpha is published"); items 440, 610, 613, 614 and 615. Given in the Founder session's chat. The coordinating session read both answers in that session's own record, and took the questions as that session gave them. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.

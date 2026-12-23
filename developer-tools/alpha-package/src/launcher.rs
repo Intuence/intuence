@@ -38,9 +38,9 @@ pub const QUIET_MINUTES: u32 = 2;
 /// its place, cut with "..." (TASKS item 338, the Founder session's condition 4).
 pub const FAULT_WIDTH: usize = 76;
 
-/// How many seconds `start.cmd`, without a window, waits for QEMU to quit once it has told it to, before it ends that
-/// QEMU itself by its own number (TASKS item 399): QEMU on Windows has been seen not to act on `quit`. The wait and the
-/// row that says it take this one figure.
+/// How many seconds a start file waits for QEMU to end once it has asked it to, before it ends that QEMU itself by its
+/// own number: `start.cmd` without a window (TASKS item 399), since QEMU on Windows has been seen not to act on `quit`,
+/// and `start.sh` in every start (TASKS item 443). Each wait and the row that says it take this one figure.
 pub const END_WAIT_SECONDS: u32 = 15;
 
 /// The same on Windows: the folder of the installer that QEMU's download page leads to, which puts

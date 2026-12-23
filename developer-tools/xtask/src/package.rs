@@ -1079,13 +1079,14 @@ mod tests {
     /// The values that stand in the start files' rows, and how many characters each has at most: a version of QEMU's, a
     /// number of bytes or of a process, a figure of memory, the keys that give the mouse back, and a line of the
     /// record's, which both files cut and `start.sh` has with its two spaces.
-    const LONGEST: [(&str, usize); 15] = [
+    const LONGEST: [(&str, usize); 16] = [
         ("$version", 7),
         ("%version%", 7),
         ("$length", 10),
         ("%length%", 10),
         ("$left", 10),
         ("$other", 10),
+        ("$machine", 10),
         ("$given", 4),
         ("%given%", 4),
         ("${figures% *}", 4),

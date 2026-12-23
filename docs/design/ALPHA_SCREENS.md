@@ -308,7 +308,7 @@ In a window, closing it gave the right rows. The record's last line had the reas
 - **The status** (TASKS item 428, the Founder session's rule) is 0 only where there is a whole result that asks for no report and no new start. It is 130 exactly where the start file says "Stopped." and there is no result: after Ctrl+C or Ctrl+\, when its terminal closes or another program ends it, and for any answer but Enter alone at the full screen's question. It is 1 for everything else: any other result, a window that closed before one, and every stop. Where Windows itself ends start.cmd, after Y at its own question, the status is Windows' choice.
   - The start files know the two good results, `all N checks passed.`, whole, and one that ends with `as expected here.` They know no bad one, so a result that a later version brings gives 1 from its first day.
   - The result is the first one before the checks' last line. What comes after that line can be a program's in the machine.
-- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with the status that it has without Ctrl+C, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
+- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with the status that it has without Ctrl+C, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, without a window, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
 
@@ -508,17 +508,27 @@ What it said last is at the end of its record, intuence-log.txt.
 Please keep that file and report it. START-HERE.txt says how.
 ````
 
-Windows only, without a window: QEMU did not quit when the start file asked it to (TASKS item 399). The start file waits 15 seconds for it, and then ends that one QEMU itself, by the number QEMU wrote in `run\qemu.pid`, and never another program. This row comes, on the error output, before the rows above for how the start ended (the HCI Architect's words):
+QEMU did not quit when the start file asked it to (TASKS items 399 and 443). The start file waits 15 seconds for it, and then ends that one QEMU itself, and never another program. `start.cmd` does so without a window, by the number QEMU wrote in `run\qemu.pid`, and says the row on the error output. `start.sh` does so in every start that somebody stops, and in one without a window that it ends itself, once `ps` shows that the number is this folder's QEMU. This row comes before the rows above for how the start ended (the HCI Architect's words):
 
 ```
 QEMU did not quit when asked, so after 15 seconds the start file made it quit.
 ```
 
-Where it could not end it, it says so in this row, and the start waits for Ctrl+C, which then gives "Stopped." and the rows above:
+Where `start.cmd` could not end it, it says so in this row, and the start waits for Ctrl+C, which then gives "Stopped." and the rows above:
 
 ```
 QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
 ```
+
+macOS and Linux only: QEMU has not been seen to end 10 seconds after that either, or `ps` does not show that the number is this folder's QEMU, and then the start file ended nothing (TASKS item 443, in the HCI Architect's words). These rows come in place of the one on making it quit. The start then ends as above, and `run/machine` keeps the number for the next start:
+
+````
+QEMU may still be running: the start file could not make sure that it ended.
+If you see its window, close it. If it stays, or you see none, nothing is
+urgent: QEMU ends at the latest when you restart your computer.
+It ran as process 4711. Another program can have that number by now, so
+do not end that process unless you know what it is.
+````
 
 macOS and Linux only: an earlier start file was killed, and its QEMU still runs (TASKS item 424, in the HCI Architect's words). `start.sh` keeps that QEMU's number in `run/machine` from before QEMU runs until it has ended. The next start looks there first, starts no second QEMU beside it, and ends no process itself. Where `ps` shows that the number is this folder's QEMU:
 

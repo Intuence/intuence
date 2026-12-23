@@ -664,6 +664,40 @@ unfinished() {
 # before QEMU runs, even if this start file is killed in that moment (TASKS item 424). The file was made empty above, so
 # that a folder which cannot take it is told of there, and not as an error of QEMU's.
 begin='echo $$ >run/machine && exec "$0" "$@"'
+# Sees QEMU end, which ended by itself or was asked to. One that does not act on that has @END_WAIT@ seconds, and then
+# this file makes it quit, once a second for 10 more at most, so that this start ends in any case (TASKS item 443). A
+# shell may have collected the ended process already, and its number can be another program's by then. So ps has to
+# show QEMU with this folder's disk each time, as for an earlier start's, before anything is made to quit. Where QEMU is
+# not seen to end, run/machine stays, and the next start tells of it.
+# bash says on the terminal how a program behind it ended, if a signal ended it, with the words of its start. Nobody can
+# use that row, so it goes where the errors of each wait go, here and below.
+sees_it_end() {
+    looks=0
+    forced=no
+    ended_with=1
+    while kill -0 $machine 2>/dev/null && [ $looks -lt $((@END_WAIT@ + 10)) ]; do
+        if [ $looks -ge @END_WAIT@ ]; then
+            case $(ps -ww -o args= -p $machine 2>/dev/null) in
+            *qemu-system-x86_64*run/test-disk.img*) kill -9 $machine 2>/dev/null && forced=yes ;;
+            esac
+        fi
+        looks=$((looks + 1))
+        sleep 1
+    done 2>/dev/null
+    if kill -0 $machine 2>/dev/null; then
+        say "" "QEMU may still be running: the start file could not make sure that it ended." \
+            "If you see its window, close it. If it stays, or you see none, nothing is" \
+            "urgent: QEMU ends at the latest when you restart your computer." \
+            "It ran as process $machine. Another program can have that number by now, so" \
+            "do not end that process unless you know what it is."
+        return
+    fi
+    wait $machine 2>/dev/null
+    ended_with=$?
+    rm -f run/machine
+    [ $forced = no ] ||
+        say "" "QEMU did not quit when asked, so after @END_WAIT@ seconds the start file made it quit."
+}
 if [ $window = yes ]; then
     # Where it fills the screen, how to leave was said before.
     if [ $filled = no ]; then
@@ -702,14 +736,17 @@ if [ $window = yes ]; then
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
-    while :; do
-        wait $machine
+    # Once a signal has come, the wait has a bound. A signal that comes right before a "wait" begins does not end that
+    # one: the next signal does (TASKS item 443).
+    while [ -z "$stopping" ]; do
+        wait $machine 2>/dev/null
         outcome=$?
         kill -0 $machine 2>/dev/null || break
     done
-    rm -f run/machine
-    # A second Ctrl+C does not take the result away.
+    # A second Ctrl+C does not take the result away. Nor do held keys use up the time that QEMU has to end: each would
+    # end the sleep and the ps in there too (TASKS item 443).
     trap '' HUP INT QUIT TERM
+    sees_it_end
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."
@@ -753,17 +790,13 @@ else
         }
         [ -z "$outcome" ] || break
         sleep 1
-    done
+    done 2>/dev/null
     [ -z "$outcome" ] || kill $machine 2>/dev/null
-    while :; do
-        wait $machine
-        ended_with=$?
-        kill -0 $machine 2>/dev/null || break
-    done
-    rm -f run/machine
-    # A second Ctrl+C does not take the result away.
+    # As in a window: from here on no signal takes the result away, or QEMU's time to end.
     trap '' HUP INT QUIT TERM
-    [ -n "$outcome" ] || outcome=$ended_with
+    sees_it_end
+    # Nobody asked it to end, so how it ended counts.
+    [ -n "$stopping$outcome" ] || outcome=$ended_with
     # Ctrl+C, as in a window: the result, if it had one, or else what to do with the record.
     if [ -n "$stopping" ]; then
         finished || {

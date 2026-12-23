@@ -280,6 +280,13 @@ echo The full record is in @LOG@, in this folder.
 set "status=0"
 exit /b
 :early
+rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: its own
+rem line that begins with -m says how much. No, where that line cannot be read (TASKS items 264, 338 and 424).
+set "given="
+for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
+if defined given set "given=%given:M=%"
+set "changed="
+if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
 rem After Ctrl+C without a window, "Stopped." comes first, and the status is 130, as start.sh's (TASKS item 338).
 if defined interrupted set "status=130"
 if defined interrupted echo(
@@ -301,9 +308,9 @@ if not defined interrupted if exist run\quiet goto quiet
 if defined interrupted goto stopped_early
 echo(
 echo It ended before @NAME@ had finished.
-echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given way to small
-echo technical lines? Then please keep @LOG@, which says how far it came, and try
-echo again: each start is a new one.
+echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given
+echo way to small technical lines? Then please keep @LOG@, which says how
+echo far it came, and try again: each start is a new one.
 if "%window%"=="yes" set "status=0"
 exit /b
 :stopped_early
@@ -399,7 +406,7 @@ echo It ended before @NAME@ had finished: it could not use what its loader
 echo handed it. Its record, @LOG@, says:
 call :row
 echo Please keep @LOG@ and report it, with your QEMU's version, %version%. START-HERE.txt says how.
-call :given_row
+if defined changed goto changed_rows
 goto told_early
 :rejected
 if not defined interrupted echo(
@@ -450,35 +457,42 @@ echo Close other programs and try again: each start is a new one.
 echo If it happens again, please keep @LOG@ and report it. START-HERE.txt says how.
 if "%window%"=="yes" set "status=0"
 exit /b
-rem The system had too little memory for its checks, and said so last (TASKS item 264). The figures are the record's,
-rem and the memory this file gives the machine is its own line that begins with -m. Each figure is the digits that its
-rem place begins with, taken under delayed expansion (TASKS item 392).
+rem The system had too little memory for its checks, and said so last (TASKS item 264). The first line that begins so
+rem counts, and its words say how early the system stopped: before it knew what it had for its checks, or after (TASKS
+rem item 424). The figures are the record's, each the digits that its place begins with, taken under delayed expansion
+rem (TASKS item 392), and 1 to 4 of them. A line in neither form is said without figures.
 :too_little
 set "short="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@TOO_LITTLE@" @LOG@^"') do if not defined short set "short=%%r"
 setlocal EnableDelayedExpansion
-set "free="
-set "need="
-if defined short set "free=!short:~@TOO_LITTLE_LENGTH@!"
-if defined short set "need=!short:*they need =!"
-call :digits free
+set "rest="
+if defined short set "rest=!short:~@TOO_LITTLE_LENGTH@!"
+set "form="
+call :figures at_most "@TOO_LITTLE_AT_MOST@"
+if not defined form call :figures free "@TOO_LITTLE_FREE@"
+call :digits had
 call :digits need
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished. Its record, @LOG@,
-echo says it had too little memory: !free! MiB free as its checks began, where they need !need! MiB.
+echo It ended before @NAME@ had finished. Its record,
+if "%form%"=="at_most" echo @LOG@, says it had too little memory: it could use !had! MiB at most,
+if "%form%"=="at_most" echo where its checks need !need! MiB.
+if "%form%"=="free" echo @LOG@, says it had too little memory: !had! MiB free as its checks
+if "%form%"=="free" echo began, where they need !need! MiB.
+if not defined form echo @LOG@, says it had too little memory.
 endlocal
-call :given_row
-if "%window%"=="yes" set "status=0"
-exit /b
-
-rem Where this file was changed to give the machine other memory than it came with, and the manifest with it: how much,
-rem and that the start file gives what it came with (TASKS items 264 and 338). Its own line that begins with -m says it.
-:given_row
-set "given="
-for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
-if defined given set "given=%given:M=%"
-if not "%given%"=="@GIVEN_MIB@" echo It was started with %given% MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged.
-exit /b
+rem With the memory that this file gives, that is a fault of the system's. Nothing, where it cannot tell how much it gave.
+if not defined given goto told_early
+if defined changed goto changed_rows
+echo The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep
+echo @LOG@ and report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
+goto told_early
+rem This file was changed to give the machine other memory than it came with: how much, and that the start file gives
+rem what it came with (TASKS items 264 and 338).
+:changed_rows
+echo It was started with %given% MiB. The start file gives it @GIVEN_MIB@ MiB: start it again
+echo from the start file, unchanged.
+goto told_early
 
 rem The first line of the record that has %1, in line.
 :line
@@ -516,6 +530,24 @@ if not defined %1 exit /b
 set "figure="
 for /l %%i in (0,1,19) do if "!figure!"=="!%1:~0,%%i!" for %%d in (0 1 2 3 4 5 6 7 8 9) do if "!%1:~%%i,1!"=="%%d" set "figure=!figure!%%d"
 set "%1=!figure!"
+exit /b
+
+rem Whether the variable rest is, from its beginning, a figure, the words %2, a second figure and " MiB", each figure of 1
+rem to 4 digits: then form is %1. The figures are had and need. The words are looked for without regard to capitals, so
+rem the line is put together again from what was found and compared as it is (TASKS item 424). It runs in its caller's
+rem block, under delayed expansion, and its for variable carries the figures and this file's words, never the record's.
+:figures
+set "had=!rest!"
+set "need="
+if defined rest set "need=!rest:*%~2=!"
+call :digits had
+call :digits need
+if not defined had exit /b
+if not defined need exit /b
+if not "!had:~4!"=="" exit /b
+if not "!need:~4!"=="" exit /b
+set "figures=!had!%~2!need! MiB"
+for /f "delims=" %%l in ("!figures!") do if "!figures!!rest:*%%l=!"=="!rest!" set "form=%1"
 exit /b
 
 rem What the record says of a stop, on one row two spaces in, without the first word of its line, in the printable

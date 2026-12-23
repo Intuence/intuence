@@ -1075,16 +1075,15 @@ goto stopped
     fn too_little_memory_has_rows_of_its_own_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
+            // Whether the file gives the machine other memory than the package's, before any row.
+            "\n:early\n",
+            "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
             "&& goto refused_timer\n\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
             "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\necho Did it end by itself",
+            // The rows of TASKS item 338 for the memory map share the changed file's.
+            "\n:unusable\n",
+            "START-HERE.txt says how.\nif defined changed goto changed_rows\ngoto told_early\n",
             "\n:too_little\n",
-            // Each figure is the digits that its place begins with, under delayed expansion (TASKS item 392).
-            "/c:\"kernel: too little memory: \" intuence-log.txt^\"') do if not defined short set \"short=%%r\"\nsetlocal EnableDelayedExpansion\nset \"free=\"\nset \"need=\"\nif defined short set \"free=!short:~27!\"\nif defined short set \"need=!short:*they need =!\"\ncall :digits free\ncall :digits need\n",
-            "if not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says it had too little memory: !free! MiB free as its checks began, where they need !need! MiB.\nendlocal\ncall :given_row\nif \"%window%\"==\"yes\" set \"status=0\"\nexit /b\n",
-            // The memory that the file gives the machine, where that is not the package's: a section of its own, which
-            // the rows of TASKS item 338 share.
-            "\n:given_row\n",
-            "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nif not \"%given%\"==\"512\" echo It was started with %given% MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.\nexit /b\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1113,6 +1112,123 @@ goto stopped
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
+    }
+
+    /// TASKS item 424: `start.cmd` says too little memory as `start.sh` does, by the two forms of the kernel's line. K1:
+    /// each form's words once, and a form only where the line is so from its beginning to its second " MiB". K2: both
+    /// figures by `:digits`, of 1 to 4 digits. K3: each form's rows, and those of a line in neither. K4: a report asked for
+    /// only where this file gave what it came with, and never by the memory map's rows. K5: neither that nor the changed
+    /// file's rows where this file's own line says nothing. K6: the first line that begins so counts.
+    fn memory_in_two_forms(script: &str) -> Result<(), String> {
+        let part = segment(script, "\n:too_little\n", "\n:changed_rows\n")?;
+        let form = segment(script, "\n:figures\n", "\n\n")?;
+        let gap = "echo The start file gave it 512 MiB, which should be enough. Please keep\n";
+        for (what, within, piece) in [
+            (
+                "K6",
+                part,
+                "/c:\"kernel: too little memory: \" intuence-log.txt^\"') do if not defined short set \"short=%%r\"\n",
+            ),
+            (
+                "K1, the forms",
+                part,
+                "\nset \"rest=\"\nif defined short set \"rest=!short:~27!\"\nset \"form=\"\ncall :figures at_most \" MiB at most, and the checks need \"\nif not defined form call :figures free \" MiB free as the checks began, and they need \"\n",
+            ),
+            (
+                "K3",
+                part,
+                "\necho It ended before The System had finished. Its record,\nif \"%form%\"==\"at_most\" echo intuence-log.txt, says it had too little memory: it could use !had! MiB at most,\nif \"%form%\"==\"at_most\" echo where its checks need !need! MiB.\nif \"%form%\"==\"free\" echo intuence-log.txt, says it had too little memory: !had! MiB free as its checks\nif \"%form%\"==\"free\" echo began, where they need !need! MiB.\nif not defined form echo intuence-log.txt, says it had too little memory.\nendlocal\n",
+            ),
+            ("K5", part, "\nif not defined given goto told_early\n"),
+            (
+                "K4",
+                part,
+                "\nif defined changed goto changed_rows\necho The start file gave it 512 MiB, which should be enough. Please keep\necho intuence-log.txt and report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\ngoto told_early\n",
+            ),
+            (
+                "K2",
+                form,
+                "\nset \"had=!rest!\"\nset \"need=\"\nif defined rest set \"need=!rest:*%~2=!\"\ncall :digits had\ncall :digits need\nif not defined had exit /b\nif not defined need exit /b\nif not \"!had:~4!\"==\"\" exit /b\nif not \"!need:~4!\"==\"\" exit /b\n",
+            ),
+            (
+                "K1, the whole line",
+                form,
+                "\nset \"figures=!had!%~2!need! MiB\"\nfor /f \"delims=\" %%l in (\"!figures!\") do if \"!figures!!rest:*%%l=!\"==\"!rest!\" set \"form=%1\"\n",
+            ),
+        ] {
+            if within.matches(piece).count() != 1 {
+                return Err(format!("{what}: there is not one {piece:?}"));
+            }
+        }
+        if script.matches(gap).count() != 1 {
+            return Err("K4: a report is asked for elsewhere".into());
+        }
+        if !script.contains(
+            "\n:changed_rows\necho It was started with %given% MiB. The start file gives it 512 MiB: start it again\necho from the start file, unchanged.\ngoto told_early\n",
+        ) {
+            return Err("K3: the changed file's rows".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_says_too_little_memory_in_its_two_forms() {
+        let gone = |piece: &str| planted(piece, "");
+        holds_and_catches(
+            memory_in_two_forms,
+            &[
+                (
+                    "K1, the early form",
+                    gone("call :figures at_most \" MiB at most, and the checks need \"\n"),
+                ),
+                (
+                    "K1, the later form",
+                    gone(
+                        "if not defined form call :figures free \" MiB free as the checks began, and they need \"\n",
+                    ),
+                ),
+                (
+                    "K1, a line that only begins so",
+                    planted("if \"!figures!!rest:*%%l=!\"==\"!rest!\" set", "set"),
+                ),
+                (
+                    "K2, a first figure of 5 digits",
+                    gone("if not \"!had:~4!\"==\"\" exit /b\n"),
+                ),
+                (
+                    "K2, a second figure of 5 digits",
+                    gone("if not \"!need:~4!\"==\"\" exit /b\n"),
+                ),
+                (
+                    "K3, a line in neither form",
+                    gone(
+                        "if not defined form echo intuence-log.txt, says it had too little memory.\n",
+                    ),
+                ),
+                (
+                    "K4, a report whatever this file gave",
+                    planted(
+                        "if defined changed goto changed_rows\necho The start file gave",
+                        "echo The start file gave",
+                    ),
+                ),
+                (
+                    "K4, a report for the memory map",
+                    planted(
+                        "\n:unusable\n",
+                        "\n:unusable\necho The start file gave it 512 MiB, which should be enough. Please keep\n",
+                    ),
+                ),
+                (
+                    "K5, a line of its own that says nothing",
+                    gone("if not defined given goto told_early\n"),
+                ),
+                (
+                    "K6, the last line that begins so",
+                    planted("do if not defined short set", "do set"),
+                ),
+            ],
+        );
     }
 
     /// TASKS item 22: where the loader refused the processor, before the system started, both start files give the

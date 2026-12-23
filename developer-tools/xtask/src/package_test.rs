@@ -542,12 +542,7 @@ fn planted_records() -> Vec<PlantedRecord> {
     );
     let named = format!("{}{s}", stops.exception_named);
     let map = format!("{unusable} {s}");
-    // start.sh breaks the row, and start.cmd does not yet (TASKS item 424).
-    let too_little = if windows {
-        "says it had too little memory: 12 MiB free as its checks began, where they need 34 MiB.\n"
-    } else {
-        "says it had too little memory: 12 MiB free as its checks\nbegan, where they need 34 MiB.\n"
-    };
+    let too_little = "says it had too little memory: 12 MiB free as its checks\nbegan, where they need 34 MiB.\n";
     vec![
         planted(
             "1",
@@ -2247,8 +2242,6 @@ impl Tester<'_> {
     /// A start with less memory than the system's checks need (QA's E5, at 64 MiB): it ends by itself, and says how
     /// much it was started with (TASKS items 264 and 338).
     fn ends_with_too_little_memory(&self) -> Result {
-        // start.sh breaks the row, and start.cmd does not yet (TASKS item 424).
-        let between = if cfg!(windows) { ' ' } else { '\n' };
         self.with_start_file(&less_memory(START_FILE), || {
             self.ends_early(
                 "a start file that gives 64 MiB",
@@ -2256,7 +2249,7 @@ impl Tester<'_> {
                 // Whichever stops the system: a refused check, or the memory map.
                 &package::STOPS.all(),
                 &[],
-                &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again{between}from the start file, unchanged.\n")],
+                &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again\nfrom the start file, unchanged.\n")],
             )
         })
     }

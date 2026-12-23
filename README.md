@@ -21,7 +21,7 @@
   <a href="https://vighnesha-os.github.io/intuence/">Website</a>
 </p>
 
-> **It is in early development and not ready for real use.** So far it runs only in a virtual machine, and there is nothing to download yet.
+> **It is in early development and not ready for real use.** So far it runs only in a virtual machine. Alpha 1, an early test version, is out: [the guide for testers](docs/ALPHA_TEST_GUIDE.md) says how to get it and start it.
 
 ## What it is
 
@@ -62,7 +62,7 @@ An alpha is one package that a tester starts. From Alpha 2 on, each adds somethi
 | **4** | Install it onto a virtual disk, and start it from that disk |
 | **5** | Write a few lines, save them, start again and find them |
 
-Alpha 0 was reached on 18 December 2026, and Alpha 1 is being built. The others are planned, and none has a date. No alpha has been published.
+Alpha 0 was reached on 18 December 2026, and Alpha 1 on 23 December 2026. Alpha 1 is [published for testing](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1). Alpha 2 is being built. The others are planned, and none has a date.
 
 **[Read the alpha plan](docs/ALPHA_PLAN.md)** for what each alpha holds, how it is tested and what it cannot do.
 
@@ -70,7 +70,7 @@ Beyond the alphas, [the roadmap](docs/ROADMAP.md) lists the 14 milestones to a f
 
 ## What you see when it starts
 
-These are Alpha 0's own screens. When there is a file to download, [the guide for testers](docs/ALPHA_TEST_GUIDE.md) will give its address.
+These are Alpha 0's own screens. To see Alpha 1 on your own computer, follow [the guide for testers](docs/ALPHA_TEST_GUIDE.md).
 
 **First, it says what it is and what it is not,** then shows its 87 checks as they run:
 

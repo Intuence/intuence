@@ -94,7 +94,12 @@ Three more rows lean on the same or another closed address:
 - **EPYC 8005, which F7 names: its dates.**
   - AMD's blog of 2026-02-25 says it would be announced at MWC Barcelona, held from 2 to 5 March 2026 (`https://www.amd.com/en/blogs/2026/amd-at-mwc-barcelona-2026.html`).
   - AMD's page for one model, the EPYC 8535P, gives a launch date of 2026-05-19 and the platform SP6 (`https://www.amd.com/en/products/processors/server/epyc/8005-series/amd-epyc-8535p.html`). No other model's page was opened.
-  - That EPYC 8004 uses the same socket comes only from a web search's summary. No page was read for it.
+- **EPYC 8005's socket, generation and boards, all read on AMD's pages on 2026-12-23:**
+  - **Socket.** AMD's EPYC 8005 series page gives SP6 for both EPYC 8005 and EPYC 8004, and SP5 for EPYC 9005 (`https://www.amd.com/en/products/processors/server/epyc/8005-series.html`).
+  - **Generation.** The same page calls EPYC 8005 the "edge-optimized version of our 5th Generation". That sentence has a slip in it: it goes on to name EPYC 8004 as that generation, while the page's own table gives EPYC 8004 the older Zen 4c cores and EPYC 8005 Zen 5 cores. That EPYC 9005 was meant is an inference; AMD's page for EPYC 9005 is titled as 5th Generation (`https://www.amd.com/en/products/processors/server/epyc/9005-series.html`).
+  - **No number elsewhere.** AMD's launch blog of 2026-05-19 (`https://www.amd.com/en/blogs/2026/new-amd-epyc-8005-server-cpus-big-performance-low-power.html`) and its white paper of May 2026 give EPYC 8005 no generation number. Both call EPYC 8004 the previous generation.
+  - **Boards.** The white paper (pages 5, 9 and 11) says EPYC 8005 can be used in boards designed for EPYC 8004, given a suitable BIOS update (`https://www.amd.com/content/dam/amd/en/documents/epyc-technical-docs/white-papers/amd-epyc-8005-server-cpu-whitepaper.pdf`).
+- **CVE-2024-21963.** AMD-SB-4018 also lists this CVE, for Ryzen 9000, 9000HX, AI 300, AI Max 300 and Threadripper 9000 among others, and for none of the three 400 series.
 
 ### 2.2 Unchanged
 

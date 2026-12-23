@@ -143,7 +143,8 @@ pub struct Plan {
     /// How a start that stays on its last page is ended once it has been watched for `stay`.
     pub leave: Ending,
     /// How a start that is still running at its limit is ended first, as a person would end it,
-    /// before its group is ended. `None` ends the group at once.
+    /// before its group is ended: by closing QEMU's window, unless a plan says otherwise, so that
+    /// its status is the start file's own (TASKS item 428). `None` ends the group at once.
     pub at_limit: Option<Ending>,
 }
 
@@ -167,7 +168,7 @@ impl Plan {
             hold: None,
             answer: None,
             leave: Ending::Quit,
-            at_limit: None,
+            at_limit: Some(Ending::Quit),
         }
     }
 
@@ -1112,6 +1113,20 @@ pub fn says(terminal: &str, phrase: &str) -> bool {
     one_line && messages(terminal).iter().any(|m| m.contains(phrase))
 }
 
+/// Whether a start's terminal says `phrase` after the first place that says `before`, each read as
+/// [`says`] reads it. `false` where nothing says `before`.
+pub fn says_after(terminal: &str, before: &str, phrase: &str) -> bool {
+    let all = messages(terminal);
+    let Some((at, (_, rest))) = all
+        .iter()
+        .enumerate()
+        .find_map(|(at, message)| Some((at, message.split_once(before)?)))
+    else {
+        return false;
+    };
+    rest.contains(phrase) || all[at + 1..].iter().any(|message| message.contains(phrase))
+}
+
 /// The number right after `phrase` in the first message of a start's terminal that says it. The two
 /// may stand in two rows, as a phrase's own words may. `None` where no message says the phrase, or
 /// where something else than a space and a number comes after it.
@@ -1284,6 +1299,27 @@ mod tests {
             [" One two three", "Four"]
         );
         assert!(messages(" \n\n").is_empty());
+    }
+
+    #[test]
+    fn a_phrase_is_read_after_other_words_alone() {
+        let terminal = "Start it again.\n\nIts result:\n  good. Keep\n  it.\n\nReport it.\n";
+        let after = |phrase| says_after(terminal, "Its result:", phrase);
+        assert!(after("good."));
+        assert!(after("Keep it."), "over two rows");
+        assert!(after("Report it."), "in a later message");
+        assert!(!after("Start it again."), "it stands before");
+        assert!(!after("Its result:"), "it stands there once");
+        assert!(!after("it. Report"), "a blank line stands between");
+        assert!(!says_after(terminal, "Its verdict:", "good."));
+    }
+
+    #[test]
+    fn a_start_at_its_limit_is_ended_as_closing_its_window_does() {
+        // TASKS item 428: a start that the tool ends has no status of its own.
+        for plan in [Plan::headless(), Plan::in_window(), Plan::off_screen()] {
+            assert_eq!(plan.at_limit, Some(Ending::Quit), "{plan:?}");
+        }
     }
 
     #[test]

@@ -53,6 +53,8 @@ pub mod start;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod start_file;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod status;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod system;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod window;

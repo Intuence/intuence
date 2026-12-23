@@ -17,6 +17,7 @@ use crate::screens::{self, Last, Screens};
 use crate::shim::{self, Change};
 use crate::start::{self, Answer, Ending, Hold, HoldFrom, Plan, Seen, Unpacked};
 use crate::start_file::Unsure;
+use crate::status::{self, End, Shown, Statuses};
 use crate::system::{self, Reach};
 use crate::{Error, PRODUCT, Result, error};
 
@@ -212,6 +213,8 @@ struct Context<'a> {
     baseline: Option<String>,
     /// Whether Control+C's signal reaches the starts of this run, checked once before them (T15).
     control_c: Reach,
+    /// Each start's status, held against the rule (TASKS item 428).
+    statuses: Statuses,
 }
 
 impl Context<'_> {
@@ -305,7 +308,17 @@ impl Context<'_> {
                 "is gone"
             }
         ))?;
+        self.hold_status(label, plan, &seen)?;
         Ok(seen)
+    }
+
+    /// Holds the status of the start `label` against the rule, says so in the results, and keeps it
+    /// for the rows at the run's end (TASKS item 428).
+    fn hold_status(&mut self, label: &str, plan: &Plan, seen: &Seen) -> Result<()> {
+        let judged = status::judge(&Shown::of(plan, seen), End::of(seen, &self.control_c));
+        self.note(&format!("start {label}: {}", judged.words))?;
+        self.statuses.add(label, judged);
+        Ok(())
     }
 
     /// Keeps the pictures of the two pages that D1 and D3 name, and their text.
@@ -382,6 +395,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         hash: String::new(),
         baseline: None,
         control_c: system::control_c(),
+        statuses: Statuses::default(),
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -432,6 +446,12 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
             Group::Faults => faults_group(&mut cx)?,
             Group::Compare => compare_group(&mut cx)?,
         }
+    }
+    for (test, outcome, seen) in cx.statuses.rows() {
+        cx.add(&test, outcome, seen)?;
+    }
+    if let Some(words) = cx.statuses.unseen() {
+        cx.note(&words)?;
     }
     for (test, why) in FOR_A_PERSON {
         cx.add(test, Outcome::ForAPerson, *why)?;
@@ -805,16 +825,18 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             ended_words(&seen)
         ),
     )?;
-    // G4: the folder moved, started, then deleted.
+    // G4: the folder moved, started, then deleted. What this group's starts said, and their records,
+    // stay where they are: they are not in the package's folder.
     let moved = cx.folder("moved")?;
-    std::fs::rename(&at.top, &moved)?;
+    std::fs::create_dir(&moved)?;
     let folder = moved.join(
         at.folder
             .file_name()
             .ok_or_else(|| Error("no folder name".into()))?,
     );
+    std::fs::rename(&at.folder, &folder)?;
     let moved_at = Unpacked {
-        top: moved.clone(),
+        top: at.top.clone(),
         folder,
     };
     let seen = cx.start(&moved_at, &Plan::headless(), "g4")?;
@@ -1092,6 +1114,8 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
+    cx.hold_status("b6-a", &plan, &a)?;
+    cx.hold_status("b6-b", &plan, &b)?;
     let both = [&a, &b]
         .iter()
         .all(|s| s.record.finished() && s.record.result() == Some(baseline));
@@ -1138,6 +1162,8 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
+    cx.hold_status("b6-again", &plan, &a)?;
+    cx.hold_status("b6-second", &plan, &b)?;
     let (outcome, seen) = b6_row(
         &b.terminal,
         !b.command_line.is_empty(),

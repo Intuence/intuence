@@ -230,6 +230,32 @@ in the same way. A `kill` that cannot be started, or does not end within 5 s, le
 whether the signal went: the run then ends with that error, as for any other error of the tool's
 own while it watches a start, and the test is neither "not run" nor judged.
 
+### Each start's status
+
+`start.sh` ends with 0 only if there is a whole result, and it asks for no report and no new
+start. It ends with 130 exactly where it says "Stopped." and there is no result, and with 1 for
+everything else (TASKS item 428). The tool holds every start that it makes against that rule, in
+every group ([`src/status.rs`](src/status.rs)):
+
+- **What a start came to** is worked out from its record and its terminal alone. Only then is its
+  status looked at. A result counts only if the kernel wrote it before the boot's last line.
+- **A result that asks for nothing** is held against the record too: a verdict that reads,
+  nothing not measured, not checked or not run, no part that did not work, and the mark "expected
+  here" for each check that failed. If the record or the terminal says something else, no status
+  is right, and the start is FAILED.
+- **"Stopped." and 130 belong together.** The start file says it where somebody told it to stop:
+  Control and C, Control and \, any answer but Enter at a full screen's question, or the signals
+  HUP and TERM. If it says so and nobody told it, or beside a result, no status is right. If this
+  tool told it to stop before a result, and it doesn't say so, no status is right either.
+- **Three places say which results are good:** the kernel, the start files and this tool. A test
+  fails if one of them changes alone.
+- **Each start has a note** in the results, with its status beside the rule. **At the run's end**
+  each case that a start came to has a row, whose name begins with "S". It is FAILED if one
+  start's status is wrong, and names that start. A note names the cases that no start came to:
+  nothing is shown for those.
+- **A start that this tool had to end** has no status of its own. It is "not run", which is no
+  pass. So a start that has not ended at its limit is first ended as closing its window does.
+
 ## The groups
 
 | Group | Tests |

@@ -10,7 +10,7 @@
 
 ## 1. The watch list: where each item is, and how its revision is checked
 
-"Baseline" is what CLAUDE.md 7.10 §17 or the tree pins. The check is what a sweep reads; where it failed on 2026-12-05, the fallback is named.
+"Baseline" is what CLAUDE.md 7.10 §17 or the tree pins. The check is what a sweep reads; where it failed on 2026-12-05, the fallback is named. **The checks of W4, W13, W15 (errata only), W21 and W22 changed on 2026-12-23: use §1.1's rows for them, not the ones here.**
 
 | # | Item | Baseline | Official address | How the revision is checked |
 |---|---|---|---|---|
@@ -41,6 +41,26 @@
 | W25 | Processor errata | — | Intel's specification updates per family; AMD's revision guides (docs.amd.com, as W22) | Revision and date of each document for a family in the declared scope. Not read on 2026-12-05 |
 | W26 | GitHub Actions | runner labels `ubuntu-24.04`, `ubuntu-26.04`, `macos-26`, `windows-2025`; actions pinned by commit | `github.com/actions/runner-images`, issues labelled "Announcement" | Open announcements, through GitHub's public interface; each checked against the labels the workflows name |
 
+### 1.1 Rows whose check changed on 2026-12-23
+
+Added on 2026-12-23 by the Chief Researcher session. No person has reviewed it. Since 2026-12-22 a sweep reads each site's robots rules before anything else and keeps to them. The sweep of 2026-12-23 found that those rules close five of the sources above. The first sweep used all of them but the errata list, and this ledger does not record that it read their robots rules. Its findings in §2 stand as a record of that day. From now on these rows apply; the old ones stay above as history.
+
+| # | Item | What the robots rules say (2026-12-23) | The check from now on |
+|---|---|---|---|
+| W4 | NVMe Base, NVM Command Set, PCIe Transport | `nvmexpress.org` closes the site to Claude by name | A web search for NVM Express's release announcement and for anything newer. For certainty, the owner's own look at `https://nvmexpress.org/specifications/` |
+| W13 | x86-64 psABI | `gitlab.com` closes its public interface to all robots | The owner's own look at the project's page. A web search is weak evidence here: no announcement is known that a search would find. Until someone looks, a sweep records "not read" |
+| W15, errata only | RFC 8032, 8949, 8878 | `www.rfc-editor.org/errata/…` now leads to `errata.rfc-editor.org`, which closes to all robots | The `.json` files stay as W15 says, since `www.rfc-editor.org` is open. For the errata lists, the owner's own look before a decision rests on one |
+| W21 | Intel SDM and the ISE reference | `cdrdv2.intel.com` closes to all robots, `HEAD` requests included. `www.intel.com` answered 403 to the request for its robots file | A web search for a newer order number or revision. For certainty, the owner's own look at Intel's page, as when the owner downloads a manual |
+| W22 | AMD APM and the IOMMU specification | `docs.amd.com` closes its interface (`/api/`) to all robots. Its reading pages (`/v/u/…`) are open | A web search for a newer revision. A reading page's address holds a revision number, so it can confirm a known revision and does not show a newer one. No sweep has tried this yet. For certainty, the owner's own look |
+
+What a web search finds is weaker than the publisher's page, and a sweep says which of the two it used.
+
+Three more rows lean on the same or another closed address:
+
+- **W20:** the commit of QEMU's firmware came through GitLab's interface, so W13's rule applies. EDK II's releases on GitHub stay.
+- **W25:** AMD's revision guides came as in W22, so W22's rule applies.
+- **W18:** `static.rust-lang.org` closes to all robots. The releases of `github.com/rust-lang/rust` and the Rust blog give the version and its date.
+
 ## 2. What the first sweep found
 
 ### 2.1 Newer than the baseline or the records
@@ -57,6 +77,29 @@
 | F8 | Other AMD bulletins of 2026-11-10 | AMD-SB-7073 (transient scheduler attacks on Zen 5), AMD-SB-7076 (a brief on cross-core covert channels through the on-chip network), AMD-SB-3060 (an out-of-bounds read of the device table by the IOMMU), AMD-SB-4018 (Ryzen, November 2026) | W23's table, 2026-12-05 | Titles and dates only; not read |
 | F9 | GitHub Actions | The `D:` drive of Windows images moves to ReFS from 2026-11-30 (runner-images issue 15315). The project's Windows jobs passed on 2026-12-04 and 2026-12-05; whether those runs were already on ReFS was not checked. Three other announcements do not touch the labels the workflows name: `windows-2025-vs2026` deprecation from 2026-12-01 (15373), `ubuntu-latest` moving to 26.04 (14748), macOS 15 images (15456) | W26, 2026-12-05; `gh run view` of the project's runs | Document and observed CI result |
 | F10 | RFC 8878 | Updated by RFC 9659 (September 2024), which turns its window-size limit into a requirement for HTTP's content coding. Not new, but not in the records. VNBF's use of Zstandard is not HTTP, so it looks outside the project's use; that reading is for Architects to confirm | W15, 2026-12-05 | Document; the applicability is an inference |
+
+**Correction to F7 and F8, added 2026-12-23.** F7 is right that AMD-SB-3055 names no Ryzen product. But AMD's Ryzen bulletin of the same day, AMD-SB-4018, does list Ryzen products for the same CVE-2026-0004. F8 had it as not read. It was read on 2026-12-23, in its only version (2026-11-10), at `https://www.amd.com/en/resources/product-security/bulletin/amd-sb-4018.html`. Its rows for the three 400 series are:
+
+| Product | CVE | Firmware package | Date |
+|---|---|---|---|
+| Ryzen AI 400, desktop | CVE-2026-0004 | ComboAM5PI_1.3.0.1d | 2026-08-17 |
+| Ryzen AI 400 | CVE-2026-0004 | GorgonPI-FP8_1.0.0.2e | 2026-07-29 |
+| Ryzen AI 400 | CVE-2026-14968 | GorgonPI-FP8_1.0.0.2e | 2026-07-29 |
+| Ryzen AI 400 | CVE-2026-14968 | StrixKrackanPI-FP8_1.1.0.0h | 2026-08-19 |
+| Ryzen AI Max 400 | CVE-2026-0004 and CVE-2026-14968 | GorgonHalo PI FP11_1.0.0.0b | 2026-08-19 |
+
+- **CVE-2026-14968** is a weakness in EDK II, and AMD marks it as not its own.
+- **Every product the bulletin lists for CVE-2026-0004** is in `2026-12-05-amd-sb-3055-tsa.md`, section 7.
+- **A fault in an earlier reading.** The first reading of this page that day lost the product's name wherever one cell spans several rows. The sweep's note of 2026-12-23, kept outside the repository, therefore said that some rows had no readable fix. That came from the reading, not from AMD's page.
+- **EPYC 8005, which F7 names: its dates.**
+  - AMD's blog of 2026-02-25 says it would be announced at MWC Barcelona, held from 2 to 5 March 2026 (`https://www.amd.com/en/blogs/2026/amd-at-mwc-barcelona-2026.html`).
+  - AMD's page for one model, the EPYC 8535P, gives a launch date of 2026-05-19 and the platform SP6 (`https://www.amd.com/en/products/processors/server/epyc/8005-series/amd-epyc-8535p.html`). No other model's page was opened.
+- **EPYC 8005's socket, generation and boards, all read on AMD's pages on 2026-12-23:**
+  - **Socket.** AMD's EPYC 8005 series page gives SP6 for both EPYC 8005 and EPYC 8004, and SP5 for EPYC 9005 (`https://www.amd.com/en/products/processors/server/epyc/8005-series.html`).
+  - **Generation.** The same page calls EPYC 8005 the "edge-optimized version of our 5th Generation". That sentence has a slip in it: it goes on to name EPYC 8004 as that generation, while the page's own table gives EPYC 8004 the older Zen 4c cores and EPYC 8005 Zen 5 cores. That EPYC 9005 was meant is an inference; AMD's page for EPYC 9005 is titled as 5th Generation (`https://www.amd.com/en/products/processors/server/epyc/9005-series.html`).
+  - **No number elsewhere.** AMD's launch blog of 2026-05-19 (`https://www.amd.com/en/blogs/2026/new-amd-epyc-8005-server-cpus-big-performance-low-power.html`) and its white paper of May 2026 give EPYC 8005 no generation number. Both call EPYC 8004 the previous generation.
+  - **Boards.** The white paper (pages 5, 9 and 11) says EPYC 8005 can be used in boards designed for EPYC 8004, given a suitable BIOS update (`https://www.amd.com/content/dam/amd/en/documents/epyc-technical-docs/white-papers/amd-epyc-8005-server-cpu-whitepaper.pdf`).
+- **CVE-2024-21963.** AMD-SB-4018 also lists this CVE, for Ryzen 9000, 9000HX, AI 300, AI Max 300 and Threadripper 9000 among others, and for none of the three 400 series.
 
 ### 2.2 Unchanged
 

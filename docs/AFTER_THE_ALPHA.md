@@ -1,6 +1,6 @@
 # After the alpha: typing, text and an installer
 
-The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself and stops. This page says what comes after it, in order, as the fewest tasks: first typed input, then text and simple controls, then an installer that writes to a virtual disk. Each task says what must be decided before it starts. None of the seven tasks is started.
+The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself and stops. This page says what comes after it, in order, as the fewest tasks: first typed input, then text and simple controls, then an installer that writes to a virtual disk. Each task says what must be decided before it starts. Task 1 landed on 10 December 2026, and none of the others is started. Task 4 is in section 5 since owner item 604; every task keeps its number.
 
 **How to read it:**
 
@@ -11,7 +11,7 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 ## 1. Typed input
 
-**Built today:** a decoder of the PC keyboard's PS/2 codes with a US layout, tested on the development computer, and a driver that starts the keyboard controller and checks that it answers. The keyboard's interrupt is not connected, so no key reaches the kernel while it runs.
+**Built today:** a program receives typed keys. The kernel decodes the PC keyboard's PS/2 codes and hands each key to the one program that holds the keyboard's right, through the interface that [ADR-0022](adr/ADR-0022-typed-input.md) decided (TASKS item 289, landed on 10 December 2026). A US layout, a library above the kernel, turns keys into characters. No program shows them yet.
 
 **To decide first:**
 
@@ -22,28 +22,34 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 **Decided on 7 December 2026:** [ADR-0022](adr/ADR-0022-typed-input.md), accepted by the Founder session under item 440 (decision items 501 to 509), with ADR-0005 Amendment 14. Task 1 is TASKS item 289. The owner answered item 510, how the Usage Tables' notice is read, the same day: yes.
 
-**Task 1, keys to a program** (1 to 2 batches, estimate, not a promise). The keyboard's interrupt is connected, its codes are decoded, and the key events go through the new interface to the one program that holds the right. A boot test has QEMU type a fixed sequence of keys, and the program must receive exactly that sequence. A control runs a program without the right, which must receive nothing.
+**Task 1, keys to a program** (1 to 2 batches, estimate, not a promise). The keyboard's interrupt is connected, its codes are decoded, and the key events go through the new interface to the one program that holds the right. A boot test has QEMU type a fixed sequence of keys, and the program must receive exactly that sequence. A control runs a program without the right, which must receive nothing. **Landed on 10 December 2026** (TASKS item 289, pull request 323), except the fuzz target of the keyboard's decoder, which is TASKS item 307.
 
 ## 2. Text and simple controls
 
-**Built today:** the kernel draws its own pages with one font, 8 by 16 pixels, of the printable ASCII characters, drawn by hand for this project. Programs have a software renderer, a library that fills and blends rectangles, and one program uses it to draw a frame on a screen the kernel lends it. No program can show text yet.
+**Built today:** the kernel draws its own pages with one font, 8 by 16 pixels, of the printable ASCII characters, drawn by hand for this project. Programs have a software renderer, a library that fills and blends rectangles, and one program uses it to draw a frame on a screen the kernel lends it. No program can show text yet. The program that shows text will be a signed one, loaded from a file (item 593); TASKS items 246 to 248, which are not on this page, build that for Alpha 2.
 
-**To decide first, in one ADR:**
+**Decided first, in one ADR: [ADR-0024](adr/ADR-0024-text-and-first-controls.md), accepted on 2026-12-22 and 2026-12-23.** What it had to answer:
 
-- **The font,** with its licence and source recorded (`CLAUDE.md` §4 and §51). It must cover Latin, Devanagari for Hindi, and Telugu from the start: Hindi and Telugu are built with English, not after it, and the installer's first screen offers all three ([INTERACTION.md](design/INTERACTION.md) §4 and §5; the three languages in full at the first release are owner item 457). Drawing our own, as the console font was drawn, is practical only for Latin at one size. An openly licensed font is the other way: `CLAUDE.md` §4 permits it as a non-code asset.
+- **The font,** with its licence and source recorded (`CLAUDE.md` §4 and §51). Only English is built now (owner item 604). But the font, or its family, must be able to cover Latin, Devanagari for Hindi, and Telugu: the installer of the first public release offers all three languages ([INTERACTION.md](design/INTERACTION.md) §4 and §5; owner item 457), and adding one must change no control. Drawing our own, as the console font was drawn, is practical only for Latin at one size. An openly licensed font is the other way: `CLAUDE.md` §4 permits it as a non-code asset.
 - **The Unicode 18.0 data** and its licence, recorded the same way.
 - **Where the text engine runs:** as a library inside each program, or as a service.
-- **What shaping is checked against:** Unicode's own test files, the font's own data, and a person who reads Hindi and one who reads Telugu (INTERACTION.md §5), whom the owner arranges.
-- **The first form of the controls and their events** (`CLAUDE.md` §50). Programs will depend on it, so it is the owner's decision, or the Founder session's under item 440.
+- **What shaping is checked against,** for every script, though only Latin is built now (item 604): Unicode's own test files, the font's own data, and, when their languages are built, a person who reads Hindi and one who reads Telugu (INTERACTION.md §5), whom the owner arranges.
+- **The first form of the controls and their events** (`CLAUDE.md` §50). Programs will depend on it, so it is the owner's decision, or the Founder session's under item 440. Decision item 597 fixes five things about it, and the ADR answers what each leaves open:
+  - **Every control is a named node from its first line of code.** A node has a role, a name, a value, a state, the actions it takes, and its language and direction. A control without a name is not finished ([INTERACTION.md](design/INTERACTION.md) §2). The ADR lists the first roles and states, and says how a change is reported and what a node tells of a field that holds a secret. Who may read another program's nodes, or act on them, is item 588's, and comes with the compositor.
+  - **Start and end, never left and right,** wherever a program gives a place. The ADR names what stays left and right, such as the arrow keys, and says which way those keys move in text that runs right to left.
+  - **Sizes in units with a scale, never in pixels.** The ADR says what one unit is, so that a target of 24 by 24 units and text at 200% can be measured (INTERACTION.md §5). It says who sets the scale while nothing can read a screen's real size, and how a scale that is not a whole number is drawn.
+  - **Every text carries its language and its direction,** a control's name included. The ADR says how one text holds a part in another language, and what is said of a text whose language nobody knows, such as a file's name.
+  - **One thin layer between a control and the screen or window:** something to draw on, and a stream of events. A control sees nothing else. Until the compositor the layer is the lent screen and keyboard; at M8 it is a window, and the controls do not change. So its events have room from the start for a pointer, for a new size or scale, for gaining and losing the keyboard, and for the screen being taken back.
+- **Keyboard layouts, as a small state machine** (item 597; [ADR-0022](adr/ADR-0022-typed-input.md) leaves them to this ADR). Key events go in and text comes out: any number of characters for one key, or none; keys that wait for the next one, such as an accent before its letter; layers, such as the one on the right Alt key; and Caps Lock. Today's US layout gives at most one character for a key and remembers nothing. The ADR says what clears a waiting key, which layout comes first for Hindi and for Telugu and from which free source, and how a field takes text, so that a typing method (item 588) can give it too.
 - **Arabic and text that runs right to left** are designed in from the start, though they are built with M8: Unicode's bidirectional algorithm (UAX #9), and Arabic's joining and shaping. The font, or its family, covers Arabic too.
 
-**Task 2, Unicode's rules** (2 to 3 batches, estimate, not a promise). Normalization, the division of text into what a reader sees as one letter and into words, and line breaking. Each is tested on the development computer against Unicode's own test files.
+**Task 2, Unicode's rules** (2 to 3 batches, estimate, not a promise). Normalization, the division of text into what a reader sees as one letter and into words, and line breaking. ADR-0024 splits it: letters and line breaks come with Alpha 2 (TASKS item 441), words with Alpha 3, and normalization when something first compares two texts. Each is tested on the development computer against Unicode's own test files.
 
 **Task 3, fonts, and Latin text on the screen** (2 to 3 batches, estimate, not a promise). A reader for the chosen font's files and a rasterizer that draws its letters. A font file is untrusted input, so the reader is fuzzed. A program shows a line of English.
 
-**Task 4, Hindi and Telugu** (2 to 4 batches, estimate, not a promise). Shaping for Devanagari and Telugu from the font's tables. The cursor, the delete key and line breaks go by what a reader sees as one letter. A program shows a line of each, and a person who reads the language checks it. Arabic, with text that runs right to left, comes with M8.
+**Task 4, Hindi and Telugu,** is in section 5 (owner item 604).
 
-**Task 5, the first controls** (2 to 3 batches, estimate, not a promise). A label, a button and a text field with its cursor and a selection, moved between by the keyboard, in one program on a lent screen. Tests drive them through QEMU's keyboard, as task 1 does.
+**Task 5, the first controls** (2 to 3 batches, estimate, not a promise). A label, a button and a text field with its cursor and a selection, moved between by the keyboard, in one program on a lent screen. Each is a named node from its first line of code, and sees only the thin layer. On the development computer, a test prints the nodes and does each action through them, and it must fail when a name is taken away. In QEMU, tests press the keys, as task 1 does, and check the nodes as well as the picture. The US layout does not use all that the layouts' state machine can do, and the layouts that will are in section 5 (item 604). So a layout made up for the test shows it: one key gives two characters, one waits for the next key, and one layer holds other characters. No person is offered that layout.
 
 ## 3. An installer that writes to a virtual disk
 
@@ -53,15 +59,15 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 - **The system partition's format:** for task 6's first version, FAT16 from ECMA-107 (section 4). For physical machines it is decided later.
 - **How a program writes to a disk:** the SDK's storage interface, a first version that lists the disks and reads, writes and flushes the blocks of one. Formatting a disk is a dangerous operation, so it needs a right of its own (`CLAUDE.md` §31). Both are binary-interface decisions, so they are the owner's, or the Founder session's under item 440.
-- **Diagnostics first, if storage is a service:** if the storage interface is a service, Diagnostics (`intuence.diagnostics` 0.1, which serves the boot report) is built before it, as ADR-0011 N14 step 4 orders.
+- **Diagnostics first, if storage is a service:** a design record says first which parts of the system run outside the kernel (item 578). If storage is one of them, Diagnostics (`system.diagnostics` 0.1, which serves the boot report; ADR-0011 calls it `intuence.diagnostics`, the name it had before item 583) is built before it, as ADR-0011 N14 step 4 orders.
 
 **Task 6, writers for GPT and the system partition** (1 to 2 batches, estimate, not a promise). Its first test is whether QEMU's firmware starts from a GPT disk whose system partition is FAT16 and marked with the system partition's type. If it does not, the task stops and reports. Each writer is tested on the development computer. The partition table is read back by the project's own GPT reader, and both by QEMU's firmware, which must start from them.
 
 **Task 7, the installer, onto a virtual disk** (2 to 3 batches, estimate, not a promise). A program that holds the right to format shows the empty disk and warns that everything on it will be lost. It waits for a confirmation typed on the keyboard, writes the partition table and the system partition with the loader and the kernel, flushes, and reads it all back. Then QEMU starts the machine from that disk alone, without the package's folder. A control cuts the install off halfway: the next start must see an unfinished disk and say so, and a second install must finish it.
 
-**Not on this page; each comes with M9:** the guided installer of INTERACTION.md §4, which five or so people try on paper before it is built; the installed system's own filesystem, because today's format is for tests only and never ships ([ADR-0006](adr/ADR-0006-intuencefs.md) F7), so a format that can ship needs an ADR of its own; accounts, encryption, recovery, and Secure Boot with the project's own keys. A person who cannot see must be able to install alone before the first public release with an installer (owner item 457), so sound and speech, which are planned for M10, must come before that release.
+**Not on this page; each comes with M9:** the guided installer of INTERACTION.md §4, which five or so people try on paper before it is built; the installed system's own filesystem, because today's format is for tests only and never ships ([ADR-0006](adr/ADR-0006-intuencefs.md) F7), so a format that can ship needs an ADR of its own, which item 585 plans, and its first version comes before M9, with Alpha 5; accounts, encryption, recovery, and Secure Boot with the project's own keys. A person who cannot see must be able to install alone before the first public release with an installer (owner item 457), so sound and speech, which are planned for M10, must come before that release.
 
-**All seven tasks together:** 12 to 20 batches, estimate, not a promise, after their decisions.
+**Tasks 1 to 3 and 5 to 7 together:** 10 to 16 batches, estimate, not a promise, after their decisions. Without task 1, which has landed, 9 to 14. Not counted: section 5's two tasks (item 604), and TASKS items 246 to 248.
 
 ## 4. For the owner: the system partition's format
 
@@ -93,4 +99,12 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 **Decided by the Founder session on 7 December 2026, under item 440:** this recommendation is accepted. Accepting Microsoft's agreement stays the owner's legal act, after an attorney has read it. Until then no session downloads the document, copies it, or reads past its agreement.
 
-An AI session wrote this page on 7 December 2026, and the Founder session accepted it the same day under item 440, with changes. No person has reviewed it.
+## 5. Before the first public release with an installer: Hindi and Telugu
+
+**Decided by the owner on 22 December 2026 (item 604):** the alphas and the smallest desktop are in English only. Hindi and Telugu come before the first public release with an installer, or are decided again then. Until the owner changes it, item 457 stands: that release has all three languages in full. The design answers for every script from the start (item 492), so these tasks add data, shaping and layouts, and change no control.
+
+**Task 4, Hindi and Telugu on the screen** (2 to 4 batches, estimate, not a promise). Shaping for Devanagari and Telugu from the font's tables. The cursor, the delete key and line breaks go by what a reader sees as one letter. A program shows a line of each, and a person who reads the language checks it. Arabic, with text that runs right to left, comes with M8.
+
+**Task 8, typing in Hindi and in Telugu** (size not estimated). One keyboard layout for each language, on the state machine of section 2 and from the free source that the ADR names. In QEMU, tests press the keys and check the text in task 5's field, and a person who reads the language checks it.
+
+An AI session wrote this page on 7 December 2026, and the Founder session accepted it the same day under item 440, with changes. No person has reviewed it. On 22 December 2026 the page took in decision items 578, 583, 585, 593, 597 and 604, and what had been built since.

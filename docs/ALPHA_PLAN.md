@@ -2,15 +2,15 @@
 
 An alpha is one package of Intuence Operating System that a tester starts. This page says what each alpha lets you do, what it is waiting for, how it is tested, and what it cannot do.
 
-**Where we are:** Alpha 0 is reached. Alpha 1 is being built. **No alpha has been published, so there is nothing to download yet.**
+**Where we are:** Alphas 0 and 1 are reached, and Alpha 2 is being built. **Alpha 1 is published for testing:** [the guide for testers](ALPHA_TEST_GUIDE.md) says how to get it and start it.
 
 ## At a glance
 
 | Alpha | What you can do with it | What has to come first | State |
 |---|---|---|---|
 | [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |
-| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | The last change, then the tests | **Being built** |
-| [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | Starting a signed program from a file; one design for text and controls | Planned |
+| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | Nothing: it is done | **Reached** on 23 December 2026, and [published](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1) |
+| [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | The faults that Alpha 1's tests found; starting a signed program from a file; one design for text and controls | **Being built** |
 | [**3**](#alpha-3-the-first-controls) | Move between a label, a button and a text field by keyboard, and edit text | The same design as for Alpha 2 | Planned |
 | [**4**](#alpha-4-it-installs-onto-a-virtual-disk) | Install it onto a virtual disk, and start it from that disk | A design for what runs outside the kernel, and for how a driver runs | Planned |
 | [**5**](#alpha-5-you-save-a-file-and-find-it-again) | Write a few lines, save them, start again and find them | Two designs: the filesystem and encryption | Planned |
@@ -72,13 +72,13 @@ From Alpha 1 on, an alpha's first page gives the number that this page gives, su
 
 ## Alpha 1: the same, made sturdier
 
-**Being built.** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
+**Reached on 23 December 2026, and [published for testing](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1).** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
 
 The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/TASKS.md).
 
-**Done, and on `main`:**
+**What changed since Alpha 0:**
 
-- **Fewer ways for a program to stop the whole system.** Where a program can reach one of the kernel's overflow checks, the kernel now refuses the request instead of halting. The other places where a program can make the kernel stop are listed (items 350 and 367).
+- **Fewer ways for a program to stop the whole system.** The kernel has checks that halt the machine when something is wrong. Claude followed every path from a program's requests and faults to one of these checks. Where it could not rule out that a program sets one off, the kernel was changed. By that reading, those that are left on these paths halt only if the kernel itself has a fault (items 350 and 367). The checks in the kernel's own work are not settled yet, and that work can use data that a program left behind (item 412).
 - **When it stops, it says why more clearly.** The boot loader's refusal breaks its lines between words, and two kinds of stop that a start without a window could not name now have a line it knows (items 386 and 378).
 - **On Windows, the start file is sturdier.** It no longer waits for good when QEMU does not close, and it shows text from inside the virtual machine safely (items 399, 385 and 392).
 - **On Windows, a start without a window says what Windows may ask after Ctrl+C.** If you answer No, it now ends at once. Before, it waited more than two minutes and then showed a row that was not true (item 400).
@@ -91,22 +91,52 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - **Two small parts of the kernel have mathematical proofs,** with a tool called Verus: how it keeps track of free memory, and how it checks a program's handles (items 149 and 382). The proofs are about the source code, and they change nothing in the build.
 - **It says which alpha it is.** The number is in the name of the package's folder, on the first line of its two pages, and in its start files (items 393 and 403).
 
-**Then the three tests below,** on the finished file. This time QA also measures the test it could not run for Alpha 0. Claude tries the pointer and the window's close button in its start on the owner's behalf, as far as its tools allow. No person tries them, and Alpha 1's section will say which were tried.
+**How it was tested:**
+
+1. **QA's run,** on 23 December 2026 ([report 10](engineering/QA_REPORT_ALPHA_10.md)). In 98 starts on a Mac with QEMU 11.2.0, one test failed: with 64 MiB of memory the start stops early, and its message doesn't say that memory was the reason. It is among the limits below. By QA's own rule the package has not passed: beside that failure, three tests were not run in full, and nine need a person. The size of the window, which could not be measured for Alpha 0, was measured: the whole page fits. The Founder session ruled that it was enough to go on, with each of those named.
+2. **The Founder session's start and the one on the owner's behalf,** on 23 December 2026. Claude made them once, as one round for both. In a window it saw the first page, the picture and the last page, and in full screen the same: 86 of 87 checks passed both times, and the one failure was the expected one. The owner has pictures of the screens. It did not try the pointer, the window's close button, or Command and Tab in full screen, because its tools could not reach QEMU's window.
+
+**No person started Alpha 1 before this was written.** The owner gave the last test to Claude (owner item 612), and decided that Alpha 1 can be published without three people from outside trying it first (owner item 613).
+
+**What it cannot do, or what was not checked:**
+
+- It shows nothing you type and takes no click.
+- It has never fully started on a physical computer.
+- No person has started it on any system. GitHub's machines started it on Linux, on Windows and on a Mac. On Windows they built it there from the same source, and that file has other bytes. On the Mac, one check was not measured in two of three starts, because that computer was too slow at the time.
+- On QEMU's software processor, the check of the speculation controls always fails. Programs are then not fully protected from each other, and the record calls the result "degraded".
+- Its signature uses a test key that anyone can use.
+- AI tools wrote almost all of it, and no person has reviewed it line by line.
+- In full screen on a 16:9 display it leaves black bands at the sides, because its picture is 16:10.
+
+**The exact file:**
+
+| | |
+|---|---|
+| **Name** | `intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip` |
+| **SHA-256** | `22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25` |
+| **Built from** | commit `5067f4165a294b61fb8901eca0ce244a900ef34b`, `main`'s merge of pull request 566 |
+| **What its first page calls it** | "Intuence Operating System, Alpha 1" |
 
 **Known limits,** to be put right in the first change after Alpha 1:
 
 - In a terminal 80 columns wide or narrower, some of the start file's lines wrap in the middle of a word (item 391).
-- If the boot loader refuses to start the system, its words are tested in the log, but no test has taken a picture of that screen since its lines were changed (the rest of item 386).
+- If the boot loader refuses to start the system, the screen with its words has been seen in pictures from a Mac alone. There the lines break between words, at three sizes of the screen. On Linux an automatic test found the words on that screen, and nobody has looked at a picture of it. On Windows its words are tested in the log alone (the rest of item 386).
 
-**One more limit, with no date yet:** on a slow computer, three checks can end as "not measured": scheduler weights, wait timing and CPU accounting. The start says so, and it never counts as a pass (item 411).
+**Two more limits, with no date yet:**
+
+- On a slow computer, three checks can end as "not measured": scheduler weights, wait timing and CPU accounting. The start says so, and it never counts as a pass (item 411).
+- With only 64 MiB of memory, a start on QEMU 11.2.0 stops early, and its message doesn't say that memory was the reason. The start file gives 512 MiB, and says so if somebody has changed that (item 424).
+- Without a window, Ctrl and `\` ends the start file and leaves QEMU running unseen. That was seen on a Mac, and Linux should do the same (item 424).
 
 ## Alpha 2: you type, and a program shows it
 
-**Planned.** You type in English, and a program shows your words. **That program is a signed file of its own.** In Alphas 0 and 1, the program that draws the picture is part of the kernel's file.
+**Being built.** You type in English, and a program shows your words. **That program is a signed file of its own.** In Alphas 0 and 1, the program that draws the picture is part of the kernel's file.
+
+**First come the faults and gaps that Alpha 1's tests left** (item 424 among them). QA's whole list has to pass on Alpha 2, and no test is made easier for it.
 
 - **Built already:** the kernel hands typed keys to the one program that has the right to the keyboard ([ADR-0022](adr/ADR-0022-typed-input.md)). The boot loader can check a signed program's file, and the kernel checks each of its pages (items 244 and 245). Nothing starts such a program yet.
 - **To build, so that a program starts from its file:** the calls that make and start a program, the service that loads one, and the first signed program (items 246 to 248). A bad signature, a changed page and a program that is not on the list must each be refused.
-- **To build, so that it shows text:** Unicode's rules for letters, words and line breaks, then a font and the code that draws it. The font and the Unicode data are chosen first, with their licences.
+- **To build, so that it shows text:** Unicode's rules for letters and line breaks, then a font and the code that draws it. The font, Noto Sans, and the Unicode data are chosen, with their licences ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Unicode's rules for words come with Alpha 3.
 - **When it runs:** after the checks. It has the screen to itself, and it names the key that ends it. Then the result page comes back. It never asks for a password or any other secret.
 - **Still owed:** a fuzz test of the keyboard's decoder (item 307), and the guide's words on how to send Control, Alt and Delete into QEMU's window.
 
@@ -155,7 +185,7 @@ These come later, each with its milestone in [the roadmap](ROADMAP.md):
 
 1. **QA passes it in writing,** and names the file by its SHA-256. QA runs its whole list on a Mac. For Linux and Windows, GitHub's machines start the package as a tester would and read its result. QA's report says plainly that no person has run it there. On Windows, the file they start is built separately, so its bytes differ from the one under test ([QA's rules](engineering/QA.md)).
 2. **The Founder session starts it,** from the testers' guide alone.
-3. **The owner starts it,** in under ten minutes, and can then say what it did and what it cannot do. For Alpha 1 the owner gave this step to Claude. Claude starts the file on the owner's behalf, follows `START-HERE.txt` line by line, and sends the owner pictures of the screens (owner item 612). That is not a start by a person, and Alpha 1's section will say so.
+3. **The owner starts it,** in under ten minutes, and can then say what it did and what it cannot do. For Alpha 1 the owner gave this step to Claude. Claude starts the file on the owner's behalf, follows `START-HERE.txt` line by line, and sends the owner pictures of the screens (owner item 612). That is not a start by a person, and Alpha 1's section says so.
 
 A changed file begins again at step 1. When an alpha is reached, its section above gives the exact file, its test report and its limits, and README gets its screens.
 
@@ -164,14 +194,14 @@ A changed file begins again at step 1. When an alpha is reached, its section abo
 Reaching an alpha is not publishing it. All of these come first:
 
 - **The owner's word,** and a trademark search for the name.
-- **A decision on the signing key, which is still open.** Today's test key is public, so anyone can sign with it. The first public release needs the project's own key. Until then, an alpha says so on its first page, and its SHA-256 is published beside it.
+- **A decision on the signing key.** Today's test key is public, so anyone can sign with it. Alpha 1 keeps it, and says so on its first page. Its SHA-256 is published beside it, and GitHub's lock keeps the file from being swapped (owner item 619). The first public release needs the project's own key.
 - **The licences** of everything in the package. Testers install QEMU themselves.
 - **No open finding from the fuzz tests.** Findings stay private until they are fixed, and the coordinating session checks this before a file goes to anyone.
 
-Before a public release, three people outside the project who have never seen it also try it. Alpha 1 is an exception: the owner decided that it can be published without them (owner item 613). Its section will say that no person tried it before it was published.
+Before a public release, three people outside the project who have never seen it also try it. Alpha 1 is an exception: the owner decided that it can be published without them (owner item 613), and its section says so.
 
 ## About this page
 
-An AI session, the Founder session, rewrote it on 22 December 2026 at the owner's request. It carries owner items 573, 593, 604, 605, 612 and 613, and the owner approved the plan for Alphas 2 to 5 the same day. No person has reviewed it line by line. Its earlier versions are in this file's history.
+An AI session, the Founder session, rewrote it on 22 December 2026 at the owner's request. It carries owner items 573, 593, 604, 605, 612 and 613, and the owner approved the plan for Alphas 2 to 5 the same day. The coordinating session, another AI session, wrote Alpha 1's section anew on 23 December 2026, when it was reached. No person has reviewed the page line by line. Its earlier versions are in this file's history.
 
 All its evidence comes from QEMU, on its software processor or on real processors through KVM.

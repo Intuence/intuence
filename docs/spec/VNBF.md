@@ -489,6 +489,8 @@ The shell asks the Loader Service (through the SDK) to launch an app. The Loader
 7. passes initial capability handles in the start record
 8. starts the first thread
 
+**Step 5, since 2026-12-23** (ADR-0005 K4 (6); owner items 440 and 615): RELRO is never writable in the child. The Loader Service writes those pages through a mapping of its own, takes that mapping away, and maps them read-only in the child.
+
 Startup cost is mapping only: no extraction, no decompression and no copying, because installed images are uncompressed and 4 KiB aligned.
 
 **Until the Loader Service exists** (decision item 197, 2026-11-12; ADR-0011 Amendment 2, L1): the first-party programs of ADR-0011 N14 step 4 are carried inside the KRN image, which its signature covers, and described by a table the build writes into the kernel. The kernel's launch path places each at a random base, applies its relative relocations, binds its imports from `system.core` and makes them read-only, then starts it. No VNBF image is parsed at run time. The steps above become the Loader Service's when it exists (M6).

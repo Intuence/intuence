@@ -512,16 +512,17 @@ def home_page(figures, count, files):
 <dl class="stats">{stats}</dl><a href="{doc}PROGRESS.md">Read the progress page</a></div>'''
     return f'''<section class="hero"><div class="wrap">
 <img src="{BASE_URL}intuence-wordmark.png" width="2000" height="500" alt="Intuence">
-<div class="hero-grid"><div><p class="pill">In early development: nothing to download yet</p>
+<div class="hero-grid"><div><p class="pill">In early development: Alpha 1 is out for testing</p>
 <h1>An original operating system for desktops and servers</h1>
 <p class="lede">Intuence Operating System has its own boot loader, its own kernel and its own drivers. It is written in Rust, in the open.</p>
 <div class="actions"><a class="btn primary" href="{GITHUB}">See the source</a><a class="btn" href="{doc}PROGRESS.md">Follow the progress</a>
 <a class="btn" href="{SPONSORS}">Sponsor the work</a></div></div>{counted}</div></div>{EDGE}</section>
 
 <section id="status"><div class="wrap split"><div><p class="eyebrow">Status</p><h2>Where it stands</h2></div>
-<div><p class="lead">Intuence Operating System is in early development, and there is nothing to download yet. The next step is a
-<a href="{doc}docs/ALPHA_PLAN.md">developer alpha</a>: one file that starts the system in a virtual machine on a Mac, on Linux or on
-Windows.</p>
+<div><p class="lead">Intuence Operating System is in early development. <a href="{doc}docs/ALPHA_PLAN.md">Alpha 1</a> is out: one
+file that starts the system in QEMU, a free program that runs a computer inside yours, on a Mac, on Linux or on Windows. The system
+checks itself, shows the result and stops. It is an early test version, not a product. <a href="{doc}docs/ALPHA_TEST_GUIDE.md">The
+guide for testers</a> says how to try it.</p>
 <p>What the finished system needs is written down as requirements, and the <a href="{doc}PROGRESS.md">progress page</a> counts
 them. "Done" means that a requirement has passed all of its tests. "Built" means that it is written and tested, but has not
 passed all of them yet.</p></div></div></section>

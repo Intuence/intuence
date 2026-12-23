@@ -3328,7 +3328,7 @@ You told the Founder session in person on 2026-12-09, in four steps:
 
 - **What it records:**
   - **519:** Intuence is the product's name, adopted after the attorney's search of the Trademark Registry found it available, in your words. Until item 521 it was kept out of the repository.
-  - **520:** an application for Intuence has been submitted to the registry. No application number is recorded here. The wordmark in pull request 319 was drawn after the application was submitted, so the application does not include it. What the application covers is not recorded here.
+  - **520:** an application for Intuence has been submitted to the registry. No application number is recorded here. The wordmark in pull request 319 was drawn after the application was submitted, so the application does not include it. What the application covers is not recorded here. On 2026-12-22 you reported that a mail confirms the application, in your words: "Application received". The mark is applied for, not registered.
   - **521:** the name is public from 2026-12-09. The rename runs as TASKS item 263 under item 432's contract, with TASKS item 215's tool, once the contract's changes for the new name are accepted. README, the roadmap's overview, `docs/ARCHITECTURE.md` and the banner already use it (pull requests 318 and 319).
   - **522:** the product's full name is **Intuence Operating System**, and "Intuence OS" is never written. The editions stay Intuence Desktop and Intuence Server unless you say otherwise.
 - **What it does not change:**
@@ -4220,6 +4220,7 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 | 566, answered | Test the alpha on QEMU 11.2 in report 9, and move our pin after the alpha? | **"Yes, that plan"** |
 
 - **What it records:** QEMU 11.2.0 was tagged on 2026-12-16, while the pin is 11.1.3. QA's report 9 runs the whole list on 11.2 as well, as information only; the pin moves after the alpha, in TASKS item 379, with its plan first.
+- **The option's own words,** as the Founder session read them back from its record on 2026-12-22: "Move our pin after the alpha, as its own upgrade task: once the official download is up, build it in CI, run every boot check on both versions, and compare."
 - **Checked against:** `CLAUDE.md` §41 and §74; item 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS items 258 and 379.
 
@@ -4301,3 +4302,509 @@ A prospective sponsor, not named here, wrote that a permissive licence does not 
 - **When it was written:** `CLAUDE.md` §79 asks for a decision's record as soon as you accept it. This one followed PR 521 by some hours: the kernel batch also changed the end of `docs/requirements/README.md`'s list, where this item's line goes, and the development Mac's turns (M1 and M2) held the records. The Founder session agreed, and asked for no pull request of its own.
 - **Checked against:** `CLAUDE.md` §1 and §79; items 252 and 440. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; `docs/ALPHA_PLAN.md`.
+
+### Usage credits stay off (item 574): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 574, answered | Keep usage credits switched off, or turn them back on? | **"Keep them off"** |
+
+- **What you were told first:** credits had been spent without your word, and they now show as switched off. The Founder session recommended keeping them off, because the usage checks stop work at a safe point.
+- **What it decides:** usage credits stay off. A session that meets a limit stops at a clean point and says so at once.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 440, 484 and 532. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### A design review of the directive, the design documents and your decisions (item 575): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 575, your question | — (your question) | **"Using Opus 5.6 model, can we review the entire CLAUDE.md and design docs and owner decisions which can be improved more, must be reviewed by Chief Architects, Chief security Architects, Chief Performance Architects, Chief kernel Architects, Chief Native SDK architect, by all of our architects. We both finalize if any decisions need to be improved, what do you think?"** |
+| 575, answered | Should I start the design review now, or wait until after Alpha 1? | **"Yes, start it"** |
+
+- **What you were told first:** the Founder session's plan. The review only reads. Alpha 1 stays first, and no change to the kernel that comes from the review merges before Alpha 1's package and QA report 10. All the reviewers are the same AI model with different instructions, so their agreement is no independent proof. A human expert should still review the security and the kernel's design before a public release.
+- **What it decides:** the review runs. What came of it is in items 578 to 603 and in `docs/engineering/DESIGN_REVIEW_2026-12-22.md`.
+- **Checked against:** `CLAUDE.md` 7.13 §1, §18 and §84; items 106 to 123 (the review of 2026-11-10) and 440. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed, on one line. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### A slow computer's timer check may rest on an earlier good run (item 576): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 576, answered | Agree to the timing fix as planned? | **"Yes, build it"** |
+
+- **What you were told first,** in plain words: what the check does, what changes and when, what stays strict, and what is left out by name (the scheduler's fairness check, TASKS item 402). You were also told the risk: a timer that goes bad after a good run passes, with only a line in the log to show it.
+- **What it decides:** TASKS item 394 as planned, with a dated note on ADR-0013. On a virtual machine that has shown that it is slow, the boot's timer check may pass on an earlier good run when only a later one is late. Before it does, the timer must give one interrupt more. The scheduler's weights may end as "not measured".
+- **Checked against:** ADR-0013; `CLAUDE.md` 7.13 §2 (P0), §26 and §68; item 440, under which the Founder session accepted the note's text. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; ADR-0013's note, with TASKS item 394's pull request; the requirement rows that the pull request names.
+
+### An alpha's first page says its number (item 577): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 577, answered | Should I change it, yes or not yet? | **"Yes, change it"** |
+
+- **The sentence you were shown,** in full, for `docs/ALPHA_PLAN.md`: "**Alpha N says "Alpha N" on its own first page**, so the number a tester sees is the number on this page. Alpha 0 came before this rule: its page says "build 0"."
+- **What it decides:** from Alpha 1 on, an alpha's first page gives the number that `docs/ALPHA_PLAN.md` gives.
+- **Carried out:** PR 554 (merge `e64ffd0e`, 2026-12-22) carries the rule in other words, which you read and approved the same day. TASKS item 403 makes the first page say it.
+- **Checked against:** items 252, 440 and 573. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+## The design review of 2026-12-22 (items 578 to 603)
+
+You asked for this review with item 575. It is `docs/engineering/DESIGN_REVIEW_2026-12-22.md`, and it was read at `main` `769b6ab7`. Eight AI reviewers made 89 findings, and two AI checkers tested each one: 59 hold, 30 hold in part, none is false. The Founder session merged them into 18 decisions for you and 8 of its own.
+
+Asked "Do you accept all 18, or would you like to go through them one by one?", you answered **"Accept all 18"** in the Founder session, on 2026-12-22 at 02:21:55 UTC.
+
+**What you were told first.** The 18 in plain words, with the exact text attached. The cost: Alpha 2 comes later, because its program must load from a file, and there is more design work before the installer. The limits: it is all one AI model, no person has checked it, and a human expert should still review the security and the kernel's design before a public release.
+
+**What the yes means.** It fixes the direction, and the lines that the review marks "Decided". Where a row says "a design record", that text is still to be written, and it comes back to you before it counts (`CLAUDE.md` §84). Alpha 1 comes first: no change to the kernel's bytes from this list merges before Alpha 1's package and QA report 10.
+
+**What they change that you had already accepted,** each looked up in its source at `769b6ab7`. Each text keeps its force until its own change is on `main`:
+
+- **Item 579:** ADR-0002, by which a loader refuses a kernel that expects another version of the boot information. After an update, the new loader would refuse the older kernel.
+- **Item 580:** ADR-0002's words that a person may remove other keys from a machine, and M9-8 in the roadmap (item 266), by which the installer enrols a test key.
+- **Item 582:** VIDL §4.3, by which every error comes from the one list in `system.kernel`.
+- **Item 583:** ADR-0011's L10 (item 216), which names the interface `intuence.diagnostics`; and VIDL's rule that an enum is closed, where it binds ADR-0005's `packet_kind`.
+- **Item 584:** ADR-0001's words on adding a new signature suite.
+- **Item 588:** ADR-0022, by which the secure attention key is Control, Alt and Delete pressed together.
+- **Item 594:** the directive.
+- **Item 595:** item 70.
+- **Item 596:** ADR-0020's S15 and B26, which cap a process in slices of 1 ms.
+- **Item 602:** ADR-0007's R1 (item 247) and its P5, by which only edge-triggered pins are routed; and the order of work in ADR-0019's A6, where the reset waits for the Driver SDK.
+
+| # | Decision | Answer | State on 2026-12-22 |
+|---|---|---|---|
+| 578, answered | Code runs outside the kernel unless one of three written reasons holds, and speed is never a reason for code that reads data from outside the machine. A driver outside the kernel masters the bus only if its DMA is translated and its interrupts are remapped (decision 1) | **Accept** | Being researched. The design record also answers item 111, and comes before Alpha 4's storage interface |
+| 579, answered | How an installed disk holds two versions, goes back and recovers: a small signed first stage, a security floor that rises only after the new version is marked good, and no real key used before both are built (decision 2) | **Accept** | §20's sentence is in the accepted text of revision 7.14 (item 606), not on `main` yet. Design record to be written, before M9. Its design is modelled first (item 607) |
+| 580, answered | The project's keys are added beside those already on a machine, and no text tells a person to remove one. A stolen system key becomes an attacker in the threat model (decision 3) | **Accept** | The attacker is written in the threat model. Design record before M9 |
+| 581, answered | An unmap gives back every page table that became empty. One design record covers memory beyond the first small version (decision 4) | **Accept** | The first step comes right after Alpha 1; the record before M6 |
+| 582, answered | A service is told what its client was granted, taking a grant back closes what was opened with it, and "taken back" has one status (decision 5) | **Accept** | Not built. Before ADR-0005's step S4-4 |
+| 583, answered | What is settled before the first public SDK: interface names begin `system.`, programs get a system library's C ABI, and a client never fails on a value it does not know (decision 6) | **Accept** | Not built. The rule on unknown values comes before Alpha 2's program |
+| 584, answered | The file format's open ends: four kinds of signed update message, one registry of type numbers, one rule on time (decision 7) | **Accept** | Not written. Before the first public release |
+| 585, answered | A research task now, then two design records accepted together: the filesystem for people's files, and storage encryption with password hashing (decision 8) | **Accept** | §40's line on snapshots is in the accepted text of revision 7.14, not on `main` yet. The research has begun. The filesystem's design is modelled first (item 607) |
+| 586, answered | The network stack gets a design record before any new network code, and IPv6 comes with IPv4 from the start (decision 9) | **Accept** | §18's line "Network stack" is in the accepted text of revision 7.14, not on `main` yet. The record is not written |
+| 587, answered | Setting up many machines with one document. If its rule finds no disk, or two, nothing is erased (decision 10) | **Accept** | Design record before M9's screens |
+| 588, answered | Attention, screen readers and typing methods: attention belongs to a session, and it can be raised with one hand, or without a keyboard (decision 11) | **Accept** | §52's change is in the accepted text of revision 7.14, not on `main` yet. ADR-0022's amendment is not written. TASKS item 313 comes first |
+| 589, answered | The smallest honest desktop is a step of its own, and the rows that need a graphics driver move to M11 (decision 12) | **Accept** | **Changed the same day by item 604:** that first desktop is in English only. The rows are not moved yet |
+| 590, answered | One page, accepted by you, says what the first installable release promises about a person's files (decision 13) | **Accept** | Not written. Before M9 |
+| 591, answered | Guarding the project itself (decision 14) | **Accept** | **Step 1 is done:** since 2026-12-22 `main` takes changes only through a pull request that passed the merge rule, on your word "Yes, switch it on". Steps 2 and 3 come after Alpha 1, and their text is held back |
+| 592, answered | One exact QEMU and KVM machine is declared as a scope of its own, and never counts as hardware (decision 15) | **Accept** | Not declared yet |
+| 593, answered | The order of the alphas, with a new Alpha 5 (decision 16) | **Accept** | Written out as the plan that you approved with item 605 |
+| 594, answered | `CLAUDE.md` revision 7.14 (decision 17) | **Accept** | You accepted its exact text with item 606 |
+| 595, answered | Item 70, "code pull requests carry at least 100 commits", is retired (decision 18) | **Accept** | In force since 2026-12-22 |
+
+The other eight are the Founder session's, under item 440. You were told that they hold unless you object.
+
+| # | Ruling | State on 2026-12-22 |
+|---|---|---|
+| 596, answered | F1. The run queue holds ready threads only. A one-shot timer comes later, after TASKS item 404 | Not built. After Alpha 1 |
+| 597, answered | F2. Rules for the design of text and controls, from their first line | On paper beside Alpha 1. The text system is designed for every language (item 604) |
+| 598, answered | F3. What happens at a start: one full-screen program after the verdict, and which checks may leave a start | The threats are written. After Alpha 1, and before Alpha 2 |
+| 599, answered | F4. Seeing a slowdown, and tests that keep testing | Not built |
+| 600, answered | F5. One design record on locking | Not written. Before TASKS item 105 |
+| 601, answered | F6. Records that a newcomer can use | After Alpha 1. With them, the table at the top of this sheet, which stops at item 341 |
+| 602, answered | F7. Three hardware corrections. One amends item 247 | Not written |
+| 603, answered | F8. Your words recorded properly: from now on an entry names who read them, in which session, and when | In force. The check of 34 older entries is still to be made |
+
+- **Checked against:** `CLAUDE.md` 7.13, all 22 ADRs and items 1 to 573, by the review itself; items 440 and 575. Given in the Founder session's chat and relayed by it on 2026-12-22 to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed. All the reviewers and checkers are the same AI model, and no person has reviewed the review.
+- **Where it is written:** this sheet; `docs/engineering/DESIGN_REVIEW_2026-12-22.md`; `docs/engineering/TASKS.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### English first, other languages later (item 604): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 604, your question | — (your question) | **"Can we think of adding languages later, English is good, what do you think?"** |
+| 604, answered | Should I move Hindi and Telugu out of Alpha 3, or keep them there? | **"Yes, move them"** |
+
+- **What you were told first:** the Founder session recommended English first.
+- **What it decides:**
+  - Every alpha, and the first small desktop, is in English only. Alpha 3 is the first controls, in English.
+  - Hindi and Telugu come before the first public release with an installer, or are decided again then. Item 457's three languages at that release stand.
+  - The text system is still designed for every language from its first line (items 492 and 597).
+- **What it changes:** one line of item 589, the smallest desktop. It said English, Hindi and Telugu; for that first step it is English. TASKS item 405 and task 4 of `AFTER_THE_ALPHA.md` wait for the later point.
+- **Checked against:** `CLAUDE.md` 7.13 §51 and §76; items 457, 492, 589 and 597. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`. With the next records pull request: the line beside item 589, `docs/AFTER_THE_ALPHA.md` and TASKS item 405.
+
+### The plan for Alphas 2 to 5 (item 605): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 605, answered | Do you approve the new alpha plan, or would you like to change something? | **"Yes, approve it"** |
+
+- **What you were told first:** a table of the alphas, in the message and as a one-page file, with what each lets a person do and what has to come before it.
+- **What it decides:** the order and the content of Alphas 2 to 5 and of the smallest desktop after them, as `docs/ALPHA_PLAN.md` gives them. No alpha has a date.
+- **Checked against:** items 573, 589, 593 and 604. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md` (PR 554, merge `e64ffd0e`); the list of items without rows in `docs/requirements/README.md`. With the next records pull request: `docs/AFTER_THE_ALPHA.md`.
+
+### CLAUDE.md revision 7.14 (item 606): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 606, answered | Do you accept revision 7.14, or would you like to change something? | **"Yes, accept 7.14"** |
+
+- **What you were told first:** the list of changes and the new text were attached. One line was filled in afterwards, as the list had said: the revision line names this item.
+- **Asked again in the coordinating session the same day:** "May I put CLAUDE.md 7.14 into a pull request once the Alpha 1 work is done?". Your answer: **"Yes, prepare 7.14"**. The merge needs a word of its own.
+- **What it decides:** revision 7.14, dated 2026-12-22. It lands as one pull request after Alpha 1's steps (TASKS item 408). **Until it is on `main`, revision 7.13 binds every session.**
+- **Checked against:** `CLAUDE.md` 7.13 §79 and §84; items 106, 440, 575 and 594. The first answer was given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed; the second was given in the coordinating session. The words are yours, quoted word for word. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 408.
+
+### TLA+ added for designs, Isabelle later (item 607): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 607, your question | — (your question) | **"Can we consider TLA+ + Isabelle/HOL + Verus + Z3 + Kani, supported by Bolero, Miri, Loom, Shuttle and hardware validation?"** |
+| 607, answered | Should I add TLA+ now and leave Isabelle for later, or add both? | **"Yes, add TLA+"** |
+
+- **What you were told first:** TLA+ checks a design before any code exists, and it can't show that our code follows the design. Isabelle/HOL would cost far more, and the kernel still changes every week. Verus, Kani and Loom are in use already, and so is Z3, as the solver inside Verus. Miri, Shuttle and Bolero were approved in November and are still to be started (TASKS items 145 to 147).
+- **What it decides:** TLA+ is added to check designs, on CI only, pinned by checksum. The first two are the design records of items 579 and 585. Isabelle/HOL is not adopted, and is looked at again once the kernel's security core stops changing.
+- **The Founder session's rules for it,** the same day, under item 440:
+  1. A plan comes first, with one small model and its cost on CI.
+  2. Each property has a planted design fault that the model must catch.
+  3. The records say "this design, within these bounds", and nothing about our code.
+  4. Someone other than the design's author writes the model, from the record's text alone. A place where that text is unclear is the first finding.
+  5. The models are our own (`CLAUDE.md` §3).
+  6. The two design records do not go to you before their model has run, or they say that it has not.
+- **Checked against:** `CLAUDE.md` 7.13 §4, §5 and §73; items 440, 571, 579 and 585. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 409; the list of items without rows in `docs/requirements/README.md`.
+
+### Signed commits after Alpha 1 (item 608): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 608, your question | — (your question) | **"Can we use verified git commits?"** |
+| 608, answered | Should we start signing right after Alpha 1, […] or would you rather start now? | **"Yes, after Alpha 1"** |
+
+- **What you were told first:** the Founder session recommended signing right after Alpha 1, together with a further step of item 591, whose text is held back.
+- **What it decides.** One clause of the question is left out here, because it speaks of a step whose text is held back.
+  1. The sessions sign with a key of their own. Your key is only for what you do in person, and no session signs as you.
+  2. Every new commit is signed from then on.
+  3. Later, once every open branch is signed, `main` requires signed commits. That change to the ruleset takes your word then.
+  4. Old commits stay unsigned. No history is rewritten.
+- **What "Verified" means here:** the commit was signed with that key. It never means that a person wrote or reviewed it.
+- **Until the plan of TASKS item 410 is accepted,** nobody changes a Git setting for signing.
+- **Checked against:** `CLAUDE.md` 7.13 §60 and §78; items 440 and 591. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 410; `docs/engineering/CONTEXT_PROTOCOL.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Auto-merge for documents only (item 609): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 609, your question | — (your question) | **"There is option auto merge, After all requirements or rules meet on PR, can we use that?"** |
+| 609, answered | Should I turn on auto-merge for documents-only pull requests, starting with 554, or keep it off? | **"Yes, documents only"** |
+
+- **What it decides:** GitHub's auto-merge may be used for a pull request that changes documents only. This replaces "no auto-merge" for those, and for nothing else.
+- **How it is used,** by the Founder session's rules of the same day (item 440):
+  1. Only the Founder session switches it on, for one pull request at a time, after the word for that exact text: yours, or its own under item 430.
+  2. After that nobody pushes to the branch. To change something, auto-merge goes off first. GitHub turns it off by itself only for a push by someone without write access.
+  3. Somebody still looks at `main` afterwards.
+  4. **Never for code.** A code pull request is merged by hand, after its jobs are read. A green check can hide something that was not measured, and the merge rule doesn't cover the package's own workflow.
+- **Carried out:** "Allow auto-merge" is on in the repository since 2026-12-22. The first pull request that used it is PR 554, merged by auto-merge at 04:05:13Z the same day as `e64ffd0e`. The ruleset on `main` did not change.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 430, 440 and 591. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`. `AGENTS.md` §4, on your word in item 617.
+
+### No rewriting of history, and one signed tag for Alpha 1 (item 610): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 610, your question | — (your question) | **"Can we update or rebase git history or commits or commits history cleanly with verified commits or signed commits"** |
+| 610, answered | Should we keep the history as it is and add one signed tag for Alpha 1, or do you want no tag? | **"Yes, add the tag"** |
+
+- **What you were told first,** counted at `main` `769b6ab7`: `main` has 4,191 commits. 289 of them carry a signature, all GitHub's own, and a rewrite would remove those. Three record files name commits 5,447 times, and 269 pull requests are merged. No tag exists. Old commits get no "Verified" badge one by one. The tag shows that the history hasn't changed since it was signed, and not who wrote each commit. The Founder session recommended against rewriting, and for one signed tag.
+- **What it decides:**
+  1. No history is rewritten, on `main` or on any pushed branch, to add signatures.
+  2. One signed tag marks Alpha 1. You sign it in person, with your own key. No session signs it or holds that key.
+- **The Founder session's rules for it,** the same day, under item 440:
+  1. The tag names exactly the commit that Alpha 1's package was built from and that QA report 10 tested, and never a later one.
+  2. It comes after your own start of Alpha 1 (since item 612: after the start on your behalf), once your key is set up. It holds up no step of Alpha 1.
+  3. It publishes nothing. Publishing the package stays a decision of its own.
+- **What the tag rests on:** each commit names the one before it by Git's SHA-1 hash.
+- **Checked against:** `CLAUDE.md` 7.13 §60 and §75; items 440, 591 and 608. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed. The coordinating session counted the commits, the signatures and the tags again and got the same figures. It did not count the 5,447 and the 269. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`. With the next records pull request: TASKS item 410.
+
+### A slideshow of the boot screens in the README, with Alpha 1 (item 611): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 611, your question | — (your question) | **"in README, can we add screenshots as slide?"** |
+| 611, answered | When should the slideshow go into the README? You can answer "With Alpha 1" or "Add it now". | **"With Alpha 1"** |
+
+- **What you were told first:** GitHub allows no slider with arrows in a README, but a picture that changes by itself works. A reader can't go back in it or stop on a page. So the still pictures stay below it, which also helps people who use a screen reader or have turned moving pictures off. The Founder session showed a sample and recommended Alpha 1's new screens, since the first page will show a new version number then.
+- **What it decides:** one animated GIF of the three screens, the first page, the picture and the result, goes into `README.md` together with Alpha 1's new screens. The three still pictures stay below it, in a part that opens with a click.
+- **Item 556 still holds:** the README's screens wait for the alpha. They come from Alpha 1's exact package, unedited, and are named by its SHA-256 and commit.
+- **How it is done,** by the Founder session's rules of the same day (item 440):
+  1. The Founder session makes it after QA report 10, from the unchanged screen dumps of one ordinary start in that report. Lane D keeps those dumps with the package's hash.
+  2. It lands as a documents-only pull request of its own, and not while a code pull request waits to merge.
+  3. You see it before the push.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §85; items 440 and 556. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### The Founder session starts Alpha 1 in your place (item 612): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 612, your question | — (your question) | **"when will be the Alpha 1 ready?"** |
+| 612, answered | (not a question: the answer listed the steps, and the last was: "You start it and decide") | **"You test behalf of me"** |
+
+- **What you were told:** most likely 24 December. After the test of the whole package and the Founder session's own start, you would start it yourself, which takes a few minutes, and decide whether to publish it.
+- **What it decides:** the Founder session, an AI session, does the owner's start of Alpha 1 on your behalf, after QA report 10. It starts the final package in a window, follows `START-HERE.txt` line by line, and sends you the pictures of the screens. You don't have to start anything.
+- **What it changes:** the third step that every alpha passes (item 573, `docs/ALPHA_PLAN.md`), for Alpha 1 alone. Alpha 0's third step was your own start, on 18 December.
+- **What stays yours:** whether Alpha 1 is published. That is asked after the start.
+- **What our texts may say:** that Claude did this start on the owner's behalf. No text says that a person started or tested Alpha 1, unless one has.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and rule 35; items 440 and 573. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1 may be published without three people from outside (item 613): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 613, answered | Should three people outside the project try Alpha 1 before you publish it: yes, three first, or publish without them? | **"Publish without them"** |
+
+- **What you were told first:** the Founder session recommended the other choice, three people first. Since item 612 no person at all would try Alpha 1 before the public does, and nobody has started any version on Windows or Linux themselves. It would have meant finding three people, and publishing probably a few days later. Without them, the plan changes and says openly that no person has tried it.
+- **What it decides:** Alpha 1 can be published without three people from outside the project trying it first.
+- **What it changes:** the sentence about the three people in `docs/ALPHA_PLAN.md`, "Before any alpha is published", for Alpha 1 alone. The rule stands for later alphas.
+- **What it is not:** your word to publish. That is asked after QA report 10 and the start on your behalf, on the finished file. The decision on the signing key comes before it.
+- **What our texts say:** Alpha 1's section will say that no person tried it before it was published.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 573 and 612. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha packages no longer say "not for publication" (item 614): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 614, answered | Shall we leave "not for publication" out of Alpha 1's file and later alphas' files: yes, prepare it (which I recommend), or keep the words for now? | **"Yes, prepare it"** |
+| 614, answered again in the session that builds it | May alpha packages, Alpha 1 and later, stop saying "not for publication"? | **"Yes, take it out"** |
+
+- **What you were told:** a yes doesn't publish anything.
+- **What it decides:** for Alpha 1 and for later alphas, the words go from the ZIP's name, from the name of the folder inside it, from `START-HERE.txt` and from `MANIFEST.txt`.
+- **What stays:** every build that isn't an alpha still says "not for publication". Today's test key stays.
+- **What it is not:** your word to publish. Each alpha still needs that word of its own.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440, 573, 612 and 613. The first answer was given in the Founder session's chat, and the coordinating session read the question and the answer in that session's own record. The second was given in the building session's chat. The coordinating session found its words in that session's record, and has its question from that session's report. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 403; the list of items without rows in `docs/requirements/README.md`.
+
+### The Founder session's delegation, said again (item 615): your words, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 615, answered | (not a question: your own words) | **"You can take decisions behalf of me, sometimes other roles/subagents/agents waiting for decisions/confirmation/acceptance."** |
+
+- **How the Founder session read it:** it repeats item 440 and asks it to use that, so that no session waits for you where the Founder session may answer. It doesn't lift the limits you confirmed on 2026-12-01.
+- **What the Founder session decides from now on without holding it for you:** design records and their amendments, ABI and format questions, order and scope inside what is approved, the wording of the project's own documents, readings of a rule, the acceptance of a session's work, and merges to `main`. Each is recorded as "decided by the Founder session", never as your word. Each is listed to you in plain words, and you can change any of them.
+- **Used the next morning:** on 2026-12-23 at 02:33:59Z you wrote that you would be away for some hours and that the Founder session should take care. The Founder session read it as this delegation going on for these hours, and not as a word to publish, sign or post. All of that waited for you.
+- **What stays with you in person:** publishing any release, with its lock, its tag's signature and its key; spending; accepting terms or a licence, and legal questions; accounts, passwords and keys, and their settings; anything said outside in your name; deleting what can't be brought back; loosening a safety rule; undoing what you decided in person; and every prompt in the app.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 430, 440, 441 and 609. Given in the Founder session's chat. The coordinating session found the words in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Text and the first controls, ADR-0024 (item 616): decided by the Founder session under items 440 and 615, 2026-12-22
+
+| # | Question | Decided |
+|---|---|---|
+| 616 (1), answered | Is the text engine a library inside each program (T1)? | **Yes.** |
+| 616 (2), answered | Are the system's own words drawn only in the system's own fonts, with no other font in this version (T2)? | **Yes.** |
+| 616 (3), answered | Is a control a named node from its first line, with this label, button and text field, and these keys (T6, T7)? | **Yes.** |
+| 616 (4), answered | This form of a text, a position, a size, an event and a layout, and Unicode's rules for words moved from Alpha 2 to Alpha 3 (T3, T4, T5, T8, T10, T11)? | **Yes.** |
+| 616 (5), answered | Alpha 2's program, ended with Esc (T12)? | **Yes.** |
+| 616 (6), answered | Does all of it stay free to change until the first public SDK (T13)? | **Yes.** |
+| 616 (7) | Is Unicode's data used under Unicode's licence? | Not decided here: it was yours. *(2026-12-23: answered by item 625, yes)* |
+| 616 (8) | Which font? | Noto Sans, unchanged, as the choice. Its licence and its file were yours. *(2026-12-23: answered by item 625, yes)* |
+
+- **These are not your words.** The Founder session decided them for you, and you can change any of them.
+- **What waited for you:** Unicode's licence and its files, the font's licence and its files, and the nine questions for an attorney. Nobody was to fetch a file before your yes. *(2026-12-23: item 625 answered both licences and the files. The attorney's questions stay open, by item 628 before the first full release.)*
+- **Its conditions:** the record says which parts are accepted and by whom. The acceptance confirms no fact: each point marked as assumed stays so until people have tried it. The limits and the font's budget stay hypotheses until they are measured. One line of `docs/ALPHA_PLAN.md`, which you approved (item 605), changes with it: the rules for words move to Alpha 3.
+- **Checked against:** `CLAUDE.md` 7.13 §18, §50 and §84; items 440, 597, 604, 605 and 615. No person has reviewed this entry.
+- **Where it is written:** this sheet; ADR-0024, which lands after Alpha 1.
+
+### Two sentences in `AGENTS.md` (item 617): your answer, 2026-12-22
+
+| # | Question | Answer |
+|---|---|---|
+| 617, answered | May we change these two places in `AGENTS.md`: yes, change it (which I recommend), or leave it as it is? | **"Yes, change it"** |
+
+- **What you were told first:** the file still says "Never enable auto-merge". The new text says that changes to documents alone may merge by themselves once the Founder session switches that on, and that code stays excluded. It also says that the Founder session answers questions for you, and lists what stays with you. The two sentences were described to you and not quoted there. The coordinating session had shown them word for word in its own chat a minute earlier.
+- **What changes, in section 4 and nowhere else:** "Never enable auto-merge." becomes "Never enable auto-merge on a pull request that changes anything but documents. On one that changes documents only, the Founder session alone may switch it on (item 609)." And below the list: "The Founder session answers these for the owner within the limits of items 440, 441 and 615; publishing, spending, accepting terms, accounts and keys, and anything said outside stay with the owner in person."
+- **How it came up:** the Founder session had first decided this change itself. The coordinating session did not write it on another session's word, since the file holds the rules that bind the sessions. The Founder session withdrew its decision and asked you.
+- **Checked against:** `AGENTS.md` §4; items 440, 441, 609 and 615. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; `AGENTS.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1's code merges before its macOS package test has run (item 618): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 618, answered | Shall I merge pull request 566 now and make the Mac test a condition for publishing: "Yes, merge now" or "Wait for the Mac"? | **"Yes, merge now"** |
+
+- **What you were told first:** every check that GitHub requires for a merge had passed. One test had not run: the package's test on macOS, because GitHub had no computer free for it. The risk was named too. If that test finds a fault later, the fault is fixed and the last round of tests runs again; nothing would be public by then.
+- **What it decides:** pull request 566 merges without that one test. It merged at 00:58 UTC as `5067f4165a294b61fb8901eca0ce244a900ef34b`.
+- **Its two limits, as the Founder session wrote them:**
+  - it holds for pull request 566 alone. For every later pull request with code the rule stays: each job is read, and has passed, before the merge;
+  - Alpha 1 isn't published before `main`'s own two runs at that commit are green, with the macOS package test and the comparison of the package's bytes between the hosts.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions", "Enforce release gates") and §76; items 440, 441 and 615. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1's release is locked, and its number stands on GitHub alone (item 619): your words, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 619, answered | Have you turned on the release lock on GitHub? | **"The lock is on"** |
+| 619, answered | Where will you post Alpha 1's check number, outside GitHub? | **"Not outside, can we start blog posts on HN Show and in reddut?"** |
+
+- **What the lock does:** once a release is published, GitHub lets nobody change its file or move its tag. It counts for releases that are published after it was switched on. You switched it on in person, and the Founder session read it back.
+- **What it decides:** Alpha 1's SHA-256 stands on its page on GitHub and in the tag's text, and in no second place outside. No page of the project says that there is one.
+- **What goes with it, by the Founder session under item 440:** Alpha 1 keeps the test key that anyone can sign with, as the Chief Security Architect proposed on 2026-12-22, and its page says so in plain words. The first public release needs the project's own key.
+- **Not decided:** posts on Hacker News and Reddit. The Founder session answered that question in its own chat, and you haven't chosen yet.
+- **Checked against:** `CLAUDE.md` 7.13 §60 and §76; `docs/ALPHA_PLAN.md` ("Before any alpha is published"); items 440, 610, 613, 614 and 615. Given in the Founder session's chat. The coordinating session read both answers in that session's own record, and took the questions as that session gave them. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1 is announced in GitHub Discussions (item 620): your words, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 620, your question | — (your question) | **"We have GitHub discussions, can we use that for Announcements?"** |
+| 620, answered | Should Alpha 1's announcement go in GitHub Discussions? | **"Yes, plan it"** |
+
+- **What you were told first:** one pinned post in the category Announcements says in a few sentences what Alpha 1 is, and leads to the file's page. Testers' questions go to Q&A, and faults to the issues. Security problems stay private. The post comes after your word to publish, and after a check that TASKS item 253 asks for on that day: a Windows computer fetches the public file, compares its number and starts it. Comments are public.
+- **What it decides:** the announcement is planned for GitHub Discussions. It is not the word to publish, and not the word to post. You read the post's whole text first.
+- **What goes with it, by the Founder session under item 440:** the file is published without telling anyone. If the Windows check passes, the guide and the other pages follow, and then the post. If it fails, nothing is announced, and you decide.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §76; TASKS item 253; items 440, 613 and 619. Given in the testing session's chat (lane D). The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1 may be published, under three conditions (item 621): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 621, answered | May I publish Alpha 1 on GitHub today with these texts, once you've signed it and every check is good: "Yes, publish it", or "Wait for me"? | **"Yes, publish it"** |
+| 621, answered again after the report was finished | Does your yes to publishing Alpha 1 today still stand with these two points in the report? | **"Yes, it stands"** |
+
+- **What you were shown first,** whole and on one page: the text of Alpha 1's page on GitHub, the tag's text, the website's new words and the announcement. Above them stood what wasn't perfect in the tests: the start with 64 MiB of memory, the eight starts that had to run again, what had not been tried, and the plan's sentence on the kernel. It also said what can't be undone.
+- **What you wrote just before:** "If you share text now, I will check now, or take care behalf of me".
+- **The conditions, as the Founder session put them to you. Without all of them it waits for you:**
+  1. the eight extra starts pass, and QA report 10 brings nothing new;
+  2. `main`'s run "Test x86-64" at `5067f416` is completely green;
+  3. the signature is right, and the uploaded file is exactly the one tested.
+- **What it covers:** pushing the tag that you signed, the page with the file, two downloads of the project's own file to your Mac, and the website's new words. The Founder session does the pushing and the publishing, and no other session does.
+- **What it does not cover:** the announcement, and any other words than the ones shown. A changed word on the page, in the tag or on the website goes back to you, but for the one sentence with the result of the Windows check.
+- **The two points of the second question,** as the Founder session put them to you, since you hadn't heard of them before:
+  1. the project's own list isn't fully passed: the start with 64 MiB failed, three more tests ran only in part, and nine need a person. Alpha 0 hadn't passed the whole list either;
+  2. ending a start with Control and C from the last page, in a window, doesn't show the result in the terminal. The record has it.
+- **What happened, 2026-12-23 (UTC):** the first answer came at 02:38, the eight extra starts passed at 02:38 too, and the second answer came at 02:43, when QA report 10 was finished. `main`'s run "Test x86-64" at `5067f416` ended completely green at 03:18, in its third attempt.
+- **Held on 2026-12-23 at 04:30 UTC, by the Founder session, with nothing sent out:** no tag, no draft and no release. Every other condition was met by then but the comparison of the uploaded file, which needs the upload. The first condition says that the report "brings nothing new", and you had been told: "If it shows a problem you haven't heard about, I stop and wait for you." Two things had come up after your second answer:
+  1. ending a start without a window with Control and `\` leaves QEMU running (found at 03:03);
+  2. four of the 86 checks that count as passed had nothing to test: two of the keyboard, one of a signed program, and on QEMU's software processor one of a processor's guard. The release page that you had read says "86 of 87 checks passed" without that.
+
+  You were told of both, and asked to write "Wait" until 04:30 if you minded. The Founder session then found that this turned the condition round, since no answer isn't a yes, and least of all for a step that can't be undone. So Alpha 1 waits for your answer.
+- **Your answer on the two points is item 623.** Alpha 1 was published on 2026-12-23 at 08:09:07 UTC. The file on its page has the tested SHA-256, `22b4106f…`. The Windows check ran after that from the public address, on Windows Server 2025 with QEMU 11.2.0 (run 51228211122, attempt 2), and came to "86 of 87 checks passed", as expected.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §76; `docs/ALPHA_PLAN.md` ("Before any alpha is published"); items 610, 613, 615, 618 and 619. Given in the Founder session's chat. The coordinating session read both answers and the second question in that session's own record, and compared the website's words with the page you were shown. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 2 starts, and its whole test list has to pass (item 622): your words, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 622, answered | (not a question: your own words, right after "Yes, it stands") | **"Now start Alpha 2 and fix these issues and tests must pass"** |
+
+- **How the Founder session read it (items 440 and 615), and told you so:**
+  1. "These issues" are the ones it had just put to you: the start with 64 MiB, Control and C on the last page, and the tests that ran in part or need a person.
+  2. "Tests must pass" is Alpha 2's bar: no test failed, and none left "not run". Where one can't be run, that goes to you before Alpha 2 is published.
+  3. No test is made easier so that it passes. A change to the list's wording goes to the Founder session with its reason, and you are told.
+- **What it decides:** work on Alpha 2 begins, with those points first. It moves item 593's order in nothing else.
+- **What it isn't:** a word to publish Alpha 2. Each alpha needs that word of its own. Alpha 1's publishing keeps first place, and nothing of Alpha 2 is built or pushed before it.
+- **The work:** TASKS item 424 for the start with little memory and for Control and C; TASKS item 425 for the whole list; then the tool of TASKS item 413, the reading of the kernel's stops (item 412), and item 246.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Validate failure paths", "Report verified completion") and §76; `docs/engineering/QA.md`'s rules 1 and 3; items 593, 605 and 621. Given in the Founder session's chat. The coordinating session read the words in that session's own record, at 02:44:30 UTC. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; TASKS items 424 and 425; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 1 is published, with one more paragraph (item 623): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 623, answered | May I push your signed tag and publish Alpha 1's release page with the file on GitHub now: "Yes, add the paragraph", "Yes, page unchanged", or "Wait"? | **"Yes, add the paragraph"** |
+
+- **What you were told first:** the two points for which it had been held (item 621), that neither harms a tester's computer, and that the file doesn't change. The paragraph stood there word for word:
+  > **Not every passed check had something to test.** Three or four of the 87 find nothing to test here and still count as passed: two are for a keyboard, which this simulated computer does not have, one is for a signed program, which Alpha 1 does not carry, and, with QEMU's software processor, one is for a guard that this processor lacks. The full record, `intuence-log.txt`, says so for each.
+- **What it decides:** the tag is pushed and the page is published, with this one paragraph more. It ends the hold of 04:30 UTC the same day.
+- **Carried out by the Founder session on 2026-12-23:** a last look at the fuzz jobs, the advisories and the secret alerts found nothing open at 08:08:14 UTC. The page is public since 08:09:07 UTC, as a pre-release that GitHub has locked, under the tag `v0.1.0-alpha.1`. The pull requests with the testers' guide and the website followed (PR 570, merge `72ee389c`, and PR 568, merge `7b002d0b`).
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §76; items 610, 613, 615, 618, 619 and 621. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### The announcement goes into the project's Discussions (item 624): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 624, answered | May I post the announcement I showed you from your GitHub account in the project's Discussions and pin it there: "Yes, post it" (my recommendation) or "Not now"? | **"Yes, post it"** |
+
+- **What you were shown first:** the whole text, in chat.
+- **What it decides:** this one post, word for word, and its pin. It carries out item 620.
+- **Carried out:** posted on 2026-12-23 at 08:15:28 UTC, in the category "Announcements" (discussion 573), and pinned the same day in your own browser on your further word, "Yes, use my Chrome".
+- **What it doesn't cover:** any answer to a comment. No session answers in your name. A comment that describes a way to attack the system goes to the Founder session at once, and nobody answers it in public.
+- **Checked against:** `CLAUDE.md` 7.13 §1; items 615, 620 and 621. Given in the Founder session's chat. The coordinating session read the question and the answers in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Unicode's data and one font: two licences accepted (item 625): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 625, answered | Do you accept both licences, so that we may download exactly these files for the project: "Yes, accept both" (my recommendation) or "Later"? | **"Yes, accept both"** |
+
+- **What you were told first,** in a table with a link to each licence: what each is for, what it allows and what it asks. The first is the Unicode License v3, for "25 files, about 26 MB". The second is the SIL Open Font License 1.1, for the font Noto Sans in "3 files, about 0.8 MB: English, Hindi and Telugu".
+- **You were also told that no lawyer has looked at either licence.** The open questions go to an attorney before the first full release. Nobody says that the terms were checked.
+- **What it decides:** those files may be fetched, under those two licences. Another file, another version of Unicode or other terms are a new question for you. With it, points 7 and 8 of item 616 are answered.
+- **The list of the files, by name,** is the HCI Architect session's, and lands with ADR-0024. You saw the summary above, and not that list. On the same day, after the yes, you were sent the list of names. The Founder session decided on 2026-12-23 how later versions of the fonts are handled: a newer one of the three, under the same licence and from the same place, goes to it before it is fetched, and you are told.
+- **How they are fetched, by the Founder session under item 615:**
+  1. Each group only when its work starts.
+  2. One session fetches, once, one file at a time, by the site's own rules, and the first refusal ends it.
+  3. The licence's text comes first, and stays beside the files.
+  4. Each file's address, version, date, size and SHA-256 are recorded, with the notice that goes with every copy. The font stays unchanged, byte for byte.
+- **Checked against:** `CLAUDE.md` 7.13 §4, §6 and §51; items 597, 615 and 616. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; ADR-0024, when it lands; the list of items without rows in `docs/requirements/README.md`.
+
+### One tool isn't counted in the coverage measurement (item 626): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 626, answered | May we add this one entry, with exactly this text, to the project's protected measurement file: "Yes, add it" (my recommendation) or "Later"? | **"Yes, add it"** |
+
+- **The entry is for `pseudo-console`, with this text to the letter:**
+  > `pseudo-console` is a host tool for Windows alone: xtask types into a Windows console through it. On every other system the crate is empty, so where the coverage job runs, none of its lines are compiled and none can be counted. What shows it working is CI's Windows package job, which starts it. No line count stands for it.
+- **What you were told first:** the rules for the measurement stand in a file that no session may change without your yes, so that nobody can make the numbers look better than they are. The entry says openly that this tool isn't counted.
+- **What it decides:** this one entry, and nothing else in that file. If the file needs one word of it to be different, that is a new question for you.
+- **When:** with the change that brings the tool (TASKS item 416), and not alone. On that commit CI's Windows package job must really start the tool.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440 and 615. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 416; the list of items without rows in `docs/requirements/README.md`.
+
+### A very small screen in a file built for it (item 627): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 627, answered | May this part of the small-screen test count as passed for Alpha 2 if the special copy passes it: "Yes, count it" (my recommendation) or "No, keep it open"? | **"Yes, count it"** |
+
+- **What you were told first:** one of Alpha 2's tests (D9 in `docs/engineering/QA.md`) starts the system on a screen smaller than 640 by 400 pixels, and QEMU on your Mac offers none so small. A second copy from the same code, with one change, uses a small part of the screen. That shows that the system handles a very small picture. It doesn't show how the real file behaves on a screen that really is so small.
+- **What it decides:** for D9 and for Alpha 2 alone, that half counts as passed if the special copy passes it. The report says two things beside each other: that this half ran on a special copy, and that it was not run on the real file, with the reason.
+- **What must be seen stays the same.** The six conditions that go with it are in TASKS item 425. It is no pattern for other tests: the next half that can't be run on the tested file is a new question for you.
+- **Checked against:** `docs/engineering/QA.md`'s rules 1 and 3; items 615 and 622. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/engineering/QA.md`, with Alpha 2's list; TASKS item 425; the list of items without rows in `docs/requirements/README.md`.
+
+### Our own reader for font files, and an attorney before the first full release (item 628): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 628, answered | May we write our own font reader for Alpha 2 from these published descriptions now, and ask a lawyer before the first full release: "Yes, go ahead" (my recommendation) or "Ask a lawyer first"? | **"Yes, go ahead"** |
+
+- **What you were told first:** item 625 covers the font's file and its licence, and not the published papers that say how a font file is built.
+  - Microsoft's pages are offered for personal and non-commercial use. It isn't clear whether that limits software written with their help.
+  - Apple's older manual keeps all rights in what it describes. Nobody knows whether a patent still applies.
+  - If a lawyer says no later, that one part has to be written again, and copies that were published by then still hold it.
+  - Nobody who told you this is a lawyer.
+- **What it decides:** the reader may be written now, from those descriptions. The questions stay on the list for an attorney, and are due before the first full release.
+- **Two conditions, by the Founder session under item 615:**
+  1. The reader is a crate of its own behind a small interface, so that it can be replaced without touching the rest.
+  2. Its provenance entry lists each page that was read, with its address, its date and its terms. Nothing is copied: no text, no table as it stands, no sample code. Apple's manual is read only where Microsoft's pages leave a gap, and the entry names the gap.
+- **Checked against:** `CLAUDE.md` 7.13 §3, §4 and §51; items 597, 615, 616 and 625. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
+- **Where it is written:** this sheet; ADR-0024, when it lands; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 2 keeps its plan, with typing in it (item 629): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 629, answered | Should I keep typing in Alpha 2 […], or make it a smaller one with only the fixes […]? | **"Keep the plan"** |
+
+- **What you asked first:** when Alpha 2 will be ready. The Founder session answered with estimates. An estimate is no promise, and no alpha has a date in the project's plan, so the two times that the question named are left out here and stand in no public page.
+- **What it settles:** Alpha 2's scope stays as `docs/ALPHA_PLAN.md` has it, with typing in it. Item 622 stands: every test on Alpha 2's list has to pass.
+- **Checked against:** items 605, 621 and 622; `docs/ALPHA_PLAN.md`. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

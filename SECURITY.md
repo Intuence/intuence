@@ -1,6 +1,6 @@
 # Security policy
 
-Intuence Operating System is in early development. No version has been released, so there is no supported release: a report is read against the `main` branch.
+Intuence Operating System is in early development. No release is out yet, so none is supported. Alpha 1 is a development snapshot for testing. A report is read against the `main` branch.
 
 ## Reporting a vulnerability
 
@@ -32,7 +32,7 @@ The direct address is <https://github.com/vighnesha-os/intuence/security/advisor
 [`docs/engineering/THREAT_MODEL_SYSTEM.md`](docs/engineering/THREAT_MODEL_SYSTEM.md) names the attackers each edition defends against, which component answers for each, and what is accepted and not defended. A report is most useful when it shows a protection the threat model claims being broken.
 
 Two things are deliberate, and are not vulnerabilities:
-- **Test-only trust.** A loader built with the test trust store accepts a development key, and a developer-mode loader accepts an unsigned kernel. Each says so on its console, and neither ships.
+- **Test-only trust.** A development snapshot, build 0, accepts a key that anyone can sign with, and says so each time it starts. The alphas are such snapshots. No release may hold that key. A developer-mode loader accepts an unsigned kernel. It says so too, and is in no alpha and no release.
 - **Bench builds.** The loader's bench modes exist for test machines. They are never signed and never ship.
 
-A way to make a shipping build behave like either of those is a vulnerability.
+A way to make a release build behave like either of those is a vulnerability.

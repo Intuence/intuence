@@ -441,13 +441,20 @@ fn grep_words(lines: &[&str]) -> String {
         .join(" ")
 }
 
-/// `lines` as the strings of one `findstr /l`, which finds a line that has any of them.
+/// `lines` as the strings of one `findstr /l`, which finds a line that has any of them. More than one have `/i` before
+/// them: a search for several texts that heeds upper and lower case can miss a line that has the shorter of two that
+/// overlap. That is from general knowledge, and not from a trial (TASKS item 428).
 fn findstr_words(lines: &[&str]) -> String {
-    lines
+    let texts = lines
         .iter()
         .map(|line| format!("/c:\"{line}\""))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    if lines.len() > 1 {
+        format!("/i {texts}")
+    } else {
+        texts
+    }
 }
 
 /// One point of a list, at most 78 columns wide.
@@ -1431,7 +1438,7 @@ goto stopped
         );
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
-            "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the memory map needs more page tables",
+            "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /i /c:\"intuence-kernel: the memory map needs more page tables",
             "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error\necho in its own code. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
         ];
         let mut rest = windows.as_str();
@@ -1459,7 +1466,7 @@ goto stopped
     fn the_quiet_rows_say_the_last_line_the_system_wrote_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         for part in [
-            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its\necho record, intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try again:\necho each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
+            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /i /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its\necho record, intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try again:\necho each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
             "\n:never_started\necho It ended before The System had started: QEMU's firmware never\necho started it. Nothing new came for 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please keep intuence-log.txt and report it, with your\necho QEMU's version, %version%. START-HERE.txt says how.\ngoto told_early\n",
             "\n:no_record\necho It ended before The System had finished: it wrote no record in\necho 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\n:told_early\n",
         ] {
@@ -1508,7 +1515,7 @@ goto stopped
         );
         let findstr: Vec<String> = all.iter().map(|line| format!("/c:\"{line}\"")).collect();
         assert!(
-            batch.contains(&format!("\"%system%\\findstr.exe\" /l {} intuence-log.txt >nul 2>nul && set /a since+=1 >nul\n", findstr.join(" "))),
+            batch.contains(&format!("\"%system%\\findstr.exe\" /l /i {} intuence-log.txt >nul 2>nul && set /a since+=1 >nul\n", findstr.join(" "))),
             "{batch}"
         );
         for (file, words) in [
@@ -1542,6 +1549,78 @@ goto stopped
                 .matches("while [ -z \"$stopping\" ] && kill -0 $machine")
                 .count(),
             1
+        );
+    }
+
+    /// TASKS item 428: every `findstr` of `start.cmd` that looks for more than one text as it is has `/i`, for the reason at
+    /// [`findstr_words`]. Each search names its texts by `/c:`, since `findstr` takes any other apart at its spaces, and that
+    /// would be several texts as well.
+    fn several_texts_are_looked_for_in_any_case(script: &str) -> Result<(), String> {
+        let mut several = 0;
+        for line in code(script) {
+            let mut searches = line.split("findstr.exe\"").skip(1);
+            let Some(search) = searches.next() else {
+                continue;
+            };
+            if searches.next().is_some() {
+                return Err(format!("two searches on one line: {line}"));
+            }
+            let (flags, _) = search
+                .split_once(" /c:")
+                .ok_or_else(|| format!("a search whose text has no /c: {line}"))?;
+            let has = |flag: &str| flags.split(' ').any(|one| one == flag);
+            if has("/l") && search.matches(" /c:").count() > 1 {
+                several += 1;
+                if !has("/i") {
+                    return Err(format!(
+                        "a search for several texts heeds upper and lower case: {line}"
+                    ));
+                }
+            }
+        }
+        if several == 0 {
+            return Err("no search for several texts was found".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_looks_for_several_texts_in_any_case() {
+        holds_and_catches(
+            several_texts_are_looked_for_in_any_case,
+            &[
+                (
+                    "the question before QEMU's words",
+                    planted(
+                        " /l /i /c:\"intuence-boot: \" /c:",
+                        " /l /c:\"intuence-boot: \" /c:",
+                    ),
+                ),
+                (
+                    "the last line of ours",
+                    planted(" /b /l /i /c:", " /b /l /c:"),
+                ),
+                (
+                    "a new search for two texts",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\n\"%system%\\findstr.exe\" /l /c:\"one\" /c:\"one more\" intuence-log.txt >nul\n",
+                    ),
+                ),
+                (
+                    "a text that is taken apart at its spaces",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\n\"%system%\\findstr.exe\" /l \"one more\" intuence-log.txt >nul\n",
+                    ),
+                ),
+            ],
+        );
+        // One text needs none, and a list has it once, before its texts.
+        assert_eq!(findstr_words(&["one"]), "/c:\"one\"");
+        assert_eq!(
+            findstr_words(&["one", "one more"]),
+            "/i /c:\"one\" /c:\"one more\""
         );
     }
 
@@ -2028,7 +2107,7 @@ goto stopped
         }
         let stops = &texts().stops;
         let rows = format!(
-            "\n\"%system%\\findstr.exe\" /l /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\n:said_by_qemu\necho(\n",
+            "\n\"%system%\\findstr.exe\" /l /i /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\n:said_by_qemu\necho(\n",
             stops.loader_prefix, stops.kernel_prefix
         );
         if script.matches(&rows).count() != 1 {
@@ -2059,8 +2138,8 @@ goto stopped
                 (
                     "a question for a line's beginning alone",
                     planted(
-                        "findstr.exe\" /l /c:\"intuence-boot: \" /c:",
-                        "findstr.exe\" /b /l /c:\"intuence-boot: \" /c:",
+                        "findstr.exe\" /l /i /c:\"intuence-boot: \" /c:",
+                        "findstr.exe\" /b /l /i /c:\"intuence-boot: \" /c:",
                     ),
                 ),
                 (

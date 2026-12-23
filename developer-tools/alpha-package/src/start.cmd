@@ -231,7 +231,8 @@ if "%ended%"=="0" goto finished
 echo(
 rem A program in the machine can cause lines among QEMU's words, so they count as its own (SF-47). None has run where the
 rem record has no line of the system's or its loader's, and only then are QEMU's words said here.
-"%system%\findstr.exe" /l /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
+rem It has /i, as every search here for more than one text has: one that heeds upper and lower case can miss a line.
+"%system%\findstr.exe" /l /i /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
 echo QEMU stopped with an error. It said:
 type run\qemu-said.txt
 goto said_by_qemu
@@ -481,7 +482,7 @@ for %%f in (@LOG@) do set "size=%%~zf"
 if not defined size goto no_record
 if "%size%"=="0" goto no_record
 set "last="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /i /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
 if not defined last goto never_started
 echo It ended before @NAME@ had finished: nothing new came in its
 echo record, @LOG@, for @QUIET_WORDS@, so the start file ended it.

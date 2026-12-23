@@ -18,11 +18,13 @@
 //!   122 minutes against a rule of 120) until TASKS item 154. Together they run every harness and
 //!   every control once, each control on all its harnesses, as the whole run does: a control's
 //!   harnesses are all in its file's package, which the gate checks.
-//! - **`cargo xtask kani --job <name>`** runs one CI job's: the harnesses of the proof files
-//!   whose [`ProofFile::job`] it is, and each control on them. CI runs one job for each (the
-//!   ruling Q6 on TASKS item 154): each package's, but `intuence-frame`'s, split by proof file.
-//!   Together they too run everything once; each job lies within one package, and the host test
-//!   `the_jobs_run_everything_once`, part of `check`, requires each control in one job.
+//! - **`cargo xtask kani --job <name>`** runs one CI job's: the harnesses that [`ProofFile::jobs`]
+//!   gives it, and each control on them. CI runs one job for each (the ruling Q6 on TASKS item
+//!   154): each package's, but `intuence-frame`'s, split by proof file, and its frame allocator's
+//!   file shared by two (TASKS item 436). Together they too run everything once; each job lies
+//!   within one package, and the host test `the_jobs_run_everything_once`, part of `check`,
+//!   requires each control in one job. Each job runs the gate below first, so a harness that no
+//!   job lists stops every job before its first proof.
 //! - **`cargo xtask kani --harness <name>`** runs one harness and the controls that name it: what
 //!   writing a harness needs on the development machine, in a turn.
 //! - **`--list`**, after nothing, `--package <name>` or `--job <name>`, prints what that run
@@ -38,9 +40,10 @@
 //!   define and the controls name agree, each harness has a control, each control's text is in
 //!   its file exactly once, the word `kani` appears outside xtask and the proof files only in
 //!   the parents' `#[cfg(kani)]` before `mod proofs;` and in the string literals of the files
-//!   [`STRING_KANI`] lists, each proof file forbids `unsafe`, the CI job installs this version,
-//!   its matrix lists exactly the jobs of [`PROOF_FILES`] and one step runs one of them for each
-//!   CI job, and each control's harnesses are in its own package.
+//!   [`STRING_KANI`] lists, each proof file forbids `unsafe`, the CI job installs this version and
+//!   is the text of [`KANI_JOB`], whose matrix lists exactly the jobs of [`PROOF_FILES`], each
+//!   harness of a file that jobs share is in one of their lists, and each control's harnesses are
+//!   in its own package and in one job.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -70,13 +73,62 @@ struct ProofFile {
     module: &'static str,
     /// The file that declares it, with `#[cfg(kani)] mod proofs;`.
     parent: &'static str,
-    /// The CI job that runs it: one for each package, but `intuence-frame`'s, which runs one for
+    /// The CI jobs that run it: one for each package, but `intuence-frame`'s, which runs one for
     /// each of its proof files (the coordinating session's ruling Q6 on TASKS item 154, after
-    /// that item put the package's job near 120 minutes on an EPYC 7763).
-    job: &'static str,
+    /// that item put the package's job near 120 minutes on an EPYC 7763), and two for the frame
+    /// allocator's file (TASKS item 436, after its one job ended at 116 minutes in a run where
+    /// every other job had ended by about 56).
+    jobs: Jobs,
     /// Arguments `cargo kani` takes for this file's harnesses and their controls, beyond those
     /// every run takes ([`cargo_kani`]).
     kani_args: &'static [&'static str],
+}
+
+impl ProofFile {
+    /// The own name, inside this file, of the harness Kani names `name`: by its module's path,
+    /// `::`, and that name ([`harness_names`]). None, if it is not in this file's module.
+    fn own_name<'n>(&self, name: &'n str) -> Option<&'n str> {
+        name.strip_prefix(self.module)?.strip_prefix("::")
+    }
+}
+
+/// The CI jobs that run one proof file's harnesses.
+enum Jobs {
+    /// One job runs the whole file.
+    Whole(&'static str),
+    /// Several jobs share the file (TASKS item 436). Each share is written out, so that a new
+    /// harness is in none until someone puts it into one: the gate refuses it till then
+    /// ([`share_problems`]).
+    Shared(&'static [Share]),
+}
+
+/// One job's share of a proof file.
+struct Share {
+    job: &'static str,
+    /// Its harnesses, each by its own name inside the file.
+    harnesses: &'static [&'static str],
+}
+
+impl Jobs {
+    /// The jobs' names, in order.
+    fn names(&self) -> Vec<&'static str> {
+        match self {
+            Self::Whole(job) => vec![*job],
+            Self::Shared(shares) => shares.iter().map(|share| share.job).collect(),
+        }
+    }
+
+    /// The job that runs the harness `name`, its own name inside the file. None, if the file is
+    /// shared and no share holds it.
+    fn of(&self, name: &str) -> Option<&'static str> {
+        match self {
+            Self::Whole(job) => Some(*job),
+            Self::Shared(shares) => shares
+                .iter()
+                .find(|share| share.harnesses.contains(&name))
+                .map(|share| share.job),
+        }
+    }
 }
 
 /// Every file of harnesses.
@@ -86,7 +138,37 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "framekernel/frame/src/frames/proofs.rs",
         module: "frames::proofs",
         parent: "framekernel/frame/src/frames.rs",
-        job: "intuence-frame-frames",
+        // TASKS item 436: making an allocator, and single frames; then runs of frames, and taking
+        // memory over. In CI job 158058040191 the harnesses and controls of the two took about 59
+        // and 54 of its 113 minutes. A control's harnesses must stay in one share.
+        jobs: Jobs::Shared(&[
+            Share {
+                job: "intuence-frame-single-frames",
+                harnesses: &[
+                    "new_frees_exactly_the_owned_frames",
+                    "new_refuses_a_bitmap_too_small",
+                    "new_refuses_more_than_eight_ranges",
+                    "allocate_hands_out_a_free_frame",
+                    "allocate_hands_out_a_free_frame_one_word",
+                    "two_hand_outs_never_overlap",
+                    "free_takes_back_only_what_was_handed_out",
+                    "free_takes_back_only_what_was_handed_out_one_word",
+                    "allocatable_names_exactly_the_owned_frames",
+                    "claim_takes_only_a_free_frame",
+                    "claim_takes_only_a_free_frame_one_word",
+                ],
+            },
+            Share {
+                job: "intuence-frame-runs-and-reclaim",
+                harnesses: &[
+                    "allocate_run_hands_out_a_free_aligned_run",
+                    "free_run_is_all_or_nothing",
+                    "reclaim_takes_over_exactly_its_kind",
+                    "reclaim_except_takes_over_all_but_what_it_keeps",
+                    "reclaim_except_keeps_no_more_than_it_holds",
+                ],
+            },
+        ]),
         kani_args: &[],
     },
     ProofFile {
@@ -94,7 +176,7 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "framekernel/frame/src/heap/proofs.rs",
         module: "heap::proofs",
         parent: "framekernel/frame/src/heap.rs",
-        job: "intuence-frame-heap",
+        jobs: Jobs::Whole("intuence-frame-heap"),
         kani_args: &[],
     },
     // TASKS item 143, step 3: one entry per parent module (the coordinating session's ruling of
@@ -104,7 +186,7 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "runtime/vnbf/format/src/proofs.rs",
         module: "proofs",
         parent: "runtime/vnbf/format/src/lib.rs",
-        job: "vnbf-format",
+        jobs: Jobs::Whole("vnbf-format"),
         kani_args: &[],
     },
     ProofFile {
@@ -112,7 +194,7 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "runtime/vnbf/format/src/image/proofs.rs",
         module: "image::proofs",
         parent: "runtime/vnbf/format/src/image.rs",
-        job: "vnbf-format",
+        jobs: Jobs::Whole("vnbf-format"),
         kani_args: &[],
     },
     // TASKS item 143, step 4: capability validation, the kernel's two host-built checks.
@@ -121,7 +203,7 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "framekernel/src/handles/proofs.rs",
         module: "handles::proofs",
         parent: "framekernel/src/handles.rs",
-        job: "framekernel",
+        jobs: Jobs::Whole("framekernel"),
         kani_args: &[],
     },
     ProofFile {
@@ -129,7 +211,7 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "framekernel/src/mapping/proofs.rs",
         module: "mapping::proofs",
         parent: "framekernel/src/mapping.rs",
-        job: "framekernel",
+        jobs: Jobs::Whole("framekernel"),
         kani_args: &[],
     },
     // TASKS item 156: the page-table entries and the address-space builder. Reachability checks
@@ -140,7 +222,7 @@ const PROOF_FILES: &[ProofFile] = &[
         file: "framekernel/paging/src/proofs.rs",
         module: "proofs",
         parent: "framekernel/paging/src/lib.rs",
-        job: "intuence-paging",
+        jobs: Jobs::Whole("intuence-paging"),
         kani_args: &["--no-assertion-reach-checks"],
     },
 ];
@@ -2090,13 +2172,13 @@ fn apply(control: &Control, dir: &Path) -> Result<Vec<(PathBuf, String)>> {
 /// Which proofs a run takes: all of them, one harness, one package's, or one CI job's. CI ran one
 /// job for each package of [`PROOF_FILES`] from the coordinating session's ruling of 2026-11-27,
 /// after the one job passed 120 minutes, and since its ruling Q6 on TASKS item 154 runs one for
-/// each [`ProofFile::job`].
+/// each of the [`ProofFile::jobs`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Choice<'a> {
     All,
     Harness(&'a str),
     Package(&'a str),
-    /// One CI job's proof files ([`ProofFile::job`]).
+    /// One CI job's harnesses ([`ProofFile::jobs`]).
     Job(&'a str),
 }
 
@@ -2112,22 +2194,18 @@ impl Choice<'_> {
     }
 }
 
-/// The CI job of the harness `name` of `package`: that of the proof file whose module holds it.
-/// A harness is named by its module's path, `::`, and its own name ([`harness_names`]).
+/// The CI job of the harness `name` of `package`: the one that the proof file whose module holds
+/// it gives it. None, if no proof file holds it, or if jobs share the file and none lists it.
 fn job_of(package: &str, name: &str) -> Option<&'static str> {
-    proof_file_of(package, name).map(|p| p.job)
+    let proof = proof_file_of(package, name)?;
+    proof.jobs.of(proof.own_name(name)?)
 }
 
 /// The proof file of [`PROOF_FILES`] whose module holds the harness `name` of `package`.
 fn proof_file_of(package: &str, name: &str) -> Option<&'static ProofFile> {
     PROOF_FILES
         .iter()
-        .filter(|p| {
-            p.package == package
-                && name
-                    .strip_prefix(p.module)
-                    .is_some_and(|rest| rest.starts_with("::"))
-        })
+        .filter(|p| p.package == package && p.own_name(name).is_some())
         .max_by_key(|p| p.module.len())
 }
 
@@ -2186,7 +2264,7 @@ fn check_choice(all: &[(&'static str, String)], choice: Choice<'_>) -> Result {
         Choice::Package(package) => Err(format!(
             "kani: no proof file is in package {package} (PROOF_FILES)"
         )),
-        Choice::Job(job) if PROOF_FILES.iter().any(|p| p.job == job) => Ok(()),
+        Choice::Job(job) if proof_jobs().contains(&job) => Ok(()),
         Choice::Job(job) => Err(format!("kani: no proof file is in job {job} (PROOF_FILES)")),
     }
 }
@@ -2444,9 +2522,11 @@ pub(crate) fn gate() -> Result {
     let workflow = fs::read_to_string(root.join(WORKFLOW)).unwrap_or_default();
     problems.extend(workflow_problems(&workflow));
     problems.extend(control_package_problems(&defined));
+    problems.extend(share_problems(&defined));
+    problems.extend(control_job_problems(&defined, &job_of));
     if problems.is_empty() {
         println!(
-            "xtask: kani-gate: {} harnesses in {} proof files, {} controls, each harness controlled and each control in its own package; CI's matrix lists the {} jobs; `kani` only on the proof modules' declarations and in the string literals of the {} files STRING_KANI lists, in a module declared only `#[cfg(test)]`",
+            "xtask: kani-gate: {} harnesses in {} proof files, {} controls, each harness controlled and in one job, and each control in its own package and in one job; CI's job is the text the gate knows, and its matrix lists the {} jobs; `kani` only on the proof modules' declarations and in the string literals of the {} files STRING_KANI lists, in a module declared only `#[cfg(test)]`",
             names.len(),
             PROOF_FILES.len(),
             CONTROLS.len(),
@@ -2475,31 +2555,118 @@ fn proof_packages() -> Vec<&'static str> {
 /// The jobs of [`PROOF_FILES`], each once, in the order the list first names them: CI's jobs.
 fn proof_jobs() -> Vec<&'static str> {
     let mut jobs = Vec::new();
-    for proof in PROOF_FILES {
-        if !jobs.contains(&proof.job) {
-            jobs.push(proof.job);
+    for job in PROOF_FILES.iter().flat_map(|p| p.jobs.names()) {
+        if !jobs.contains(&job) {
+            jobs.push(job);
         }
     }
     jobs
 }
 
-/// What the CI job `kani` must hold, each once: Kani installed by [`INSTALL_SCRIPT`], a matrix
-/// that lists exactly [`proof_jobs`], in that order, and the run of one job for each.
+/// The CI job `kani`, line by line, without its comments and its empty lines, and with `JOBS`
+/// where its matrix lists [`proof_jobs`]. The gate compares the whole job with this text, line by
+/// line and in order, so that a line nobody thought of is refused like any other (TASKS item
+/// 436). A change to the job, a pinned action's new version included, is made here too.
+const KANI_JOB: &str = "  kani:
+    name: Kani's proofs and controls (${{ matrix.job }})
+    needs: changes
+    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [JOBS]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Install Kani
+        run: bash .github/ci/install-kani.sh
+      - name: Check that the system's time is there
+        run: test -x /usr/bin/time || { bash .github/ci/apt-ubuntu.sh update && bash .github/ci/apt-ubuntu.sh install -y time; }
+      - run: cargo --locked xtask kani --job ${{ matrix.job }}
+      - name: Keep Kani's reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kani-reports-${{ matrix.job }}
+          path: target/xtask/kani
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+";
+
+/// The line the job `kani` begins with.
+const KANI_JOB_KEY: &str = "  kani:";
+
+/// Whether [`KANI_JOB`] must hold a line of the workflow's job: every one but an empty line, or
+/// one of spaces alone, and a comment on a line of its own. Such a comment may hold printable
+/// ASCII only, so that it can hold nothing but a comment. Leaving these lines out is right only
+/// while no `run:` of this job is a block of several lines: inside such a block they belong to the
+/// script.
+fn line_counts(line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
+    let printable = |b: u8| (b' '..=b'~').contains(&b);
+    !(line.is_empty() || (line.starts_with('#') && line.bytes().all(printable)))
+}
+
+/// The next job's key, or a key of the file: two spaces or none, and then a letter. Only that ends
+/// the job. Every other line that counts belongs to it, and so must be one that the gate knows.
+fn next_key(line: &str) -> bool {
+    line.strip_prefix("  ")
+        .unwrap_or(line)
+        .starts_with(|c: char| c.is_ascii_alphabetic())
+}
+
+/// The lines of the workflow's job `kani` that count ([`line_counts`]): from its key, below the
+/// line `jobs:`, to the next key ([`next_key`]). This rests on two others: `merge-rule-gate` holds
+/// `jobs:` and each job's key to one plain form, each once, and the test
+/// `ci_runs_on_pull_requests_and_main_alone_and_reads_only` (fuzz.rs) holds the workflow's own
+/// keys.
+fn kani_job_lines(workflow: &str) -> Vec<&str> {
+    let mut lines = workflow
+        .lines()
+        .skip_while(|l| *l != "jobs:")
+        .filter(|l| line_counts(l))
+        .skip_while(|l| *l != KANI_JOB_KEY);
+    let mut job: Vec<&str> = lines.next().into_iter().collect();
+    job.extend(lines.take_while(|l| !next_key(l)));
+    job
+}
+
+/// The workflow holds the job `kani` once and exactly as [`KANI_JOB`] gives it, and no other step
+/// runs the proofs. The workflow's top-level keys and its environment, which reach every job, are
+/// held by the test `ci_runs_on_pull_requests_and_main_alone_and_reads_only` (fuzz.rs).
 fn workflow_problems(workflow: &str) -> Vec<String> {
-    let lines = [
-        format!("        run: bash {INSTALL_SCRIPT}\n"),
-        format!("        job: [{}]\n", proof_jobs().join(", ")),
-        "      - run: cargo --locked xtask kani --job ${{ matrix.job }}\n".to_owned(),
-    ];
     let mut problems = Vec::new();
-    for line in &lines {
-        let found = workflow.matches(line.as_str()).count();
-        if found != 1 {
-            problems.push(format!(
-                "{WORKFLOW}: the job `kani` must hold `{}` once, as PROOF_FILES gives it; found it {found} times",
-                line.trim()
-            ));
-        }
+    let jobs = workflow.lines().filter(|l| *l == KANI_JOB_KEY).count();
+    if jobs != 1 {
+        problems.push(format!("{WORKFLOW}: one job is `kani`; found {jobs}"));
+    }
+    let wanted = KANI_JOB.replace("JOBS", &proof_jobs().join(", "));
+    let wanted: Vec<&str> = wanted.lines().collect();
+    let found = kani_job_lines(workflow);
+    if found != wanted {
+        let same = found
+            .iter()
+            .zip(&wanted)
+            .take_while(|(f, w)| f == w)
+            .count();
+        let shown = |line: Option<&&str>| match line {
+            Some(line) => format!("{line:?}"),
+            None => "its end".to_owned(),
+        };
+        problems.push(format!(
+            "{WORKFLOW}: the job `kani` is not the text of KANI_JOB with the jobs of PROOF_FILES: found {} where that has {}",
+            shown(found.get(same)),
+            shown(wanted.get(same))
+        ));
     }
     let runs = workflow
         .lines()
@@ -2537,6 +2704,83 @@ fn control_package_problems(defined: &[(&'static str, String)]) -> Vec<String> {
                     control.name, control.file
                 ));
             }
+        }
+    }
+    problems
+}
+
+/// Problems with the proof files that jobs share: [`file_share_problems`] of each, against the
+/// harnesses `defined`.
+fn share_problems(defined: &[(&'static str, String)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for proof in PROOF_FILES {
+        if let Jobs::Shared(shares) = &proof.jobs {
+            let harnesses: Vec<&str> = defined
+                .iter()
+                .filter(|(package, _)| *package == proof.package)
+                .filter_map(|(_, name)| proof.own_name(name))
+                .collect();
+            problems.extend(file_share_problems(proof.file, shares, &harnesses));
+        }
+    }
+    problems
+}
+
+/// Each of `file`'s `harnesses` is in the share of exactly one job, so that the jobs together run
+/// every one of them once; and a share names only harnesses the file defines, so that a harness
+/// that is renamed or removed is renamed or removed there too.
+fn file_share_problems(file: &str, shares: &[Share], harnesses: &[&str]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for harness in harnesses {
+        let jobs: Vec<&str> = shares
+            .iter()
+            .filter(|share| share.harnesses.contains(harness))
+            .map(|share| share.job)
+            .collect();
+        if jobs.is_empty() {
+            problems.push(format!(
+                "{file}: the harness {harness} is in no job's share, so no CI job would run it (PROOF_FILES)"
+            ));
+        } else if jobs.len() > 1 {
+            problems.push(format!(
+                "{file}: the harness {harness} is in the shares of {} (PROOF_FILES)",
+                jobs.join(" and ")
+            ));
+        }
+    }
+    for share in shares {
+        for name in share.harnesses {
+            if !harnesses.contains(name) {
+                problems.push(format!(
+                    "{file}: the share of {} names {name}, which the file does not define (PROOF_FILES)",
+                    share.job
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Each control's harnesses must all be in one CI job, as `job` gives each harness's: a job runs
+/// a control on its own harnesses alone, so one whose harnesses lay in two would run in both, on
+/// a part of them in each.
+fn control_job_problems(
+    defined: &[(&'static str, String)],
+    job: &dyn Fn(&str, &str) -> Option<&'static str>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for control in CONTROLS {
+        let jobs: BTreeSet<&str> = defined
+            .iter()
+            .filter(|(_, name)| control.harnesses.contains(&name.as_str()))
+            .filter_map(|(package, name)| job(package, name))
+            .collect();
+        if jobs.len() > 1 {
+            problems.push(format!(
+                "control {}: its harnesses are in the jobs {}, and must be in one (PROOF_FILES)",
+                control.name,
+                jobs.into_iter().collect::<Vec<_>>().join(" and ")
+            ));
         }
     }
     problems
@@ -3502,10 +3746,11 @@ warning: trailing semicolon in macro used in expression position
         assert_eq!(kani_args_of("intuence-frame", &[]), Ok(&[][..]));
     }
 
-    /// CI's jobs, one for each [`ProofFile::job`] (the coordinating session's ruling Q6 on
-    /// TASKS item 154), run together every harness and every control exactly once, each control
-    /// on all of its harnesses, and the whole run runs the same. So do the packages' runs, one
-    /// for each package, as CI ran from the ruling of 2026-11-27.
+    /// CI's jobs, one for each of the [`ProofFile::jobs`] (the coordinating session's ruling Q6
+    /// on TASKS item 154; the frame allocator's file is shared by two since TASKS item 436), run
+    /// together every harness and every control exactly once, each control on all of its
+    /// harnesses, and the whole run runs the same. So do the packages' runs, one for each
+    /// package, as CI ran from the ruling of 2026-11-27.
     #[test]
     fn the_jobs_run_everything_once() {
         let all = defined(&repo_root()).unwrap();
@@ -3518,7 +3763,10 @@ warning: trailing semicolon in macro used in expression position
         // Each job's harnesses are those of its proof files, and of one package.
         for job in proof_jobs() {
             let (h, _) = selection(&all, Choice::Job(job));
-            let files: Vec<&ProofFile> = PROOF_FILES.iter().filter(|p| p.job == job).collect();
+            let files: Vec<&ProofFile> = PROOF_FILES
+                .iter()
+                .filter(|p| p.jobs.names().contains(&job))
+                .collect();
             assert!(h.iter().all(|(p, n)| {
                 files
                     .iter()
@@ -3531,7 +3779,14 @@ warning: trailing semicolon in macro used in expression position
                 "intuence-frame",
                 "frames::proofs::reclaim_takes_over_exactly_its_kind"
             ),
-            Some("intuence-frame-frames")
+            Some("intuence-frame-runs-and-reclaim")
+        );
+        assert_eq!(
+            job_of(
+                "intuence-frame",
+                "frames::proofs::two_hand_outs_never_overlap"
+            ),
+            Some("intuence-frame-single-frames")
         );
         assert_eq!(
             job_of("vnbf-format", "image::proofs::check_padding_is_exact"),
@@ -3539,6 +3794,71 @@ warning: trailing semicolon in macro used in expression position
         );
         assert_eq!(job_of("intuence-frame", "proofs::x"), None);
         assert_eq!(job_of("intuence-frame", "frames::proofsx::y"), None);
+        // A harness of the shared file that no share lists has no job.
+        assert_eq!(job_of("intuence-frame", "frames::proofs::x"), None);
+    }
+
+    /// A file's harnesses `x`, `y` and `z`, shared by the jobs `one` and `two` as given.
+    fn shared(one: &'static [&'static str], two: &'static [&'static str]) -> Vec<String> {
+        let share = |job, harnesses| Share { job, harnesses };
+        file_share_problems(
+            "proofs.rs",
+            &[share("one", one), share("two", two)],
+            &["x", "y", "z"],
+        )
+    }
+
+    /// The tree's shared file is shared whole. A harness in no job's share, one in two shares,
+    /// and a share's name that the file does not define are refused (TASKS item 436).
+    #[test]
+    fn a_shared_file_has_each_harness_in_one_share() {
+        let all = defined(&repo_root()).unwrap();
+        assert_eq!(share_problems(&all), Vec::<String>::new());
+        // A harness the tree's shares do not list, as a new one is until it is put into one.
+        let mut more = all.clone();
+        more.push(("intuence-frame", "frames::proofs::a_new_one".to_owned()));
+        assert_eq!(
+            share_problems(&more),
+            [
+                "framekernel/frame/src/frames/proofs.rs: the harness a_new_one is in no job's share, so no CI job would run it (PROOF_FILES)"
+            ]
+        );
+        assert_eq!(shared(&["x", "y"], &["z"]), Vec::<String>::new());
+        assert_eq!(
+            shared(&["x"], &["z"]),
+            [
+                "proofs.rs: the harness y is in no job's share, so no CI job would run it (PROOF_FILES)"
+            ]
+        );
+        assert_eq!(
+            shared(&["x", "y"], &["y", "z"]),
+            ["proofs.rs: the harness y is in the shares of one and two (PROOF_FILES)"]
+        );
+        assert_eq!(
+            shared(&["x", "y"], &["z", "zz"]),
+            ["proofs.rs: the share of two names zz, which the file does not define (PROOF_FILES)"]
+        );
+    }
+
+    /// The tree's controls each lie in one job. One of whose harnesses another job runs is
+    /// refused (TASKS item 436).
+    #[test]
+    fn a_control_lies_in_one_job() {
+        let all = defined(&repo_root()).unwrap();
+        assert_eq!(control_job_problems(&all, &job_of), Vec::<String>::new());
+        let moved = |package: &str, name: &str| {
+            if name == "frames::proofs::two_hand_outs_never_overlap" {
+                Some("intuence-frame-runs-and-reclaim")
+            } else {
+                job_of(package, name)
+            }
+        };
+        assert_eq!(
+            control_job_problems(&all, &moved),
+            [
+                "control allocate-does-not-mark: its harnesses are in the jobs intuence-frame-runs-and-reclaim and intuence-frame-single-frames, and must be in one (PROOF_FILES)"
+            ]
+        );
     }
 
     /// `parts`, run one after another, run every harness of `all` and every control exactly
@@ -3599,6 +3919,82 @@ warning: trailing semicolon in macro used in expression position
         assert!(check_choice(&all, Choice::Package("framekernel")).is_ok());
         assert!(check_choice(&all, Choice::Job("intuence-frame")).is_err());
         assert!(check_choice(&all, Choice::Job("intuence-frame-heap")).is_ok());
+        assert!(check_choice(&all, Choice::Job("intuence-frame-single-frames")).is_ok());
+        assert!(check_choice(&all, Choice::Job("intuence-frame-runs-and-reclaim")).is_ok());
+        // The job the two share the proofs of since TASKS item 436.
+        assert!(check_choice(&all, Choice::Job("intuence-frame-frames")).is_err());
+    }
+
+    /// Any other line in the workflow's job `kani` is refused, whichever it is, and so are its own
+    /// lines in another order. A change of its comments is not (TASKS item 436). Each edit is made
+    /// to the tree's own workflow.
+    #[test]
+    fn the_job_is_the_text_the_gate_knows() {
+        assert!(KANI_JOB.contains(&format!("        run: bash {INSTALL_SCRIPT}\n")));
+        let workflow = fs::read_to_string(repo_root().join(WORKFLOW)).unwrap();
+        assert_eq!(workflow_problems(&workflow), Vec::<String>::new());
+        let matrix = format!("        job: [{}]\n", proof_jobs().join(", "));
+        let run = "      - run: cargo --locked xtask kani --job ${{ matrix.job }}\n";
+        let after = |line: &str, more: &str| {
+            assert_eq!(workflow.matches(line).count(), 1, "{line}");
+            workflow.replace(line, &format!("{line}{more}"))
+        };
+        let defaults = "    defaults:\n      run:\n        shell: bash -c true {0}\n";
+        let (before, behind) = workflow.split_once(run).unwrap();
+        // The step that keeps the reports may fail unseen. That line of it, moved up to the step
+        // that runs the proofs.
+        let unseen = "        continue-on-error: true\n";
+        let moved = format!("{before}{run}{unseen}{}", behind.replacen(unseen, "", 1));
+        assert_eq!(moved.len(), workflow.len());
+        // Below the job's last line, one more line, and then a key of the job.
+        let last = "        run: bash .github/ci/checkout-unchanged.sh\n";
+        let longer = behind.replacen(last, &format!("{last}  # \u{e9}\n{defaults}"), 1);
+        assert!(longer.len() > behind.len());
+        let longer = format!("{before}{run}{longer}");
+        // The job as the text of the workflow's name, and the real one, whose key is written
+        // another way, without its proofs.
+        let copy = KANI_JOB.replace("JOBS", &proof_jobs().join(", "));
+        let name = workflow.lines().find(|l| l.starts_with("name: ")).unwrap();
+        let copied = workflow
+            .replace(&format!("\n{KANI_JOB_KEY}\n"), "\n  \"kani\":\n")
+            .replace(run, "")
+            .replacen(&format!("\n{name}\n"), &format!("\nname: |\n{copy}"), 1);
+        assert!(copied.contains(&copy));
+        let refused = [
+            // The matrix: one job taken out of it, or added to it, below its line.
+            after(
+                &matrix,
+                "        exclude:\n          - job: intuence-paging\n",
+            ),
+            after(
+                &matrix,
+                "        include:\n          - job: intuence-paging\n",
+            ),
+            // The step that runs the proofs: skipped, failing unseen, or run another way.
+            after(run, "        if: false\n"),
+            after(run, "        continue-on-error: true\n"),
+            after(run, "        shell: bash -c true {0}\n"),
+            workflow.replace(run, &run.replace('\n', " || true\n")),
+            // The job itself.
+            after(&matrix, "    continue-on-error: true\n"),
+            after(&matrix, defaults),
+            // A comment with a character that is not printable ASCII.
+            after(run, "      # A comment.\r        if: false\n"),
+            // A line of spaces and a no-break space.
+            after(run, "          \u{a0}\n"),
+            // The same lines in another order, a key behind the job's last line, and a copy.
+            moved,
+            longer,
+            copied,
+        ];
+        for (n, edited) in refused.iter().enumerate() {
+            assert_ne!(edited, &workflow, "edit {n} did not change the file");
+            let problems = workflow_problems(edited);
+            assert_eq!(problems.len(), 1, "edit {n}: {problems:?}");
+            assert!(problems[0].contains("is not the text of KANI_JOB"));
+        }
+        let commented = after(run, "\n      # Another comment.\n");
+        assert_eq!(workflow_problems(&commented), Vec::<String>::new());
     }
 
     /// The tree's workflow and controls pass; a matrix that leaves a job out or names the old
@@ -3611,17 +4007,27 @@ warning: trailing semicolon in macro used in expression position
         assert_eq!(
             proof_jobs(),
             [
-                "intuence-frame-frames",
+                "intuence-frame-single-frames",
+                "intuence-frame-runs-and-reclaim",
                 "intuence-frame-heap",
                 "vnbf-format",
                 "framekernel",
                 "intuence-paging"
             ]
         );
-        let line = "        job: [intuence-frame-frames, intuence-frame-heap, vnbf-format, framekernel, intuence-paging]\n";
+        let line = "        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging]\n";
+        // Either half of the frame allocator's proofs left out.
+        for half in [
+            "intuence-frame-single-frames, ",
+            "intuence-frame-runs-and-reclaim, ",
+        ] {
+            let without = workflow.replace(line, &line.replace(half, ""));
+            assert_ne!(without, workflow);
+            assert_eq!(workflow_problems(&without).len(), 1);
+        }
         let short = workflow.replace(
             line,
-            "        job: [intuence-frame-frames, vnbf-format, framekernel, intuence-paging]\n",
+            "        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, vnbf-format, framekernel, intuence-paging]\n",
         );
         assert_eq!(workflow_problems(&short).len(), 1);
         let old = workflow.replace(

@@ -78,6 +78,24 @@ Three more rows lean on the same or another closed address:
 | F9 | GitHub Actions | The `D:` drive of Windows images moves to ReFS from 2026-11-30 (runner-images issue 15315). The project's Windows jobs passed on 2026-12-04 and 2026-12-05; whether those runs were already on ReFS was not checked. Three other announcements do not touch the labels the workflows name: `windows-2025-vs2026` deprecation from 2026-12-01 (15373), `ubuntu-latest` moving to 26.04 (14748), macOS 15 images (15456) | W26, 2026-12-05; `gh run view` of the project's runs | Document and observed CI result |
 | F10 | RFC 8878 | Updated by RFC 9659 (September 2024), which turns its window-size limit into a requirement for HTTP's content coding. Not new, but not in the records. VNBF's use of Zstandard is not HTTP, so it looks outside the project's use; that reading is for Architects to confirm | W15, 2026-12-05 | Document; the applicability is an inference |
 
+**Correction to F7 and F8, added 2026-12-23.** F7 is right that AMD-SB-3055 names no Ryzen product. But AMD's Ryzen bulletin of the same day, AMD-SB-4018, does list Ryzen products for the same CVE-2026-0004. F8 had it as not read. It was read on 2026-12-23, in its only version (2026-11-10), at `https://www.amd.com/en/resources/product-security/bulletin/amd-sb-4018.html`. Its rows for the three 400 series are:
+
+| Product | CVE | Firmware package | Date |
+|---|---|---|---|
+| Ryzen AI 400, desktop | CVE-2026-0004 | ComboAM5PI_1.3.0.1d | 2026-08-17 |
+| Ryzen AI 400 | CVE-2026-0004 | GorgonPI-FP8_1.0.0.2e | 2026-07-29 |
+| Ryzen AI 400 | CVE-2026-14968 | GorgonPI-FP8_1.0.0.2e | 2026-07-29 |
+| Ryzen AI 400 | CVE-2026-14968 | StrixKrackanPI-FP8_1.1.0.0h | 2026-08-19 |
+| Ryzen AI Max 400 | CVE-2026-0004 and CVE-2026-14968 | GorgonHalo PI FP11_1.0.0.0b | 2026-08-19 |
+
+- **CVE-2026-14968** is a weakness in EDK II, and AMD marks it as not its own.
+- **Every product the bulletin lists for CVE-2026-0004** is in `2026-12-05-amd-sb-3055-tsa.md`, section 7.
+- **A fault in an earlier reading.** The first reading of this page that day lost the product's name wherever one cell spans several rows. The sweep's note of 2026-12-23, kept outside the repository, therefore said that some rows had no readable fix. That came from the reading, not from AMD's page.
+- **EPYC 8005, which F7 names: its dates.**
+  - AMD's blog of 2026-02-25 says it would be announced at MWC Barcelona, held from 2 to 5 March 2026 (`https://www.amd.com/en/blogs/2026/amd-at-mwc-barcelona-2026.html`).
+  - AMD's page for one model, the EPYC 8535P, gives a launch date of 2026-05-19 and the platform SP6 (`https://www.amd.com/en/products/processors/server/epyc/8005-series/amd-epyc-8535p.html`). No other model's page was opened.
+  - That EPYC 8004 uses the same socket comes only from a web search's summary. No page was read for it.
+
 ### 2.2 Unchanged
 
 Unicode 18.0.0. TPM 2.0 Library Version 185 (March 2026). TUF v1.0.37. The psABI's `master` at `e1ce0983` (2025-03-12). The NVMe 2.4 set, released 2026-08-04. USB4 v2.0 (the download is still the November 2025 file). USB PD Revision 3.3 Version 1.0. Vulkan 1.4 (newest tag `v1.4.370`). IEEE 802.11be, active, published 2025-07-22. RFC 8032 and 8949, neither obsoleted nor updated. Intel's SDM at -093 (files dated 2026-09-24). AMD's APM: Volume 2 at 3.46 and Volume 3 at 3.39 (2026-10-28), as the records cite; the combined Volumes 1 to 5 at 4.11 (2026-10-29).

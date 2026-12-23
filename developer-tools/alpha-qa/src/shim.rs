@@ -7,7 +7,7 @@
 //! - gives QEMU a monitor on a Unix socket in the tool's temporary folder in place of `-monitor
 //!   none`, never a TCP port (H1);
 //! - makes the one change its group asks for: a device taken away, another processor, less
-//!   memory, another screen, a disk of the tool's, no window, or a made-up version;
+//!   memory, another screen, a disk of the tool's, no keyboard, no window, or a made-up version;
 //! - never lets QEMU fill the screen: a command line that asks for `full-screen=on` gets
 //!   `-display none`, whatever its settings say, so no start of this tool fills the screen;
 //! - and becomes the real QEMU, keeping its process number, so the number it recorded is QEMU's.
@@ -46,6 +46,8 @@ pub enum Change {
     Screen(u32, u32),
     /// Gives the NVMe drive this file.
     Disk(PathBuf),
+    /// Takes the keyboard's controller away, `i8042=off` (K19).
+    NoKeyboard,
     /// Answers `--version` with this version.
     Version(String),
 }
@@ -61,6 +63,7 @@ impl Change {
             Self::Memory(mib) => format!("memory {mib}"),
             Self::Screen(w, h) => format!("screen {w} {h}"),
             Self::Disk(path) => format!("disk {}", path.display()),
+            Self::NoKeyboard => "no-keyboard".to_owned(),
             Self::Version(v) => format!("version {v}"),
         }
     }
@@ -84,6 +87,7 @@ impl Change {
                 Self::Screen(number(w)?, number(h)?)
             }
             ("disk", path) if !path.is_empty() => Self::Disk(PathBuf::from(path)),
+            ("no-keyboard", "") => Self::NoKeyboard,
             ("version", v) if !v.is_empty() => Self::Version(v.to_owned()),
             _ => return error(format!("stand-in: no change {line:?}")),
         })
@@ -279,6 +283,22 @@ pub fn rewrite(args: &[String], socket: &Path, change: &Change) -> Result<Vec<St
                 .ok_or_else(|| Error("stand-in: no drive nvme0".into()))?
                 + 1;
             out[at] = with_option(&out[at], "file=", &path.display().to_string());
+        }
+        Change::NoKeyboard => {
+            let missing = || Error("stand-in: no -machine".into());
+            let at = value_of(&out, "-machine").ok_or_else(missing)?;
+            let machine = out.get(at).ok_or_else(missing)?;
+            // Without a keyboard to take away, a start would show nothing that an ordinary one does
+            // not. Alpha 1's start file has none.
+            out[at] = match option(machine, "i8042=").as_deref() {
+                None => format!("{machine},i8042=off"),
+                Some("on") => with_option(machine, "i8042=", "off"),
+                Some(other) => {
+                    return error(format!(
+                        "stand-in: the machine has i8042={other} already: no keyboard to take away"
+                    ));
+                }
+            };
         }
     }
     Ok(out)
@@ -503,6 +523,33 @@ mod tests {
     }
 
     #[test]
+    fn takes_the_keyboard_away_only_where_there_is_one() {
+        let made = |machine: &str| {
+            let given = line(&QEMU.replace("-machine q35", machine));
+            rewrite(&given, Path::new("/t/m.sock"), &Change::NoKeyboard)
+        };
+        // With QEMU's own choice, which is a keyboard, and with one that was asked for.
+        for (machine, without) in [
+            ("-machine q35", "-machine q35,i8042=off"),
+            (
+                "-machine q35,accel=kvm,kernel-irqchip=split",
+                "-machine q35,accel=kvm,kernel-irqchip=split,i8042=off",
+            ),
+            (
+                "-machine q35,i8042=on,accel=kvm",
+                "-machine q35,i8042=off,accel=kvm",
+            ),
+        ] {
+            let out = made(machine).unwrap().join(" ");
+            assert!(out.starts_with(&format!("{without} -cpu max ")), "{out}");
+        }
+        // Alpha 1's start file, and a machine that is not named at all.
+        let refused = made("-machine q35,i8042=off").unwrap_err();
+        assert!(refused.0.contains("no keyboard to take away"), "{refused}");
+        assert!(made("-M q35").unwrap_err().0.contains("no -machine"));
+    }
+
+    #[test]
     fn settings_read_back() {
         let settings = Settings {
             real: "/opt/q/bin/qemu-system-x86_64".into(),
@@ -520,6 +567,7 @@ mod tests {
             Change::Cpu("Westmere".into()),
             Change::Memory(64),
             Change::Disk("/t/b.img".into()),
+            Change::NoKeyboard,
             Change::Version("8.2.2".into()),
         ] {
             assert_eq!(Change::from_line(&change.to_line()).unwrap(), change);

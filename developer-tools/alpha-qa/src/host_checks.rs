@@ -82,6 +82,18 @@ pub fn elsewhere(arguments: &[String], folder: &Path) -> Vec<String> {
     found
 }
 
+/// How many of QEMU's `arguments` are its option `-boot`, which it also takes with two dashes (J14 to
+/// J16). With `-boot menu=on` and a waiting time the firmware waits for a key, and one that a person
+/// presses then opens the firmware's own menu and settings, in place of our start. Its value is not given
+/// back, since it can name a picture in the person's folder.
+#[must_use]
+pub fn boot_options(arguments: &[String]) -> usize {
+    arguments
+        .iter()
+        .filter(|argument| matches!(argument.as_str(), "-boot" | "--boot"))
+        .count()
+}
+
 /// Whether `path`, taken from `folder`, is there and lies outside it.
 fn leads_out(folder: &Path, path: &Path) -> bool {
     let (Ok(top), Ok(real)) = (folder.canonicalize(), folder.join(path).canonicalize()) else {
@@ -477,6 +489,17 @@ mod tests {
 
     fn owned(words: &[&str]) -> Vec<String> {
         words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
+    fn an_option_that_makes_the_firmware_wait_is_counted() {
+        // The start file's own words have "boot" in them, as a drive's name, a folder and an index.
+        assert_eq!(boot_options(&owned(&GIVEN)), 0);
+        for option in ["-boot", "--boot"] {
+            let mut given = owned(&GIVEN);
+            given.extend(owned(&[option, "menu=on,splash-time=20000"]));
+            assert_eq!(boot_options(&given), 1, "{option}");
+        }
     }
 
     #[test]

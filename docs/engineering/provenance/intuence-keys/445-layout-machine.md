@@ -29,5 +29,5 @@ The layout with an accent that waits is made up and stands in the tests alone. N
 **An earlier form was refused by `cargo xtask check`.** It wrote each character straight into its place among the words, with
 `encode_utf8`, which stops the program if the place is too short. That place was always as long as the character, since its
 end was computed from `len_utf8` two lines above. So no key could have set it off. But the compiler can't show that, and
-such a call isn't in our libraries. Now the character is written into four bytes of its own first, and copied from there.
+our libraries may hold no such call. Now the character is written into four bytes of its own first, and copied from there.
 With the old lines planted again, the look at the compiled library named the call.

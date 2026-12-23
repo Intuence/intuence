@@ -26,7 +26,7 @@ Three facts found while writing this:
 
 ### I1. Keys reach a program only through `system.core`, from a kernel object, with a right given at the program's start
 
-*2026-12-23: by Amendment 2, a program is lent neither the display nor the keyboard again in a boot in which the chord took one of them back from it.*
+*2026-12-23: by Amendment 2, a program is lent neither the display nor the keyboard again in a boot in which the chord took one of them back from it. By ADR-0021's Amendment 2, the place that starts one signed program after the checks lends the keyboard too, beside the boot proof.*
 
 Typed input is a kernel interface, not a service domain (R260-3 (a)). The kernel owns the keyboard's controller, its interrupt and its decoder, as it owns the display (ADR-0021 G1). A program reads key events through a call in `system.core` (ADR-0011 N1) on a **keyboard handle**. There is no other door (§48). So typed input does not come before Diagnostics, the first service domain (ADR-0011 N14 step 4).
 

@@ -533,6 +533,12 @@ These tests need a keyboard and a pointer: ADR-0014 S3 has the GUI take input fr
 |---|---|
 | A21-Am1 | The framebuffer mapped write-combining (ADR-0021 Amendment 1) |
 
+**Seven more rows placed here (items 440 and 615, 2026-12-23).** ADR-0021 Amendment 2, to be built by TASKS items 246 to 248, 313, 420, 427 and 444; in no exit test, and they change none.
+
+| Rows | Subject |
+|---|---|
+| A21-P1 to A21-P7 | The screen and the keyboard for one signed program after the checks: where it is started, its file as a counted check, what is done before the verdict, what it may hold, what the record says, what a stop's report shows, and the way out (ADR-0021 Amendment 2) |
+
 **An aim for the controls' tests (owner item 457, 2026-12-03).** WCAG 2.2 at level AA, read for software with W3C's WCAG2ICT. It changes no exit test, and no conformance is claimed before it is tested.
 
 ## M9. Installable operating system

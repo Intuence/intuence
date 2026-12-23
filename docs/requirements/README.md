@@ -306,6 +306,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 624 | none | "Yes, post it", the owner's answer in the Founder session on 2026-12-23: Alpha 1's announcement goes into the project's Discussions and is pinned there. How the project speaks outside, which no row carries. |
 | 626 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-23: one named tool isn't counted in the coverage measurement. How the project tests, which no row carries. TASKS item 416. |
 | 627 | none | "Yes, count it", the owner's answer in the Founder session on 2026-12-23: for Alpha 2 alone, the small-screen half of test D9 counts as passed on a file built for it. TASKS item 425. |
+| 629 | none | "Keep the plan", the owner's answer in the Founder session on 2026-12-23 to whether Alpha 2 keeps typing or becomes a smaller one with only the fixes. A decision on the order of work, which no row carries. |
 
 ## Scope changes
 

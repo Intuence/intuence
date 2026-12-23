@@ -533,6 +533,13 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
   once in a start. The switch, the tick, the wake-up and the entry of a system call don't change.
 - **Migration.** None. Both calls are new, in a minor of `system.kernel` that no release has carried.
 
+**Two more notes of 2026-12-23 to K1 and K9, for the first Loader Service** (owner items 440 and 615, decided by the Founder session; TASKS items 246 and 247).
+
+- **K1, which program the first Loader Service starts.** It is built with the content digest (VNBF §4.5) of the one program that it may make ready. It compares that with the digest in the image's header before it reads anything else of the image. The boot loader has shown by then that the header's digest is the image's own. Another program ends the service with a number of its own. This holds for the Loader Service that the boot starts. The one that starts installed programs asks a service which they are, and that is decided with it.
+- **K1, the end of the wait.** When the kernel stops waiting for a launcher in the form `Ready`, for whatever reason, it takes the place for the ready child, filled or empty. After that the launcher doesn't hold the right any more. A start that comes later is undone and returns `access_denied`, and so does `process_create`. This changes one sentence of the notes above: the place is empty, then filled or not, then taken, and never filled again.
+  - One call in the kernel does it, with two answers: a child, or none. So no way out of the wait can forget it.
+  - Its control in K9: the wait ends with the place empty, and the launcher then starts a child. It gets `access_denied`, and what the child took is back. The planted fault leaves the place open. The race goes into the Loom model.
+
 **Alternatives.**
 - K4 (6) left to the Loader Service's conduct: then the kernel's rule in (5) would stop a launcher from changing the child's address space, and not from writing its memory.
 - The Loader Service holds `cit.grant` and checks signatures itself. That is a change to VNBF §8.2, and it gives the service that reads untrusted images the power to list any root.

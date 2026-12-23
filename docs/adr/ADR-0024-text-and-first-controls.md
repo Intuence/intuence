@@ -343,6 +343,13 @@ Key events go in, and words come out. Today's `to_char` gives one character or n
 - **What it adds to a start:** before the last line, only the reading and checking of its file, if that is done before the checks. For the chosen font that is about 22 ms by T2 (g)'s sums, against the 36 to 42 seconds that the test guide gives for an alpha's start on QEMU's software processor, on GitHub's machines. After the last line it adds starting the program and drawing its first screen, which nobody has measured, and then the time that a person spends in it. Row CL85 gets both figures.
 - **If it ends by a fault,** the result page comes back all the same and says that the program ended early. Those words are owed.
 
+*Addition of 2026-12-23, decided by the Founder session under items 440 and 615:*
+
+- **When keys were lost** (bit 0 of an event's `flags`, ADR-0022 I7), the status line says: "Some keys did not arrive. The rest of what you typed is here." **If the page is full, it says the first sentence alone,** because a full page takes no more, and the second would not be true. The line goes away with the first key that was pressed at least two seconds after it was drawn, by the times of the keys themselves. So keys that were already waiting do not take it away before anybody could read it. Two seconds is a first figure (A).
+- **The number pad types** its digits, its full stop and its signs. Num Lock counts as on when the program starts, and its key switches it. Shift changes nothing on the pad. If a digit or the full stop of the pad is pressed while Num Lock is off, nothing is typed, and the status line says: "The number pad is off. Num Lock turns it on." It goes away with the next key that does something else. The page itself does not speak of the pad.
+- **A Mac has no key with that name (C).** Its "clear" key may be the one: Apple's documentation treats the two as one key, and QEMU's manual does not say what its window passes on (looked up on 2026-12-23). A person presses it at the early sitting. If it arrives as Num Lock, the line becomes: "The number pad is off. Num Lock turns it on; on a Mac, the clear key."
+- **The status line shows one thing at a time,** in this order: the question after Esc, lost keys, the full page, the number pad. A line that had to wait comes back if it is still true.
+
 ### T13. What programs may rely on, and from when (question 6)
 
 - **Until the first public SDK, nothing.** Only the project's own programs use these libraries, all are built together in one release, and any part can still change. This needs no exception: ADR-0011 Amendment 4, T5, has a class for modules that only the release's own programs use, with no promise across releases, and inside one process a plain Rust interface serves it.

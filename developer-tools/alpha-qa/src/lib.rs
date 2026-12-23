@@ -62,6 +62,12 @@ pub mod status;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod system;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod typed_numbers;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod typed_search;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod typed_settle;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod window;
 
 /// The product's name, in full wherever it is printed (owner item 522).

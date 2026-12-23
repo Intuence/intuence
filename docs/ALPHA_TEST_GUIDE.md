@@ -205,6 +205,8 @@ In each case, close other programs and start it again first, even where the last
 - **To remove it,** delete the folder and the ZIP file. It wrote nothing outside that folder.
 - **QEMU stays until you remove it.** If you do not need it for anything else, use `brew uninstall qemu` on a Mac, or `sudo apt remove qemu-system-x86 qemu-system-gui ovmf` on Ubuntu. On Windows, uninstall it in Settings, under Apps.
 
+**If you start it with `--headless`, without a window, leave it with Ctrl and C, and not with Ctrl and `\`.** On a Mac, Ctrl and `\` was seen to end the start file and leave QEMU running where you can't see it, and Linux should do the same. If that happens, end `qemu-system-x86_64` in Activity Monitor, or in your system's list of processes, before you start the package again. Alpha 2 is to mend this.
+
 **What it does on your computer:** it installs nothing, downloads nothing and sends nothing. The system in the window sees none of your disks, and its network ends inside QEMU.
 
 ## Report a fault

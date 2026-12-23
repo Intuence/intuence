@@ -126,6 +126,7 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 
 - On a slow computer, three checks can end as "not measured": scheduler weights, wait timing and CPU accounting. The start says so, and it never counts as a pass (item 411).
 - With only 64 MiB of memory, a start on QEMU 11.2.0 stops early, and its message doesn't say that memory was the reason. The start file gives 512 MiB, and says so if somebody has changed that (item 424).
+- Without a window, Ctrl and `\` ends the start file and leaves QEMU running unseen. That was seen on a Mac, and Linux should do the same (item 424).
 
 ## Alpha 2: you type, and a program shows it
 

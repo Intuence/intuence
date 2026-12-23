@@ -20,6 +20,9 @@ pub const RESULT: &str = "alpha: RESULT: ";
 pub const PICTURE: &str = "alpha: the picture: ";
 /// The last line of a boot that finished.
 pub const LAST: &str = "intuence-kernel: M1 entry complete; halting";
+/// The parts of the computer that did not work, or were not tested, after [`KERNEL`]. The line is
+/// there only if there is such a part.
+pub const PARTS: &str = "alpha: did not work, or was not tested: ";
 /// What a program in ring 3 wrote, after [`KERNEL`]: the kernel prefixes each line of it so.
 pub const WRITTEN: &str = "user mode: write: ";
 /// The isolation example's result, after [`KERNEL`] and [`WRITTEN`] (D5).
@@ -172,6 +175,14 @@ impl Record {
     #[must_use]
     pub fn last_after(&self, prefix: &str) -> Option<&str> {
         self.kernel().filter_map(|line| after(line, prefix)).last()
+    }
+
+    /// The lines before the first [`LAST`], and those after it, or `None` if the boot did not write
+    /// it.
+    #[must_use]
+    pub fn around_last(&self) -> Option<(&[String], &[String])> {
+        let at = self.lines.iter().position(|line| line == LAST)?;
+        Some((&self.lines[..at], &self.lines[at + 1..]))
     }
 
     /// How many kernel lines begin with `prefix`, or have a program's line that does.
@@ -357,6 +368,24 @@ fn after<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_is_parted_at_the_boots_first_last_line() {
+        let text = |after: &str| format!("a\r\n{LAST}\r\n{after}");
+        let of = |text: &str| {
+            let record = Record::parse(text.as_bytes());
+            let (before, after) = record.around_last()?;
+            Some((before.join("|"), after.join("|")))
+        };
+        let parted = |after: &str| Some(("a".to_owned(), after.to_owned()));
+        assert_eq!(of(&text("")), parted(""));
+        assert_eq!(of(&text("b\r\nc\r\n")), parted("b|c"));
+        // A second one is a line like any other.
+        assert_eq!(of(&text(LAST)), parted(LAST));
+        // A line that only holds the words is not that line.
+        assert_eq!(of(&format!("a\n{LAST} no\n")), None);
+        assert_eq!(of(""), None);
+    }
 
     #[test]
     fn an_example_s_result_is_read_from_what_its_program_wrote() {

@@ -11,12 +11,14 @@ use crate::letters::{Letters, Screen};
 use crate::options::{Group, Options, Run, USAGE};
 use crate::plant::{self, PLANTS};
 use crate::ppm;
+use crate::printed::Terminals;
 use crate::record::{self, Record};
 use crate::report::{Outcome, Report};
 use crate::screens::{self, Last, Screens};
 use crate::shim::{self, Change};
 use crate::start::{self, Answer, Ending, Hold, HoldFrom, Plan, Seen, Unpacked};
 use crate::start_file::Unsure;
+use crate::status::{self, End, Shown, Statuses};
 use crate::system::{self, Reach};
 use crate::{Error, PRODUCT, Result, error};
 
@@ -212,6 +214,10 @@ struct Context<'a> {
     baseline: Option<String>,
     /// Whether Control+C's signal reaches the starts of this run, checked once before them (T15).
     control_c: Reach,
+    /// Each start's status, held against the rule (TASKS item 428).
+    statuses: Statuses,
+    /// What each start printed, byte by byte (H4).
+    terminals: Terminals,
 }
 
 impl Context<'_> {
@@ -305,7 +311,20 @@ impl Context<'_> {
                 "is gone"
             }
         ))?;
+        self.hold(label, plan, &seen)?;
         Ok(seen)
+    }
+
+    /// Holds the start `label` against what is asked of every start, for the rows at the run's end:
+    /// its status against the rule, which the results say at once (TASKS item 428), and every byte
+    /// that it printed (H4).
+    fn hold(&mut self, label: &str, plan: &Plan, seen: &Seen) -> Result<()> {
+        let judged = status::judge(&Shown::of(plan, seen), End::of(seen, &self.control_c));
+        self.note(&format!("start {label}: {}", judged.words))?;
+        self.statuses.add(label, judged);
+        let input_ended = seen.answered.is_some() && matches!(plan.answer, Some(Answer::End));
+        self.terminals.add(label, &seen.printed, input_ended);
+        Ok(())
     }
 
     /// Keeps the pictures of the two pages that D1 and D3 name, and their text.
@@ -382,6 +401,8 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         hash: String::new(),
         baseline: None,
         control_c: system::control_c(),
+        statuses: Statuses::default(),
+        terminals: Terminals::default(),
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -432,6 +453,15 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
             Group::Faults => faults_group(&mut cx)?,
             Group::Compare => compare_group(&mut cx)?,
         }
+    }
+    for (test, outcome, seen) in cx.statuses.rows() {
+        cx.add(&test, outcome, seen)?;
+    }
+    if let Some(words) = cx.statuses.unseen() {
+        cx.note(&words)?;
+    }
+    if let Some((outcome, seen)) = cx.terminals.row() {
+        cx.add("H4", outcome, seen)?;
     }
     for (test, why) in FOR_A_PERSON {
         cx.add(test, Outcome::ForAPerson, *why)?;
@@ -613,7 +643,8 @@ fn start_group(
         ),
     )?;
     let asked = ["password", "sudo", "administrator"].iter().any(|w| {
-        first.terminal.to_ascii_lowercase().contains(w) && !first.terminal.contains("without sudo")
+        start::says(&first.terminal.to_ascii_lowercase(), w)
+            && !start::says(&first.terminal, "without sudo")
     });
     let listening =
         matches!(&first.sockets, Some(Ok(s)) if s.iter().any(|k| k.ends_with("LISTEN")));
@@ -702,7 +733,8 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     plan.stay = Duration::from_secs(3);
     let seen = cx.start(&at, &plan, "window-1")?;
     cx.keep(&seen, "window-1")?;
-    let said_window = seen.terminal.contains("It is running in its own window");
+    open_files(cx, &seen, "in a window")?;
+    let said_window = start::says(&seen.terminal, "It is running in its own window");
     cx.check(
         "B1, in a window",
         said_window && seen.first_page.is_some() && seen.last_page.is_some(),
@@ -804,16 +836,18 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             ended_words(&seen)
         ),
     )?;
-    // G4: the folder moved, started, then deleted.
+    // G4: the folder moved, started, then deleted. What this group's starts said, and their records,
+    // stay where they are: they are not in the package's folder.
     let moved = cx.folder("moved")?;
-    std::fs::rename(&at.top, &moved)?;
+    std::fs::create_dir(&moved)?;
     let folder = moved.join(
         at.folder
             .file_name()
             .ok_or_else(|| Error("no folder name".into()))?,
     );
+    std::fs::rename(&at.folder, &folder)?;
     let moved_at = Unpacked {
-        top: moved.clone(),
+        top: at.top.clone(),
         folder,
     };
     let seen = cx.start(&moved_at, &Plan::headless(), "g4")?;
@@ -845,11 +879,11 @@ fn machine_group(cx: &mut Context<'_>) -> Result<()> {
         plan.end_on_page_one = Some((0, Ending::Quit));
         plan.limit = Duration::from_secs(90);
         let seen = cx.start(&at, &plan, &format!("b3-{version}"))?;
-        let refused = seen.command_line.is_empty() && seen.terminal.contains("newer QEMU");
+        let refused = seen.command_line.is_empty() && start::says(&seen.terminal, "newer QEMU");
         let passed = if goes_on {
             seen.first_page.is_some()
         } else {
-            refused && seen.terminal.contains(version)
+            refused && start::says(&seen.terminal, version)
         };
         cx.check(
             &format!("B3, a QEMU that says it is {version}"),
@@ -880,7 +914,7 @@ fn machine_group(cx: &mut Context<'_>) -> Result<()> {
     let _ = std::fs::remove_dir_all(&fake);
     cx.check(
         "B4, as user 0",
-        seen.command_line.is_empty() && seen.terminal.contains("ordinary user"),
+        seen.command_line.is_empty() && start::says(&seen.terminal, "ordinary user"),
         format!(
             "with a made-up user number of 0: {}",
             last_words(&seen.terminal)
@@ -919,7 +953,7 @@ fn b2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         plan.sandbox = Some(profile);
         plan.limit = Duration::from_secs(30);
         let seen = cx.start(at, &plan, "b2-no-qemu")?;
-        let plain = seen.terminal.contains("no qemu-system-x86_64")
+        let plain = start::says(&seen.terminal, "no qemu-system-x86_64")
             && !seen.status.is_some_and(|s| s.success());
         cx.check(
             "B2, without QEMU",
@@ -947,7 +981,7 @@ fn b2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         plan.firmware = false;
         plan.limit = Duration::from_secs(30);
         let seen = cx.start(at, &plan, "b2-no-firmware")?;
-        let plain = seen.terminal.contains("UEFI firmware") && seen.command_line.is_empty();
+        let plain = start::says(&seen.terminal, "UEFI firmware") && seen.command_line.is_empty();
         cx.check(
             "B2, without its firmware",
             plain,
@@ -995,8 +1029,8 @@ fn b5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         std::fs::write(&file, &changed)?;
         let seen = cx.start(at, &plan, &format!("b5-{}", name.replace('/', "-")))?;
         std::fs::write(&file, &bytes)?;
-        let named = name == "MANIFEST.txt" || seen.terminal.contains(name);
-        if seen.command_line.is_empty() && seen.terminal.contains("damaged") && named {
+        let named = name == "MANIFEST.txt" || start::says(&seen.terminal, name);
+        if seen.command_line.is_empty() && start::says(&seen.terminal, "damaged") && named {
             refused += 1;
         } else {
             problems.push(format!("{name}: {}", last_words(&seen.terminal)));
@@ -1008,7 +1042,7 @@ fn b5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
     std::fs::remove_file(&kernel)?;
     let seen = cx.start(at, &plan, "b5-no-kernel")?;
     std::fs::write(&kernel, &bytes)?;
-    if !(seen.command_line.is_empty() && seen.terminal.contains("KERNEL.VNBF")) {
+    if !(seen.command_line.is_empty() && start::says(&seen.terminal, "KERNEL.VNBF")) {
         problems.push(format!(
             "the kernel taken away: {}",
             last_words(&seen.terminal)
@@ -1091,6 +1125,8 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
+    cx.hold("b6-a", &plan, &a)?;
+    cx.hold("b6-b", &plan, &b)?;
     let both = [&a, &b]
         .iter()
         .all(|s| s.record.finished() && s.record.result() == Some(baseline));
@@ -1137,14 +1173,19 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
         )
     });
     let (a, b) = (a?, b?);
-    cx.check(
+    cx.hold("b6-again", &plan, &a)?;
+    cx.hold("b6-second", &plan, &b)?;
+    let (outcome, seen) = b6_row(
+        &b.terminal,
+        !b.command_line.is_empty(),
+        a.start_sh,
+        a.qemu,
+        a.record.finished(),
+    );
+    cx.add(
         "B6, twice from one folder",
-        b.command_line.is_empty() && b.terminal.contains("already running") && a.record.finished(),
-        format!(
-            "the second: {}; the first: {}",
-            last_words(&b.terminal),
-            ended_words(&a)
-        ),
+        outcome,
+        format!("{seen}: {}", ended_words(&a)),
     )?;
     Ok(())
 }
@@ -1386,11 +1427,12 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             last_words(&seen.terminal)
         ),
     )?;
-    let says = |text: &str| {
+    let too_little = ["too little memory", "not enough memory", "more memory"];
+    // A line of the record and a row of the screen each stand by themselves. In the terminal a
+    // sentence may go on in the next row.
+    let holds = |text: &str| {
         let text = text.to_ascii_lowercase();
-        ["too little memory", "not enough memory", "more memory"]
-            .iter()
-            .any(|w| text.contains(w))
+        too_little.iter().any(|w| text.contains(w))
     };
     let names = |named: bool| {
         if named {
@@ -1407,9 +1449,10 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
                 "headless"
             };
             let seen = cx.start(at, &plan, &format!("e5-{mib}-{short}"))?;
-            let record = says(&seen.record.text());
-            let screen = seen.final_screen.as_ref().is_some_and(|s| says(&s.text()));
-            let terminal = says(&seen.terminal);
+            let record = holds(&seen.record.text());
+            let screen = seen.final_screen.as_ref().is_some_and(|s| holds(&s.text()));
+            let said = seen.terminal.to_ascii_lowercase();
+            let terminal = too_little.iter().any(|w| start::says(&said, w));
             cx.check_control_c(
                 &format!("E5, {mib} MiB, {way}"),
                 seen.interrupted,
@@ -2060,6 +2103,28 @@ fn record_checks(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
     )
 }
 
+/// H2's second half, a look that is not judged yet: what QEMU itself had open while page 1 was up.
+fn open_files(cx: &mut Context<'_>, seen: &Seen, how: &str) -> Result<()> {
+    // QEMU's own folder is the one above the folder of its program. On Linux that is /usr.
+    let program = cx.real.canonicalize()?;
+    let Some(program) = program.parent().and_then(Path::parent) else {
+        return error("QEMU's program lies in no folder of its own");
+    };
+    let words = match &seen.open_files {
+        Some(Ok(files)) => host_checks::where_they_lie(files, &seen.folder, program),
+        Some(Err(why)) => why.clone(),
+        None => "QEMU's process was never seen with page 1 up".to_owned(),
+    };
+    // A file's name can have a value of the person's in it, and then nothing of it is written.
+    let kinds = cx.personal.found_in(&words);
+    let words = if kinds.is_empty() {
+        words
+    } else {
+        format!("a name there has a {} in it", kinds.join(" and a "))
+    };
+    cx.note(&format!("H2, a look and not judged, {how}: {words}"))
+}
+
 /// H1 to H3 for one start.
 fn host_safety(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
     match &seen.sockets {
@@ -2079,49 +2144,23 @@ fn host_safety(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
             "QEMU's process was never seen with page 1 up",
         )?,
     }
-    let prefix = cx
-        .real
-        .parent()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf)
-        .unwrap_or_default();
-    let mut outside = Vec::new();
-    for arg in &seen.command_line {
-        for part in arg.split(',') {
-            let path = part
-                .strip_prefix("file=")
-                .or_else(|| part.strip_prefix("file:"))
-                .or_else(|| part.strip_prefix("tftp="))
-                .or_else(|| part.strip_prefix("fat:"));
-            if let Some(path) = path {
-                let p = Path::new(path.trim_start_matches("fat:"));
-                let inside = p.is_relative() && !path.contains("..")
-                    || p.starts_with(&prefix)
-                    || p.starts_with(&seen.folder);
-                if !inside {
-                    outside.push(path.to_owned());
-                }
-            }
-        }
-        if arg.starts_with("/dev/") || arg.contains("host=") {
-            outside.push(arg.clone());
-        }
-    }
-    cx.check(
-        "H2",
-        !seen.command_line.is_empty() && outside.is_empty(),
-        if outside.is_empty() {
-            format!(
-                "{} arguments; every file is the package's own, in its folder, or QEMU's firmware",
-                seen.command_line.len()
-            )
-        } else {
-            format!(
-                "outside the package's folder and QEMU's: {}",
-                outside.join(", ")
-            )
-        },
-    )?;
+    let outside = host_checks::elsewhere(&seen.command_line, &seen.folder);
+    let count = seen.command_line.len();
+    let (outcome, words) = if !outside.is_empty() {
+        let words = format!(
+            "{count} arguments; outside the package's folder: {}",
+            outside.join(", ")
+        );
+        (Outcome::Failed, words)
+    } else if count == 0 || seen.first_page.is_none() {
+        let why = "QEMU's arguments were not read, or page 1 never came";
+        (Outcome::NotRun, why.to_owned())
+    } else {
+        let words = format!("{count} arguments; every file is in the package's folder");
+        (Outcome::Passed, words)
+    };
+    cx.add("H2", outcome, words)?;
+    open_files(cx, seen, "without a window")?;
     let netdevs: Vec<&String> = seen
         .command_line
         .iter()
@@ -2172,7 +2211,7 @@ fn status_row(
     let report = last
         .as_ref()
         .is_some_and(|l| l.result.contains("Please report it."));
-    let named = seen.terminal.contains(word) && seen.record.kernel().any(|l| l.contains(word));
+    let named = start::says(&seen.terminal, word) && seen.record.kernel().any(|l| l.contains(word));
     cx.check(
         test,
         row.as_deref() == Some(words) && report && named,
@@ -2339,7 +2378,7 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
             String::new()
         },
         ended_words(seen),
-        if seen.terminal.contains("busy or slow") {
+        if start::says(&seen.terminal, "busy or slow") {
             "; the terminal says the computer was probably busy or slow"
         } else {
             ""
@@ -2521,7 +2560,8 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let mut plan = Plan::off_screen();
         plan.options = options.iter().map(|o| (*o).to_owned()).collect();
         let seen = cx.start(&at, &plan, &label(test))?;
-        let said = seen.terminal.contains(sentence) && seen.terminal.contains(&not_started);
+        let said =
+            start::says(&seen.terminal, sentence) && start::says(&seen.terminal, &not_started);
         cx.check(
             test,
             said && seen.qemu.is_none(),
@@ -2548,8 +2588,8 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let seen = cx.start(&at, &plan, &label(test))?;
         let lines = start::BEFORE_ENTER
             .iter()
-            .all(|l| seen.terminal.contains(l));
-        let stopped = seen.terminal.contains(&stopped_line);
+            .all(|l| start::says(&seen.terminal, l));
+        let stopped = start::says(&seen.terminal, &stopped_line);
         cx.check_control_c(
             test,
             seen.interrupted,
@@ -2603,9 +2643,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let asked_words = asked_words(asked);
         let left = left_words(&seen);
         if on_page_one {
-            let stopped = seen.terminal.lines().any(|l| l.trim() == "Stopped.")
-                && seen.terminal.contains("Did it end by itself")
-                && !seen.terminal.contains(&not_started);
+            let stopped = start::has_row(&seen.terminal, "Stopped.")
+                && start::says(&seen.terminal, "Did it end by itself")
+                && !start::says(&seen.terminal, &not_started);
             cx.check_control_c(
                 test,
                 seen.interrupted,
@@ -2728,7 +2768,7 @@ fn past_enter(screens: &Screens, seen: &Seen) -> PastEnter {
         result: seen
             .record
             .result()
-            .is_some_and(|r| seen.terminal.contains(r)),
+            .is_some_and(|r| start::says(&seen.terminal, r)),
     }
 }
 
@@ -2829,6 +2869,84 @@ fn ended_words(seen: &Seen) -> String {
         None if seen.timed_out => "it was stopped at its time limit, with no result".to_owned(),
         None => format!("no result; {}", last_words(&seen.terminal)),
     }
+}
+
+/// The two rows in which `start.sh` refuses a second start from one folder, each up to the number of
+/// the process that it names: the first start's `start.sh`, or its QEMU. Which one comes depends on
+/// how far the first start is (TASKS item 424).
+const ALREADY_RUNNING: &str = "It is already running from this folder, as process";
+const EARLIER_START: &str = "An earlier start still runs from this folder: QEMU, as process";
+
+/// B6's result for a second start from one folder, while the first runs there. `start.sh` must
+/// refuse it before QEMU runs, in one of its two rows, and name the process that the first start
+/// really has: `start_sh` or `qemu`, which this tool knows without `start.sh`'s word. `ran` says
+/// whether the second ran QEMU, and `finished` whether the first came to its end all the same.
+fn b6_row(
+    terminal: &str,
+    ran: bool,
+    start_sh: Option<u32>,
+    qemu: Option<u32>,
+    finished: bool,
+) -> (Outcome, String) {
+    let rows = [
+        (ALREADY_RUNNING, "start.sh", start_sh),
+        (EARLIER_START, "QEMU", qemu),
+    ];
+    let said: Vec<_> = rows
+        .into_iter()
+        .filter(|(row, ..)| start::says(terminal, row))
+        .collect();
+    let (outcome, second) = match said.as_slice() {
+        [] => (
+            Outcome::Failed,
+            format!(
+                "the second did not say that a start runs here, but \"{}\"",
+                last_words(terminal)
+            ),
+        ),
+        [(row, whose, real)] => match (start::number_after(terminal, row), *real) {
+            (None, _) => (
+                Outcome::Failed,
+                format!("the second said \"{row}\", and no number"),
+            ),
+            (Some(named), Some(real)) if named == real => (
+                Outcome::Passed,
+                format!("the second said \"{row} {named}\", the first's {whose}"),
+            ),
+            (Some(named), Some(real)) => (
+                Outcome::Failed,
+                format!(
+                    "the second said \"{row} {named}\", and the first's {whose} is process {real}"
+                ),
+            ),
+            (Some(named), None) => (
+                Outcome::NotRun,
+                format!(
+                    "the second said \"{row} {named}\", and this tool did not see the number of the first's {whose}"
+                ),
+            ),
+        },
+        _ => (
+            Outcome::Failed,
+            "the second gave both of its refusals".to_owned(),
+        ),
+    };
+    let beside = if ran {
+        "it ran QEMU beside the first"
+    } else {
+        "it ran no QEMU"
+    };
+    let first = if finished {
+        "the first finished"
+    } else {
+        "the first did not finish"
+    };
+    let outcome = if ran || !finished {
+        Outcome::Failed
+    } else {
+        outcome
+    };
+    (outcome, format!("{second}; {beside}; {first}"))
 }
 
 /// The last two lines a text has that are not empty.
@@ -2975,6 +3093,103 @@ fn panicked_on_page_two(last_page_seen: bool, record: &Record) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `start.sh`'s two refusals of a second start (TASKS item 424), with `n` as the number.
+    fn refusals(n: u32) -> [String; 2] {
+        [
+            format!(
+                "\nIt is already running from this folder, as process {n}. Close its window first.\n\
+                 If it is not running, delete the folder run and start this again.\n\n\
+                 Intuence Operating System was not started.\n"
+            ),
+            format!(
+                "\nAn earlier start still runs from this folder: QEMU, as process {n}.\n\
+                 If you see its window, close it. If you see none, type this line here,\n\
+                 and press Enter. It ends that QEMU and nothing else:\n  kill {n}\n\
+                 Then start this again.\n\nIntuence Operating System was not started.\n"
+            ),
+        ]
+    }
+
+    const START_SH: Option<u32> = Some(4711);
+    const QEMU: Option<u32> = Some(4722);
+
+    #[test]
+    fn b6_takes_either_refusal_with_the_running_ones_number() {
+        let (outcome, seen) = b6_row(&refusals(4711)[0], false, START_SH, QEMU, true);
+        assert_eq!(outcome, Outcome::Passed, "{seen}");
+        assert_eq!(
+            seen,
+            "the second said \"It is already running from this folder, as process 4711\", \
+             the first's start.sh; it ran no QEMU; the first finished"
+        );
+        let (outcome, seen) = b6_row(&refusals(4722)[1], false, START_SH, QEMU, true);
+        assert_eq!(outcome, Outcome::Passed, "{seen}");
+        assert_eq!(
+            seen,
+            "the second said \"An earlier start still runs from this folder: QEMU, as process \
+             4722\", the first's QEMU; it ran no QEMU; the first finished"
+        );
+        // Broken over rows, as TASKS item 391 may break it.
+        let broken = refusals(4722)[1].replace("QEMU, as process", "QEMU,\n  as process");
+        assert_eq!(
+            b6_row(&broken, false, START_SH, QEMU, true).0,
+            Outcome::Passed
+        );
+    }
+
+    #[test]
+    fn b6_fails_for_another_number_and_says_both() {
+        // Each row with the number that would be right in the other one, and with a third.
+        for (row, named, real) in [
+            (0, 4722, 4711),
+            (0, 99, 4711),
+            (1, 4711, 4722),
+            (1, 99, 4722),
+        ] {
+            let (outcome, seen) = b6_row(&refusals(named)[row], false, START_SH, QEMU, true);
+            assert_eq!(outcome, Outcome::Failed, "{seen}");
+            assert!(seen.contains(&format!("as process {named}\"")), "{seen}");
+            assert!(seen.contains(&format!("is process {real};")), "{seen}");
+        }
+    }
+
+    #[test]
+    fn b6_fails_without_one_refusal_that_names_a_process() {
+        let [one, two] = refusals(4722);
+        // `start.sh`'s third refusal: it could not tell what the process is.
+        let unsure = "An earlier start may still run from this folder, as process 4722.\n";
+        let none = two.replace("process 4722.", "process.");
+        for terminal in ["", unsure, &none, &format!("{one}{two}")] {
+            let (outcome, seen) = b6_row(terminal, false, START_SH, QEMU, true);
+            assert_eq!(outcome, Outcome::Failed, "{seen}");
+        }
+    }
+
+    #[test]
+    fn b6_fails_where_the_second_ran_qemu_or_the_first_did_not_finish() {
+        for right in [&refusals(4711)[0], &refusals(4722)[1]] {
+            for (ran, finished) in [(true, true), (false, false), (true, false)] {
+                let (outcome, seen) = b6_row(right, ran, START_SH, QEMU, finished);
+                assert_eq!(outcome, Outcome::Failed, "{seen}");
+                assert_eq!(seen.contains("it ran QEMU beside the first"), ran, "{seen}");
+                assert_eq!(seen.contains("the first finished"), finished, "{seen}");
+            }
+        }
+    }
+
+    #[test]
+    fn b6_is_not_run_where_the_running_ones_number_is_not_known() {
+        let right = &refusals(4722)[1];
+        let outcome =
+            |ran, start_sh, qemu, finished| b6_row(right, ran, start_sh, qemu, finished).0;
+        assert_eq!(outcome(false, START_SH, None, true), Outcome::NotRun);
+        // A fault that is seen all the same is still one.
+        assert_eq!(outcome(false, START_SH, None, false), Outcome::Failed);
+        assert_eq!(outcome(true, START_SH, None, true), Outcome::Failed);
+        // The other row's number is not needed.
+        assert_eq!(outcome(false, None, QEMU, true), Outcome::Passed);
+    }
 
     #[test]
     fn control_c_rows_are_not_run_only_where_it_cannot_reach() {

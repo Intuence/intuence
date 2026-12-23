@@ -34,6 +34,7 @@ pub mod letters;
 pub mod options;
 pub mod plant;
 pub mod ppm;
+pub mod printed;
 pub mod record;
 pub mod report;
 pub mod screens;
@@ -52,6 +53,8 @@ pub mod shim;
 pub mod start;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod start_file;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod status;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod system;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

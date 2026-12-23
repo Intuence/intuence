@@ -230,6 +230,51 @@ in the same way. A `kill` that cannot be started, or does not end within 5 s, le
 whether the signal went: the run then ends with that error, as for any other error of the tool's
 own while it watches a start, and the test is neither "not run" nor judged.
 
+### Each start's status
+
+`start.sh` ends with 0 only if there is a whole result, and it asks for no report and no new
+start. It ends with 130 exactly where it says "Stopped." and there is no result, and with 1 for
+everything else (TASKS item 428). The tool holds every start that it makes against that rule, in
+every group ([`src/status.rs`](src/status.rs)):
+
+- **What a start came to** is worked out from its record and its terminal alone. Only then is its
+  status looked at. A result counts only if the kernel wrote it before the boot's last line.
+- **A result that asks for nothing** is held against the record too: a verdict that reads,
+  nothing not measured, not checked or not run, no part that did not work, and the mark "expected
+  here" for each check that failed. If the record or the terminal says something else, no status
+  is right, and the start is FAILED.
+- **"Stopped." and 130 belong together.** The start file says it where somebody told it to stop:
+  Control and C, Control and \, any answer but Enter at a full screen's question, or the signals
+  HUP and TERM. If it says so and nobody told it, or beside a result, no status is right. If this
+  tool told it to stop before a result, and it doesn't say so, no status is right either.
+- **Three places say which results are good:** the kernel, the start files and this tool. A test
+  fails if one of them changes alone.
+- **Each start has a note** in the results, with its status beside the rule. **At the run's end**
+  each case that a start came to has a row, whose name begins with "S". It is FAILED if one
+  start's status is wrong, and names that start. A note names the cases that no start came to:
+  nothing is shown for those.
+- **A start that this tool had to end** has no status of its own. It is "not run", which is no
+  pass. So a start that has not ended at its limit is first ended as closing its window does.
+
+### The files that QEMU is given, and what a start prints
+
+- **H2: every file that the start file gives QEMU lies in the package's own folder**
+  (TASKS item 390). The tool keeps no list of the options that take a file. It parts each argument
+  at `,`, `=`, `:` and `"`. H2 is FAILED if a part begins with `/` or `~`, goes through `..`, or
+  leads out of the folder by a link, or if an argument has `host=` in it. The result names the
+  option and the file's name, never its folder and never an address. Alpha 1's file fails H2: it
+  gives QEMU the firmware from QEMU's own folder.
+- **What QEMU itself has open** while page 1 is up stands in a note, and is not judged yet. The
+  note counts the files by place, from `lsof`, and names only those that lie in none of the places
+  it knows, without their folders. If one of the person's own values is in such a name, no name is
+  written.
+- **H4: a start prints printable ASCII and line ends, and nothing else**
+  ([`src/printed.rs`](src/printed.rs)). It is one row at the run's end, for every start of every
+  group. A CR counts as a line's end only right before the LF. A start that printed nothing fails
+  too. The result gives the first other byte's place and number, never the byte itself. In a
+  terminal of its own, a Mac prints `^D` and two backspaces where a test ends the input. Those two
+  alone are allowed, and in that test alone.
+
 ## The groups
 
 | Group | Tests |
@@ -237,12 +282,15 @@ own while it watches a start, and the test is neither "not run" nor judged.
 | `file` | A1 (against the `.lines.txt` file beside the package, if there is one), A3, A5 |
 | `start` | One headless start: B1 and B4 without a window, E8, E9, H1 to H3, and its pages where a reading falls on them. Three starts in a window kept off the screen: C1 to C3, D1 to D5 each, G1. Then G2 and F3 |
 | `window` | B1 in a window, D7 at the window's first size, F1 ended from outside, F2 both ways, G3, G4 |
-| `machine` | B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5. E3, and E5 with `--headless`, end by themselves since TASKS items 22 and 338, and are judged as they come. A start that has not ended at its limit is ended as a person ends it, and its terminal is read: E3 and E5 with `--headless` by Control+C's signal, E5 in a window through QEMU's monitor. E4 ends by itself about 3 s after the kernel's SMAP stop line, which comes first (TASKS item 374). Its 180 s stay as the upper bound, longer than the start file's own 2 minutes without a new line in the record; its terminal's last words are quoted and not judged (TASKS item 375) |
+| `machine` | B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5. B6's second start from one folder may be refused in either of `start.sh`'s two rows, which name its own process or QEMU's. The row says which one came, and the number in it must be the one that this tool knows from the first start (TASKS items 424 and 425). E3, and E5 with `--headless`, end by themselves since TASKS items 22 and 338, and are judged as they come. A start that has not ended at its limit is ended as a person ends it, and its terminal is read: E3 and E5 with `--headless` by Control+C's signal, E5 in a window through QEMU's monitor. E4 ends by itself about 3 s after the kernel's SMAP stop line, which comes first (TASKS item 374). Its 180 s stay as the upper bound, longer than the start file's own 2 minutes without a new line in the record; its terminal's last words are quoted and not judged (TASKS item 375) |
 | `long` | D6: the last page watched for ten minutes, with QEMU's window kept off the screen |
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise |
 | `fullscreen` | A start that fills a Mac's screen (item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
+
+A test that looks for a sentence in a start's terminal finds it also where the start file breaks it
+over several rows, but never across a blank line.
 
 ## The plants
 

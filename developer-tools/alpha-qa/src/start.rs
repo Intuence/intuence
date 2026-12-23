@@ -13,6 +13,7 @@ use crate::leftover::Note;
 use crate::letters::{Letters, Screen};
 use crate::monitor::Monitor;
 use crate::ppm::Image;
+use crate::printed;
 use crate::record::Record;
 use crate::screens::{self, Kind};
 use crate::shim::{self, Change, Settings};
@@ -143,7 +144,8 @@ pub struct Plan {
     /// How a start that stays on its last page is ended once it has been watched for `stay`.
     pub leave: Ending,
     /// How a start that is still running at its limit is ended first, as a person would end it,
-    /// before its group is ended. `None` ends the group at once.
+    /// before its group is ended: by closing QEMU's window, unless a plan says otherwise, so that
+    /// its status is the start file's own (TASKS item 428). `None` ends the group at once.
     pub at_limit: Option<Ending>,
 }
 
@@ -167,7 +169,7 @@ impl Plan {
             hold: None,
             answer: None,
             leave: Ending::Quit,
-            at_limit: None,
+            at_limit: Some(Ending::Quit),
         }
     }
 
@@ -233,7 +235,9 @@ pub struct Seen {
     pub status: Option<ExitStatus>,
     /// Whether it was stopped at its limit.
     pub timed_out: bool,
-    /// What the start file wrote to its terminal.
+    /// Every byte in the start's terminal, as it stands there (H4). Empty if it could not be read.
+    pub printed: Vec<u8>,
+    /// The same as text ([`printed::text`]), which every other test reads.
     pub terminal: String,
     /// The record.
     pub record: Record,
@@ -241,6 +245,9 @@ pub struct Seen {
     pub command_line: Vec<String>,
     /// QEMU's process number.
     pub qemu: Option<u32>,
+    /// `start.sh`'s own process number, which this tool knows from starting it. `None` where
+    /// another program stood between the two: a sandbox, or a terminal of its own.
+    pub start_sh: Option<u32>,
     /// What stood on the screen before page 1, one line each.
     pub before: Vec<String>,
     /// From the start until page 1 was first read (C1).
@@ -283,6 +290,8 @@ pub struct Seen {
     pub qemu_left: bool,
     /// QEMU's internet sockets while page 1 was up, from `lsof`, or why they were not listed (H1).
     pub sockets: Option<std::result::Result<Vec<String>, String>>,
+    /// The files and folders that QEMU had open then, or why they were not listed (H2's look).
+    pub open_files: Option<std::result::Result<Vec<PathBuf>, String>>,
     /// The window's size, or why it was not read (D7).
     pub window: Option<crate::window::Size>,
     /// What went wrong in the tool while it watched, if anything did.
@@ -431,6 +440,7 @@ fn watched(
     let wall = now_by_files(folder)?;
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
+    seen.start_sh = (plan.sandbox.is_none() && plan.answer.is_none()).then_some(started.group);
     // Noted at once, so that a run cut short from here on leaves a note for the next run, which
     // ends the start if it is still running and removes its temporary folder. A start that cannot
     // be noted does not run.
@@ -476,7 +486,7 @@ fn watched(
             }
             // The answer, once the start file has asked for Enter in its terminal.
             if let Some(answer) = pending.take() {
-                if std::fs::read_to_string(terminal).is_ok_and(|t| t.contains(QUESTION)) {
+                if std::fs::read(terminal).is_ok_and(|t| says(&printed::text(&t), QUESTION)) {
                     match answer {
                         Answer::Enter => started.input(b"\n")?,
                         Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
@@ -627,9 +637,8 @@ fn watched(
         }
         // Read before the note is done with: that removes the start's temporary folder, which
         // holds the command line.
-        seen.terminal = std::fs::read_to_string(terminal)
-            .unwrap_or_default()
-            .replace("\r\n", "\n");
+        seen.printed = std::fs::read(terminal).unwrap_or_default();
+        seen.terminal = printed::text(&seen.printed);
         seen.record =
             Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default());
         seen.command_line = std::fs::read_to_string(&settings.command_line)
@@ -766,6 +775,7 @@ fn look(
                 && let Some(pid) = seen.qemu
             {
                 seen.sockets = Some(crate::host_checks::sockets(pid));
+                seen.open_files = Some(crate::host_checks::open_files(pid));
             }
             if plan.window
                 && seen.window.is_none()
@@ -1094,6 +1104,78 @@ fn count_marks(screen: &Screen) -> usize {
         .sum()
 }
 
+/// The spaces that a row may end or begin with: the start files indent the rows that go on.
+const INDENT: [char; 2] = [' ', '\t'];
+
+/// Whether a start's terminal says `phrase`, whole and inside one message. The start files break
+/// a sentence over as many rows as it needs, so a phrase may go on in the next row
+/// (TASKS item 391). A blank line ends a message, and no phrase is read across it.
+///
+/// A phrase is one line. One with a line break in it could never match, so it is refused.
+pub fn says(terminal: &str, phrase: &str) -> bool {
+    let one_line = !phrase.contains(['\n', '\r']);
+    debug_assert!(one_line, "the phrase {phrase:?} holds a line break");
+    one_line && messages(terminal).iter().any(|m| m.contains(phrase))
+}
+
+/// Whether a start's terminal says `phrase` after the first place that says `before`, each read as
+/// [`says`] reads it. `false` where nothing says `before`.
+pub fn says_after(terminal: &str, before: &str, phrase: &str) -> bool {
+    let all = messages(terminal);
+    let Some((at, (_, rest))) = all
+        .iter()
+        .enumerate()
+        .find_map(|(at, message)| Some((at, message.split_once(before)?)))
+    else {
+        return false;
+    };
+    rest.contains(phrase) || all[at + 1..].iter().any(|message| message.contains(phrase))
+}
+
+/// The number right after `phrase` in the first message of a start's terminal that says it. The two
+/// may stand in two rows, as a phrase's own words may. `None` where no message says the phrase, or
+/// where something else than a space and a number comes after it.
+pub fn number_after(terminal: &str, phrase: &str) -> Option<u32> {
+    let all = messages(terminal);
+    let (_, rest) = all.iter().find_map(|m| m.split_once(phrase))?;
+    let rest = rest.strip_prefix(' ')?;
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
+}
+
+/// Whether a start's terminal has a row that says `words` and nothing else. The rows are read as
+/// they were printed, and none is joined to the next.
+pub fn has_row(terminal: &str, words: &str) -> bool {
+    terminal.lines().any(|row| row.trim() == words)
+}
+
+/// The messages in a start's terminal, each as one line. Inside a message a line break, with the
+/// spaces and tabs around it, is one space. A row with nothing but spaces and tabs ends the
+/// message before it. Every other character stays as it was printed.
+fn messages(terminal: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut message: Option<String> = None;
+    // `lines` ends a row at "\n" or "\r\n", and at nothing else.
+    for row in terminal.lines() {
+        if row.trim_matches(INDENT).is_empty() {
+            all.extend(message.take());
+            continue;
+        }
+        message = Some(match message {
+            None => row.to_owned(),
+            Some(before) => format!(
+                "{} {}",
+                before.trim_end_matches(INDENT),
+                row.trim_start_matches(INDENT)
+            ),
+        });
+    }
+    all.extend(message);
+    all
+}
+
 /// What a screen that is no page shows, in a few words.
 fn describe(screen: &Screen) -> String {
     let rows: Vec<&String> = screen
@@ -1149,6 +1231,144 @@ mod tests {
         for line in BEFORE_ENTER {
             assert!(document.contains(&format!("`{line}`")), "{line}");
         }
+    }
+
+    /// A sentence of the start files that is longer than a terminal's row.
+    const LONG: &str =
+        "Please leave one out: --full-screen fills the screen, and --headless has no window.";
+
+    #[test]
+    fn a_phrase_within_one_row_is_read() {
+        let terminal = format!("Before.\n\n{LONG}\nAfter.\n");
+        assert!(says(&terminal, LONG));
+        assert!(says(&terminal, "fills the screen"));
+        assert!(!says(&terminal, "fills your screen"));
+        // Letters, case, punctuation and the spaces inside a row stay as they were printed.
+        assert!(!says(&terminal, "Fills the screen"));
+        assert!(!says(&terminal, "fills  the screen"));
+        assert!(!says("", LONG));
+    }
+
+    #[test]
+    fn a_phrase_that_goes_on_in_the_next_row_is_read() {
+        for terminal in [
+            "Please leave one out: --full-screen fills the screen, and --headless\n  has no window.\n",
+            // Two breaks, a space left at a row's end, and a tab before the next row.
+            "Please leave one out: --full-screen fills \n\tthe screen, and --headless\n  has no window.",
+        ] {
+            assert!(!terminal.contains(LONG), "one row would test nothing");
+            assert!(says(terminal, LONG), "{terminal:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_ends_as_windows_ends_it_goes_on_too() {
+        // A start in a terminal of its own ends its rows with "\r\n" as well.
+        let terminal = "Please leave one out: --full-screen fills the screen, and --headless\r\n  has no window.\r\n";
+        assert!(says(terminal, LONG));
+        assert!(!says("Did it end\r\n\r\nby itself", "Did it end by itself"));
+    }
+
+    #[test]
+    fn the_question_is_read_when_its_row_is_broken() {
+        let (first, rest) = QUESTION.split_once(". ").unwrap();
+        let terminal = format!("{}\n{first}.\n  {rest}\n", BEFORE_ENTER[0]);
+        assert!(!terminal.contains(QUESTION), "one row would test nothing");
+        assert!(says(&terminal, QUESTION));
+        assert!(says(&terminal, BEFORE_ENTER[0]));
+        assert!(!says(&terminal, BEFORE_ENTER[1]));
+    }
+
+    #[test]
+    fn other_words_between_a_phrases_words_are_no_match() {
+        for terminal in [
+            "Did it end\n  quickly by itself",
+            "Did it end, quickly, by itself",
+        ] {
+            assert!(!says(terminal, "Did it end by itself"), "{terminal:?}");
+        }
+    }
+
+    #[test]
+    fn no_phrase_is_read_across_a_blank_line() {
+        for terminal in [
+            "Did it end\n\nby itself",
+            "Did it end\n   \n  by itself",
+            "Did it end\n\t\nby itself",
+            "This came in its record. Did it end\n\nby itself, the next message begins.",
+        ] {
+            assert!(!says(terminal, "Did it end by itself"), "{terminal:?}");
+        }
+        assert_eq!(
+            messages("\n One\n  two \n three\n\n \nFour\n\n"),
+            [" One two three", "Four"]
+        );
+        assert!(messages(" \n\n").is_empty());
+    }
+
+    #[test]
+    fn a_phrase_is_read_after_other_words_alone() {
+        let terminal = "Start it again.\n\nIts result:\n  good. Keep\n  it.\n\nReport it.\n";
+        let after = |phrase| says_after(terminal, "Its result:", phrase);
+        assert!(after("good."));
+        assert!(after("Keep it."), "over two rows");
+        assert!(after("Report it."), "in a later message");
+        assert!(!after("Start it again."), "it stands before");
+        assert!(!after("Its result:"), "it stands there once");
+        assert!(!after("it. Report"), "a blank line stands between");
+        assert!(!says_after(terminal, "Its verdict:", "good."));
+    }
+
+    #[test]
+    fn a_start_at_its_limit_is_ended_as_closing_its_window_does() {
+        // TASKS item 428: a start that the tool ends has no status of its own.
+        for plan in [Plan::headless(), Plan::in_window(), Plan::off_screen()] {
+            assert_eq!(plan.at_limit, Some(Ending::Quit), "{plan:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_of_its_own_is_read_as_it_was_printed() {
+        for terminal in ["Before.\nStopped.\nAfter.", "\r\n  Stopped. \r\n"] {
+            assert!(has_row(terminal, "Stopped."), "{terminal:?}");
+        }
+        // A start that never began says more in that row.
+        let not_begun = "Stopped. Intuence Operating System was not started.\n";
+        assert!(!has_row(not_begun, "Stopped."));
+        // Words that are there only once two rows are joined are no row.
+        assert!(!has_row("It has\n  stopped.\n", "It has stopped."));
+        assert!(says("It has\n  stopped.\n", "It has stopped."));
+    }
+
+    #[test]
+    fn a_number_is_read_right_after_its_phrase() {
+        let phrase = "QEMU, as process";
+        for terminal in [
+            "It runs: QEMU, as process 4711.\nMore.",
+            "It runs: QEMU, as process 4711",
+            "It runs: QEMU, as\n  process\n  4711.\n",
+        ] {
+            assert_eq!(number_after(terminal, phrase), Some(4711), "{terminal:?}");
+        }
+        for terminal in [
+            "",
+            "It runs, as process 4711.",
+            "It runs: QEMU, as process.\n  kill 4711",
+            "It runs: QEMU, as process of 4711.",
+            "It runs: QEMU, as process4711.",
+            "It runs: QEMU, as process\n\n4711.",
+            // More than a process number can be.
+            "It runs: QEMU, as process 4294967296.",
+        ] {
+            assert_eq!(number_after(terminal, phrase), None, "{terminal:?}");
+        }
+    }
+
+    /// A debug build stops at such a phrase and names it. A release build reads nothing in it.
+    #[test]
+    #[cfg_attr(debug_assertions, should_panic(expected = "holds a line break"))]
+    fn a_phrase_with_a_line_break_is_refused() {
+        assert!(!says("Did it end\nby itself", "Did it end\nby itself"));
     }
 
     #[test]

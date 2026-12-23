@@ -3042,7 +3042,8 @@ fn a_start_whose_record_stays_the_same_ends_by_itself() {
              QEMU's version, 9.0.4. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
-        // Lane A's starts say why this row names no memory: the firmware's lines are the same for any reason.
+        // TASKS item 424's starts with little memory say why this row names no memory: the firmware's lines are the
+        // same for any reason.
         assert!(!ended.said.contains("memory"), "{}", ended.said);
         // A line every 2 seconds, for 8, and then the result.
         let pid = tester.pid();

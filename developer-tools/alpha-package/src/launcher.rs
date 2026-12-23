@@ -2209,8 +2209,8 @@ goto stopped
         );
     }
 
-    /// The marks of the three parts of `--its-end`'s end of a QEMU that did not quit (TASKS item 399; lane C2's map of
-    /// role 16's B1 and R1–R3, beeecb0f…): the check of the number file, the number taken from it, and the end.
+    /// The marks of the three parts of `--its-end`'s end of a QEMU that did not quit (TASKS item 399; role 16's B1 and
+    /// R1–R3): the check of the number file, the number taken from it, and the end.
     const CHECKED: &str = "rem The number's check (TASKS item 399).\n";
     const TAKEN: &str = "rem The number, taken (TASKS item 399).\n";
     const ENDED: &str = "rem The number, ended (TASKS item 399).\n";

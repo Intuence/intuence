@@ -996,7 +996,7 @@ goto stopped
             "/c:\"The parts: \" intuence-log.txt",
             "if defined parts set \"parts=!parts:~11!\"\ncall :printable parts 8191\nif defined parts echo(  Did not work, or was not tested: !parts!\n",
             "if not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
-            "/l /c:\"came late\" intuence-log.txt >nul 2>nul && echo   Your computer ",
+            "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto told\necho   Your computer ",
             "\n:told\nendlocal\necho The full record is in ",
         ];
         let mut rest = windows.as_str();
@@ -1041,10 +1041,12 @@ goto stopped
     /// ended early, read from the record only where it ended early (TASKS item 269).
     #[test]
     fn a_refused_timer_has_rows_of_its_own_in_both_files() {
-        let rows = "It ended before The System had finished. Its record, intuence-log.txt, says \"the timer is wrong\".\n\
+        let rows = "It ended before The System had finished. Its record,\n\
+            intuence-log.txt, says \"the timer is wrong\".\n\
             That can happen when your computer is slow or has too much else to do.\n\
             Close other programs and try again: each start is a new one.\n\
-            If it happens again, please keep intuence-log.txt and report it. START-HERE.txt says how.";
+            If it happens again, please keep intuence-log.txt and report it.\n\
+            START-HERE.txt says how.";
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             // After Ctrl+C, "Stopped." first (TASKS item 338), then the timer's line.
@@ -1077,11 +1079,13 @@ goto stopped
         let order = [
             "unfinished() {\n    ended=\"It ended before The System had finished.\"\n    if recorded ': the timer is wrong'; then\n",
             &format!(
-                "        say \"{}\" \\\n            \"{}\"\n        advice \"{}\" \\\n            \"{}\"\n        return\n    fi\n",
+                "        say \"{}\" \"{}\" \\\n            \"{}\"\n        advice \"{}\" \\\n            \"{}\" \"{}\"\n        return\n    fi\n",
                 said[0].replace("It ended before The System had finished.", "$ended"),
                 said[1],
                 said[2],
-                said[3]
+                said[3],
+                said[4],
+                said[5]
             ),
         ];
         let mut rest = script.as_str();
@@ -1365,7 +1369,7 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             "\"%system%\\findstr.exe\" /l /c:\": CPU baseline failed\" intuence-log.txt >nul 2>nul && goto below\n\"%system%\\findstr.exe\" /l /c:\"; the kernel is not started\" intuence-log.txt >nul 2>nul && goto loader_below\n",
-            "\n:loader_below\ncall :line \"; the kernel is not started\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line set \"lacks=!line:*missing:=!\"\ncall :strip_end lacks \"; the kernel is not started\"\ngoto lacks\n:below\ncall :line \": CPU baseline failed\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line set \"lacks=!line:*missing:=!\"\ncall :strip_end lacks \": CPU baseline failed\"\n:lacks\ncall :printable lacks 8191\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says the processor it was given lacks what The System needs:!lacks!.\nendlocal\n",
+            "\n:loader_below\ncall :line \"; the kernel is not started\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line set \"lacks=!line:*missing:=!\"\ncall :strip_end lacks \"; the kernel is not started\"\ngoto lacks\n:below\ncall :line \": CPU baseline failed\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line set \"lacks=!line:*missing:=!\"\ncall :strip_end lacks \": CPU baseline failed\"\n:lacks\ncall :printable lacks 8191\nif not defined interrupted echo(\necho It ended before The System had finished. Its record,\necho intuence-log.txt, says the processor it was given lacks what\necho The System needs:!lacks!.\nendlocal\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1379,7 +1383,7 @@ goto stopped
             "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' intuence-log.txt | head -n 1)\n        lacking \"$lacks\"\n"
         ), "{script}");
         assert!(script.contains(
-            "\nlacking() {\n    say \"$ended Its record, intuence-log.txt,\" \"says the processor it was given lacks what The System needs:$1.\"\n"
+            "\nlacking() {\n    say \"$ended Its record,\" \"intuence-log.txt, says the processor it was given lacks what\" \"The System needs:$1.\"\n"
         ), "{script}");
     }
 
@@ -1395,7 +1399,7 @@ goto stopped
             // `:lacking` is folded in: each line is read with delayed expansion off, and its text touched only in the
             // block after (TASKS item 392).
             "\n:unprotected\ncall :line \": supervisor isolation from user pages incomplete\"\nsetlocal EnableDelayedExpansion\nset \"lacks=\"\nif defined line for %%f in (SMEP SMAP) do if not \"!line:%%f false=!\"==\"!line!\" set \"lacks=!lacks! %%f\"\nif defined lacks goto lacks\nendlocal\ncall :line \"intuence-kernel: supervisor protection from user pages is not in force\"\nsetlocal EnableDelayedExpansion\nset \"checks=\"\nif defined line set \"checks=!line:*intuence-kernel: supervisor protection from user pages is not in force: =!\"\ncall :strip_end checks \" failed\"\ngoto checks\n:refused\n",
-            "call :strip_end checks \" failed; \"\n:checks\ncall :printable checks 8191\nif not defined interrupted echo(\necho It ended before The System had finished. Its record, intuence-log.txt,\necho says what failed that it cannot go on without: !checks!. So it stopped.\nendlocal\n",
+            "call :strip_end checks \" failed; \"\n:checks\ncall :printable checks 8191\nif not defined interrupted echo(\necho It ended before The System had finished. Its record,\necho intuence-log.txt, says what failed that it cannot go on without:\necho(!checks!.\nendlocal\nif defined changed echo So it stopped.\nif defined changed goto changed_rows\necho So it stopped. Please keep intuence-log.txt and report it.\necho START-HERE.txt says how.\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1432,7 +1436,7 @@ goto stopped
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
             "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the memory map needs more page tables",
-            "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error in its own\necho code. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
+            "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error\necho in its own code. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1444,7 +1448,7 @@ goto stopped
         let script = text("start.sh");
         let at = |piece: &str| script.find(piece).unwrap_or_else(|| panic!("{piece}"));
         let halted = at(
-            "    for line in 'intuence-kernel: the kernel did not start on the boot flow'; do\n        recorded \"$line\" || continue\n        lead \"$1\"\n        say \"${ended%.}: it stopped on an error in its own\" \"code. Its record, intuence-log.txt, says:\"\n        said \"$line\" line\n",
+            "    for line in 'intuence-kernel: the kernel did not start on the boot flow'; do\n        recorded \"$line\" || continue\n        lead \"$1\"\n        say \"${ended%.}: it stopped on an error\" \"in its own code. Its record, intuence-log.txt, says:\"\n        said \"$line\" line\n",
         );
         let fault = at("|| recorded 'intuence-kernel: rsp '; then\n");
         let unusable = at("    for line in 'intuence-kernel: the memory map needs");
@@ -1459,7 +1463,7 @@ goto stopped
     fn the_quiet_rows_say_the_last_line_the_system_wrote_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         for part in [
-            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its record,\necho intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try\necho again: each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
+            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its\necho record, intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try again:\necho each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
             "\n:never_started\necho It ended before The System had started: QEMU's firmware never\necho started it. Nothing new came for 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please keep intuence-log.txt and report it, with your\necho QEMU's version, %version%. START-HERE.txt says how.\ngoto told_early\n",
             "\n:no_record\necho It ended before The System had finished: it wrote no record in\necho 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\n:told_early\n",
         ] {
@@ -2804,7 +2808,7 @@ goto stopped
     /// TASKS item 400, in the HCI Architect's words, which the owner approved on 2026-12-22: a start without a window
     /// says what Windows may ask after Ctrl+C, directly after the row that names Ctrl+C and before anything runs.
     fn says_what_windows_may_ask(script: &str) -> Result<(), String> {
-        let rows = "\n:without_a_window\necho It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C.\necho Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".\necho It may ask more than once. Each time, type the letter for Yes and press Enter.\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n";
+        let rows = "\n:without_a_window\necho It is running without a window, and ends when it has finished or has stopped.\necho To leave before, press Ctrl+C.\necho Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".\necho It may ask more than once. Each time, type the letter for Yes and press Enter.\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n";
         if !script.contains(rows) {
             return Err("the rows on Ctrl+C are not as they must be".into());
         }

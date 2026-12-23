@@ -835,6 +835,266 @@ mod tests {
         assert!(too_wide(&"\u{e9}".repeat(80)).is_empty());
     }
 
+    /// The most characters that a row of a start file's own has, so that a window of 80 columns breaks none of them
+    /// (TASKS item 391).
+    const ROW_WIDTH: usize = 79;
+
+    /// The values that stand in the start files' rows, and how many characters each has at most: a version of QEMU's, a
+    /// number of bytes or of a process, a figure of memory, the keys that give the mouse back, and a line of the
+    /// record's, which both files cut and `start.sh` has with its two spaces.
+    const LONGEST: [(&str, usize); 15] = [
+        ("$version", 7),
+        ("%version%", 7),
+        ("$length", 10),
+        ("%length%", 10),
+        ("$left", 10),
+        ("$other", 10),
+        ("$given", 4),
+        ("%given%", 4),
+        ("${figures% *}", 4),
+        ("${figures#* }", 4),
+        ("!had!", 4),
+        ("!need!", 4),
+        ("$keys", "Control, Option and G".len()),
+        ("$last", 2 + alpha_package::launcher::FAULT_WIDTH),
+        ("!last!", alpha_package::launcher::FAULT_WIDTH),
+    ];
+
+    /// The rows with a value that has no limit, "N" for the system's name: a path, the person's own option, a group's
+    /// name, the lines of the program that checks the files, what a processor lacks, the checks that failed, and the
+    /// record's result. Each such value is a row of its own or ends one.
+    const OPEN_ROWS: [&str; 22] = [
+        "It does not know the option \"$option\".",
+        "$(printf '%s\\n' \"$checked\" | grep -v ': OK$')",
+        "  %~2",
+        "  $qemu",
+        "  \"%qemu%\"",
+        "  \"%ProgramFiles%\\qemu\"",
+        "$(lists)",
+        "  \"%home%share\"",
+        "That is for the members of its group $group:",
+        "Your computer's processor lacks what N needs:$missing.",
+        "N needs:$1.",
+        "N needs:!lacks!.",
+        "$1.",
+        "!checks!.",
+        "  ${result:-$verdict}",
+        "  !said!",
+        "  FAILED: $failed",
+        "  FAILED: !failed!",
+        "  Did not work, or was not tested: $parts",
+        "  Did not work, or was not tested: !parts!",
+        "  NOT MEASURED: $unmeasured",
+        "  NOT MEASURED: !unmeasured!",
+    ];
+
+    /// What a person or another test looks for in both files' rows, each whole on one row.
+    const HELD: [&str; 9] = [
+        "says it had too little memory:",
+        "It was started with ",
+        "Did it end by itself",
+        "says the processor it was given lacks what",
+        "it stopped on an error",
+        "it could not use",
+        "what its loader",
+        "START-HERE.txt says how.",
+        "Stopped.",
+    ];
+
+    /// The word of a shell's in `script` at `at`, without its quotation marks; whether any of it had some; and where it
+    /// ends. A value and a command's output stay as they are written.
+    fn shell_word(script: &[char], mut at: usize) -> (String, bool, usize) {
+        let (mut word, mut quoted) = (String::new(), false);
+        while let Some(&c) = script.get(at) {
+            match c {
+                ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' => break,
+                '\\' if script.get(at + 1) == Some(&'\n') => break,
+                '\\' => {
+                    word.extend(script.get(at + 1));
+                    at += 2;
+                }
+                '\'' => {
+                    quoted = true;
+                    let inside = script[at + 1..].iter().take_while(|&&c| c != '\'');
+                    let before = word.chars().count();
+                    word.extend(inside);
+                    at += word.chars().count() - before + 2;
+                }
+                '"' => {
+                    quoted = true;
+                    at += 1;
+                    let mut depth = 0;
+                    while let Some(&c) = script.get(at) {
+                        match c {
+                            '"' if depth == 0 => break,
+                            '\\' if depth == 0
+                                && matches!(script.get(at + 1), Some('"' | '\\' | '$' | '`')) =>
+                            {
+                                at += 1;
+                                word.extend(script.get(at));
+                            }
+                            _ => {
+                                if c == '(' && (depth > 0 || word.ends_with('$')) {
+                                    depth += 1;
+                                }
+                                if c == ')' && depth > 0 {
+                                    depth -= 1;
+                                }
+                                word.push(c);
+                            }
+                        }
+                        at += 1;
+                    }
+                    at += 1;
+                }
+                _ => {
+                    word.push(c);
+                    at += 1;
+                }
+            }
+        }
+        (word, quoted, at)
+    }
+
+    /// `start.sh`'s rows: the limits, which `cat` prints; the words after `say`, `stop`, `advice` and `unfinished`; and
+    /// those that `set --` keeps for one of them. `"$@"` and `"$1"` hand such words on, and are none themselves.
+    fn rows_of_sh(text: &str) -> Vec<String> {
+        let (before, rest) = text.split_once("cat <<'TEXT'\n").unwrap_or((text, ""));
+        let (limits, after) = rest.split_once("\nTEXT\n").unwrap_or(("", rest));
+        let mut rows: Vec<String> = limits.lines().map(str::to_owned).collect();
+        for script in [before, after] {
+            let script: Vec<char> = script.chars().collect();
+            let (mut at, mut saying, mut last) = (0, false, String::new());
+            while let Some(&c) = script.get(at) {
+                match c {
+                    ' ' | '\t' => at += 1,
+                    '\\' if script.get(at + 1) == Some(&'\n') => at += 2,
+                    '#' => at += script[at..].iter().take_while(|&&c| c != '\n').count(),
+                    '\n' | ';' | '&' | '|' | '(' | ')' => {
+                        at += 1;
+                        saying = false;
+                        last.clear();
+                    }
+                    _ => {
+                        let (word, quoted, end) = shell_word(&script, at);
+                        at = end;
+                        saying |= last == "--" && word.starts_with("Please ");
+                        if !saying {
+                            saying = !quoted
+                                && ["say", "stop", "advice", "unfinished"].contains(&word.as_str());
+                        } else if word != "$@" && word != "$1" {
+                            rows.push(word.clone());
+                        }
+                        last = word;
+                    }
+                }
+            }
+        }
+        rows
+    }
+
+    /// `start.cmd`'s rows: what each `echo` says, without those into a file of `run`.
+    fn rows_of_cmd(text: &str) -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| {
+                !line.starts_with("rem ") && !line.starts_with('@') && !line.contains(">run\\")
+            })
+            .filter_map(|line| line.rsplit_once("echo"))
+            .filter_map(|(_, said)| said.strip_prefix([' ', '(']))
+            .map(|said| said.replace('^', ""))
+            .collect()
+    }
+
+    /// Fails unless each row of the start file `name`, whose text is `text`, has at most [`ROW_WIDTH`] characters with
+    /// the longest value that it can have; unless each value without a limit stands in one of [`OPEN_ROWS`]; and unless
+    /// each of [`HELD`] is whole on a row. A file in which hardly a row is found fails too.
+    fn rows_fit(name: &str, text: &str) -> Result<()> {
+        let text = text.replace("\r\n", "\n");
+        let sh = name == "start.sh";
+        let rows = if sh {
+            rows_of_sh(&text)
+        } else {
+            rows_of_cmd(&text)
+        };
+        let found = rows.iter().filter(|row| !row.is_empty()).count();
+        if found < 100 {
+            return Err(format!("{name}: only {found} rows were found"));
+        }
+        let ended = format!("It ended before {PRODUCT} had finished");
+        for row in &rows {
+            if OPEN_ROWS.contains(&row.replace(PRODUCT, "N").as_str()) {
+                continue;
+            }
+            let mut said = row
+                .replace("${ended%.}", &ended)
+                .replace("$ended", &format!("{ended}."));
+            for (value, longest) in LONGEST {
+                said = said.replace(value, &"x".repeat(longest));
+            }
+            let open = if sh {
+                said.contains('$')
+            } else {
+                said.replace("%%", "").contains(['%', '!'])
+            };
+            if open {
+                return Err(format!("{name}: {row:?} has a value without a limit"));
+            }
+            let width = said.replace("%%", "%").chars().count();
+            if width > ROW_WIDTH {
+                return Err(format!("{name}: {row:?} can have {width} characters"));
+            }
+        }
+        for held in HELD {
+            if !rows.iter().any(|row| row.contains(held)) {
+                return Err(format!("{name}: no row has {held:?} whole"));
+            }
+        }
+        Ok(())
+    }
+
+    /// TASKS item 391: no row of a start file's own is broken by a window of 80 columns.
+    #[test]
+    fn every_row_of_the_start_files_fits_a_window_of_80_columns() {
+        let files = alpha_package::launcher::write(&texts());
+        for name in ["start.sh", "start.cmd"] {
+            let file = files.iter().find(|file| file.name == name).expect(name);
+            let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
+            assert_eq!(rows_fit(name, &text), Ok(()));
+            let text = text.replace("\r\n", "\n");
+            let sh = name == "start.sh";
+            let with = |row: &str| {
+                if sh {
+                    format!("{text}\nsay \"{row}\"\n")
+                } else {
+                    format!("{text}\necho {row}\n")
+                }
+            };
+            // The controls: a row at the bound passes; one over it, a value without a limit inside a row, a phrase on two
+            // rows, and a file whose rows are gone do not.
+            assert_eq!(rows_fit(name, &with(&"a".repeat(ROW_WIDTH))), Ok(()));
+            let wide = rows_fit(name, &with(&"a".repeat(ROW_WIDTH + 1)));
+            assert!(wide.is_err_and(|e| e.ends_with("can have 80 characters")));
+            let value = if sh { "$qemu" } else { "%qemu%" };
+            let open = rows_fit(name, &with(&format!("The QEMU at {value} is too old.")));
+            assert!(open.is_err_and(|e| e.ends_with("has a value without a limit")));
+            let two = if sh {
+                "what its\" \"loader handed it."
+            } else {
+                "what its\necho loader handed it."
+            };
+            let broken = text.replacen("what its loader handed it.", two, 1);
+            assert_ne!(broken, text, "{name}: the control changed nothing");
+            let broken = rows_fit(name, &broken);
+            assert!(broken.is_err_and(|e| e.contains("no row has \"what its loader\" whole")));
+            let mut gone = text.clone();
+            for says in ["say ", "stop ", "advice ", "echo"] {
+                gone = gone.replace(says, "rem ");
+            }
+            assert!(rows_fit(name, &gone).is_err_and(|e| e.ends_with("rows were found")));
+        }
+    }
+
     /// TASKS item 403: the first row of START-HERE.txt and of both start files, for Alpha 1 and for the build after it,
     /// word for word as the Founder session accepted them.
     #[test]

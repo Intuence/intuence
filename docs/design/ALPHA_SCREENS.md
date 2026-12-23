@@ -318,18 +318,20 @@ from the start file, unchanged.
 The processor (E3), with the same rows whether the system or its loader refused it, under KVM:
 
 ```
-It ended before Intuence Operating System had finished. Its record, intuence-log.txt,
-says the processor it was given lacks what Intuence Operating System needs: AVX2 FMA.
-That is your computer's own processor, through KVM. Start it again as before, with --software
-after start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.
+It ended before Intuence Operating System had finished. Its record,
+intuence-log.txt, says the processor it was given lacks what
+Intuence Operating System needs: AVX2 FMA.
+That is your computer's own processor, through KVM. Start it again as before,
+with --software after start.sh. If that ends so too, please keep
+intuence-log.txt and report it. START-HERE.txt says how.
 ```
 
-and with QEMU's software processor, in place of the last two rows:
+and with QEMU's software processor, in place of the last three rows:
 
 ```
-It was given QEMU's software processor, which should have all that Intuence Operating System
-needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0.
-START-HERE.txt says how.
+It was given QEMU's software processor, which should have all that
+Intuence Operating System needs. Please keep intuence-log.txt and report it,
+with your QEMU's version, 9.2.0. START-HERE.txt says how.
 ```
 
 Where the system cannot keep itself from user pages (TASKS item 374), the rows are ones above or below, with no new words. Where the line before its stop names SMEP or SMAP as `false`, they are the processor's, naming what it lacks: "…needs: SMAP.". Where the processor has both and a test of the protection failed, they are those of another check it cannot go on without, naming "user isolation".
@@ -337,16 +339,18 @@ Where the system cannot keep itself from user pages (TASKS item 374), the rows a
 Another check it cannot go on without:
 
 ```
-It ended before Intuence Operating System had finished. Its record, intuence-log.txt,
-says what failed that it cannot go on without: kernel heap. So it stopped.
-Please keep intuence-log.txt and report it. START-HERE.txt says how.
+It ended before Intuence Operating System had finished. Its record,
+intuence-log.txt, says what failed that it cannot go on without:
+kernel heap.
+So it stopped. Please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ```
 
 A fault in its own code. The row from the record has the fault's words first and then its place, as "panic: <words> (at <file:line:col>)". Rust writes the words on the line after the place, and only that one line is joined, unless it is the system's or the loader's own. Without words, the row is the fault's own line: "panic: panicked at <file:line:col>". The row is cut to 76 characters with "...". For an exception, the row is the line that names it.
 
 ```
-It ended before Intuence Operating System had finished: it stopped on an error in its own
-code. Its record, intuence-log.txt, says:
+It ended before Intuence Operating System had finished: it stopped on an error
+in its own code. Its record, intuence-log.txt, says:
   panic: index out of bounds: the len is 3 but the index is 7 (at framekern...
 Please keep intuence-log.txt and report it. START-HERE.txt says how.
 ```
@@ -358,17 +362,18 @@ Please keep intuence-log.txt and report it. START-HERE.txt says how.
 The memory map, or the start-up information, could not be used. Where the record also has the system's line on too little memory, that line's rows come, and not these (TASKS item 424):
 
 ```
-It ended before Intuence Operating System had finished: it could not use what its loader
-handed it. Its record, intuence-log.txt, says:
+It ended before Intuence Operating System had finished: it could not use
+what its loader handed it. Its record, intuence-log.txt, says:
   no usable region can hold the 1234-page frame bitmap and table pool
-Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0. START-HERE.txt says how.
+Please keep intuence-log.txt and report it, with your QEMU's version, 9.2.0.
+START-HERE.txt says how.
 ```
 
 The loader refused the kernel:
 
 ```
-It ended before Intuence Operating System had started: its loader refused the kernel
-it was given. Unpack the ZIP file again.
+It ended before Intuence Operating System had started: its loader refused the
+kernel it was given. Unpack the ZIP file again.
 If it ends so again, please report it. START-HERE.txt says how.
 ```
 
@@ -401,12 +406,12 @@ This start has stopped, for the reason above. The firmware's own lines follow.
 Nothing new for 2 minutes, without a window only. Where the record has a line of the system's or its loader's own, the last of them is said whole, with its first word, two spaces in and cut to 76 characters with "...", so that a stop without rows of its own does not end bare (TASKS item 374, in the HCI Architect's words). `start.sh` says it as printable ASCII:
 
 ```
-It ended before Intuence Operating System had finished: nothing new came in its record,
-intuence-log.txt, for 2 minutes, so the start file ended it.
+It ended before Intuence Operating System had finished: nothing new came in its
+record, intuence-log.txt, for 2 minutes, so the start file ended it.
 The last line it wrote there was:
   intuence-kernel: begins: memory objects
-Please keep intuence-log.txt, which says how far it came, and try
-again: each start is a new one.
+Please keep intuence-log.txt, which says how far it came, and try again:
+each start is a new one.
 If it happens again, please report it. START-HERE.txt says how.
 ```
 
@@ -477,7 +482,9 @@ Where the number is another program's by now, the start goes on.
 
 `start.cmd` says every value of the record's in printable ASCII, each other character made a "?", as `start.sh` says the quiet ending's line (TASKS item 385). On a console of code page 65001, a character of two bytes is one "?", where `start.sh` gives two.
 
-**The first row of a start without a window:** "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C." On Windows two rows follow it (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
+**How wide a row is** (TASKS item 391). No row of a start file's own has more than 79 characters, with the longest value that it can have, so a window of 80 columns breaks none of them. Where this page quotes a sentence inside a paragraph, the start files may print it on two rows. A value without a limit, such as a path or the names of failed checks, has a row of its own or ends one. The test `every_row_of_the_start_files_fits_a_window_of_80_columns` in `developer-tools/xtask/src/package.rs` finds the rows of both files, as the package fills them, by itself.
+
+**The first two rows of a start without a window:** "It is running without a window, and ends when it has finished or has stopped." and "To leave before, press Ctrl+C." On Windows two rows follow them (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
 
 **START-HERE.txt:**
 - in the row for `--headless`: "without a window. It ends by itself, with its result or with why it stopped.";

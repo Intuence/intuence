@@ -40,10 +40,12 @@ const REFUSED: [&str; 2] = [
 ];
 /// What the terminal says of a start that the system's refused timer ended, in place of [`UNFINISHED`] (TASKS item 269).
 const REFUSED_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt, says \"APIC timer is wrong\".
+It ended before The System had finished. Its record,
+intuence-log.txt, says \"APIC timer is wrong\".
 That can happen when your computer is slow or has too much else to do.
 Close other programs and try again: each start is a new one.
-If it happens again, please keep intuence-log.txt and report it. START-HERE.txt says how.
+If it happens again, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ";
 /// How the system's line begins that says, last, that it had too little memory for its checks (TASKS item 264).
 const TOO_LITTLE: &str = "intuence-kernel: too little memory: ";
@@ -764,7 +766,7 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
             "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot\n",
             "  * Never use it for $(real) data.\n",
             &format!("QEMU: 9.0.4. The System was tested with {TESTED}.\n"),
-            "software processor, which is much slower",
+            "Processor: QEMU's software processor,\nwhich is much slower than your computer's own.\n",
             &format!("{ITS_RESULT}The full record is in "),
         ]);
         let given = tester.given();
@@ -936,12 +938,12 @@ fn what_was_copied_is_named_and_never_by_its_path() {
 
 #[test]
 fn a_start_with_a_window_takes_the_one_qemu_has() {
-    let mac = "To see it fill your screen, close that window and start it again, with --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides.\nPlease do not click its green button: it does not make the page larger, and it hides the window's buttons.\n";
+    let mac = "To see it fill your screen, close that window and start it again,\nwith --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands\nat the sides.\nPlease do not click its green button: it does not make the page larger,\nand it hides the window's buttons.\n";
     let gtk =
-        "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together.";
+        "To make it larger or smaller:\npress Ctrl, Alt and the plus or the minus key together.\n";
     let back = [
-        "Your mouse pointer can leave the window, whatever its title says. If not, press Control, Option and G together.",
-        "Your mouse pointer can leave the window, whatever its title says. If not, press Ctrl, Alt and G together.",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Control, Option and G together.\n",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Ctrl, Alt and G together.\n",
     ];
     for (displays, window, size, keys) in [
         (
@@ -1381,9 +1383,9 @@ fn a_full_screen_whose_machine_ends_by_itself_is_told_of() {
 #[test]
 fn a_screen_that_cannot_be_filled_is_refused_before_anything_is_started() {
     let both =
-        "\nPlease leave one out: --full-screen fills the screen, and --headless has no window.\n";
-    let other = "\nPlease start this without --full-screen, which has been tried only in QEMU's own window on a Mac.\n";
-    let none = "\nThis QEMU has no window of its own. ";
+        "\nPlease leave one out: --full-screen fills the screen,\nand --headless has no window.\n";
+    let other = "\nPlease start this without --full-screen, which has been tried only in QEMU's\nown window on a Mac.\n";
+    let none = "\nThis QEMU has no window of its own.\n";
     in_each_shell("not-filled", |tester| {
         let before = tester.an_earlier_start();
         for (options, displays, words) in [
@@ -1674,7 +1676,7 @@ fn the_result_is_the_last_pages_own_sentence() {
 
 /// What a start says of a timer that came late.
 const SAYS: &str =
-    "  Your computer was probably busy or slow, so some checks took longer. That is no fault.\n";
+    "  Your computer was probably busy or slow, so some checks took longer.\n  That is no fault.\n";
 
 /// The parts that did not work have a line under the checks that failed, and a late timer is called no fault only under
 /// the two results that say that nothing is wrong: never under one that asks for a report, never under one that is cut
@@ -2260,7 +2262,7 @@ fn a_start_that_cannot_write_its_machine_s_number_starts_none() {
         fs::create_dir_all(tester.folder().join("run/machine")).expect("a folder in its place");
         for options in [&["--headless"][..], &[]] {
             let ended = tester.starts(options);
-            ended.refused(&["could not be copied into run/. Is the disk full?"]);
+            ended.refused(&["could not be copied into run/.\nIs the disk full?\n"]);
             assert!(!ended.said.contains("QEMU stopped"), "{}", ended.said);
             assert!(tester.given().is_empty(), "QEMU was started");
         }
@@ -2483,12 +2485,12 @@ fn a_loader_without_memory_is_told_of_by_its_own_line_and_no_other() {
     let goes_on = "intuence-boot: no program: EFI_OUT_OF_RESOURCES: no memory for its page hashes: cannot allocate 1 pages";
     let quiet = |last: &str| {
         format!(
-            "It ended before The System had finished: nothing new came in its record,\n\
-             intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+            "It ended before The System had finished: nothing new came in its\n\
+             record, intuence-log.txt, for 2 minutes, so the start file ended it.\n\
              The last line it wrote there was:\n\
              \x20 {last}\n\
-             Please keep intuence-log.txt, which says how far it came, and try\n\
-             again: each start is a new one.\n\
+             Please keep intuence-log.txt, which says how far it came, and try again:\n\
+             each start is a new one.\n\
              If it happens again, please report it. START-HERE.txt says how.\n"
         )
     };
@@ -2576,7 +2578,7 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
             "quiet",
             vec![line("intuence-kernel: begins: memory objects")],
             line(
-                "It ended before The System had finished: nothing new came in its record,\nintuence-log.txt, for 2 minutes, so the start file ended it.\nThe last line it wrote there was:\n  intuence-kernel: begins: memory objects\n",
+                "It ended before The System had finished: nothing new came in its\nrecord, intuence-log.txt, for 2 minutes, so the start file ended it.\nThe last line it wrote there was:\n  intuence-kernel: begins: memory objects\n",
             ),
         ),
         (
@@ -2595,14 +2597,14 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
                 ),
             ],
             line(
-                "It ended before The System had finished. Its record, intuence-log.txt, says \"APIC timer is wrong\".\nThat can happen when your computer is slow or has too much else to do.\n",
+                "It ended before The System had finished. Its record,\nintuence-log.txt, says \"APIC timer is wrong\".\nThat can happen when your computer is slow or has too much else to do.\n",
             ),
         ),
         ("below", vec![line(BELOW)], BELOW_ROWS.into()),
         (
             "unisolated",
             vec![line(UNISOLATED)],
-            what_happened(UNISOLATED_ROWS).into(),
+            what_happened(UNISOLATED_ROWS),
         ),
         (
             "panic",
@@ -2610,23 +2612,23 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
                 line("intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:"),
                 line("boom"),
             ],
-            what_happened(&fault_rows("panic: boom (at framekernel/src/x.rs:10:5)")).into(),
+            what_happened(&fault_rows("panic: boom (at framekernel/src/x.rs:10:5)")),
         ),
         (
             "halted",
             vec![line(BOOT_FLOW)],
-            what_happened(&fault_rows("the kernel did not start on the boot flow")).into(),
+            what_happened(&fault_rows("the kernel did not start on the boot flow")),
         ),
         (
             "map",
             vec![line(NO_REGION)],
-            what_happened(&unusable_rows("9.0.4")).into(),
+            what_happened(&unusable_rows("9.0.4")),
         ),
         (
             "rejected",
             vec![line("intuence-boot: kernel rejected: bad signature")],
             line(
-                "It ended before The System had started: its loader refused the kernel\nit was given.\n",
+                "It ended before The System had started: its loader refused the\nkernel it was given.\n",
             ),
         ),
         (
@@ -2636,7 +2638,7 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
                 line("boom"),
             ],
             line(
-                "It ended before The System had started: its loader stopped on an error in its own\ncode. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\n",
+                "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\n",
             ),
         ),
     ];
@@ -2725,8 +2727,9 @@ const BELOW: &str = "intuence-kernel: this CPU is below the x86-64-v3 baseline I
 const LOADER_BELOW: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing: AVX2 FMA; the kernel is not started";
 /// Their rows, the same for each, before the ones for the processor it was given.
 const BELOW_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt,
-says the processor it was given lacks what The System needs: AVX2 FMA.
+It ended before The System had finished. Its record,
+intuence-log.txt, says the processor it was given lacks what
+The System needs: AVX2 FMA.
 ";
 /// The system's stop where it cannot keep itself from user pages, as the kernel writes it (TASKS item 374).
 const UNISOLATED: &str =
@@ -2740,18 +2743,21 @@ fn incomplete(smep: bool, smap: bool) -> String {
 /// The rows for QEMU's software processor where it lacks `lacks`, each name after a space (TASKS item 374).
 fn lacking_rows(lacks: &str) -> String {
     format!(
-        "It ended before The System had finished. Its record, intuence-log.txt,\n\
-         says the processor it was given lacks what The System needs:{lacks}.\n\
-         It was given QEMU's software processor, which should have all that The System\n\
-         needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\n\
-         START-HERE.txt says how.\n"
+        "It ended before The System had finished. Its record,\n\
+         intuence-log.txt, says the processor it was given lacks what\n\
+         The System needs:{lacks}.\n\
+         It was given QEMU's software processor, which should have all that\n\
+         The System needs. Please keep intuence-log.txt and report it,\n\
+         with your QEMU's version, 9.0.4. START-HERE.txt says how.\n"
     )
 }
 /// The rows for user isolation that failed where the processor has what it needs (TASKS item 374).
 const UNISOLATED_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt,
-says what failed that it cannot go on without: user isolation. So it stopped.
-Please keep intuence-log.txt and report it. START-HERE.txt says how.
+It ended before The System had finished. Its record,
+intuence-log.txt, says what failed that it cannot go on without:
+user isolation.
+So it stopped. Please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ";
 /// A memory map that the system could not use, as the kernel writes it.
 const NO_REGION: &str =
@@ -2763,19 +2769,20 @@ fn unusable_rows(version: &str) -> String {
         "no usable region can hold the 1234-page frame bitmap and table pool",
     )
 }
-/// `rows` without the last one, which says what to do.
-fn what_happened(rows: &str) -> &str {
-    let before = rows.trim_end().rfind('\n').expect("two rows");
-    &rows[..=before]
+/// `rows` up to what to do, which begins with "Please keep" on a row of its own or behind a sentence.
+fn what_happened(rows: &str) -> String {
+    let (before, _) = rows.split_once("Please keep").expect("what to do");
+    format!("{}\n", before.trim_end())
 }
 /// The rows of a start that ended on a line of [`Stops::unusable`] that the row says as `said`, with this QEMU's
 /// `version`.
 fn unusable_rows_saying(version: &str, said: &str) -> String {
     format!(
-        "It ended before The System had finished: it could not use what its loader\n\
-         handed it. Its record, intuence-log.txt, says:\n\
+        "It ended before The System had finished: it could not use\n\
+         what its loader handed it. Its record, intuence-log.txt, says:\n\
          \x20 {said}\n\
-         Please keep intuence-log.txt and report it, with your QEMU's version, {version}. START-HERE.txt says how.\n"
+         Please keep intuence-log.txt and report it, with your QEMU's version, {version}.\n\
+         START-HERE.txt says how.\n"
     )
 }
 /// The kernel's line where it did not start on its boot flow, as `framekernel/src/kernel.rs` writes it (TASKS item
@@ -2787,8 +2794,8 @@ const RELOCATIONS: &str = "intuence-kernel: invalid image: relocations not appli
 /// The rows that a fault of the system's own brings, around what it said.
 fn fault_rows(said: &str) -> String {
     format!(
-        "It ended before The System had finished: it stopped on an error in its own\n\
-         code. Its record, intuence-log.txt, says:\n\
+        "It ended before The System had finished: it stopped on an error\n\
+         in its own code. Its record, intuence-log.txt, says:\n\
          \x20 {said}\n\
          Please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
     )
@@ -2819,12 +2826,12 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         (
             "below",
             vec!["a: first", BELOW],
-            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+            lacking_rows(" AVX2 FMA"),
         ),
         (
             "loader-below",
             vec!["intuence-boot: firmware", LOADER_BELOW, "BdsDxe: failed to start Boot0001"],
-            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+            lacking_rows(" AVX2 FMA"),
         ),
         // TASKS item 374: the processor's rows, naming what the line before the stop names as false.
         ("no-smap", vec!["a: first", no_smap.as_str(), UNISOLATED], lacking_rows(" SMAP")),
@@ -2838,7 +2845,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         (
             "refused",
             vec!["a: first", refused],
-            "It ended before The System had finished. Its record, intuence-log.txt,\nsays what failed that it cannot go on without: kernel heap, TLB shootdown. So it stopped.\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+            UNISOLATED_ROWS.replace("user isolation", "kernel heap, TLB shootdown"),
         ),
         (
             "memory",
@@ -2896,7 +2903,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 "intuence-boot: panic: panicked at boot/uefi/src/main.rs:1:2:",
                 "boom",
             ],
-            "It ended before The System had started: its loader stopped on an error in its own\ncode. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+            "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
         ),
     ];
     in_each_shell_at_once("stops", |tester| {
@@ -2929,7 +2936,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 );
                 let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                 assert_eq!(ended.status, Some(1), "{}", ended.said);
-                let rows = "\nIt ended before The System had started: its loader refused the kernel\nit was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n";
+                let rows = "\nIt ended before The System had started: its loader refused the\nkernel it was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n";
                 assert!(ended.said.ends_with(rows), "{}", ended.said);
             });
         });
@@ -3078,12 +3085,12 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
                         .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                     assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
                     let rows = format!(
-                        "\nIt ended before The System had finished: nothing new came in its record,\n\
-                         intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+                        "\nIt ended before The System had finished: nothing new came in its\n\
+                         record, intuence-log.txt, for 2 minutes, so the start file ended it.\n\
                          The last line it wrote there was:\n\
                          {last}\n\
-                         Please keep intuence-log.txt, which says how far it came, and try\n\
-                         again: each start is a new one.\n\
+                         Please keep intuence-log.txt, which says how far it came, and try again:\n\
+                         each start is a new one.\n\
                          If it happens again, please report it. START-HERE.txt says how.\n"
                     );
                     assert!(ended.said.ends_with(&rows), "{name}: {}", ended.said);
@@ -3186,15 +3193,8 @@ fn the_frame_allocator_s_normal_line_ends_no_start() {
 fn a_row_has_this_qemu_s_version_and_the_memory_the_start_file_gave() {
     in_each_shell_at_once("versions", |tester| {
         for version in ["9.0.4", "10.2.1"] {
-            for (lines, rows) in [
-                (
-                    [BELOW],
-                    format!(
-                        "{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, {version}.\nSTART-HERE.txt says how.\n"
-                    ),
-                ),
-                ([NO_REGION], unusable_rows(version)),
-            ] {
+            let below = lacking_rows(" AVX2 FMA").replace("9.0.4", version);
+            for (lines, rows) in [([BELOW], below), ([NO_REGION], unusable_rows(version))] {
                 tester.has_qemu_of(version, &halts_after(&lines, &tester.pid()), "none");
                 let ended =
                     tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
@@ -3229,7 +3229,7 @@ fn a_processor_below_the_baseline_under_kvm_is_told_to_try_the_software_one() {
             ended.said
         );
         let rows = format!(
-            "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
+            "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
     });
@@ -3246,7 +3246,7 @@ fn a_processor_without_smap_under_kvm_is_told_to_try_the_software_one() {
         tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
         assert_eq!(ended.status, Some(1), "{}", ended.said);
-        let rows = "\nIt ended before The System had finished. Its record, intuence-log.txt,\nsays the processor it was given lacks what The System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n";
+        let rows = "\nIt ended before The System had finished. Its record,\nintuence-log.txt, says the processor it was given lacks what\nThe System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n";
         assert!(ended.said.ends_with(rows), "{}", ended.said);
     });
 }
@@ -3294,8 +3294,8 @@ fn a_start_in_a_window_is_never_ended_by_the_start_file() {
         let status = start.wait().expect("its end");
         let said = fs::read_to_string(&said).expect("its words");
         assert_eq!(status.code(), Some(0), "{said}");
-        let rows = "It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n";
-        assert!(said.ends_with(&format!("\n{BELOW_ROWS}{rows}")), "{said}");
+        let rows = format!("\n{}", lacking_rows(" AVX2 FMA"));
+        assert!(said.ends_with(&rows), "{said}");
     });
 }
 

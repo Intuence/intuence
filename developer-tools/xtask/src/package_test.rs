@@ -74,7 +74,7 @@ const FOLDER: &str = "Für Tester, neu";
 
 /// What the start file says where the record has [`LATE_TIMER`] and the result is a good one ([`alpha_page::is_good`]).
 const SLOW: &str =
-    "  Your computer was probably busy or slow, so some checks took longer. That is no fault.\n";
+    "  Your computer was probably busy or slow, so some checks took longer.\n  That is no fault.\n";
 
 /// Words that tell a person that nothing is wrong. A start whose result is no good one says none of them, on neither
 /// screen (the Founder session, 2026-12-04): a person who reads one of them reports nothing.
@@ -85,7 +85,7 @@ const CALMING: [&str; 14] = [
 
 /// What `start.sh` says first to a full screen without a window.
 const NOT_BOTH: &str =
-    "\nPlease leave one out: --full-screen fills the screen, and --headless has no window.\n";
+    "\nPlease leave one out: --full-screen fills the screen,\nand --headless has no window.\n";
 /// What `start.cmd` says first to any full screen.
 const NOT_HERE: &str =
     "Please start this without --full-screen, which has been tried only on a Mac.\n";
@@ -506,7 +506,7 @@ fn planted_records() -> Vec<PlantedRecord> {
     };
     let checks = |value: &str, suffix: &str| {
         vec![format!(
-            "without: {}. So it stopped.\n",
+            "without:\n{}.\nSo it stopped. ",
             shown(&before(value, suffix))
         )]
     };
@@ -693,7 +693,7 @@ fn planted_records() -> Vec<PlantedRecord> {
             "memory map it could not use",
             std::slice::from_ref(&map),
             [
-                vec!["it could not use what its loader\n".to_owned()],
+                vec!["it could not use\nwhat its loader handed it. ".to_owned()],
                 row(&map),
             ]
             .concat(),
@@ -2347,7 +2347,7 @@ impl Tester<'_> {
             &[],
             &[STOP_REJECTED],
             &alpha::LOADER_CLOSING,
-            &["its loader refused the kernel\nit was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n"],
+            &["its loader refused the\nkernel it was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n"],
         )?;
         println!(
             "xtask: package-test: a kernel with one byte changed was refused by the start file, and by the loader once the manifest had its number"
@@ -2387,7 +2387,7 @@ impl Tester<'_> {
                 &[],
                 &[STOP_LOADER_BASELINE],
                 &alpha::LOADER_CLOSING,
-                &["says the processor it was given lacks what "],
+                &["says the processor it was given lacks what\n"],
             )
         })
     }
@@ -2405,7 +2405,7 @@ impl Tester<'_> {
                     &[package::STOP_ISOLATION],
                     &[],
                     &[
-                        "says the processor it was given lacks what ",
+                        "says the processor it was given lacks what\n",
                         " needs: SMAP.",
                     ],
                 )
@@ -2425,12 +2425,12 @@ impl Tester<'_> {
                 (
                     framekernel::report::RELOCATIONS_NOT_APPLIED.trim_end(),
                     "invalid image: relocations not applied",
-                    "it could not use what its loader\nhanded it.",
+                    "it could not use\nwhat its loader handed it.",
                 ),
                 (
                     package::STOP_BOOT_FLOW,
                     "the kernel did not start on the boot flow",
-                    "it stopped on an error in its own\ncode.",
+                    "it stopped on an error\nin its own code.",
                 ),
             ] {
                 let record = self.folder.join(LOG);
@@ -2489,7 +2489,7 @@ impl Tester<'_> {
     #[cfg(unix)]
     fn holds_a_refusal_in_a_window(&self) -> Result {
         // The first of the processor's rows.
-        const LACKS: &str = "says the processor it was given lacks what ";
+        const LACKS: &str = "says the processor it was given lacks what\n";
         let monitor = SecondMonitor::new();
         let bin = stand_in(&self.said.with_file_name("stand-in"), &monitor.args()?)?;
         let what = format!("in a window, QEMU's processor {BELOW_THE_BASELINE}");
@@ -2617,7 +2617,7 @@ impl Tester<'_> {
                     let words = start.words();
                     for wanted in [
                         "\nStopped.\n",
-                        "says the processor it was given lacks what ",
+                        "says the processor it was given lacks what\n",
                     ] {
                         if !words.contains(wanted) {
                             return Err(format!("it did not say {wanted:?}"));
@@ -4126,7 +4126,7 @@ mod tests {
         for words in [
             "say \"QEMU: $version. N was tested with ",
             "say \"Processor: this computer's own, through KVM.\"",
-            "say \"Processor: QEMU's software processor, ",
+            "say \"Processor: QEMU's software processor,\" ",
             "say \"\" \"N started, checked itself and finished. Its result:\" \"  ${result:-$verdict}\"",
             // Ctrl+C: "Stopped." first, through the rows of a start that had not finished (TASKS item 338).
             "unfinished \"Stopped.\"",
@@ -4134,8 +4134,8 @@ mod tests {
             "\"It is already running from this folder, ",
             &format!("\"{STILL_RUNS}$left.\""),
             "\"  kill $left\"",
-            SLOW.trim(),
-            &format!("    stop \"{}\"\n", NOT_BOTH.trim()),
+            &SLOW.trim().replace('\n', "\" \\\n                \""),
+            &format!("    stop \"{}\"\n", NOT_BOTH.trim().replace('\n', "\" \"")),
         ] {
             assert!(script.contains(words), "{words}");
         }
@@ -4630,7 +4630,7 @@ mod tests {
 
     /// The rule of [`nobody_who_is_asked_to_report_hears_that_nothing_is_wrong`] for the start file `name` whose text is
     /// `text`: each of `refused` is in it once, as it is; and of its other lines outside comments, those with a calming
-    /// word are exactly two: the guard `asks`, and then the late timer's row.
+    /// word are exactly three: the guard `asks`, and then the late timer's two rows, in their order.
     fn calm_only_behind_the_result(
         name: &str,
         text: &str,
@@ -4658,8 +4658,9 @@ mod tests {
             .collect();
         let printed = printed.join("\n");
         let calm = calming(&printed);
-        if matches!(calm.as_slice(), [first, line]
-            if first.trim() == asks && line.contains(SLOW.trim_end()))
+        let (busy, no_fault) = SLOW.trim_end().split_once('\n').expect("two rows");
+        if matches!(calm.as_slice(), [first, one, two]
+            if first.trim() == asks && one.contains(busy) && two.contains(no_fault))
         {
             Ok(())
         } else {
@@ -4678,7 +4679,7 @@ mod tests {
         let texts = package::texts();
         let files = alpha_package::launcher::write(&texts);
         let (passed, expected) = (&texts.passed, &texts.expected);
-        let (system, wrong) = (&texts.name, &texts.timer_wrong);
+        let wrong = &texts.timer_wrong;
         let words = wrong.trim_start_matches(": ");
         // start.cmd compares the record's text under delayed expansion (TASKS item 392): its guard's per cent form is one
         // of SF-48's sites, which `no_record_text_is_percent_expanded` in alpha-package forbids.
@@ -4689,9 +4690,7 @@ mod tests {
                 "\"%system%\\findstr.exe\" /l /c:\"{wrong}\" {LOG} >nul 2>nul && goto refused_timer"
             ),
             // A quote of the kernel's failure word.
-            format!(
-                "echo It ended before {system} had finished. Its record, {LOG}, says \"{words}\"."
-            ),
+            format!("echo {LOG}, says \"{words}\"."),
         ];
         for (name, remark, asks, refused) in [
             (
@@ -4702,7 +4701,7 @@ mod tests {
                     // A condition that prints nothing.
                     format!("if recorded '{wrong}'; then"),
                     // A quote of the kernel's failure word.
-                    format!("say \"$ended Its record, {LOG}, says \\\"{words}\\\".\" \\"),
+                    format!("say \"$ended Its record,\" \"{LOG}, says \\\"{words}\\\".\" \\"),
                 ],
             ),
             ("start.cmd", "rem ", cmd_asks.clone(), cmd_refused.clone()),
@@ -4718,14 +4717,15 @@ mod tests {
         let cmd = files.iter().find(|file| file.name == "start.cmd").unwrap();
         let cmd = String::from_utf8_lossy(&cmd.bytes).replace("\r\n", "\n");
         let guard = format!("{cmd_asks}\n");
-        let late = cmd
+        let late: String = cmd
             .lines()
-            .find(|line| line.contains(SLOW.trim_end()))
+            .filter(|line| SLOW.lines().any(|row| line.contains(row)))
             .map(|line| format!("{line}\n"))
-            .expect("start.cmd's late row");
+            .collect();
+        assert_eq!(late.lines().count(), 2, "start.cmd's late rows");
         for (what, copy) in [
             (
-                "with the late row where a start ended early",
+                "with the late rows where a start ended early",
                 cmd.replacen("\n:told_early\n", &format!("\n{late}:told_early\n"), 1),
             ),
             (

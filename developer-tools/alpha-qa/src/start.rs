@@ -1108,6 +1108,12 @@ pub fn says(terminal: &str, phrase: &str) -> bool {
     one_line && messages(terminal).iter().any(|m| m.contains(phrase))
 }
 
+/// Whether a start's terminal has a row that says `words` and nothing else. The rows are read as
+/// they were printed, and none is joined to the next.
+pub fn has_row(terminal: &str, words: &str) -> bool {
+    terminal.lines().any(|row| row.trim() == words)
+}
+
 /// The messages in a start's terminal, each as one line. Inside a message a line break, with the
 /// spaces and tabs around it, is one space. A row with nothing but spaces and tabs ends the
 /// message before it. Every other character stays as it was printed.
@@ -1261,6 +1267,19 @@ mod tests {
             [" One two three", "Four"]
         );
         assert!(messages(" \n\n").is_empty());
+    }
+
+    #[test]
+    fn a_row_of_its_own_is_read_as_it_was_printed() {
+        for terminal in ["Before.\nStopped.\nAfter.", "\r\n  Stopped. \r\n"] {
+            assert!(has_row(terminal, "Stopped."), "{terminal:?}");
+        }
+        // A start that never began says more in that row.
+        let not_begun = "Stopped. Intuence Operating System was not started.\n";
+        assert!(!has_row(not_begun, "Stopped."));
+        // Words that are there only once two rows are joined are no row.
+        assert!(!has_row("It has\n  stopped.\n", "It has stopped."));
+        assert!(says("It has\n  stopped.\n", "It has stopped."));
     }
 
     /// A debug build stops at such a phrase and names it. A release build reads nothing in it.

@@ -613,7 +613,8 @@ fn start_group(
         ),
     )?;
     let asked = ["password", "sudo", "administrator"].iter().any(|w| {
-        first.terminal.to_ascii_lowercase().contains(w) && !first.terminal.contains("without sudo")
+        start::says(&first.terminal.to_ascii_lowercase(), w)
+            && !start::says(&first.terminal, "without sudo")
     });
     let listening =
         matches!(&first.sockets, Some(Ok(s)) if s.iter().any(|k| k.ends_with("LISTEN")));
@@ -702,7 +703,7 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
     plan.stay = Duration::from_secs(3);
     let seen = cx.start(&at, &plan, "window-1")?;
     cx.keep(&seen, "window-1")?;
-    let said_window = seen.terminal.contains("It is running in its own window");
+    let said_window = start::says(&seen.terminal, "It is running in its own window");
     cx.check(
         "B1, in a window",
         said_window && seen.first_page.is_some() && seen.last_page.is_some(),
@@ -845,11 +846,11 @@ fn machine_group(cx: &mut Context<'_>) -> Result<()> {
         plan.end_on_page_one = Some((0, Ending::Quit));
         plan.limit = Duration::from_secs(90);
         let seen = cx.start(&at, &plan, &format!("b3-{version}"))?;
-        let refused = seen.command_line.is_empty() && seen.terminal.contains("newer QEMU");
+        let refused = seen.command_line.is_empty() && start::says(&seen.terminal, "newer QEMU");
         let passed = if goes_on {
             seen.first_page.is_some()
         } else {
-            refused && seen.terminal.contains(version)
+            refused && start::says(&seen.terminal, version)
         };
         cx.check(
             &format!("B3, a QEMU that says it is {version}"),
@@ -880,7 +881,7 @@ fn machine_group(cx: &mut Context<'_>) -> Result<()> {
     let _ = std::fs::remove_dir_all(&fake);
     cx.check(
         "B4, as user 0",
-        seen.command_line.is_empty() && seen.terminal.contains("ordinary user"),
+        seen.command_line.is_empty() && start::says(&seen.terminal, "ordinary user"),
         format!(
             "with a made-up user number of 0: {}",
             last_words(&seen.terminal)
@@ -919,7 +920,7 @@ fn b2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         plan.sandbox = Some(profile);
         plan.limit = Duration::from_secs(30);
         let seen = cx.start(at, &plan, "b2-no-qemu")?;
-        let plain = seen.terminal.contains("no qemu-system-x86_64")
+        let plain = start::says(&seen.terminal, "no qemu-system-x86_64")
             && !seen.status.is_some_and(|s| s.success());
         cx.check(
             "B2, without QEMU",
@@ -947,7 +948,7 @@ fn b2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         plan.firmware = false;
         plan.limit = Duration::from_secs(30);
         let seen = cx.start(at, &plan, "b2-no-firmware")?;
-        let plain = seen.terminal.contains("UEFI firmware") && seen.command_line.is_empty();
+        let plain = start::says(&seen.terminal, "UEFI firmware") && seen.command_line.is_empty();
         cx.check(
             "B2, without its firmware",
             plain,
@@ -995,8 +996,8 @@ fn b5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         std::fs::write(&file, &changed)?;
         let seen = cx.start(at, &plan, &format!("b5-{}", name.replace('/', "-")))?;
         std::fs::write(&file, &bytes)?;
-        let named = name == "MANIFEST.txt" || seen.terminal.contains(name);
-        if seen.command_line.is_empty() && seen.terminal.contains("damaged") && named {
+        let named = name == "MANIFEST.txt" || start::says(&seen.terminal, name);
+        if seen.command_line.is_empty() && start::says(&seen.terminal, "damaged") && named {
             refused += 1;
         } else {
             problems.push(format!("{name}: {}", last_words(&seen.terminal)));
@@ -1008,7 +1009,7 @@ fn b5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
     std::fs::remove_file(&kernel)?;
     let seen = cx.start(at, &plan, "b5-no-kernel")?;
     std::fs::write(&kernel, &bytes)?;
-    if !(seen.command_line.is_empty() && seen.terminal.contains("KERNEL.VNBF")) {
+    if !(seen.command_line.is_empty() && start::says(&seen.terminal, "KERNEL.VNBF")) {
         problems.push(format!(
             "the kernel taken away: {}",
             last_words(&seen.terminal)
@@ -1139,7 +1140,9 @@ fn b6(cx: &mut Context<'_>, baseline: &str) -> Result<()> {
     let (a, b) = (a?, b?);
     cx.check(
         "B6, twice from one folder",
-        b.command_line.is_empty() && b.terminal.contains("already running") && a.record.finished(),
+        b.command_line.is_empty()
+            && start::says(&b.terminal, "already running")
+            && a.record.finished(),
         format!(
             "the second: {}; the first: {}",
             last_words(&b.terminal),
@@ -1386,11 +1389,12 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             last_words(&seen.terminal)
         ),
     )?;
-    let says = |text: &str| {
+    let too_little = ["too little memory", "not enough memory", "more memory"];
+    // A line of the record and a row of the screen each stand by themselves. In the terminal a
+    // sentence may go on in the next row.
+    let holds = |text: &str| {
         let text = text.to_ascii_lowercase();
-        ["too little memory", "not enough memory", "more memory"]
-            .iter()
-            .any(|w| text.contains(w))
+        too_little.iter().any(|w| text.contains(w))
     };
     let names = |named: bool| {
         if named {
@@ -1407,9 +1411,10 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
                 "headless"
             };
             let seen = cx.start(at, &plan, &format!("e5-{mib}-{short}"))?;
-            let record = says(&seen.record.text());
-            let screen = seen.final_screen.as_ref().is_some_and(|s| says(&s.text()));
-            let terminal = says(&seen.terminal);
+            let record = holds(&seen.record.text());
+            let screen = seen.final_screen.as_ref().is_some_and(|s| holds(&s.text()));
+            let said = seen.terminal.to_ascii_lowercase();
+            let terminal = too_little.iter().any(|w| start::says(&said, w));
             cx.check_control_c(
                 &format!("E5, {mib} MiB, {way}"),
                 seen.interrupted,
@@ -2172,7 +2177,7 @@ fn status_row(
     let report = last
         .as_ref()
         .is_some_and(|l| l.result.contains("Please report it."));
-    let named = seen.terminal.contains(word) && seen.record.kernel().any(|l| l.contains(word));
+    let named = start::says(&seen.terminal, word) && seen.record.kernel().any(|l| l.contains(word));
     cx.check(
         test,
         row.as_deref() == Some(words) && report && named,
@@ -2339,7 +2344,7 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
             String::new()
         },
         ended_words(seen),
-        if seen.terminal.contains("busy or slow") {
+        if start::says(&seen.terminal, "busy or slow") {
             "; the terminal says the computer was probably busy or slow"
         } else {
             ""
@@ -2521,7 +2526,8 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let mut plan = Plan::off_screen();
         plan.options = options.iter().map(|o| (*o).to_owned()).collect();
         let seen = cx.start(&at, &plan, &label(test))?;
-        let said = seen.terminal.contains(sentence) && seen.terminal.contains(&not_started);
+        let said =
+            start::says(&seen.terminal, sentence) && start::says(&seen.terminal, &not_started);
         cx.check(
             test,
             said && seen.qemu.is_none(),
@@ -2548,8 +2554,8 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let seen = cx.start(&at, &plan, &label(test))?;
         let lines = start::BEFORE_ENTER
             .iter()
-            .all(|l| seen.terminal.contains(l));
-        let stopped = seen.terminal.contains(&stopped_line);
+            .all(|l| start::says(&seen.terminal, l));
+        let stopped = start::says(&seen.terminal, &stopped_line);
         cx.check_control_c(
             test,
             seen.interrupted,
@@ -2603,9 +2609,9 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let asked_words = asked_words(asked);
         let left = left_words(&seen);
         if on_page_one {
-            let stopped = seen.terminal.lines().any(|l| l.trim() == "Stopped.")
-                && seen.terminal.contains("Did it end by itself")
-                && !seen.terminal.contains(&not_started);
+            let stopped = start::has_row(&seen.terminal, "Stopped.")
+                && start::says(&seen.terminal, "Did it end by itself")
+                && !start::says(&seen.terminal, &not_started);
             cx.check_control_c(
                 test,
                 seen.interrupted,
@@ -2728,7 +2734,7 @@ fn past_enter(screens: &Screens, seen: &Seen) -> PastEnter {
         result: seen
             .record
             .result()
-            .is_some_and(|r| seen.terminal.contains(r)),
+            .is_some_and(|r| start::says(&seen.terminal, r)),
     }
 }
 

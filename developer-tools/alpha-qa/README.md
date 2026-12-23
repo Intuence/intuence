@@ -244,6 +244,9 @@ own while it watches a start, and the test is neither "not run" nor judged.
 | `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 
+A test that looks for a sentence in a start's terminal finds it also where the start file breaks it
+over several rows, but never across a blank line.
+
 ## The plants
 
 `alpha-qa plant --source <clean checkout> --into <new folder> <names>` copies the checkout's

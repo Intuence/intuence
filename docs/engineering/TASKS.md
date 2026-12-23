@@ -4389,6 +4389,17 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Shown on `main`'s own code at `5067f416`, 2026-12-23,** on 2 processors of QEMU's software processor: with the full flush sent to nobody, and in another run with the first request sent to nobody, `boot-test` passed both times.
     - **Found** by lane B, whose planted fault was not caught. The second case is the Chief Security Architect session's, from reading the code.
     - **Done when** two controls, each leaving out one of the two requests alone, are both caught, on machines of 2 and of 3 processors.
+441. **Letters and line breaks: what a reader sees as one letter, and where a line may break (medium; CLAUDE.md §51; ADR-0024 T3 to T5; owner items 616 and 625). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); the HCI Architect session, plan first, for Alpha 2.**
+    - **Why:** Alpha 2's program deletes, places its cursor and wraps its lines by what a reader sees as one letter. A field that counts characters is right in English and wrong in Hindi and Telugu.
+    - **What is built:** steps 2 and 8 of ADR-0024's T4, for every script whose rules are in Unicode's data: letters by its annex 29 and line breaks by its annex 14, with the tables that a host tool writes from Unicode 18.0.0.
+    - **The data:** eight files, fetched together by the rules in `docs/engineering/DATA_AND_FONT_INVENTORY.md` once the work starts. The head of `DerivedCoreProperties.txt` is read first (ADR-0024 T3 (d)).
+    - **Done when** every line of Unicode's two test files passes and their number is compared with the files' own; the tables in the repository are what the tool writes; ADR-0024's tests X1 and X2, and the parts of X4 to X6 that need no font, catch each of their planted faults; and each table and each file that carries one names Unicode's licence.
+442. **The font's reader, and letters drawn from it (medium; CLAUDE.md §51; ADR-0024 T2, T4 and T9; owner items 616, 625 and 628). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); the R&D Lead session, plan first, for Alpha 2.**
+    - **Why:** no program can show a letter yet, and a font file is untrusted input.
+    - **What is built:** steps 6, 7 and 9 of ADR-0024's T4: one system font, each letter's own drawing with kerning and marks, and outlines filled in shades of grey in whole-number arithmetic. The small programs inside a font are not run.
+    - **The Founder session's two conditions** (owner item 628): the reader is a crate of its own behind a small interface, so that it can be replaced; and its provenance entry lists each page that was read, with its address, the date and its terms. Nothing is copied.
+    - **The font:** `NotoSans-Regular.ttf`, version 2.015, unchanged. Its address goes to the Founder session before the first request. Read first: whether it has kerning and places for marks, and whether it has a second capital I with bars.
+    - **Done when** ADR-0024's tests X3 to X5, and X11's opened font, catch each of their planted faults; the fuzzer has run and what it found is fixed, before Alpha 2 is given to anyone; and ledger row CL85 has a program's start measured with the font and without one.
 
 ## Waiting on the owner
 

@@ -1,0 +1,28 @@
+# TASKS item 442: outlines filled in shades of grey
+
+- **Files:** `Cargo.toml`, and in `src/`: `lib.rs`, `scale.rs`, `proofs.rs` and `tests.rs`. The crate is new.
+- **Authoring agent or contributor:** the R&D Lead session (Claude Opus 5.6), 2026-12-23.
+- **Applicable specifications:** none for the method. That a place is inside if the outline goes around it, whichever way, is OpenType 1.9.1's rule for TrueType outlines (Microsoft's page `ttch01`, read on 2026-12-23).
+- **Architecture decision:** ADR-0024 T1, T4 step 9, and T9 with its note of 2026-12-23.
+- **Source dependencies:** none.
+- **Toolchain requirements:** Rust 1.100.1, edition 2024; the host and `x86_64-unknown-none`; `no_std` outside its tests.
+- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 6. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests and controls, and draft 6's difference. No person has reviewed it.
+- **Licensing status:** MIT OR Apache-2.0, new code.
+- **Test evidence:** 15 host tests, with 56 controls, two Kani proofs, and the fuzz target `outline`.
+- **Known external firmware/data dependencies:** none.
+- **Open-source references consulted (§3):** none. No renderer's code was opened.
+
+## Narrative
+
+The crate fills lines and curves into a mask of 256 shades. It knows no font. Each row of pixels is crossed by 16 lines at fixed heights, the places where the outline crosses them are worked out in whole numbers, and what lies between them, inside the outline, adds up to the shade. The head of `src/lib.rs` works out how far a shade can be from the true one: at most 8 of 255 for each edge that passes the pixel, 1/2 for each edge and once more for rounding, and at most 4 for each pixel's width that a curve runs through the pixel.
+
+One test compares it with a slow second way of filling that shares no code with it. A filler that has refused one line gives that refusal back at the end, so a caller that forgets to look gets no drawing that lacks a part.
+
+What the crate asks for outside itself is looked at as `intuence-font`'s entry of TASKS item 442 says, also in the two public functions, `room` and `Scale::new`, that are only built where they are used. The look of 2026-12-23 found that it asks for `memset` alone.
+
+**What ran,** in the turn that `intuence-font`'s entry of TASKS item 442 names:
+- **The tests:** all 15 passed, and each passed alone on the unchanged copy.
+- **The controls:** each of the 56 was caught by the test named for it, with the words named for it.
+- **The proofs:** `a_span_adds_its_own_length` passed in 3.0 s and `a_shade_follows_its_cover` in 0.5 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones.
+- **The fuzzer:** `outline` ran 200,450 inputs in 61 s from 12 seeds, and found nothing. That is a first run and no more.
+- **For `x86_64-unknown-none`:** the library was built and its object file read. No test has run on that target.

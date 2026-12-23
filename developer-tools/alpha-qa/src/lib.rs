@@ -53,6 +53,8 @@ pub mod shim;
 pub mod start;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod start_file;
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod start_sh;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod status;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

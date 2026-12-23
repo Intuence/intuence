@@ -504,6 +504,7 @@ mod tests {
     use std::process::ExitStatus;
 
     use super::*;
+    use crate::start_sh;
 
     const ALL_PASSED: &str = "all 87 checks passed.";
     const EXPECTED: &str = "86 of 87 checks passed. 1 FAILED, as expected here.";
@@ -540,9 +541,54 @@ mod tests {
         record(&lines)
     }
 
+    /// What the start file says where it gives `words` as the result. Here and in each test below,
+    /// a row that it prints as its own is taken from its source ([`start_sh::rows`]).
     fn gives(words: &str) -> String {
-        format!(
-            "It is running.\n\nThe System started, checked itself and finished. Its result:\n  {words}\nThe full record is in intuence-log.txt, in this folder.\n"
+        gives_with(words, &[])
+    }
+
+    /// The same, with `more` rows under the result.
+    fn gives_with(words: &str, more: &[&str]) -> String {
+        let first = [
+            "",
+            "@NAME@ started, checked itself and finished. Its result:",
+            "  ${result:-$verdict}",
+        ];
+        let last = "The full record is in @LOG@, in this folder.";
+        start_sh::rows(
+            &[&first[..], more, &[last]].concat(),
+            &[("${result:-$verdict}", words)],
+        )
+    }
+
+    /// What it says where a full screen, or a window, was left before the result.
+    fn left_a_window() -> String {
+        start_sh::rows(
+            &[
+                "",
+                "Stopped.",
+                "There is no result, because you left before it came.",
+                "If you only wanted to leave, nothing is wrong.",
+                "Had no new dot come for @QUIET_WORDS@, or had its page given way to small",
+                "technical lines? Then please keep @LOG@, which says how far it",
+                "came, and try again: each start is a new one.",
+                "If that happens again, please report it. START-HERE.txt says how.",
+            ],
+            &[],
+        )
+    }
+
+    /// What it says where the system stopped by itself after its checks.
+    fn stopped_after() -> String {
+        start_sh::rows(
+            &[
+                "",
+                "@NAME@ finished its checks, and then it stopped by itself.",
+                "That is a fault, even if every check passed.",
+                "What it said last is at the end of its record, @LOG@.",
+                "Please keep that file and report it. START-HERE.txt says how.",
+            ],
+            &[],
         )
     }
 
@@ -653,9 +699,12 @@ mod tests {
                 "a late timer beside a good result",
                 HEADLESS,
                 finished(ONE_FAILED, EXPECTED, &[MARKED, "50 came late (1 s)"]),
-                gives(EXPECTED).replace(
-                    "The full",
-                    "  Your computer was probably busy or slow, so some checks took longer. That is no fault.\nThe full",
+                gives_with(
+                    EXPECTED,
+                    &[
+                        "  Your computer was probably busy or slow, so some checks took longer.",
+                        "  That is no fault.",
+                    ],
                 ),
                 Case::Good,
                 (0, 0),
@@ -757,11 +806,22 @@ mod tests {
     fn no_results() -> Vec<Row> {
         let good = result(EXPECTED);
         let stopped = [ONE_FAILED, &good, MARKED, "end", PANICKED];
-        let after = "\nThe System finished its checks, and then it stopped by itself.\n".to_owned();
         let begun = || record(&["begins: display"]);
-        let early = "\nIt ended before The System had finished.\n".to_owned();
-        let gone = "\nThere is no result, because the window closed before it came.\n".to_owned();
-        let left = "\nStopped.\nIt had not finished.\n".to_owned();
+        // The window closed. What comes after the first rows goes by whether it wrote a record.
+        let gone = |then: &[&str]| {
+            let first = [
+                "",
+                "There is no result, because the window closed before it came.",
+                "If you closed it to leave, nothing is wrong.",
+            ];
+            let again = "If that happens again, please report it. START-HERE.txt says how.";
+            start_sh::rows(&[&first[..], then, &[again]].concat(), &[])
+        };
+        let gone_begun = gone(&[
+            "Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page",
+            "given way to small technical lines? Then please keep @LOG@, which",
+            "says how far it came, and try again: each start is a new one.",
+        ]);
         vec![
             ran(
                 "the last line without a result",
@@ -775,7 +835,7 @@ mod tests {
                 "a panic after the checks, in a window",
                 WINDOW,
                 record(&stopped),
-                after.clone(),
+                stopped_after(),
                 Case::WentOn,
                 (1, 0),
             ),
@@ -783,7 +843,7 @@ mod tests {
                 "a panic after the checks, and Control and C",
                 HEADLESS_LEFT,
                 record(&stopped),
-                after,
+                stopped_after(),
                 Case::WentOn,
                 (1, 0),
             ),
@@ -791,7 +851,15 @@ mod tests {
                 "an error of QEMU's after a good result",
                 HEADLESS,
                 finished(ONE_FAILED, EXPECTED, &[MARKED]),
-                "\nQEMU stopped with an error. It said:\nan error\n".to_owned(),
+                start_sh::rows(&["", "QEMU stopped with an error. It said:"], &[])
+                    + "an error of QEMU's own\n"
+                    + &start_sh::rows(
+                        &[
+                            "",
+                            "@NAME@ was tested with QEMU @TESTED@. Yours is $version.",
+                        ],
+                        &[("@TESTED@", "11.2.0"), ("$version", "9.0.4")],
+                    ),
                 Case::QemuError,
                 (1, 1),
             ),
@@ -799,7 +867,7 @@ mod tests {
                 "a window closed before the result",
                 WINDOW,
                 begun(),
-                gone.clone(),
+                gone_begun.clone(),
                 Case::WindowGone,
                 (1, 0),
             ),
@@ -807,7 +875,10 @@ mod tests {
                 "a window closed before anything was recorded",
                 WINDOW,
                 record(&[]),
-                gone.clone(),
+                gone(&[
+                    "It had written no record yet. If it closed by itself, or had shown nothing",
+                    "for @QUIET_WORDS@, please start it again: each start is a new one.",
+                ]),
                 Case::WindowGone,
                 (1, 0),
             ),
@@ -815,7 +886,7 @@ mod tests {
                 "a window closed between the result and the boot's last line",
                 WINDOW,
                 record(&[ONE_FAILED, &good, MARKED]),
-                gone,
+                gone_begun,
                 Case::WindowGone,
                 (1, 0),
             ),
@@ -823,7 +894,18 @@ mod tests {
                 "no window, and a panic before the result",
                 HEADLESS,
                 record(&["begins: display", PANICKED]),
-                early.clone(),
+                start_sh::rows(
+                    &[
+                        "",
+                        "${ended%.}: it stopped on an error",
+                        "in its own code. Its record, @LOG@, says:",
+                    ],
+                    &[("${ended%.}", "It ended before @NAME@ had finished")],
+                ) + "  panic: panicked at framekernel/src/x.rs:10:5\n"
+                    + &start_sh::rows(
+                        &["Please keep @LOG@ and report it. START-HERE.txt says how."],
+                        &[],
+                    ),
                 Case::EndedEarly,
                 (1, 1),
             ),
@@ -831,7 +913,16 @@ mod tests {
                 "no window, and an end without a reason",
                 HEADLESS,
                 begun(),
-                early,
+                start_sh::rows(
+                    &[
+                        "",
+                        "It ended before @NAME@ had finished.",
+                        "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given",
+                        "way to small technical lines? Then please keep @LOG@, which says how",
+                        "far it came, and try again: each start is a new one.",
+                    ],
+                    &[],
+                ),
                 Case::EndedEarly,
                 (1, 1),
             ),
@@ -839,7 +930,26 @@ mod tests {
                 "Control and C before the result, on a full screen",
                 WINDOW_LEFT,
                 begun(),
-                left.clone(),
+                left_a_window(),
+                Case::Left,
+                (130, 130),
+            ),
+            ran(
+                "Control and C before anything was recorded, on a full screen",
+                WINDOW_LEFT,
+                record(&[]),
+                start_sh::rows(
+                    &[
+                        "",
+                        "Stopped.",
+                        "There is no result, because you left before it came.",
+                        "If you only wanted to leave, nothing is wrong.",
+                        "It had written no record yet. If it had shown nothing for @QUIET_WORDS@,",
+                        "please start it again: each start is a new one.",
+                        "If that happens again, please report it. START-HERE.txt says how.",
+                    ],
+                    &[],
+                ),
                 Case::Left,
                 (130, 130),
             ),
@@ -847,21 +957,39 @@ mod tests {
                 "Control and C before the result, without a window",
                 HEADLESS_LEFT,
                 begun(),
-                left,
+                start_sh::rows(
+                    &[
+                        "",
+                        "Stopped.",
+                        "It had not finished. Its record, @LOG@, says how far it came.",
+                    ],
+                    &[],
+                ),
                 Case::Left,
                 (130, 130),
             ),
             nothing(
                 "Control and C, or a \"no\", at a full screen's question",
                 true,
-                "\nStopped. The System was not started.\n",
+                &start_sh::rows(&["", "Stopped. @NAME@ was not started."], &[]),
                 Case::Left,
                 (130, 130),
             ),
             nothing(
                 "refused before any machine",
                 false,
-                "\nIt needs QEMU, and cannot find it.\n\nThe System was not started.\n",
+                &start_sh::rows(
+                    &[
+                        "",
+                        "It needs QEMU, a free program that runs a computer inside yours, and cannot",
+                        "find it: there is no qemu-system-x86_64 in your PATH, nor in these folders:",
+                        "  @FOLDERS@",
+                        "START-HERE.txt says how to get it.",
+                        "",
+                        "@NAME@ was not started.",
+                    ],
+                    &[("@FOLDERS@", "/usr/local/bin")],
+                ),
                 Case::NotStarted,
                 (1, 1),
             ),
@@ -870,7 +998,17 @@ mod tests {
                 ..nothing(
                     "refused beside another start's record",
                     false,
-                    "\nThe System is already running from this folder, as process 4711.\n",
+                    &start_sh::rows(
+                        &[
+                            "",
+                            "It is already running from this folder, as process $other.",
+                            "Close its window first.",
+                            "If it is not running, delete the folder run and start this again.",
+                            "",
+                            "@NAME@ was not started.",
+                        ],
+                        &[("$other", "4711")],
+                    ),
                     Case::NotStarted,
                     (1, 1),
                 )
@@ -901,6 +1039,24 @@ mod tests {
         // No case of the rule is without a row.
         for case in Case::ALL {
             assert!(rows().iter().any(|row| row.case == case), "{case:?}");
+        }
+    }
+
+    #[test]
+    fn the_start_file_has_each_phrase_that_the_rule_looks_for() {
+        // Each search that takes its words by a name, in the order of the code.
+        let by_name: [(&str, &[&str]); 6] = [
+            ("ITS_RESULT", &[ITS_RESULT]),
+            ("STOPPED", &[STOPPED]),
+            // The result in the record.
+            ("result", &[]),
+            ("QEMU_ERROR", &[QEMU_ERROR]),
+            // `ITS_RESULT` again, in small letters.
+            ("from", &[ITS_RESULT]),
+            ("request", &REQUESTS),
+        ];
+        for phrase in start_sh::looked_for(include_str!("status.rs"), &by_name).unwrap() {
+            assert!(start_sh::has(phrase), "{phrase}");
         }
     }
 
@@ -974,10 +1130,22 @@ mod tests {
         let begun = record(&["begins: display"]);
         let empty = record(&[]);
         for (machine, window, record, terminal) in [
-            (true, true, &begun, "\nIt is running in its own window.\n"),
-            (true, false, &begun, "\nIt is running without a window.\n"),
-            (false, true, &empty, "\nThe System, version 1.\n"),
+            (
+                true,
+                true,
+                &begun,
+                "It is running in its own window. To leave, close that window.",
+            ),
+            (
+                true,
+                false,
+                &begun,
+                "It is running without a window, and ends when it has finished or has stopped.",
+            ),
+            (false, true, &empty, "@NAME@, @VERSION@@SNAPSHOT@"),
         ] {
+            let terminal =
+                &start_sh::rows(&[terminal, ""], &[("@VERSION@@SNAPSHOT@", "version 1")]);
             let mut shown = Shown {
                 machine,
                 window,
@@ -995,7 +1163,7 @@ mod tests {
             );
             no_status_fits(&shown, "it was told to stop, and its terminal doesn't say");
             // With the word, it is a start like any other that was told to stop.
-            let said = format!("{terminal}\nStopped.\n");
+            let said = terminal.clone() + &start_sh::rows(&["Stopped."], &[]);
             shown.terminal = &said;
             let judged = judge(&shown, End::Own(Some(130)));
             assert_eq!(judged.case, Some(Case::Left), "{}", judged.words);
@@ -1006,19 +1174,17 @@ mod tests {
     #[test]
     fn no_status_is_right_beside_a_terminal_that_says_something_else() {
         let good = finished(ONE_FAILED, EXPECTED, &[MARKED]);
-        fits_nothing(&good, "\nIt ended.\n", "its terminal doesn't give");
+        let ended = start_sh::rows(&["", "It ended before @NAME@ had finished."], &[]);
+        fits_nothing(&good, &ended, "its terminal doesn't give");
         // "Stopped." where nobody told it to stop, and beside checks that had finished: with their
         // result, and with a panic after them.
         let begun = record(&["begins: display"]);
-        fits_nothing(
-            &begun,
-            "\nStopped.\nIt had not finished.\n",
-            "nobody told it to stop",
-        );
+        fits_nothing(&begun, &left_a_window(), "nobody told it to stop");
         let panicked = record(&[ONE_FAILED, &result(EXPECTED), MARKED, "end", PANICKED]);
+        let stopped = start_sh::rows(&["", "Stopped."], &[]);
         for (record, terminal) in [
-            (&good, format!("\nStopped.\n{}", gives(EXPECTED))),
-            (&panicked, "\nStopped.\nIt had not finished.\n".to_owned()),
+            (&good, stopped + &gives(EXPECTED)),
+            (&panicked, left_a_window()),
         ] {
             fits_nothing(record, &terminal, "has the checks' last line");
         }
@@ -1030,20 +1196,36 @@ mod tests {
             "gives a result for a record that goes on",
         );
         // A request under a result that asks for nothing, in one row and over two.
+        let report = start_sh::rows(
+            &["Please keep that file and report it. START-HERE.txt says how."],
+            &[],
+        );
+        let start_again = start_sh::rows(
+            &[
+                "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again",
+                "from the start file, unchanged.",
+            ],
+            &[("$given", "64"), ("@GIVEN_MIB@", "512")],
+        );
+        let try_again = start_sh::rows(
+            &["Close other programs and try again: each start is a new one."],
+            &[],
+        );
         for request in [
-            "Please keep it and report it.",
-            "Please keep it and report\n  it.",
-            "Start it again from the start file.",
-            "Close other programs and try again.",
+            report.replace("report it", "report\n  it"),
+            report,
+            start_again,
+            try_again,
         ] {
-            let terminal = format!("{}{request}\n", gives(EXPECTED));
+            let terminal = gives(EXPECTED) + &request;
             fits_nothing(&good, &terminal, "its terminal then says");
         }
         // Before the result these words are only how to start: a Mac's window has them.
-        let before = format!(
-            "To see it fill your screen, close that window and start it again.\n{}",
-            gives(EXPECTED)
-        );
+        let how = [
+            "To see it fill your screen, close that window and start it again,",
+            "with --full-screen after start.sh.",
+        ];
+        let before = start_sh::rows(&how, &[]) + &gives(EXPECTED);
         let shown = Shown {
             machine: true,
             window: true,
@@ -1130,7 +1312,7 @@ mod tests {
         );
         // One that comes after the last line is no result, and no line may come there.
         assert_eq!(
-            of(&[ONE_FAILED, "end", &good], "\nIt stopped.\n"),
+            of(&[ONE_FAILED, "end", &good], &stopped_after()),
             Some(Case::WentOn)
         );
     }

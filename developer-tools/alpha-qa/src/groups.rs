@@ -1427,12 +1427,11 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             last_words(&seen.terminal)
         ),
     )?;
-    let too_little = ["too little memory", "not enough memory", "more memory"];
     // A line of the record and a row of the screen each stand by themselves. In the terminal a
     // sentence may go on in the next row.
     let holds = |text: &str| {
         let text = text.to_ascii_lowercase();
-        too_little.iter().any(|w| text.contains(w))
+        TOO_LITTLE.iter().any(|w| text.contains(w))
     };
     let names = |named: bool| {
         if named {
@@ -1452,7 +1451,7 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             let record = holds(&seen.record.text());
             let screen = seen.final_screen.as_ref().is_some_and(|s| holds(&s.text()));
             let said = seen.terminal.to_ascii_lowercase();
-            let terminal = too_little.iter().any(|w| start::says(&said, w));
+            let terminal = TOO_LITTLE.iter().any(|w| start::says(&said, w));
             cx.check_control_c(
                 &format!("E5, {mib} MiB, {way}"),
                 seen.interrupted,
@@ -2386,6 +2385,23 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
     )
 }
 
+/// What a terminal, a record or a screen may say of a start with too little memory (E5), in small
+/// letters. Any one of them is enough. `start.sh` says the first today, and the two others are other
+/// ways to say it.
+const TOO_LITTLE: [&str; 3] = ["too little memory", "not enough memory", "more memory"];
+
+/// What `start.sh` says where it may not fill the screen: beside `--headless`, and without a terminal
+/// to ask in.
+const NOT_BOTH: &str =
+    "Please leave one out: --full-screen fills the screen, and --headless has no window.";
+const NO_TERMINAL: &str =
+    "Please start this in Terminal: --full-screen waits until you press Enter there.";
+
+/// The row that ends each refusal of `start.sh`'s, and the one where a start was stopped before its
+/// machine ran.
+const NOT_STARTED: &str = "Intuence Operating System was not started.";
+const STOPPED_NOT_STARTED: &str = "Stopped. Intuence Operating System was not started.";
+
 /// The tests of the full-screen group.
 const FULL_SCREEN_TESTS: [&str; 10] = [
     "full screen, with --headless",
@@ -2536,7 +2552,6 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
             .take(40)
             .collect::<String>()
     };
-    let not_started = format!("{PRODUCT} was not started.");
     let qemu_words = |seen: &Seen| {
         if seen.qemu.is_none() {
             "QEMU never started"
@@ -2549,31 +2564,26 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         (
             FULL_SCREEN_TESTS[0],
             &["--full-screen", "--headless"][..],
-            "Please leave one out: --full-screen fills the screen, and --headless has no window.",
+            NOT_BOTH,
         ),
-        (
-            FULL_SCREEN_TESTS[1],
-            &["--full-screen"][..],
-            "Please start this in Terminal: --full-screen waits until you press Enter there.",
-        ),
+        (FULL_SCREEN_TESTS[1], &["--full-screen"][..], NO_TERMINAL),
     ] {
         let mut plan = Plan::off_screen();
         plan.options = options.iter().map(|o| (*o).to_owned()).collect();
         let seen = cx.start(&at, &plan, &label(test))?;
         let said =
-            start::says(&seen.terminal, sentence) && start::says(&seen.terminal, &not_started);
+            start::says(&seen.terminal, sentence) && start::says(&seen.terminal, NOT_STARTED);
         cx.check(
             test,
             said && seen.qemu.is_none(),
             format!(
-                "the terminal {} {sentence:?} and \"{not_started}\"; {}",
+                "the terminal {} {sentence:?} and \"{NOT_STARTED}\"; {}",
                 if said { "says" } else { "does not say" },
                 qemu_words(&seen)
             ),
         )?;
     }
     // Before Enter, in its terminal: a "no", the end of the input, and Control+C.
-    let stopped_line = format!("Stopped. {not_started}");
     for (test, answer) in [
         (FULL_SCREEN_TESTS[2], Answer::Word("no".to_owned())),
         (FULL_SCREEN_TESTS[3], Answer::End),
@@ -2589,7 +2599,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let lines = start::BEFORE_ENTER
             .iter()
             .all(|l| start::says(&seen.terminal, l));
-        let stopped = start::says(&seen.terminal, &stopped_line);
+        let stopped = start::says(&seen.terminal, STOPPED_NOT_STARTED);
         cx.check_control_c(
             test,
             seen.interrupted,
@@ -2607,10 +2617,10 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
                     "were not all there"
                 },
                 if stopped {
-                    format!("\"{stopped_line}\"")
+                    format!("\"{STOPPED_NOT_STARTED}\"")
                 } else {
                     format!(
-                        "not \"{stopped_line}\" but {:?}",
+                        "not \"{STOPPED_NOT_STARTED}\" but {:?}",
                         last_words(&seen.terminal)
                     )
                 },
@@ -2643,9 +2653,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
         let asked_words = asked_words(asked);
         let left = left_words(&seen);
         if on_page_one {
-            let stopped = start::has_row(&seen.terminal, "Stopped.")
-                && start::says(&seen.terminal, "Did it end by itself")
-                && !start::says(&seen.terminal, &not_started);
+            let stopped = told_of_leaving(&seen.terminal);
             cx.check_control_c(
                 test,
                 seen.interrupted,
@@ -2654,7 +2662,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
                     "{asked_words}; page 1 {}; Control+C typed in its terminal: {}; {left}",
                     if seen.first.is_some() { ok_words(first_ok) } else { "never came" },
                     if stopped {
-                        "\"Stopped.\" and the three lines on what to keep, and not that it was not started"
+                        "\"Stopped.\", that there is no result, that leaving is no fault, and what to keep; and not that it was not started"
                             .to_owned()
                     } else {
                         format!("{:?}", last_words(&seen.terminal))
@@ -2869,6 +2877,24 @@ fn ended_words(seen: &Seen) -> String {
         None if seen.timed_out => "it was stopped at its time limit, with no result".to_owned(),
         None => format!("no result; {}", last_words(&seen.terminal)),
     }
+}
+
+/// What `start.sh` says under "Stopped." where somebody left a window or a full screen before the
+/// result, once the record had begun (TASKS item 428).
+const LEFT_BEFORE_THE_RESULT: [&str; 3] = [
+    "There is no result, because you left before it came.",
+    "If you only wanted to leave, nothing is wrong.",
+    "Then please keep intuence-log.txt, which says how far it came",
+];
+
+/// Whether a start's terminal says all that `start.sh` must say to somebody who left it so, and not
+/// that nothing was started: a machine ran.
+fn told_of_leaving(terminal: &str) -> bool {
+    start::has_row(terminal, "Stopped.")
+        && LEFT_BEFORE_THE_RESULT
+            .iter()
+            .all(|phrase| start::says(terminal, phrase))
+        && !start::says(terminal, NOT_STARTED)
 }
 
 /// The two rows in which `start.sh` refuses a second start from one folder, each up to the number of
@@ -3093,22 +3119,119 @@ fn panicked_on_page_two(last_page_seen: bool, record: &Record) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::start_sh;
 
     /// `start.sh`'s two refusals of a second start (TASKS item 424), with `n` as the number.
     fn refusals(n: u32) -> [String; 2] {
         [
-            format!(
-                "\nIt is already running from this folder, as process {n}. Close its window first.\n\
-                 If it is not running, delete the folder run and start this again.\n\n\
-                 Intuence Operating System was not started.\n"
+            start_sh::rows(
+                &[
+                    "",
+                    "It is already running from this folder, as process $other.",
+                    "Close its window first.",
+                    "If it is not running, delete the folder run and start this again.",
+                    "",
+                    "@NAME@ was not started.",
+                ],
+                &[("$other", &n.to_string())],
             ),
-            format!(
-                "\nAn earlier start still runs from this folder: QEMU, as process {n}.\n\
-                 If you see its window, close it. If you see none, type this line here,\n\
-                 and press Enter. It ends that QEMU and nothing else:\n  kill {n}\n\
-                 Then start this again.\n\nIntuence Operating System was not started.\n"
+            start_sh::rows(
+                &[
+                    "",
+                    "An earlier start still runs from this folder: QEMU, as process $left.",
+                    "If you see its window, close it. If you see none, type this line here,",
+                    "and press Enter. It ends that QEMU and nothing else:",
+                    "  kill $left",
+                    "Then start this again.",
+                    "",
+                    "@NAME@ was not started.",
+                ],
+                &[("$left", &n.to_string())],
             ),
         ]
+    }
+
+    /// Every sentence of the start file's that this file looks for on a terminal. Where the start
+    /// file changes its words, this fails at once, and not only at the next real start: TASKS item
+    /// 428 moved one that the full screen's test looked for.
+    #[test]
+    fn the_start_file_has_each_phrase_that_this_file_looks_for() {
+        // Each search that takes its words by a name, in the order of the code.
+        let by_name: [(&str, &[&str]); 14] = [
+            // B4: the words of a question, which nobody may be asked.
+            ("w", &[]),
+            // B3: the version that this tool made up for QEMU.
+            ("version", &[]),
+            // B5: a file of the package's.
+            ("name", &[]),
+            // E5: one of three is enough, and is looked for below.
+            ("w", &[]),
+            // E1 and E2: a word of the kernel's.
+            ("word", &[]),
+            ("sentence", &[NOT_BOTH, NO_TERMINAL]),
+            ("NOT_STARTED", &[NOT_STARTED]),
+            ("l", &start::BEFORE_ENTER),
+            ("STOPPED_NOT_STARTED", &[STOPPED_NOT_STARTED]),
+            // The full screen's: the result in the record.
+            ("r", &[]),
+            ("phrase", &LEFT_BEFORE_THE_RESULT),
+            // This one must not be there, so no real start would show that it has other words now.
+            ("NOT_STARTED", &[NOT_STARTED]),
+            // B6: whether the row is there, and then its number.
+            ("row", &[ALREADY_RUNNING, EARLIER_START]),
+            ("row", &[ALREADY_RUNNING, EARLIER_START]),
+        ];
+        let mut phrases = start_sh::looked_for(include_str!("groups.rs"), &by_name).unwrap();
+        // The checker of the package's files names this one, and not the start file.
+        phrases.retain(|phrase| *phrase != "KERNEL.VNBF");
+        for phrase in phrases {
+            assert!(start_sh::has(phrase), "{phrase}");
+        }
+        // These are whole rows. As a part of another one, such a sentence says something else.
+        for row in ["Stopped.", NOT_STARTED, STOPPED_NOT_STARTED] {
+            assert!(start_sh::has_row(row), "{row}");
+        }
+        assert!(
+            TOO_LITTLE.iter().any(|words| start_sh::has(words)),
+            "none of {TOO_LITTLE:?}"
+        );
+    }
+
+    #[test]
+    fn whoever_leaves_page_1_is_told_all_of_it() {
+        let started = "It is running in its own window. To leave, close that window.";
+        let all = [
+            "",
+            "Stopped.",
+            "There is no result, because you left before it came.",
+            "If you only wanted to leave, nothing is wrong.",
+            "Had no new dot come for @QUIET_WORDS@, or had its page given way to small",
+            "technical lines? Then please keep @LOG@, which says how far it",
+            "came, and try again: each start is a new one.",
+            "If that happens again, please report it. START-HERE.txt says how.",
+        ];
+        let of = |rows: &[&str]| {
+            let all = [&[started][..], rows].concat();
+            told_of_leaving(&start_sh::rows(&all, &[]))
+        };
+        assert!(of(&all));
+        // Without any one of the rows that it asks for.
+        for missing in [1, 2, 3, 5] {
+            let mut rows = all.to_vec();
+            let row = rows.remove(missing);
+            assert!(!of(&rows), "without {row:?}");
+        }
+        // The words that Alpha 1's file has there, which this one has only without a window.
+        assert!(!of(&[
+            "",
+            "Stopped.",
+            "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given",
+            "way to small technical lines? Then please keep @LOG@, which says how",
+            "far it came, and try again: each start is a new one.",
+        ]));
+        // Beside the words for a start whose machine never ran.
+        let not_started = ["", "@NAME@ was not started."];
+        assert!(!of(&[&all[..], &not_started].concat()));
     }
 
     const START_SH: Option<u32> = Some(4711);
@@ -3158,9 +3281,12 @@ mod tests {
     fn b6_fails_without_one_refusal_that_names_a_process() {
         let [one, two] = refusals(4722);
         // `start.sh`'s third refusal: it could not tell what the process is.
-        let unsure = "An earlier start may still run from this folder, as process 4722.\n";
+        let unsure = start_sh::rows(
+            &["An earlier start may still run from this folder, as process $left."],
+            &[("$left", "4722")],
+        );
         let none = two.replace("process 4722.", "process.");
-        for terminal in ["", unsure, &none, &format!("{one}{two}")] {
+        for terminal in ["", &unsure, &none, &format!("{one}{two}")] {
             let (outcome, seen) = b6_row(terminal, false, START_SH, QEMU, true);
             assert_eq!(outcome, Outcome::Failed, "{seen}");
         }

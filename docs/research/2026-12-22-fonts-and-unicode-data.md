@@ -263,6 +263,13 @@ Unicode's files are listed in §1.2 and §1.3. The fonts, if Noto is chosen, wit
   - A web search summary spoke of a 2026 fifth edition offered for sale. That is not a source, and nothing here rests on it.
 - **So OpenType 1.9.1 is the text the project can read today.**
 
+**Correction, added 2026-12-23: OpenType 1.9.1 has an errata page (M9).** The text above, written on 2026-12-22, missed it, although a link to it was in that day's output. The weekly sweep of 2026-12-23 found it. The text above stands as written: 1.9.1 is still the newest version. The errata page was last updated on 2025-03-20 and has three entries:
+- **Sequence rule sets** (2024-07-06): the size of the `seqRuleOffsets` array is given by the field `seqRuleCount`. The text had named another table's field.
+- **CFF2** (2024-10-09): blended stem values that come out of increasing order are still valid. The text had implied that their behaviour was undefined.
+- **JSTF** (2025-03-19): the field in the consolidated table is named `lookupIndices`.
+
+The online text read on 2026-12-23 already has all three corrections. A reader written from an older or a printed copy must apply them. What the text ADR cites is its own decision; the suggestion is to name the errata page beside 1.9.1.
+
 **The terms of the OpenType text** (M3, Microsoft Learn's terms of use):
 - Unless a page says otherwise, the site's material is for personal and non-commercial use.
 - Documents may be used for information only, with the copyright notice kept, without modification, and without being posted on a network.
@@ -571,6 +578,7 @@ All were read on 2026-12-22.
 | M3 | Microsoft Learn Terms of Use, `https://learn.microsoft.com/en-us/legal/termsofuse` |
 | M4 | Microsoft, OpenType 1.9.1, *TrueType fundamentals*, `https://learn.microsoft.com/en-us/typography/opentype/spec/ttch01` (searched for notices and for instructions being optional) |
 | M5–M7 | Microsoft, *Developing OpenType Fonts for Devanagari / Telugu / Arabic Script*, `https://learn.microsoft.com/en-us/typography/script-development/{devanagari,telugu,arabic}` (their outlines and dates) |
+| M9 | Microsoft, *OpenType 1.9.1 errata*, `https://learn.microsoft.com/en-us/typography/opentype/spec/errata`, last updated 2025-03-20. Read on 2026-12-23, after the rest of this ledger |
 | MP1 | MPEG, *MPEG-4 Part 22: Open Font Format*, `https://www.mpeg.org/standards/MPEG-4/22/` |
 | A1 | Apple, *TrueType Reference Manual*, `https://developer.apple.com/fonts/TrueType-Reference-Manual/` (its copyright and rights notice) |
 | T1, T2 | Unicode, *Text Rendering Tests*, `github.com/unicode-org/text-rendering-tests`: its README, and its `LICENSE` |

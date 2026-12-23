@@ -72,6 +72,9 @@ use crate::{
 /// Where the package is unpacked: a name with what a careless script stumbles over.
 const FOLDER: &str = "Für Tester, neu";
 
+/// Another, whose letters are in no code page that a console of CI's Windows has (TASKS item 443).
+const OTHER_LETTERS: &str = "తెలుగు";
+
 /// What the start file says where the record has [`LATE_TIMER`] and the result is a good one ([`alpha_page::is_good`]).
 const SLOW: &str =
     "  Your computer was probably busy or slow, so some checks took longer.\n  That is no fault.\n";
@@ -176,6 +179,32 @@ fn memory_ending(log: &str) -> &'static str {
         }
         Some(said) if said.contains(&texts.too_little_free) => "later, as its checks began",
         _ => "another, without the system's last word on its memory",
+    }
+}
+
+/// Whether `words`, of a start with too little memory, have the start file's own row for how it ended by `log`: the one for
+/// the system's last word on its memory, or, where something else stopped it, any reason (TASKS item 443). Nearly every
+/// ending of a changed file says how much it was started with, so that row alone shows no reason.
+fn says_its_reason(log: &str, words: &str) -> Result {
+    let ending = memory_ending(log);
+    let parts = if ending.starts_with("early") {
+        [
+            "says it had too little memory: it could use ",
+            " MiB at most,\nwhere its checks need ",
+        ]
+    } else if ending.starts_with("later") {
+        [
+            "says it had too little memory: ",
+            " MiB free as its checks\nbegan, where they need ",
+        ]
+    } else {
+        ["Its record,", ", says"]
+    };
+    match parts.iter().find(|part| !words.contains(**part)) {
+        Some(part) => Err(format!(
+            "its ending was {ending}, and it did not say {part:?}:\n{words}"
+        )),
+        None => Ok(()),
     }
 }
 
@@ -659,7 +688,7 @@ fn planted_records() -> Vec<PlantedRecord> {
         quiet: 2 * REPEAT_BOUND.as_secs(),
         ..record
     };
-    // A record that has no line of the system's or its loader's.
+    // A record as it is given, with no line of the system's.
     let nothing_ours = |number: &str, what: &str, record: String, rows: String| PlantedRecord {
         number: number.into(),
         what: what.into(),
@@ -907,6 +936,16 @@ fn planted_records() -> Vec<PlantedRecord> {
             )],
             1,
         )),
+        // The loader ran, so nobody may say that the firmware never started it (TASKS item 443).
+        nothing_ours(
+            "28",
+            "a record of the loader's lines alone, with the special characters of sh and cmd.exe",
+            format!("{0}firmware\r\n{0}{SPECIAL}\r\n", stops.loader_prefix),
+            format!(
+                "\nIt ended before {name} had finished: nothing new came in its\nrecord, {LOG}, for {QUIET_MINUTES} minutes, so the start file ended it.\nThe last line it wrote there was:\n  {}\nPlease keep ",
+                fault_cut(&shown(&format!("{}{SPECIAL}", stops.loader_prefix)))
+            ),
+        ),
     ]
 }
 
@@ -1695,19 +1734,7 @@ pub(crate) fn run(settings: &Settings) -> Result {
     settings.refuse_machine("package-test")?;
     let package = package::build()?;
     let work = target_dir().join("package").join(FOLDER);
-    if work.exists() {
-        fs::remove_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    }
-    fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
-    system::unpack(&package.path, &work)?;
-    let tester = Tester {
-        folder: work.join(&package.name),
-        said: work.join("said.txt"),
-        package: &package,
-        settings,
-        unmeasured: RefCell::new(Vec::new()),
-    };
-    tester.unchanged(&[])?;
+    let tester = Tester::unpacked(&package, settings, &work)?;
     package_lines::run(&package, &work).map_err(|e| format!("package-test: {e}"))?;
     tester.run().map_err(|e| format!("package-test: {e}"))
 }
@@ -1721,6 +1748,26 @@ struct Tester<'a> {
     settings: &'a Settings,
     /// The checks that could not be measured, by each start that had any (TASKS item 278).
     unmeasured: RefCell<Vec<String>>,
+}
+
+impl<'a> Tester<'a> {
+    /// `package`, unpacked in the folder `work`, which is made anew.
+    fn unpacked(package: &'a Package, settings: &'a Settings, work: &Path) -> Result<Self> {
+        if work.exists() {
+            fs::remove_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
+        }
+        fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
+        system::unpack(&package.path, work)?;
+        let tester = Self {
+            folder: work.join(&package.name),
+            said: work.join("said.txt"),
+            package,
+            settings,
+            unmeasured: RefCell::new(Vec::new()),
+        };
+        tester.unchanged(&[])?;
+        Ok(tester)
+    }
 }
 
 impl Tester<'_> {
@@ -1758,6 +1805,7 @@ impl Tester<'_> {
         self.ends_with_too_little_memory()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.says_a_changed_memory_after_an_error()?;
+        self.says_it_in_a_folder_of_other_letters()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_below_the_baseline()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
@@ -2521,6 +2569,14 @@ impl Tester<'_> {
         Ok(())
     }
 
+    /// The same start from a folder in [`OTHER_LETTERS`]: the start file knows its memory without its own path (TASKS item
+    /// 443).
+    fn says_it_in_a_folder_of_other_letters(&self) -> Result {
+        let work = target_dir().join("package").join(OTHER_LETTERS);
+        let tester = Tester::unpacked(self.package, self.settings, &work)?;
+        tester.says_a_changed_memory_after_an_error()
+    }
+
     /// A start with less memory than the system's checks need (QA's E5, at 64 MiB): it ends by itself, and says how
     /// much it was started with (TASKS items 264 and 338).
     fn ends_with_too_little_memory(&self) -> Result {
@@ -2534,6 +2590,8 @@ impl Tester<'_> {
                 &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again\nfrom the start file, unchanged.\n")],
             )?;
             let log = serial::clean(&read_file(&self.folder.join(LOG))?);
+            let words = String::from_utf8_lossy(&read_file(&self.said)?).replace("\r\n", "\n");
+            says_its_reason(&log, &words).map_err(|e| format!("the start with 64 MiB: {e}"))?;
             println!(
                 "xtask: package-test: the ending of the start with 64 MiB: {}",
                 memory_ending(&log)
@@ -2853,14 +2911,18 @@ impl Tester<'_> {
             }
         }
         // The starts whose QEMU did not act on `quit`, and which the start file made quit, counted apart from those whose
-        // QEMU left by itself, so that W1's rate shows in every run (role 16's QE7 on TASKS item 399).
+        // QEMU left by itself, so that W1's rate shows in every run (role 16's QE7 on TASKS item 399). `start.cmd` leaves
+        // a file for it, and `start.sh` says its row alone (TASKS item 443).
         let mut made_quit = 0;
         let made = self.folder.join(RUN_FOLDER).join("made-quit");
         let failed: Vec<String> = starts
             .iter()
             .filter_map(|planted| {
                 let said = self.says_as_text(planted, &programs, &marks);
-                if made.exists() {
+                let said_so = fs::read(&self.said).is_ok_and(|words| {
+                    String::from_utf8_lossy(&words).contains("the start file made it quit.")
+                });
+                if made.exists() || said_so {
                     made_quit += 1;
                 }
                 said.err()
@@ -3230,12 +3292,12 @@ impl Tester<'_> {
     /// file itself, by its own number, [`alpha_package::launcher::END_WAIT_SECONDS`] seconds after it was asked; the
     /// start ends by itself, and says so before the quiet ending's rows. Its monitor is taken from it, which makes W1
     /// certain. A QEMU of another's, the decoy, idle and with no guest, runs beside it throughout, and its number is in
-    /// the start's environment as `pid` (R1's control): it must still run after. `start.sh` never asks QEMU to quit, so
-    /// the case is Windows's alone.
+    /// the start's environment as `pid` (R1's control): it must still run after. `start.sh` has host tests of its own for
+    /// such a QEMU, with a program in its place (TASKS item 443), so this case is Windows's alone.
     fn ends_a_qemu_that_does_not_quit(&self) -> Result {
         if !cfg!(windows) {
             println!(
-                "xtask: package-test: not run: a QEMU that does not quit when asked, which start.sh never asks (TASKS item 399)"
+                "xtask: package-test: not run: a QEMU that does not quit when asked, which start.sh's own host tests have (TASKS items 399 and 443)"
             );
             return Ok(());
         }
@@ -4632,6 +4694,30 @@ mod tests {
         ] {
             assert!(memory_ending(&other).starts_with("another"), "{other}");
         }
+    }
+
+    /// TASKS item 443: each ending with too little memory asks for its own row. The controls: the other ending's row, and
+    /// the row on a changed file alone, which nearly every ending has.
+    #[test]
+    fn a_start_with_too_little_memory_has_to_say_its_reason() {
+        use framekernel::bootproof::{TOO_LITTLE_AT_MOST, TOO_LITTLE_FREE, TOO_LITTLE_MEMORY};
+        let word = |between: &str| format!("a: first\n{TOO_LITTLE_MEMORY}12{between}34 MiB\n");
+        let early = "Its record,\nintuence-log.txt, says it had too little memory: it could use 12 MiB at most,\nwhere its checks need 34 MiB.\n";
+        let later = "Its record,\nintuence-log.txt, says it had too little memory: 12 MiB free as its checks\nbegan, where they need 34 MiB.\n";
+        let changed = "It was started with 64 MiB. The start file gives it 512 MiB: start it again\nfrom the start file, unchanged.\n";
+        for (between, right, wrong) in [
+            (TOO_LITTLE_AT_MOST, early, later),
+            (TOO_LITTLE_FREE, later, early),
+        ] {
+            let log = word(between);
+            assert!(says_its_reason(&log, &format!("{right}{changed}")).is_ok());
+            for words in [format!("{wrong}{changed}"), changed.into()] {
+                assert!(says_its_reason(&log, &words).is_err(), "{words}");
+            }
+        }
+        let map = "Its record, intuence-log.txt, says:\n  no usable region can hold it\n";
+        assert!(says_its_reason("a: first\n", map).is_ok());
+        assert!(says_its_reason("a: first\n", changed).is_err());
     }
 
     /// TASKS item 403: another build's list has another number for each file that a build makes and leaves every other

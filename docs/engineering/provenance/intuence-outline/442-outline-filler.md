@@ -18,11 +18,15 @@ The crate fills lines and curves into a mask of 256 shades. It knows no font. Ea
 
 One test compares it with a slow second way of filling that shares no code with it. A filler that has refused one line gives that refusal back at the end, so a caller that forgets to look gets no drawing that lacks a part.
 
+**One cost that grows by the square.** For each new crossing on one of those lines, `Filler::cross` walks the crossings that are there already. So its cost grows by the square of the crossings on one line, within one letter. The font alone decides how many there are, and a text can't add to them. Every step is paid for from the caller's counter, and the caller's room limits the crossings. By reasoning, 10,000 crossings on one line would take about 50 million steps. A letter that uses up its count isn't drawn, and the caller puts a box in its place (ADR-0024 T9). The Founder session agreed to leave it so, on two conditions:
+- **Measured with the release's font,** once it is here: the most crossings on one line that any of its letters has, at the sizes that are drawn.
+- **Looked at again** on the day when another font than the release's can be opened.
+
 What the crate asks for outside itself is looked at as `intuence-font`'s entry of TASKS item 442 says, also in the two public functions, `room` and `Scale::new`, that are only built where they are used. The look of 2026-12-23 found that it asks for `memset` alone.
 
 **What ran,** in the turn that `intuence-font`'s entry of TASKS item 442 names:
 - **The tests:** all 15 passed, and each passed alone on the unchanged copy.
 - **The controls:** each of the 56 was caught by the test named for it, with the words named for it.
-- **The proofs:** `a_span_adds_its_own_length` passed in 3.0 s and `a_shade_follows_its_cover` in 0.5 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones.
-- **The fuzzer:** `outline` ran 200,450 inputs in 61 s from 12 seeds, and found nothing. That is a first run and no more.
+- **The proofs:** `a_span_adds_its_own_length` passed in 3.1 s and `a_shade_follows_its_cover` in 0.6 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones.
+- **The fuzzer:** `outline` ran 207,644 inputs in 61 s from 12 seeds, and found nothing. That is a short run and no more.
 - **For `x86_64-unknown-none`:** the library was built and its object file read. No test has run on that target.

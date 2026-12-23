@@ -16,4 +16,4 @@
 
 Each target is one call into the harness, and each begins by showing that its build stops on an overflow. The control `font_finds` has a planted failure behind a kerning rule, so that the fuzzer has to get past the directory, the fixed tables, the list of characters, and the scripts, features and rules.
 
-**What ran,** in the turn that `intuence-font`'s entry of TASKS item 442 names, with `cargo fuzz` and no sanitizer. `font_finds` found its planted failure within 15 s, and nothing else. `font` ran 645,561 inputs and `outline` 200,450, each in 61 s and without a find.
+**What ran,** in the turn that `intuence-font`'s entry of TASKS item 442 names, with `cargo fuzz` and no sanitizer. `font_finds` found its planted failure within 17 s, its build included, and nothing else. `font` ran 362,275 inputs and `outline` 207,644, each in 61 s and without a find. With draft 6 `font` had run 645,561 in the same time. The likely reason is its new rule T5, which sets up to four more lines for each font that opens; nobody has measured that.

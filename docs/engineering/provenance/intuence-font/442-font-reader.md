@@ -1,14 +1,14 @@
 # TASKS item 442: the font's reader
 
-- **Files:** `Cargo.toml`, and in `src/`: `lib.rs`, `bytes.rs`, `characters.rs`, `drawing.rs`, `placing.rs`, `proofs.rs` and `tests.rs`; and `examples/font_lines.rs`, which prints what the crate reads and never ships. The crate is new.
+- **Files:** `Cargo.toml`, and in `src/`: `lib.rs`, `bytes.rs`, `characters.rs`, `drawing.rs`, `placing.rs`, `placing/slowly.rs` (built for the tests alone), `proofs.rs` and `tests.rs`; and `examples/font_lines.rs`, which prints what the crate reads and never ships. The crate is new.
 - **Authoring agent or contributor:** the R&D Lead session (Claude Opus 5.6), 2026-12-23.
 - **Applicable specifications:** OpenType 1.9.1, as Microsoft publishes it, read on 2026-12-23 page by page, in memory, and paraphrased. For one named gap, Apple's TrueType Reference Manual, read the same day. The narrative lists every page.
 - **Architecture decision:** ADR-0024 T1, T2, T4 steps 6 and 7, and T9 with its note of 2026-12-23; owner item 628. The plan is `font-reader-and-drawing-plan-v1.md` (SHA-256 `4ad91aad…`), accepted by the Founder session, with the Chief Security Architect's ten points (SHA-256 `3c4e5d16…`) and its reading of draft 1 (SHA-256 `5f41672b…`). T9's note is version 4 (SHA-256 `b2db7008…`).
 - **Source dependencies:** none that ships; `made-fonts` for its tests alone.
 - **Toolchain requirements:** Rust 1.100.1, edition 2024; the host and `x86_64-unknown-none`; `no_std` outside its tests.
-- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 6. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests, made-up fonts, harness and controls, and draft 6's difference. No person has reviewed it.
+- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 7. For draft 7 it also built both ways of setting accents in a small model of its own, and found no difference in 60,000 made-up lines; that is no test of this code. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests, made-up fonts, harness and controls, draft 6's difference, and draft 7's difference whole, the code, its tests and the controls. No person has reviewed it.
 - **Licensing status:** MIT OR Apache-2.0, new code.
-- **Test evidence:** 41 host tests, three of them in the example, with 252 controls, one Kani proof, and the fuzz target `font` with its control `font_finds`.
+- **Test evidence:** 44 host tests, three of them in the example, with 258 controls, one Kani proof, and the fuzz target `font` with its control `font_finds`.
 - **Known external firmware/data dependencies:** none in the crate. The font it is for, Noto Sans Regular 2.015 unhinted, is not in the tree yet.
 - **Open-source references consulted (§3):** none. No font code of any project was opened, for reading or for comparing.
 
@@ -48,6 +48,13 @@ The errata page has three entries. The Chief Researcher session read them and sa
 
 **What a font may do to a letter** (T9's note). Kerning changes the distance to the next letter alone, and leaves each drawing at least half of its own width. The caller says which characters are accents, and only those are moved, whatever the font calls an accent. An accent never goes past a letter to one further back. These rules hold a letter's place, and not what its drawing covers.
 
+**Accents in one walk.** Up to draft 6 the reader walked back from each accent to its letter, and then added up what lay between the two. That took steps by the square of the accents on one letter: about 500,000 for 1,000 of them. The caller's counter stopped it, but one long pile of accents could use up the steps of all the text that is placed with it. The author found it by reading, after every test, control and review of draft 6 had passed over it: the test that counts the steps had two accents. Since draft 7 the line is walked once for each rule and once to put the drawings in their places. What a text can make grow is now tested by its growth:
+- **The count:** 2,000 accents may take at most twice the steps of 1,000, over the whole of `place`. The lines have all accents on the letter, each on the one before, or a rule that passes over nine of ten. The two old functions, each put back by itself, are controls of this test.
+- **The judge:** the old way stands in `placing/slowly.rs` for the tests, its two functions word for word. Every line of one to four drawings and 100 long ones have to come out the same, in 7 made-up fonts. The two ways read the rules and place the pairs with the same code, so this says nothing about those.
+- **Where they differ:** the new way keeps how far each drawing stands from the last letter, in 32 bits. If one letter's accents go further than that, which takes nearly 2,000 of them in a font built for it, the two put an accent in different places. A test says so.
+
+The same look went over the whole crate for other loops of that shape. For each pair or accent the reader asks each table of a rule until one answers, so the font decides how much that costs. Nothing else grows faster than the text.
+
 **A place of 0.** In the tables for placing, a place of 0 names nothing, whether it has 16 or 32 bits. Up to draft 3 the reader followed a 32-bit one to the table that held it. No read could leave the font's bytes by that, and the steps were counted, but a table could have been read as something that it isn't. The author found it while writing a test, after two readings had passed over it. Three other 32-bit places are followed as they stand, and 0 is right in each:
 - **A list of characters:** 0 names the table itself. Its first number has been checked to be 0, and only forms 4 and 12 are taken, so that list is passed over.
 - **A table in the font's directory:** 0 is the file's start. Tables may overlap anywhere, so this is no special case.
@@ -57,7 +64,7 @@ The errata page has three entries. The Chief Researcher session read them and sa
 
 **What the crate asks for outside itself.** Only six named functions may be asked for by a library that programs link. Up to draft 5 this crate also asked for Rust's own stop on an overflow and for its printing of numbers. The coordinating session found that, and draft 5's finished library showed the same. The look of 2026-12-23 found no other in the library's own object file: the crate asks for `memcpy`, `Formatter::write_str` and `from_utf8`. `cargo xtask check` reads the same kind of file, so it can say the same and no more. A generic function, such as `Outline::pieces`, or a very small one is only built where it is used, and is not in that file. So the look builds the library a second time, with a few lines more that use each public one of those once, and it found no other there either. Its control puts back the four old pieces and then plants a fault in a generic function, one at a time. All five were seen, and the fifth only in that second build. Neither look sees `Debug` code that the compiler derives, or what a caller's own closure does. TASKS item 448 is to look at both in the finished program.
 
-**How the controls were made complete.** The first list of controls was made by eye, and its header said that each condition had one. The coordinating session found 12 that had none. A small tool, `t442-untouched.v6.py`, then listed every line with a condition that no control changes, and each such line got a control or a written reason. The Chief Security Architect session read the reasons and found two that were wrong; both lines have a control now. Of 212 lines with a condition in the reader, the filler and `blend_shades`, 151 have a control and 61 a reason. The tool doesn't see:
+**How the controls were made complete.** The first list of controls was made by eye, and its header said that each condition had one. The coordinating session found 12 that had none. A small tool, `t442-untouched`, then listed every line with a condition that no control changes, and each such line got a control or a written reason. The Chief Security Architect session read the reasons and found two that were wrong; both lines have a control now. By its version 7, of 208 lines with a condition in the reader, the filler and `blend_shades`, 150 have a control and 58 a reason. The tool doesn't see:
 - whether a control takes out the whole of a line's condition or a part of it;
 - a `continue`, `break` or `return` on a line of its own;
 - two lines with the same text in one file as two: one reason holds for both, also for one that is added later. Today that is `_ => None,`, twice in `placing.rs`;
@@ -65,9 +72,9 @@ The errata page has three entries. The Chief Researcher session read them and sa
 
 **A second reader.** The example `font_lines` prints the font's own measures, widths, points, pair distances and the places of accents. Another session writes a second reader of the same file from the published pages, without reading this crate (TASKS item 447), and the two outputs are compared.
 
-**What ran,** on 2026-12-23 from 20:35 to 20:50 UTC, on an Apple M1 Max, in a copy at `4241a571` with these files:
-- **The tests:** all 41 passed. Each of those that a control uses also passed alone on the unchanged copy.
-- **The controls:** each of the 252 was caught by the test named for it, with the words named for it.
+**What ran** for draft 7, on 2026-12-23 from 22:27 to 22:42 UTC, on an Apple M1 Max, in a copy at `93d1a782` with these files:
+- **The tests:** all 44 passed. Each of those that a control uses also passed alone on the unchanged copy.
+- **The controls:** each of the 258 was caught by the test named for it, with the words named for it.
 - **The proof:** `a_part_is_all_there_or_nothing` passed in 2.2 s with its build, and with its function changed it failed at the line named for it.
-- **The fuzzer:** `font_finds` found its planted failure within 15 s. `font` then ran 645,561 inputs in 61 s from 4 seeds, and found nothing. That is a first run and no more.
+- **The fuzzer:** `font_finds` found its planted failure within 17 s, its build included. `font` then ran 362,275 inputs in 61 s from 4 seeds, and found nothing. That is a first run of this version and no more. Draft 6's run doesn't count for it.
 - **For `x86_64-unknown-none`:** the library was built and its object file read. No test has run on that target.

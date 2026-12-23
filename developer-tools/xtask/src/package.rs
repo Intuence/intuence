@@ -186,6 +186,8 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
         late: LATE_TIMER.into(),
         timer_wrong: TIMER_WRONG.into(),
         too_little: framekernel::bootproof::TOO_LITTLE_MEMORY.into(),
+        too_little_at_most: framekernel::bootproof::TOO_LITTLE_AT_MOST.into(),
+        too_little_free: framekernel::bootproof::TOO_LITTLE_FREE.into(),
         unmeasured: framekernel::alpha_page::RECORDED_UNMEASURED.into(),
         unmeasured_text: framekernel::alpha_page::UNMEASURED_TEXT
             .lines()

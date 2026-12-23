@@ -75,7 +75,7 @@ case $other in
 esac
 echo $$ >run/process
 trap 'rm -f run/process' EXIT
-trap 'exit 130' HUP INT TERM
+trap 'exit 130' HUP INT QUIT TERM
 
 # QEMU itself.
 qemu=$(command -v qemu-system-x86_64)
@@ -331,10 +331,11 @@ lead() {
     if [ "$1" = "It ended before @NAME@ had finished." ]; then say ""; else say "" "$1"; fi
 }
 # Where this file was changed to give the machine other memory than it came with, and the manifest with it: how much,
-# and that the start file gives what it came with (TASKS items 264 and 338).
+# and that the start file gives what it came with (TASKS items 264 and 338). Nothing, where it can't tell how much.
 given_row() {
-    [ "$given" = @GIVEN_MIB@ ] ||
-        say "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again from the start file, unchanged."
+    [ -z "$given" ] || [ "$given" = @GIVEN_MIB@ ] ||
+        say "It was started with $given MiB. The start file gives it @GIVEN_MIB@ MiB: start it again" \
+            "from the start file, unchanged."
 }
 # The rows for a processor that lacks what the system needs, whose names are "$1", each after a space (QA's E3,
 # TASKS items 22, 338 and 374). The version is this computer's.
@@ -370,12 +371,36 @@ unfinished() {
     fi
     if recorded '@TOO_LITTLE@'; then
         # The system had too little memory for its checks, and said so last (TASKS item 264). These rows take the place
-        # of the three below, as the timer's do. The figures are the record's.
+        # of the three below, as the timer's do. The first line that begins so counts, and its words say how early the
+        # system stopped: before it knew what it had for its checks, or after (TASKS item 424). The figures are the
+        # record's, each of 1 to 4 digits; a line in neither form is said without them.
         lead "$1"
-        short=$(LC_ALL=C sed -n 's/^@TOO_LITTLE@\([0-9]*\) MiB free as the checks began, and they need \([0-9]*\) MiB.*$/\1 \2/p' @LOG@ | head -n 1)
-        say "$ended Its record, @LOG@," \
-            "says it had too little memory: ${short% *} MiB free as its checks began, where they need ${short#* } MiB."
-        given_row
+        short=$(LC_ALL=C sed -n -e '/^@TOO_LITTLE@/!d' \
+            -e 's/^@TOO_LITTLE@\([0-9]\{1,4\}\)@TOO_LITTLE_AT_MOST@\([0-9]\{1,4\}\) MiB.*$/most \1 \2/p' \
+            -e 's/^@TOO_LITTLE@\([0-9]\{1,4\}\)@TOO_LITTLE_FREE@\([0-9]\{1,4\}\) MiB.*$/free \1 \2/p' \
+            -e q @LOG@)
+        figures=${short#* }
+        case ${short%% *} in
+        most)
+            say "$ended Its record," \
+                "@LOG@, says it had too little memory: it could use ${figures% *} MiB at most," \
+                "where its checks need ${figures#* } MiB."
+            ;;
+        free)
+            say "$ended Its record," \
+                "@LOG@, says it had too little memory: ${figures% *} MiB free as its checks" \
+                "began, where they need ${figures#* } MiB."
+            ;;
+        *) say "$ended Its record," "@LOG@, says it had too little memory." ;;
+        esac
+        # With the memory that this file gives, that is a fault of the system's.
+        if [ "$given" = @GIVEN_MIB@ ]; then
+            say "The start file gave it @GIVEN_MIB@ MiB, which should be enough. Please keep" \
+                "@LOG@ and report it, with your QEMU's version, $version." \
+                "START-HERE.txt says how."
+        else
+            given_row
+        fi
         return
     fi
     # The other lines after which the system or its loader stops, each with rows of its own in place of the three below
@@ -487,15 +512,36 @@ unfinished() {
         return
     fi
     say "" "$1" \
-        "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given way to small" \
-        "technical lines? Then please keep @LOG@, which says how far it came, and try" \
-        "again: each start is a new one."
+        "Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given" \
+        "way to small technical lines? Then please keep @LOG@, which says how" \
+        "far it came, and try again: each start is a new one."
 }
-if [ $filled = yes ]; then
-    # How to leave was said before. Ctrl+C in this window is the way, and does what closing the machine's does:
-    # the machine ends, and then comes its result, if it had one, or else what to do with the record. Ctrl+C reaches
-    # QEMU too, or not, since a shell starts a program behind it without that signal. The same is true of Ctrl+\. So the
-    # machine is asked to end here as well, and the record is whole only once it has.
+if [ $window = yes ]; then
+    # Where it fills the screen, how to leave was said before.
+    if [ $filled = no ]; then
+        say "It is running in its own window. To leave, close that window."
+        # It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on alone it would open so
+        # small that nobody can read it. On a Mac another start fills the screen. In GTK's window another size is
+        # the person's to choose. SDL's has no way that we have seen work.
+        case $display in
+        cocoa)
+            say "To see it fill your screen, close that window and start it again, with --full-screen after start.sh." \
+                "It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides." \
+                "Please do not click its green button: it does not make the page larger, and it hides the window's buttons."
+            ;;
+        gtk) say "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together." ;;
+        esac
+        # The machine's tablet keeps QEMU from taking the pointer. A Mac's title and SDL's speak of releasing it all the
+        # same, and the keys are for a QEMU that does take it.
+        keys="Ctrl, Alt and G"
+        [ $display != cocoa ] || keys="Control, Option and G"
+        say "Your mouse pointer can leave the window, whatever its title says. If not, press $keys together."
+    fi
+    # Ctrl+C in this window does what closing the machine's does: the machine ends, and then comes its result, if it had
+    # one, or else what to do with the record. It is how to leave a full screen, and in any other window it must not end
+    # in silence (TASKS item 424). Ctrl+C reaches QEMU too, or not, since a shell starts a program behind it without that
+    # signal. The same is true of Ctrl+\. So the machine is asked to end here as well, and the record is whole only once
+    # it has.
     stopping=
     trap 'stopping=yes' HUP INT QUIT TERM
     "$qemu" "$@" 2>run/qemu-said.txt &
@@ -516,35 +562,15 @@ if [ $filled = yes ]; then
         }
         status=0
     fi
-elif [ $window = yes ]; then
-    say "It is running in its own window. To leave, close that window."
-    # It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on alone it would open so
-    # small that nobody can read it. On a Mac another start fills the screen. In GTK's window another size is
-    # the person's to choose. SDL's has no way that we have seen work.
-    case $display in
-    cocoa)
-        say "To see it fill your screen, close that window and start it again, with --full-screen after start.sh." \
-            "It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides." \
-            "Please do not click its green button: it does not make the page larger, and it hides the window's buttons."
-        ;;
-    gtk) say "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together." ;;
-    esac
-    # The machine's tablet keeps QEMU from taking the pointer. A Mac's title and SDL's speak of releasing it all the
-    # same, and the keys are for a QEMU that does take it.
-    keys="Ctrl, Alt and G"
-    [ $display != cocoa ] || keys="Control, Option and G"
-    say "Your mouse pointer can leave the window, whatever its title says. If not, press $keys together."
-    "$qemu" "$@" 2>run/qemu-said.txt
-    status=$?
 else
     say "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C."
     # A signal that comes before the machine's number is known is acted on once it is, so that none
-    # leaves QEMU running.
+    # leaves QEMU running. Ctrl+\ is one of them: a shell keeps it from what runs behind it (TASKS item 424).
     stopping=
-    trap 'stopping=yes' HUP INT TERM
+    trap 'stopping=yes' HUP INT QUIT TERM
     "$qemu" "$@" 2>run/qemu-said.txt &
     machine=$!
-    trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT TERM
+    trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
     # The machine is ended here once the record has the system's last line, or @SETTLE@ seconds after a line after which
     # neither the system nor its loader goes on, so that what they write right after it is in the record too. A record
@@ -578,9 +604,9 @@ else
         kill -0 $machine 2>/dev/null || break
     done
     # A second Ctrl+C does not take the result away.
-    trap '' HUP INT TERM
+    trap '' HUP INT QUIT TERM
     [ -n "$status" ] || status=$ended_with
-    # Ctrl+C, as in a full screen: the result, if it had one, or else what to do with the record.
+    # Ctrl+C, as in a window: the result, if it had one, or else what to do with the record.
     if [ -n "$stopping" ]; then
         finished || {
             unfinished "Stopped."

@@ -192,6 +192,11 @@ pub struct Texts {
     /// where it stopped or a check failed for it (TASKS item 264). The start files say so, with its figures, in place of
     /// the rows for any start that ended early.
     pub too_little: String,
+    /// What stands between that line's two figures where the system stopped before it knew what it had for its checks:
+    /// the first is all it could use (TASKS item 424).
+    pub too_little_at_most: String,
+    /// What stands between them where it knew: the first is what was free as its checks began.
+    pub too_little_free: String,
     /// How the line of the record begins that names the checks that could not be measured, if there are any.
     pub unmeasured: String,
     /// What is said under them, a row each.
@@ -263,6 +268,8 @@ fn fill(template: &str, texts: &Texts) -> String {
         ),
         ("@TOO_LITTLE@", texts.too_little.clone()),
         ("@TOO_LITTLE_LENGTH@", texts.too_little.len().to_string()),
+        ("@TOO_LITTLE_AT_MOST@", texts.too_little_at_most.clone()),
+        ("@TOO_LITTLE_FREE@", texts.too_little_free.clone()),
         ("@GIVEN_MIB@", machine::MEMORY_MIB.to_string()),
         ("@UNMEASURED@", texts.unmeasured.clone()),
         ("@UNMEASURED_SAY@", unmeasured_say),
@@ -600,6 +607,8 @@ mod tests {
             late: "came late".into(),
             timer_wrong: ": the timer is wrong".into(),
             too_little: "kernel: too little memory: ".into(),
+            too_little_at_most: " MiB at most, and the checks need ".into(),
+            too_little_free: " MiB free as the checks began, and they need ".into(),
             unmeasured: "kernel: not measured: ".into(),
             unmeasured_text: vec!["It was not measured.".into(), "Try it's 100% again.".into()],
             stops: EXAMPLE_STOPS,
@@ -1090,11 +1099,15 @@ goto stopped
         let script = text("start.sh");
         let order = [
             "    [ \"$argument\" != -m ] || next=yes\n",
-            "given_row() {\n    [ \"$given\" = 512 ] ||\n        say \"It was started with $given MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.\"\n}\n",
+            "given_row() {\n    [ -z \"$given\" ] || [ \"$given\" = 512 ] ||\n        say \"It was started with $given MiB. The start file gives it 512 MiB: start it again\" \\\n            \"from the start file, unchanged.\"\n}\n",
             "unfinished() {\n",
             "    if recorded 'kernel: too little memory: '; then\n",
-            "s/^kernel: too little memory: \\([0-9]*\\) MiB free as the checks began, and they need \\([0-9]*\\) MiB.*$/\\1 \\2/p' intuence-log.txt | head -n 1)\n",
-            "        say \"$ended Its record, intuence-log.txt,\" \\\n            \"says it had too little memory: ${short% *} MiB free as its checks began, where they need ${short#* } MiB.\"\n        given_row\n        return\n    fi\n",
+            // The first line that begins so, in one of its two forms, with figures of 1 to 4 digits (TASKS item 424).
+            "        short=$(LC_ALL=C sed -n -e '/^kernel: too little memory: /!d' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB at most, and the checks need \\([0-9]\\{1,4\\}\\) MiB.*$/most \\1 \\2/p' \\\n            -e 's/^kernel: too little memory: \\([0-9]\\{1,4\\}\\) MiB free as the checks began, and they need \\([0-9]\\{1,4\\}\\) MiB.*$/free \\1 \\2/p' \\\n            -e q intuence-log.txt)\n",
+            "            say \"$ended Its record,\" \\\n                \"intuence-log.txt, says it had too little memory: it could use ${figures% *} MiB at most,\" \\\n                \"where its checks need ${figures#* } MiB.\"\n",
+            "            say \"$ended Its record,\" \\\n                \"intuence-log.txt, says it had too little memory: ${figures% *} MiB free as its checks\" \\\n                \"began, where they need ${figures#* } MiB.\"\n",
+            "        *) say \"$ended Its record,\" \"intuence-log.txt, says it had too little memory.\" ;;\n",
+            "        if [ \"$given\" = 512 ]; then\n            say \"The start file gave it 512 MiB, which should be enough. Please keep\" \\\n                \"intuence-log.txt and report it, with your QEMU's version, $version.\" \\\n                \"START-HERE.txt says how.\"\n        else\n            given_row\n        fi\n        return\n    fi\n",
         ];
         let mut rest = script.as_str();
         for part in order {

@@ -538,6 +538,12 @@ fn planted_records() -> Vec<PlantedRecord> {
     );
     let named = format!("{}{s}", stops.exception_named);
     let map = format!("{unusable} {s}");
+    // start.sh breaks the row, and start.cmd does not yet (TASKS item 424).
+    let too_little = if windows {
+        "says it had too little memory: 12 MiB free as its checks began, where they need 34 MiB.\n"
+    } else {
+        "says it had too little memory: 12 MiB free as its checks\nbegan, where they need 34 MiB.\n"
+    };
     vec![
         planted(
             "1",
@@ -611,7 +617,10 @@ fn planted_records() -> Vec<PlantedRecord> {
         planted(
             "8",
             "panic's words",
-            &[format!("{} panicked at {place}:", stops.panic), s.to_owned()],
+            &[
+                format!("{} panicked at {place}:", stops.panic),
+                s.to_owned(),
+            ],
             fault(stops.panic),
             1,
         ),
@@ -656,10 +665,7 @@ fn planted_records() -> Vec<PlantedRecord> {
                 "{}12 MiB free as the checks began, and they need 34 MiB. {s}",
                 texts.too_little
             )],
-            vec![
-                "says it had too little memory: 12 MiB free as its checks began, where they need 34 MiB.\n"
-                    .into(),
-            ],
+            vec![too_little.into()],
             1,
         ),
     ]
@@ -2226,6 +2232,8 @@ impl Tester<'_> {
     /// A start with less memory than the system's checks need (QA's E5, at 64 MiB): it ends by itself, and says how
     /// much it was started with (TASKS items 264 and 338).
     fn ends_with_too_little_memory(&self) -> Result {
+        // start.sh breaks the row, and start.cmd does not yet (TASKS item 424).
+        let between = if cfg!(windows) { ' ' } else { '\n' };
         self.with_start_file(&less_memory(START_FILE), || {
             self.ends_early(
                 "a start file that gives 64 MiB",
@@ -2233,7 +2241,7 @@ impl Tester<'_> {
                 // Whichever stops the system: a refused check, or the memory map.
                 &package::STOPS.all(),
                 &[],
-                &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again from the start file, unchanged.\n")],
+                &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again{between}from the start file, unchanged.\n")],
             )
         })
     }
@@ -3854,6 +3862,8 @@ mod tests {
             late: "t".into(),
             timer_wrong: "x".into(),
             too_little: "m".into(),
+            too_little_at_most: "a".into(),
+            too_little_free: "f".into(),
             unmeasured: "u".into(),
             unmeasured_text: vec!["w".into()],
             stops: crate::package::STOPS,
@@ -4974,6 +4984,8 @@ mod tests {
             late: LATE_TIMER.into(),
             timer_wrong: crate::TIMER_WRONG.into(),
             too_little: framekernel::bootproof::TOO_LITTLE_MEMORY.into(),
+            too_little_at_most: framekernel::bootproof::TOO_LITTLE_AT_MOST.into(),
+            too_little_free: framekernel::bootproof::TOO_LITTLE_FREE.into(),
             unmeasured: "u".into(),
             unmeasured_text: vec!["w".into()],
             stops: crate::package::STOPS,

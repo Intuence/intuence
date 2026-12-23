@@ -1,5 +1,7 @@
 # Design review of 2026-12-22: the decisions, version 2, for the owner
 
+> 2026-12-09: the product's name became Intuence Operating System (owner items 519 to 522), and its formats took new names (owner items 523 and 526 to 529). Entries written before the rename keep the earlier names; [EARLIER_NAMES.md](EARLIER_NAMES.md) gives each one's new form.
+
 **Accepted on 2026-12-22.** The owner accepted all 18 decisions of Part 1, in person, in the Founder session: "Accept all 18". They are owner items 578 to 595, so decision n is item 577 + n. Part 2's F1 to F8 are the Founder session's, items 596 to 603 (owner item 440). The rows are in [`OWNER_DECISIONS.md`](OWNER_DECISIONS.md).
 
 The text below is what the owner accepted, word for word, "Proposed" included, but for decision 14, which is shortened here and says so. The eight reports and the two checks behind it are not published. A table of the 89 findings follows at the end.

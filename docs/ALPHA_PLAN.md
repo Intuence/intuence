@@ -89,10 +89,9 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - **It is built with Rust 1.100.1** (item 372).
 - **On a slow computer, fewer starts should report a fault that is only the computer's slowness** (item 394). So far, only our own tests with planted faults have shown it: no slow computer has used it yet.
 - **Two small parts of the kernel have mathematical proofs,** with a tool called Verus: how it keeps track of free memory, and how it checks a program's handles (items 149 and 382). The proofs are about the source code, and they change nothing in the build.
+- **It says which alpha it is.** The number is in the name of the package's folder, on the first line of its two pages, and in its start files (items 393 and 403).
 
-**Still to land:** the package's folder says in its name which alpha it is (item 393).
-
-**Then the three tests below,** on the finished file. This time QA also measures the test it could not run for Alpha 0, and a person tries the pointer and the window's close button.
+**Then the three tests below,** on the finished file. This time QA also measures the test it could not run for Alpha 0. Claude tries the pointer and the window's close button in its start on the owner's behalf, as far as its tools allow. No person tries them, and Alpha 1's section will say which were tried.
 
 **Known limits,** to be put right in the first change after Alpha 1:
 
@@ -156,7 +155,7 @@ These come later, each with its milestone in [the roadmap](ROADMAP.md):
 
 1. **QA passes it in writing,** and names the file by its SHA-256. QA runs its whole list on a Mac. For Linux and Windows, GitHub's machines start the package as a tester would and read its result. QA's report says plainly that no person has run it there. On Windows, the file they start is built separately, so its bytes differ from the one under test ([QA's rules](engineering/QA.md)).
 2. **The Founder session starts it,** from the testers' guide alone.
-3. **The owner starts it,** in under ten minutes, and can then say what it did and what it cannot do.
+3. **The owner starts it,** in under ten minutes, and can then say what it did and what it cannot do. For Alpha 1 the owner gave this step to Claude. Claude starts the file on the owner's behalf, follows `START-HERE.txt` line by line, and sends the owner pictures of the screens (owner item 612). That is not a start by a person, and Alpha 1's section will say so.
 
 A changed file begins again at step 1. When an alpha is reached, its section above gives the exact file, its test report and its limits, and README gets its screens.
 
@@ -169,10 +168,10 @@ Reaching an alpha is not publishing it. All of these come first:
 - **The licences** of everything in the package. Testers install QEMU themselves.
 - **No open finding from the fuzz tests.** Findings stay private until they are fixed, and the coordinating session checks this before a file goes to anyone.
 
-Before a public release, three people outside the project who have never seen it also try it.
+Before a public release, three people outside the project who have never seen it also try it. Alpha 1 is an exception: the owner decided that it can be published without them (owner item 613). Its section will say that no person tried it before it was published.
 
 ## About this page
 
-An AI session, the Founder session, rewrote it on 22 December 2026 at the owner's request. It carries owner items 573, 593, 604 and 605, and the owner approved the plan for Alphas 2 to 5 the same day. No person has reviewed it line by line. Its earlier versions are in this file's history.
+An AI session, the Founder session, rewrote it on 22 December 2026 at the owner's request. It carries owner items 573, 593, 604, 605, 612 and 613, and the owner approved the plan for Alphas 2 to 5 the same day. No person has reviewed it line by line. Its earlier versions are in this file's history.
 
 All its evidence comes from QEMU, on its software processor or on real processors through KVM.

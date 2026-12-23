@@ -161,8 +161,13 @@ impl Stops {
 pub struct Texts {
     /// The system's name.
     pub name: String,
-    /// Its version and build, as its first page has them.
+    /// Which build it is, after the name and a comma: which alpha, or that it is none, and its version (TASKS item 403).
     pub version: String,
+    /// What follows that in a start's first row: that it is a development snapshot, for an alpha, and nothing for a
+    /// build that is none, whose words say it.
+    pub snapshot: String,
+    /// What the package says of its publication, for START-HERE.txt's second line.
+    pub label: contents::Label,
     /// What it must not be trusted with, a sentence or two each.
     pub limits: Vec<String>,
     /// How the line of the record begins that has the last page's result, in one sentence.
@@ -235,6 +240,8 @@ fn fill(template: &str, texts: &Texts) -> String {
     let values = [
         ("@NAME@", texts.name.clone()),
         ("@VERSION@", texts.version.clone()),
+        ("@SNAPSHOT@", texts.snapshot.clone()),
+        ("@LABEL@", texts.label.heading().into()),
         ("@LIMITS@", limits.trim_end().into()),
         ("@TESTED@", TESTED.into()),
         ("@X2APIC_SINCE@", X2APIC_SINCE.to_string()),
@@ -580,7 +587,9 @@ mod tests {
     fn texts() -> Texts {
         Texts {
             name: "The System".into(),
-            version: "1.2.3, build 0".into(),
+            version: "Alpha 1 (1.2.3-alpha.1)".into(),
+            snapshot: ", a development snapshot".into(),
+            label: contents::Label::Unmarked,
             limits: vec!["Never use it.".into(), "Do not.".into()],
             result: "The result: ".into(),
             passed: "All passed.".into(),
@@ -700,14 +709,62 @@ mod tests {
         let text = text("START-HERE.txt");
         let wide = text.lines().find(|line| line.chars().count() > 80);
         assert_eq!(wide, None);
-        // The heading: the name and the version on a line of their own, and a rule as long as the longer of its two
-        // lines (TASKS item 338).
-        let heading = format!(
-            "The System 1.2.3, build 0\nA development snapshot, not for publication\n{}\n\n",
-            "=".repeat(43)
-        );
-        assert!(text.starts_with(&heading), "{text}");
+        // The heading: the name and the version on a line of their own, the label's words, and a rule as long as the
+        // longer of the two lines (TASKS items 338 and 403).
+        let mut texts = texts();
+        for (label, second, width) in [
+            (contents::Label::Unmarked, "A development snapshot", 35),
+            (
+                contents::Label::NotForPublication,
+                "A development snapshot, not for publication",
+                43,
+            ),
+        ] {
+            texts.label = label;
+            let files = write(&texts);
+            let start_here = files
+                .iter()
+                .find(|file| file.name == "START-HERE.txt")
+                .unwrap();
+            let text = std::str::from_utf8(&start_here.bytes).unwrap();
+            let heading = format!(
+                "The System, Alpha 1 (1.2.3-alpha.1)\n{second}\n{}\n\n",
+                "=".repeat(width)
+            );
+            assert!(text.starts_with(&heading), "{text}");
+        }
         assert!(text.contains("\n  * Never use it.\n  * Do not.\n\n"));
+    }
+
+    /// TASKS item 403: both start files say first which build they start, with an alpha's last words after it, or with
+    /// nothing after it.
+    #[test]
+    fn both_start_files_say_first_which_build_it_is() {
+        let mut texts = texts();
+        for (version, snapshot, row) in [
+            (
+                "Alpha 1 (1.2.3-alpha.1)",
+                ", a development snapshot",
+                "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot",
+            ),
+            (
+                "not an alpha (1.2.3-alpha.1.dev)",
+                "",
+                "The System, not an alpha (1.2.3-alpha.1.dev)",
+            ),
+        ] {
+            texts.version = version.into();
+            texts.snapshot = snapshot.into();
+            let files = write(&texts);
+            for (name, line) in [
+                ("start.sh", format!("\nsay \"{row}\" \"\"\n")),
+                ("start.cmd", format!("\r\necho {row}\r\n")),
+            ] {
+                let file = files.iter().find(|file| file.name == name).unwrap();
+                let text = std::str::from_utf8(&file.bytes).unwrap();
+                assert_eq!(text.matches(&line).count(), 1, "{name}: {line:?}");
+            }
+        }
     }
 
     #[test]

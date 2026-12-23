@@ -39,6 +39,7 @@ use intuence_frame::once::SetOnce;
 use intuence_frame::random::StackValue;
 use intuence_frame::speculation;
 use intuence_frame::trap::Pinned;
+use intuence_version::{STAGE, Stage, VERSION};
 
 use crate::alpha_page::{
     self, COLUMNS, Controls, Disk, Filter, Found, Host, Known, Others, Page, ROWS, Stopped,
@@ -48,6 +49,19 @@ use crate::console::{self, Console, Held, LENDING};
 use crate::fbconsole::{PixelSink, Screen};
 use crate::virtionet::Network;
 use crate::{acpi, firmware};
+
+/// The pages' first row has words for an alpha and for a build that is none, and room for a version of at most
+/// [`alpha_page::LONGEST_VERSION`] characters (TASKS item 403). Any other build is refused here, when it is compiled.
+const _: () = {
+    assert!(
+        !matches!(STAGE, Stage::Release),
+        "a release has no words for the pages' first row yet: the owner decides them first (TASKS item 403)"
+    );
+    assert!(
+        matches!(STAGE, Stage::Alpha(_)) || VERSION.len() <= alpha_page::LONGEST_VERSION,
+        "the version is too long for the pages' first row (TASKS item 403)"
+    );
+};
 
 /// The largest screen that shows the pages: its width and its height. [`LOG`] has a word for each pixel.
 const LARGEST: (u32, u32) = (1280, 800);

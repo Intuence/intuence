@@ -1,5 +1,5 @@
-@NAME@ @VERSION@
-A development snapshot, not for publication
+@NAME@, @VERSION@
+@LABEL@
 @RULE@
 
 What this is

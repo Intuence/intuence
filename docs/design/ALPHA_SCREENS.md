@@ -23,7 +23,7 @@ The leaf chooses words and nothing else. The verdict, the counts and the record 
 Drawn before the first check, and left there until the last has ended. So it can be read in peace, and a person whose start hangs still sees how to leave. Here in case (a), while it runs:
 
 ```text
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   This is an early test version of a new operating system, not a product.
   * NEVER use it for real data.
@@ -68,7 +68,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 ### In case (a)
 
 ```text
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.
 
@@ -97,7 +97,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 This is one of the longest pages: 24 rows, as many as a last page can have. With one failure, only that one's rows stand there, and the first line says `83 of 84` and `1 FAILED`.
 
 ```text
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   RESULT: 82 of 84 checks passed. 2 FAILED, as expected here.
 
@@ -412,7 +412,7 @@ QEMU did not quit, and the start file could not make it quit. Press Ctrl+C.
 **START-HERE.txt:**
 - in the row for `--headless`: "without a window. It ends by itself, with its result or with why it stopped.";
 - in "If something goes wrong": "Close the window, or leave the full screen as in 3. Without a window, it ends by itself after 2 minutes with nothing new in its record. Then start again: the next start is a new try.";
-- **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name and the version have the title's line to themselves, and "A development snapshot, not for publication" is the next line. The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
+- **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name, which alpha it is (or that it is none) and the version have the title's line to themselves, and "A development snapshot" is the next line, with ", not for publication" at its end in every build that is not an alpha (TASKS item 403). The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
 
 All three are written on top of PR 396's change to that file.
 
@@ -449,7 +449,8 @@ Intuence Operating System was not started.
 | On the page | From |
 |---|---|
 | `Intuence Operating System` | One constant, written once and used everywhere on both pages. Not `intuence_version::PRODUCT`: the files still carry the earlier names, and the name's last word is the owner's |
-| `0.1.0-dev`, `0` | `intuence_version::VERSION` and `BUILD` |
+| `Alpha 1` | `intuence_version::STAGE`, which reads the version: `0.1.0-alpha.1` in these blocks. An alpha's first row ends with `A development snapshot`, and its version is not on the page (TASKS item 403) |
+| `  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev` | The first row of both pages in every build that is not an alpha, such as those after Alpha 1. It ends with the build's own version, in the column where an alpha's row ends |
 | `84` and the counts | `Proof::ALL.len()`, and the tally: passed, failed and, if any, `, 6 did not run`. They add up to the total |
 | "expected", and the notes on page 1 | `alpha_page::known`: who runs the processor, what each processor recorded of the speculation controls, and what the filter's check saw (TASKS item 253, the sixth part). Never the name of the machine, and never a person's word |
 | Dots and X | Each `Tally::record`. Row 1 starts at `Backtrace`, 2 at `ApicTimer`, 3 at `Iommu`, 4 at `Preemption`, 5 at `Pcie`, 6 at `Vfs` |

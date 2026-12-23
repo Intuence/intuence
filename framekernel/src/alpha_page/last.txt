@@ -1,4 +1,4 @@
-  Intuence Operating System 0.1.0-dev, build 0        A development snapshot
+  Intuence Operating System, Alpha 1                  A development snapshot
 
   RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.
 

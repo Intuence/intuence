@@ -32,7 +32,7 @@ goto stopped
 :here
 title @NAME@
 
-echo @NAME@ @VERSION@, a development snapshot
+echo @NAME@, @VERSION@@SNAPSHOT@
 echo(
 @CMD_LIMITS@
 echo(

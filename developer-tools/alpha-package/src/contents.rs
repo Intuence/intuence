@@ -73,6 +73,44 @@ pub const LOG: &str = "intuence-log.txt";
 /// The record of the start before that.
 pub const LOG_BEFORE: &str = "intuence-log-before.txt";
 
+/// What a package says of its publication. The ends of its two names, START-HERE.txt's second line and the first line of
+/// its list are all given here for one answer, so they cannot disagree (TASKS item 403).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Label {
+    /// That it is not for publication.
+    NotForPublication,
+    /// Nothing.
+    Unmarked,
+}
+
+impl Label {
+    /// How the package's two names end.
+    const fn ending(self) -> &'static str {
+        match self {
+            Self::NotForPublication => "-not-for-publication",
+            Self::Unmarked => "",
+        }
+    }
+
+    /// START-HERE.txt's second line.
+    #[must_use]
+    pub const fn heading(self) -> &'static str {
+        match self {
+            Self::NotForPublication => "A development snapshot, not for publication",
+            Self::Unmarked => "A development snapshot",
+        }
+    }
+
+    /// How the first line of the package's list ends, after the name, the version and the build.
+    #[must_use]
+    pub const fn listed(self) -> &'static str {
+        match self {
+            Self::NotForPublication => "a development snapshot that is not for publication",
+            Self::Unmarked => "a development snapshot",
+        }
+    }
+}
+
 /// What a build made, for [`write`].
 #[derive(Clone, Debug)]
 pub struct Parts {
@@ -90,13 +128,27 @@ pub struct Parts {
     pub licences: Vec<Entry>,
 }
 
-/// The package's name: its ZIP file's, without the ending, and its folder's. It says which commit
-/// it is, and that nobody has published it (the ruling of 2026-12-03, §10).
+/// The name of the package's ZIP file, without the ending. It says which version and commit it is,
+/// and what `label` says of its publication (the ruling of 2026-12-03, §10; TASKS item 403).
 #[must_use]
-pub fn name(product: &str, version: &str, commit: &str) -> String {
+pub fn name(product: &str, version: &str, commit: &str, label: Label) -> String {
+    named(product, version, commit, label)
+}
+
+/// The name of the folder in it. It says the same, but `word` for the version: which alpha it is, or that it is none
+/// (TASKS item 393). Every file's name in the ZIP stands under it, so the version, which can be longer, is not in it.
+/// The commit is, so that two builds unpacked in one place are two folders.
+#[must_use]
+pub fn folder(product: &str, word: &str, commit: &str, label: Label) -> String {
+    named(product, word, commit, label)
+}
+
+/// `which` between the product's name and the first 12 digits of `commit`, and `label`'s ending, as [`name`] and
+/// [`folder`] have it.
+fn named(product: &str, which: &str, commit: &str, label: Label) -> String {
     let product = product.to_ascii_lowercase().replace(' ', "-");
     let commit = commit.get(..12).unwrap_or(commit);
-    format!("{product}-{version}-{commit}-not-for-publication")
+    format!("{product}-{which}-{commit}{}", label.ending())
 }
 
 /// `entries`, each in `folder`.
@@ -171,7 +223,9 @@ mod tests {
             },
             texts: Texts {
                 name: "The System".into(),
-                version: "1.2.3, build 0".into(),
+                version: "Alpha 1 (1.2.3-alpha.1)".into(),
+                snapshot: ", a development snapshot".into(),
+                label: Label::Unmarked,
                 limits: vec!["Never use it.".into()],
                 result: "The result: ".into(),
                 passed: "All passed.".into(),
@@ -195,10 +249,24 @@ mod tests {
 
     #[test]
     fn the_name_says_the_commit_and_that_it_is_not_published() {
+        let labelled = |label| name("The System", "1.2.3-dev", "0123456789abcdef", label);
         assert_eq!(
-            name("The System", "1.2.3-dev", "0123456789abcdef"),
+            labelled(Label::NotForPublication),
             "the-system-1.2.3-dev-0123456789ab-not-for-publication"
         );
+        let unmarked = labelled(Label::Unmarked);
+        assert_eq!(unmarked, "the-system-1.2.3-dev-0123456789ab");
+    }
+
+    #[test]
+    fn the_folder_s_name_says_the_same_with_a_word_for_the_version() {
+        let labelled = |label| folder("The System", "alpha-1", "0123456789abcdef", label);
+        assert_eq!(
+            labelled(Label::NotForPublication),
+            "the-system-alpha-1-0123456789ab-not-for-publication"
+        );
+        let unmarked = labelled(Label::Unmarked);
+        assert_eq!(unmarked, "the-system-alpha-1-0123456789ab");
     }
 
     /// The names in the central directory, in order, read by their place in each record.

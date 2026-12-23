@@ -151,13 +151,7 @@ impl Tester {
         let _ = fs::remove_dir_all(&root);
         let tester = Tester { root, shell };
         fs::create_dir_all(tester.folder()).expect("a folder to test in");
-        for file in contents::files(&parts()) {
-            write(
-                &tester.folder().join(&file.name),
-                &file.bytes,
-                if file.executable { 0o755 } else { 0o644 },
-            );
-        }
+        unpack(&contents::files(&parts()), &tester.folder());
         tester.has_qemu(FINISHES, "none\ncocoa");
         tester.has_firmware(
             "60-plain.json",
@@ -305,9 +299,14 @@ impl Tester {
     /// The command that starts the package, in an environment that has nothing of this host's but
     /// the system's own programs.
     fn command(&self, options: &[&str]) -> Command {
+        self.command_in(&self.folder(), options)
+    }
+
+    /// The same, for a package in `folder`.
+    fn command_in(&self, folder: &Path, options: &[&str]) -> Command {
         let mut command = Command::new(self.shell);
         command
-            .arg(self.folder().join("start.sh"))
+            .arg(folder.join("start.sh"))
             .args(options)
             .current_dir("/")
             .env_clear()
@@ -478,6 +477,14 @@ fn write(path: &Path, bytes: &[u8], mode: u32) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("its mode");
 }
 
+/// Puts `files` in `folder`, each over the one of its name that is there.
+fn unpack(files: &[Entry], folder: &Path) {
+    for file in files {
+        let mode = if file.executable { 0o755 } else { 0o644 };
+        write(&folder.join(&file.name), &file.bytes, mode);
+    }
+}
+
 fn parts() -> Parts {
     let file = |name: &str, bytes: &[u8]| Entry {
         name: name.into(),
@@ -492,7 +499,9 @@ fn parts() -> Parts {
         },
         texts: Texts {
             name: "The System".into(),
-            version: "1.2.3, build 0".into(),
+            version: "Alpha 1 (1.2.3-alpha.1)".into(),
+            snapshot: ", a development snapshot".into(),
+            label: contents::Label::Unmarked,
             limits: vec!["Never use it for $(real) data.".into()],
             result: RESULT.into(),
             passed: PASSED.into(),
@@ -512,6 +521,19 @@ fn parts() -> Parts {
         network: vec![file("initramfs.tar", b"tar")],
         licences: vec![file("LICENSE-MIT", b"mit")],
     }
+}
+
+/// [`parts`] of another build: another commit, another version, and other bytes in each file that a build makes.
+fn parts_of_another_build() -> Parts {
+    let mut parts = parts();
+    parts.identity.release = "The System 1.2.4, build 0".into();
+    parts.identity.commit = "fedcba9876543210".into();
+    parts.texts.version = "Alpha 1 (1.2.4-alpha.1)".into();
+    parts.test_disk.push(b'2');
+    for file in parts.boot.iter_mut().chain(&mut parts.network) {
+        file.bytes.push(b'2');
+    }
+    parts
 }
 
 /// A firmware list in the form QEMU's are, for `code` in `@ROOT@`.
@@ -567,7 +589,7 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         let ended = tester.starts(&["--headless", "--software"]);
         assert_eq!(ended.status, Some(0), "{}", ended.said);
         ended.said_all(&[
-            "The System 1.2.3, build 0, a development snapshot\n",
+            "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot\n",
             "  * Never use it for $(real) data.\n",
             &format!("QEMU: 9.0.4. The System was tested with {TESTED}.\n"),
             "software processor, which is much slower",
@@ -1225,6 +1247,95 @@ fn a_damaged_package_is_not_started() {
         let words = ["Unpack the whole ZIP file first"];
         tester.starts(&["--headless"]).refused(&words);
         assert_eq!(tester.given(), [""; 0]);
+    });
+}
+
+/// TASKS item 393: two builds of one alpha, unpacked in one place, are two folders, each whole, and each starts. The
+/// commit in the folders' names is all that keeps them apart.
+#[test]
+fn two_builds_unpacked_in_one_place_are_two_folders_and_each_starts() {
+    in_each_shell("two-builds", |tester| {
+        let place = tester.root.join("one place");
+        let builds = [parts(), parts_of_another_build()].map(|parts| {
+            let name = contents::folder(
+                "The System",
+                "alpha-1",
+                &parts.identity.commit,
+                parts.texts.label,
+            );
+            let files = contents::files(&parts);
+            unpack(&files, &place.join(&name));
+            (parts, place.join(name), files)
+        });
+        assert_eq!(fs::read_dir(&place).expect("the place").count(), 2);
+        for (parts, folder, _) in &builds {
+            let mut start = tester.command_in(folder, &["--headless"]);
+            let ended = Ended::new(&start.output().expect("a shell"));
+            assert_eq!(ended.status, Some(0), "{}", ended.said);
+            let title = format!("The System, {}, a", parts.texts.version);
+            ended.said_all(&[&title, ITS_RESULT]);
+        }
+        // Neither start changed a file of either package.
+        for (_, folder, files) in &builds {
+            for file in files {
+                let there = fs::read(folder.join(&file.name)).expect(&file.name);
+                assert!(there == file.bytes, "{} in {folder:?}", file.name);
+            }
+        }
+    });
+}
+
+/// TASKS item 393: a build unpacked over another's folder, where one file of the first stayed, is not started,
+/// whichever file that differs between them it is, and the refusal names that file and no other. Where the file that
+/// stayed is `MANIFEST.txt`, the list is the first build's: the start file compares files with the list and never the
+/// list itself, so the refusal names every other file that differs.
+#[test]
+fn one_file_left_from_another_build_is_not_started() {
+    let first = contents::files(&parts());
+    let second = contents::files(&parts_of_another_build());
+    let mut differ = Vec::new();
+    for (left, new) in first.iter().zip(&second) {
+        assert_eq!(left.name, new.name);
+        if left.bytes != new.bytes {
+            differ.push(left);
+        }
+    }
+    let names: Vec<&str> = differ.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            manifest::NAME,
+            "START-HERE.txt",
+            "start.cmd",
+            "start.sh",
+            "boot/EFI/BOOT/BOOTX64.EFI",
+            "test-disk.img",
+            "net/initramfs.tar",
+        ]
+    );
+    in_each_shell("left-over", |tester| {
+        for &left in &differ {
+            unpack(&second, &tester.folder());
+            unpack(std::slice::from_ref(left), &tester.folder());
+            let ended = tester.starts(&["--headless"]);
+            ended.refused(&["missing or damaged"]);
+            let named: Vec<&str> = ended
+                .said
+                .lines()
+                .filter_map(|line| line.trim().strip_suffix(": FAILED"))
+                .collect();
+            let expected = if left.name == manifest::NAME {
+                names[1..].to_vec()
+            } else {
+                vec![left.name.as_str()]
+            };
+            assert_eq!(named, expected, "{} stayed: {}", left.name, ended.said);
+        }
+        assert_eq!(tester.given(), [""; 0]);
+        // The second build whole, in the same folder, starts.
+        unpack(&second, &tester.folder());
+        let ended = tester.starts(&["--headless"]);
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
     });
 }
 

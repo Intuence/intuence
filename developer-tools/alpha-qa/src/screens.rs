@@ -3,10 +3,14 @@
 //!
 //! The screens' page gives each page as a `text` block: page 1 under its heading, and the last
 //! page in each of its three cases. Every row of those blocks is fixed but for what the kernel
-//! fills in, as the page's table says: the version, the build and the counts, the marks of the
-//! progress rows and their note, each status row's words, and the failures with their texts.
-//! Those are allowed to differ only where the screens' page itself gives the other words: a status
-//! row's or a failure's text must be found, whole, in the screens' page.
+//! fills in, as the page's table says: the counts, the marks of the progress rows and their note,
+//! each status row's words, and the failures with their texts. Those are allowed to differ only
+//! where the screens' page itself gives the other words: a status row's or a failure's text must
+//! be found, whole, in the screens' page.
+//!
+//! The first row of both pages says which alpha the build is, or that it is none and its version.
+//! It must be the one of the package's own version, letter for letter
+//! ([`Screens::expect_version`], TASKS item 403).
 
 use crate::{Result, error};
 
@@ -17,6 +21,12 @@ pub const DOCUMENT: &str = "docs/design/ALPHA_SCREENS.md";
 
 /// The rows of page 1 that stand before the progress, which never change but for the fields.
 const FIRST_FIXED: usize = 18;
+/// What the first row of both pages begins with, up to the words for which build it is.
+const TITLE: &str = "  Intuence Operating System, ";
+/// What stands in the screens' page before the version of the alpha that its blocks show.
+const ALPHA_VERSION: &str = "which reads the version: `";
+/// Why no first row is right: the package is another alpha or a release, or it names no version.
+const NO_TITLE: &str = "the screens' page shows no first row for the package's version";
 /// The note that may stand beside a progress row.
 const NOTE: &str = "One X is expected in this row.";
 /// What the last page's result row begins with.
@@ -36,6 +46,12 @@ pub enum Kind {
 /// The screens' page, read.
 #[derive(Debug, Clone)]
 pub struct Screens {
+    /// The first row that both pages must have, or none where no row is right.
+    title: Option<String>,
+    /// The version of the alpha that the blocks show.
+    alpha: String,
+    /// The first row of a build that is no alpha, with the version that the page has there.
+    other: String,
     first: Vec<String>,
     cases: [Vec<String>; 3],
     /// The whole page, for words a row may have where the blocks show other ones.
@@ -80,10 +96,7 @@ pub struct Last {
 #[must_use]
 pub fn kind(rows: &[String]) -> Kind {
     let starts = |prefix: &str| rows.iter().any(|row| row.starts_with(prefix));
-    if !rows
-        .first()
-        .is_some_and(|row| row.starts_with("  Intuence Operating System "))
-    {
+    if !rows.first().is_some_and(|row| row.starts_with(TITLE)) {
         Kind::Other
     } else if starts(RESULT) {
         Kind::Last
@@ -112,8 +125,23 @@ impl Screens {
             };
             Ok(body[..close].lines().map(str::to_owned).collect())
         };
+        let quoted = |before: &str| -> Result<String> {
+            match text
+                .split_once(before)
+                .and_then(|(_, rest)| rest.split_once('`'))
+            {
+                Some((words, _)) => Ok(words.to_owned()),
+                None => error(format!(
+                    "the screens' page has nothing in backquotes after {before:?}"
+                )),
+            }
+        };
+        let first = block("## Page 1:")?;
         let screens = Self {
-            first: block("## Page 1:")?,
+            title: first.first().cloned(),
+            alpha: quoted(ALPHA_VERSION)?,
+            other: format!("{TITLE}{}", quoted(&format!("| `{TITLE}"))?),
+            first,
             cases: [
                 block("### In case (a)")?,
                 block("### In case (b)")?,
@@ -128,15 +156,59 @@ impl Screens {
                 FIRST_FIXED + 6
             ));
         }
+        // Case (c)'s block shows only what differs from the others, and has no first row.
+        if screens.cases[..2]
+            .iter()
+            .any(|case| case.first() != screens.title.as_ref())
+        {
+            return error("the blocks of the screens' page do not have one first row");
+        }
         Ok(screens)
+    }
+
+    /// Takes the first row that a package of `version` must show: the blocks' own for the alpha
+    /// that they show, and for a build that is no alpha its row, with that version at its end, in
+    /// the same column. No row is right for another alpha, for a release or without a version, so
+    /// each page of such a package fails until the screens' page shows that build.
+    pub fn expect_version(&mut self, version: &str) {
+        let pre = version.split_once('-').map(|(_, pre)| pre);
+        let another_alpha = pre
+            .and_then(|pre| pre.strip_prefix("alpha."))
+            .is_some_and(|number| number.bytes().all(|b| b.is_ascii_digit()));
+        self.title = if version == self.alpha {
+            self.first.first().cloned()
+        } else if pre.is_none() || another_alpha {
+            None
+        } else {
+            let end = self.other.rfind(' ').unwrap_or(0);
+            let words = self.other[..end].trim_end();
+            let width = self.other.len() - words.len();
+            Some(format!("{words}{version:>width$}"))
+        };
+    }
+
+    /// The first row that both pages must have, or none where no row is right.
+    #[must_use]
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// What is wrong with the first row `seen` of either page, if anything is.
+    fn title_problem(&self, seen: &str) -> Option<String> {
+        match &self.title {
+            Some(title) if seen == title => None,
+            Some(title) => Some(format!("row 1: {seen:?}, not {title:?}")),
+            None => Some(format!("row 1: {seen:?}, but {NO_TITLE}")),
+        }
     }
 
     /// Holds page 1 against its block. Gives the marks, or each difference in words.
     pub fn check_first(&self, rows: &[String]) -> std::result::Result<Marks, Vec<String>> {
         let mut problems = Vec::new();
         let row = |i: usize| rows.get(i).map_or("", String::as_str);
-        for (i, template) in self.first.iter().take(FIRST_FIXED).enumerate() {
-            if !same(template, row(i), i == 0 || template.contains("Running ")) {
+        problems.extend(self.title_problem(row(0)));
+        for (i, template) in self.first.iter().take(FIRST_FIXED).enumerate().skip(1) {
+            if !same(template, row(i), template.contains("Running ")) {
                 problems.push(format!("row {}: {:?}, not {:?}", i + 1, row(i), template));
             }
         }
@@ -199,9 +271,7 @@ impl Screens {
         );
         let at = |i: usize| if i >= 3 { i + wrap } else { i };
         let row = |i: usize| rows.get(at(i)).map_or("", String::as_str);
-        if !same(&a[0], row(0), true) {
-            problems.push(format!("row 1: {:?}, not {:?}", row(0), a[0]));
-        }
+        problems.extend(self.title_problem(row(0)));
         for i in [1, 3] {
             if !row(i).is_empty() {
                 problems.push(format!(
@@ -402,25 +472,57 @@ mod tests {
 
     #[test]
     fn fields_may_differ_and_nothing_else() {
-        let header = "  Intuence Operating System 0.1.0-dev, build 0        A development snapshot";
-        assert!(same(header, header, true));
-        assert!(same(
-            header,
-            "  Intuence Operating System 0.2.13-dev, build 41      A development snapshot",
-            true
-        ));
-        assert!(!same(
-            header,
-            "  Intuence Operating System 0.1.0-dev, build 0        A developement snapshot",
-            true
-        ));
-        assert!(!same(
-            header,
-            "  Intuence Operating Systems 0.1.0-dev, build 0        A development snapshot",
-            true
-        ));
+        let row = "  Running 84 checks:    an example";
+        assert!(same(row, row, true));
+        assert!(same(row, "  Running 112 checks:   an example", true));
+        assert!(!same(row, "  Running 84 cheques:    an example", true));
+        assert!(!same(row, "  Runing 84 checks:    an example", true));
         assert!(!same("  about 8 seconds", "  about 9 seconds", false));
-        assert!(!same(header, &format!("{header}."), true));
+        assert!(!same(row, &format!("{row}."), true));
+    }
+
+    /// TASKS item 403: on both pages the first row must be the one of the package's own version.
+    /// Each build's own row passes, and every other one is refused: the next alpha's, Alpha 1's on
+    /// a build after it, that build's on Alpha 1, another version's, and none. For another alpha,
+    /// for a release and without a version every row is refused, the "not an alpha" row with that
+    /// version at its end too, and the problem says why.
+    #[test]
+    fn the_first_row_is_the_one_of_the_packages_version() {
+        let alpha = "  Intuence Operating System, Alpha 1                  A development snapshot";
+        let next = "  Intuence Operating System, Alpha 2                  A development snapshot";
+        let after = "  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev";
+        let later = "  Intuence Operating System, not an alpha                 0.1.0-alpha.12.dev";
+        let wrong = "  Intuence Operating System, not an alpha                      0.1.0-alpha.2";
+        let bare = "  Intuence Operating System, not an alpha                              0.1.0";
+        let rows = [alpha, next, after, later, wrong, bare, ""];
+        for (version, right) in [
+            ("0.1.0-alpha.1", Some(alpha)),
+            ("0.1.0-alpha.1.dev", Some(after)),
+            ("0.1.0-alpha.12.dev", Some(later)),
+            // Not until the screens' page shows Alpha 2 or a release, and not where the package
+            // names no version.
+            ("0.1.0-alpha.2", None),
+            ("0.1.0", None),
+            ("", None),
+        ] {
+            let mut screens = Screens::parse(&document()).unwrap();
+            screens.expect_version(version);
+            for row in rows {
+                let (mut first, mut last) = (screens.first.clone(), screens.cases[0].clone());
+                first[0] = row.to_owned();
+                last[0] = row.to_owned();
+                for passes in [
+                    screens.check_first(&first).is_ok(),
+                    screens.check_last(&last).is_ok(),
+                ] {
+                    assert_eq!(passes, Some(row) == right, "{version:?}, {row:?}");
+                }
+            }
+            let result = screens.check_first(&screens.first);
+            let why = result.err().unwrap_or_default();
+            let said = why.iter().any(|w| w.ends_with(NO_TITLE));
+            assert_eq!(said, right.is_none(), "{version:?}: {why:?}");
+        }
     }
 
     #[test]

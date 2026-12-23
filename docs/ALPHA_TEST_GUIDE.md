@@ -1,6 +1,6 @@
 # Try Intuence Operating System's alpha: a guide for testers
 
-**There is nothing to download yet,** and no date is set. When there is, the address, the file's SHA-256 and the lines that fetch and check it will stand here.
+**Alpha 1 is out for testing.** [Its page](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1) has the file and the file's SHA-256. [The lines below](#1-get-it-and-let-your-computer-check-it) fetch the file, check it and start it.
 
 With QEMU already on your computer, the whole test should take less than ten minutes. If you need longer, please tell us, because then this page has a fault. Read only the lines for your own system, and "Report a fault" only if you have one.
 
@@ -52,16 +52,65 @@ On another Linux the packages have other names. You need QEMU for x86-64 with it
 
 ### 1. Get it, and let your computer check it
 
-The lines to paste will stand here once the file is published: for macOS in Terminal, for Linux in a terminal, and for Windows in PowerShell. With them your computer makes a folder `intuence-test` in your home folder, fetches the ZIP file, compares its SHA-256 with the published one, and unpacks it only if they are the same. They end with one of two lines:
+Paste the lines for your system. With them your computer makes a folder `intuence-test` in your home folder, fetches the ZIP file (about 21 MB), compares its SHA-256 with the published one, and unpacks it only if they are the same.
+
+**On a Mac,** in the Terminal app:
+
+```bash
+mkdir -p ~/intuence-test && cd ~/intuence-test && curl --fail --location --output intuence.zip 'https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip'
+if echo '22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25  intuence.zip' | shasum -a 256 -c -
+then unzip -q -o intuence.zip && echo 'This is the published file, and it is unpacked. You can start it.' || echo 'This is the published file, but it could not be unpacked.'
+else echo 'Do NOT start it. This is not the published file, or it did not arrive whole.'
+fi
+```
+
+**On Linux,** in a terminal:
+
+```bash
+mkdir -p ~/intuence-test && cd ~/intuence-test && curl --fail --location --output intuence.zip 'https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip'
+if echo '22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25  intuence.zip' | sha256sum -c -
+then unzip -q -o intuence.zip && echo 'This is the published file, and it is unpacked. You can start it.' || echo 'This is the published file, but it could not be unpacked.'
+else echo 'Do NOT start it. This is not the published file, or it did not arrive whole.'
+fi
+```
+
+**On Windows,** in PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\intuence-test" | Out-Null
+Set-Location "$HOME\intuence-test"
+curl.exe --fail --location --output intuence.zip "https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip"
+if ((Get-FileHash intuence.zip -Algorithm SHA256).Hash -eq "22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25") {
+    Expand-Archive intuence.zip . -Force -ErrorAction Stop
+    "This is the published file, and it is unpacked. You can start it."
+} else {
+    "Do NOT start it. This is not the published file, or it did not arrive whole."
+}
+```
+
+They end with one of these lines:
 
 - "This is the published file, and it is unpacked. You can start it."
 - "Do NOT start it. This is not the published file, or it did not arrive whole." Then do not start it.
+- On a Mac and on Linux also: "This is the published file, but it could not be unpacked." Then unpack `intuence.zip` in the folder `intuence-test` yourself.
 
 **If macOS asks whether Terminal may access a folder,** such as Downloads, you can allow it, here and in step 2. The start file changes nothing outside its own folder. If you do not want that, or have already refused, move the ZIP file or the unpacked folder into your home folder and go on there.
 
-**A folder and no ZIP file?** Your browser may have unpacked it after the download, as Safari does. For a folder that your browser unpacked, there is one line for macOS and Linux. It compares `MANIFEST.txt` with its published SHA-256, and each file that `MANIFEST.txt` names with it. It ends with "The published files are all here and unchanged, so you can start it. Nothing else in the folder was checked." or with "Do NOT start it. A file in this folder is missing, damaged or not the published one."
+**A folder and no ZIP file?** Your browser may have unpacked it after the download, as Safari does. For a folder that your browser unpacked, there is one line for macOS and Linux. It compares `MANIFEST.txt` with its published SHA-256, and each file that `MANIFEST.txt` names with it. It ends with "The published files are all here and unchanged, so you can start it. Nothing else in the folder was checked." or with "Do NOT start it. A file in this folder is missing, damaged or not the published one." To use it, type `cd` and a space, drag the folder into the terminal's window, click in that window and press Enter. Then paste the line.
 
-**A ZIP file you got another way:** work out its SHA-256, and compare it with the published one. A different number means a damaged or different file: do not start it.
+On a Mac:
+
+```bash
+echo '45a7dfc537caa9c39121aab56ed530c40dc03d0edb68b8c621a36b549588f11d  MANIFEST.txt' | shasum -a 256 -c - && shasum -a 256 -c MANIFEST.txt && echo 'The published files are all here and unchanged, so you can start it. Nothing else in the folder was checked.' || echo 'Do NOT start it. A file in this folder is missing, damaged or not the published one.'
+```
+
+On Linux:
+
+```bash
+echo '45a7dfc537caa9c39121aab56ed530c40dc03d0edb68b8c621a36b549588f11d  MANIFEST.txt' | sha256sum -c - && sha256sum -c MANIFEST.txt && echo 'The published files are all here and unchanged, so you can start it. Nothing else in the folder was checked.' || echo 'Do NOT start it. A file in this folder is missing, damaged or not the published one.'
+```
+
+**A ZIP file you got another way:** work out its SHA-256, and compare it with the published one, `22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25`. A different number means a damaged or different file: do not start it. GitHub adds two files called "Source code" to the page by itself. They are not Alpha 1.
 
 - **On a Mac,** open the Terminal app. Type `shasum -a 256` and a space, drag the ZIP file into the window, click in that window and press Enter.
 - **On Linux,** do the same with `sha256sum`.
@@ -71,7 +120,23 @@ Then unpack the whole ZIP file: it does not start from inside it. On Windows, ri
 
 ### 2. Start it
 
-**If you used the lines above,** paste the line for your system under "start it". It starts the package in the folder that they unpacked: with `sh start.sh` on macOS and Linux, and with `start.cmd` in PowerShell. Otherwise, start it as follows.
+**Keep your computer awake while it starts; if it sleeps in between, start again.**
+
+**If you used the lines above,** paste the line for your system. It starts the package in the folder that they unpacked.
+
+On a Mac and on Linux:
+
+```bash
+cd ~/intuence-test/intuence-operating-system-alpha-1-5067f4165a29 && sh start.sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+& "$HOME\intuence-test\intuence-operating-system-alpha-1-5067f4165a29\start.cmd"
+```
+
+**Otherwise,** start it as follows.
 
 **On a Mac,** open the Terminal app. Type `sh` and a space, drag the file `start.sh` into the window, click in that window and press Enter.
 
@@ -154,7 +219,7 @@ Please report it if:
 
 **Keep the file `intuence-log.txt`.** It is in the folder you unpacked, and says how far the start came. The next start renames it to `intuence-log-before.txt`, and the one after that replaces it. So copy it to another folder before you try again.
 
-**What is in it:** what the system said while it started, the date and time, and which processor it was given. On Linux that can be your computer's own: its maker, its model numbers and its speed. The form asks you to leave out network addresses. The ones in this log are QEMU's own, the same on every computer, so you can leave them in. It should hold no name and no file of yours. Please look through it before you send it, because **a report is public.**
+**What is in it:** what the system said while it started, the date and time, and which processor it was given. On Linux that can be your computer's own: its maker, its model numbers and its speed. The form asks you to leave out network addresses. The ones in this log are QEMU's own, the same on every computer, so you can leave them in. It should hold no name and no file of yours. Near its beginning the record says that this loader "must never ship". It means a release: this version accepts a test key, and no release may. Please look through it before you send it, because **a report is public.**
 
 **Where:** the [bug report form](https://github.com/vighnesha-os/intuence/issues/new?template=bug_report.yml) on GitHub, for which you need a free account. The form was made for programmers, so this is what to write:
 
@@ -172,20 +237,21 @@ Please report it if:
 
 The project has one maintainer. Each report is welcome, and no answer by a certain date is promised.
 
-## What has been tried, as of 17 December 2026
+## What has been tried, as of 23 December 2026
 
-The file tested last is the package whose SHA-256 is `d49cd4d2ff8e89a3403457b5c9dfe1359de23589401b307bc315248400cc8593`, made from the project's source at commit `abaacae9`. [QA's report 9](engineering/QA_REPORT_ALPHA_9.md) is the full account.
+**The file tested is the one on Alpha 1's page:** its SHA-256 is `22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25`, and it is made from the project's source at commit `5067f416`. [QA's report 10](engineering/QA_REPORT_ALPHA_10.md) is the full account.
 
 | Where | What |
 |---|---|
-| A Mac with an Apple M1 Max, macOS 27.0.1, QEMU 11.1.3 | On 17 December 2026 an AI session ran the project's whole list of tests on that file, with its tool and scripts. No test failed, and **that is not a pass:** a pass needs every test of the list to pass, and three were not run in full, the window's size was not run because the Mac's screen was locked, and nine are for a person. Started as this page says, it came to the result described above each time, after 35.5 to 37.6 seconds. The two faults that the test before it found, on starts that are refused on purpose, are gone, and no new fault was found |
-| The same Mac | One person, the project's owner, downloaded an earlier package with Safari on that Mac on 4 December 2026 and started it twice in Terminal. Both starts came to the result described above. What that person met has changed the package since (owner item 472): the window says beside the dots which X is expected, `start.command` is gone, the mouse pointer can leave the window or the first window names the keys that free it, and a larger window is easier to get |
-| GitHub's Mac, macOS 26, QEMU 11.1.4 from Homebrew | An automatic test made the same file and came to the last page after 42.4 seconds, on QEMU's software processor |
-| Windows Server 2025, QEMU 11.1.0 | An automatic test made Windows's own file, whose SHA-256 is another one, `5c2e901a35946af9c94e2d48521b1f4b79cde8d1e28aa02101832bcd38937307` (owner item 517), and came to the last page after 40.4 seconds. **Windows 10 and 11 have not been tried** |
-| Ubuntu 24.04 | Two automatic tests made the same file: one with QEMU 11.1.3, which came to the last page after 38.2 seconds with KVM and after 36.1 seconds with QEMU's software processor, and one with Ubuntu's own QEMU 8.2.2, which runs it only with KVM, after 38.9 seconds. **No person has started it on Linux, and no other Linux has been tried** |
+| A Mac with an Apple M1 Max, macOS 27.0.1, QEMU 11.2.0 | On 23 December 2026 an AI session ran the project's whole list of tests on that file, with its tool and scripts. **One test failed:** with only 64 MiB of memory, the start stops early, and its message doesn't say that memory was the reason. The start file gives 512 MiB, so leave that number as it is. Three tests were not run in full, and nine are for a person. So by the project's own rule the file has not passed the whole list. Started as this page says, it came to the result described above each time, after about 36 seconds |
+| The same Mac | On the same day Claude started it on the owner's behalf, following `START-HERE.txt` from its first line, once in a window and once in full screen. Both came to the result described above. It did not try the mouse pointer, the window's close button, or Command and Tab in full screen. That is not a start by a person |
+| The same Mac, with an earlier package | One person, the project's owner, downloaded it with Safari on that Mac on 4 December 2026 and started it twice in Terminal. Both starts came to the result described above. What that person met has changed the package since (owner item 472): the window says beside the dots which X is expected, `start.command` is gone, the mouse pointer can leave the window or the first window names the keys that free it, and a larger window is easier to get |
+| GitHub's Mac, macOS 26.7.3, QEMU 11.1.4 from Homebrew | An automatic test made the same file and started it three times, on QEMU's software processor. Each start came to the last page, after 44.1, 43.7 and 50.0 seconds. In the first and the third, one check was not measured, "CPU accounting", because that computer was too slow at the time |
+| Windows Server 2025, QEMU 11.2.0 | An automatic test made Windows's own file, whose SHA-256 is another one, `eee2414080a15dbd21e339223e9b46b5ce13de94cafcfc6e8d4b35896d270817` (owner item 517), and came to the last page after 37.9 seconds. The file on Alpha 1's page has other bytes. That page says whether it has been started on Windows. **Windows 10 and 11 have not been tried** |
+| Ubuntu 24.04 | Two automatic tests made the same file: one with QEMU 11.2.0, which came to the last page after 38.1 seconds with KVM and after 36.1 seconds with QEMU's software processor, and one with Ubuntu's own QEMU 8.2.2, which runs it only with KVM, after 39.2 seconds. **No person has started it on Linux, and no other Linux has been tried** |
 
-**The automatic tests ran on GitHub's computers, not on a tester's.** Each made the package itself from the same source code, and started it with its start file. The times above are of starts without the window. They are in one run, [number 50124240782](https://github.com/vighnesha-os/intuence/actions/runs/50124240782).
+**The automatic tests ran on GitHub's computers, not on a tester's.** Each made the package itself from the same source code, and started it with its start file. The times above are of starts without the window. They are in one run, [number 51213654328](https://github.com/vighnesha-os/intuence/actions/runs/51213654328).
 
-**Not tried by a person yet:** this file, on any system; a start on Windows or on Linux; and this page from its first line to its last. The project's own test comes first, and nobody outside is asked before it has passed.
+**Not tried by a person yet:** this file, on any system, and this page from its first line to its last. The project's owner decided that Alpha 1 can be published without that. If something on this page does not work, that is a fault of the page, and a report helps.
 
 An AI session wrote this page. No person has reviewed it yet.

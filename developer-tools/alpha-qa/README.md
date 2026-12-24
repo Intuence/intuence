@@ -275,6 +275,33 @@ every group ([`src/status.rs`](src/status.rs)):
   terminal of its own, a Mac prints `^D` and two backspaces where a test ends the input. Those two
   alone are allowed, and in that test alone.
 
+### Starts in which the tool types
+
+J10 asks whether anything that somebody types is left behind once the program is gone. The tool
+types a word through QEMU's own control line, leaves the program, and searches every file that the
+start wrote ([`src/typed_start.rs`](src/typed_start.rs)):
+
+- **The first key waits for the program.** Its own line must be in the record, after the checks'
+  last one, and its page must have stood unchanged for one second. Then the tool reads the
+  package's folder, and only then the first key goes out.
+- **The picture of the page comes right before the way out,** with no key in between. It counts
+  only if it's the same, byte for byte, as a kept picture that somebody has read.
+- **The second look comes once QEMU and `start.sh` have both ended.** What stood in a file before
+  the first key, byte for byte, is named and not searched. The record and the terminal are always
+  searched.
+- **A step that isn't reached makes the row "not run",** with the reason. What was typed by then is
+  searched all the same, and a find is a failure.
+- **A word is never typed twice in one run.** A word with a part in the package, or in the record of
+  an earlier start, isn't typed at all.
+- **J10 passes as a whole only with a row for each of the five ways out,** and only if each of them
+  has passed. Three of the ways out need a package built for them.
+- **The program's pages, the words and the keys are in no result.** The key log and the pages are
+  kept beside the package's folder, for whoever ran the test.
+
+J9 presses Esc twice, right after each other. The second one must not end the program. The tool can
+time its own keys, but the program doesn't tell whether the second key arrived. So J9 is never a
+pass by this tool alone ([`src/typed_twin.rs`](src/typed_twin.rs)).
+
 ## The groups
 
 | Group | Tests |
@@ -286,6 +313,7 @@ every group ([`src/status.rs`](src/status.rs)):
 | `long` | D6: the last page watched for ten minutes, with QEMU's window kept off the screen |
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise |
 | `fullscreen` | A start that fills a Mac's screen (item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
+| `typing` | J9 and J10, on a package whose start goes on into the typing program. First a start in which nobody types. If the program's line isn't in its record, no key goes out in this run, and every row is not run. Then one start for each way out that the package has itself (Esc, and the window closed), and one with a second Esc right after the first. J10 makes a second start where the first one left an open find |
 | `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 

@@ -266,6 +266,27 @@ impl Press {
     }
 }
 
+/// One press in a row of them that goes out without a look at the screen in between.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stroke {
+    /// What is pressed.
+    pub press: Press,
+    /// How long after QEMU's answer to the key before, if there was one.
+    pub after: Duration,
+}
+
+impl Stroke {
+    /// `presses` one after the other, as fast as QEMU answers.
+    #[must_use]
+    pub fn all(presses: Vec<Press>) -> Vec<Self> {
+        let at_once = |press| Self {
+            press,
+            after: Duration::ZERO,
+        };
+        presses.into_iter().map(at_once).collect()
+    }
+}
+
 /// What became of one key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Taken {
@@ -282,8 +303,10 @@ pub enum Taken {
 /// One line of the key log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
-    /// When, from the start's beginning.
+    /// Right before it was sent, from the start's beginning.
     pub at: Duration,
+    /// Right after QEMU's answer, or after the wait for one. For a key that was never sent it's `at`.
+    pub answered: Duration,
     /// The command.
     pub command: String,
     /// What became of it.
@@ -323,24 +346,44 @@ impl Typist {
         let command = press.command();
         let before = last_line();
         let at = self.began.elapsed();
-        let taken = match self.first_lost() {
-            Some(number) => Taken::NotSent(number),
+        let (taken, answered) = match self.first_lost() {
+            Some(number) => (Taken::NotSent(number), at),
             None => {
                 let limit = self.within + press.held.unwrap_or_default();
-                match monitor.ask(&command, limit) {
+                let answer = monitor.ask(&command, limit);
+                let answered = self.began.elapsed();
+                let taken = match answer {
                     Ok(said) => judged(&command, &said),
                     Err(why) => Taken::Unknown(why.0),
-                }
+                };
+                (taken, answered)
             }
         };
         self.sent.push(Sent {
             at,
+            answered,
             command,
             taken,
             before,
             after: last_line(),
         });
         &self.sent[self.sent.len() - 1].taken
+    }
+
+    /// Sends `strokes` in order, each as long after the answer before it as it says.
+    pub fn strokes(
+        &mut self,
+        monitor: &mut Monitor,
+        strokes: &[Stroke],
+        last_line: impl Fn() -> String,
+    ) {
+        for stroke in strokes {
+            if let Some(before) = self.sent.last() {
+                let due = self.began + before.answered + stroke.after;
+                std::thread::sleep(due.saturating_duration_since(Instant::now()));
+            }
+            self.press(monitor, &stroke.press, &last_line);
+        }
     }
 
     /// The number of the first key that wasn't taken, counted from 1.
@@ -401,11 +444,12 @@ impl Typist {
             };
             let _ = writeln!(
                 log,
-                "key {} of {}, {:.3} s: {}: {taken}; the record's last line before: {:?}, after: {:?}",
+                "key {} of {}, {:.3} s: {}: {taken}, answered at {:.3} s; the record's last line before: {:?}, after: {:?}",
                 at + 1,
                 self.sent.len(),
                 sent.at.as_secs_f64(),
                 sent.command,
+                sent.answered.as_secs_f64(),
                 sent.before,
                 sent.after
             );
@@ -482,7 +526,7 @@ fn shown(line: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeSet;
     use std::io::{Read, Write};
@@ -493,7 +537,7 @@ mod tests {
     /// The command as QEMU's line editor repeats it: at each letter the whole line so far, a code that
     /// clears the rest, and as many steps back. xtask's own test of a monitor's answer has this form
     /// (`evidence.rs`). No kept file has a real answer to `sendkey`, so the first look must show it.
-    fn repeated(command: &str) -> String {
+    pub(crate) fn repeated(command: &str) -> String {
         (1..=command.len())
             .map(|n| format!("{}\u{1b}[K{}", &command[..n], "\u{1b}[D".repeat(n)))
             .collect()
@@ -501,7 +545,7 @@ mod tests {
 
     /// A made-up monitor. It answers each command with the next of `answers`, and not at all where that
     /// is `None`. The thread gives the commands that came.
-    fn made_up(
+    pub(crate) fn made_up(
         name: &str,
         answers: Vec<Option<&'static str>>,
     ) -> (PathBuf, Monitor, JoinHandle<Vec<String>>) {
@@ -653,11 +697,10 @@ mod tests {
             typist.outcome().unwrap(),
             "2 key(s) typed through QEMU's control line"
         );
-        assert!(
-            typist.log().contains(
-                "sendkey shift-b: taken; the record's last line before: \"begins: memory\""
-            )
-        );
+        let log = typist.log();
+        let second = log.lines().nth(1).unwrap();
+        assert!(second.contains(" s: sendkey shift-b: taken, answered at "));
+        assert!(second.contains(" s; the record's last line before: \"begins: memory\""));
         drop(monitor);
         assert_eq!(thread.join().unwrap(), ["sendkey a", "sendkey shift-b"]);
         std::fs::remove_dir_all(folder).unwrap();
@@ -806,6 +849,7 @@ mod tests {
         ] {
             typist.sent.push(Sent {
                 at: Duration::ZERO,
+                answered: Duration::ZERO,
                 command: command.to_owned(),
                 taken,
                 before: String::new(),
@@ -818,6 +862,43 @@ mod tests {
             );
         }
         assert!(typist.log().contains("sendkey w: refused: \"no key w\""));
+    }
+
+    #[test]
+    fn a_stroke_waits_from_the_answer_before_it() {
+        let late = Duration::from_millis(60);
+        let press = || Press::of("esc").unwrap();
+        // The first answer never comes in the second case, so no key follows it.
+        for (name, first) in [("keys-strokes", Some("")), ("keys-strokes-lost", None)] {
+            let (folder, mut monitor, thread) = made_up(name, vec![first, Some("")]);
+            let mut typist = quick();
+            let strokes = [
+                Stroke {
+                    press: press(),
+                    after: Duration::ZERO,
+                },
+                Stroke {
+                    press: press(),
+                    after: late,
+                },
+            ];
+            typist.strokes(&mut monitor, &strokes, String::new);
+            let [one, two] = typist.sent() else {
+                panic!("{:?}", typist.sent());
+            };
+            assert!(one.answered >= one.at);
+            assert!(two.at >= one.answered + late, "it did not wait");
+            if first.is_some() {
+                assert!(two.taken == Taken::Yes && two.answered > two.at);
+            } else {
+                // The wait for the answer is in its time, and a key that was never sent has none.
+                assert!(one.answered >= one.at + typist.within);
+                assert_eq!((&two.taken, two.answered), (&Taken::NotSent(1), two.at));
+            }
+            drop(monitor);
+            thread.join().unwrap();
+            std::fs::remove_dir_all(folder).unwrap();
+        }
     }
 
     #[test]

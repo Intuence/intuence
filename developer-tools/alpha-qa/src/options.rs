@@ -12,7 +12,7 @@ alpha-qa: QA's driver for the alpha's package of Intuence Operating System (TASK
       Starts the package as a tester does and writes each test's result to <folder>/results.txt.
       <folder> must lie outside every Git worktree. The package is built beforehand, with
       `cargo xtask package`; this tool builds nothing.
-      Groups: file, start, window, machine, long, timer, fullscreen, faults, compare.
+      Groups: file, start, window, machine, long, timer, fullscreen, typing, faults, compare.
       Options:
         --screens <ALPHA_SCREENS.md>  the screens' page to hold the pages against
                                       (by default docs/design/ALPHA_SCREENS.md, from
@@ -50,6 +50,8 @@ pub enum Group {
     /// The start that fills a Mac's screen (item 473), with QEMU's window replaced by none:
     /// this tool never fills the screen.
     FullScreen,
+    /// J9 and J10: words typed into the program that the package starts after its checks.
+    Typing,
     /// E6, E7, E11: a package built with a plant.
     Faults,
     /// A4: the package built twice.
@@ -58,7 +60,7 @@ pub enum Group {
 
 impl Group {
     /// Every group, with its name.
-    pub const ALL: [(Group, &'static str); 9] = [
+    pub const ALL: [(Group, &'static str); 10] = [
         (Group::File, "file"),
         (Group::Start, "start"),
         (Group::Window, "window"),
@@ -66,6 +68,7 @@ impl Group {
         (Group::Long, "long"),
         (Group::Timer, "timer"),
         (Group::FullScreen, "fullscreen"),
+        (Group::Typing, "typing"),
         (Group::Faults, "faults"),
         (Group::Compare, "compare"),
     ];

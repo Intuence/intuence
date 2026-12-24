@@ -990,6 +990,12 @@ pub fn there_before(package: &Look) -> Vec<String> {
     found
 }
 
+/// Whether four letters in a row of `word` stand in a text in `package`, by the rule of [`there_before`].
+pub(crate) fn stands_before(word: &Word, package: &Look) -> bool {
+    let has_it = |file: &File| in_text(word, &file.bytes).is_some();
+    package.files.iter().any(has_it)
+}
+
 /// A file as it was read once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {

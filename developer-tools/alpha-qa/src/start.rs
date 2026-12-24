@@ -18,6 +18,7 @@ use crate::record::Record;
 use crate::screens::{self, Kind};
 use crate::shim::{self, Change, Settings};
 use crate::system::{self, Group, Started};
+use crate::typed_start::{Gave, Moment, Typed, Typing};
 use crate::{Error, Result, error};
 
 /// How often the screen is read.
@@ -147,6 +148,10 @@ pub struct Plan {
     /// before its group is ended: by closing QEMU's window, unless a plan says otherwise, so that
     /// its status is the start file's own (TASKS item 428). `None` ends the group at once.
     pub at_limit: Option<Ending>,
+    /// What this tool types, from the checks' last line on (J9 and J10). The screen may be the program's
+    /// then, so [`crate::typed_start`] reads it and nothing else does: none of its text goes into the
+    /// results, and neither `stay` nor [`AFTER_LAST`] ends the start.
+    pub typed: Option<Typed>,
 }
 
 impl Plan {
@@ -170,6 +175,7 @@ impl Plan {
             answer: None,
             leave: Ending::Quit,
             at_limit: Some(Ending::Quit),
+            typed: None,
         }
     }
 
@@ -310,6 +316,8 @@ pub struct Seen {
     pub start_file: Option<std::result::Result<u32, crate::start_file::Unsure>>,
     /// Whether the start did not end when asked, so the tool ended its group (TASKS item 340).
     pub ended_by_tool: bool,
+    /// What a start gave in which this tool typed.
+    pub typed: Option<Gave>,
 }
 
 /// The package, unpacked once for the starts that share a folder.
@@ -474,6 +482,7 @@ fn watched(
         let mut ending: Option<Ending> = None;
         let mut last_reading: Option<Instant> = None;
         let mut finished_at: Option<Instant> = None;
+        let mut typing = plan.typed.as_ref().map(|typed| Typing::new(typed, since));
         loop {
             if started.ended()?.is_some() {
                 break;
@@ -503,7 +512,7 @@ fn watched(
             }
             // Only once QEMU runs: until then the record in the folder may be the start before's,
             // which the start file moves aside just before it starts QEMU.
-            if seen.last_page.is_none() && seen.qemu.is_some() {
+            if seen.last_page.is_none() && seen.qemu.is_some() && typing.is_none() {
                 match finished_at {
                     None if record_has(folder, wall, crate::record::LAST) => {
                         finished_at = Some(now)
@@ -556,6 +565,23 @@ fn watched(
             };
             if let Some(before) = last_reading.replace(now) {
                 seen.slowest = seen.slowest.max(now - before);
+            }
+            if let Some(typing) = typing.as_mut()
+                && seen.qemu.is_some()
+                && record_has(folder, wall, crate::record::LAST)
+            {
+                let moment = Moment {
+                    now: Instant::now(),
+                    own_page: screens::kind(&letters.read(&image).rows) != Kind::Other,
+                    picture: &image,
+                    record: &record_in(folder),
+                };
+                if typing.go_on(&moment, m, folder, || last_line(folder)) {
+                    ending = Some(plan.leave);
+                    break;
+                }
+                std::thread::sleep(EVERY.saturating_sub(now.elapsed()));
+                continue;
             }
             let reading = Reading {
                 image,
@@ -639,8 +665,15 @@ fn watched(
         // holds the command line.
         seen.printed = std::fs::read(terminal).unwrap_or_default();
         seen.terminal = printed::text(&seen.printed);
-        seen.record =
-            Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default());
+        seen.record = record_in(folder);
+        seen.typed = typing.take().map(|typing| {
+            let all_ended = !seen.qemu_left && seen.status.is_some();
+            typing.end(
+                folder,
+                all_ended.then(Instant::now),
+                seen.ended_by_tool || seen.qemu_left,
+            )
+        });
         seen.command_line = std::fs::read_to_string(&settings.command_line)
             .map(|t| t.lines().map(str::to_owned).collect())
             .unwrap_or_default();
@@ -900,6 +933,11 @@ fn stood(seen: &mut Seen, watch: &mut Watch, now: Instant) {
 /// Whether `screen` is a picture: something on it, and hardly a letter that reads.
 fn is_picture(screen: &Screen) -> bool {
     screen.rows.iter().any(|r| !r.trim().is_empty()) && screen.letters() < 8
+}
+
+/// The record in `folder`, empty if there is none.
+fn record_in(folder: &Path) -> Record {
+    Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default())
 }
 
 /// The record's last line so far, without the kernel's prefix, cut to 60 characters.

@@ -10,8 +10,8 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 |---|--:|--:|
 | Done | 59 | 3.3% |
 | Built | 411 | 23.3% |
-| In progress | 291 | 16.5% |
-| Not started | 1,002 | 56.9% |
+| In progress | 295 | 16.8% |
+| Not started | 998 | 56.6% |
 | **Total** | **1,763** | **100.0%** |
 
 ## What the states mean
@@ -27,11 +27,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 249 |
+| The development host | 253 |
 | An emulator (QEMU) | 188 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,042 |
+| No evidence yet | 1,038 |
 
 ## By milestone
 
@@ -47,7 +47,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 126 | 0 (0.0%) | 11.9% | 7.1% | 81.0% |
+| M8. Native graphics | not started | 126 | 0 (0.0%) | 11.9% | 10.3% | 77.8% |
 | M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
 | M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -69,14 +69,14 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | Storage and filesystem | §39 to §41 | 37 | 0 (0.0%) | 0.0% | 16.2% | 83.8% |
 | Native applications | §42 to §47 | 79 | 0 (0.0%) | 0.0% | 24.1% | 75.9% |
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 (0.0%) | 0.0% | 2.1% | 97.9% |
-| GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 4.5% | 95.5% |
+| GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 10.4% | 89.6% |
 | Networking, audio and peripherals | §54 to §56 | 42 | 0 (0.0%) | 0.0% | 23.8% | 76.2% |
 | Accounts, security, cryptography and privacy | §57 to §61 | 60 | 3 (5.0%) | 13.3% | 18.3% | 63.4% |
 | Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
-| **All fourteen areas** | | 834 | 18 (2.2%) | 15.4% | 11.9% | 70.5% |
+| **All fourteen areas** | | 834 | 18 (2.2%) | 15.5% | 12.3% | 70.0% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -106,7 +106,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | Vulkan 1.4 | 0 | - | - | - | - |
 | DisplayPort and HDMI HDMI 2.1; DisplayPort not pinned yet | 5 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | Intel High Definition Audio not pinned yet | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| Unicode 18.0 | 11 | 0 (0.0%) | 0.0% | 9.1% | 90.9% |
+| Unicode 18.0 | 11 | 0 (0.0%) | 0.0% | 45.5% | 54.5% |
 | OpenType font format not pinned yet | 4 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | UTF-8 (RFC 3629) RFC 3629 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
 | TPM 2.0 Library and TCG PC Client Library version 185; PC Client: current | 2 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -233,7 +233,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §50. Intuence UI | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| §51. Native text engine | 18 | 0 (0.0%) | 0.0% | 11.1% | 88.9% |
+| §51. Native text engine | 18 | 0 (0.0%) | 0.0% | 33.3% | 66.7% |
 | §52. Intuence Compositor | 20 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §53. Smoothness qualification | 12 | 0 (0.0%) | 0.0% | 8.3% | 91.7% |
 
@@ -1029,16 +1029,16 @@ Named in CLAUDE.md §17, §51. §17 baseline: S17-14. Implemented in: none yet.
 | Requirement | State |
 |---|---|
 | S51-01: Implement Unicode-aware text behavior, including: UTF-8. | in progress |
-| S51-02: Implement Unicode-aware text behavior, including: Unicode 18.0 data compatibility. | not started |
+| S51-02: Implement Unicode-aware text behavior, including: Unicode 18.0 data compatibility. | in progress |
 | S51-03: Implement Unicode-aware text behavior, including: Normalization. | not started |
-| S51-04: Implement Unicode-aware text behavior, including: Grapheme segmentation. | not started |
+| S51-04: Implement Unicode-aware text behavior, including: Grapheme segmentation. | in progress |
 | S51-05: Implement Unicode-aware text behavior, including: Word segmentation. | not started |
-| S51-06: Implement Unicode-aware text behavior, including: Line breaking. | not started |
+| S51-06: Implement Unicode-aware text behavior, including: Line breaking. | in progress |
 | S51-07: Implement Unicode-aware text behavior, including: Bidirectional text. | not started |
 | S51-08: Implement Unicode-aware text behavior, including: Script detection. | not started |
 | S51-13: Implement Unicode-aware text behavior, including: Emoji. | not started |
 | S51-17: Test Telugu, Hindi, Arabic, Latin and mixed-direction text. | not started |
-| S51-18: Fonts and Unicode data must have appropriate licensing and provenance. | not started |
+| S51-18: Fonts and Unicode data must have appropriate licensing and provenance. | in progress |
 
 </details>
 
@@ -1747,7 +1747,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 20 | 42 | 81 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 126 | 0 | 15 | 9 | 102 |
+| M8. Native graphics | 126 | 0 | 15 | 13 | 98 |
 | M9. Installable operating system | 85 | 0 | 0 | 1 | 84 |
 | M10. Connectivity and laptop support | 131 | 1 | 0 | 11 | 119 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |
@@ -1763,14 +1763,14 @@ The milestone, feature-area and specification tables, with the number of require
 | Storage and filesystem | §39 to §41 | 37 | 0 | 0 | 6 | 31 |
 | Native applications | §42 to §47 | 79 | 0 | 0 | 19 | 60 |
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 | 0 | 1 | 47 |
-| GUI | §50 to §53 | 67 | 0 | 0 | 3 | 64 |
+| GUI | §50 to §53 | 67 | 0 | 0 | 7 | 60 |
 | Networking, audio and peripherals | §54 to §56 | 42 | 0 | 0 | 10 | 32 |
 | Accounts, security, cryptography and privacy | §57 to §61 | 60 | 3 | 8 | 11 | 38 |
 | Versions, updates and recovery | §62 to §65 | 48 | 2 | 6 | 0 | 40 |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 | 10 | 8 | 49 |
-| **All fourteen areas** | | 834 | 18 | 129 | 99 | 588 |
+| **All fourteen areas** | | 834 | 18 | 129 | 103 | 584 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
@@ -1794,7 +1794,7 @@ The milestone, feature-area and specification tables, with the number of require
 | Vulkan 1.4 | 0 | 0 | 0 | 0 | 0 |
 | DisplayPort and HDMI HDMI 2.1; DisplayPort not pinned yet | 5 | 0 | 0 | 0 | 5 |
 | Intel High Definition Audio not pinned yet | 1 | 0 | 0 | 0 | 1 |
-| Unicode 18.0 | 11 | 0 | 0 | 1 | 10 |
+| Unicode 18.0 | 11 | 0 | 0 | 5 | 6 |
 | OpenType font format not pinned yet | 4 | 0 | 0 | 0 | 4 |
 | UTF-8 (RFC 3629) RFC 3629 | 1 | 0 | 0 | 1 | 0 |
 | TPM 2.0 Library and TCG PC Client Library version 185; PC Client: current | 2 | 0 | 0 | 0 | 2 |

@@ -234,6 +234,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-typography"
+version = "0.0.0"
+
+[[package]]
 name = "intuence-version"
 version = "0.0.0"
 
@@ -248,6 +252,13 @@ dependencies = [
  "intuence-abi",
  "intuence-kernel-client",
  "intuence-rt",
+]
+
+[[package]]
+name = "text-tables"
+version = "0.0.0"
+dependencies = [
+ "intuence-crypto",
 ]
 
 [[package]]

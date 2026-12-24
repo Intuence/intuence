@@ -22,6 +22,9 @@ exceptions = [
     # libFuzzer's licence, which libfuzzer-sys states beside its own:
     # "(MIT OR Apache-2.0) AND NCSA".
     { crate = "libfuzzer-sys", allow = ["NCSA"] },
+    # Our own text engine, whose tables are written from Unicode's data files:
+    # "(MIT OR Apache-2.0) AND Unicode-3.0". The owner accepted that licence (owner item 625).
+    { crate = "intuence-typography", allow = ["Unicode-3.0"] },
 ]
 
 [bans]

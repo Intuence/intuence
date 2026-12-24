@@ -2,7 +2,7 @@
 
 The 28 files from outside that the text engine of ADR-0024 may use: 25 files of Unicode's data and 3 fonts. This page says which files these are, under which licences the owner accepted them, and, once a file is here, where it came from and what its bytes are. Firmware has its own page, `FIRMWARE_INVENTORY.md`.
 
-**On 2026-12-23 none of the 28 files had been fetched.** Nobody on this project had opened one.
+**Since 2026-12-23 nine of the 28 files are here,** with both licence texts: eight of Unicode's and one font (owner item 630). The Founder session fetched them, once. The other 19 have not been fetched. A file's row is filled in by the change that brings the file into the repository.
 
 ## What the owner accepted
 

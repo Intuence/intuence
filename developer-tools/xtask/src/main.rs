@@ -8415,6 +8415,18 @@ fn check() -> Result {
     ]))?;
     run_step(cargo().args(["test", "--package", "made-fonts"]))?;
 
+    // The maker of the letter tables, host only (TASKS item 441).
+    run_step(cargo().args([
+        "clippy",
+        "--package",
+        "text-tables",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    run_step(cargo().args(["test", "--package", "text-tables"]))?;
+
     // The compiler first, by the commit it reports, before any host gate runs. Cargo's
     // `rust-version` is a floor: it refuses an older compiler and lets a newer one through, and
     // until now the commit was first asked for at the first image build (TASKS item 52's

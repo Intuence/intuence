@@ -4885,3 +4885,15 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It is a decision of naming.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440, 524 and 615. Given in the chat of lane C2's session and relayed by it. The Founder session and the coordinating session each looked the words up in that chat. They are yours, quoted word for word. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 453; the list of items without rows in `docs/requirements/README.md`.
+
+### The website's repair merges by itself (item 636): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 636, answered | "May GitHub merge pull request 624 by itself once all its tests are green: yes, let it merge, or no, you merge it?" | **"Yes, let it merge"** |
+
+- **What came before it:** you had written "intuence.systems website broken, github pages not working fix it". After the move the site's pages opened without their style and pictures, and no link from one of them to another worked. Pull request 624 is the repair.
+- **What your answer covers:** pull request 624 alone. Item 609's rule stays: only changes of documents merge by themselves, and code never does.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a decision on how one change lands.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 440, 609, 615 and 635. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 453; the list of items without rows in `docs/requirements/README.md`.

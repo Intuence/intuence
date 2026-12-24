@@ -312,6 +312,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 632 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-24: under a hypervisor, a first run of the timer's check that a slow computer spoiled is measured again. The rows that say when that check ends a start change with the code. TASKS item 435; ADR-0013. |
 | 633 | none | The owner's `yes` under the lines that a small program showed, run by the owner on 2026-12-24: the project's main test command also checks `made-fonts`, the tool that makes the test fonts. How the project tests, which no row carries. TASKS item 442. |
 | 635 | none | "Yes, that was me", the owner's answer on 2026-12-24: the repository's move to the GitHub organization `Intuence` was the owner's own step, so its address is `Intuence/intuence`. A decision of naming, which no row carries. TASKS item 453. |
+| 636 | none | "Yes, let it merge", the owner's answer in the Founder session on 2026-12-24: GitHub merges pull request 624, the website's repair, by itself once all its tests are green. How one change lands, which no row carries. TASKS item 453. |
 
 ## Scope changes
 

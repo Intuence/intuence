@@ -166,7 +166,8 @@ jobs:
         run: bash .github/ci/checkout-unchanged.sh
 
   # A change of developer-tools/public-index/'s files alone (TASKS item 358): in `check`'s place,
-  # the folder's own tests and the gates that read the folder or decide the run. The steps are
+  # the gates that read the folder or decide the run, and behind them the folder's own tests: those
+  # are the change's own code, and a step can change what a later one runs. The steps are
   # SITE_STEPS in developer-tools/xtask/src/merge_rule.rs, and the merge-rule gate holds this job
   # to them, in order. The condition is `!= 'false'` and not `== 'true'`: a judge from before
   # TASKS item 358 answers no `site`, and the pull request that adds this job is judged by that
@@ -185,8 +186,6 @@ jobs:
           fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
-      - name: The public index's own tests
-        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
       - name: The product-name gate, with the committed set of the formats' names
         run: cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml
       - name: The document gate
@@ -195,6 +194,8 @@ jobs:
         run: cargo --locked xtask vet-gate
       - name: The merge-rule gate
         run: cargo --locked xtask merge-rule-gate
+      - name: The public index's own tests
+        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 

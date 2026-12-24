@@ -2652,9 +2652,10 @@ const KANI_JOB_KEY: &str = "  kani:";
 
 /// Whether [`KANI_JOB`] must hold a line of the workflow's job: every one but an empty line, or
 /// one of spaces alone, and a comment on a line of its own. Such a comment may hold printable
-/// ASCII only, so that it can hold nothing but a comment. Leaving these lines out is right only
-/// while no `run:` of this job is a block of several lines: inside such a block they belong to the
-/// script.
+/// ASCII only, so that it can hold nothing but a comment: YAML also ends a line at characters that
+/// [`str::lines`] passes over, a lone carriage return for one, and a line of the job could stand
+/// behind it. Leaving these lines out is right only while no `run:` of this job is a block of
+/// several lines: inside such a block they belong to the script.
 fn line_counts(line: &str) -> bool {
     let line = line.trim_start_matches(' ');
     let printable = |b: u8| (b' '..=b'~').contains(&b);
@@ -2662,7 +2663,9 @@ fn line_counts(line: &str) -> bool {
 }
 
 /// The next job's key, or a key of the file: two spaces or none, and then a letter. Only that ends
-/// the job. Every other line that counts belongs to it, and so must be one that the gate knows.
+/// the job. A comment with fewer spaces than the job's own lines doesn't, since YAML reads on
+/// behind it. Every other line that counts belongs to the job, and so must be one that the gate
+/// knows.
 fn next_key(line: &str) -> bool {
     line.strip_prefix("  ")
         .unwrap_or(line)
@@ -3991,7 +3994,8 @@ warning: trailing semicolon in macro used in expression position
         let unseen = "        continue-on-error: true\n";
         let moved = format!("{before}{run}{unseen}{}", behind.replacen(unseen, "", 1));
         assert_eq!(moved.len(), workflow.len());
-        // Below the job's last line, one more line, and then a key of the job.
+        // Below the job's last line, a comment with fewer spaces and a character that is not
+        // ASCII, and then a key of the job.
         let last = "        run: bash .github/ci/checkout-unchanged.sh\n";
         let longer = behind.replacen(last, &format!("{last}  # \u{e9}\n{defaults}"), 1);
         assert!(longer.len() > behind.len());
@@ -4023,9 +4027,9 @@ warning: trailing semicolon in macro used in expression position
             // The job itself.
             after(&matrix, "    continue-on-error: true\n"),
             after(&matrix, defaults),
-            // A comment with a character that is not printable ASCII.
+            // A line of the job behind a comment's `#`, after a line end that only YAML knows.
             after(run, "      # A comment.\r        if: false\n"),
-            // A line of spaces and a no-break space.
+            // A line that looks empty: a no-break space, which YAML takes for text.
             after(run, "          \u{a0}\n"),
             // The same lines in another order, a key behind the job's last line, and a copy.
             moved,

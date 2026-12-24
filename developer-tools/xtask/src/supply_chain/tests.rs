@@ -758,6 +758,31 @@ fn a_job_that_no_longer_checks_is_named() {
         },
         "advisories.yml's job for cargo-deny sets `continue-on-error: true`",
     );
+    // TASKS item 437: behind an empty line and a comment, neither of which ends the job.
+    for (key, below) in [
+        ("defaults:", "      run:\n        shell: x\n"),
+        ("continue-on-error: true", ""),
+    ] {
+        for between in ["", "\n", "# x\n", "  # x\n", "\n  # x\n\n    # x\n"] {
+            let more = format!("{last}{between}    {key}\n{below}");
+            named(
+                |tree| {
+                    let (before, job) = tree.ci.split_once(CI_JOB).unwrap();
+                    let job = job.replacen(last, &more, 1);
+                    tree.ci = format!("{before}{CI_JOB}{job}");
+                },
+                &format!("ci.yml's job for cargo-deny sets `{key}` after its steps"),
+            );
+            named(
+                |tree| {
+                    let (before, job) = tree.advisories.split_once(ADVISORIES_JOB).unwrap();
+                    let job = job.replacen(last, &more, 1);
+                    tree.advisories = format!("{before}{ADVISORIES_JOB}{job}");
+                },
+                &format!("advisories.yml's job for cargo-deny sets `{key}` after its steps"),
+            );
+        }
+    }
     named(
         |tree| {
             tree.advisories = tree.advisories.replace(

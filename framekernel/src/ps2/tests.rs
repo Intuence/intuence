@@ -334,23 +334,30 @@ fn the_count_saturates() {
 /// moved, kept from end to end.
 fn typed(bytes: &[u8]) -> String {
     let mut d = Decoder::new();
+    let mut keyboard = intuence_keys::Keyboard::new(&intuence_keys::US);
     let mut modifiers = 0u8;
-    let mut caps_lock = false;
     let mut out = String::new();
     for e in events(&mut d, bytes) {
-        let u = e.key.usage();
-        if let Some(bit) = u.checked_sub(0xE0).filter(|n| *n < 8) {
+        let usage = e.key.usage();
+        if let Some(bit) = usage.checked_sub(0xE0).filter(|n| *n < 8) {
             if e.pressed {
                 modifiers |= 1 << bit;
             } else {
                 modifiers &= !(1 << bit);
             }
-        } else if e.pressed {
-            if e.key == Key::CapsLock {
-                caps_lock = !caps_lock;
-            } else if let Some(c) = intuence_keys::to_char(u, modifiers, caps_lock) {
-                out.push(c);
-            }
+        }
+        let stroke = if e.pressed {
+            intuence_keys::Stroke::Pressed
+        } else {
+            intuence_keys::Stroke::Released
+        };
+        let key = intuence_keys::Key {
+            usage,
+            stroke,
+            modifiers,
+        };
+        if let intuence_keys::Typed::Words(words) = keyboard.key(key) {
+            out.push_str(words.as_str());
         }
     }
     out

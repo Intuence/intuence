@@ -23,6 +23,8 @@
 
 The table plants a record for each kind of line the start files say from the guest: a finished start's result, verdict, failures, parts and checks not measured; each kind of stop; the quiet ending's last line, whole and cut; and too little memory. Each line holds the special characters of `sh` and `cmd.exe`, and, on Windows, ESC, TAB, a section sign and DEL as well. Each must be said literally, as computed in Rust by the start file's own cuts and filter; no program named for a letter may run, and no file may appear. Case 12, the quiet ending's whole line, runs ten times in all on Windows (12 and 12a.1 to 12a.9), as TASKS item 392's added acceptance asks.
 
+**Corrected on 2026-12-24:** on Windows, ESC, TAB, the section sign and DEL are in each planted line, but not in the part of it that a stop's row says (TASKS item 385; `SECURITY_FINDINGS.md`, SF-47).
+
 Every start of the table now ends within 120 s or fails, where only 12 and 12a had that bound before. So a stall like W1's fails in 120 s rather than in 600 s, and names run's flags.
 
 The two Windows cases of TASKS item 399 run the start file's own lines, not a copy of them. The W1 case starts the packaged `start.cmd` with a QEMU that does not quit when asked, beside a QEMU of another's, and the number-file case cuts the packaged file's lines at their marks and runs them on each planted file. On the development Mac, both print that they were not run, and why.

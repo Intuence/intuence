@@ -247,7 +247,7 @@ const SPECIAL_CUT: &str = "a & b | c < d > e ^ f % g ! h, and \"on\": i \u{a7} &
 const UNPRINTABLE: &str = "\u{1b}[2J \u{1b}]0;t\u{7} \u{9b}2J \t \u{a7} \u{7f}";
 
 /// [`SPECIAL_EVERY`] with [`UNPRINTABLE`] after it, as a line of the record has it: both start files say every value of
-/// the record's in printable characters (TASKS items 385, 390 and 392; lane C's plan r3, §3).
+/// the record's in printable characters (TASKS items 385, 390 and 392).
 fn special_every() -> String {
     format!("{SPECIAL_EVERY} {UNPRINTABLE}")
 }
@@ -540,7 +540,7 @@ fn fault_cut(line: &str) -> String {
 }
 
 /// Each kind of line of the record that the start file says, with [`SPECIAL_EVERY`] in it ([`special_every`]), 374's
-/// two quiet endings, and a quiet ending with [`UNPRINTABLE`] (TASKS items 374, 385 and 392; the table of lane C's plan
+/// two quiet endings, and a quiet ending with [`UNPRINTABLE`] (TASKS items 374, 385 and 392; the table of 392's plan
 /// r3, §3). Then the system's line on too little memory in each form and in neither, the loader's lines on it, a record of
 /// the firmware's alone, and one with nothing in it (TASKS item 424). Last, a stop after the checks had finished, a second
 /// result after their last line, each way round, and two refusals of the loader's with its closing line (TASKS item 428).
@@ -573,7 +573,7 @@ fn planted_records() -> Vec<PlantedRecord> {
             pid: None,
         }
     };
-    // What comes before `suffix` in `value`, as the start file takes it (lane C's plan r3, §2, R5).
+    // What comes before `suffix` in `value`, as the start file takes it (TASKS item 392).
     let before = |value: &str, suffix: &str| -> String {
         let marked = if windows {
             value.replace(suffix, "`")
@@ -3055,7 +3055,7 @@ impl Tester<'_> {
                     // The start file and all beneath it end here, as package-test ends any start it gives up on, as
                     // it did in job 155732558716: when the start is dropped.
                     drop(start);
-                    // Then nothing of it may be left (lane C's plan r3, §3): each process seen beneath it, by its
+                    // Then nothing of it may be left (TASKS item 392): each process seen beneath it, by its
                     // number and its command line, since a number may be another process's by now.
                     match seen {
                         Ok(seen) => {

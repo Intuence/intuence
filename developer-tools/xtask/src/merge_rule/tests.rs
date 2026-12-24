@@ -587,7 +587,7 @@ fn code_passes_only_when_every_job_did() {
         "Success",
         "",
     ] {
-        for job in ["changes", "check", "fuzz", "aml-oracle"] {
+        for job in ["changes", "check", "fuzz", "aml-oracle", "kani"] {
             assert_eq!(
                 refused(&code, &[(job, result)]),
                 [format!("job `{job}`: {result}")]

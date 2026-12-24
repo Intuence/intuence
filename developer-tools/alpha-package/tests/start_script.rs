@@ -459,6 +459,12 @@ impl Tester {
     }
 }
 
+/// `word` in single quotes, so that a shell that reads a line gets it back whole: one of its own ends the quotes,
+/// stands behind a backslash, and begins them again.
+fn in_quotes(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
 /// A start in a terminal of its own, as a person has one: what is typed there reaches the start as input or as a
 /// signal, and what it says is what the person sees. `script` makes the terminal, which macOS and Linux have.
 struct Terminal<'a> {
@@ -478,7 +484,7 @@ impl<'a> Terminal<'a> {
         if cfg!(target_os = "macos") {
             script.args(["-q", "/dev/null"]).args(words);
         } else {
-            let quoted = words.map(|word| format!("'{}'", word.to_str().expect("UTF-8")));
+            let quoted = words.map(|word| in_quotes(word.to_str().expect("UTF-8")));
             // No shell between `script` and the start, which would get Ctrl+C too.
             let line = format!("exec {}", quoted.collect::<Vec<_>>().join(" "));
             script.args(["-q", "-e", "-c", &line, "/dev/null"]);
@@ -599,6 +605,21 @@ impl<'a> Terminal<'a> {
             "it did not end within 30 s, and its machine runs: {left}: {}",
             self.said()
         );
+    }
+}
+
+/// On Linux `script` gives its words to a shell as one line. Each has to get there whole, also one with a quote in it,
+/// as [`Terminal::shelled`] has one: without that the line falls apart, and no start begins (TASKS item 424).
+#[test]
+fn a_shell_gets_each_word_in_quotes_whole() {
+    let words = [r"it's one \n word, \", "", r#"'"$0"' $? #"#];
+    let line = words.map(in_quotes).join(" ");
+    let line = format!("for word in {line}; do printf '<%s>\\n' \"$word\"; done");
+    let whole = words.map(|word| format!("<{word}>\n")).concat();
+    for shell in shells() {
+        let output = Command::new(shell).args(["-c", &line]).output();
+        let told = String::from_utf8(output.expect("a shell").stdout).expect("UTF-8");
+        assert_eq!(told, whole, "{shell}: {line}");
     }
 }
 
@@ -3671,7 +3692,8 @@ fn a_start_whose_record_stays_the_same_ends_by_itself() {
              QEMU's version, 9.0.4. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
-        // Lane A's starts say why this row names no memory: the firmware's lines are the same for any reason.
+        // TASKS item 424's starts with little memory say why this row names no memory: the firmware's lines are the
+        // same for any reason.
         assert!(!ended.said.contains("memory"), "{}", ended.said);
         // A line every 2 seconds, for 8, and then the result.
         let pid = tester.pid();

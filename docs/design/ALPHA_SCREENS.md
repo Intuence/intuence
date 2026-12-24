@@ -650,7 +650,7 @@ Intuence Operating System was not started.
 | Picture | `Worked.` with its text: item 240's check read the picture back from the screen. No picture in the build: no line |
 | Any of them | It did not run: `Not run, because an earlier check failed.` Disk, Network or Picture failed: `FAILED. Intuence Operating System went on without it.` |
 
-**When it cannot go on:** a panic, a refused boot and an unrecoverable exception clear the page and show today's lines, with nothing added, and at today's size only if that puts no report at risk. The loader's lines, before page 1, stay as they are.
+**When it cannot go on:** a panic, a refused boot and an unrecoverable exception clear the page and show today's lines, with nothing added, and at today's size only if that puts no report at risk. Before page 1, the loader asks the firmware to clear the screen once, and then shows its lines, except a panic's words, in rows of at most 79 columns, broken at spaces (TASKS item 386). The record keeps each line whole. Where the loader cannot write to the screen and the record apart, the screen shows its lines as before (ADR-0002, its section on TASKS item 386).
 
 **English only.** The font has no other letters. Telugu and Hindi need fonts we may ship and a text engine that joins and places their letters (`CLAUDE.md` §51), and neither exists. Their letters drawn one to a cell would be wrong.
 

@@ -254,6 +254,62 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 569 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-17 to "May lane C download Rust 1.100.1's Windows standard library (23 MB, official)?": that one file, through rustup from the official manifest. TASKS item 372. |
 | 570 | none | "Yes, publish", the owner's answer in the Founder session on 2026-12-17 to "Publish the website with the black band and the Architecture section?", after the owner saw the screenshots. TASKS items 371 and 377. |
 | 573 | none | "Yes, write it", the owner's answer in the Founder session on 2026-12-18 to the Founder session's recommendation on the owner's own question, "Can we have ALPHA_PLAN.md like Alpha 0, Alpha 1, Alpha 2 ...etc. each have what are part of each Alpha build, what do you think?"; then "Yes, push and merge" after the preview. `docs/ALPHA_PLAN.md`, PR 521. |
+| 574 | none | "Keep them off", the owner's answer in the Founder session on 2026-12-22 to "Keep usage credits switched off, or turn them back on?". A rule of working, which no row carries. |
+| 575 | none | "Yes, start it", the owner's answer in the Founder session on 2026-12-22 to "Should I start the design review now, or wait until after Alpha 1?". What came of it is in items 578 to 603 and in `docs/engineering/DESIGN_REVIEW_2026-12-22.md`. |
+| 576 | none | "Yes, build it", the owner's answer in the Founder session on 2026-12-22 to "Agree to the timing fix as planned?". TASKS item 394, with a dated note on ADR-0013. The rows it touches are named by its own pull request. |
+| 577 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-22 to "Should I change it, yes or not yet?": from Alpha 1 on, an alpha's first page says its number. `docs/ALPHA_PLAN.md`; TASKS item 403. |
+| 578 | none | Accepted with "Accept all 18" (decision 1 of the review): what runs in the kernel, and how a driver runs. A design record comes back to the owner before Alpha 4's storage interface, and names the rows it changes. |
+| 579 | none | Accepted with "Accept all 18" (decision 2): two versions on an installed disk, going back, and recovery. Design record before M9. §20's rows follow with revision 7.14. |
+| 580 | none | Accepted with "Accept all 18" (decision 3): the project's signing keys. Design record before M9; it changes a passage of ADR-0002 and M9-8 in `docs/ROADMAP.md`. |
+| 581 | none | Accepted with "Accept all 18" (decision 4): memory beyond the first small version. Its first step comes right after Alpha 1, and its design record before M6. |
+| 582 | none | Accepted with "Accept all 18" (decision 5): how programs and services deal with each other. Before ADR-0005's step S4-4. |
+| 583 | none | Accepted with "Accept all 18" (decision 6): what is settled before the first public SDK. It changes the interface name in ADR-0011's L10. The rule on unknown values comes before Alpha 2's program. |
+| 584 | none | Accepted with "Accept all 18" (decision 7): the file format's open ends. Before the first public release. |
+| 585 | none | Accepted with "Accept all 18" (decision 8): the filesystem people's files will live on, with encryption. Research first, then two design records accepted together. §40's rows follow with revision 7.14. |
+| 586 | none | Accepted with "Accept all 18" (decision 9): the network stack gets a design record before any new network code, with IPv6 from the start. §18's row follows with revision 7.14. |
+| 587 | none | Accepted with "Accept all 18" (decision 10): setting up many machines at once. Design record before M9's screens. |
+| 588 | none | Accepted with "Accept all 18" (decision 11): attention, screen readers and typing methods. An amendment to ADR-0022. §52's rows follow with revision 7.14. |
+| 589 | none | Accepted with "Accept all 18" (decision 12): the desktop, in steps that can be finished. The rows that need a graphics driver move to M11; none has moved yet. Changed the same day by item 604. |
+| 590 | none | Accepted with "Accept all 18" (decision 13): one page, accepted by the owner, says what the first installable release promises about a person's files. Before M9. |
+| 591 | none | Accepted with "Accept all 18" (decision 14): guarding the project itself. A repository's settings and a way of working, which no row carries. |
+| 592 | none | Accepted with "Accept all 18" (decision 15): one exact QEMU and KVM machine declared as a scope of its own. Not declared yet; its declaration is a scope change and names its rows. |
+| 593 | none | Accepted with "Accept all 18" (decision 16): the order of the alphas. `docs/ALPHA_PLAN.md`; items 604 and 605. |
+| 594 | none | Accepted with "Accept all 18" (decision 17): revision 7.14 of `CLAUDE.md`. Item 606; TASKS item 408 changes the rows. |
+| 595 | none | Accepted with "Accept all 18" (decision 18): item 70, on the size of pull requests, is retired. A rule of working, which no row carries. |
+| 596 | none | The Founder session's F1 (item 440): the run queue holds ready threads only. ADR-0020's S15 and B26 change with the code, after Alpha 1. |
+| 597 | none | The Founder session's F2 (item 440): rules for the design of text and controls, from their first line. `docs/AFTER_THE_ALPHA.md`. |
+| 598 | none | The Founder session's F3 (item 440): what happens at a start. After Alpha 1, and its full-screen step before Alpha 2. |
+| 599 | none | The Founder session's F4 (item 440): seeing a slowdown, and tests that keep testing. How the project tests, which no row carries. |
+| 600 | none | The Founder session's F5 (item 440): one design record on locking. Before TASKS item 105. |
+| 601 | none | The Founder session's F6 (item 440): records that a newcomer can use. After Alpha 1. How the records are kept, which no row carries. |
+| 602 | none | The Founder session's F7 (item 440): three hardware corrections, one of which amends item 247. The rows of ADR-0007 follow with its amendment. |
+| 603 | none | The Founder session's F8 (item 440): the owner's words recorded properly. How decisions are recorded, which no row carries. |
+| 604 | none | "Yes, move them", the owner's answer in the Founder session on 2026-12-22 to "Should I move Hindi and Telugu out of Alpha 3, or keep them there?". A decision of order: the alphas and the smallest desktop are in English only, and item 457's three languages at the first public release stand. `docs/ALPHA_PLAN.md`. |
+| 605 | none | "Yes, approve it", the owner's answer in the Founder session on 2026-12-22 to "Do you approve the new alpha plan, or would you like to change something?". `docs/ALPHA_PLAN.md`, PR 554. |
+| 606 | none | "Yes, accept 7.14", the owner's answer in the Founder session on 2026-12-22 to "Do you accept revision 7.14, or would you like to change something?". It lands with TASKS item 408, after Alpha 1's steps. Until then revision 7.13 binds. |
+| 607 | none | "Yes, add TLA+", the owner's answer in the Founder session on 2026-12-22 to "Should I add TLA+ now and leave Isabelle for later, or add both?". TASKS item 409. How designs are checked, which no row carries. |
+| 608 | none | "Yes, after Alpha 1", the owner's answer in the Founder session on 2026-12-22 to "Should we start signing right after Alpha 1, […] or would you rather start now?". TASKS item 410. A way of working, which no row carries. |
+| 609 | none | "Yes, documents only", the owner's answer in the Founder session on 2026-12-22 to "Should I turn on auto-merge for documents-only pull requests, starting with 554, or keep it off?". A repository's setting and a way of working, which no row carries. |
+| 610 | none | "Yes, add the tag", the owner's answer in the Founder session on 2026-12-22 to "Should we keep the history as it is and add one signed tag for Alpha 1, or do you want no tag?". A way of working, which no row carries. |
+| 611 | none | "With Alpha 1", the owner's answer in the Founder session on 2026-12-22 to "When should the slideshow go into the README?". It covers `README.md` alone, and item 556 still holds. |
+| 612 | none | "You test behalf of me", the owner's word in the Founder session on 2026-12-22, when it had listed the steps to Alpha 1 and the last was "You start it and decide". Claude starts Alpha 1 on the owner's behalf. How an alpha is reached, which no row carries. `docs/ALPHA_PLAN.md`. |
+| 613 | none | "Publish without them", the owner's answer in the Founder session on 2026-12-22 to "Should three people outside the project try Alpha 1 before you publish it: yes, three first, or publish without them?". For Alpha 1 alone. `docs/ALPHA_PLAN.md`. |
+| 614 | none | "Yes, prepare it", the owner's answer in the Founder session on 2026-12-22, and "Yes, take it out" in the session that built it: an alpha's package no longer says "not for publication". TASKS item 403. |
+| 615 | none | The owner's own words in the Founder session on 2026-12-22: "You can take decisions behalf of me, sometimes other roles/subagents/agents waiting for decisions/confirmation/acceptance." Who decides what, which no row carries. |
+| 617 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-22: two sentences of `AGENTS.md`. How the project works, which no row carries. |
+| 618 | none | "Yes, merge now", the owner's answer in the Founder session on 2026-12-23: PR 566 merged before its macOS package test had run, and `main`'s own runs at `5067f416` have to be green before Alpha 1 is published. For that pull request alone. |
+| 619 | none | "The lock is on" and "Not outside, can we start blog posts on HN Show and in reddut?", the owner's answers in the Founder session on 2026-12-23: Alpha 1's release is locked, and its SHA-256 stands on GitHub alone. A repository's setting and a way of working, which no row carries. `docs/ALPHA_PLAN.md`. |
+| 620 | none | "Yes, plan it", the owner's answer in the testing session on 2026-12-23 to "Should Alpha 1's announcement go in GitHub Discussions?". A plan, and not the word to post. |
+| 621 | none | "Yes, publish it" and "Yes, it stands", the owner's answers in the Founder session on 2026-12-23: Alpha 1 is published on GitHub once three conditions are met. A release for testing; no row of §76 changes with it. |
+| 622 | none | The owner's own words in the Founder session on 2026-12-23: "Now start Alpha 2 and fix these issues and tests must pass". `docs/ALPHA_PLAN.md`; TASKS items 424 and 425. |
+| 623 | none | "Yes, add the paragraph", the owner's answer in the Founder session on 2026-12-23 to whether the signed tag may be pushed and Alpha 1's page published: public since 08:09 UTC that day, with one more paragraph. A release for testing; no row of §76 changes with it. |
+| 624 | none | "Yes, post it", the owner's answer in the Founder session on 2026-12-23: Alpha 1's announcement goes into the project's Discussions and is pinned there. How the project speaks outside, which no row carries. |
+| 626 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-23: one named tool isn't counted in the coverage measurement. How the project tests, which no row carries. TASKS item 416. |
+| 627 | none | "Yes, count it", the owner's answer in the Founder session on 2026-12-23: for Alpha 2 alone, the small-screen half of test D9 counts as passed on a file built for it. TASKS item 425. |
+| 629 | none | "Keep the plan", the owner's answer in the Founder session on 2026-12-23 to whether Alpha 2 keeps typing or becomes a smaller one with only the fixes. A decision on the order of work, which no row carries. |
+| 630 | none | "Yes, download them", the owner's answer in the Founder session on 2026-12-23: eight of Unicode's files and one font are fetched, once, with their licence texts. Files from outside, which no row carries. `docs/engineering/DATA_AND_FONT_INVENTORY.md`. |
+| 631 | none | "Yes, prepare it", the owner's answer in the Founder session on 2026-12-24: a small program is prepared that adds five entries to the coverage measurement's own file. The owner ran it the same day and approved the five with a `yes`. How the project tests, which no row carries. |
+| 632 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-24: under a hypervisor, a first run of the timer's check that a slow computer spoiled is measured again. The rows that say when that check ends a start change with the code. TASKS item 435; ADR-0013. |
 
 ## Scope changes
 

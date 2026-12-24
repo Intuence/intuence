@@ -51,8 +51,8 @@
 //! see: a document a job opens while it runs, and a job's name made by an expression.
 //!
 //! It holds the files under `.github/` too ([`files_problems`]; TASKS item 437): their names, their
-//! kinds and their bytes, the workflow files' plain YAML ([`plain`]), and the actions and checkouts
-//! in them ([`tree`]).
+//! kinds and their bytes, the workflow files' plain YAML ([`plain`]), the actions and checkouts in
+//! them ([`tree`]), and what each job of `ci.yml` holds, step by step ([`shapes`]).
 
 use std::path::Path;
 
@@ -61,7 +61,10 @@ use crate::lex;
 use crate::progress::BADGE;
 use crate::{Result, collect_files, documents, repo_root};
 
+#[cfg(test)]
+mod forms;
 mod plain;
+mod shapes;
 mod tree;
 
 /// The branch item 430 speaks of.
@@ -937,6 +940,10 @@ fn documents_compiled_in(source: &str) -> Vec<(usize, String)> {
 fn files_problems(files: &[tree::File]) -> Vec<String> {
     let (workflows, mut problems) = tree::read(files);
     problems.extend(tree::action_problems(&workflows));
+    match workflows.iter().find(|(path, _)| *path == CI) {
+        Some((_, ci)) => problems.extend(shapes::problems(ci)),
+        None => problems.push(format!("{CI} is not there, or cannot be read")),
+    }
     problems
 }
 
@@ -982,12 +989,13 @@ pub(crate) fn gate() -> Result {
     }
     if problems.is_empty() {
         println!(
-            "xtask: merge-rule gate: {} jobs, {} of them run on documents and {} on the public index's files alone, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; no document compiled into {} Rust files",
+            "xtask: merge-rule gate: {} jobs, {} of them run on documents and {} on the public index's files alone, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; {} jobs as SHAPES has them; no document compiled into {} Rust files",
             JOBS.len(),
             running(&Kind::Documents(1)).count(),
             running(&Kind::Site(1)).count(),
             SITE_STEPS.len(),
             github.len(),
+            shapes::SHAPES.len(),
             sources.len()
         );
         return Ok(());

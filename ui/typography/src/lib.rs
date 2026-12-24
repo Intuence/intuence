@@ -39,7 +39,8 @@
 //! have typed it. A type that could tell what is in one prints its name and no more.
 //!
 //! A plain library: no SDK interface, no `alloc`, no `unsafe`, no dependency, no global state, and
-//! nothing here depends on the kernel.
+//! nothing here depends on the kernel. (Its feature `count-work` adds two counters for a fuzz
+//! target. A release refuses it.)
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -57,7 +58,15 @@
     )
 )]
 
+#[cfg(all(feature = "count-work", not(debug_assertions)))]
+compile_error!(
+    "`count-work` is for the fuzz target `text` (tests/fuzz) alone, which is built with debug \
+     assertions. Nothing that ships may ask for it."
+);
+
 mod chars;
+#[cfg(feature = "count-work")]
+mod cost;
 mod letters;
 mod lines;
 #[cfg(test)]
@@ -71,6 +80,8 @@ mod tests;
 mod unicode_tests;
 mod words;
 
+#[cfg(feature = "count-work")]
+pub use cost::{characters_read, look_ups};
 pub use letters::{Letters, backspace, letter_start, letters, next_edge, previous_edge};
 pub use lines::{LineEnd, LinePlaces, line_places};
 pub use tables::{is_accent, is_space};

@@ -155,6 +155,7 @@ dependencies = [
  "intuence-font",
  "intuence-outline",
  "intuence-spcr",
+ "intuence-typography",
  "made-fonts",
  "vnbf-format",
  "vnbf-merkle",
@@ -193,6 +194,10 @@ version = "0.0.0"
 
 [[package]]
 name = "intuence-syscalls"
+version = "0.0.0"
+
+[[package]]
+name = "intuence-typography"
 version = "0.0.0"
 
 [[package]]

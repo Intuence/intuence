@@ -27,8 +27,8 @@ pub(crate) fn is_hidden(character: char) -> bool {
 /// The same as [`is_hidden`] for a code point, which need not be a character.
 ///
 /// **Every range is asked, whatever the answer** (T9). A search that stopped at the first fit, or a
-/// short way for ASCII, would make a text cost more by what is in it. This way no text from outside
-/// costs more than another of its length.
+/// short way for ASCII, would make a text cost more by what is in it. This way no character costs
+/// more than another.
 pub(crate) fn is_hidden_point(point: u32) -> bool {
     let ranges = hidden::RANGES.iter();
     ranges.fold(false, |found, (first, last)| {
@@ -68,6 +68,8 @@ pub(crate) fn line_value_of(point: usize) -> u8 {
 fn look_up(index: &[u8], blocks: &[u8], block: usize, point: usize) -> u8 {
     #[cfg(test)]
     count::one();
+    #[cfg(feature = "count-work")]
+    crate::cost::one_look_up();
     let within = point.checked_rem(block).unwrap_or(0);
     let number = point.checked_div(block).and_then(|at| index.get(at));
     number

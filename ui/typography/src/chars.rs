@@ -95,6 +95,8 @@ impl Characters<'_> {
     fn placed(&mut self, character: char, length: usize) -> Placed {
         #[cfg(test)]
         reads::one();
+        #[cfg(feature = "count-work")]
+        crate::cost::one_character();
         let start = self.place;
         // A text's length fits, so its places do.
         self.place = start.saturating_add(length);

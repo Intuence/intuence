@@ -46,8 +46,13 @@ fn lines(corners: &[(i32, i32)]) -> Vec<Piece> {
     before.zip(corners).map(|(&a, &b)| line(a, b)).collect()
 }
 
-/// A font whose drawings are these, from number 0 on.
+/// The file of a font whose drawings are these, from number 0 on.
 fn font_of(drawings: Vec<Vec<u8>>) -> Vec<u8> {
+    made_of(drawings).write()
+}
+
+/// The same font, to change it.
+fn made_of(drawings: Vec<Vec<u8>>) -> Made {
     let drawings: Vec<_> = drawings
         .into_iter()
         .map(|bytes| Drawing {
@@ -59,7 +64,7 @@ fn font_of(drawings: Vec<Vec<u8>>) -> Vec<u8> {
     let mut font = Made::new(&drawings, made::segments(&[('a', 0)]), true);
     // Each drawing stays where its outline has it.
     made::put16(font.table(b"head"), 16, 2);
-    font.write()
+    font
 }
 
 /// The drawings of a text, not placed yet. The accents of these tests are the acute and the grave.
@@ -182,6 +187,52 @@ fn f1_a_drawing_without_a_contour_is_empty() {
     let font = Font::open(&file).unwrap();
     assert_eq!(outline(&font, 0), Ok(vec![]));
     assert_eq!(outline(&font, 1), Ok(vec![]));
+}
+
+/// That a font has nothing at all for a drawing is told without its outline. Where the answer is no,
+/// the outline can still be empty or flawed: here are both kinds.
+#[test]
+fn f1_a_drawing_of_nothing_is_told_without_its_outline() {
+    let mut whole = made_of(vec![
+        made::square(0, 0, 100),
+        vec![],
+        made::words([0; 5]),
+        made::square(0, 0, 100),
+        made::parts(&[Part::moved(1, 0, 0)]),
+        made::parts(&[Part::moved(3, 0, 0)]),
+        made::words([0; 5]),
+    ]);
+    let file = whole.write();
+    let font = Font::open(&file).unwrap();
+    for (number, nothing, empty, what) in [
+        (1, true, true, "no bytes"),
+        (2, true, true, "no contour"),
+        (3, false, false, "a box"),
+        (4, false, true, "its one part is empty"),
+        (5, false, false, "its one part is a box"),
+    ] {
+        assert_eq!(font.draws_nothing(Glyph(number)), nothing, "{what}");
+        let pieces = outline(&font, number).unwrap();
+        assert_eq!(pieces.is_empty(), empty, "the outline: {what}");
+    }
+    // Drawing 0 is a box here, but `outline` never gives it.
+    let unfilled = Placed::EMPTY.glyph;
+    assert!(font.draws_nothing(unfilled), "a place that nobody filled");
+
+    // Drawing 6 with another end, which is the last number in the list of places.
+    let places = whole.table(b"loca");
+    let last = places.len() - 2;
+    let start = u16::from_be_bytes([places[last - 4], places[last - 3]]);
+    for (end, what) in [
+        (start + 1, "one byte"),
+        (start - 1, "it ends before it begins"),
+        (u16::MAX, "it ends outside the font"),
+    ] {
+        let file = whole.clone().set16(b"loca", last, end).write();
+        let font = Font::open(&file).unwrap();
+        assert!(!font.draws_nothing(Glyph(6)), "{what}");
+        assert_eq!(outline(&font, 6), Err(Flaw::CutShort), "{what}");
+    }
 }
 
 /// The short ways to write points, which the made-up fonts do not use by themselves: one flag for
@@ -1540,6 +1591,47 @@ fn f5_latin_s_own_rules_are_the_ones_that_count() {
     assert_eq!(widths(&font), [590, 600], "the first of the two");
 }
 
+/// The font's list says in which order its rules are used, and not the features that name them. What
+/// a later rule says of an accent takes the place of what an earlier one said.
+#[test]
+fn f5_rules_are_used_in_the_order_of_the_font_s_list() {
+    // Each rule sets its accents 10 units higher than the one before it in the list, and each two of
+    // the three have one accent on one letter in common.
+    let high = |y| Some((200, y));
+    let acute = (ACUTE, 0, 50, 500);
+    let grave = (GRAVE, 1, 50, 500);
+    let rules = [
+        made::accents(
+            &[acute],
+            &[(O, &[high(510), None]), (E, &[high(510), None])],
+            2,
+        ),
+        made::accents(&[acute, grave], &[(E, &[high(520), high(520)])], 2),
+        made::accents(
+            &[acute, grave],
+            &[(O, &[high(530), None]), (E, &[None, high(530)])],
+            2,
+        ),
+    ]
+    .map(|table| made::rule(4, 0, &[table]));
+    let texts = ["e\u{301}", "e\u{300}", "o\u{301}"];
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        // One feature names the first of them, and another one the rest.
+        let features: &[made::Feature<'_>] = &[(*b"mark", &order[..1]), (*b"kern", &order[1..])];
+        let file = ruled(features, &rules).write();
+        let font = Font::open(&file).unwrap();
+        let heights = texts.map(|text| set(&font, text)[1].2);
+        assert_eq!(heights, [20, 30, 30], "{order:?}");
+    }
+}
+
 #[test]
 fn f5_a_pair_changes_the_distances_alone() {
     // What the line AAA becomes, if a table has these forms and numbers for the pair A and A.
@@ -1911,6 +2003,49 @@ fn the_steps_of_placing_are_counted() {
             .collect();
         assert_eq!(plain, [600, 600, 440, 0, 0].map(|width| (width, 0, 0)));
     }
+}
+
+/// Whoever limits the steps has then limited the calls too, whatever they are asked for.
+#[test]
+fn an_empty_line_costs_a_step() {
+    let file = Made::good().write();
+    let font = Font::open(&file).unwrap();
+    let mut steps = 2;
+    let mut left = Vec::new();
+    for _ in 0..3 {
+        let done = font.place(&mut [], &mut steps);
+        left.push((done, steps));
+    }
+    assert_eq!(left, [(Ok(()), 1), (Ok(()), 0), (Err(TooMuchWork), 0)]);
+}
+
+/// A counter of 0 asks for the plain widths, also for a line that was placed before. The layout of a
+/// text does so for all of a paragraph once its steps have run out, and for each line of it later.
+#[test]
+fn a_counter_of_0_gives_the_plain_widths() {
+    let file = Made::good().write();
+    let font = Font::open(&file).unwrap();
+    let mut line = unplaced(&font, "AVe\u{301}");
+    let mut steps = PLENTY;
+    font.place(&mut line, &mut steps).unwrap();
+    let seen = |line: &[Placed]| -> Vec<_> {
+        line.iter()
+            .map(|one| (one.width, one.advance, one.x, one.y))
+            .collect()
+    };
+    assert_ne!(seen(&line)[0].1, 600, "A and V come together");
+    assert_ne!(seen(&line)[3].3, 0, "the accent has its place");
+    let mut steps = 0;
+    assert_eq!(font.place(&mut line, &mut steps), Err(TooMuchWork));
+    assert_eq!(
+        seen(&line),
+        [
+            (600, 600, 0, 0),
+            (600, 600, 0, 0),
+            (440, 440, 0, 0),
+            (0, 0, 0, 0)
+        ]
+    );
 }
 
 /// Twice as many accents on one letter cost at most twice the steps, over the whole of

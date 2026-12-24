@@ -191,6 +191,27 @@ impl Outline<'_> {
 }
 
 impl Font<'_> {
+    /// Whether the font has nothing at all to draw for `glyph`: no bytes, or no contour of its own. A
+    /// layout can ask that before anything is drawn. It reads three numbers at most, so it needs
+    /// neither steps nor room.
+    ///
+    /// **`false` promises nothing.** Two kinds of drawing show only when [`Font::outline`] reads them:
+    /// one whose parts are all empty, and a flawed one. So whoever draws still needs a box for an
+    /// outline that is empty, and for a [`Flaw`] (ADR-0024 T9).
+    ///
+    /// The font's own "missing" drawing counts as nothing, whatever the font has there, since
+    /// [`Font::outline`] refuses it.
+    pub fn draws_nothing(&self, glyph: Glyph) -> bool {
+        if glyph == Placed::EMPTY.glyph {
+            return true;
+        }
+        match self.drawing(glyph.0) {
+            Ok(Some(drawing)) => drawing.i16(0) == Some(0),
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
+
     /// Reads the outline of `glyph` into `room`, or says what is wrong with it. With
     /// [`MAX_POINTS`] places in `room`, no drawing is refused for want of it.
     ///

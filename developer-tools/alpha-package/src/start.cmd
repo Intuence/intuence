@@ -167,11 +167,15 @@ echo This QEMU has no window of its own. Without a window: start.cmd --headless
 goto not_started
 :shown
 
-del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\@OWN_CODE@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing 2>nul
+del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\@OWN_CODE@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing run\qemu-said.txt 2>nul
 rem Without a window, the other half ends only this start's QEMU, by the number in run\qemu.pid, and only where none of
 rem its files is left from an earlier start (TASKS item 399).
 set "may_end="
 if not exist run\qemu.pid if not exist run\ended if not exist run\made-quit if not exist run\ended-nothing set "may_end=yes"
+rem The file of QEMU's errors tells the other half that this start's QEMU has begun. One of an earlier start that could
+rem not be removed tells nothing (TASKS item 415).
+set "said_new="
+if not exist run\qemu-said.txt set "said_new=yes"
 rem QEMU's own lines name the files that it is given, and where its firmware lies can hold the person's name. So every
 rem file that it is given here comes from this folder, a copy of its firmware's code too (TASKS item 390).
 copy /b /y "%firmware%\@CODE@" run\@OWN_CODE@ >nul || goto not_copied
@@ -797,12 +801,21 @@ set "quiet=0"
 set "size="
 set "begun="
 set "gone="
+set "unseen=0"
+set "unheld="
 :its_end_again
 if exist run\status exit /b
 rem After Ctrl+C the machine's half stands at a question of Windows' own, and writes no status until this half has ended
 rem (TASKS item 400). So this half leaves once QEMU has ended: its number file was there and is gone, and the file of its
 rem errors, which Windows opens for writing once, can be opened again.
+rem Ctrl+C can also come before this half has seen the number file. So once this start's own file of errors has been
+rem there for 15 looks without it, the file of errors alone decides (TASKS item 415). That needs a folder in which an
+rem open file stays closed to others. The start holds run\process open. If this half can open that too, the file of
+rem errors tells nothing here, and this half stays.
 if defined may_end if exist run\qemu.pid set "begun=yes"
+if defined may_end if defined said_new if not defined begun if exist run\qemu-said.txt set /a unseen+=1 >nul
+if %unseen% geq 15 if not defined begun (2>nul (>>run\process set "unheld=yes"))
+if %unseen% geq 15 if not defined unheld set "begun=yes"
 if defined begun if not exist run\qemu.pid (2>nul (>>run\qemu-said.txt set "gone=yes"))
 if defined gone exit /b
 "%system%\findstr.exe" /l /c:"@LAST_LINE@" @LOG@ >nul 2>nul && goto asked
@@ -822,11 +835,15 @@ rem QEMU on Windows has been seen not to act on that (TASKS item 399). So this h
 rem status, looking each second, and then ends that one QEMU itself, by its own number, as start.sh ends its own by
 rem its process. From here on it writes only to files and to nul, since its output is QEMU's monitor, and says its
 rem rows on its error output, which is the window's.
+rem After Ctrl+C no status comes before this half has ended, so each second it also looks for QEMU's own end, as above
+rem (TASKS item 415).
 set "waited=0"
 :end_wait
 if exist run\status exit /b
 "%system%\ping.exe" -n 2 127.0.0.1 >nul
 set /a waited+=1 >nul
+if defined begun if not exist run\qemu.pid (2>nul (>>run\qemu-said.txt set "gone=yes"))
+if defined gone exit /b
 if %waited% lss @END_WAIT@ goto end_wait
 rem The number's check (TASKS item 399).
 rem The number file must be there, and of 1 to 12 bytes by the size that the file system gives, before anything reads

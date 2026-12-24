@@ -13,6 +13,7 @@ use crate::leftover::Note;
 use crate::letters::{Letters, Screen};
 use crate::monitor::Monitor;
 use crate::ppm::Image;
+use crate::printed;
 use crate::record::Record;
 use crate::screens::{self, Kind};
 use crate::shim::{self, Change, Settings};
@@ -21,7 +22,7 @@ use crate::{Error, Result, error};
 
 /// How often the screen is read.
 const EVERY: Duration = Duration::from_millis(250);
-/// How often it is read while a last page has not yet stood still: a headless start ends
+/// How often it is read while a last page has not yet stood still: a headless start ends QEMU
 /// within a second of the record's last line, and one reading after that line is enough.
 const QUICKLY: Duration = Duration::from_millis(50);
 /// How often a screen larger than the start file's own 1280 by 800 is read (D9).
@@ -143,7 +144,8 @@ pub struct Plan {
     /// How a start that stays on its last page is ended once it has been watched for `stay`.
     pub leave: Ending,
     /// How a start that is still running at its limit is ended first, as a person would end it,
-    /// before its group is ended. `None` ends the group at once.
+    /// before its group is ended: by closing QEMU's window, unless a plan says otherwise, so that
+    /// its status is the start file's own (TASKS item 428). `None` ends the group at once.
     pub at_limit: Option<Ending>,
 }
 
@@ -167,7 +169,7 @@ impl Plan {
             hold: None,
             answer: None,
             leave: Ending::Quit,
-            at_limit: None,
+            at_limit: Some(Ending::Quit),
         }
     }
 
@@ -182,7 +184,7 @@ impl Plan {
     }
 
     /// A start in a window, as `sh start.sh` makes it, with QEMU's window kept off the
-    /// screen. Unlike a headless start, which ends within a second of its last page, it
+    /// screen. Unlike a headless start, which ends QEMU within a second of its last page, it
     /// stays on its last page until the tool ends it, so that page is read.
     #[must_use]
     pub fn off_screen() -> Self {
@@ -195,7 +197,28 @@ impl Plan {
 }
 
 /// How long a start is given to end once its ending is reached, before the tool ends its group.
-const GRACE: Duration = Duration::from_secs(20);
+///
+/// A QEMU that does not act on being asked to quit has 15 s before the start file makes it quit. For
+/// 10 s more the start file looks whether it is gone, and then it says what it saw (TASKS item 443).
+/// This is longer than all of that, so the start's last rows and its status are its own even then.
+pub(crate) const GRACE: Duration = Duration::from_secs(40);
+
+/// What the start file says where QEMU did not end on being asked to: it made QEMU quit, or QEMU
+/// may still run (TASKS item 443).
+const QEMU_STAYED: [&str; 2] = [
+    "QEMU did not quit when asked",
+    "QEMU may still be running: the start file could not make sure that it ended.",
+];
+
+/// The words for a start whose file had such a QEMU, by what it wrote to its terminal.
+///
+/// Until TASKS item 443 such a start did not end, and this tool ended it. The start file ends it now,
+/// so this alone tells of it. It still counts as a start that did not end when asked: the rule on its
+/// status fails it ([`crate::status::judge`]), and so does each test that says how it ended.
+pub(crate) fn stayed(terminal: &str) -> Option<String> {
+    let said = QEMU_STAYED.iter().find(|said| says(terminal, said))?;
+    Some(format!("its start file said \"{said}\""))
+}
 
 /// The words for a start that had not ended [`GRACE`] after its ending was reached, so that the
 /// tool ended its group. `asked` is what was asked of it. A start that reached its time limit with
@@ -233,7 +256,9 @@ pub struct Seen {
     pub status: Option<ExitStatus>,
     /// Whether it was stopped at its limit.
     pub timed_out: bool,
-    /// What the start file wrote to its terminal.
+    /// Every byte in the start's terminal, as it stands there (H4). Empty if it could not be read.
+    pub printed: Vec<u8>,
+    /// The same as text ([`printed::text`]), which every other test reads.
     pub terminal: String,
     /// The record.
     pub record: Record,
@@ -286,6 +311,8 @@ pub struct Seen {
     pub qemu_left: bool,
     /// QEMU's internet sockets while page 1 was up, from `lsof`, or why they were not listed (H1).
     pub sockets: Option<std::result::Result<Vec<String>, String>>,
+    /// The files and folders that QEMU had open then, or why they were not listed (H2's look).
+    pub open_files: Option<std::result::Result<Vec<PathBuf>, String>>,
     /// The window's size, or why it was not read (D7).
     pub window: Option<crate::window::Size>,
     /// What went wrong in the tool while it watched, if anything did.
@@ -480,7 +507,7 @@ fn watched(
             }
             // The answer, once the start file has asked for Enter in its terminal.
             if let Some(answer) = pending.take() {
-                if std::fs::read_to_string(terminal).is_ok_and(|t| says(&t, QUESTION)) {
+                if std::fs::read(terminal).is_ok_and(|t| says(&printed::text(&t), QUESTION)) {
                     match answer {
                         Answer::Enter => started.input(b"\n")?,
                         Answer::Word(word) => started.input(format!("{word}\n").as_bytes())?,
@@ -631,9 +658,8 @@ fn watched(
         }
         // Read before the note is done with: that removes the start's temporary folder, which
         // holds the command line.
-        seen.terminal = std::fs::read_to_string(terminal)
-            .unwrap_or_default()
-            .replace("\r\n", "\n");
+        seen.printed = std::fs::read(terminal).unwrap_or_default();
+        seen.terminal = printed::text(&seen.printed);
         seen.record =
             Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default());
         seen.command_line = std::fs::read_to_string(&settings.command_line)
@@ -770,6 +796,7 @@ fn look(
                 && let Some(pid) = seen.qemu
             {
                 seen.sockets = Some(crate::host_checks::sockets(pid));
+                seen.open_files = Some(crate::host_checks::open_files(pid));
             }
             if plan.window
                 && seen.window.is_none()
@@ -1112,6 +1139,20 @@ pub fn says(terminal: &str, phrase: &str) -> bool {
     one_line && messages(terminal).iter().any(|m| m.contains(phrase))
 }
 
+/// Whether a start's terminal says `phrase` after the first place that says `before`, each read as
+/// [`says`] reads it. `false` where nothing says `before`.
+pub fn says_after(terminal: &str, before: &str, phrase: &str) -> bool {
+    let all = messages(terminal);
+    let Some((at, (_, rest))) = all
+        .iter()
+        .enumerate()
+        .find_map(|(at, message)| Some((at, message.split_once(before)?)))
+    else {
+        return false;
+    };
+    rest.contains(phrase) || all[at + 1..].iter().any(|message| message.contains(phrase))
+}
+
 /// The number right after `phrase` in the first message of a start's terminal that says it. The two
 /// may stand in two rows, as a phrase's own words may. `None` where no message says the phrase, or
 /// where something else than a space and a number comes after it.
@@ -1176,6 +1217,7 @@ fn describe(screen: &Screen) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::start_sh;
 
     #[test]
     fn a_start_ended_at_its_limit_without_being_asked_says_so() {
@@ -1188,6 +1230,37 @@ mod tests {
         for asked in [Ending::Quit, Ending::Interrupt, Ending::StartFileOnly] {
             assert!(not_ended(Some(asked), Duration::from_secs(90)).contains("when asked"));
         }
+    }
+
+    #[test]
+    fn a_start_has_longer_to_end_than_its_start_file_takes() {
+        // TASKS item 443: both figures are read from the package's own source, so whoever makes one
+        // of them longer there is told of this limit.
+        let figure = |file: &str, before: &str, after: &str| {
+            let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../alpha-package/src");
+            let source = std::fs::read_to_string(package.join(file)).unwrap();
+            let (_, rest) = source.split_once(before).unwrap();
+            let (figure, _) = rest.split_once(after).unwrap();
+            figure.parse::<u64>().unwrap()
+        };
+        let asked = figure("launcher.rs", "\npub const END_WAIT_SECONDS: u32 = ", ";\n");
+        let made = figure("start.sh", " [ $looks -lt $((@END_WAIT@ + ", ")) ]; do\n");
+        // Its loop sleeps for these seconds, and each round's own programs take time too.
+        let longest = Duration::from_secs(asked + made);
+        assert!(GRACE >= longest * 3 / 2, "{GRACE:?} for {longest:?}");
+    }
+
+    #[test]
+    fn a_qemu_that_did_not_end_when_asked_is_told_of() {
+        for phrase in QEMU_STAYED {
+            assert!(start_sh::has(phrase), "{phrase}");
+        }
+        let stopped = start_sh::rows(&["", "Stopped."], &[]);
+        for (said, phrase) in start_sh::qemu_stayed().iter().zip(QEMU_STAYED) {
+            let words = stayed(&format!("{said}{stopped}")).unwrap();
+            assert_eq!(words, format!("its start file said \"{phrase}\""));
+        }
+        assert_eq!(stayed(&stopped), None);
     }
 
     #[test]
@@ -1284,6 +1357,27 @@ mod tests {
             [" One two three", "Four"]
         );
         assert!(messages(" \n\n").is_empty());
+    }
+
+    #[test]
+    fn a_phrase_is_read_after_other_words_alone() {
+        let terminal = "Start it again.\n\nIts result:\n  good. Keep\n  it.\n\nReport it.\n";
+        let after = |phrase| says_after(terminal, "Its result:", phrase);
+        assert!(after("good."));
+        assert!(after("Keep it."), "over two rows");
+        assert!(after("Report it."), "in a later message");
+        assert!(!after("Start it again."), "it stands before");
+        assert!(!after("Its result:"), "it stands there once");
+        assert!(!after("it. Report"), "a blank line stands between");
+        assert!(!says_after(terminal, "Its verdict:", "good."));
+    }
+
+    #[test]
+    fn a_start_at_its_limit_is_ended_as_closing_its_window_does() {
+        // TASKS item 428: a start that the tool ends has no status of its own.
+        for plan in [Plan::headless(), Plan::in_window(), Plan::off_screen()] {
+            assert_eq!(plan.at_limit, Some(Ending::Quit), "{plan:?}");
+        }
     }
 
     #[test]

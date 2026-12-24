@@ -53,6 +53,7 @@ rem hidden. An error in the start is shown.
 set "alone="
 set "status=1"
 set "interrupted="
+set "after="
 3>&2 2>nul (
     9>run\process call :start 2>&3
 )
@@ -227,36 +228,73 @@ if defined may_end if exist run\ended-nothing set "interrupted=yes"
 if defined may_end if exist run\ended-nothing set "ended=0"
 :ended
 
+rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: the word
+rem after the first -m of what QEMU got says how much. No, where it cannot be read (TASKS items 264, 338 and 424). QEMU
+rem takes a number alone and one with M as MiB, and one with G as GiB. Anything else is none here (TASKS item 443).
+rem Nothing is filled in behind a value that is taken apart: where that value is empty, cmd.exe goes on behind its name,
+rem and what it leaves of such a line can be no command. Then it ends this whole file there, whatever "if" stands first.
+set "given=%machine:* -m =%"
+for /f "tokens=1" %%m in ("%given%") do set "given=%%m"
+if defined given for /f "delims=0123456789MmGg" %%u in ("%given%") do set "given="
+set "gib="
+if defined given if /i "%given:~-1%"=="G" set "gib=yes"
+if defined gib set "given=%given:~0,-1%"
+set "mib="
+if not defined gib if defined given if /i "%given:~-1%"=="M" set "mib=yes"
+if defined mib set "given=%given:~0,-1%"
+if defined given for /f "delims=0123456789" %%u in ("%given%") do set "given="
+if defined given if "%given:~0,1%"=="0" set "given="
+if defined gib if defined given set /a given*=1024 >nul
+set "changed="
+if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
+
 if "%ended%"=="0" goto finished
 echo(
 rem A program in the machine can cause lines among QEMU's words, so they count as its own (SF-47). None has run where the
 rem record has no line of the system's or its loader's, and only then are QEMU's words said here.
-"%system%\findstr.exe" /l /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
+rem It has /i, as has every search here for more than one text as it is: one that heeds case can miss a line.
+rem Before that, whether QEMU said anything: it did not where something else ended it (TASKS item 443).
+for %%s in (run\qemu-said.txt) do if "%%~zs"=="0" goto did_not_say
+"%system%\findstr.exe" /l /i /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
 echo QEMU stopped with an error. It said:
 type run\qemu-said.txt
 goto said_by_qemu
 :said_in_its_file
 echo QEMU stopped with an error. What it said is in run\qemu-said.txt.
+if defined changed goto said_by_qemu
 echo If you did not end it yourself, please copy that file and @LOG@ to
 echo another folder before you start again, since the next start replaces them.
 echo Then report it, with both files. START-HERE.txt says how.
+goto said_by_qemu
+:did_not_say
+echo QEMU stopped with an error, and did not say why.
 :said_by_qemu
 echo(
 echo @NAME@ was tested with QEMU @TESTED@. Yours is %version%.
+if defined changed goto changed_rows
 exit /b
 :finished
 "%system%\findstr.exe" /l /c:"@LAST_LINE@" @LOG@ >nul 2>nul || goto early
+rem A line after which the system does not go on, in a record that has the checks' last line: it went on after them, and
+rem then a fault stopped it, so its result is not said (TASKS item 428).
+"%system%\findstr.exe" /l @CMD_STOP_LINES@ @LOG@ >nul 2>nul && set "after=yes"
+if defined after goto early
+rem The number of the checks' last line in the record. What stands after it can be a program's in the machine, and is none
+rem of the result (TASKS item 428). So each line below is the first that begins so, and only if it comes before that one.
+set "at="
+for /f "delims=:" %%a in ('^""%system%\findstr.exe" /n /l /c:"@LAST_LINE@" @LOG@^"') do if not defined at set "at=%%a"
+set /a until=at >nul
 rem The result is the last page's own sentence, which says whether a failure is expected. That is the
 rem system's to say and not this file's: it knows more of the machine than the names of the checks.
 set "result="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@RESULT@" @LOG@^"') do set "result=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@RESULT@" @LOG@^"') do if not defined result if %%a lss %until% set "result=%%b"
 set "verdict="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@VERDICT@" @LOG@^"') do set "verdict=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@VERDICT@" @LOG@^"') do if not defined verdict if %%a lss %until% set "verdict=%%b"
 set "parts="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@PARTS@" @LOG@^"') do set "parts=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PARTS@" @LOG@^"') do if not defined parts if %%a lss %until% set "parts=%%b"
 rem The checks that could not be measured, which are not counted as passed (TASKS item 278).
 set "unmeasured="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@UNMEASURED@" @LOG@^"') do set "unmeasured=%%r"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNMEASURED@" @LOG@^"') do if not defined unmeasured if %%a lss %until% set "unmeasured=%%b"
 rem The record's text, read above with delayed expansion off, is touched from here to :told only under it, so that
 rem it is never read again as a command, and is said in the printable characters alone (TASKS items 385 and 392).
 setlocal EnableDelayedExpansion
@@ -288,29 +326,28 @@ call :printable unmeasured 8191
 echo(  NOT MEASURED: !unmeasured!
 @CMD_UNMEASURED@
 :measured
-rem The kernel's timer came late, and it went on. That alone is no fault, and it is said only where the
-rem result says that nothing else is one: not under a result that asks for a report, and not under one
-rem that is not whole. What ends as below has nothing left once all up to there is taken away.
+rem Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
+rem other leaves it 1, so one that asks for a report, one that is not whole, none at all, and one that a later system
+rem brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only
+rem under those two. What ends as below has nothing left once all up to there is taken away.
 if not defined result goto told
 if "!result:*@EXPECTED@=!"=="" goto late
 if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
 :late
-"%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul || goto told
+"%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul || goto good
 echo   Your computer was probably busy or slow, so some checks took longer.
 echo   That is no fault.
+:good
+endlocal
+set "status=0"
+goto kept
 :told
 endlocal
+:kept
 echo The full record is in @LOG@, in this folder.
-set "status=0"
 exit /b
 :early
-rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: its own
-rem line that begins with -m says how much. No, where that line cannot be read (TASKS items 264, 338 and 424).
-set "given="
-for /f "tokens=2" %%m in ('^""%system%\findstr.exe" /b /l /c:" -m " "%~f0"^"') do if not defined given set "given=%%m"
-if defined given set "given=%given:M=%"
-set "changed="
-if defined given if not "%given%"=="@GIVEN_MIB@" set "changed=yes"
+if defined after goto stopped_after
 rem After Ctrl+C without a window, "Stopped." comes first, and the status is 130, as start.sh's (TASKS item 338).
 if defined interrupted set "status=130"
 if defined interrupted echo(
@@ -318,6 +355,7 @@ if defined interrupted echo Stopped.
 "%system%\findstr.exe" /l /c:"@TIMER_WRONG@" @LOG@ >nul 2>nul && goto refused_timer
 "%system%\findstr.exe" /b /l /c:"@TOO_LITTLE@" @LOG@ >nul 2>nul && goto too_little
 rem The other lines after which the system or its loader stops, each with rows of its own (TASKS item 338).
+"%system%\findstr.exe" /l /c:"@NO_NX@" @LOG@ >nul 2>nul && goto no_nx
 "%system%\findstr.exe" /l /c:"@BASELINE@" @LOG@ >nul 2>nul && goto below
 "%system%\findstr.exe" /l /c:"@LOADER_BASELINE@" @LOG@ >nul 2>nul && goto loader_below
 "%system%\findstr.exe" /l /c:"@ISOLATION@" @LOG@ >nul 2>nul && goto unprotected
@@ -326,25 +364,65 @@ rem The other lines after which the system or its loader stops, each with rows o
 "%system%\findstr.exe" /l /c:"@EXCEPTION@" @LOG@ >nul 2>nul && goto excepted
 "%system%\findstr.exe" /l @CMD_HALTED@ @LOG@ >nul 2>nul && goto halted
 "%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@ >nul 2>nul && goto unusable
-"%system%\findstr.exe" /l /c:"@REJECTED@" @LOG@ >nul 2>nul && goto rejected
 "%system%\findstr.exe" /l /c:"@LOADER_PANIC@" @LOG@ >nul 2>nul && goto loader_panicked
 "%system%\findstr.exe" /b /r /c:"@LOADER_PREFIX@@NOT_ALLOCATED@" /c:"@LOADER_PREFIX@@NOT_READ@.*@NO_MEMORY@" @LOG@ >nul 2>nul && goto no_memory
+"%system%\findstr.exe" /l @CMD_NO_KERNEL@ @LOG@ >nul 2>nul && goto no_kernel
+"%system%\findstr.exe" /l @CMD_LOADER_CLOSED@ @LOG@ >nul 2>nul && goto loader_refused
 if not defined interrupted if exist run\quiet goto quiet
+rem Whether the record has anything in it, for the rows of a start that somebody left (TASKS item 428).
+set "size="
+for %%f in (@LOG@) do set "size=%%~zf"
+if not defined size set "size=0"
 if defined interrupted goto stopped_early
+if "%window%"=="yes" goto window_closed
 echo(
 echo It ended before @NAME@ had finished.
 if defined changed goto changed_rows
 echo Did it end by itself, had no new dot come for @QUIET_WORDS@, or had its page given
 echo way to small technical lines? Then please keep @LOG@, which says how
 echo far it came, and try again: each start is a new one.
-if "%window%"=="yes" set "status=0"
 exit /b
 :stopped_early
-echo It had not finished. Its record, @LOG@, says how far it came.
+if "%size%"=="0" echo It had not finished, and had written no record yet.
+if not "%size%"=="0" echo It had not finished. Its record, @LOG@, says how far it came.
+exit /b
+rem The window is gone, and the record gives no reason. Here alone nothing may be wrong, and the rows say that before they
+rem ask whether something was (TASKS item 428).
+:window_closed
+echo(
+echo There is no result, because the window closed before it came.
+echo If you closed it to leave, nothing is wrong.
+if defined changed goto changed_rows
+if "%size%"=="0" goto closed_unrecorded
+echo Did it close by itself, had no new dot come for @QUIET_WORDS@, or had its page
+echo given way to small technical lines? Then please keep @LOG@, which
+echo says how far it came, and try again: each start is a new one.
+echo If that happens again, please report it. START-HERE.txt says how.
+exit /b
+:closed_unrecorded
+if defined changed goto changed_rows
+echo It had written no record yet. If it closed by itself, or had shown nothing
+echo for @QUIET_WORDS@, please start it again: each start is a new one.
+echo If that happens again, please report it. START-HERE.txt says how.
+exit /b
+rem The system finished its checks, went on, and then a fault stopped it. Neither the result nor the stop's own line is
+rem said: nobody should take the first for the outcome, and the person may have typed just before the second.
+:stopped_after
+echo(
+echo @NAME@ finished its checks, and then it stopped by itself.
+echo That is a fault, even if every check passed.
+echo What it said last is at the end of its record, @LOG@.
+if defined changed goto changed_rows
+echo Please keep that file and report it. START-HERE.txt says how.
 exit /b
 rem The processor lacks what the system needs: its names, from the record. Where its loader refused it, before the
 rem system started, the rows are the same (TASKS item 22). Each line is read with delayed expansion off, and its text
 rem touched only under it, in one block to its rows' endlocal; the host's own text comes after that (TASKS item 392).
+rem The loader's line on NX names nothing after "missing:", so the name is this file's (TASKS item 428).
+:no_nx
+setlocal EnableDelayedExpansion
+set "lacks= NX"
+goto lacks
 :loader_below
 call :line "@LOADER_BASELINE@"
 setlocal EnableDelayedExpansion
@@ -444,12 +522,14 @@ if defined changed goto changed_rows
 echo Please keep @LOG@ and report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
 goto told_early
-:rejected
+rem The loader found no kernel that it can use: it refused the one it was given, or its file is missing or not whole
+rem (TASKS item 428).
+:no_kernel
 if not defined interrupted echo(
-echo It ended before @NAME@ had started: its loader refused the
-if defined changed echo kernel it was given.
+echo It ended before @NAME@ had started: its loader found no
+if defined changed echo kernel that it can use.
 if defined changed goto changed_rows
-echo kernel it was given. Unpack the ZIP file again.
+echo kernel that it can use. Unpack the ZIP file again.
 echo If it ends so again, please report it. START-HERE.txt says how.
 goto told_early
 :loader_panicked
@@ -470,6 +550,19 @@ echo It ended before @NAME@ had started: its loader could not
 echo get the memory it needs. Its record, @LOG@, says:
 call :row
 goto enough
+rem The loader's closing line stands under every refusal. So one that has no rows of its own is told of here with the
+rem loader's reason, which is its last own line, and so is one that a later loader brings (TASKS item 428).
+:loader_refused
+set "line="
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@LOADER_PREFIX@" @LOG@^"') do set "line=%%r"
+if not defined interrupted echo(
+echo It ended before @NAME@ had started: its loader could not go
+echo on. Its record, @LOG@, says:
+call :row
+if defined changed goto changed_rows
+echo Please keep @LOG@ and report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
+goto told_early
 rem The record stayed the same for the bound. Its last line of the system's or its loader's own is said whole, two
 rem spaces in and cut to @FAULT_WIDTH@ characters with "...", so that a stop without its own rows does not end bare
 rem (TASKS item 374). Where none is there, only the firmware wrote, and none of its lines is said here; and a record
@@ -481,7 +574,7 @@ for %%f in (@LOG@) do set "size=%%~zf"
 if not defined size goto no_record
 if "%size%"=="0" goto no_record
 set "last="
-for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
+for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /i /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
 if not defined last goto never_started
 echo It ended before @NAME@ had finished: nothing new came in its
 echo record, @LOG@, for @QUIET_WORDS@, so the start file ended it.
@@ -512,7 +605,6 @@ echo Please try again: each start is a new one.
 echo If it happens again, please report it, with your QEMU's version, %version%.
 echo START-HERE.txt says how.
 :told_early
-if "%window%"=="yes" set "status=0"
 exit /b
 rem The system refused its timer, which a busy or slow computer can make it do (TASKS item 269).
 :refused_timer
@@ -524,7 +616,6 @@ if defined changed goto changed_rows
 echo Close other programs and try again: each start is a new one.
 echo If it happens again, please keep @LOG@ and report it.
 echo START-HERE.txt says how.
-if "%window%"=="yes" set "status=0"
 exit /b
 rem The system had too little memory for its checks, and said so last (TASKS item 264). The first line that begins so
 rem counts, and its words say how early the system stopped: before it knew what it had for its checks, or after (TASKS

@@ -169,7 +169,7 @@ Intuence Operating System is licensed under either of
 - the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
 - the MIT License ([LICENSE-MIT](LICENSE-MIT)),
 
-at your option. Third-party test data in this repository keeps its own licence, stated beside it.
+at your option. Files from others keep their own licences, stated in them or beside them: some test data, and Unicode's data files with the three tables written from them (Unicode License v3).
 
 ## Credits
 

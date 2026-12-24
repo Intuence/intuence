@@ -2,6 +2,8 @@
 //! ([`engines`]), so that what holds for English alone is found out (ADR-0024, test X7).
 
 pub(crate) mod engines;
+#[path = "../../typography/src/tests/public_types.rs"]
+mod public_types;
 
 use intuence_keys::{
     BACKSPACE, ESCAPE, Fit, Key, LEFT_CTRL, LEFT_SHIFT, Layout, NUM_LOCK, RIGHT_ALT, Row, Stroke,
@@ -12,6 +14,7 @@ use crate::look::{GROUND, INK, QUIET_LINE};
 use crate::own;
 use crate::*;
 use engines::{Line, Script, Toy};
+use public_types::public_types;
 
 /// What the tests' program is made of: a heading that names the field, words, a row for one line of
 /// status, the field, and a row for another.
@@ -612,6 +615,23 @@ fn words_without_a_treatment_are_refused() {
     assert_eq!(desk.words(), "a b\n~");
 }
 
+/// A line feed ends a line in a field of many lines, and in no other words from outside (T3 (d)).
+#[test]
+fn only_the_words_of_a_field_end_a_line_with_a_line_feed() {
+    for (text, lines, outside) in [
+        (Text::typed_in_lines("a\nb"), 2, true),
+        (Text::from_outside("a\nb"), 1, true),
+        (Text::own(own!("a b")), 1, false),
+    ] {
+        let mut engine = Toy::new(Script::Plain);
+        let (size, length) = (Length::units(16), Length::units(100));
+        let mut given = 0;
+        engine.lay_out(text, 0, size, length, &mut |_| given += 1);
+        assert_eq!(given, lines, "{:?}", text.words());
+        assert_eq!(text.is_from_outside(), outside, "{:?}", text.words());
+    }
+}
+
 // The cursor and the view.
 
 #[test]
@@ -1065,31 +1085,104 @@ fn what_becomes_of_an_accent_that_waits() {
     assert_eq!(events_of(&WAITING, input), expected);
 }
 
-/// ADR-0024, its threats: no type that holds typed words can be printed for debugging.
+/// ADR-0024, its threats: no type that holds typed words can be printed for debugging. What counts
+/// is what a type can tell: letters, their numbers, their keys, pixels, or a width.
 #[test]
 fn nothing_typed_can_be_printed() {
     let mut desk = Desk::new(Script::Plain);
     desk.keys("sun");
     let node = desk.node();
     let words = "sun";
-    let typed = What::Words(words_of_the_key('s'));
+    let what = What::Words(words_of_the_key('s'));
+    let key = key_for('s');
+    let mut typing = Typing::new(&US);
+    if let Input::Key { time, key, .. } = key {
+        typing.key(time, key, false);
+    }
+    let caret = Caret {
+        line: 0,
+        along: Length::parts(22),
+    };
+    // A canvas that is cut to the box of one letter, 22 pixels wide.
+    let mut pixels = [115; 80];
+    let mut picture = Picture::new(&mut pixels, 40, 2).unwrap();
+    let printed_picture = format!("{picture:?}");
+    let view = View::new(40, 2, Scale::PLAIN, Direction::LeftToRight);
+    let letter = Place {
+        length: Length::units(22),
+        ..view.whole()
+    };
+    let mut canvas = Canvas::new(&mut picture, view, view.whole());
     let printed = [
+        printed_picture,
+        format!("{:?}", canvas.cut_to(letter)),
         format!("{:?}", desk.window),
         format!("{node:?}"),
         format!("{:?}", node.value),
-        format!("{:?}", Text::typed(words)),
+        format!("{:?}", Text::typed_in_lines(words)),
         format!("{:?}", replace(0, 0, words)),
-        format!("{typed:?}"),
-        format!("{:?}", key_for('s')),
+        format!("{what:?}"),
+        format!("{:?}", Event { time: 0, what }),
+        format!("{key:?}"),
+        format!("{typing:?}"),
+        format!("{caret:?}"),
         format!("{:?}", desk.layer),
         format!("{:?}", memory(1)),
     ];
     for text in printed {
-        // The usage of S is 0x16, which is 22, and the letter's own number is 115.
+        // The usage of S is 0x16, which is 22, as the two widths above are. The letter's own
+        // number is 115.
         for typed in ["sun", "\"s\"", "115", "22"] {
             assert!(!text.contains(typed), "{text}");
         }
     }
+}
+
+/// Every public type of the crate, by its source files. Whoever adds one has to decide what it can
+/// tell of a text. If it is anything, the test above gets it as well.
+#[test]
+fn every_public_type_was_judged_by_what_it_tells() {
+    let print_nothing_typed = vec![
+        "Action",
+        "Canvas",
+        "Caret",
+        "Event",
+        "FieldMemory",
+        "Input",
+        "MemoryLayer",
+        "Node",
+        "Picture",
+        "Text",
+        "Typing",
+        "Value",
+        "What",
+        "Window",
+    ];
+    // Boxes, scales and states; counts of bytes; and the program's own words.
+    let tell_nothing = vec![
+        "Actions",
+        "Answer",
+        "Change",
+        "Direction",
+        "FieldKind",
+        "Handle",
+        "LabelKind",
+        "Length",
+        "Own",
+        "Part",
+        "Place",
+        "Position",
+        "Refused",
+        "Role",
+        "Scale",
+        "Side",
+        "States",
+        "Turn",
+        "View",
+    ];
+    let mut judged = [print_nothing_typed, tell_nothing].concat();
+    judged.sort_unstable();
+    assert_eq!(public_types(), judged);
 }
 
 /// The probe for the no-panic check gets through every entry point of a window: the status, three

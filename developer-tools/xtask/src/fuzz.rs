@@ -39,8 +39,8 @@
 //! (`audit`); that a finding exists stays public (FZ6).
 //!
 //! **The seeds** are written by the harness's own writers, its examples `seeds`, `seeds_acpi`,
-//! `seeds_devices`, `seeds_network` and `seeds_fonts` (`tests/fuzz/harness/examples/`), each run by
-//! hand:
+//! `seeds_devices`, `seeds_network`, `seeds_fonts` and `seeds_text`
+//! (`tests/fuzz/harness/examples/`), each run by hand:
 //! `cargo run --manifest-path tests/fuzz/Cargo.toml -p intuence-fuzz-harness --example <name>
 //! -- tests/fuzz/seeds`. They are committed.
 //!
@@ -121,7 +121,7 @@ struct Target {
 }
 
 /// Every target but the smoke targets, in the order CI lists them.
-const TARGETS: [Target; 26] = [
+const TARGETS: [Target; 27] = [
     target("vnbf_image", 128 * 1024),
     target("vnbf_image_built", 64 * 1024),
     target("loader_place", 128 * 1024),
@@ -179,6 +179,14 @@ const TARGETS: [Target; 26] = [
         control: Some("font_finds"),
     },
     target("outline", 4 * 1024),
+    // Intuence UI's text engine (TASKS item 441; ADR-0024 X4): a place, a second place that may be
+    // any number, and any bytes as a text. The largest seed is 2,011 bytes.
+    Target {
+        name: "text_engine",
+        max_len: 4 * 1024,
+        dict: Some("dicts/text_engine.dict"),
+        control: None,
+    },
 ];
 
 const fn target(name: &'static str, max_len: usize) -> Target {

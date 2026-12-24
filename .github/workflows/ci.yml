@@ -541,6 +541,7 @@ jobs:
           - tftp_download
           - font
           - outline
+          - text_engine
     env:
       TARGET: ${{ matrix.target }}
     steps:

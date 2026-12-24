@@ -179,6 +179,7 @@ pub(super) const SHAPES: &[Shape] = &[
             "      - tftp_download",
             "      - font",
             "      - outline",
+            "      - text_engine",
             "env:",
             "  TARGET: ${{ matrix.target }}",
         ],

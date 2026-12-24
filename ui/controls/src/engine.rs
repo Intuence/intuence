@@ -13,7 +13,16 @@ use crate::units::{Length, Place};
 #[derive(Clone, Copy)]
 pub struct Text<'t> {
     words: &'t str,
-    own: bool,
+    source: Source,
+}
+
+#[derive(Clone, Copy)]
+enum Source {
+    Own,
+    /// From outside, in one line.
+    Outside,
+    /// The same, in a field of many lines.
+    OutsideInLines,
 }
 
 impl<'t> Text<'t> {
@@ -21,13 +30,26 @@ impl<'t> Text<'t> {
     pub const fn own(words: Own) -> Self {
         Self {
             words: words.words(),
-            own: true,
+            source: Source::Own,
         }
     }
 
-    /// The words of a field. They count as words from outside, whoever typed them.
-    pub const fn typed(words: &'t str) -> Self {
-        Self { words, own: false }
+    /// Words from outside, in one line: what a program says of a text about which it knows nothing
+    /// more. No character in them ends a line.
+    pub const fn from_outside(words: &'t str) -> Self {
+        Self {
+            words,
+            source: Source::Outside,
+        }
+    }
+
+    /// The words of a field of many lines, where a line feed ends a line. They count as words from
+    /// outside, whoever typed them.
+    pub const fn typed_in_lines(words: &'t str) -> Self {
+        Self {
+            words,
+            source: Source::OutsideInLines,
+        }
     }
 
     pub const fn words(&self) -> &'t str {
@@ -35,14 +57,14 @@ impl<'t> Text<'t> {
     }
 
     /// Whether it counts as from outside, and needs the careful treatment (T3 (d)).
-    pub const fn from_outside(&self) -> bool {
-        !self.own
+    pub const fn is_from_outside(&self) -> bool {
+        !matches!(self.source, Source::Own)
     }
 
-    /// Whether a line feed ends a line. In a field that somebody types into it does, and it is the
-    /// only character from outside that may. In the program's own words none can stand.
+    /// Whether a line feed ends a line. In a field of many lines it does, and it is the only
+    /// character from outside that may. In the program's own words none can stand.
     pub const fn line_feed_ends_a_line(&self) -> bool {
-        !self.own
+        matches!(self.source, Source::OutsideInLines)
     }
 }
 
@@ -70,12 +92,19 @@ pub struct Position {
 }
 
 /// Where a position is on the screen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Caret {
     /// The number of its line, from 0.
     pub line: usize,
     /// How far it is from the line's start.
     pub along: Length,
+}
+
+/// Its name alone. Letters differ in their width, so how far it is can tell what stands before it.
+impl fmt::Debug for Caret {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Caret { .. }")
+    }
 }
 
 /// The text engine, as a control sees it. A `size` is the height of the letters in units, with the

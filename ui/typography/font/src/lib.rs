@@ -18,7 +18,8 @@
 //! counter of the caller's, and refuse when it is used up. ADR-0024 T9 has one count for the layout
 //! of a text and another for drawing it, which goes from the outlines on into the filler.
 //! [`Font::open`] is not counted: it reads each table's fixed fields and the list of characters
-//! once, and no more of the file. [`Font::glyph`] is one search by halving.
+//! once, and no more of the file. [`Font::glyph`] is one search by halving, and
+//! [`Font::draws_nothing`] reads three numbers at most.
 //!
 //! **What is not read:** hinting instructions (ADR-0024 T2 (d)), ligatures and other exchanged
 //! drawings (`GSUB`), variations, colours, bitmaps, the old `kern` table, placing rules that look
@@ -41,6 +42,22 @@
     )
 )]
 #![forbid(unsafe_code)]
+
+/// For a type that tells a letter: by the number of its drawing, by its shape, or by a length of
+/// it. Whoever has the font can read typed words back from those. So it prints its name and nothing
+/// that it holds (ADR-0024's table of threats). In this crate's own tests such a type prints
+/// everything, since a failure there has to say what was wrong. `tests/printed.rs` sees it as a
+/// program does.
+macro_rules! prints_its_name_alone {
+    ($name:ident $(<$life:lifetime>)?) => {
+        #[cfg(not(test))]
+        impl core::fmt::Debug for $name $(<$life>)? {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str(stringify!($name))
+            }
+        }
+    };
+}
 
 mod bytes;
 mod characters;
@@ -151,8 +168,11 @@ pub(crate) fn pay(steps: &mut u32, count: usize) -> Result<(), TooMuchWork> {
 /// One of the font's drawings. Only [`Font::glyph`] makes one, and only for a drawing the font has.
 /// Beside those there is the one in [`Placed::EMPTY`], number 0, which it never gives and
 /// [`Font::outline`] refuses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Glyph(u16);
+
+prints_its_name_alone!(Glyph);
 
 /// The font's own measures, in its units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

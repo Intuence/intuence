@@ -51,8 +51,8 @@ It cannot judge whether a requirement truly rests on a specification, or whether
 | SP-18 | Vulkan | 1.4 | standard | CLAUDE.md §17 | S17-13 | - | - |
 | SP-19 | DisplayPort and HDMI | HDMI 2.1; DisplayPort not pinned yet | standard | CLAUDE.md §36; ADR-0015 D7 | - | S35-06, S36-02, S36-03, S36-14, S56-11 | - |
 | SP-20 | Intel High Definition Audio | not pinned yet | vendor | CLAUDE.md §55 | - | S55-08 | - |
-| SP-21 | Unicode | 18.0 | standard | CLAUDE.md §17, §51 | S17-14 | S51-01, S51-02, S51-03, S51-04, S51-05, S51-06, S51-07, S51-08, S51-13, S51-17, S51-18 | - |
-| SP-22 | OpenType font format | not pinned yet | standard | CLAUDE.md §51 | - | S51-09, S51-10, S51-11, S51-12 | - |
+| SP-21 | Unicode | 18.0 | standard | CLAUDE.md §17, §51 | S17-14 | S51-01, S51-02, S51-03, S51-04, S51-05, S51-06, S51-07, S51-08, S51-13, S51-17, S51-18 | intuence-typography, text-tables |
+| SP-22 | OpenType font format | 1.9.1, with its errata page | standard | CLAUDE.md §51; ADR-0024 | - | S51-09, S51-10, S51-11, S51-12 | intuence-font |
 | SP-23 | UTF-8 (RFC 3629) | RFC 3629 | standard | the provenance table | - | S51-01 | vnbf-format |
 | SP-24 | TPM 2.0 Library and TCG PC Client | Library version 185; PC Client: current | standard | CLAUDE.md §17, §58 | S17-15 | S58-02, S58-03 | - |
 | SP-25 | The Update Framework (TUF) | 1.0.37 | standard | CLAUDE.md §17, §64 | S17-16 | S64-01, S64-02, S64-03, S64-04, S64-05, S64-06, S64-07, S64-08, S64-14, S64-15 | - |

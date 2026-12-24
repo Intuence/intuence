@@ -82,14 +82,18 @@ impl From<TooMuchWork> for Flaw {
 }
 
 /// A place in an outline, in 64ths of a font unit. `y` grows upwards.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Point {
     pub x: i32,
     pub y: i32,
 }
 
+prints_its_name_alone!(Point);
+
 /// One piece of a closed contour. Each begins where the one before it ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Piece {
     /// A straight line: from, to.
     Line(Point, Point),
@@ -97,21 +101,29 @@ pub enum Piece {
     Curve(Point, Point, Point),
 }
 
+prints_its_name_alone!(Piece);
+
 /// A box that holds the whole of an outline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Extent {
     pub least: Point,
     pub most: Point,
 }
 
+prints_its_name_alone!(Extent);
+
 /// Room for one point of an outline.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Spot {
     at: Point,
     flags: u8,
     /// The contour ends here.
     last: bool,
 }
+
+prints_its_name_alone!(Spot);
 
 /// The caller's memory for the most points is 120,000 bytes (ADR-0024 T9).
 const _: () = assert!(size_of::<Spot>() == 12);
@@ -131,10 +143,13 @@ impl Spot {
 }
 
 /// The outline of one drawing, read whole.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Outline<'r> {
     spots: &'r [Spot],
 }
+
+prints_its_name_alone!(Outline<'_>);
 
 impl Outline<'_> {
     /// The box around all its points, control points too, or `None` if the drawing is empty. That
@@ -176,6 +191,27 @@ impl Outline<'_> {
 }
 
 impl Font<'_> {
+    /// Whether the font has nothing at all to draw for `glyph`: no bytes, or no contour of its own. A
+    /// layout can ask that before anything is drawn. It reads three numbers at most, so it needs
+    /// neither steps nor room.
+    ///
+    /// **`false` promises nothing.** Two kinds of drawing show only when [`Font::outline`] reads them:
+    /// one whose parts are all empty, and a flawed one. So whoever draws still needs a box for an
+    /// outline that is empty, and for a [`Flaw`] (ADR-0024 T9).
+    ///
+    /// The font's own "missing" drawing counts as nothing, whatever the font has there, since
+    /// [`Font::outline`] refuses it.
+    pub fn draws_nothing(&self, glyph: Glyph) -> bool {
+        if glyph == Placed::EMPTY.glyph {
+            return true;
+        }
+        match self.drawing(glyph.0) {
+            Ok(Some(drawing)) => drawing.i16(0) == Some(0),
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
+
     /// Reads the outline of `glyph` into `room`, or says what is wrong with it. With
     /// [`MAX_POINTS`] places in `room`, no drawing is refused for want of it.
     ///
@@ -473,7 +509,7 @@ fn shift(spots: &mut [Spot], x: i32, y: i32) -> Result<(), Flaw> {
 }
 
 /// How a part is scaled and turned: four numbers with 14 bits after the point.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 struct Turn {
     x_from_x: i16,
     y_from_x: i16,
@@ -499,7 +535,7 @@ impl Turn {
 }
 
 /// Where a part goes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 enum Place {
     /// So far from where it would be by itself.
     Distance(Point),
@@ -507,8 +543,8 @@ enum Place {
     Points { whole: usize, part: usize },
 }
 
-/// One entry of a drawing that is made of parts.
-#[derive(Clone, Copy, Debug)]
+/// One entry of a drawing that is made of parts. It holds a drawing's number, so nothing prints it.
+#[derive(Clone, Copy)]
 struct Part {
     number: u16,
     place: Place,

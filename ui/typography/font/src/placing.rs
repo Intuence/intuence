@@ -64,7 +64,8 @@ const ONLY_THIS_CLASS: u16 = 0xFF00;
 ///
 /// A character that the caller leaves undrawn on purpose, such as a joiner, does not belong in the
 /// line: an accent after it would find it, and not the letter before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Placed {
     pub glyph: Glyph,
     /// Whether its character is an accent: of the general category `Mn` or `Me`.
@@ -83,6 +84,9 @@ pub struct Placed {
     /// How far its place in the line is from that of the last letter: 0 for a letter itself.
     along: i32,
 }
+
+// A width and a place tell a letter nearly as well as its drawing's number does.
+prints_its_name_alone!(Placed);
 
 /// A program keeps one for each drawing of the lines that it places, so its size is part of the
 /// program's memory.
@@ -131,7 +135,7 @@ pub struct Placing {
 pub(crate) struct Rules<'a> {
     /// The font's list of rules.
     list: Bytes<'a>,
-    /// The numbers of the ones to use, as they were found, each once.
+    /// The numbers of the ones to use, in the order of that list, each once.
     chosen: [u16; MAX_RULES],
     count: usize,
     /// From `GDEF`: the kind of each drawing, the class of each accent, and sets of accents.
@@ -175,14 +179,15 @@ impl Font<'_> {
     /// kerning changes how far away the next drawing stands and nothing else, and it can take at
     /// most half of a drawing's own width away.
     ///
-    /// It takes one from `steps` for each drawing or table of rules that it looks at. With one font,
-    /// the steps grow no faster than the line, whatever is in it. If they run out, the drawings
-    /// stand side by side by their own widths, without kerning and without the font's places for
-    /// accents, and the counter is empty. They can still be drawn, from the count for drawing
-    /// (ADR-0024 T9).
+    /// It takes one from `steps` for each drawing or table of rules that it looks at, and at least
+    /// one for each call, so no text can cause calls that its limit does not see. With one font, the
+    /// steps grow no faster than the line, whatever is in it. If they run out, the drawings stand
+    /// side by side by their own widths, without kerning and without the font's places for accents,
+    /// and the counter is empty. They can still be drawn, from the count for drawing (ADR-0024 T9).
+    /// So a counter of 0 asks for just that, also for a line that was placed before.
     pub fn place(&self, line: &mut [Placed], steps: &mut u32) -> Result<(), TooMuchWork> {
         self.plain(line);
-        pay(steps, line.len())?;
+        pay(steps, line.len().max(1))?;
         let Ok(rules) = &self.rules else {
             return Ok(());
         };
@@ -299,7 +304,15 @@ impl<'a> Rules<'a> {
                 return None;
             }
             if !self.numbers().contains(&rule) {
-                *self.chosen.get_mut(self.count)? = rule;
+                // It goes to its place in the order, and those after it each move on by one. So no line
+                // has to put them in order.
+                let mut next = rule;
+                for place in self.chosen.get_mut(..self.count)? {
+                    if next < *place {
+                        core::mem::swap(place, &mut next);
+                    }
+                }
+                *self.chosen.get_mut(self.count)? = next;
                 self.count = self.count.checked_add(1)?;
             }
         }
@@ -316,16 +329,8 @@ impl<'a> Rules<'a> {
 
     fn place(&self, line: &mut [Placed], steps: &mut u32) -> Result<(), TooMuchWork> {
         // The format has the rules used in the order of the font's list, each over the whole line,
-        // whatever feature they came from.
-        let mut done: Option<u16> = None;
-        while let Some(number) = self
-            .numbers()
-            .iter()
-            .copied()
-            .filter(|&number| done.is_none_or(|done| number > done))
-            .min()
-        {
-            done = Some(number);
+        // whatever feature they came from. They are kept in that order.
+        for &number in self.numbers() {
             let Some(rule) = self.rule(number) else {
                 continue;
             };

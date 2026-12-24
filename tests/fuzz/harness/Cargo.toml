@@ -32,3 +32,5 @@ intuence-spcr = { path = "../../../firmware/acpi/spcr" }
 intuence-font = { path = "../../../ui/typography/font" }
 intuence-outline = { path = "../../../ui/rendering/outline" }
 made-fonts = { path = "../../made-fonts" }
+# Intuence UI's text engine, which counts its work for the target `text_engine` (TASKS item 441).
+intuence-typography = { path = "../../../ui/typography", features = ["count-work"] }

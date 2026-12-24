@@ -109,6 +109,7 @@ pub(crate) fn places() -> Vec<(&'static str, Place)> {
         (ALPHA_PACKAGE, Place::Covered(Tests::All)),
         (QA_PACKAGE, Place::Covered(Tests::All)),
         (VIDL_PACKAGE, Place::Covered(Tests::All)),
+        ("text-tables", Place::Covered(Tests::All)),
         (NVERSION_FIRST_PACKAGE, Place::Covered(Tests::All)),
         ("made-fonts", Place::Covered(Tests::All)),
     ];

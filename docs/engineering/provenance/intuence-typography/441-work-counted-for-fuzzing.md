@@ -1,4 +1,4 @@
-# TASKS item 441: the engine counts its work for the fuzz target text
+# TASKS item 441: the engine counts its work for the fuzz target text_engine
 
 - **Files:** new: `src/cost.rs`. Changed: `Cargo.toml` (the feature `count-work`), `src/lib.rs`,
   `src/chars.rs` and `src/tables.rs`
@@ -23,8 +23,8 @@
 
 ## Narrative
 
-The fuzz target `text` judges, among other things, what a call costs. A clock can't tell that, so
-the engine counts: how many characters it reads, and how many it looks up in its tables. Both are
+The fuzz target `text_engine` judges, among other things, what a call costs. A clock can't tell that,
+so the engine counts: how many characters it reads, and how many it looks up in its tables. Both are
 counted where every reading and every look-up goes through, with one line each.
 
 **Nothing that ships can have the counters.** They are behind the feature `count-work`, and

@@ -1,4 +1,4 @@
-# libFuzzer dictionary for the `text` target (TASKS item 441): characters that the rules on letters
+# libFuzzer dictionary for the `text_engine` target (TASKS item 441): characters that the rules on letters
 # and line breaks treat apart, in UTF-8. The fuzzer changes bytes, and would seldom write one whole.
 # A line feed, a carriage return, and other controls.
 "\x0A"

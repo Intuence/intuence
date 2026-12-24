@@ -1,5 +1,5 @@
-//! Writes the committed seeds of the target `text` (TASKS item 441), from fixed texts, into
-//! `<seeds>/text/seed-NN`. Run by hand, from the repository's root:
+//! Writes the committed seeds of the target `text_engine` (TASKS item 441), from fixed texts, into
+//! `<seeds>/text_engine/seed-NN`. Run by hand, from the repository's root:
 //!
 //! ```text
 //! cargo run --locked --manifest-path tests/fuzz/Cargo.toml -p intuence-fuzz-harness --example seeds_text -- tests/fuzz/seeds
@@ -15,7 +15,7 @@ fn main() -> std::io::Result<()> {
         eprintln!("usage: seeds_text <seeds directory>");
         std::process::exit(2);
     };
-    let dir = root.join("text");
+    let dir = root.join("text_engine");
     if dir.exists() {
         std::fs::remove_dir_all(&dir)?;
     }
@@ -24,6 +24,6 @@ fn main() -> std::io::Result<()> {
     for (n, seed) in seeds.iter().enumerate() {
         std::fs::write(dir.join(format!("seed-{n:02}")), seed)?;
     }
-    println!("text: {} seeds", seeds.len());
+    println!("text_engine: {} seeds", seeds.len());
     Ok(())
 }

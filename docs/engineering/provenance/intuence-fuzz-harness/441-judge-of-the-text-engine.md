@@ -41,5 +41,4 @@ all 4,224 on the engine's list.
 bad bytes would be too long as it is shown, and refusing it would be right.
 
 **The judge's messages hold counts and places,** and nothing of the text. That is true of them
-alone: the fuzzer itself prints a failing input, as for every target. Here that is made-up text. The
-head of `src/text.rs` says it less exactly, and is mended with the file's next change.
+alone: the fuzzer itself prints a failing input, as for every target. Here that is made-up text.

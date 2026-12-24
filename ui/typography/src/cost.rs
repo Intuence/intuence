@@ -1,6 +1,6 @@
-//! What this process's calls have cost so far, on all its threads. It's for the fuzz target `text`
-//! alone (`tests/fuzz`): it asks no clock, and holds each call to what T9 allows. The engine as it
-//! ships has no such file.
+//! What this process's calls have cost so far, on all its threads. It's for the fuzz target
+//! `text_engine` alone (`tests/fuzz`): it asks no clock, and holds each call to what T9 allows. The
+//! engine as it ships has no such file.
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 

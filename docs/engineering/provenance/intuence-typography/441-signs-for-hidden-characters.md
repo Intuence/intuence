@@ -55,4 +55,4 @@ joins with it. That was wrong for the second case, and the plan was mended befor
 The list of hidden characters is asked whole for every character. So no character costs more than
 another, and a test counts it.
 
-The fuzz target `text` reads this crate's six calls, with both kinds of words (ADR-0024 X4).
+The fuzz target `text_engine` reads this crate's six calls, with both kinds of words (ADR-0024 X4).

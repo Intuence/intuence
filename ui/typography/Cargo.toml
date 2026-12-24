@@ -8,8 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# TEST ONLY: the engine counts what it does, for the fuzz target `text` (`tests/fuzz`). A build
-# without debug assertions refuses it (`src/lib.rs`), so nothing that ships can have it.
+# TEST ONLY: the engine counts what it does, for the fuzz target `text_engine` (`tests/fuzz`). A
+# build without debug assertions refuses it (`src/lib.rs`), so nothing that ships can have it.
 count-work = []
 
 [dependencies]

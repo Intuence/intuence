@@ -275,8 +275,8 @@ bench = false
 # Intuence UI's text engine (ADR-0024; TASKS item 441): letters and line breaks, on any bytes and
 # at any place.
 [[bin]]
-name = "text"
-path = "targets/text.rs"
+name = "text_engine"
+path = "targets/text_engine.rs"
 test = false
 doc = false
 bench = false

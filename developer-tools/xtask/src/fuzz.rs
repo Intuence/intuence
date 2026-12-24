@@ -182,9 +182,9 @@ const TARGETS: [Target; 27] = [
     // Intuence UI's text engine (TASKS item 441; ADR-0024 X4): a place, a second place that may be
     // any number, and any bytes as a text. The largest seed is 2,011 bytes.
     Target {
-        name: "text",
+        name: "text_engine",
         max_len: 4 * 1024,
-        dict: Some("dicts/text.dict"),
+        dict: Some("dicts/text_engine.dict"),
         control: None,
     },
 ];

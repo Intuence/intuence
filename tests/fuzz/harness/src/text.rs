@@ -22,7 +22,7 @@
 //! Which letters and which line places are the right ones is not judged: Unicode's own test files,
 //! a second form of the rules and a second reading of the data do that in the engine's tests.
 //!
-//! A message holds counts and places, and nothing of the text.
+//! The judge's messages hold counts and places, and nothing of the text.
 //!
 //! Written from ADR-0024 and the engine's own documentation.
 
@@ -305,7 +305,7 @@ fn character_ends(text: &[u8]) -> Vec<usize> {
     ends
 }
 
-/// The committed seeds of `text`, in order.
+/// The committed seeds of `text_engine`, in order.
 pub fn seeds() -> Vec<Vec<u8>> {
     let seed = |near: u16, any: u64, text: &[u8]| {
         let mut seed = near.to_le_bytes().to_vec();
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn the_committed_seeds_are_current() {
-        crate::devices::check_seeds("text", &seeds());
+        crate::devices::check_seeds("text_engine", &seeds());
     }
 
     #[test]

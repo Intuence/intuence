@@ -1,7 +1,7 @@
-# TASKS item 441: the fuzz target text
+# TASKS item 441: the fuzz target text_engine
 
-- **Files:** `targets/text.rs` and `dicts/text.dict`, new; `Cargo.toml`; `Cargo.lock`; the 14 seeds
-  in `seeds/text/`
+- **Files:** `targets/text_engine.rs` and `dicts/text_engine.dict`, new; `Cargo.toml`; `Cargo.lock`;
+  the 14 seeds in `seeds/text_engine/`
 - **Authoring agent or contributor:** a Claude Code session (the HCI Architect), Claude Opus 5.6,
   2026-12-24. The seeds are written by the harness's example `seeds_text`
 - **Applicable specifications:** none beyond the harness's
@@ -30,6 +30,11 @@ writes a whole joiner or half a flag.
 time and memory. The target ran 43,739 inputs in 61 s and found nothing. Then one fault was planted
 in the engine: a thin space got no sign. No test of the harness saw it. The fuzzer found it within
 11 s, its build included, in an input of 1,567 bytes.
+
+**These runs had the target under the name `text`.** It is `text_engine` since the parts were joined,
+later that day. `host-tools-gate` counts the name of every program as a name that a command line of
+ours may not use, and `text` is what two of them call a variable. The judge, the limits and the bytes
+of the 14 seeds are the same; in the dictionary only the comment on its first line changed.
 
 **What the target doesn't hold,** in short; `intuence-fuzz-harness`'s entry has the reasons:
 

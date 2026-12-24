@@ -60,8 +60,8 @@
 
 #[cfg(all(feature = "count-work", not(debug_assertions)))]
 compile_error!(
-    "`count-work` is for the fuzz target `text` (tests/fuzz) alone, which is built with debug \
-     assertions. Nothing that ships may ask for it."
+    "`count-work` is for the fuzz target `text_engine` (tests/fuzz) alone, which is built with \
+     debug assertions. Nothing that ships may ask for it."
 );
 
 mod chars;

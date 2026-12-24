@@ -43,6 +43,16 @@ impl fmt::Debug for LinePlaces<'_> {
     }
 }
 
+impl<'a> LinePlaces<'a> {
+    pub(crate) fn new(words: Words<'a>) -> Self {
+        Self {
+            rules: rules::Places::new(words),
+            letters: Letters::new(words),
+            edge: 0,
+        }
+    }
+}
+
 impl Iterator for LinePlaces<'_> {
     type Item = (usize, LineEnd);
 
@@ -68,12 +78,7 @@ impl FusedIterator for LinePlaces<'_> {}
 /// Before that end, a line must end after a line feed in a field of many lines, and nowhere else
 /// (T3 (d)).
 pub fn line_places(words: Words<'_>) -> Result<LinePlaces<'_>, TooLong> {
-    let words = within_limit(words)?;
-    Ok(LinePlaces {
-        rules: rules::Places::new(words),
-        letters: Letters::new(words),
-        edge: 0,
-    })
+    Ok(LinePlaces::new(within_limit(words)?))
 }
 
 #[cfg(test)]

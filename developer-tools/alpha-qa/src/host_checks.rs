@@ -1,11 +1,12 @@
-//! What the start does to the computer it runs on: QEMU's sockets (H1), the person's own values
-//! in what the package writes (E9, A3), and the person's folders before and after (F3).
+//! What the start does to the computer it runs on: QEMU's sockets (H1), the files that it is given
+//! and has open (H2), the person's own values in what the package writes (E9, A3), and the
+//! person's folders before and after (F3).
 //!
 //! The person's values are read from the system, held in memory, and never written anywhere: a
 //! result names only the kind of value found, never the value. Nothing here changes a setting.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
@@ -41,6 +42,120 @@ pub fn sockets(pid: u32) -> std::result::Result<Vec<String>, String> {
             }
         })
         .collect())
+}
+
+/// The files that QEMU's `arguments` name outside `folder`, the package's own, which the start file
+/// runs QEMU from (H2): each as the option that it stands behind and its name alone, since the
+/// folders before it can hold the person's name.
+///
+/// This doesn't know which of QEMU's options take a file. So each argument is parted at every ",",
+/// "=", ":" and "\"", and each part counts: one that begins with "/" or "~", or that has ".." among
+/// its folders, names a file from elsewhere, and so does one that leads out of the folder by a link.
+///
+/// An argument with "host=" would give the machine a device or an address of this computer's. It is
+/// found too, and named by its option and that word alone, since the rest can be such an address.
+#[must_use]
+pub fn elsewhere(arguments: &[String], folder: &Path) -> Vec<String> {
+    const PARTED_AT: [char; 4] = [',', '=', ':', '"'];
+    let mut found = Vec::new();
+    let mut option = "";
+    for argument in arguments {
+        if argument.starts_with('-') {
+            option = argument.split(PARTED_AT).next().unwrap_or("");
+        }
+        if argument.contains("host=") {
+            found.push(format!("{option} host="));
+        }
+        for part in argument.split(PARTED_AT) {
+            let path = Path::new(part);
+            if part.starts_with(['/', '~'])
+                || path.components().any(|step| step == Component::ParentDir)
+                || leads_out(folder, path)
+            {
+                let name = path
+                    .file_name()
+                    .map_or("a folder".into(), |name| name.to_string_lossy());
+                found.push(format!("{option} {name}"));
+            }
+        }
+    }
+    found
+}
+
+/// Whether `path`, taken from `folder`, is there and lies outside it.
+fn leads_out(folder: &Path, path: &Path) -> bool {
+    let (Ok(top), Ok(real)) = (folder.canonicalize(), folder.join(path).canonicalize()) else {
+        return false;
+    };
+    !real.starts_with(top)
+}
+
+/// The files and folders that QEMU has open, from `lsof`, or why they were not listed (H2's look).
+pub fn open_files(pid: u32) -> std::result::Result<Vec<PathBuf>, String> {
+    let said = system::run(
+        Command::new("lsof").args(["-nP", "-a", "-p", &pid.to_string(), "-F", "tn"]),
+        Duration::from_secs(20),
+    )
+    .map_err(|e| e.0)?;
+    let files = files(&said.out);
+    if files.is_empty() {
+        return Err("lsof could not list QEMU's open files".to_owned());
+    }
+    Ok(files)
+}
+
+/// The files and folders in what `lsof -F tn` prints, each once: a row "t" with the kind, and
+/// then a row "n" with the name.
+fn files(listed: &str) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut kind = "";
+    for row in listed.lines() {
+        if let Some(new) = row.strip_prefix('t') {
+            kind = new;
+        } else if let Some(name) = row.strip_prefix('n')
+            && matches!(kind, "REG" | "DIR")
+        {
+            let file = PathBuf::from(name);
+            if !files.contains(&file) {
+                files.push(file);
+            }
+        }
+    }
+    files
+}
+
+/// Where `files` lie, in words: how many in `folder`, the package's own, in `program`, QEMU's own
+/// folder, and in the folders of the system and of installed programs, and the names alone of the
+/// others, which can lie in the person's folders.
+#[must_use]
+pub fn where_they_lie(files: &[PathBuf], folder: &Path, program: &Path) -> String {
+    const SYSTEM: [&str; 6] = ["/System", "/Library", "/usr", "/lib", "/lib64", "/opt"];
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let (folder, program) = (real(folder), real(program));
+    let (mut package, mut own, mut system, mut others) = (0, 0, 0, Vec::new());
+    for file in files {
+        if file.starts_with(&folder) {
+            package += 1;
+        } else if file.starts_with(&program) {
+            own += 1;
+        } else if SYSTEM.iter().any(|place| file.starts_with(place)) {
+            system += 1;
+        } else {
+            others.push(
+                file.file_name()
+                    .map_or("a folder".into(), |name| name.to_string_lossy()),
+            );
+        }
+    }
+    let others = if others.is_empty() {
+        "none".to_owned()
+    } else {
+        others.join(", ")
+    };
+    format!(
+        "{} files and folders open: {package} in the package's folder, {own} in QEMU's own, {system} of the system and of installed programs; elsewhere: {others}",
+        files.len()
+    )
 }
 
 /// Where the project's own public address is read from, from the repository's root: the
@@ -297,6 +412,160 @@ mod tests {
             ["user name"]
         );
         assert!(public_addresses("https://github.com/ and https://github.com/x").is_empty());
+    }
+
+    /// What gives QEMU its firmware's code in `start.sh`, since TASKS item 390 and in Alpha 1.
+    const FIRMWARE: &str = "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd";
+    const ALPHA_1_FIRMWARE: &str =
+        "if=pflash,format=raw,readonly=on,file=/opt/homebrew/share/qemu/edk2-x86_64-code.fd";
+
+    /// Every argument that `start.sh` gives QEMU since TASKS item 390, word for word, for a start
+    /// without a window on QEMU's software processor.
+    const GIVEN: [&str; 51] = [
+        "-machine",
+        "q35,i8042=off",
+        "-cpu",
+        "max",
+        "-nodefaults",
+        "-no-user-config",
+        "-no-reboot",
+        "-name",
+        "Intuence Operating System",
+        "-m",
+        "512M",
+        "-smp",
+        "2",
+        "-object",
+        "memory-backend-ram,id=onuma0,size=256M",
+        "-object",
+        "memory-backend-ram,id=onuma1,size=256M",
+        "-numa",
+        "node,nodeid=0,memdev=onuma0",
+        "-numa",
+        "node,nodeid=1,memdev=onuma1",
+        "-numa",
+        "dist,src=0,dst=1,val=21",
+        "-drive",
+        FIRMWARE,
+        "-drive",
+        "if=pflash,format=raw,file=run/firmware-variables.fd",
+        "-device",
+        "intel-iommu,intremap=on,eim=on",
+        "-drive",
+        "if=none,id=nvme0,format=raw,file=run/test-disk.img",
+        "-device",
+        "nvme,serial=TESTDISK0001,drive=nvme0",
+        "-netdev",
+        "user,id=net0,restrict=on,tftp=net",
+        "-device",
+        "virtio-net-pci,netdev=net0,mac=52:54:00:aa:bb:cc,disable-legacy=on,iommu_platform=on",
+        "-drive",
+        "if=none,id=boot,format=raw,readonly=on,file=fat:boot",
+        "-device",
+        "virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=0",
+        "-vga",
+        "std",
+        "-device",
+        "virtio-tablet-pci,disable-legacy=on",
+        "-display",
+        "none",
+        "-monitor",
+        "none",
+        "-serial",
+        "file:intuence-log.txt",
+    ];
+
+    fn owned(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
+    fn every_file_that_qemu_is_given_lies_in_the_packages_folder() {
+        let folder = Path::new("/no/such/folder");
+        assert!(elsewhere(&owned(&GIVEN), folder).is_empty());
+        // Alpha 1's start file gives the firmware from QEMU's own folder.
+        let alpha_1 = GIVEN.map(|word| {
+            if word == FIRMWARE {
+                ALPHA_1_FIRMWARE
+            } else {
+                word
+            }
+        });
+        let found = elsewhere(&owned(&alpha_1), folder);
+        assert_eq!(found, ["-drive edk2-x86_64-code.fd"]);
+        for (option, value, name) in [
+            ("-drive", "if=none,file=../else/where.img", "where.img"),
+            ("-drive", "if=none,file=run/../../where.img", "where.img"),
+            ("-drive", "if=none,file=fat:rw:/else/where", "where"),
+            ("-serial", "file:~/where.txt", "where.txt"),
+            ("-monitor", "unix:/else/where.sock,server", "where.sock"),
+            (
+                "-device",
+                "virtio-net-pci,romfile=/else/where.rom",
+                "where.rom",
+            ),
+            // Options that this tool has never seen the start file use.
+            ("-bios", "/else/where.fd", "where.fd"),
+            ("-L", "..", "a folder"),
+            (
+                "-blockdev",
+                "{\"driver\":\"file\",\"filename\":\"/else/where.img\"}",
+                "where.img",
+            ),
+        ] {
+            let mut given = owned(&GIVEN);
+            given.extend(owned(&[option, value]));
+            let found = elsewhere(&given, folder);
+            assert_eq!(found, [format!("{option} {name}")], "{value}");
+        }
+    }
+
+    #[test]
+    fn what_a_result_says_of_an_argument_has_no_folder_and_no_address() {
+        let folder = Path::new("/no/such/folder");
+        for (given, said) in [
+            // A device of this computer's, and a place in a network.
+            (
+                &["-device", "vfio-pci,host=some:address"][..],
+                "-device host=",
+            ),
+            (
+                &["-chardev", "socket,host=some.where,port=1"],
+                "-chardev host=",
+            ),
+            // An option with its value in one argument.
+            (&["-drive=file=/else/where.img"], "-drive where.img"),
+        ] {
+            assert_eq!(elsewhere(&owned(given), folder), [said]);
+        }
+    }
+
+    #[test]
+    fn a_link_out_of_the_packages_folder_is_found() {
+        let top = system::temporary("links").unwrap();
+        let folder = top.join("package");
+        std::fs::create_dir_all(folder.join("run")).unwrap();
+        std::fs::write(top.join("code.fd"), b"x").unwrap();
+        std::fs::write(folder.join("run/copy.fd"), b"x").unwrap();
+        std::os::unix::fs::symlink(top.join("code.fd"), folder.join("run/link.fd")).unwrap();
+        let of = |file: &str| elsewhere(&owned(&["-drive", &format!("file=run/{file}")]), &folder);
+        assert!(of("copy.fd").is_empty());
+        assert_eq!(of("link.fd"), ["-drive link.fd"]);
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
+    fn open_files_are_counted_by_place_and_others_are_named_without_their_folders() {
+        let listed = "p4711\nfcwd\ntDIR\nn/p/package\nftxt\ntREG\nn/q/bin/qemu\nf3\ntREG\nn/p/package/run/disk.img\n\
+                      f4\ntREG\nn/p/package/run/disk.img\nf5\ntunix\nn/t/monitor\nf6\ntREG\nn/System/font.ttc\n\
+                      f7\ntREG\nn/Users/someone/cache.db\n";
+        let files = files(listed);
+        assert_eq!(files.len(), 5);
+        let words = where_they_lie(&files, Path::new("/p/package"), Path::new("/q"));
+        assert_eq!(
+            words,
+            "5 files and folders open: 2 in the package's folder, 1 in QEMU's own, 1 of the system and of installed programs; elsewhere: cache.db"
+        );
     }
 
     #[test]

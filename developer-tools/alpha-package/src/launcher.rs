@@ -38,9 +38,9 @@ pub const QUIET_MINUTES: u32 = 2;
 /// its place, cut with "..." (TASKS item 338, the Founder session's condition 4).
 pub const FAULT_WIDTH: usize = 76;
 
-/// How many seconds `start.cmd`, without a window, waits for QEMU to quit once it has told it to, before it ends that
-/// QEMU itself by its own number (TASKS item 399): QEMU on Windows has been seen not to act on `quit`. The wait and the
-/// row that says it take this one figure.
+/// How many seconds a start file waits for QEMU to end once it has asked it to, before it ends that QEMU itself by its
+/// own number: `start.cmd` without a window (TASKS item 399), since QEMU on Windows has been seen not to act on `quit`,
+/// and `start.sh` in every start (TASKS item 443). Each wait and the row that says it take this one figure.
 pub const END_WAIT_SECONDS: u32 = 15;
 
 /// The same on Windows: the folder of the installer that QEMU's download page leads to, which puts
@@ -108,6 +108,23 @@ pub const NOT_READ: &str = "cannot read ";
 /// goes on after "no program: ...", which can hold it.
 pub const NO_MEMORY: &str = "EFI_OUT_OF_RESOURCES";
 
+/// How the loader's line goes on, after its first word, that refuses a processor without NX. The rows are a processor's
+/// that lacks what the system needs, since KVM lends the computer's own (TASKS item 428).
+pub const NO_NX: &str = "the processor has no NX bit";
+/// How its two lines go on that say, beside [`Stops::rejected`], that it found no kernel it can use: there is no such file,
+/// or it is not whole.
+pub const NO_KERNEL_FILE: &str = "no Framekernel image at ";
+/// See [`NO_KERNEL_FILE`].
+pub const BAD_KERNEL_FILE: &str = "the kernel file cannot be used: ";
+/// A part of each line that the loader writes under a refusal, whatever the reason: where it stays, and where it goes back
+/// to the firmware (TASKS item 428). Neither it nor the system goes on after one, so each ends a start without a window.
+/// The second stops short of an apostrophe, which would end a quoted word in `start.sh`. No line of a loader that is
+/// built for a real computer has either.
+pub const LOADER_CLOSED: [&str; 2] = [
+    "for the reason above. Nothing more will happen here.",
+    "for the reason above. The firmware",
+];
+
 /// The lines of the record after which neither the system nor its loader goes on (TASKS item 338). A start without a
 /// window ends a few seconds after one of them, and the start files say why, with rows for each. Each is part of a
 /// line, as `grep -F` and `findstr /l` find it, and none has a quotation mark, a per cent sign, or an exclamation mark,
@@ -166,6 +183,7 @@ impl Stops {
         all.extend_from_slice(self.halted);
         all.extend_from_slice(self.unusable);
         all.extend([self.rejected, self.loader_panic]);
+        all.extend(LOADER_CLOSED);
         all
     }
 }
@@ -256,6 +274,10 @@ fn fill(template: &str, texts: &Texts) -> String {
         .map(quoted)
         .collect::<Vec<_>>()
         .join(" ");
+    // The loader's lines that say it found no kernel it can use.
+    let loader_says = |rest: &str| format!("{}{rest}", texts.stops.loader_prefix);
+    let files = [NO_KERNEL_FILE, BAD_KERNEL_FILE].map(loader_says);
+    let no_kernel = [texts.stops.rejected, &files[0], &files[1]];
     let values = [
         ("@NAME@", texts.name.clone()),
         ("@VERSION@", texts.version.clone()),
@@ -310,7 +332,11 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@PANIC@", texts.stops.panic.into()),
         ("@EXCEPTION@", texts.stops.exception.into()),
         ("@EXCEPTION_NAMED@", texts.stops.exception_named.into()),
-        ("@REJECTED@", texts.stops.rejected.into()),
+        ("@NO_NX@", loader_says(NO_NX)),
+        ("@NO_KERNEL@", words(&no_kernel)),
+        ("@CMD_NO_KERNEL@", findstr_words(&no_kernel)),
+        ("@LOADER_CLOSED@", words(&LOADER_CLOSED)),
+        ("@CMD_LOADER_CLOSED@", findstr_words(&LOADER_CLOSED)),
         ("@LOADER_PANIC@", texts.stops.loader_panic.into()),
         ("@NOT_ALLOCATED@", NOT_ALLOCATED.into()),
         ("@NOT_READ@", NOT_READ.into()),
@@ -441,13 +467,20 @@ fn grep_words(lines: &[&str]) -> String {
         .join(" ")
 }
 
-/// `lines` as the strings of one `findstr /l`, which finds a line that has any of them.
+/// `lines` as the strings of one `findstr /l`, which finds a line that has any of them. More than one have `/i` before
+/// them: a search for several texts that heeds upper and lower case can miss a line that has the shorter of two that
+/// overlap. That is from general knowledge, and not from a trial (TASKS item 428).
 fn findstr_words(lines: &[&str]) -> String {
-    lines
+    let texts = lines
         .iter()
         .map(|line| format!("/c:\"{line}\""))
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    if lines.len() > 1 {
+        format!("/i {texts}")
+    } else {
+        texts
+    }
 }
 
 /// One point of a list, at most 78 columns wide.
@@ -992,8 +1025,8 @@ goto stopped
             "/c:\"The parts: \" intuence-log.txt",
             "if defined parts set \"parts=!parts:~11!\"\ncall :printable parts 8191\nif defined parts echo(  Did not work, or was not tested: !parts!\n",
             "if not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
-            "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto told\necho   Your computer ",
-            "\n:told\nendlocal\necho The full record is in ",
+            "/l /c:\"came late\" intuence-log.txt >nul 2>nul || goto good\necho   Your computer ",
+            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\necho The full record is in ",
         ];
         let mut rest = windows.as_str();
         for part in order {
@@ -1001,7 +1034,7 @@ goto stopped
         }
         let script = text("start.sh");
         assert!(script.contains(
-            "    case $result in\n    'All passed.' | *'as expected.')\n        ! recorded 'came late' ||\n"
+            "    outcome=1\n    case $result in\n    'All passed.' | *'as expected.')\n        outcome=0\n        ! recorded 'came late' ||\n"
         ));
     }
 
@@ -1024,7 +1057,7 @@ goto stopped
         let script = text("start.sh");
         let order = [
             "say \"  Did not work, or was not tested: $parts\"\n",
-            "    unmeasured=$(said_after 'kernel: not measured: ')\n    [ -z \"$unmeasured\" ] || say \"  NOT MEASURED: $unmeasured\" '    It was not measured.' '    Try it'\\''s 100% again.'\n",
+            "    unmeasured=$(said_before 'kernel: not measured: ')\n    [ -z \"$unmeasured\" ] || say \"  NOT MEASURED: $unmeasured\" '    It was not measured.' '    Try it'\\''s 100% again.'\n",
             "    case $result in\n",
         ];
         let mut rest = script.as_str();
@@ -1051,7 +1084,7 @@ goto stopped
             // Too little memory's branch (TASKS item 264) comes next, then the other stop lines' (TASKS item 338), then
             // the start that ended early.
             "\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
-            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
+            "\nif defined interrupted goto stopped_early\nif \"%window%\"==\"yes\" goto window_closed\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:refused_timer\nif not defined interrupted echo(\n",
         ];
         let mut rest = windows.as_str();
@@ -1090,6 +1123,18 @@ goto stopped
         }
     }
 
+    /// What `%machine:* -m =%` leaves of the machine's words in `windows`: `cmd.exe` takes away all up to the first " -m ",
+    /// in upper or lower case, and nothing where there is none. In lower case here.
+    fn after_the_first_m(windows: &str) -> String {
+        let (_, words) = windows.split_once("\nset machine=^\n").expect("a machine");
+        let (words, _) = words.split_once("\n\n").expect("its end");
+        let words = words.replace("^\n", "").to_lowercase();
+        match words.split_once(" -m ") {
+            Some((_, after)) => after.into(),
+            None => words,
+        }
+    }
+
     /// A start that ended with too little memory for the system's checks, in both files: its own rows in place of those
     /// of any start that ended early, with the record's figures, and the memory that the file gives the machine only where
     /// that is not the package's (TASKS item 264).
@@ -1097,23 +1142,38 @@ goto stopped
     fn too_little_memory_has_rows_of_its_own_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
-            // Whether the file gives the machine other memory than the package's, before any row.
-            "\n:early\n",
-            "/c:\" -m \" \"%~f0\"^\"') do if not defined given set \"given=%%m\"\nif defined given set \"given=%given:M=%\"\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
+            // Whether the file gives the machine other memory than the package's, in MiB, before any row, those on an error
+            // of QEMU's too, which end with the changed file's (TASKS item 443).
+            "\n:ended\n",
+            "\nset \"given=%machine:* -m =%\"\nfor /f \"tokens=1\" %%m in (\"%given%\") do set \"given=%%m\"\nif defined given for /f \"delims=0123456789MmGg\" %%u in (\"%given%\") do set \"given=\"\nset \"gib=\"\nif defined given if /i \"%given:~-1%\"==\"G\" set \"gib=yes\"\nif defined gib set \"given=%given:~0,-1%\"\nset \"mib=\"\nif not defined gib if defined given if /i \"%given:~-1%\"==\"M\" set \"mib=yes\"\nif defined mib set \"given=%given:~0,-1%\"\nif defined given for /f \"delims=0123456789\" %%u in (\"%given%\") do set \"given=\"\nif defined given if \"%given:~0,1%\"==\"0\" set \"given=\"\nif defined gib if defined given set /a given*=1024 >nul\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
+            "\nif \"%ended%\"==\"0\" goto finished\n",
+            "Yours is %version%.\nif defined changed goto changed_rows\nexit /b\n:finished\n",
+            "\n:early\nif defined after goto stopped_after\n",
             "&& goto refused_timer\n\"%system%\\findstr.exe\" /b /l /c:\"kernel: too little memory: \" intuence-log.txt >nul 2>nul && goto too_little\n",
-            "\nif defined interrupted goto stopped_early\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
+            "\nif defined interrupted goto stopped_early\nif \"%window%\"==\"yes\" goto window_closed\necho(\necho It ended before The System had finished.\nif defined changed goto changed_rows\necho Did it end by itself",
             "\n:too_little\n",
         ];
         let mut rest = windows.as_str();
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
-        // The file's own line that `findstr` finds: the one that gives the machine its memory, and no other.
+        // The file's own line that gives the machine its memory, which `package-test` changes, and no other.
         let lines: Vec<&str> = windows
             .lines()
             .filter(|line| line.starts_with(" -m "))
             .collect();
         assert_eq!(lines, [" -m 512M ^"]);
+        // What `start.cmd` reads there: that memory first, and no quotation mark, which would end the text that `for` is
+        // given. The control: an option before it that differs in its case alone. And no program is given this file's
+        // whole path, whose letters it may not know (TASKS item 443).
+        let after = after_the_first_m(&windows);
+        assert!(
+            after.starts_with("512m ") && !after.contains('"'),
+            "{after}"
+        );
+        let other = windows.replacen("\n -cpu max ^\n", "\n -cpu max ^\n -M q35 ^\n", 1);
+        assert!(after_the_first_m(&other).starts_with("q35 "));
+        assert!(!windows.contains("%~f0"));
         let script = text("start.sh");
         let order = [
             "    [ \"$argument\" != -m ] || next=yes\n",
@@ -1259,7 +1319,7 @@ goto stopped
         let find = "/b /r /c:\"intuence-boot: cannot allocate \" /c:\"intuence-boot: cannot read .*EFI_OUT_OF_RESOURCES\" intuence-log.txt";
         for piece in [
             format!(
-                "&& goto loader_panicked\n\"%system%\\findstr.exe\" {find} >nul 2>nul && goto no_memory\nif not defined interrupted if exist run\\quiet goto quiet\n"
+                "&& goto loader_panicked\n\"%system%\\findstr.exe\" {find} >nul 2>nul && goto no_memory\n\"%system%\\findstr.exe\" /l /i /c:\"intuence-boot: kernel rejected\" "
             ),
             format!(
                 "\n:no_memory\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" {find}^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had started: its loader could not\necho get the memory it needs. Its record, intuence-log.txt, says:\ncall :row\ngoto enough\n"
@@ -1311,9 +1371,15 @@ goto stopped
                 asked = false;
             }
             asked |= line == "if defined changed goto changed_rows";
-            let advises = ["lease ", "try again", "Unpack", "Did it end by itself"]
-                .iter()
-                .any(|word| line.contains(word));
+            let advises = [
+                "lease ",
+                "try again",
+                "Unpack",
+                "Did it end by itself",
+                "Did it close by itself",
+            ]
+            .iter()
+            .any(|word| line.contains(word));
             if line.starts_with("echo ") && advises {
                 rows += 1;
                 if !asked {
@@ -1336,6 +1402,18 @@ goto stopped
             &[
                 ("the timer's rows", unasked("echo Close other programs")),
                 ("any other ending", unasked("echo Did it end by itself")),
+                (
+                    "a window that is gone",
+                    unasked("if \"%size%\"==\"0\" goto closed_unrecorded"),
+                ),
+                (
+                    "a window that is gone, without a record",
+                    unasked("echo It had written no record yet. If it closed"),
+                ),
+                (
+                    "a system that stopped after its checks",
+                    unasked("echo Please keep that file and report it."),
+                ),
                 (
                     "the firmware's",
                     unasked(
@@ -1372,8 +1450,9 @@ goto stopped
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
         assert_eq!(windows.matches(":loader_below\n").count(), 1);
-        // From the loader's line, and from user isolation's where the processor lacks a feature (TASKS item 374).
-        assert_eq!(windows.matches("goto lacks\n").count(), 2);
+        // From the loader's two lines, and from user isolation's where the processor lacks a feature (TASKS items 374
+        // and 428).
+        assert_eq!(windows.matches("goto lacks\n").count(), 3);
         let script = text("start.sh");
         assert!(script.contains(
             "    if recorded ': CPU baseline failed' || recorded '; the kernel is not started'; then\n        lead \"$1\"\n        lacks=$(plain intuence-log.txt | LC_ALL=C sed -n -e 's/^.*missing:\\(.*\\): CPU baseline failed.*$/\\1/p' \\\n            -e 's/^.*missing:\\(.*\\); the kernel is not started.*$/\\1/p' | head -n 1)\n        lacking \"$lacks\"\n"
@@ -1381,6 +1460,81 @@ goto stopped
         assert!(script.contains(
             "\nlacking() {\n    say \"$ended Its record,\" \"intuence-log.txt, says the processor it was given lacks what\" \"The System needs:$1.\"\n"
         ), "{script}");
+    }
+
+    /// TASKS item 428: in `start.cmd`, every refusal of the loader's has rows. One of a processor without NX has the
+    /// processor's. The others are asked for in the HCI Architect's order: an error in the loader's own code, memory, the
+    /// kernel's file, and then its closing line, which stands under each of them. So a refusal that has no mark here is told
+    /// of too, by the loader's last own line. The record's quiet ending comes only after that. `start.sh`'s rows are run by
+    /// the start-file tests.
+    fn every_refusal_of_the_loader_has_rows(script: &str) -> Result<(), String> {
+        let asks = |find: &str, part: &str| {
+            format!("\"%system%\\findstr.exe\" {find} intuence-log.txt >nul 2>nul && goto {part}\n")
+        };
+        let processor = [
+            asks(
+                "/l /c:\"intuence-boot: the processor has no NX bit\"",
+                "no_nx",
+            ),
+            asks("/l /c:\": CPU baseline failed\"", "below"),
+        ];
+        let others = [
+            asks("/l /c:\"intuence-boot: panic:\"", "loader_panicked"),
+            asks(
+                "/b /r /c:\"intuence-boot: cannot allocate \" /c:\"intuence-boot: cannot read .*EFI_OUT_OF_RESOURCES\"",
+                "no_memory",
+            ),
+            asks(
+                "/l /i /c:\"intuence-boot: kernel rejected\" /c:\"intuence-boot: no Framekernel image at \" /c:\"intuence-boot: the kernel file cannot be used: \"",
+                "no_kernel",
+            ),
+            asks(
+                "/l /i /c:\"for the reason above. Nothing more will happen here.\" /c:\"for the reason above. The firmware\"",
+                "loader_refused",
+            ),
+            "if not defined interrupted if exist run\\quiet goto quiet\n".into(),
+        ];
+        for piece in [
+            processor.concat().as_str(),
+            others.concat().as_str(),
+            "\n:no_nx\nsetlocal EnableDelayedExpansion\nset \"lacks= NX\"\ngoto lacks\n",
+            "\n:no_kernel\nif not defined interrupted echo(\necho It ended before The System had started: its loader found no\nif defined changed echo kernel that it can use.\nif defined changed goto changed_rows\necho kernel that it can use. Unpack the ZIP file again.\necho If it ends so again, please report it. START-HERE.txt says how.\ngoto told_early\n",
+            "\n:loader_refused\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had started: its loader could not go\necho on. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\ngoto told_early\n",
+        ] {
+            once(script, piece)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_tells_of_every_refusal_of_the_loader() {
+        let closing = "\"%system%\\findstr.exe\" /l /i /c:\"for the reason above. Nothing more will happen here.\" /c:\"for the reason above. The firmware\" intuence-log.txt >nul 2>nul && goto loader_refused\n";
+        let memory = "\"%system%\\findstr.exe\" /b /r /c:\"intuence-boot: cannot allocate ";
+        holds_and_catches(
+            every_refusal_of_the_loader_has_rows,
+            &[
+                (
+                    "all others before memory",
+                    planted(closing, "").replacen(memory, &format!("{closing}{memory}"), 1),
+                ),
+                ("no question for all others", planted(closing, "")),
+                (
+                    "a missing file, with the rows of all others",
+                    planted(" /c:\"intuence-boot: no Framekernel image at \"", ""),
+                ),
+                (
+                    "the loader's first line in place of its last",
+                    planted(
+                        "/b /l /c:\"intuence-boot: \" intuence-log.txt^\"') do set",
+                        "/b /l /c:\"intuence-boot: \" intuence-log.txt^\"') do if not defined line set",
+                    ),
+                ),
+                (
+                    "no NX, with the rows of all others",
+                    planted(" && goto no_nx\n", "\n"),
+                ),
+            ],
+        );
     }
 
     /// TASKS item 374: where the system stops as it cannot keep itself from user pages, both start files give the
@@ -1431,7 +1585,7 @@ goto stopped
         );
         let windows = text("start.cmd").replace("\r\n", "\n");
         let order = [
-            "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the memory map needs more page tables",
+            "&& goto excepted\n\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt >nul 2>nul && goto halted\n\"%system%\\findstr.exe\" /l /i /c:\"intuence-kernel: the memory map needs more page tables",
             "\n:halted\nset \"line=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /l /c:\"intuence-kernel: the kernel did not start on the boot flow\" intuence-log.txt^\"') do if not defined line set \"line=%%r\"\nif not defined interrupted echo(\necho It ended before The System had finished: it stopped on an error\necho in its own code. Its record, intuence-log.txt, says:\ncall :row\nif defined changed goto changed_rows\necho Please keep intuence-log.txt and report it. START-HERE.txt says how.\ngoto told_early\n:unusable\n",
         ];
         let mut rest = windows.as_str();
@@ -1459,7 +1613,7 @@ goto stopped
     fn the_quiet_rows_say_the_last_line_the_system_wrote_in_both_files() {
         let windows = text("start.cmd").replace("\r\n", "\n");
         for part in [
-            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its\necho record, intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try again:\necho each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
+            ":quiet\nif not defined interrupted echo(\nset \"size=\"\nfor %%f in (intuence-log.txt) do set \"size=%%~zf\"\nif not defined size goto no_record\nif \"%size%\"==\"0\" goto no_record\nset \"last=\"\nfor /f \"delims=\" %%r in ('^\"\"%system%\\findstr.exe\" /b /l /i /c:\"intuence-kernel: \" /c:\"intuence-boot: \" intuence-log.txt^\"') do set \"last=%%r\"\nif not defined last goto never_started\necho It ended before The System had finished: nothing new came in its\necho record, intuence-log.txt, for 2 minutes, so the start file ended it.\necho The last line it wrote there was:\nsetlocal EnableDelayedExpansion\ncall :printable last 76\nif not \"!last:~76!\"==\"\" set \"last=!last:~0,73!...\"\necho(  !last!\nendlocal\nif defined changed goto changed_rows\necho Please keep intuence-log.txt, which says how far it came, and try again:\necho each start is a new one.\necho If it happens again, please report it. START-HERE.txt says how.\ngoto told_early\n",
             "\n:never_started\necho It ended before The System had started: QEMU's firmware never\necho started it. Nothing new came for 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please keep intuence-log.txt and report it, with your\necho QEMU's version, %version%. START-HERE.txt says how.\ngoto told_early\n",
             "\n:no_record\necho It ended before The System had finished: it wrote no record in\necho 2 minutes, so the start file ended it.\nif defined changed goto changed_rows\necho Please try again: each start is a new one.\necho If it happens again, please report it, with your QEMU's version, %version%.\necho START-HERE.txt says how.\n:told_early\n",
         ] {
@@ -1497,7 +1651,7 @@ goto stopped
         let script = text("start.sh");
         let batch = text("start.cmd").replace("\r\n", "\n");
         let all = EXAMPLE_STOPS.all();
-        assert_eq!(all.len(), 15);
+        assert_eq!(all.len(), 17);
         let grep: Vec<String> = all.iter().map(|line| format!("-e '{line}'")).collect();
         assert!(
             script.contains(&format!(
@@ -1508,7 +1662,7 @@ goto stopped
         );
         let findstr: Vec<String> = all.iter().map(|line| format!("/c:\"{line}\"")).collect();
         assert!(
-            batch.contains(&format!("\"%system%\\findstr.exe\" /l {} intuence-log.txt >nul 2>nul && set /a since+=1 >nul\n", findstr.join(" "))),
+            batch.contains(&format!("\"%system%\\findstr.exe\" /l /i {} intuence-log.txt >nul 2>nul && set /a since+=1 >nul\n", findstr.join(" "))),
             "{batch}"
         );
         for (file, words) in [
@@ -1543,6 +1697,190 @@ goto stopped
                 .count(),
             1
         );
+    }
+
+    /// TASKS item 428: every `findstr` of `start.cmd` that looks for more than one text as it is has `/i`, for the reason at
+    /// [`findstr_words`]. Each search names its texts by `/c:`, since `findstr` takes any other apart at its spaces, and that
+    /// would be several texts as well.
+    fn several_texts_are_looked_for_in_any_case(script: &str) -> Result<(), String> {
+        let mut several = 0;
+        for line in code(script) {
+            let mut searches = line.split("findstr.exe\"").skip(1);
+            let Some(search) = searches.next() else {
+                continue;
+            };
+            if searches.next().is_some() {
+                return Err(format!("two searches on one line: {line}"));
+            }
+            let (flags, _) = search
+                .split_once(" /c:")
+                .ok_or_else(|| format!("a search whose text has no /c: {line}"))?;
+            let has = |flag: &str| flags.split(' ').any(|one| one == flag);
+            if has("/l") && search.matches(" /c:").count() > 1 {
+                several += 1;
+                if !has("/i") {
+                    return Err(format!(
+                        "a search for several texts heeds upper and lower case: {line}"
+                    ));
+                }
+            }
+        }
+        if several == 0 {
+            return Err("no search for several texts was found".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_looks_for_several_texts_in_any_case() {
+        holds_and_catches(
+            several_texts_are_looked_for_in_any_case,
+            &[
+                (
+                    "the question before QEMU's words",
+                    planted(
+                        " /l /i /c:\"intuence-boot: \" /c:",
+                        " /l /c:\"intuence-boot: \" /c:",
+                    ),
+                ),
+                (
+                    "the last line of ours",
+                    planted(" /b /l /i /c:", " /b /l /c:"),
+                ),
+                (
+                    "a new search for two texts",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\n\"%system%\\findstr.exe\" /l /c:\"one\" /c:\"one more\" intuence-log.txt >nul\n",
+                    ),
+                ),
+                (
+                    "a text that is taken apart at its spaces",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\n\"%system%\\findstr.exe\" /l \"one more\" intuence-log.txt >nul\n",
+                    ),
+                ),
+            ],
+        );
+        // One text needs none, and a list has it once, before its texts.
+        assert_eq!(findstr_words(&["one"]), "/c:\"one\"");
+        assert_eq!(
+            findstr_words(&["one", "one more"]),
+            "/i /c:\"one\" /c:\"one more\""
+        );
+    }
+
+    /// What stands behind the first value of `line` that is taken apart, as in `%name:~0,1%` and `%name:a=b%`, if it has
+    /// one. It goes through the line as `cmd.exe` does: `%%` is one sign, and `%1`, `%*` and `%~2` are what a part was
+    /// called with, which have no `%` at their end.
+    fn behind_a_part(line: &str) -> Option<&str> {
+        let mut rest = line;
+        loop {
+            let (_, after) = rest.split_once('%')?;
+            rest = match after.chars().next()? {
+                '%' | '*' | '0'..='9' => &after[1..],
+                '~' => after[1..].trim_start_matches(|c: char| c.is_ascii_alphabetic()),
+                _ => {
+                    let end = after.find(['%', ':'])?;
+                    let (name, next) = after.split_at(end + 1);
+                    if name.ends_with(':') {
+                        return next.split_once('%').map(|(_, behind)| behind);
+                    }
+                    next
+                }
+            };
+        }
+    }
+
+    /// The lines of `start.cmd` on which something is filled in behind a value that is taken apart, each with the line
+    /// right above it, which keeps that value from being empty there.
+    const NEVER_EMPTY: [(&str, &str); 1] = [
+        // A file's sum, which is "none" where Windows gave none.
+        (
+            "if not defined sum set \"sum=none\"",
+            "if /i \"%sum: =%\"==\"%~1\" exit /b",
+        ),
+    ];
+
+    /// TASKS item 443: a value that is taken apart is the last thing on its line of `start.cmd` that `cmd.exe` fills in,
+    /// and no `:` stands behind it. `cmd.exe` fills in a whole line before it carries out any of it, `if defined` too.
+    /// Of an empty value it takes `%name:` away and goes on behind that, so the `%` at the value's end begins another
+    /// name, which reaches to the next `%` or `:`. What is left may be no command, and then `cmd.exe` ends the whole
+    /// file there. Only the lines of [`NEVER_EMPTY`] may have more behind such a value.
+    fn a_part_is_the_last_to_be_filled_in(script: &str) -> Result<(), String> {
+        let code = code(script);
+        let mut named = NEVER_EMPTY.to_vec();
+        for (at, line) in code.iter().enumerate() {
+            let behind = behind_a_part(line).unwrap_or_default();
+            if !behind.contains(['%', ':']) {
+                continue;
+            }
+            let above = if at == 0 { "" } else { code[at - 1] };
+            let Some(one) = named.iter().position(|pair| *pair == (above, *line)) else {
+                return Err(format!(
+                    "line {}: more is filled in behind a value that may be empty: {line}",
+                    at + 1
+                ));
+            };
+            named.remove(one);
+        }
+        if named.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("named, and not there: {named:?}"))
+        }
+    }
+
+    #[test]
+    fn nothing_is_filled_in_behind_a_value_that_is_taken_apart() {
+        holds_and_catches(
+            a_part_is_the_last_to_be_filled_in,
+            &[
+                (
+                    "the letter M, asked for and taken off on one line",
+                    planted(" set \"mib=yes\"\nif defined mib set ", " set "),
+                ),
+                (
+                    "a sum that can be empty",
+                    planted("if not defined sum set \"sum=none\"\n", ""),
+                ),
+                (
+                    "a named line that is not there any more",
+                    planted("if /i \"%sum: =%\"==", "if /i \"%sum%\"=="),
+                ),
+                (
+                    "a name of for's behind the value",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\nfor %%u in (\"%given:~0,1%\") do set \"one=%%u\"\n",
+                    ),
+                ),
+                (
+                    "what a part was called with, behind the value",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\nif \"%given:~0,1%\"==\"%1\" exit /b\n",
+                    ),
+                ),
+                (
+                    "a label with its sign, behind the value",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\nif \"%given:~0,1%\"==\"0\" goto :told\n",
+                    ),
+                ),
+            ],
+        );
+        // How a line is gone through: what is no value that is taken apart is passed over.
+        for (line, behind) in [
+            ("set \"a=%b%%c:~0,1%\"", Some("\"")),
+            ("set \"a=%b:c=d%%e%\"", Some("%e%\"")),
+            ("for %%a in (%1 %~f2 %*) do echo %b%: !c:~0,1!", None),
+            ("echo 100%% of it: %a%", None),
+        ] {
+            assert_eq!(behind_a_part(line), behind, "{line}");
+        }
     }
 
     /// Each `set "NAME=SOURCE"` of `line`, with its source up to the next quotation mark.
@@ -1819,7 +2157,7 @@ goto stopped
     #[test]
     fn no_record_text_is_percent_expanded() {
         let template = include_str!("start.cmd");
-        let read = "do set \"verdict=%%r\"";
+        let read = "set \"verdict=%%b\"";
         assert_eq!(template.matches(read).count(), 1);
         let planted_lines: Vec<&str> = SECOND_VARIABLES
             .into_iter()
@@ -1920,11 +2258,12 @@ goto stopped
     /// Every way in which `start.sh` may touch the record or the file of QEMU's words without saying a part of either as
     /// it came (SF-47): the filter; the question whether a mark is in it; its size; its name for QEMU and for `mv`; and
     /// what QEMU writes.
-    const ALLOWED: [&str; 10] = [
+    const ALLOWED: [&str; 11] = [
         "plain @LOG@ | ",
         "LC_ALL=C tr '\\000' '?' <run/qemu-said.txt | LC_ALL=C awk '",
         "LC_ALL=C grep -q -F \"$1\" @LOG@ 2>/dev/null",
         "LC_ALL=C grep -q -F @STOP_LINES@ @LOG@ 2>/dev/null",
+        "if [ ! -s run/qemu-said.txt ]; then",
         "if grep -q \"'fat'\\|vvfat\" run/qemu-said.txt; then",
         "[ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@",
         "[ ! -s @LOG@ ]",
@@ -1992,6 +2331,10 @@ goto stopped
             ("the record before it", "    cat @LOG_BEFORE@"),
             ("QEMU's words as they are", "    cat run/qemu-said.txt"),
             (
+                "the question whether QEMU spoke, which also prints its words",
+                "    if [ ! -s run/qemu-said.txt ] || cat run/qemu-said.txt; then",
+            ),
+            (
                 "a filter that comes too late",
                 "    grep -F '@RESULT@' @LOG@ | plain",
             ),
@@ -2028,7 +2371,7 @@ goto stopped
         }
         let stops = &texts().stops;
         let rows = format!(
-            "\n\"%system%\\findstr.exe\" /l /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\n:said_by_qemu\necho(\n",
+            "\nfor %%s in (run\\qemu-said.txt) do if \"%%~zs\"==\"0\" goto did_not_say\n\"%system%\\findstr.exe\" /l /i /c:\"{}\" /c:\"{}\" intuence-log.txt >nul 2>nul && goto said_in_its_file\necho QEMU stopped with an error. It said:\ntype run\\qemu-said.txt\ngoto said_by_qemu\n:said_in_its_file\necho QEMU stopped with an error. What it said is in run\\qemu-said.txt.\nif defined changed goto said_by_qemu\necho If you did not end it yourself, please copy that file and intuence-log.txt to\necho another folder before you start again, since the next start replaces them.\necho Then report it, with both files. START-HERE.txt says how.\ngoto said_by_qemu\n:did_not_say\necho QEMU stopped with an error, and did not say why.\n:said_by_qemu\necho(\n",
             stops.loader_prefix, stops.kernel_prefix
         );
         if script.matches(&rows).count() != 1 {
@@ -2059,8 +2402,8 @@ goto stopped
                 (
                     "a question for a line's beginning alone",
                     planted(
-                        "findstr.exe\" /l /c:\"intuence-boot: \" /c:",
-                        "findstr.exe\" /b /l /c:\"intuence-boot: \" /c:",
+                        "findstr.exe\" /l /i /c:\"intuence-boot: \" /c:",
+                        "findstr.exe\" /b /l /i /c:\"intuence-boot: \" /c:",
                     ),
                 ),
                 (
@@ -2073,6 +2416,17 @@ goto stopped
                         "\n:said_by_qemu\n",
                         "\n:said_by_qemu\ntype intuence-log.txt\n",
                     ),
+                ),
+                (
+                    "a silent QEMU that is said to have spoken",
+                    planted(
+                        "for %%s in (run\\qemu-said.txt) do if \"%%~zs\"==\"0\" goto did_not_say\n",
+                        "",
+                    ),
+                ),
+                (
+                    "a report of a package that was changed",
+                    planted("if defined changed goto said_by_qemu\n", ""),
                 ),
                 (
                     "the rows without the file's name",
@@ -2116,6 +2470,225 @@ goto stopped
             assert_ne!(*copy, script, "{what}: the plant changed nothing");
             assert!(check(copy).is_err(), "the control missed {what}");
         }
+    }
+
+    /// Where `piece` stands in `script`, which must have it once.
+    fn once(script: &str, piece: &str) -> Result<usize, String> {
+        match script.matches(piece).count() {
+            1 => Ok(script.find(piece).unwrap_or_default()),
+            other => Err(format!("{piece:?} is there {other} times, and not once")),
+        }
+    }
+
+    /// TASKS item 428: which endings of `start.cmd` give 0. The status is 1 from a start's beginning on. It becomes 0 at one
+    /// place, behind the question whether the result is one of the two good ones, and 130 at one, after Ctrl+C without a
+    /// result. So a window that is gone, a result that asks for a report and one that nobody knows here all give 1.
+    fn only_a_good_result_gives_0(script: &str) -> Result<(), String> {
+        for piece in [
+            "set \"status=0\"",
+            "set \"status=130\"",
+            "goto good\n",
+            "goto kept\n",
+            "\nset \"alone=\"\nset \"status=1\"\nset \"interrupted=\"\nset \"after=\"\n",
+            "\nif not defined result goto told\nif \"!result:*as expected.=!\"==\"\" goto late\nif not \"!result:~12!\"==\"All passed.\" goto told\n:late\n",
+            "\n:good\nendlocal\nset \"status=0\"\ngoto kept\n:told\nendlocal\n:kept\necho The full record is in intuence-log.txt, in this folder.\nexit /b\n:early\n",
+            "\nif defined interrupted set \"status=130\"\n",
+        ] {
+            once(script, piece)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_gives_0_for_a_good_result_alone() {
+        holds_and_catches(
+            only_a_good_result_gives_0,
+            &[
+                (
+                    "0 for every result",
+                    planted(
+                        "\n:told\nendlocal\n",
+                        "\n:told\nendlocal\nset \"status=0\"\n",
+                    ),
+                ),
+                (
+                    "0 for a result that nobody knows here",
+                    planted("if not \"!result:~12!\"==\"All passed.\" goto told\n", ""),
+                ),
+                (
+                    "0 for a window without a result",
+                    planted(
+                        "\n:told_early\n",
+                        "\n:told_early\nif \"%window%\"==\"yes\" set \"status=0\"\n",
+                    ),
+                ),
+                (
+                    "1 for a good result without a late timer",
+                    planted(" >nul 2>nul || goto good\n", " >nul 2>nul || goto told\n"),
+                ),
+                (
+                    "130 after a result",
+                    planted(
+                        "\n:kept\n",
+                        "\n:kept\nif defined interrupted set \"status=130\"\n",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 428: what `start.cmd` says of a finished start comes from before the checks' last line, and each part of
+    /// it is the first line that begins so. What stands after that line can be a program's in the machine.
+    fn the_result_is_from_before_the_last_line(script: &str) -> Result<(), String> {
+        let mut rest = segment(
+            script,
+            "\n:finished\n",
+            "\nsetlocal EnableDelayedExpansion\n",
+        )?;
+        let until = "\nset \"at=\"\nfor /f \"delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /l /c:\"kernel: the end\" intuence-log.txt^\"') do if not defined at set \"at=%%a\"\nset /a until=at >nul\n";
+        let texts = texts();
+        let parts = [
+            ("result", &texts.result),
+            ("verdict", &texts.verdict),
+            ("parts", &texts.parts),
+            ("unmeasured", &texts.unmeasured),
+        ]
+        .map(|(name, begins)| {
+            format!(
+                "\nset \"{name}=\"\nfor /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"{begins}\" intuence-log.txt^\"') do if not defined {name} if %%a lss %until% set \"{name}=%%b\""
+            )
+        });
+        for piece in [until.to_owned()].into_iter().chain(parts) {
+            once(script, &piece)?;
+            rest = rest
+                .split_once(piece.as_str())
+                .ok_or_else(|| format!("{piece:?} is not in its place"))?
+                .1;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_takes_the_result_from_before_the_last_line() {
+        holds_and_catches(
+            the_result_is_from_before_the_last_line,
+            &[
+                (
+                    "the last line that begins so",
+                    planted("do if not defined result if", "do if"),
+                ),
+                (
+                    "a result after the last line",
+                    planted(
+                        "if not defined result if %%a lss %until% set",
+                        "if not defined result set",
+                    ),
+                ),
+                (
+                    "parts after the last line",
+                    planted(
+                        "if not defined parts if %%a lss %until% set",
+                        "if not defined parts set",
+                    ),
+                ),
+                (
+                    "the last line's words at their last place",
+                    planted("do if not defined at set", "do set"),
+                ),
+            ],
+        );
+    }
+
+    /// TASKS item 428, the check that the HCI Architect asked for most: "nothing is wrong" never stands where the record
+    /// says why the system stopped. `start.cmd` says it at one place, once every question for a reason has gone its own
+    /// way. A line after which the system does not go on, behind its checks' last line, has rows of its own, without the
+    /// result. And after Ctrl+C a record with nothing in it is said to be so.
+    fn nothing_is_wrong_only_without_a_reason(script: &str) -> Result<(), String> {
+        let stops = texts().stops.all();
+        let after = format!(
+            "\n:finished\n\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul || goto early\n\"%system%\\findstr.exe\" /l {} intuence-log.txt >nul 2>nul && set \"after=yes\"\nif defined after goto early\n",
+            findstr_words(&stops)
+        );
+        if !code_of(script).contains(&after) {
+            return Err("a stop after the checks' last line is not asked for".into());
+        }
+        for piece in [
+            "nothing is wrong",
+            "and then it stopped by itself",
+            "goto stopped_after\n",
+        ] {
+            once(script, piece)?;
+        }
+        let early = once(script, "\n:early\n")?;
+        let gone = once(script, "\nif \"%window%\"==\"yes\" goto window_closed\n")?;
+        let asked = script
+            .get(early..gone)
+            .ok_or("the window is asked for before the reasons")?;
+        for stop in stops
+            .iter()
+            .copied()
+            .chain([": the timer is wrong", "kernel: too little memory: "])
+        {
+            if !asked.contains(&format!(" /c:\"{stop}\"")) {
+                return Err(format!("{stop:?} is not asked for before the window"));
+            }
+        }
+        for way in [
+            "\nif defined after goto stopped_after\n",
+            " goto no_nx\n",
+            " goto no_memory\n",
+            " goto no_kernel\n",
+            "\nif not defined interrupted if exist run\\quiet goto quiet\n",
+        ] {
+            if !asked.contains(way) {
+                return Err(format!("{way:?} does not come before the window"));
+            }
+        }
+        for rows in [
+            "\n:stopped_early\nif \"%size%\"==\"0\" echo It had not finished, and had written no record yet.\nif not \"%size%\"==\"0\" echo It had not finished. Its record, intuence-log.txt, says how far it came.\nexit /b\n",
+            "\n:window_closed\necho(\necho There is no result, because the window closed before it came.\necho If you closed it to leave, nothing is wrong.\nif defined changed goto changed_rows\nif \"%size%\"==\"0\" goto closed_unrecorded\necho Did it close by itself, had no new dot come for 2 minutes, or had its page\necho given way to small technical lines? Then please keep intuence-log.txt, which\necho says how far it came, and try again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
+            "\n:closed_unrecorded\nif defined changed goto changed_rows\necho It had written no record yet. If it closed by itself, or had shown nothing\necho for 2 minutes, please start it again: each start is a new one.\necho If that happens again, please report it. START-HERE.txt says how.\nexit /b\n",
+            "\n:stopped_after\necho(\necho The System finished its checks, and then it stopped by itself.\necho That is a fault, even if every check passed.\necho What it said last is at the end of its record, intuence-log.txt.\nif defined changed goto changed_rows\necho Please keep that file and report it. START-HERE.txt says how.\nexit /b\n",
+        ] {
+            once(script, rows)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_says_that_nothing_is_wrong_only_where_the_record_has_no_reason() {
+        let window = "if \"%window%\"==\"yes\" goto window_closed\n";
+        holds_and_catches(
+            nothing_is_wrong_only_without_a_reason,
+            &[
+                (
+                    "the window before the reasons",
+                    planted(window, "").replacen("\n:early\n", &format!("\n:early\n{window}"), 1),
+                ),
+                (
+                    "the calm row in another ending",
+                    planted(
+                        "\n:no_record\n",
+                        "\n:no_record\necho If you closed it to leave, nothing is wrong.\n",
+                    ),
+                ),
+                (
+                    "a result although the system stopped after it",
+                    planted("if defined after goto early\n", ""),
+                ),
+                (
+                    "a stop after the checks taken for one before them",
+                    planted("if defined after goto stopped_after\n", ""),
+                ),
+                (
+                    "a record that is empty, said to be there",
+                    planted(
+                        "\nif not \"%size%\"==\"0\" echo It had not finished. Its",
+                        "\necho It had not finished. Its",
+                    ),
+                ),
+            ],
+        );
     }
 
     /// TASKS item 385: `start.cmd` has the 95 printable characters of ASCII in one variable, set before either half of a

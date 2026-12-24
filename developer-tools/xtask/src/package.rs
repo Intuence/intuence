@@ -684,6 +684,99 @@ mod tests {
         }
     }
 
+    /// The words of each refusal in `loader`, the source of the loader's `main.rs`: what each call of its one function `fail`
+    /// writes, up to the end of its literal, with the places of what it fills in.
+    fn refusals(loader: &str) -> Vec<&str> {
+        loader
+            .match_indices("fail(")
+            .filter(|(at, _)| !loader[..*at].ends_with("fn "))
+            .map(|(at, call)| {
+                let (before, words) = loader[at + call.len()..]
+                    .split_once("format_args!(")
+                    .expect("a refusal's words");
+                // Another statement in between would mean that they are not this call's.
+                assert!(!before.contains(';'), "a refusal without words: {before}");
+                let words = words.trim_start().strip_prefix('"').expect("a literal");
+                words.split_once('"').expect("the literal's end").0
+            })
+            .collect()
+    }
+
+    /// TASKS item 428: every refusal of the loader has rows in both start files, by its own words, and each word that they
+    /// look for is one of the loader's. A refusal more or less fails here, so somebody decides which rows it gets; and so
+    /// does a changed beginning, which would send its refusal to the rows for all others without anybody noticing.
+    #[test]
+    fn every_refusal_of_the_loader_has_rows() {
+        use alpha_package::launcher::{
+            BAD_KERNEL_FILE, NO_KERNEL_FILE, NO_NX, NOT_ALLOCATED, NOT_READ,
+        };
+        let loader = source("boot/uefi/src/main.rs");
+        // Nothing but `fail` makes a refusal there.
+        assert_eq!(loader.matches("Refusal::write(").count(), 1);
+        let rejected = STOP_REJECTED.trim_start_matches(LOADER_PREFIX);
+        // The words of the processor below the baseline are `baseline.rs`'s, whose end is a stop line. Of the lines that
+        // begin as `NOT_READ`, the one with the firmware's word for memory has its rows, and any other those of all others.
+        let marks = [
+            ("{below}", 1),
+            (NO_NX, 1),
+            (NOT_ALLOCATED, 6),
+            (NOT_READ, 1),
+            (rejected, 1),
+            (NO_KERNEL_FILE, 1),
+            (BAD_KERNEL_FILE, 1),
+        ];
+        let all = refusals(&loader);
+        for (mark, many) in marks {
+            let found = all.iter().filter(|words| words.starts_with(mark)).count();
+            assert_eq!(found, many, "{mark}");
+        }
+        let others: Vec<&str> = all
+            .iter()
+            .copied()
+            .filter(|words| !marks.iter().any(|(mark, _)| words.starts_with(mark)))
+            .collect();
+        assert_eq!((all.len(), others.len()), (35, 23), "{others:#?}");
+        // The control: one refusal more is found, with its words.
+        let planted = loader.replacen(
+            "        fail(\n",
+            "        fail(out, Status::LOAD_ERROR, format_args!(\"one more: {e}\"));\n        fail(\n",
+            1,
+        );
+        assert_ne!(planted, loader);
+        let all = refusals(&planted);
+        assert_eq!(all.len(), 36);
+        assert!(all.contains(&"one more: {e}"));
+    }
+
+    /// TASKS item 428: what the start files know the loader's closing lines by. Each mark is in one of the lines that the
+    /// loader has for its ending, and in none that only a build for a real computer writes; and the loader's first word is
+    /// in none of them, so its last own line is the reason.
+    #[test]
+    fn the_loader_s_closing_lines_are_known_by_what_only_they_say() {
+        use alpha_package::launcher::LOADER_CLOSED;
+        let ending = source("boot/uefi/src/ending.rs");
+        let (code, _) = ending.split_once("\n#[cfg(test)]").expect("its tests");
+        let lines: Vec<&str> = code
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("\"This start has stopped"))
+            .collect();
+        assert_eq!(lines.len(), 5, "{lines:#?}");
+        for (mark, whole) in LOADER_CLOSED.into_iter().zip([
+            "\"This start has stopped, for the reason above. Nothing more will happen here.\",",
+            "\"This start has stopped, for the reason above. The firmware's own lines follow.\";",
+        ]) {
+            let found: Vec<&str> = lines
+                .iter()
+                .copied()
+                .filter(|line| line.contains(mark))
+                .collect();
+            assert_eq!(found, [whole], "{mark}");
+        }
+        assert!(!lines.iter().any(|line| line.contains(LOADER_PREFIX)));
+        assert!(alpha::LOADER_CLOSING[0].ends_with(LOADER_CLOSED[0]));
+    }
+
     /// TASKS item 338, the Founder session's condition: the frame allocator's two refusals are the stop lines, and its
     /// constructor returns no other. A new error of the allocator does not build here until it is placed below, and
     /// one that the constructor returns fails here until it has a stop line.
@@ -986,13 +1079,14 @@ mod tests {
     /// The values that stand in the start files' rows, and how many characters each has at most: a version of QEMU's, a
     /// number of bytes or of a process, a figure of memory, the keys that give the mouse back, and a line of the
     /// record's, which both files cut and `start.sh` has with its two spaces.
-    const LONGEST: [(&str, usize); 15] = [
+    const LONGEST: [(&str, usize); 16] = [
         ("$version", 7),
         ("%version%", 7),
         ("$length", 10),
         ("%length%", 10),
         ("$left", 10),
         ("$other", 10),
+        ("$machine", 10),
         ("$given", 4),
         ("%given%", 4),
         ("${figures% *}", 4),
@@ -1272,12 +1366,16 @@ mod tests {
     }
 
     /// TASKS item 338: every boot fails on each stop line, so no start that passes has one, and each is a word that
-    /// both start files take inside quotation marks.
+    /// both start files take inside quotation marks. The loader's closing lines are the one exception (TASKS item 428):
+    /// it writes them only under a refusal, in place of starting the system, so a boot that must start the system fails
+    /// without them, on the markers that never come.
     #[test]
     fn every_boot_fails_on_each_stop_line() {
+        use alpha_package::launcher::{BAD_KERNEL_FILE, LOADER_CLOSED, NO_KERNEL_FILE, NO_NX};
         let failures = crate::boot_failures();
         for line in STOPS.all() {
-            assert!(failures.contains(&line), "{line}");
+            let fails = failures.contains(&line);
+            assert_ne!(fails, LOADER_CLOSED.contains(&line), "{line}");
             assert!(
                 !line.contains(['\'', '"', '%', '!', '^']) && line.is_ascii(),
                 "{line}"
@@ -1287,6 +1385,9 @@ mod tests {
             STOPS.exception_named,
             STOPS.kernel_prefix,
             STOPS.loader_prefix,
+            NO_NX,
+            NO_KERNEL_FILE,
+            BAD_KERNEL_FILE,
         ] {
             assert!(
                 !line.contains(['\'', '"', '%', '!', '^']) && line.is_ascii(),

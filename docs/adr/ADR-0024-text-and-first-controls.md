@@ -131,7 +131,7 @@ Every text that a program gives to a control, a name included, is one record:
       - **13 format characters are visible and get no sign:** U+0600 to U+0605, U+06DD, U+070F, U+0890, U+0891, U+08E2, U+110BD and U+110CD. They stand with numbers or words in Arabic, Syriac and Kaithi. The head of `DerivedCoreProperties.txt` (version 18.0.0) leaves out such format characters because they "should be visible". The tool that writes the list names them by number, and stops unless two of Unicode's files give the same 13. So no later version takes a sign away without a decision.
       - **Characters that look blank and are in no group of the list** need no line in it. By T9 an empty drawing is a box, except for a space and for what the engine itself leaves undrawn. So the empty Braille pattern U+2800 is a box wherever the font draws it empty.
     - **What a sign is, and which characters keep their power. Note of 2026-12-24 (TASKS item 441; decided by the Founder session, owner items 440 and 615, after the Chief Security Architect, an AI session, had read the plan).**
-      - **One sign stands for one hidden character.** For the rules on letters and lines it stands there as U+FFFD does. By itself it is one letter: the cursor goes over it, and Backspace removes that character alone. Two things make a longer letter of it, as of any other: an accent or another mark after it stands on it, and a character that reaches over the next one, such as the 13 above, takes it into its own letter (UAX #29, rule GB9b). The sign is still drawn, and Backspace then removes the whole letter. No other letter before it joins with it. The text keeps its bytes (c).
+      - **One sign stands for one hidden character.** For the rules on letters and lines it stands there as U+FFFD does. By itself it is one letter: the cursor goes over it, and Backspace removes that character alone. Two things make a longer letter of it, as of any other: an accent or another mark after it stands on it, and a character that reaches over the next one, such as the 13 above, takes it into its own letter (UAX #29, rule GB9b). The sign is still drawn, and Backspace then removes the whole letter. No other letter before it joins with it. The text keeps its bytes (c). (Since 2026-12-24 there are two exceptions, both in T9's notes of that day: a letter that is too long or too wide, and a letter with a sign that can't be drawn whole.)
       - **Only a line feed can end a line, and only in a field of many lines.** Everywhere else it is a sign. Every other control character always is one, a tab and a carriage return too. So are U+2028 and U+2029. A name cannot steer its line breaks with a character that nobody sees.
       - **A text of which nothing more is said comes from outside, and no character in it ends a line.** It still wraps where it is too long. Only a field of many lines asks for the other kind, by its name. The calls that show no signs can't be reached from outside the engine.
       - **A program's own words** hold no control character: `own!` does not build with one. The engine has no kind of its own for them until the first other language, so they get the same careful treatment.
@@ -144,6 +144,9 @@ Every text that a program gives to a control, a name included, is one record:
       - ordinary spaces that push a name's end out of sight, as in `photo.jpg`, 200 spaces and `.program`;
       - two names that differ in one space at the end alone;
       - a name whose last character reaches over its right-hand edge. An Arabic number sign there would take the program's own "?" behind it into its letter (UAX #29, rule GB9b). "Nothing joins across the edge" covers it, and the test needs both edges.
+    - **Note of 2026-12-24 to T3 (TASKS item 445; decided by the Founder session, owner items 440 and 615, in the words of the Chief Security Architect, an AI session).** Two more things in the same list:
+      - a name in which a sign stands for a whole letter, or in which letters are boxes, because of a limit or because the font has no drawing for them (T9). Such a name isn't shown whole, so a question that deletes something or gives a right needs another way to say which one it means. An Arabic number sign takes the next character into its letter (UAX #29, rule GB9b), so a letter that everybody could read may be inside that sign.
+      - a name can hold a character that looks like the sign or like the box, such as U+25A0 or U+25A1, where a font draws them. The release's Noto Sans Regular has neither.
   - **What the mark does not do:** it protects an honest program from a hostile text. It does not protect a person from a program that lies in its own window.
 
 ### T4. The path from a text to pixels
@@ -181,6 +184,7 @@ One engine, one order. The right-hand column is what must hold from the first li
 **What holds for every step:**
 
 - **What Alpha 2 cannot do, it says.** For a text in Arabic it gives boxes, and an answer that so many letters could not be drawn. It never shows Arabic letters unjoined or in the wrong order as if that were right.
+  - *Note of 2026-12-24 (TASKS item 445; decided by the Founder session, owner items 440 and 615):* this holds for every writing whose letters join, change places or run from right to left, Hindi and Telugu among them. The release's Noto Sans Regular has no letters of such a writing, so they are boxes. A test with the font fails if that changes. A font that has them comes into a release only together with the rules that set them. The answer on how many letters could not be drawn comes with the first text from outside, because part of it is known only when a letter's outline is read. Until then a control shows only the release's own words and what its keyboard layouts can type, and a test holds that the font has a drawing for each of those letters.
 - **Whole numbers only, no fractions of the processor's own kind.** The same text then gives the same pixels on every computer, so a picture made on the development computer can be compared bit for bit with the one on QEMU's screen. The renderer's first frame is already checked so (ADR-0021, U3).
 - **Shades of grey only.** Coloured edges, which some systems use to sharpen letters, depend on the order of colours inside the screen's pixels, which nothing here can read.
 - **One version of Unicode's data,** 18.0.0, announced on 2026-09-16, in tables that a host tool writes from Unicode's files, each file named by its SHA-256. The engine asks the compiler's own tables for nothing, so a new compiler cannot change where a line breaks. Each version can change where a line or a letter ends: 18.0 changed rules for both.
@@ -214,6 +218,8 @@ The Chief Researcher read them on 2026-12-22. This is not legal advice, and no l
 - **(a) A position is a byte place in the text and a side.** The place is always at the edge of a letter. The side says whether it belongs to the letter before or the letter after. Two cases need it: the end of a line that wrapped, and the seam between Latin and Arabic words, where one place in the text is two places on the screen. Leaving the side out is invisible in English on one line, and adding it later would change every program that keeps a cursor.
 - **(b) Bytes, not letters or characters.** What counts as one letter changes between versions of Unicode, so a count of letters saved today could point elsewhere after an update. A byte place cannot move while the text is the same. A place inside a letter is moved to its start. `editbuffer.rs` counts characters today, so it changes when it moves out of the kernel.
 - **(c) What Backspace removes is one function of the engine.** It takes one whole letter, as `AFTER_THE_ALPHA.md` says. Whether a person who writes Hindi or Telugu expects the last sign alone to go is asked of them when those languages are built (A). The answer changes that function and no control.
+
+**Note of 2026-12-24 to T5, on "Move", the call that moves a position (TASKS item 445; decided by the Founder session, owner items 440 and 615).** Alpha 2 doesn't have this call at all, by a word or in any other way, since no control in it moves its cursor: the field takes and removes words at its end alone. The call comes with the first control that moves the cursor, and "by a word" answers "not supported" there for as long as words aren't built.
 
 ### T6. A control is a node first, and a picture second (question 3)
 
@@ -294,6 +300,12 @@ Each figure is a hypothesis, set before anything is measured (§53), and each is
 
 **Nothing is drawn outside a control's box,** however many marks a letter carries. So a text cannot paint over the control beside it.
 
+**Note of 2026-12-24 to T9 (TASKS item 445; decided by the Founder session, owner items 440 and 615). Where a line is cut.**
+
+- **Above and below, each line is cut to its own height.** So a pile of accents can't paint over the line before it in the same control. The height comes from the font, rounded up to a whole unit, and it is the same for every line of one size.
+- **Sideways, a line is cut to the inner edge of its control's box,** and not where its words begin and end. Some letters reach a little past their own place, and the control leaves room for that on both sides.
+- **A test with the release's font holds** that no letter which the release's keyboard layouts can type, and no text of its own controls, loses anything at any of the four sides, at every size and scale that the release offers. When a language comes whose letters don't fit, that test fails, and the question is asked again.
+
 **Note of 2026-12-23 to T9 (TASKS item 442; decided by the Founder session, owner items 440 and 615; the code comes with TASKS item 442).** Each figure is a hypothesis, as T9's others are.
 
 | What | Limit | Past it |
@@ -326,6 +338,44 @@ The last two rows take the place of T9's row "Work in one call". It said that a 
 - **Rules of the font that are left out, for Alpha 2:** OpenType numbers its kinds of rules for placing from 1 to 9. The reader uses pairs (2), an accent on a letter (4) and an accent on an accent (6), also where a rule of kind 9 leads to one of them. It leaves out one drawing by itself (1), joined handwriting (3), an accent on joined letters (5), and the two kinds that look at the drawings around them (7 and 8). So the distance between some letters can differ from what the font's maker meant. No letter is lost by it. What it changes in the release's font is listed before the first release that is not an alpha.
 - **A program draws the lines in view, and no more.** How many steps one call of drawing may take is decided once the time for each kind of step has been measured. It follows from the slowest kind, and not from the average. That time comes from the development Mac, so for a PC it is a hypothesis. The first boot with letters in it measures there again.
 - **The test that comes with the font** draws each of its characters at 64 pixels, and none may be a box for lack of room. It also lays out the text that was found to take the most steps, and stays under the 32.
+
+**Note of 2026-12-24 to T9 (TASKS item 445; decided by the Founder session, owner items 440 and 615, in the words of the Chief Security Architect, an AI session). A letter that is too long or too wide.** It takes the place of T9's row "Characters shaped as one letter".
+
+| What | Limit | Past it |
+|---|---|---|
+| Characters in one letter | 64 | The whole letter is shown as one sign |
+| How wide one letter is | A whole line | The same |
+
+- **A letter that has more than 64 characters, or that is wider than a whole line, is shown as one sign.** Characters are counted on the text as it is shown. A whole line is the full width that the control gave, and not what is left of it: a letter that fits a whole line goes to the next one.
+- **It is the sign of T3 (d).** One sign stands for more than one character only here and in the note on what drawing may cost. A letter holds at most one hidden character, and that one gets no sign of its own here.
+- **No part of a sign lies outside its line.** In a line narrower than the sign, the sign is as narrow as the line.
+- **Nothing else changes.** The text keeps its bytes. The letter stays one letter for the cursor and for Backspace, and the places where a line may end stay the same.
+
+**Note of 2026-12-24 to T9 (TASKS item 445; decided by the Founder session, owner items 440 and 615). How a line stands when it is placed again.**
+
+- **A space to which the font gives no width is a box,** as any letter without a width is.
+- **A paragraph past its steps is marked in the record of each of its lines.** A line that is placed again for drawing, or to find the cursor, goes by that mark, and never by what it costs by itself.
+- **A line placed by itself stands as it stood in its paragraph,** but for its last letter. That holds for a font in which no pair rule moves the second of its two drawings. The test that comes with the release's font holds that it has none.
+- **A box that shows only when the outline is read,** for a drawing made of empty parts or a broken one, takes the place and the width of its letter.
+
+**Note of 2026-12-24 to T9 (TASKS item 445; decided by the Founder session, owner items 440 and 615; the code comes with the drawing step). What drawing may cost.** Each figure is a hypothesis, as T9's others are.
+
+| What | Limit | Past it |
+|---|---|---|
+| Drawing one letter, with its accents | 50,000 steps | The letter is a box |
+| Drawing one line | A fixed count of steps: at least twice what the most costly line takes that the release's own program can draw | The letters that are left in this line are boxes |
+| The picture of one letter | 192 by 128 pixels | A letter that is wider is a box. What lies above or below its line is cut there, and needs no room |
+
+- **The limits guard against a drawing that costs too much, and never against a full page.** No letter of the release's font that its keyboard layouts can type, and none in the words of its own controls, ever becomes a box because of them. A host test holds that, over every size, every scale and every width of the screen that the release offers. Another holds that each character of the font, by itself, is drawn within the first and the third limit at 64 pixels.
+- **The most costly line is worked out, and not looked for by trying:** from the steps and the least width of each letter that can be typed.
+- **Each line counts by itself.** So what a line shows depends on that line alone, and never on what else was drawn with it.
+- **In a line with more than one part (T3 (d)), each part counts by itself.** So a name that costs much can't turn the program's own words beside it into boxes, nor another name. It is built with the first text that has a part from outside. Alpha 2 has none beside its own words.
+- **A letter is drawn whole, or it is a box.** If one of its drawings can't be drawn, the box takes the place and the width of the whole letter. If the letter holds a sign, wherever it stands in it, the whole letter is shown as one sign and not as a box. It stands at the letter's place, as wide as every sign, and the rest of the letter's width stays empty, so the letters after it stand where they stood. A character that the font lacks isn't such a case: it has had a box of its own since the line was laid out. So a letter of 64 characters or fewer can still be a box, because of the first limit.
+- **All drawings of a letter are filled in one go.** What lies over each other counts once, in any order, and never darker than full. That is right only for a font in which all winding numbers that aren't 0, in all drawings with their parts put together, have the same sign, and the test that comes with the release's font holds that. Before anything is drawn with a font that isn't the release's own (T2 (c)), this is decided again. The limit of 65,536 straight lines and the room for 10,000 crossings, which the notes of 2026-12-23 and 2026-12-24 set, then count for the whole letter. Of those 10,000 places, 16 go to each row of pixels.
+- **The picture is only as large as what is drawn in it,** up to 192 by 128 pixels: each pixel and each row of it costs steps, also an empty one.
+- **Smoothness isn't kept with boxes.** If a picture takes too long, the program draws whole lines and goes on in its next turn, or drawn letters are kept.
+- **If drawn letters are kept,** the store belongs to one program and is never shared, and a field for a secret doesn't use it. A kept letter counts as many steps as it did when it was drawn. So nothing looks different because of what was typed before.
+- **What one letter took is told by no call.** A count of steps is given for a whole picture at most, and no program that a release carries prints or passes on a count for words that somebody typed.
 
 ### T10. One thin layer between a control and the screen (question 4)
 
@@ -486,9 +536,11 @@ The attackers are whoever made a font, whoever made a text, and a program that w
 | A file's name uses hidden or direction-changing characters to look like something else | Every part counts as from outside unless the program says otherwise (T3 (d)), so a program that forgets is still safe. Nothing joins across the edge, and the mark ends at the program's edge | X6 |
 | A text makes itself expensive, so that its careful treatment is switched off | The treatment comes first, is not counted, and every fallback keeps it (T9) | X5 and X6 together |
 | Look-alike letters, such as a Cyrillic letter that looks like a Latin one | **Accepted by name, with an end:** until the first screen that asks a person to choose between two names, or to give a right to one. It is decided before that screen: accounts, file names, or who made a program. The two joining characters of Hindi and Telugu belong to it, since two names can differ in one of them alone | None |
+| A letter with a pile of characters, or one too wide for its line, hides what is in it | The whole letter is one sign (T9). A letter of up to 64 characters is drawn as it comes, or it is one box, or one sign if it holds one, where it costs too much to draw or is too wide for its picture (T9). Its accents can lie exactly on each other, or be cut at the line's edge, and a box or a sign tells nothing of what is in it. So two names that differ can look the same: **accepted by name,** until the first screen that shows a name from outside | X5 and X6 |
+| A name costs so much to draw that other words in its line become boxes, for example the program's own question | Each part of a line counts by itself (T9) | X5, with the first text that has a part from outside |
 | A pile of marks paints over the control beside it | Drawing is cut to the box (T9) | X9 |
 | A text without a break, or a very long one, stops the program | T9 | X5 |
-| Words that were typed reach the record, a crash report or another program | The program has no right that could carry them (T12). No type that holds typed words can be printed for debugging. What the kernel itself may write is the amendment's to ADR-0021 | X12, and the amendment's tests |
+| Words that were typed reach the record, a crash report or another program | The program has no right that could carry them (T12). No type that holds typed words can be printed for debugging. **Since 2026-12-24 (TASKS items 441 and 442; decided by the Founder session, owner items 440 and 615, in the words of the Chief Security Architect, an AI session):** every type, in whatever crate, that keeps a `Rect`, a `Place` or a `Length` of one letter, or the cursor's place, prints its name alone. `Layer::show` can be given such a `Rect`, and so can whoever implements `Layer`. What the kernel itself may write is the amendment's to ADR-0021 | X12, and the amendment's tests |
 | Typed words outlive the program: in its memory, on the screen, or in the queue of keys | The amendment to ADR-0021 | The amendment's |
 | Keys can be guessed from the time between them | Alpha 2: no other program runs. Afterwards it is EX17's in the system's threat model, before any prompt for a secret exists | EX17's |
 | The tester's own system writes QEMU's memory to its disk | **Accepted already, under AC1** of the system's threat model, which trusts whoever runs the virtual machine. The condition is the line on the program's screen that says never to type a password | None |

@@ -35,6 +35,7 @@ type Distance = (i32, i32, i32);
 
 pub(super) struct StandIn {
     drawings: Vec<(char, Glyph)>,
+    pub(super) measures: Measures,
     /// Widths that a test has changed.
     pub(super) widths: Vec<(char, u16)>,
     pub(super) lacks: Vec<char>,
@@ -71,6 +72,12 @@ impl StandIn {
                 .chars()
                 .map(|character| (character, drawing(character)))
                 .collect(),
+            measures: Measures {
+                units: 1_000,
+                above: 900,
+                below: 250,
+                gap: 40,
+            },
             widths: Vec::new(),
             lacks: Vec::new(),
             empty: Vec::new(),
@@ -171,12 +178,7 @@ impl StandIn {
 
 impl Face for &StandIn {
     fn measures(&self) -> Measures {
-        Measures {
-            units: 1_000,
-            above: 900,
-            below: 250,
-            gap: 40,
-        }
+        self.measures
     }
 
     fn drawing(&self, character: char) -> Option<Glyph> {

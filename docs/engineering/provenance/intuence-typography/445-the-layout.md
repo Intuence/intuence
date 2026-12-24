@@ -13,9 +13,10 @@
 - **Toolchain requirements:** unchanged
 - **Code review:** no person has reviewed it. Chief Architects, an AI session: read the whole draft
   before its first run, and each change after that, 2026-12-24. The Founder session, also an AI
-  session: read the test that failed and its correction, and decided the plan's new words
+  session: read the code, all tests and the ends of the first two runs' logs, decided the plan's new
+  words for the test that failed, and asked for the test that came last
 - **Licensing status:** unchanged
-- **Test evidence:** two runs that passed, on a Mac, 2026-12-24. The first, 16:08Z to 16:32Z: all 76
+- **Test evidence:** three runs that passed, on a Mac, 2026-12-24. The first, 16:08Z to 16:32Z: all 76
   host tests passed, 29 of them the layout's own, and so did the 5 tests of the fuzz target
   `text_engine`. Clippy passed on the host and for `x86_64-unknown-none`, with warnings as errors.
   All 119 planted faults for this crate were caught, each by the tests named for it beforehand, and
@@ -23,8 +24,10 @@
   was asked for. Outside it calls three functions of `intuence-font`, and `memcpy`,
   `Formatter::write_str` and the check for UTF-8, and nothing else. Five planted calls of other kinds
   were each named. The second, 16:32Z to 16:33Z, came after a change to one comment: the same tests
-  and Clippy again, and two faults, one of them new. Two runs before these stopped: one at a line
-  that didn't compile, one at the test that the narrative tells of
+  and Clippy again, and two faults, one of them new. The third, 16:56Z to 16:57Z, came with one more
+  test, for a font with a measure below 0: all 77 host tests and Clippy again, and two faults, one
+  of them new. Two runs before these stopped: one at a line that didn't compile, one at the test
+  that the narrative tells of
 - **Known external firmware/data dependencies:** unchanged
 - **Open-source references consulted (§3):** none
 
@@ -55,6 +58,11 @@ an accent, what makes one letter, or where an accent stands on its letter. But i
 rules for pairs, since a rule that passes over accents then passes over all of them. So its lines can
 be wider and can break elsewhere. The code stayed as it was, and the Founder session changed the plan
 under owner items 440 and 615. The test compares such a font with one that has no pairs.
+
+**One rule had no test at first.** The font's reader doesn't check the signs of the three measures
+that make a line's height, and the layout counts one that is below 0 as 0. No test held that, since
+no test could change the stand-in's measures. Now one test sets each of the three below 0 in turn,
+and then all three. With the rule taken out it fails, and it is the only one that does.
 
 **Two small functions are not in the compiled library:** `Layout::new` and how a `Room` prints
 itself. Both depend on how many places the program gives, so the compiler makes them in the program.

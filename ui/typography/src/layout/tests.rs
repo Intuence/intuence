@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use intuence_font::Measures;
 use made_fonts::Made;
 
 use super::*;
@@ -851,6 +852,29 @@ fn a_lines_height_is_a_whole_number_of_units() {
         assert_eq!(setter.line_height(size), units * 64, "{size}");
     }
     assert_eq!(setter.line_height(i32::MAX), i32::MAX);
+}
+
+/// A wrong font can give a measure below 0, and the reader doesn't check that. Such a measure counts
+/// as 0, so it takes nothing away from the other two.
+#[test]
+fn a_measure_below_0_counts_as_0() {
+    for (above, below, gap, units) in [
+        // For letters of 16 the rest makes 4.64 units, 15.04 and 18.4.
+        (-900, 250, 40, 5),
+        (900, -250, 40, 16),
+        (900, 250, -40, 19),
+        (i32::MIN, i32::MIN, i32::MIN, 0),
+    ] {
+        let mut font = StandIn::new();
+        font.measures = Measures {
+            above,
+            below,
+            gap,
+            ..font.measures
+        };
+        let height = Setter::new(&font, &mut []).line_height(16 * 64);
+        assert_eq!(height, units * 64, "{above}, {below}, {gap}");
+    }
 }
 
 /// A font as the reader gives it: what each line's record says, and its pieces.

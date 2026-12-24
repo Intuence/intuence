@@ -14,8 +14,15 @@
 - **Source dependencies:** `core` alone
 - **Toolchain requirements:** unchanged
 - **Code review:** the coordinating session's, one AI review, by reading: the first draft whole. It
-  found one fault in a test's made-up data, which was mended before the first run. No person has
-  reviewed it
+  found one fault in a test's made-up data, which was mended before the first run. The Chief
+  Security Architect's, also an AI session: it set three conditions on the plan, and then read this
+  step's code and tests, and the first step's change to what the types print. With a program of its
+  own it worked out the list of hidden characters and the accents from Unicode's files, and both
+  came out the same. It ran none of this code. While it answered the plan, it had also read
+  `lib.rs`, `chars.rs`, `letters.rs` and `lines.rs` of the first step. The Founder session's, also
+  an AI session: the whole change, by reading. With a small program of its own it worked the list
+  out from the commit's copies of Unicode's files, and got the same 22 ranges and 4,276 code points.
+  No person has reviewed it
 - **Licensing status:** (MIT OR Apache-2.0) AND Unicode-3.0, for the data in the written tables
 - **Test evidence:** two runs on a Mac, 2026-12-24, both on the files as they land, to the byte.
   Together they make up the 152 planted faults of this step in its three crates. The first,
@@ -45,5 +52,8 @@ and before it a character that reaches over the next one (rule GB9b), such as an
 One Backspace takes the whole letter. The plan's second version said that no letter before a sign
 joins with it. That was wrong for the second case, and the plan was mended before the code was run.
 
-The list of hidden characters is asked whole for every character. So what a text holds doesn't
-change what it costs, and a test counts it.
+The list of hidden characters is asked whole for every character. So no character costs more than
+another, and a test counts it.
+
+No fuzz target reads this crate yet. It comes next, on these calls and with both kinds of words
+(ADR-0024 X4), and before a control uses the engine.

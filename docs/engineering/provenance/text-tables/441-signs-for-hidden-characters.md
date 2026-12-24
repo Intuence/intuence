@@ -10,8 +10,12 @@
 - **Source dependencies:** as before
 - **Toolchain requirements:** unchanged; the host only
 - **Code review:** the coordinating session's, one AI review, by reading: the first draft whole. It
-  found one fault in a test's made-up data, which was mended before the first run. No person has
-  reviewed it
+  found one fault in a test's made-up data, which was mended before the first run. The Chief
+  Security Architect's, also an AI session: `src/hidden.rs` whole and the two changes, by reading.
+  With a program of its own it worked out the list and the accents from the same files, and both
+  came out the same. The Founder session's, also an AI session: the whole change, by reading. With a
+  small program of its own it worked the list out from the commit's copies of Unicode's files, and
+  got the same 22 ranges and 4,276 code points. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** two runs on a Mac, 2026-12-24, both on the files as they land, to the byte. The
   first, 04:08:18Z to 04:35:56Z, had every test, and 21 planted faults in the tool. All 20 host

@@ -6,9 +6,9 @@
 - **Architecture decision:** ADR-0024 T1, T4 step 9, and T9 with its note of 2026-12-23.
 - **Source dependencies:** none.
 - **Toolchain requirements:** Rust 1.100.1, edition 2024; the host and `x86_64-unknown-none`; `no_std` outside its tests.
-- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 6. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests and controls, and draft 6's difference. No person has reviewed it.
+- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 9; drafts 7 and 9 didn't change this crate. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests and controls, draft 6's difference, and every difference from draft 7 to draft 9. No person has reviewed it.
 - **Licensing status:** MIT OR Apache-2.0, new code.
-- **Test evidence:** 15 host tests, with 56 controls, two Kani proofs, and the fuzz target `outline`.
+- **Test evidence:** 16 host tests, with 57 controls, two Kani proofs, and the fuzz target `outline`.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none. No renderer's code was opened.
 
@@ -22,11 +22,13 @@ One test compares it with a slow second way of filling that shares no code with 
 - **Measured with the release's font,** once it is here: the most crossings on one line that any of its letters has, at the sizes that are drawn.
 - **Looked at again** on the day when another font than the release's can be opened.
 
-What the crate asks for outside itself is looked at as `intuence-font`'s entry of TASKS item 442 says, also in the two public functions, `room` and `Scale::new`, that are only built where they are used. The look of 2026-12-23 found that it asks for `memset` alone.
+What the crate asks for outside itself is looked at as `intuence-font`'s entry of TASKS item 442 says, also in the two public functions, `room` and `Scale::new`, that are only built where they are used. The look of 2026-12-24 found that it asks for `memset` alone.
+
+**Room for a crossing, with nothing in it yet.** `Crossing::EMPTY` is all zeros, so that a program's static of crossings takes no room in its file. `intuence-font`'s entry of TASKS item 442 says how that was looked at, and what the look doesn't show. A static of empty crossings had no byte in this library's own object file either.
 
 **What ran,** in the turn that `intuence-font`'s entry of TASKS item 442 names:
-- **The tests:** all 15 passed, and each passed alone on the unchanged copy.
-- **The controls:** each of the 56 was caught by the test named for it, with the words named for it.
-- **The proofs:** `a_span_adds_its_own_length` passed in 3.1 s and `a_shade_follows_its_cover` in 0.6 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones.
-- **The fuzzer:** `outline` ran 207,644 inputs in 61 s from 12 seeds, and found nothing. That is a short run and no more.
+- **The tests:** all 16 passed, and each passed alone on the unchanged copy.
+- **The controls:** each of the 57 was caught by the test named for it, with the words named for it.
+- **The proofs:** `a_span_adds_its_own_length` passed in 3.2 s and `a_shade_follows_its_cover` in 0.6 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones.
+- **The fuzzer:** `outline` ran 202,041 inputs in 61 s from 12 seeds, and found nothing. That is a short run and no more.
 - **For `x86_64-unknown-none`:** the library was built and its object file read. No test has run on that target.

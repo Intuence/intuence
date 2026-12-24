@@ -6,7 +6,7 @@
 - **Architecture decision:** ADR-0024 X3 and X4.
 - **Source dependencies:** none.
 - **Toolchain requirements:** Rust 1.100.1, edition 2024, the host.
-- **Code review:** the coordinating session's, one AI review, by reading, with drafts 3 to 5; drafts 6 and 7 don't change the crate. No person has reviewed it.
+- **Code review:** the coordinating session's, one AI review, by reading, with drafts 3 to 5; drafts 6 to 9 don't change the crate. No person has reviewed it.
 - **Licensing status:** MIT OR Apache-2.0, new code.
 - **Test evidence:** the tests of `intuence-font` and of the fuzz harness's module `font`, whose fonts it writes. It has no tests of its own.
 - **Known external firmware/data dependencies:** none. No drawing of a real font is in it.

@@ -15,7 +15,7 @@ use crate::tables::lines::{
 };
 
 /// A character and the marks on it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 struct Unit {
     start: usize,
     class: u8,
@@ -26,7 +26,7 @@ struct Unit {
 }
 
 /// The units of a text.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 struct Units<'a> {
     characters: Characters<'a>,
     /// The first character of the next unit, if it has been read, and its value.
@@ -75,7 +75,7 @@ impl Iterator for Units<'_> {
 }
 
 /// How far the units before a place match a number (rule LB25).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Number {
     #[default]
     No,
@@ -101,7 +101,7 @@ enum Number {
 ///
 /// Forward, a rule sees the unit after the place and at most two behind that one. They are kept as
 /// well ([`Places`]), and so nothing is read twice.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 struct Past {
     last: Option<Unit>,
     before_last: Option<Unit>,
@@ -342,7 +342,7 @@ impl Past {
 }
 
 /// Every place the annex's rules give, in order. The last is the text's end (rule LB3).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(super) struct Places<'a> {
     units: Units<'a>,
     past: Past,

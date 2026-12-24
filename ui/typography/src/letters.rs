@@ -2,6 +2,7 @@
 //! 18.0.0), section 3.1.1. A letter is the unit for the cursor, for deleting and for selecting
 //! (ADR-0024 T4 and T5).
 
+use core::fmt;
 use core::iter::FusedIterator;
 use core::ops::Range;
 
@@ -15,7 +16,7 @@ use crate::tables::letters::{
 use crate::{TooLong, within_limit};
 
 /// How far the text before a place matches the start of a joined emoji (rule GB11).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Emoji {
     #[default]
     No,
@@ -34,7 +35,7 @@ enum Emoji {
 /// | GB9c | whether a sign that joins consonants came, with only marks after it | `linked` |
 /// | GB11 | whether an emoji came, with only marks and then a joiner after it | `emoji` |
 /// | GB12, GB13 | whether the flag halves in a row are an odd number | `odd_flag` |
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 struct Past {
     /// The last character's Grapheme_Cluster_Break; `None` at the text's start.
     last: Option<u8>,
@@ -102,12 +103,20 @@ impl Past {
 }
 
 /// The letters of a text, each as its range of bytes. See [`letters`].
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Letters<'a> {
     characters: Characters<'a>,
     past: Past,
     /// The first character of the next letter, if it has been read, and its value.
     held: Option<(Placed, u8)>,
+}
+
+/// Its name alone (ADR-0024, its threats). What the rules keep of a character can tell which one it
+/// was: a line feed, for example, has a value of its own.
+impl fmt::Debug for Letters<'_> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Letters { .. }")
+    }
 }
 
 impl<'a> Letters<'a> {

@@ -1,13 +1,22 @@
 //! The characters of a text, each with its place in the bytes.
 
+use core::fmt;
 use core::str::{Chars, from_utf8};
 
 /// One character, and the bytes `start..end` it was read from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Placed {
     pub(crate) start: usize,
     pub(crate) end: usize,
     pub(crate) character: char,
+}
+
+/// Its name alone: somebody may have typed the character (ADR-0024, its threats). So whatever holds
+/// one can't print it either.
+impl fmt::Debug for Placed {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Placed { .. }")
+    }
 }
 
 /// Every character of `text`, in order.
@@ -33,7 +42,7 @@ pub(crate) fn characters(text: &[u8]) -> Characters<'_> {
 }
 
 /// See [`characters`].
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Characters<'a> {
     /// What no look at the bytes has reached yet.
     rest: &'a [u8],
@@ -42,6 +51,13 @@ pub(crate) struct Characters<'a> {
     /// The length of the bad piece after it; 0 if there is none.
     bad: usize,
     place: usize,
+}
+
+/// Its name alone, as for [`Placed`]: it holds the rest of the text.
+impl fmt::Debug for Characters<'_> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Characters { .. }")
+    }
 }
 
 impl Characters<'_> {

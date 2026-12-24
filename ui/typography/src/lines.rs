@@ -8,6 +8,7 @@
 //! Thai, Lao, Khmer and similar scripts need a list of words to find their breaks. There is none
 //! here, so rule LB1 treats their letters as any others: their lines break at spaces only.
 
+use core::fmt;
 use core::iter::FusedIterator;
 
 use crate::letters::Letters;
@@ -25,12 +26,20 @@ pub enum LineEnd {
 }
 
 /// The places where a line of a text can end. See [`line_places`].
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LinePlaces<'a> {
     rules: rules::Places<'a>,
     letters: Letters<'a>,
     /// The end of the last letter that was read.
     edge: usize,
+}
+
+/// Its name alone, as for [`Letters`]: here the hyphen, the slash and the space have a class of
+/// their own.
+impl fmt::Debug for LinePlaces<'_> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("LinePlaces { .. }")
+    }
 }
 
 impl Iterator for LinePlaces<'_> {

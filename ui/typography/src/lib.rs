@@ -30,6 +30,9 @@
 //! call reads a text through one function, so a sign can stand there for a hidden character before
 //! any rule sees it. Until it is built, the calls stand in [`raw`], and no control uses them.
 //!
+//! **Nothing of a text can be printed for debugging** (ADR-0024, its threats), since somebody may
+//! have typed it. A type that could tell what is in one prints its name and no more.
+//!
 //! A plain library: no SDK interface, no `alloc`, no `unsafe`, no dependency, no global state, and
 //! nothing here depends on the kernel.
 #![cfg_attr(not(test), no_std)]
@@ -57,6 +60,8 @@ mod second_reading;
 #[cfg(test)]
 mod sequences;
 mod tables;
+#[cfg(test)]
+mod tests;
 #[cfg(test)]
 mod unicode_tests;
 

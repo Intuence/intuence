@@ -319,6 +319,15 @@ one release ([`src/typed_repeats.rs`](src/typed_repeats.rs)). Only the test twin
 kernel took the later presses for repeats. New presses in their place are a failure, and one press
 alone is "not run". No group runs these steps yet either.
 
+**The other steps of J5, J9 and J26 (d)** press keys and let them go ([`src/typed_rows.rs`](src/typed_rows.rs)).
+The tool knows a page by its pixels alone. So a page that has to come back is compared with the one
+that stood before: Backspace has to bring back the page without the letter. It reads no words of the
+program. Where the status line has to come, the row is for a person, and it names the pictures. In
+the starts of J26 (d) most keys must change nothing on the page, so the test twin has to show each
+one too. The start on a full page types 4,096 letters. That takes about three and a half minutes for
+the keys alone, so its start needs a longer time limit than the others. No group runs these steps yet
+either.
+
 ## The groups
 
 | Group | Tests |

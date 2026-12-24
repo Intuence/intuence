@@ -351,7 +351,7 @@ pub fn held_key(
             format!("its strip could not be read: {why}"),
         ),
     };
-    match both(in_the_package, on_the_twin) {
+    match both("second control line", in_the_package, on_the_twin) {
         (Outcome::Passed, words) if key == Repeated::PadDigit => (
             Outcome::ForAPerson,
             format!(
@@ -488,6 +488,8 @@ mod tests {
                 _ => Outcome::Passed,
             };
             assert_eq!(outcome, wanted, "{words}");
+            let line = "by QEMU's second control line, in the package: ";
+            assert!(words.starts_with(line), "{words}");
             for (went, wanted) in [
                 (Went::Ended, Outcome::Failed),
                 (Went::OtherLetters, Outcome::Failed),

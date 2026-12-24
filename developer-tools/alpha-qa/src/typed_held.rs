@@ -180,12 +180,16 @@ pub fn stuck_key(
             format!("its strip could not be read: {why}"),
         ),
     };
-    both(package, twin)
+    both("second control line", package, twin)
 }
 
-/// A row that the package's start and the twin's make together. It has passed only if both have, and failed if one
-/// of them has.
-pub(crate) fn both(package: (Outcome, String), twin: (Outcome, String)) -> (Outcome, String) {
+/// A row that the package's start and the twin's make together, with the keys sent through this `line` of QEMU's. It
+/// has passed only if both have, and failed if one of them has.
+pub(crate) fn both(
+    line: &str,
+    package: (Outcome, String),
+    twin: (Outcome, String),
+) -> (Outcome, String) {
     let outcome = match (package.0, twin.0) {
         (Outcome::Failed, _) | (_, Outcome::Failed) => Outcome::Failed,
         (Outcome::Passed, Outcome::Passed) => Outcome::Passed,
@@ -194,9 +198,7 @@ pub(crate) fn both(package: (Outcome, String), twin: (Outcome, String)) -> (Outc
     let (package, twin) = (package.1, twin.1);
     (
         outcome,
-        format!(
-            "by QEMU's second control line, in the package: {package}. On the test twin: {twin}"
-        ),
+        format!("by QEMU's {line}, in the package: {package}. On the test twin: {twin}"),
     )
 }
 
@@ -375,6 +377,8 @@ mod tests {
         assert_eq!(row(&GOOD), Outcome::Passed);
         let slower = Went::Ended(Duration::from_millis(7_500));
         let words = stuck_key(Stuck::Control, &slower, Ok(&GOOD)).1;
+        let line = "by QEMU's second control line, in the package: ";
+        assert!(words.starts_with(line), "{words}");
         for seconds in ["7.5", "5.0"] {
             let time = format!(" {seconds} s after Control was pressed. ");
             assert!(words.contains(&time), "{words}");

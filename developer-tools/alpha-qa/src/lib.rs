@@ -71,6 +71,8 @@ pub mod typed_numbers;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_repeats;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod typed_rows;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_search;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_settle;

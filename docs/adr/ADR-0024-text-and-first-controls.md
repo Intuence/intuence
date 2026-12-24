@@ -299,6 +299,20 @@ The last two rows take the place of T9's row "Work in one call". It said that a 
 
 **These rules hold a letter's place, and not what its drawing covers.** A font can still draw a letter outside its own width. Against a font that does so on purpose, only T2 (c) helps: a control takes the release's own fonts and no other. For the release's font, a test, which comes with the font, measures it once for every character that the engine can draw: how far each drawing reaches past its width and past the line's height, the narrowest width, and the most that any pair takes away. The figures stand in the test, so a new version of the font that changes them fails it.
 
+**Note of 2026-12-24 to T9 (TASKS item 442; decided by the Founder session, owner items 440 and 615, after the release's font was measured).** Each figure is a hypothesis, as T9's others are.
+
+| What | Limit | Past it |
+|---|---|---|
+| The size of a letter | 64 pixels to the em, after both of T8's scales | The size is refused when it is set, with an error of its own |
+| Work in one layout | 32 steps for each byte of the text | As the note of 2026-12-23 says: the letters stand side by side by their own widths |
+
+- **Why the size has a limit:** each place where an outline crosses a line of the filler takes room in the program's memory, and a larger letter has more of them. The program gives room for 10,000. Past a certain size some letters of a text would be boxes, and others would not. So the size is refused as a whole, before anything is drawn. With both scales at 200, a text of 16 units has just this size.
+- **A size is never made smaller in silence.** Before a person can change a scale (T8 (c)), the scale for everything gets a highest value, and this limit rises until the largest words of the release's own controls fit with both scales at their highest. A host test comes with that change: the largest size in those controls, times both highest values, is within the limit. Until then X10 takes 200 for one scale at a time where a heading is drawn. Both at 200 with a heading is the test of the refusal.
+- **What an accent is, in these rules:** a character of the category `Mn` or `Me` that is not hidden (Unicode's Default_Ignorable_Code_Point). A hidden character never reaches the font as an accent: it is shown as a sign or left undrawn, as T3 (d) says.
+- **Rules of the font that are left out, for Alpha 2:** OpenType numbers its kinds of rules for placing from 1 to 9. The reader uses pairs (2), an accent on a letter (4) and an accent on an accent (6), also where a rule of kind 9 leads to one of them. It leaves out one drawing by itself (1), joined handwriting (3), an accent on joined letters (5), and the two kinds that look at the drawings around them (7 and 8). So the distance between some letters can differ from what the font's maker meant. No letter is lost by it. What it changes in the release's font is listed before the first release that is not an alpha.
+- **A program draws the lines in view, and no more.** How many steps one call of drawing may take is decided once the time for each kind of step has been measured. It follows from the slowest kind, and not from the average. That time comes from the development Mac, so for a PC it is a hypothesis. The first boot with letters in it measures there again.
+- **The test that comes with the font** draws each of its characters at 64 pixels, and none may be a box for lack of room. It also lays out the text that was found to take the most steps, and stays under the 32.
+
 ### T10. One thin layer between a control and the screen (question 4)
 
 A control knows two things about the world, and nothing else: a **canvas** to draw on, in units, cut to its own box; and a **stream of events**, in order, each with its time.

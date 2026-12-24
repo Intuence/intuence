@@ -13,17 +13,17 @@ const TOO_FAR: Point = Point {
 pub struct Scale {
     steps: i64,
     units: i64,
-    origin: Point,
+    zero: Point,
 }
 
 impl Scale {
-    /// `units` of the outline become `steps` of a pixel, and the outline's origin goes to
-    /// `origin`. `None` if `units` is 0.
-    pub fn new(steps: u32, units: u32, origin: Point) -> Option<Self> {
+    /// `units` of the outline become `steps` of a pixel, and the outline's own zero point goes to
+    /// `zero`. `None` if `units` is 0.
+    pub fn new(steps: u32, units: u32, zero: Point) -> Option<Self> {
         (units != 0).then_some(Self {
             steps: steps.into(),
             units: units.into(),
-            origin,
+            zero,
         })
     }
 
@@ -40,8 +40,8 @@ impl Scale {
             nearest(i64::from(value).checked_mul(self.steps)?, self.units)
                 .and_then(|value| i32::try_from(value).ok())
         };
-        let x = scaled(x).and_then(|x| self.origin.x.checked_add(x));
-        let y = scaled(y).and_then(|y| self.origin.y.checked_sub(y));
+        let x = scaled(x).and_then(|x| self.zero.x.checked_add(x));
+        let y = scaled(y).and_then(|y| self.zero.y.checked_sub(y));
         x.zip(y).map_or(TOO_FAR, |(x, y)| Point { x, y })
     }
 }

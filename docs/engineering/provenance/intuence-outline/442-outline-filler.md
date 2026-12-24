@@ -29,6 +29,6 @@ What the crate asks for outside itself is looked at as `intuence-font`'s entry o
 **What ran,** in the turn that `intuence-font`'s entry of TASKS item 442 names:
 - **The tests:** all 16 passed, and each passed alone on the unchanged copy.
 - **The controls:** each of the 57 was caught by the test named for it, with the words named for it.
-- **The proofs:** `a_span_adds_its_own_length` passed in 3.2 s and `a_shade_follows_its_cover` in 0.6 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones.
+- **The proofs:** `a_span_adds_its_own_length` passed in 3.2 s and `a_shade_follows_its_cover` in 0.6 s, each with its build. With its function changed, each failed at the line named for it. The first is about rows of 4 pixels, and no longer ones. Since that turn a private field in `scale.rs` has another name, and `proofs.rs` has covers and a line that forbids unsafe code. The 16 tests ran again, and so did both proofs with their controls, through `cargo xtask kani`. The 57 controls did not.
 - **The fuzzer:** `outline` ran 202,041 inputs in 61 s from 12 seeds, and found nothing. That is a short run and no more.
 - **For `x86_64-unknown-none`:** the library was built and its object file read. No test has run on that target.

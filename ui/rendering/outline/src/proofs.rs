@@ -7,6 +7,11 @@
 //!
 //! What is not: rows of more than 4 pixels, the scaling, the crossings and the cutting of curves.
 //! They multiply and divide unknown numbers. The tests D2 and D3 are for them.
+//!
+//! **Covers:** a span of no length, one within a pixel, one from within the first pixel to within
+//! the last, and the whole row; more cover with the same shade, and with a higher one where neither
+//! is 0 or 255.
+#![forbid(unsafe_code)]
 
 use crate::{LINES, PIXEL, shade, span};
 
@@ -26,6 +31,18 @@ fn a_span_adds_its_own_length() {
         sum += i32::from(cover);
     }
     assert!(sum == to - from);
+    let end = PIXELS as i32 * PIXEL;
+    let starts_within = 0 < from && from < PIXEL;
+    kani::cover(from == to, "a span of no length");
+    kani::cover(
+        starts_within && from < to && to < PIXEL,
+        "a span within a pixel",
+    );
+    kani::cover(
+        starts_within && end - PIXEL < to && to < end,
+        "a span from within the first pixel to within the last",
+    );
+    kani::cover(from == 0 && to == end, "the whole row");
 }
 
 #[kani::proof]
@@ -36,4 +53,12 @@ fn a_shade_follows_its_cover() {
     kani::assume(less <= more && more <= all);
     assert!(shade(less) <= shade(more));
     assert!(shade(0) == 0 && shade(all) == 255);
+    kani::cover(
+        less < more && shade(less) == shade(more),
+        "the same shade for more cover",
+    );
+    kani::cover(
+        0 < shade(less) && shade(less) < shade(more) && shade(more) < 255,
+        "a higher shade for more cover, and neither 0 nor 255",
+    );
 }

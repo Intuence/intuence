@@ -40,10 +40,12 @@ const REFUSED: [&str; 2] = [
 ];
 /// What the terminal says of a start that the system's refused timer ended, in place of [`UNFINISHED`] (TASKS item 269).
 const REFUSED_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt, says \"APIC timer is wrong\".
+It ended before The System had finished. Its record,
+intuence-log.txt, says \"APIC timer is wrong\".
 That can happen when your computer is slow or has too much else to do.
 Close other programs and try again: each start is a new one.
-If it happens again, please keep intuence-log.txt and report it. START-HERE.txt says how.
+If it happens again, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ";
 /// How the system's line begins that says, last, that it had too little memory for its checks (TASKS item 264).
 const TOO_LITTLE: &str = "intuence-kernel: too little memory: ";
@@ -284,7 +286,7 @@ impl Tester {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        let said = fs::read_to_string(&said).expect("its words");
+        let said = String::from_utf8_lossy(&fs::read(&said).expect("its words")).into_owned();
         assert!(
             !self.machine_runs(),
             "{}: the machine was left running: {said}",
@@ -312,7 +314,8 @@ impl Tester {
     /// A firmware list called `name`, `text` with `@ROOT@` for the folder of its files.
     fn has_firmware(&self, name: &str, code: &str, text: &str) {
         let files = self.root.join("firmware");
-        write(&files.join(code), b"code", 0o444);
+        // Its own name, so that a test can tell which one was copied.
+        write(&files.join(code), code.as_bytes(), 0o444);
         write(&files.join("variables.fd"), b"variables", 0o444);
         let text = text.replace("@ROOT@", files.to_str().expect("UTF-8"));
         write(&self.lists().join(name), text.as_bytes(), 0o644);
@@ -404,6 +407,7 @@ impl Tester {
             "intuence-log-before.txt",
             "run/test-disk.img",
             "run/firmware-variables.fd",
+            "run/firmware-code.fd",
             "run/qemu-said.txt",
         ] {
             let bytes = format!("an earlier start's {name}");
@@ -785,7 +789,7 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
             "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot\n",
             "  * Never use it for $(real) data.\n",
             &format!("QEMU: 9.0.4. The System was tested with {TESTED}.\n"),
-            "software processor, which is much slower",
+            "Processor: QEMU's software processor,\nwhich is much slower than your computer's own.\n",
             &format!("{ITS_RESULT}The full record is in "),
         ]);
         let given = tester.given();
@@ -793,9 +797,13 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         assert_eq!(value(&given, "-display", ""), "none");
         assert_eq!(value(&given, "-serial", ""), "file:intuence-log.txt");
         assert_eq!(value(&given, "-cpu", ""), "max");
-        // The firmware's own file is only read, and a comma in its path is QEMU's way of writing it.
-        let code = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-        assert!(code.ends_with("/firmware/code,, 1.fd"), "{code}");
+        // QEMU gets a copy of its firmware's code, and only reads it. So it isn't told where that file lies, which can
+        // hold the person's name (TASKS item 390).
+        assert_eq!(
+            value(&given, "-drive", "if=pflash,format=raw,readonly=on,"),
+            "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd"
+        );
+        assert_eq!(tester.file("run/firmware-code.fd"), b"code, 1.fd");
         // What the machine writes is a copy, which it can write to whatever the first one's mode is.
         assert_eq!(tester.file("run/firmware-variables.fd"), b"variables");
         assert_eq!(tester.file("run/test-disk.img"), b"disk");
@@ -854,11 +862,11 @@ fn a_qemu_without_a_template_gets_the_package_s_store() {
             assert_eq!(tester.file(&name), packaged, "{name} was written to");
         }
         let given = tester.given();
-        let code_given = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-        assert!(
-            code_given.ends_with("/firmware/code,, 1.fd"),
-            "{code_given}"
+        assert_eq!(
+            value(&given, "-drive", "if=pflash,format=raw,readonly=on,"),
+            "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd"
         );
+        assert_eq!(tester.file("run/firmware-code.fd"), vec![0x5A; length]);
     });
 }
 
@@ -922,15 +930,12 @@ fn what_was_copied_is_named_and_never_by_its_path() {
             }
             let ended = tester.starts(&["--headless", "--software"]);
             assert_eq!(ended.status, Some(0), "{how}: {}", ended.said);
-            let code_given = value(
-                &tester.given(),
-                "-drive",
-                "if=pflash,format=raw,readonly=on,file=",
-            )
-            .to_string();
+            // It is that folder's firmware, and no word that QEMU is given names the folder (TASKS item 390).
+            assert_eq!(tester.file("run/firmware-code.fd"), vec![0x5A; code]);
+            let given = tester.given();
             assert!(
-                code_given.contains("/a-person/qemu/code,, 1.fd"),
-                "{code_given}"
+                !given.iter().any(|word| word.contains("a-person")),
+                "{given:?}"
             );
             let named =
                 String::from_utf8(tester.file("run/firmware-variables-from.txt")).expect("UTF-8");
@@ -957,12 +962,12 @@ fn what_was_copied_is_named_and_never_by_its_path() {
 
 #[test]
 fn a_start_with_a_window_takes_the_one_qemu_has() {
-    let mac = "To see it fill your screen, close that window and start it again, with --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides.\nPlease do not click its green button: it does not make the page larger, and it hides the window's buttons.\n";
+    let mac = "To see it fill your screen, close that window and start it again,\nwith --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands\nat the sides.\nPlease do not click its green button: it does not make the page larger,\nand it hides the window's buttons.\n";
     let gtk =
-        "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together.";
+        "To make it larger or smaller:\npress Ctrl, Alt and the plus or the minus key together.\n";
     let back = [
-        "Your mouse pointer can leave the window, whatever its title says. If not, press Control, Option and G together.",
-        "Your mouse pointer can leave the window, whatever its title says. If not, press Ctrl, Alt and G together.",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Control, Option and G together.\n",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Ctrl, Alt and G together.\n",
     ];
     for (displays, window, size, keys) in [
         (
@@ -1017,7 +1022,7 @@ node,nodeid=1,memdev=onuma1
 -numa
 dist,src=0,dst=1,val=21
 -drive
-if=pflash,format=raw,readonly=on,file=@ROOT@/firmware/code,, 1.fd
+if=pflash,format=raw,readonly=on,file=run/firmware-code.fd
 -drive
 if=pflash,format=raw,file=run/firmware-variables.fd
 -device
@@ -1097,9 +1102,8 @@ fn each_start_gives_qemu_these_words_and_no_other() {
             tester.starts(options)
         };
         assert_eq!(ended.status, Some(0), "{options:?}: {}", ended.said);
-        let machine = MACHINE.replace("@ROOT@", tester.root.to_str().expect("UTF-8"));
         let expected = format!(
-            "{processor}{machine}-display\n{window}\n-monitor\nnone\n-serial\nfile:intuence-log.txt\n"
+            "{processor}{MACHINE}-display\n{window}\n-monitor\nnone\n-serial\nfile:intuence-log.txt\n"
         );
         let given = fs::read_to_string(tester.root.join("given")).expect("its words");
         assert_eq!(given, expected, "{options:?} with {displays}");
@@ -1402,9 +1406,9 @@ fn a_full_screen_whose_machine_ends_by_itself_is_told_of() {
 #[test]
 fn a_screen_that_cannot_be_filled_is_refused_before_anything_is_started() {
     let both =
-        "\nPlease leave one out: --full-screen fills the screen, and --headless has no window.\n";
-    let other = "\nPlease start this without --full-screen, which has been tried only in QEMU's own window on a Mac.\n";
-    let none = "\nThis QEMU has no window of its own. ";
+        "\nPlease leave one out: --full-screen fills the screen,\nand --headless has no window.\n";
+    let other = "\nPlease start this without --full-screen, which has been tried only in QEMU's\nown window on a Mac.\n";
+    let none = "\nThis QEMU has no window of its own.\n";
     in_each_shell("not-filled", |tester| {
         let before = tester.an_earlier_start();
         for (options, displays, words) in [
@@ -1695,7 +1699,7 @@ fn the_result_is_the_last_pages_own_sentence() {
 
 /// What a start says of a timer that came late.
 const SAYS: &str =
-    "  Your computer was probably busy or slow, so some checks took longer. That is no fault.\n";
+    "  Your computer was probably busy or slow, so some checks took longer.\n  That is no fault.\n";
 
 /// The parts that did not work have a line under the checks that failed, and a late timer is called no fault only under
 /// the two results that say that nothing is wrong: never under one that asks for a report, never under one that is cut
@@ -1981,9 +1985,7 @@ fn the_firmware_is_the_one_that_qemus_lists_put_first() {
         let used = || {
             let ended = tester.starts(&["--headless"]);
             assert_eq!(ended.status, Some(0), "{}", ended.said);
-            let given = tester.given();
-            let code = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-            code.rsplit('/').next().unwrap_or_default().to_string()
+            String::from_utf8(tester.file("run/firmware-code.fd")).expect("UTF-8")
         };
         assert_eq!(used(), "1.fd");
         // The person's own lists go before QEMU's of the same name, and an empty one hides it.
@@ -2281,7 +2283,7 @@ fn a_start_that_cannot_write_its_machine_s_number_starts_none() {
         fs::create_dir_all(tester.folder().join("run/machine")).expect("a folder in its place");
         for options in [&["--headless"][..], &[]] {
             let ended = tester.starts(options);
-            ended.refused(&["could not be copied into run/. Is the disk full?"]);
+            ended.refused(&["could not be copied into run/.\nIs the disk full?\n"]);
             assert!(!ended.said.contains("QEMU stopped"), "{}", ended.said);
             assert!(tester.given().is_empty(), "QEMU was started");
         }
@@ -2504,12 +2506,12 @@ fn a_loader_without_memory_is_told_of_by_its_own_line_and_no_other() {
     let goes_on = "intuence-boot: no program: EFI_OUT_OF_RESOURCES: no memory for its page hashes: cannot allocate 1 pages";
     let quiet = |last: &str| {
         format!(
-            "It ended before The System had finished: nothing new came in its record,\n\
-             intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+            "It ended before The System had finished: nothing new came in its\n\
+             record, intuence-log.txt, for 2 minutes, so the start file ended it.\n\
              The last line it wrote there was:\n\
              \x20 {last}\n\
-             Please keep intuence-log.txt, which says how far it came, and try\n\
-             again: each start is a new one.\n\
+             Please keep intuence-log.txt, which says how far it came, and try again:\n\
+             each start is a new one.\n\
              If it happens again, please report it. START-HERE.txt says how.\n"
         )
     };
@@ -2597,7 +2599,7 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
             "quiet",
             vec![line("intuence-kernel: begins: memory objects")],
             line(
-                "It ended before The System had finished: nothing new came in its record,\nintuence-log.txt, for 2 minutes, so the start file ended it.\nThe last line it wrote there was:\n  intuence-kernel: begins: memory objects\n",
+                "It ended before The System had finished: nothing new came in its\nrecord, intuence-log.txt, for 2 minutes, so the start file ended it.\nThe last line it wrote there was:\n  intuence-kernel: begins: memory objects\n",
             ),
         ),
         (
@@ -2616,14 +2618,14 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
                 ),
             ],
             line(
-                "It ended before The System had finished. Its record, intuence-log.txt, says \"APIC timer is wrong\".\nThat can happen when your computer is slow or has too much else to do.\n",
+                "It ended before The System had finished. Its record,\nintuence-log.txt, says \"APIC timer is wrong\".\nThat can happen when your computer is slow or has too much else to do.\n",
             ),
         ),
         ("below", vec![line(BELOW)], BELOW_ROWS.into()),
         (
             "unisolated",
             vec![line(UNISOLATED)],
-            what_happened(UNISOLATED_ROWS).into(),
+            what_happened(UNISOLATED_ROWS),
         ),
         (
             "panic",
@@ -2631,23 +2633,23 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
                 line("intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:"),
                 line("boom"),
             ],
-            what_happened(&fault_rows("panic: boom (at framekernel/src/x.rs:10:5)")).into(),
+            what_happened(&fault_rows("panic: boom (at framekernel/src/x.rs:10:5)")),
         ),
         (
             "halted",
             vec![line(BOOT_FLOW)],
-            what_happened(&fault_rows("the kernel did not start on the boot flow")).into(),
+            what_happened(&fault_rows("the kernel did not start on the boot flow")),
         ),
         (
             "map",
             vec![line(NO_REGION)],
-            what_happened(&unusable_rows("9.0.4")).into(),
+            what_happened(&unusable_rows("9.0.4")),
         ),
         (
             "rejected",
             vec![line("intuence-boot: kernel rejected: bad signature")],
             line(
-                "It ended before The System had started: its loader refused the kernel\nit was given.\n",
+                "It ended before The System had started: its loader refused the\nkernel it was given.\n",
             ),
         ),
         (
@@ -2657,7 +2659,7 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
                 line("boom"),
             ],
             line(
-                "It ended before The System had started: its loader stopped on an error in its own\ncode. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\n",
+                "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\n",
             ),
         ),
     ];
@@ -2746,8 +2748,9 @@ const BELOW: &str = "intuence-kernel: this CPU is below the x86-64-v3 baseline I
 const LOADER_BELOW: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing: AVX2 FMA; the kernel is not started";
 /// Their rows, the same for each, before the ones for the processor it was given.
 const BELOW_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt,
-says the processor it was given lacks what The System needs: AVX2 FMA.
+It ended before The System had finished. Its record,
+intuence-log.txt, says the processor it was given lacks what
+The System needs: AVX2 FMA.
 ";
 /// The system's stop where it cannot keep itself from user pages, as the kernel writes it (TASKS item 374).
 const UNISOLATED: &str =
@@ -2761,18 +2764,21 @@ fn incomplete(smep: bool, smap: bool) -> String {
 /// The rows for QEMU's software processor where it lacks `lacks`, each name after a space (TASKS item 374).
 fn lacking_rows(lacks: &str) -> String {
     format!(
-        "It ended before The System had finished. Its record, intuence-log.txt,\n\
-         says the processor it was given lacks what The System needs:{lacks}.\n\
-         It was given QEMU's software processor, which should have all that The System\n\
-         needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\n\
-         START-HERE.txt says how.\n"
+        "It ended before The System had finished. Its record,\n\
+         intuence-log.txt, says the processor it was given lacks what\n\
+         The System needs:{lacks}.\n\
+         It was given QEMU's software processor, which should have all that\n\
+         The System needs. Please keep intuence-log.txt and report it,\n\
+         with your QEMU's version, 9.0.4. START-HERE.txt says how.\n"
     )
 }
 /// The rows for user isolation that failed where the processor has what it needs (TASKS item 374).
 const UNISOLATED_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt,
-says what failed that it cannot go on without: user isolation. So it stopped.
-Please keep intuence-log.txt and report it. START-HERE.txt says how.
+It ended before The System had finished. Its record,
+intuence-log.txt, says what failed that it cannot go on without:
+user isolation.
+So it stopped. Please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ";
 /// A memory map that the system could not use, as the kernel writes it.
 const NO_REGION: &str =
@@ -2784,19 +2790,20 @@ fn unusable_rows(version: &str) -> String {
         "no usable region can hold the 1234-page frame bitmap and table pool",
     )
 }
-/// `rows` without the last one, which says what to do.
-fn what_happened(rows: &str) -> &str {
-    let before = rows.trim_end().rfind('\n').expect("two rows");
-    &rows[..=before]
+/// `rows` up to what to do, which begins with "Please keep" on a row of its own or behind a sentence.
+fn what_happened(rows: &str) -> String {
+    let (before, _) = rows.split_once("Please keep").expect("what to do");
+    format!("{}\n", before.trim_end())
 }
 /// The rows of a start that ended on a line of [`Stops::unusable`] that the row says as `said`, with this QEMU's
 /// `version`.
 fn unusable_rows_saying(version: &str, said: &str) -> String {
     format!(
-        "It ended before The System had finished: it could not use what its loader\n\
-         handed it. Its record, intuence-log.txt, says:\n\
+        "It ended before The System had finished: it could not use\n\
+         what its loader handed it. Its record, intuence-log.txt, says:\n\
          \x20 {said}\n\
-         Please keep intuence-log.txt and report it, with your QEMU's version, {version}. START-HERE.txt says how.\n"
+         Please keep intuence-log.txt and report it, with your QEMU's version, {version}.\n\
+         START-HERE.txt says how.\n"
     )
 }
 /// The kernel's line where it did not start on its boot flow, as `framekernel/src/kernel.rs` writes it (TASKS item
@@ -2808,8 +2815,8 @@ const RELOCATIONS: &str = "intuence-kernel: invalid image: relocations not appli
 /// The rows that a fault of the system's own brings, around what it said.
 fn fault_rows(said: &str) -> String {
     format!(
-        "It ended before The System had finished: it stopped on an error in its own\n\
-         code. Its record, intuence-log.txt, says:\n\
+        "It ended before The System had finished: it stopped on an error\n\
+         in its own code. Its record, intuence-log.txt, says:\n\
          \x20 {said}\n\
          Please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
     )
@@ -2840,12 +2847,12 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         (
             "below",
             vec!["a: first", BELOW],
-            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+            lacking_rows(" AVX2 FMA"),
         ),
         (
             "loader-below",
             vec!["intuence-boot: firmware", LOADER_BELOW, "BdsDxe: failed to start Boot0001"],
-            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+            lacking_rows(" AVX2 FMA"),
         ),
         // TASKS item 374: the processor's rows, naming what the line before the stop names as false.
         ("no-smap", vec!["a: first", no_smap.as_str(), UNISOLATED], lacking_rows(" SMAP")),
@@ -2859,7 +2866,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         (
             "refused",
             vec!["a: first", refused],
-            "It ended before The System had finished. Its record, intuence-log.txt,\nsays what failed that it cannot go on without: kernel heap, TLB shootdown. So it stopped.\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+            UNISOLATED_ROWS.replace("user isolation", "kernel heap, TLB shootdown"),
         ),
         (
             "memory",
@@ -2917,7 +2924,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 "intuence-boot: panic: panicked at boot/uefi/src/main.rs:1:2:",
                 "boom",
             ],
-            "It ended before The System had started: its loader stopped on an error in its own\ncode. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+            "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
         ),
     ];
     in_each_shell_at_once("stops", |tester| {
@@ -2950,7 +2957,7 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 );
                 let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                 assert_eq!(ended.status, Some(1), "{}", ended.said);
-                let rows = "\nIt ended before The System had started: its loader refused the kernel\nit was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n";
+                let rows = "\nIt ended before The System had started: its loader refused the\nkernel it was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n";
                 assert!(ended.said.ends_with(rows), "{}", ended.said);
             });
         });
@@ -3035,7 +3042,8 @@ fn a_start_whose_record_stays_the_same_ends_by_itself() {
              QEMU's version, 9.0.4. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
-        // Lane A's starts say why this row names no memory: the firmware's lines are the same for any reason.
+        // TASKS item 424's starts with little memory say why this row names no memory: the firmware's lines are the
+        // same for any reason.
         assert!(!ended.said.contains("memory"), "{}", ended.said);
         // A line every 2 seconds, for 8, and then the result.
         let pid = tester.pid();
@@ -3099,18 +3107,200 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
                         .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                     assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
                     let rows = format!(
-                        "\nIt ended before The System had finished: nothing new came in its record,\n\
-                         intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+                        "\nIt ended before The System had finished: nothing new came in its\n\
+                         record, intuence-log.txt, for 2 minutes, so the start file ended it.\n\
                          The last line it wrote there was:\n\
                          {last}\n\
-                         Please keep intuence-log.txt, which says how far it came, and try\n\
-                         again: each start is a new one.\n\
+                         Please keep intuence-log.txt, which says how far it came, and try again:\n\
+                         each start is a new one.\n\
                          If it happens again, please report it. START-HERE.txt says how.\n"
                     );
                     assert!(ended.said.ends_with(&rows), "{name}: {}", ended.said);
                 });
             }
         });
+    });
+}
+
+/// Bytes that a terminal would act on, or that are no printable ASCII, as a program in the machine may write them (SF-47,
+/// role 16's list): ESC with a CSI and with an OSC sequence, which a BEL ends; ESC alone; DEL; a CR inside a line; a NUL;
+/// a byte that is no UTF-8; and C1's CSI, as the byte 0x9B and as U+009B. The CR stands right before the NUL: a filter
+/// that drops a line's CR before it has replaced the bytes can lose it there.
+const ACTS: &[u8] = b"\x1b[2J\x1b]0;t\x07\x1b\x7f\r\0\xff\x9b\xc2\x9b";
+
+/// `bytes` as a start may say them: each one that is no printable ASCII is a "?".
+fn shown(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            b' '..=b'~' => char::from(byte),
+            _ => '?',
+        })
+        .collect()
+}
+
+/// `text`, with [`ACTS`] in the place of each "@".
+fn acting(text: &str) -> Vec<u8> {
+    text.split('@')
+        .map(str::as_bytes)
+        .collect::<Vec<_>>()
+        .join(ACTS)
+}
+
+/// Asserts that all that the last start of `tester` said, on both of its outputs, is printable ASCII and line ends.
+fn said_only_printable_ascii(tester: &Tester, what: &str) {
+    let said = fs::read(tester.root.join("said")).expect("its words");
+    let wrong: Vec<u8> = said
+        .iter()
+        .copied()
+        .filter(|byte| !matches!(byte, b'\n' | b' '..=b'~'))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{}: {what}: the terminal got the bytes {wrong:x?}: {}",
+        tester.shell,
+        shown(&said)
+    );
+}
+
+/// SF-47, HT1 and HT3: a program in the machine can write any byte to the record, and can cause lines among QEMU's words.
+/// Whatever part of either a start says, the terminal gets printable ASCII alone, with a "?" for each other byte, and the
+/// rest of the line is still said. The bytes are in each kind of line that a start quotes, and on both outputs of the
+/// program in QEMU's place, with and without a window. The record itself keeps every byte.
+#[test]
+fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
+    let result = format!(
+        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{LAST_LINE}\r\n"
+    );
+    let too_little = format!("{TOO_LITTLE}@\r\n");
+    // The record, and the rows that say the part of it with the bytes.
+    let cases: [(&str, &str, &str); 10] = [
+        (
+            "words",
+            "intuence-kernel: panic: panicked at x.rs:1:2:\r\nlost @.\r\n",
+            "  panic: lost @. (at x.rs:1:2)\n",
+        ),
+        (
+            "place",
+            "intuence-kernel: panic: panicked at @.rs:1:2:\r\n",
+            "  panic: panicked at @.rs:1:2\n",
+        ),
+        (
+            "exception",
+            "intuence-kernel: exception 14 @ at\r\nintuence-kernel: rsp 0x0\r\n",
+            "  exception 14 @ at\n",
+        ),
+        (
+            "map",
+            "intuence-kernel: no usable region can hold @ pages\r\n",
+            "  no usable region can hold @ pages\n",
+        ),
+        (
+            "check",
+            "intuence-kernel: boot refused: heap @ failed; the rest\r\n",
+            "without:\nheap @.\n",
+        ),
+        (
+            "isolation",
+            "intuence-kernel: supervisor protection from user pages is not in force: user @ failed\r\n",
+            "without:\nuser @.\n",
+        ),
+        (
+            "processor",
+            "intuence-kernel: below; missing: AVX2 @ FMA: CPU baseline failed\r\n",
+            "needs: AVX2 @ FMA.\n",
+        ),
+        (
+            "loader",
+            "intuence-boot: cannot allocate @ pages\r\n",
+            "  cannot allocate @ pages\n",
+        ),
+        ("memory", &too_little, BARE_ROWS),
+        (
+            "result",
+            &result,
+            "\n  8 of 9 checks @\n  FAILED: @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n",
+        ),
+    ];
+    in_each_shell_at_once("bytes", |tester| {
+        std::thread::scope(|scope| {
+            for (name, record, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("bytes-{name}"), tester.shell);
+                    let record = acting(record);
+                    write(&tester.root.join("record"), &record, 0o644);
+                    write(&tester.root.join("acts"), &acting("qemu: @\n"), 0o644);
+                    tester.has_qemu(
+                        &format!(
+                            "cat '{root}/record' >intuence-log.txt; cat '{root}/acts'; cat '{root}/acts' >&2; exit 0",
+                            root = tester.root.display()
+                        ),
+                        "none\ncocoa",
+                    );
+                    let rows = rows.replace('@', &shown(ACTS));
+                    for options in [&["--headless", "--software"][..], &["--software"]] {
+                        let what = format!("{name}, {options:?}");
+                        let ended = tester.ends_by_itself(options, Duration::from_secs(30));
+                        said_only_printable_ascii(&tester, &what);
+                        assert!(ended.said.contains(&rows), "{what}: {}", ended.said);
+                        // The program in QEMU's place wrote on both outputs, and none of it is QEMU's failure.
+                        assert!(!ended.said.contains("qemu: "), "{what}: {}", ended.said);
+                        assert_eq!(tester.file("intuence-log.txt"), record, "{what}");
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// SF-47: the same for the last line of a start that went quiet, whose row a program in the machine can choose.
+#[test]
+fn a_quiet_start_s_last_line_is_printable_ascii_in_the_terminal() {
+    in_each_shell_at_once("quiet-bytes", |tester| {
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        let record = acting("intuence-kernel: begins: @ objects\r\n");
+        write(&tester.root.join("record"), &record, 0o644);
+        tester.has_qemu(
+            &format!(
+                "cat '{}' >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+                tester.root.join("record").display(),
+                tester.pid().display()
+            ),
+            "none",
+        );
+        let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+        said_only_printable_ascii(tester, "quiet");
+        let row = format!("\n  intuence-kernel: begins: {} objects\n", shown(ACTS));
+        assert!(ended.said.contains(&row), "{}", ended.said);
+    });
+}
+
+/// SF-47 and TASKS item 390: where QEMU fails, its own words are said through the same filter, from both of its outputs,
+/// and the person's home folder in them is "~". They are said whatever the record has, since nothing in them can act.
+#[test]
+fn the_words_of_a_qemu_that_failed_are_printable_ascii_without_the_home_folder() {
+    in_each_shell_at_once("failed-bytes", |tester| {
+        let home = tester.root.join("home");
+        let words = format!("qemu: {0}/a @: no, {0}/b\n", home.display());
+        write(&tester.root.join("acts"), &acting(&words), 0o644);
+        tester.has_qemu(
+            &format!(
+                "echo 'intuence-kernel: begins' >intuence-log.txt; cat '{root}/acts'; cat '{root}/acts' >&2; exit 1",
+                root = tester.root.display()
+            ),
+            "none\ncocoa",
+        );
+        let row = format!("qemu: ~/a {}: no, ~/b\n", shown(ACTS));
+        for options in [&["--headless", "--software"][..], &["--software"]] {
+            let ended = tester.ends_by_itself(options, Duration::from_secs(30));
+            assert_eq!(ended.status, Some(1), "{options:?}: {}", ended.said);
+            said_only_printable_ascii(tester, "failed");
+            assert!(
+                ended.said.contains(&format!("It said:\n{row}{row}")),
+                "{options:?}: {}",
+                ended.said
+            );
+        }
     });
 }
 
@@ -3207,15 +3397,8 @@ fn the_frame_allocator_s_normal_line_ends_no_start() {
 fn a_row_has_this_qemu_s_version_and_the_memory_the_start_file_gave() {
     in_each_shell_at_once("versions", |tester| {
         for version in ["9.0.4", "10.2.1"] {
-            for (lines, rows) in [
-                (
-                    [BELOW],
-                    format!(
-                        "{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, {version}.\nSTART-HERE.txt says how.\n"
-                    ),
-                ),
-                ([NO_REGION], unusable_rows(version)),
-            ] {
+            let below = lacking_rows(" AVX2 FMA").replace("9.0.4", version);
+            for (lines, rows) in [([BELOW], below), ([NO_REGION], unusable_rows(version))] {
                 tester.has_qemu_of(version, &halts_after(&lines, &tester.pid()), "none");
                 let ended =
                     tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
@@ -3250,7 +3433,7 @@ fn a_processor_below_the_baseline_under_kvm_is_told_to_try_the_software_one() {
             ended.said
         );
         let rows = format!(
-            "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
+            "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
     });
@@ -3267,7 +3450,7 @@ fn a_processor_without_smap_under_kvm_is_told_to_try_the_software_one() {
         tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
         assert_eq!(ended.status, Some(1), "{}", ended.said);
-        let rows = "\nIt ended before The System had finished. Its record, intuence-log.txt,\nsays the processor it was given lacks what The System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n";
+        let rows = "\nIt ended before The System had finished. Its record,\nintuence-log.txt, says the processor it was given lacks what\nThe System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n";
         assert!(ended.said.ends_with(rows), "{}", ended.said);
     });
 }
@@ -3315,8 +3498,8 @@ fn a_start_in_a_window_is_never_ended_by_the_start_file() {
         let status = start.wait().expect("its end");
         let said = fs::read_to_string(&said).expect("its words");
         assert_eq!(status.code(), Some(0), "{said}");
-        let rows = "It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n";
-        assert!(said.ends_with(&format!("\n{BELOW_ROWS}{rows}")), "{said}");
+        let rows = format!("\n{}", lacking_rows(" AVX2 FMA"));
+        assert!(said.ends_with(&rows), "{said}");
     });
 }
 

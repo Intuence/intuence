@@ -26,8 +26,8 @@ goto stopped
 :known
 
 cd /d "%~dp0" 2>nul && goto here
-echo This folder has no drive letter. Copy it to a place of your own, for example your Documents,
-echo and start it there.
+echo This folder has no drive letter. Copy it to a place of your own, for example
+echo your Documents, and start it there.
 goto stopped
 :here
 title @NAME@
@@ -36,7 +36,10 @@ echo @NAME@, @VERSION@@SNAPSHOT@
 echo(
 @CMD_LIMITS@
 echo(
-"%system%\fltmc.exe" >nul 2>nul && echo You started this as an administrator. It does not need that, and is better started without.
+"%system%\fltmc.exe" >nul 2>nul || goto ordinary
+echo You started this as an administrator.
+echo It does not need that, and is better started without.
+:ordinary
 
 rem What the machine writes goes into run\, and the package's own files never change.
 mkdir run 2>nul
@@ -61,8 +64,8 @@ goto stopped
 
 :unwritable
 echo(
-echo This folder cannot be written to. Move it to a place of your own, for example your Documents,
-echo and start it there.
+echo This folder cannot be written to. Move it to a place of your own, for example
+echo your Documents, and start it there.
 
 :stopped
 set "status=1"
@@ -79,8 +82,8 @@ set "alone=yes"
 
 rem The whole package, as it was made?
 if exist MANIFEST.txt goto listed
-echo The package's other files are not here. Unpack the whole ZIP file first, and start this from
-echo the folder that comes out of it.
+echo The package's other files are not here. Unpack the whole ZIP file first, and
+echo start this from the folder that comes out of it.
 goto not_started
 :listed
 set "damaged="
@@ -93,8 +96,8 @@ for %%q in (qemu-system-x86_64.exe) do set "qemu=%%~$PATH:q"
 if not defined qemu if exist "@CMD_FOLDER@\qemu-system-x86_64.exe" set "qemu=@CMD_FOLDER@\qemu-system-x86_64.exe"
 if defined qemu goto found
 echo(
-echo It needs QEMU, a free program that runs a computer inside yours, and cannot find it: there is
-echo no qemu-system-x86_64.exe in your PATH, nor in this folder:
+echo It needs QEMU, a free program that runs a computer inside yours, and cannot
+echo find it: there is no qemu-system-x86_64.exe in your PATH, nor in this folder:
 echo   "@CMD_FOLDER@"
 echo START-HERE.txt says how to get it.
 goto not_started
@@ -110,8 +113,9 @@ goto not_started
 for /f "delims=." %%m in ("%version%") do set "major=%%m"
 if %major% GEQ @X2APIC_SINCE@ goto new_enough
 echo(
-echo Your QEMU is %version%. Its software processor has no x2APIC, which @NAME@ needs. The first
-echo one that has it is QEMU @X2APIC_SINCE@.0. Please get a newer QEMU.
+echo Your QEMU is %version%. Its software processor has no x2APIC,
+echo which @NAME@ needs. The first one that has it is QEMU @X2APIC_SINCE@.0.
+echo Please get a newer QEMU.
 goto not_started
 :new_enough
 
@@ -121,8 +125,9 @@ set "firmware="
 if exist "%home%share\@CODE@" set "firmware=%home%share"
 if defined firmware goto complete
 echo(
-echo QEMU is here, but not its UEFI firmware for x86-64, which @NAME@ starts from. This folder
-echo does not have @CODE@:
+echo QEMU is here, but not its UEFI firmware for x86-64,
+echo which @NAME@ starts from.
+echo This folder does not have @CODE@:
 echo   "%home%share"
 echo START-HERE.txt says how to get it.
 goto not_started
@@ -161,14 +166,19 @@ echo This QEMU has no window of its own. Without a window: start.cmd --headless
 goto not_started
 :shown
 
-del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing 2>nul
+del /f /q run\test-disk.img run\@OWN_VARIABLES@ run\@OWN_CODE@ run\status run\quiet run\asked run\qemu.pid run\refused run\ended run\made-quit run\ended-nothing 2>nul
 rem Without a window, the other half ends only this start's QEMU, by the number in run\qemu.pid, and only where none of
 rem its files is left from an earlier start (TASKS item 399).
 set "may_end="
 if not exist run\qemu.pid if not exist run\ended if not exist run\made-quit if not exist run\ended-nothing set "may_end=yes"
+rem QEMU's own lines name the files that it is given, and where its firmware lies can hold the person's name. So every
+rem file that it is given here comes from this folder, a copy of its firmware's code too (TASKS item 390).
+copy /b /y "%firmware%\@CODE@" run\@OWN_CODE@ >nul || goto not_copied
 copy /b /y @TEST_DISK@ run\@TEST_DISK@ >nul && copy /b /y "%variables%" run\@OWN_VARIABLES@ >nul && goto copied
+:not_copied
 echo(
-echo The files that the machine writes to could not be copied into run\. Is the disk full?
+echo The files that the machine writes to could not be copied into run\.
+echo Is the disk full?
 goto not_started
 :copied
 "%system%\attrib.exe" -r run\@OWN_VARIABLES@
@@ -177,30 +187,32 @@ setlocal EnableDelayedExpansion
 endlocal
 if exist @LOG@ move /y @LOG@ @LOG_BEFORE@ >nul
 
-rem The machine. A comma inside a path is written twice for QEMU.
-set "code=%firmware%\@CODE@"
-set "code=%code:,=,,%"
+rem The machine. Every file of it is named from this folder.
 set machine=^
 @CMD_MACHINE@
 
 echo QEMU: %version%. @NAME@ was tested with @TESTED@.
-echo Processor: QEMU's software processor, which is much slower than your computer's own.
+echo Processor: QEMU's software processor,
+echo which is much slower than your computer's own.
 if "%window%"=="no" goto without_a_window
 echo It is running in its own window. To leave, close that window.
 rem It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on it would open so
 rem small that nobody can read it, so the way to another size is the person's. SDL's window has none
 rem that we have seen work.
-if "%display%"=="gtk" echo To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together.
+if "%display%"=="gtk" echo To make it larger or smaller:
+if "%display%"=="gtk" echo press Ctrl, Alt and the plus or the minus key together.
 rem The machine's tablet keeps QEMU from taking the pointer. SDL's title speaks of releasing it all the
 rem same, and the keys are for a QEMU that does take it.
-echo Your mouse pointer can leave the window, whatever its title says. If not, press Ctrl, Alt and G together.
+echo Your mouse pointer can leave the window, whatever its title says.
+echo If not, press Ctrl, Alt and G together.
 rem The system draws no mouse pointer, and SDL would hide the person's own while it is over the window.
 if "%display%"=="sdl" set "display=sdl,show-cursor=on"
-"%qemu%" %machine% -display %display% -monitor none -serial file:@LOG@ 2>run\qemu-said.txt
+"%qemu%" %machine% -display %display% -monitor none -serial file:@LOG@ >run\qemu-said.txt 2>&1
 set "ended=%errorlevel%"
 goto ended
 :without_a_window
-echo It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C.
+echo It is running without a window, and ends when it has finished or has stopped.
+echo To leave before, press Ctrl+C.
 echo Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?".
 echo It may ask more than once. Each time, type the letter for Yes and press Enter.
 .\start.cmd --its-end | .\start.cmd --the-machine
@@ -217,8 +229,18 @@ if defined may_end if exist run\ended-nothing set "ended=0"
 
 if "%ended%"=="0" goto finished
 echo(
+rem A program in the machine can cause lines among QEMU's words, so they count as its own (SF-47). None has run where the
+rem record has no line of the system's or its loader's, and only then are QEMU's words said here.
+"%system%\findstr.exe" /l /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file
 echo QEMU stopped with an error. It said:
 type run\qemu-said.txt
+goto said_by_qemu
+:said_in_its_file
+echo QEMU stopped with an error. What it said is in run\qemu-said.txt.
+echo If you did not end it yourself, please copy that file and @LOG@ to
+echo another folder before you start again, since the next start replaces them.
+echo Then report it, with both files. START-HERE.txt says how.
+:said_by_qemu
 echo(
 echo @NAME@ was tested with QEMU @TESTED@. Yours is %version%.
 exit /b
@@ -273,7 +295,9 @@ if not defined result goto told
 if "!result:*@EXPECTED@=!"=="" goto late
 if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
 :late
-"%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul && echo   Your computer was probably busy or slow, so some checks took longer. That is no fault.
+"%system%\findstr.exe" /l /c:"@LATE@" @LOG@ >nul 2>nul || goto told
+echo   Your computer was probably busy or slow, so some checks took longer.
+echo   That is no fault.
 :told
 endlocal
 echo The full record is in @LOG@, in this folder.
@@ -337,13 +361,14 @@ call :strip_end lacks "@BASELINE@"
 :lacks
 call :printable lacks 8191
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished. Its record, @LOG@,
-echo says the processor it was given lacks what @NAME@ needs:!lacks!.
+echo It ended before @NAME@ had finished. Its record,
+echo @LOG@, says the processor it was given lacks what
+echo @NAME@ needs:!lacks!.
 endlocal
 if defined changed goto changed_rows
-echo It was given QEMU's software processor, which should have all that @NAME@
-echo needs. Please keep @LOG@ and report it, with your QEMU's version, %version%.
-echo START-HERE.txt says how.
+echo It was given QEMU's software processor, which should have all that
+echo @NAME@ needs. Please keep @LOG@ and report it,
+echo with your QEMU's version, %version%. START-HERE.txt says how.
 goto told_early
 rem The system cannot keep itself from user pages (TASKS item 374). Where the line before names a feature of the
 rem processor as false, the rows are the processor's, naming it; where the processor has them all and a test of them
@@ -371,24 +396,27 @@ call :strip_end checks " failed; "
 :checks
 call :printable checks 8191
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished. Its record, @LOG@,
-echo says what failed that it cannot go on without: !checks!. So it stopped.
+echo It ended before @NAME@ had finished. Its record,
+echo @LOG@, says what failed that it cannot go on without:
+echo(!checks!.
 endlocal
+if defined changed echo So it stopped.
 if defined changed goto changed_rows
-echo Please keep @LOG@ and report it. START-HERE.txt says how.
+echo So it stopped. Please keep @LOG@ and report it.
+echo START-HERE.txt says how.
 goto told_early
 :panicked
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished: it stopped on an error in its own
-echo code. Its record, @LOG@, says:
+echo It ended before @NAME@ had finished: it stopped on an error
+echo in its own code. Its record, @LOG@, says:
 call :panic_row "@PANIC@"
 if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
 goto told_early
 :excepted
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished: it stopped on an error in its own
-echo code. Its record, @LOG@, says:
+echo It ended before @NAME@ had finished: it stopped on an error
+echo in its own code. Its record, @LOG@, says:
 call :named_exception
 if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
@@ -399,8 +427,8 @@ rem (TASKS item 378): a fault's rows, with the first line of the record that has
 set "line="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /l @CMD_HALTED@ @LOG@^"') do if not defined line set "line=%%r"
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished: it stopped on an error in its own
-echo code. Its record, @LOG@, says:
+echo It ended before @NAME@ had finished: it stopped on an error
+echo in its own code. Its record, @LOG@, says:
 call :row
 if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
@@ -409,24 +437,25 @@ goto told_early
 set "line="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /l @CMD_UNUSABLE@ @LOG@^"') do if not defined line set "line=%%r"
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished: it could not use what its loader
-echo handed it. Its record, @LOG@, says:
+echo It ended before @NAME@ had finished: it could not use
+echo what its loader handed it. Its record, @LOG@, says:
 call :row
 if defined changed goto changed_rows
-echo Please keep @LOG@ and report it, with your QEMU's version, %version%. START-HERE.txt says how.
+echo Please keep @LOG@ and report it, with your QEMU's version, %version%.
+echo START-HERE.txt says how.
 goto told_early
 :rejected
 if not defined interrupted echo(
-echo It ended before @NAME@ had started: its loader refused the kernel
-if defined changed echo it was given.
+echo It ended before @NAME@ had started: its loader refused the
+if defined changed echo kernel it was given.
 if defined changed goto changed_rows
-echo it was given. Unpack the ZIP file again.
+echo kernel it was given. Unpack the ZIP file again.
 echo If it ends so again, please report it. START-HERE.txt says how.
 goto told_early
 :loader_panicked
 if not defined interrupted echo(
-echo It ended before @NAME@ had started: its loader stopped on an error in its own
-echo code. Its record, @LOG@, says:
+echo It ended before @NAME@ had started: its loader stopped on an
+echo error in its own code. Its record, @LOG@, says:
 call :panic_row "@LOADER_PANIC@"
 if defined changed goto changed_rows
 echo Please keep @LOG@ and report it. START-HERE.txt says how.
@@ -454,8 +483,8 @@ if "%size%"=="0" goto no_record
 set "last="
 for /f "delims=" %%r in ('^""%system%\findstr.exe" /b /l /c:"@KERNEL_PREFIX@" /c:"@LOADER_PREFIX@" @LOG@^"') do set "last=%%r"
 if not defined last goto never_started
-echo It ended before @NAME@ had finished: nothing new came in its record,
-echo @LOG@, for @QUIET_WORDS@, so the start file ended it.
+echo It ended before @NAME@ had finished: nothing new came in its
+echo record, @LOG@, for @QUIET_WORDS@, so the start file ended it.
 echo The last line it wrote there was:
 setlocal EnableDelayedExpansion
 call :printable last @FAULT_WIDTH@
@@ -463,8 +492,8 @@ if not "!last:~@FAULT_WIDTH@!"=="" set "last=!last:~0,@FAULT_CUT@!..."
 echo(  !last!
 endlocal
 if defined changed goto changed_rows
-echo Please keep @LOG@, which says how far it came, and try
-echo again: each start is a new one.
+echo Please keep @LOG@, which says how far it came, and try again:
+echo each start is a new one.
 echo If it happens again, please report it. START-HERE.txt says how.
 goto told_early
 :never_started
@@ -488,11 +517,13 @@ exit /b
 rem The system refused its timer, which a busy or slow computer can make it do (TASKS item 269).
 :refused_timer
 if not defined interrupted echo(
-echo It ended before @NAME@ had finished. Its record, @LOG@, says "@TIMER_WORDS@".
+echo It ended before @NAME@ had finished. Its record,
+echo @LOG@, says "@TIMER_WORDS@".
 echo That can happen when your computer is slow or has too much else to do.
 if defined changed goto changed_rows
 echo Close other programs and try again: each start is a new one.
-echo If it happens again, please keep @LOG@ and report it. START-HERE.txt says how.
+echo If it happens again, please keep @LOG@ and report it.
+echo START-HERE.txt says how.
 if "%window%"=="yes" set "status=0"
 exit /b
 rem The system had too little memory for its checks, and said so last (TASKS item 264). The first line that begins so

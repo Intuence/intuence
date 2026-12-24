@@ -28,11 +28,11 @@ for option in "$@"; do
     esac
 done
 if [ $filled = yes ] && [ $window = no ]; then
-    stop "Please leave one out: --full-screen fills the screen, and --headless has no window."
+    stop "Please leave one out: --full-screen fills the screen," "and --headless has no window."
 fi
 
 if [ "$(id -u)" = 0 ]; then
-    stop "Please start this as an ordinary user, without sudo. It needs no administrator rights."
+    stop "Please start this as an ordinary user, without sudo." "It needs no administrator rights."
 fi
 CDPATH='' cd -- "$(dirname -- "$0")" || stop "Its own folder cannot be opened."
 
@@ -44,24 +44,24 @@ say ""
 
 # The whole package, as it was made?
 [ -f MANIFEST.txt ] || stop \
-    "The package's other files are not here. Unpack the whole ZIP file first, and start this from" \
-    "the folder that comes out of it."
+    "The package's other files are not here. Unpack the whole ZIP file first, and" \
+    "start this from the folder that comes out of it."
 cat MANIFEST.txt >/dev/null 2>&1 || stop \
-    "The files in this folder cannot be read. On a Mac it may be that macOS does not let Terminal read" \
-    "this folder. Move it to your home folder, and start it there."
+    "The files in this folder cannot be read. On a Mac it may be that macOS does not" \
+    "let Terminal read this folder. Move it to your home folder, and start it there."
 if command -v shasum >/dev/null 2>&1; then
     checked=$(shasum -a 256 -c MANIFEST.txt 2>/dev/null)
 elif command -v sha256sum >/dev/null 2>&1; then
     checked=$(sha256sum -c MANIFEST.txt 2>/dev/null)
 else
-    say "This computer has no program that checks the package's files, so they were not checked."
+    say "This computer has no program that checks the package's files," "so they were not checked."
 fi || stop "These files are missing or damaged. Unpack the ZIP file again:" \
     "$(printf '%s\n' "$checked" | grep -v ': OK$')"
 
 # What the machine writes goes into run/, and the package's own files never change.
 if ! mkdir -p run 2>/dev/null || [ ! -w run ] || [ ! -w . ]; then
-    stop "This folder cannot be written to. Move it to a place of your own, for example your" \
-        "Documents, and start it there."
+    stop "This folder cannot be written to. Move it to a place of your own, for example" \
+        "your Documents, and start it there."
 fi
 # A QEMU that outlived its start file, which was killed, would write to the same record and disk as this start's.
 # run/machine has the number of this folder's QEMU, from before it runs until its start file has seen it end. No process
@@ -97,7 +97,7 @@ case $other in
 '' | *[!0-9]*) ;;
 *)
     if kill -0 "$other" 2>/dev/null; then
-        stop "It is already running from this folder, as process $other. Close its window first." \
+        stop "It is already running from this folder, as process $other." "Close its window first." \
             "If it is not running, delete the folder run and start this again."
     fi
     ;;
@@ -117,11 +117,12 @@ if [ -z "$qemu" ]; then
     done
 fi
 [ -n "$qemu" ] || stop \
-    "It needs QEMU, a free program that runs a computer inside yours, and cannot find it: there is" \
-    "no qemu-system-x86_64 in your PATH, nor in @FOLDERS@." \
+    "It needs QEMU, a free program that runs a computer inside yours, and cannot" \
+    "find it: there is no qemu-system-x86_64 in your PATH, nor in these folders:" \
+    "  @FOLDERS@" \
     "START-HERE.txt says how to get it."
 version=$("$qemu" --version 2>/dev/null | sed -n 's/^QEMU emulator version \([0-9.]*\).*/\1/p')
-[ -n "$version" ] || stop "$qemu does not say which version it is."
+[ -n "$version" ] || stop "This does not say which version of QEMU it is:" "  $qemu"
 
 # QEMU's firmware, by the lists that come with it. QEMU's documents (docs/interop/firmware.json)
 # say how to read them: the first one by its file's name that fits, where a folder that is later
@@ -174,8 +175,9 @@ firmware=$(
     done
 )
 [ -n "$firmware" ] || stop \
-    "QEMU is here, but not its UEFI firmware for x86-64, which @NAME@ starts from. None of the" \
-    "lists in these folders names one:" "$(lists)" \
+    "QEMU is here, but not its UEFI firmware for x86-64," \
+    "which @NAME@ starts from." \
+    "None of the lists in these folders names one:" "$(lists)" \
     "START-HERE.txt says how to get it."
 code=$(printf '%s\n' "$firmware" | sed -n 1p)
 variables=$(printf '%s\n' "$firmware" | sed -n 2p)
@@ -226,13 +228,13 @@ if [ $processor = software ] && [ "${version%%.*}" -lt @X2APIC_SINCE@ ]; then
         if [ $software = yes ]; then
             set -- "Please start this without --software, or get a newer QEMU."
         elif [ "$group" != root ]; then
-            set -- "Please get a newer QEMU, or use your computer's own processor, through KVM. That is for" \
-                "the members of its group $group: an administrator of this computer can add you to it," \
-                "and you sign in again."
+            set -- "Please get a newer QEMU, or use your computer's own processor, through KVM." \
+                "That is for the members of its group $group:" \
+                "an administrator of this computer can add you to it, and you sign in again."
         fi
     fi
-    stop "Your QEMU is $version. Its software processor has no x2APIC, which @NAME@ needs. The first" \
-        "one that has it is QEMU @X2APIC_SINCE@.0." "$@"
+    stop "Your QEMU is $version. Its software processor has no x2APIC," \
+        "which @NAME@ needs. The first one that has it is QEMU @X2APIC_SINCE@.0." "$@"
 fi
 
 # The window that this QEMU has.
@@ -246,7 +248,8 @@ if [ $window = yes ]; then
         fi
     done
     [ $display != none ] || stop \
-        "This QEMU has no window of its own. On Ubuntu, the package qemu-system-gui adds it." \
+        "This QEMU has no window of its own." \
+        "On Ubuntu, the package qemu-system-gui adds it." \
         "Without a window: sh start.sh --headless"
 fi
 # The system draws no mouse pointer, and these two would hide the person's own while it is over the window.
@@ -256,7 +259,8 @@ case $display in cocoa | sdl) pointer=,show-cursor=on ;; esac
 size=
 if [ $filled = yes ]; then
     [ $display = cocoa ] || stop \
-        "Please start this without --full-screen, which has been tried only in QEMU's own window on a Mac."
+        "Please start this without --full-screen, which has been tried only in QEMU's" \
+        "own window on a Mac."
     size=,zoom-to-fit=on,full-screen=on
     # Its lines have to be seen too.
     [ -t 0 ] && [ -t 1 ] ||
@@ -276,15 +280,16 @@ if [ $filled = yes ]; then
     trap 'exit 130' HUP INT QUIT TERM
 fi
 
-rm -f run/test-disk.img run/firmware-variables.fd
-cp test-disk.img run/test-disk.img && cp "$variables" run/firmware-variables.fd &&
+# QEMU's own lines name the files that it is given, and where its firmware lies can hold the person's name. So every file
+# that it is given here comes from this folder, a copy of its firmware's code too (TASKS item 390).
+rm -f run/test-disk.img run/firmware-variables.fd run/@OWN_CODE@
+cp test-disk.img run/test-disk.img && cp "$code" run/@OWN_CODE@ && cp "$variables" run/firmware-variables.fd &&
     chmod u+w run/test-disk.img run/firmware-variables.fd &&
-    printf '%s\n' "$from" >run/@VARIABLES_FROM@ && { printf '' >run/machine; } 2>/dev/null ||
-    stop "The files that the machine writes to could not be copied into run/. Is the disk full?"
+    { printf '%s\n' "$from" >run/@VARIABLES_FROM@ && printf '' >run/machine; } 2>/dev/null ||
+    stop "The files that the machine writes to could not be copied into run/." "Is the disk full?"
 [ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@
 
-# The machine. A comma inside a path is written twice for QEMU.
-code=$(printf '%s\n' "$code" | sed 's/,/,,/g')
+# The machine. Every file of it is named from this folder.
 if [ $processor = kvm ]; then
     set -- \
 @KVM@
@@ -312,13 +317,23 @@ say "QEMU: $version. @NAME@ was tested with @TESTED@."
 if [ $processor = kvm ]; then
     say "Processor: this computer's own, through KVM."
 else
-    say "Processor: QEMU's software processor, which is much slower than your computer's own."
+    say "Processor: QEMU's software processor," "which is much slower than your computer's own."
 fi
 recorded() { LC_ALL=C grep -q -F "$1" @LOG@ 2>/dev/null; }
 finished() { recorded '@LAST_LINE@'; }
 # Whether the record has a line after which neither the system nor its loader goes on: a refusal, a processor that lacks
 # what the system needs, a fault in its own code, or a kernel that the loader refused (TASKS item 338).
 stopped() { LC_ALL=C grep -q -F @STOP_LINES@ @LOG@ 2>/dev/null; }
+# The text of the file "$1", or without one of what comes in, as a terminal may have it (SF-47). A program in the machine
+# can write to the record, and can cause lines among QEMU's words. So this is the first step of whatever says a part of
+# either: a line's end stays and one CR right before it goes, and every other byte that is no printable ASCII is a "?".
+# The other bytes go first, since a sed may take a NUL for the line's end.
+plain() {
+    {
+        LC_ALL=C cat "$@" | LC_ALL=C tr -c '\012\015\040-\176' '?' |
+            LC_ALL=C sed "s/$(printf '\r')\$//" | LC_ALL=C tr '\015' '?'
+    } 2>/dev/null
+}
 # What the record says of a stop, on one row two spaces in, without the first word of its line, and cut to @FAULT_WIDTH@
 # characters with "..." (TASKS item 338). "$1" is what the start file looked for, and "$2" which line to say:
 #   line    the line that has "$1";
@@ -326,9 +341,8 @@ stopped() { LC_ALL=C grep -q -F @STOP_LINES@ @LOG@ 2>/dev/null; }
 #   fault   a fault's line, whose words Rust writes on the next line: those words first, if that line is not the
 #           system's or its loader's own, and then the place, without its colon.
 said() {
-    LC_ALL=C awk -v from="$1" -v how="$2" -v named="${3:-}" -v width=@FAULT_WIDTH@ \
+    plain @LOG@ | LC_ALL=C awk -v from="$1" -v how="$2" -v named="${3:-}" -v width=@FAULT_WIDTH@ \
         -v kernel='@KERNEL_PREFIX@' -v loader='@LOADER_PREFIX@' '
-        { sub(/\r$/, "") }
         next_one {
             if (index($0, kernel) != 1 && index($0, loader) != 1) words = $0
             exit
@@ -352,7 +366,7 @@ said() {
             } else if (words != "") line = line " " words
             if (length(line) > width) line = substr(line, 1, width - 3) "..."
             print "  " line
-        }' @LOG@
+        }'
 }
 # The row that a start which ended early begins with: the caller's, unless it is the one that each reason's own rows say
 # in their words.
@@ -383,21 +397,23 @@ enough() {
 # The rows for a processor that lacks what the system needs, whose names are "$1", each after a space (QA's E3,
 # TASKS items 22, 338 and 374). The version is this computer's.
 lacking() {
-    say "$ended Its record, @LOG@," "says the processor it was given lacks what @NAME@ needs:$1."
+    say "$ended Its record," "@LOG@, says the processor it was given lacks what" "@NAME@ needs:$1."
     if [ $processor = kvm ]; then
-        advice "That is your computer's own processor, through KVM. Start it again as before, with --software" \
-            "after start.sh. If that ends so too, please keep @LOG@ and report it. START-HERE.txt says how."
+        advice "That is your computer's own processor, through KVM. Start it again as before," \
+            "with --software after start.sh. If that ends so too, please keep" \
+            "@LOG@ and report it. START-HERE.txt says how."
     else
-        advice "It was given QEMU's software processor, which should have all that @NAME@" \
-            "needs. Please keep @LOG@ and report it, with your QEMU's version, $version." \
-            "START-HERE.txt says how."
+        advice "It was given QEMU's software processor, which should have all that" \
+            "@NAME@ needs. Please keep @LOG@ and report it," \
+            "with your QEMU's version, $version. START-HERE.txt says how."
     fi
 }
 # The rows for a check that failed which the system cannot go on without, whose names are "$1" (ADR-0013, TASKS items
 # 338 and 374).
 refusing() {
-    say "$ended Its record, @LOG@," "says what failed that it cannot go on without: $1. So it stopped."
-    advice "Please keep @LOG@ and report it. START-HERE.txt says how."
+    say "$ended Its record," "@LOG@, says what failed that it cannot go on without:" "$1."
+    ! changed || say "So it stopped."
+    advice "So it stopped. Please keep @LOG@ and report it." "START-HERE.txt says how."
 }
 # For whoever left a start that had not finished: whether something went wrong, and what to keep then.
 unfinished() {
@@ -406,10 +422,10 @@ unfinished() {
         # The system refused its timer, which a busy or slow computer can make it do (TASKS item 269). These rows take
         # the place of the three below, and the first of them begins as the start that ended early does.
         lead "$1"
-        say "$ended Its record, @LOG@, says \"@TIMER_WORDS@\"." \
+        say "$ended Its record," "@LOG@, says \"@TIMER_WORDS@\"." \
             "That can happen when your computer is slow or has too much else to do."
         advice "Close other programs and try again: each start is a new one." \
-            "If it happens again, please keep @LOG@ and report it. START-HERE.txt says how."
+            "If it happens again, please keep @LOG@ and report it." "START-HERE.txt says how."
         return
     fi
     if recorded '@TOO_LITTLE@'; then
@@ -418,10 +434,10 @@ unfinished() {
         # system stopped: before it knew what it had for its checks, or after (TASKS item 424). The figures are the
         # record's, each of 1 to 4 digits; a line in neither form is said without them.
         lead "$1"
-        short=$(LC_ALL=C sed -n -e '/^@TOO_LITTLE@/!d' \
+        short=$(plain @LOG@ | LC_ALL=C sed -n -e '/^@TOO_LITTLE@/!d' \
             -e 's/^@TOO_LITTLE@\([0-9]\{1,4\}\)@TOO_LITTLE_AT_MOST@\([0-9]\{1,4\}\) MiB.*$/most \1 \2/p' \
             -e 's/^@TOO_LITTLE@\([0-9]\{1,4\}\)@TOO_LITTLE_FREE@\([0-9]\{1,4\}\) MiB.*$/free \1 \2/p' \
-            -e q @LOG@)
+            -e q)
         figures=${short#* }
         case ${short%% *} in
         most)
@@ -444,8 +460,8 @@ unfinished() {
     # are the same where its loader refused it, before the system started (TASKS item 22).
     if recorded '@BASELINE@' || recorded '@LOADER_BASELINE@'; then
         lead "$1"
-        lacks=$(LC_ALL=C sed -n -e 's/^.*missing:\(.*\)@BASELINE@.*$/\1/p' \
-            -e 's/^.*missing:\(.*\)@LOADER_BASELINE@.*$/\1/p' @LOG@ | head -n 1)
+        lacks=$(plain @LOG@ | LC_ALL=C sed -n -e 's/^.*missing:\(.*\)@BASELINE@.*$/\1/p' \
+            -e 's/^.*missing:\(.*\)@LOADER_BASELINE@.*$/\1/p' | head -n 1)
         lacking "$lacks"
         return
     fi
@@ -456,24 +472,24 @@ unfinished() {
         lead "$1"
         lacks=
         for feature in @ISOLATION_FEATURES@; do
-            LC_ALL=C grep -F '@ISOLATION_INCOMPLETE@' @LOG@ 2>/dev/null | LC_ALL=C grep -q -F "$feature false" &&
+            plain @LOG@ | LC_ALL=C grep -F '@ISOLATION_INCOMPLETE@' | LC_ALL=C grep -q -F "$feature false" &&
                 lacks="$lacks $feature"
         done
         if [ -n "$lacks" ]; then
             lacking "$lacks"
         else
-            refusing "$(LC_ALL=C sed -n 's/^.*@ISOLATION@: \(.*\) failed.*$/\1/p' @LOG@ | head -n 1)"
+            refusing "$(plain @LOG@ | LC_ALL=C sed -n 's/^.*@ISOLATION@: \(.*\) failed.*$/\1/p' | head -n 1)"
         fi
         return
     fi
     if recorded '@REFUSED@'; then
         lead "$1"
-        refusing "$(LC_ALL=C sed -n 's/^.*@REFUSED@: \(.*\) failed; .*$/\1/p' @LOG@ | head -n 1)"
+        refusing "$(plain @LOG@ | LC_ALL=C sed -n 's/^.*@REFUSED@: \(.*\) failed; .*$/\1/p' | head -n 1)"
         return
     fi
     if recorded '@PANIC@' || recorded '@EXCEPTION@'; then
         lead "$1"
-        say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
+        say "${ended%.}: it stopped on an error" "in its own code. Its record, @LOG@, says:"
         if recorded '@PANIC@'; then said '@PANIC@' panic; else said '@EXCEPTION@' before '@EXCEPTION_NAMED@'; fi
         advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
@@ -483,7 +499,7 @@ unfinished() {
     for line in @HALTED@; do
         recorded "$line" || continue
         lead "$1"
-        say "${ended%.}: it stopped on an error in its own" "code. Its record, @LOG@, says:"
+        say "${ended%.}: it stopped on an error" "in its own code. Its record, @LOG@, says:"
         said "$line" line
         advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
@@ -492,40 +508,39 @@ unfinished() {
     for line in @UNUSABLE@; do
         recorded "$line" || continue
         lead "$1"
-        say "${ended%.}: it could not use what its loader" "handed it. Its record, @LOG@, says:"
+        say "${ended%.}: it could not use" "what its loader handed it. Its record, @LOG@, says:"
         said "$line" line
-        advice "Please keep @LOG@ and report it, with your QEMU's version, $version. START-HERE.txt says how."
+        advice "Please keep @LOG@ and report it, with your QEMU's version, $version." \
+            "START-HERE.txt says how."
         return
     done
     if recorded '@REJECTED@'; then
         lead "$1"
-        say "It ended before @NAME@ had started: its loader refused the kernel"
-        ! changed || say "it was given."
-        advice "it was given. Unpack the ZIP file again." \
+        say "It ended before @NAME@ had started: its loader refused the"
+        ! changed || say "kernel it was given."
+        advice "kernel it was given. Unpack the ZIP file again." \
             "If it ends so again, please report it. START-HERE.txt says how."
         return
     fi
     if recorded '@LOADER_PANIC@'; then
         lead "$1"
-        say "It ended before @NAME@ had started: its loader stopped on an error in its own" \
-            "code. Its record, @LOG@, says:"
+        say "It ended before @NAME@ had started: its loader stopped on an" \
+            "error in its own code. Its record, @LOG@, says:"
         said '@LOADER_PANIC@' panic
         advice "Please keep @LOG@ and report it. START-HERE.txt says how."
         return
     fi
     # The loader could not get memory for the kernel or for what it hands it, and ended the start (TASKS item 424). Its
     # line has no first word here, and is said as the last line below is. "@NO_MEMORY@" alone is no such line.
-    last=$(LC_ALL=C awk -v width=@FAULT_WIDTH@ -v loader='@LOADER_PREFIX@' '
+    last=$(plain @LOG@ | LC_ALL=C awk -v width=@FAULT_WIDTH@ -v loader='@LOADER_PREFIX@' '
         index($0, loader) == 1 {
             line = substr($0, length(loader) + 1)
-            sub(/\r$/, "", line)
             if (index(line, "@NOT_ALLOCATED@") != 1 &&
                 !(index(line, "@NOT_READ@") == 1 && index(line, "@NO_MEMORY@"))) next
-            gsub(/[^ -~]/, "?", line)
             if (length(line) > width) line = substr(line, 1, width - 3) "..."
             print "  " line
             exit
-        }' @LOG@ 2>/dev/null)
+        }')
     if [ -n "$last" ]; then
         lead "$1"
         say "It ended before @NAME@ had started: its loader could not" \
@@ -545,21 +560,19 @@ unfinished() {
         # The last line of the system's or its loader's own in the record, whole with its first word, two spaces in, as
         # printable ASCII and cut to @FAULT_WIDTH@ characters with "..." (TASKS item 374), so that a stop without its
         # own rows does not end bare.
-        last=$(LC_ALL=C awk -v width=@FAULT_WIDTH@ -v kernel='@KERNEL_PREFIX@' -v loader='@LOADER_PREFIX@' '
-            { sub(/\r$/, "") }
+        last=$(plain @LOG@ | LC_ALL=C awk -v width=@FAULT_WIDTH@ -v kernel='@KERNEL_PREFIX@' -v loader='@LOADER_PREFIX@' '
             index($0, kernel) == 1 || index($0, loader) == 1 { line = $0 }
             END {
                 if (line == "") exit
-                gsub(/[^ -~]/, "?", line)
                 if (length(line) > width) line = substr(line, 1, width - 3) "..."
                 print "  " line
-            }' @LOG@ 2>/dev/null)
+            }')
         if [ -n "$last" ]; then
-            say "${ended%.}: nothing new came in its record," \
-                "@LOG@, for @QUIET_WORDS@, so the start file ended it." \
+            say "${ended%.}: nothing new came in its" \
+                "record, @LOG@, for @QUIET_WORDS@, so the start file ended it." \
                 "The last line it wrote there was:" "$last"
-            advice "Please keep @LOG@, which says how far it came, and try" \
-                "again: each start is a new one." \
+            advice "Please keep @LOG@, which says how far it came, and try again:" \
+                "each start is a new one." \
                 "If it happens again, please report it. START-HERE.txt says how."
         else
             # The record has lines of the firmware's alone, or of nobody that is ours. None of them is said here.
@@ -594,17 +607,23 @@ if [ $window = yes ]; then
         # the person's to choose. SDL's has no way that we have seen work.
         case $display in
         cocoa)
-            say "To see it fill your screen, close that window and start it again, with --full-screen after start.sh." \
-                "It keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides." \
-                "Please do not click its green button: it does not make the page larger, and it hides the window's buttons."
+            say "To see it fill your screen, close that window and start it again," \
+                "with --full-screen after start.sh." \
+                "It keeps its shape, so a wider screen, such as 16:9, shows black bands" \
+                "at the sides." \
+                "Please do not click its green button: it does not make the page larger," \
+                "and it hides the window's buttons."
             ;;
-        gtk) say "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together." ;;
+        gtk)
+            say "To make it larger or smaller:" "press Ctrl, Alt and the plus or the minus key together."
+            ;;
         esac
         # The machine's tablet keeps QEMU from taking the pointer. A Mac's title and SDL's speak of releasing it all the
         # same, and the keys are for a QEMU that does take it.
         keys="Ctrl, Alt and G"
         [ $display != cocoa ] || keys="Control, Option and G"
-        say "Your mouse pointer can leave the window, whatever its title says. If not, press $keys together."
+        say "Your mouse pointer can leave the window, whatever its title says." \
+            "If not, press $keys together."
     fi
     # Ctrl+C in this window does what closing the machine's does: the machine ends, and then comes its result, if it had
     # one, or else what to do with the record. It is how to leave a full screen, and in any other window it must not end
@@ -613,7 +632,7 @@ if [ $window = yes ]; then
     # it has.
     stopping=
     trap 'stopping=yes' HUP INT QUIT TERM
-    /bin/sh -c "$begin" "$qemu" "$@" 2>run/qemu-said.txt &
+    /bin/sh -c "$begin" "$qemu" "$@" >run/qemu-said.txt 2>&1 &
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
@@ -633,12 +652,13 @@ if [ $window = yes ]; then
         status=0
     fi
 else
-    say "It is running without a window, and ends when it has finished or has stopped. To leave before, press Ctrl+C."
+    say "It is running without a window, and ends when it has finished or has stopped." \
+        "To leave before, press Ctrl+C."
     # A signal that comes before the machine's number is known is acted on once it is, so that none
     # leaves QEMU running. Ctrl+\ is one of them: a shell keeps it from what runs behind it (TASKS item 424).
     stopping=
     trap 'stopping=yes' HUP INT QUIT TERM
-    /bin/sh -c "$begin" "$qemu" "$@" 2>run/qemu-said.txt &
+    /bin/sh -c "$begin" "$qemu" "$@" >run/qemu-said.txt 2>&1 &
     machine=$!
     trap 'stopping=yes; kill $machine 2>/dev/null' HUP INT QUIT TERM
     [ -z "$stopping" ] || kill $machine 2>/dev/null
@@ -689,17 +709,28 @@ fi
 
 if [ $status != 0 ]; then
     if grep -q "'fat'\|vvfat" run/qemu-said.txt; then
-        say "" "This QEMU cannot show a folder as a disk, and @NAME@ needs that to start." \
+        say "" "This QEMU cannot show a folder as a disk," "and @NAME@ needs that to start." \
             "Some Linux distributions leave it out. QEMU said:"
     else
         say "" "QEMU stopped with an error. It said:"
     fi
-    cat run/qemu-said.txt
+    # The person's home folder shows as "~", since its name can be theirs. That comes before the filter, which would
+    # change a letter outside ASCII in it. A NUL would end the line in awk, so it is a "?" before that.
+    LC_ALL=C tr '\000' '?' <run/qemu-said.txt | LC_ALL=C awk '
+        BEGIN { home = ENVIRON["HOME"]; sub(/\/+$/, "", home) }
+        {
+            row = ""
+            while (home != "" && (at = index($0, home "/"))) {
+                row = row substr($0, 1, at - 1) "~"
+                $0 = substr($0, at + length(home))
+            }
+            print row $0
+        }' | plain
     say "" "@NAME@ was tested with QEMU @TESTED@. Yours is $version."
     exit 1
 fi
 if finished; then
-    said_after() { LC_ALL=C sed -n "s/^$1//p" @LOG@ | tr -d '\r' | tail -n 1; }
+    said_after() { plain @LOG@ | LC_ALL=C sed -n "s/^$1//p" | tail -n 1; }
     # The result is the last page's own sentence, which says whether a failure is expected. That is the system's
     # to say and not this file's: it knows more of the machine than the names of the checks.
     result=$(said_after '@RESULT@')
@@ -717,7 +748,8 @@ if finished; then
     case $result in
     '@PASSED@' | *'@EXPECTED@')
         ! recorded '@LATE@' ||
-            say "  Your computer was probably busy or slow, so some checks took longer. That is no fault."
+            say "  Your computer was probably busy or slow, so some checks took longer." \
+                "  That is no fault."
         ;;
     esac
     say "The full record is in @LOG@, in this folder."

@@ -107,9 +107,11 @@ If something goes wrong
   is your computer's.
   You can report it on GitHub, with a free account there:
     https://github.com/vighnesha-os/intuence/issues
-  A report there is public. Before you add the file, or anything you copied
+  A report there is public. Before you add a file, or anything you copied
   from the terminal, please look in it for your user name and anything else
   about you, and take them out. Your user name can be part of a folder's name.
+  In qemu-said.txt, look for paths such as C:\Users\yourname\Downloads\file,
+  and write X in place of the folders.
 
 How to check your copy
   The page that publishes the ZIP file has lines to paste. With them your

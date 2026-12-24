@@ -7,6 +7,7 @@
 //! more.
 //!
 //! The layouts are those of Microsoft's OpenType specification 1.9.1, read 2026-12-23.
+#![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 

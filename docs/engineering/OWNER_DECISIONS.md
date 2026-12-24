@@ -4878,7 +4878,7 @@ The other eight are the Founder session's, under item 440. You were told that th
 |---|---|---|
 | 635, answered | "Was moving the repository to a GitHub organization your own step?" | **"Yes, that was me"** |
 
-- **Why you were asked:** on 2026-12-24 the repository's address changed from `vighnesha-os/intuence` to `Intuence/intuence`, in a new organization, and no session had done it. Until you had answered, no session pushed or merged anything.
+- **Why you were asked:** on 2026-12-24 the repository's address changed from `vighnesha-os/intuence` to `Intuence/intuence`, in a new organization, and no session had done it. From the moment that a session noticed it until you had answered, no session pushed or merged anything.
 - **What your answer covers:** the move, and nothing else. No session read it as a word to push or to merge.
 - **What follows from it:** the repository's address is `Intuence/intuence`, in place of item 524's. The project's pages, the site and its workflow follow with TASKS item 453. Records keep the address of their day.
 - **What stays:** no session renames the repository or the organization, moves either, or creates a repository under an old name.

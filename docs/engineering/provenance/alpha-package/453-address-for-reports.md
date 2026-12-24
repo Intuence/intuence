@@ -6,7 +6,8 @@
 - **Architecture decision:** none; owner item 635
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it
+- **Code review:** the Founder session's, one AI review: the whole change, by reading, and the new test tried once with the old name in
+  the workflow. No person has reviewed it
 - **Licensing status:** unchanged (MIT OR Apache-2.0)
 - **Test evidence:** the crate's tests read this file with every other line of it
 - **Known external firmware/data dependencies:** none

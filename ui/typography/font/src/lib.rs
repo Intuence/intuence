@@ -18,7 +18,8 @@
 //! counter of the caller's, and refuse when it is used up. ADR-0024 T9 has one count for the layout
 //! of a text and another for drawing it, which goes from the outlines on into the filler.
 //! [`Font::open`] is not counted: it reads each table's fixed fields and the list of characters
-//! once, and no more of the file. [`Font::glyph`] is one search by halving.
+//! once, and no more of the file. [`Font::glyph`] is one search by halving, and
+//! [`Font::draws_nothing`] reads three numbers at most.
 //!
 //! **What is not read:** hinting instructions (ADR-0024 T2 (d)), ligatures and other exchanged
 //! drawings (`GSUB`), variations, colours, bitmaps, the old `kern` table, placing rules that look

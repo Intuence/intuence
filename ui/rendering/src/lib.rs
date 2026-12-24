@@ -67,12 +67,19 @@ impl Rect {
 
 /// A borrowed 32-bit pixel surface: `width` × `height`, each row `stride` pixels apart
 /// (`stride >= width`).
-#[derive(Debug)]
 pub struct Surface<'a> {
     pixels: &'a mut [u32],
     width: i32,
     height: i32,
     stride: i32,
+}
+
+/// It prints its name and no pixel: a picture can hold words that somebody typed (ADR-0024's table
+/// of threats).
+impl core::fmt::Debug for Surface<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Surface")
+    }
 }
 
 impl<'a> Surface<'a> {

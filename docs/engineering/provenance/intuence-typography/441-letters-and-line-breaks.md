@@ -38,7 +38,7 @@
 ## Narrative
 
 The rules were written from the two annexes, which were read once each, in memory, on 2026-12-23.
-No other text engine's source was read, and nothing was written from memory of one.
+No other text engine's source was opened.
 
 Two rules changed in Unicode 18.0, and the code has them as the annexes now give them:
 

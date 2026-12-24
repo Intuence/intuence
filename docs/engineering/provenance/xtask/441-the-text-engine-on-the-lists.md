@@ -7,7 +7,7 @@
 - **Architecture decision:** ADR-0024 T4; owner item 625 for Unicode License v3
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it
+- **Code review:** the Founder session's, one AI review, by reading: the whole change. No person has reviewed it
 - **Licensing status:** unchanged for this crate
 - **Test evidence:** on the development Mac, 2026-12-24, through the project's own commands:
   `cargo xtask coverage-gate` passed, with 48 packages placed. The library's tests, its Clippy on the host and on both

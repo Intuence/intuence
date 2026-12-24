@@ -7,6 +7,8 @@
 //! sent.
 #![forbid(unsafe_code)]
 
+use core::cell::Cell;
+
 /// Asks whether something is `there`, then calls `send`, and returns what was there before.
 ///
 /// It is meant for the condition of a wait (`wait::WaitQueue`), which runs with interrupts off and under the
@@ -23,6 +25,31 @@ pub fn look_then_send(there: impl FnOnce() -> bool, send: impl FnOnce()) -> bool
     there
 }
 
+/// One look of a wait for the answer to one request, with [`look_then_send`]'s order. The first look
+/// submits the request and never finds its answer, so the thread sleeps for it once at least. Each later look
+/// asks whether it is `answered`. A request that was refused ends the wait at once.
+///
+/// `submitted` is the caller's, empty before the wait: from the first look on it holds the request's name, or
+/// why it was refused.
+pub fn submit_then_ask<N: Copy, E: Copy>(
+    submitted: &Cell<Option<Result<N, E>>>,
+    submit: impl FnOnce() -> Result<N, E>,
+    answered: impl FnOnce(N) -> bool,
+) -> bool {
+    let there = look_then_send(
+        || match submitted.get() {
+            Some(Ok(name)) => answered(name),
+            None | Some(Err(_)) => false,
+        },
+        || {
+            if submitted.get().is_none() {
+                submitted.set(Some(submit()));
+            }
+        },
+    );
+    there || matches!(submitted.get(), Some(Err(_)))
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -35,7 +62,7 @@ mod tests {
 
     use intuence_frame::sync::wait::{Scheduler, TimedOut, WaitQueue};
 
-    use super::look_then_send;
+    use super::{look_then_send, submit_then_ask};
 
     type Queue = WaitQueue<u8, 2>;
 
@@ -116,6 +143,36 @@ mod tests {
             )?;
             self.taken.set(self.taken.get().wrapping_add(1));
             Ok(slept)
+        }
+
+        /// Sends one command and waits for its completion, as `storage`'s per-processor commands do. The
+        /// frames are the completions here, and `doorbell` is what the controller does when it is rung. How
+        /// often the thread slept.
+        fn command(
+            &self,
+            refused: Option<&'static str>,
+            doorbell: impl Fn(),
+        ) -> Result<u64, TimedOut> {
+            let submitted = Cell::new(None);
+            self.queue.wait_until_deadline(
+                self,
+                || {
+                    submit_then_ask(
+                        &submitted,
+                        || {
+                            if let Some(why) = refused {
+                                return Err(why);
+                            }
+                            let name = self.came.get().wrapping_add(1);
+                            self.sent.set(self.sent.get() + 1);
+                            doorbell();
+                            Ok(name)
+                        },
+                        |name| self.came.get() == name,
+                    )
+                },
+                DEADLINE,
+            )
         }
     }
 
@@ -231,6 +288,43 @@ mod tests {
         let frame_alone = || cpu.came.set(cpu.came.get().wrapping_add(1));
         assert_eq!(cpu.receive(frame_alone), Ok(1));
         assert_eq!(cpu.woken.get(), 0);
+        assert_eq!(cpu.now.get(), DEADLINE);
+    }
+
+    /// Every command of the check above APIC ID 255 (`storage::prove_x2apic`) completes before the doorbell's
+    /// write returns: 32 reads, a write, a flush and a read back. Each still sleeps once, and its own
+    /// interrupt wakes it, so the check's two counts are equal and not zero.
+    #[test]
+    fn commands_that_complete_inside_the_doorbell_each_sleep_and_are_woken() {
+        let cpu = Processor::new();
+        let slept: u64 = (0..35)
+            .map(|_| cpu.command(None, || cpu.frame()).unwrap())
+            .sum();
+        assert_eq!((slept, cpu.woken.get(), cpu.sent.get()), (35, 35, 35));
+        assert_eq!(cpu.now.get(), 0, "no deadline ended a wait");
+    }
+
+    /// A command that the queue or the guard refuses: nothing will answer it, so nobody sleeps for it, and the
+    /// thread leaves no registration behind that a later interrupt would find.
+    #[test]
+    fn a_refused_command_ends_its_wait_at_once() {
+        let cpu = Processor::new();
+        assert_eq!(cpu.command(Some("refused"), || ()), Ok(0));
+        assert_eq!((cpu.sent.get(), cpu.now.get()), (0, 0));
+        cpu.frame();
+        assert_eq!(cpu.woken.get(), 0);
+    }
+
+    /// An interrupt that is not the answer's wakes the thread. It asks again and sleeps again, and submits
+    /// nothing twice.
+    #[test]
+    fn a_command_is_submitted_once_however_often_the_wait_looks() {
+        let cpu = Processor::new();
+        // Once: a wait that submitted at each look would otherwise never end here.
+        let another_s = Cell::new(true);
+        let doorbell = || cpu.kept.set(another_s.take());
+        assert_eq!(cpu.command(None, doorbell), Err(TimedOut));
+        assert_eq!((cpu.sent.get(), cpu.woken.get()), (1, 1));
         assert_eq!(cpu.now.get(), DEADLINE);
     }
 

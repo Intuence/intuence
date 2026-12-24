@@ -1,15 +1,21 @@
 //! The text engine of Intuence UI (CLAUDE.md §51; ADR-0024). Two of its steps so far (T4): letters
-//! as a reader sees them, and the places where a line may or must end.
+//! as a reader sees them, and the places where a line may or must end. Both treat hidden characters
+//! with care (T3 (d)).
 //!
 //! It implements two algorithms of the Unicode® Standard, version 18.0.0, on that version's data:
 //!
 //! - **Letters:** the extended grapheme clusters of UAX #29, revision 49, with no change.
 //! - **Line breaks:** UAX #14, revision 57. One thing differs, and conformance asks that it be
-//!   said: [`raw::line_places`] never gives a place inside a letter (T4), where the annex sometimes
-//!   has one, for example between a space and a loose accent.
+//!   said: [`line_places`] never gives a place inside a letter (T4), where the annex sometimes has
+//!   one, for example between a space and a loose accent.
 //!
-//! A text is bytes. Those that are not UTF-8 count as U+FFFD, one for each bad piece. A place is a
-//! count of bytes from the text's start (T5 (b)).
+//! **Both run on the text as it is shown.** A sign stands for every character that nobody sees
+//! ([`Words`]), and to the rules a sign is U+FFFD. So a name can't hide a character, change its
+//! letters or steer its line breaks with one. The rules themselves stay as they are, and Unicode's
+//! own test files are read with no signs.
+//!
+//! A text is bytes. Those that are not UTF-8 count as U+FFFD too, one for each bad piece. A place
+//! is a count of bytes from the text's start (T5 (b)).
 //!
 //! **No text and no place is an error, except a text that is too long.** An empty text is a text.
 //! Any number is a place, the largest there is as well: one past the text's end counts as the end,
@@ -26,9 +32,8 @@
 //! say which field answers which rule. A new rule gets a field there as well. If it walked back
 //! instead, 1,000 accents on one letter would cost 500,000 steps, and not 1,000.
 //!
-//! **Not here yet:** the careful treatment of words from outside (T3 (d)). Its place is kept: every
-//! call reads a text through one function, so a sign can stand there for a hidden character before
-//! any rule sees it. Until it is built, the calls stand in [`raw`], and no control uses them.
+//! **Not here yet:** the layout, which draws the signs, and the joiners that Hindi and Telugu use
+//! inside words. Until the first font for either language comes, each joiner is a sign.
 //!
 //! **Nothing of a text can be printed for debugging** (ADR-0024, its threats), since somebody may
 //! have typed it. A type that could tell what is in one prints its name and no more.
@@ -64,19 +69,12 @@ mod tables;
 mod tests;
 #[cfg(test)]
 mod unicode_tests;
+mod words;
 
-/// **The raw rules: for this crate's own next steps, its tests and its fuzz target. No control
-/// calls them.**
-///
-/// They take plain bytes, and nobody tells them where a text comes from. ADR-0024 T3 (d) says that
-/// a text with nothing said about it comes from outside, and is then treated with care. Here
-/// nothing is. The calls that a control gets are those of T5, and they come once the signs for
-/// hidden characters are built.
-pub mod raw {
-    pub use crate::letters::{Letters, backspace, letter_start, letters, next_edge, previous_edge};
-    pub use crate::lines::{LineEnd, LinePlaces, line_places};
-    pub use crate::tables::{is_accent, is_space};
-}
+pub use letters::{Letters, backspace, letter_start, letters, next_edge, previous_edge};
+pub use lines::{LineEnd, LinePlaces, line_places};
+pub use tables::{is_accent, is_space};
+pub use words::Words;
 
 /// How many bytes one call takes (ADR-0024 T9).
 pub const MAX_BYTES: usize = 65_536;
@@ -86,10 +84,10 @@ pub const MAX_BYTES: usize = 65_536;
 pub struct TooLong;
 
 /// The text, if it is short enough for one call.
-fn within_limit(text: &[u8]) -> Result<&[u8], TooLong> {
-    if text.len() > MAX_BYTES {
+fn within_limit(words: Words<'_>) -> Result<Words<'_>, TooLong> {
+    if words.len() > MAX_BYTES {
         Err(TooLong)
     } else {
-        Ok(text)
+        Ok(words)
     }
 }

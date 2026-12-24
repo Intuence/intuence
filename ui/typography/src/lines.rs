@@ -12,6 +12,7 @@ use core::fmt;
 use core::iter::FusedIterator;
 
 use crate::letters::Letters;
+use crate::words::Words;
 use crate::{TooLong, within_limit};
 
 mod rules;
@@ -60,14 +61,17 @@ impl Iterator for LinePlaces<'_> {
 
 impl FusedIterator for LinePlaces<'_> {}
 
-/// Every place where a line of `text` may or must end, in order. Each is the edge of a letter, so
+/// Every place where a line of `words` may or must end, in order. Each is the edge of a letter, so
 /// none is inside a character's bytes. The last is always the text's end, where the line must end.
 /// An empty text has that one alone: the place 0.
-pub fn line_places(text: &[u8]) -> Result<LinePlaces<'_>, TooLong> {
-    let text = within_limit(text)?;
+///
+/// Before that end, a line must end after a line feed in a field of many lines, and nowhere else
+/// (T3 (d)).
+pub fn line_places(words: Words<'_>) -> Result<LinePlaces<'_>, TooLong> {
+    let words = within_limit(words)?;
     Ok(LinePlaces {
-        rules: rules::Places::new(text),
-        letters: Letters::new(text),
+        rules: rules::Places::new(words),
+        letters: Letters::new(words),
         edge: 0,
     })
 }

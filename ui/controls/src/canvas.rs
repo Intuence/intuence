@@ -99,11 +99,18 @@ pub(crate) fn meet(one: Rect, other: Rect) -> Rect {
 }
 
 /// A part of the picture. Nothing that is drawn on it leaves that part.
-#[derive(Debug)]
 pub struct Canvas<'c, 'p> {
     picture: &'c mut Picture<'p>,
     view: View,
     cut: Rect,
+}
+
+/// Its name alone: whoever draws one letter can cut it to that letter's box (ADR-0024, its
+/// threats).
+impl fmt::Debug for Canvas<'_, '_> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Canvas { .. }")
+    }
 }
 
 impl<'c, 'p> Canvas<'c, 'p> {

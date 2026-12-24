@@ -13,6 +13,7 @@ use crate::tables::letters::{
     EXTEND, HANGUL_L, HANGUL_LV, HANGUL_LVT, HANGUL_T, HANGUL_V, LF, PICTOGRAPHIC, PREPEND,
     REGIONAL_INDICATOR, SPACING_MARK, ZWJ,
 };
+use crate::words::Words;
 use crate::{TooLong, within_limit};
 
 /// How far the text before a place matches the start of a joined emoji (rule GB11).
@@ -120,9 +121,9 @@ impl fmt::Debug for Letters<'_> {
 }
 
 impl<'a> Letters<'a> {
-    pub(crate) fn new(text: &'a [u8]) -> Self {
+    pub(crate) fn new(words: Words<'a>) -> Self {
         Self {
-            characters: characters(text),
+            characters: characters(words),
             past: Past::default(),
             held: None,
         }
@@ -158,18 +159,18 @@ impl Iterator for Letters<'_> {
 
 impl FusedIterator for Letters<'_> {}
 
-/// Every letter of `text`, in order, as its range of bytes. Together they cover every byte once, so
-/// no edge is ever inside a character's bytes. An empty text has no letter.
-pub fn letters(text: &[u8]) -> Result<Letters<'_>, TooLong> {
-    Ok(Letters::new(within_limit(text)?))
+/// Every letter of `words`, in order, as its range of bytes. Together they cover every byte once,
+/// so no edge is ever inside a character's bytes. An empty text has no letter.
+pub fn letters(words: Words<'_>) -> Result<Letters<'_>, TooLong> {
+    Ok(Letters::new(within_limit(words)?))
 }
 
 /// The letter that holds the byte at `place`; `None` at the text's end and after it.
 ///
 /// It reads from the text's start. To begin at the last line feed before `place` would be shorter,
 /// and would be a look at the bytes past the one function that reads them.
-fn letter_at(text: &[u8], place: usize) -> Option<Range<usize>> {
-    Letters::new(text).find(|letter| place < letter.end)
+fn letter_at(words: Words<'_>, place: usize) -> Option<Range<usize>> {
+    Letters::new(words).find(|letter| place < letter.end)
 }
 
 /// The start of the letter that holds `place` (ADR-0024 T5 (b)): what every other call makes of a
@@ -182,25 +183,25 @@ fn letter_at(text: &[u8], place: usize) -> Option<Range<usize>> {
 /// **This call, [`next_edge`], [`previous_edge`] and [`backspace`] are for one place.** Each reads
 /// the text from its start, and Backspace does so twice. To ask them for every place in turn would
 /// cost the square of the text's length. [`letters`] gives all the edges in one pass.
-pub fn letter_start(text: &[u8], place: usize) -> Result<usize, TooLong> {
-    let text = within_limit(text)?;
-    Ok(letter_at(text, place).map_or(text.len(), |letter| letter.start))
+pub fn letter_start(words: Words<'_>, place: usize) -> Result<usize, TooLong> {
+    let words = within_limit(words)?;
+    Ok(letter_at(words, place).map_or(words.len(), |letter| letter.start))
 }
 
 /// The first edge of a letter after `place`. From inside a letter that is the letter's own end.
 /// `None` at the text's end, past it, and in an empty text.
-pub fn next_edge(text: &[u8], place: usize) -> Result<Option<usize>, TooLong> {
-    let text = within_limit(text)?;
-    Ok(letter_at(text, place).map(|letter| letter.end))
+pub fn next_edge(words: Words<'_>, place: usize) -> Result<Option<usize>, TooLong> {
+    let words = within_limit(words)?;
+    Ok(letter_at(words, place).map(|letter| letter.end))
 }
 
 /// The last edge of a letter before `place`. From inside a letter that is the letter's own start. A
 /// place past the text's end counts as the end. `None` at the text's start, and in an empty text.
-pub fn previous_edge(text: &[u8], place: usize) -> Result<Option<usize>, TooLong> {
-    let text = within_limit(text)?;
-    let before = place.min(text.len()).checked_sub(1);
+pub fn previous_edge(words: Words<'_>, place: usize) -> Result<Option<usize>, TooLong> {
+    let words = within_limit(words)?;
+    let before = place.min(words.len()).checked_sub(1);
     Ok(before
-        .and_then(|byte| letter_at(text, byte))
+        .and_then(|byte| letter_at(words, byte))
         .map(|letter| letter.start))
 }
 
@@ -212,9 +213,9 @@ pub fn previous_edge(text: &[u8], place: usize) -> Result<Option<usize>, TooLong
 ///
 /// Whether a person who writes Hindi or Telugu expects the last sign alone to go is asked of them
 /// when those languages are built. The answer changes this function and no control.
-pub fn backspace(text: &[u8], place: usize) -> Result<Option<Range<usize>>, TooLong> {
-    let end = letter_start(text, place)?;
-    Ok(previous_edge(text, end)?.map(|start| start..end))
+pub fn backspace(words: Words<'_>, place: usize) -> Result<Option<Range<usize>>, TooLong> {
+    let end = letter_start(words, place)?;
+    Ok(previous_edge(words, end)?.map(|start| start..end))
 }
 
 #[cfg(test)]

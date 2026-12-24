@@ -13,19 +13,30 @@
 /// assert_eq!(name.words(), "Type something");
 /// ```
 ///
+/// Blank words do not build, and neither does a character that ends a line. Only the words differ
+/// from the example above, so nothing else can be why they don't:
+///
+/// ```compile_fail
+/// let name = intuence_controls::own!("   ");
+/// ```
+///
+/// ```compile_fail
+/// let name = intuence_controls::own!("Type\nsomething");
+/// ```
+///
 /// A text that is read at run time can't become one, even from memory that lives as long as the
-/// program:
+/// program. The first of these two builds:
+///
+/// ```
+/// fn name_of_a_file(_read: &'static str) -> intuence_controls::Own {
+///     intuence_controls::own!("A file")
+/// }
+/// ```
 ///
 /// ```compile_fail
 /// fn name_of_a_file(read: &'static str) -> intuence_controls::Own {
 ///     intuence_controls::Own(read)
 /// }
-/// ```
-///
-/// Blank words do not build:
-///
-/// ```compile_fail
-/// let blank = intuence_controls::own!("   ");
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Own(&'static str);

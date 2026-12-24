@@ -6,10 +6,14 @@
 //! | 0 to 3 | Grapheme_Cluster_Break | `auxiliary/GraphemeBreakProperty.txt` |
 //! | 4 and 5 | Indic_Conjunct_Break | `DerivedCoreProperties.txt` |
 //! | 6 | Extended_Pictographic | `emoji/emoji-data.txt` |
-//! | 7 | An accent: General_Category is `Mn` or `Me` | `UnicodeData.txt` |
+//! | 7 | An accent: General_Category is `Mn` or `Me`, and it is not hidden | `UnicodeData.txt` |
+//!
+//! **What is hidden comes from the one list of [`hidden`].** So a character can't be an accent here
+//! and on that list as well, in this version of Unicode or in a later one.
 
 use crate::Written;
 use crate::heading::{constant, head};
+use crate::hidden;
 use crate::sources::{DERIVED_CORE, EMOJI, GRAPHEME_BREAK, LICENCE, UNICODE_DATA};
 use crate::table::Table;
 use crate::ucd::{PropertyFile, general_categories};
@@ -60,16 +64,17 @@ pub(crate) fn write(
     let licence = given(LICENCE)?;
     let cluster = PropertyFile::read(GRAPHEME_BREAK, &given(GRAPHEME_BREAK)?)?
         .values(None, |word| number(&CLUSTER, word))?;
-    let conjunct = PropertyFile::read(DERIVED_CORE, &given(DERIVED_CORE)?)?
-        .values(Some("InCB"), |word| number(&CONJUNCT, word))?;
+    let core = PropertyFile::read(DERIVED_CORE, &given(DERIVED_CORE)?)?;
+    let conjunct = core.values(Some("InCB"), |word| number(&CONJUNCT, word))?;
     let pictographic = PropertyFile::read(EMOJI, &given(EMOJI)?)?.holds("Extended_Pictographic")?;
     let categories = general_categories(UNICODE_DATA, &given(UNICODE_DATA)?)?;
+    let hidden = hidden::points(&core.holds(hidden::IGNORABLE)?, &categories);
 
     let mut values = Vec::with_capacity(cluster.len());
     for (point, cluster) in cluster.into_iter().enumerate() {
         let picture = if pictographic[point] { PICTOGRAPHIC } else { 0 };
         let accent = match &categories[point] {
-            b"Mn" | b"Me" => ACCENT,
+            b"Mn" | b"Me" if !hidden[point] => ACCENT,
             _ => 0,
         };
         values.push(cluster | (conjunct[point] << CONJUNCT_SHIFT) | picture | accent);
@@ -102,7 +107,7 @@ pub(crate) fn write(
     let says = "The bit for Extended_Pictographic";
     constant(&mut text, "PICTOGRAPHIC", says, PICTOGRAPHIC);
     text.push('\n');
-    let says = "The bit for a General_Category of `Mn` or `Me`";
+    let says = "The bit for an accent: a General_Category of `Mn` or `Me`, and not hidden";
     constant(&mut text, "ACCENT", says, ACCENT);
     text.push('\n');
     text.push_str(&table.rust());
@@ -127,12 +132,12 @@ mod tests {
             DERIVED_CORE => {
                 "# @missing: 0000..10FFFF; InCB; None\n0041 ; Alphabetic\n\
                  0915 ; InCB; Consonant\n094D ; InCB; Linker\n0300..036F ; InCB; Extend\n\
-                 200D ; InCB; Extend\n"
+                 200D ; InCB; Extend\nFE00 ; Default_Ignorable_Code_Point\n"
             }
             EMOJI => "00A9 ; Emoji\n00A9 ; Extended_Pictographic\n",
             UNICODE_DATA => {
                 "0041;A;Lu;0\n0300;G;Mn;230\n0903;V;Mc;0\n0915;K;Lo;0\n094D;V;Mn;9\n\
-                 20DD;C;Me;0\n"
+                 20DD;C;Me;0\nFE00;S;Mn;0\n"
             }
             _ => return Err(format!("{path}: not asked for")),
         };
@@ -154,6 +159,7 @@ mod tests {
         assert_eq!(value(0x915), of("CONJUNCT_CONSONANT"));
         assert_eq!(value(0x94D), of("CONJUNCT_LINKER") | of("ACCENT"));
         assert_eq!(value(0x20DD), of("ACCENT"));
+        assert_eq!(value(0xFE00), 0, "nobody sees it, so it is no accent");
         assert_eq!(value(0xA9), of("PICTOGRAPHIC"));
     }
 }

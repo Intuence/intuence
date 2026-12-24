@@ -1,12 +1,14 @@
 //! Writes small made-up fonts for the tests of `intuence-font` and for its fuzz target (ADR-0024 X3
 //! and X4; TASKS item 442). **Test only, never shipped.** It needs no font from outside, and it
-//! shares no code with the reader, so an error in one is not hidden by the same error in the other.
+//! shares no code with the reader. One session wrote both from the same pages, though, so a mistake
+//! in reading those pages can be in both, and no test with these fonts would show it.
 //!
 //! [`Made::good`] is a font of nine simple drawings whose every number can be worked out by hand. A
 //! test makes a bad font from it by changing one field: [`Made::set16`], or [`Made::table`] for
 //! more.
 //!
 //! The layouts are those of Microsoft's OpenType specification 1.9.1, read 2026-12-23.
+#![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 

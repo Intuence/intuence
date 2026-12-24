@@ -4808,3 +4808,66 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **What it settles:** Alpha 2's scope stays as `docs/ALPHA_PLAN.md` has it, with typing in it. Item 622 stands: every test on Alpha 2's list has to pass.
 - **Checked against:** items 605, 621 and 622; `docs/ALPHA_PLAN.md`. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Unicode's files and the font are fetched for Alpha 2 (item 630): your answer, 2026-12-23
+
+| # | Question | Answer |
+|---|---|---|
+| 630, answered | May I download the Unicode files and the font: "Yes, download them" (my recommendation) or "Not yet"? | **"Yes, download them"** |
+
+- **What you were told first:** "eight Unicode files, the Noto Sans font and their two licence texts, about 7.3 MB in all". You had accepted both licences before (item 625), and the files later become part of the public repository. The typing program needs them to show real letters. You saw this short description, and not a list with addresses.
+- **What it decides:** these files were fetched, once. Another file, another version or other terms are a new question for you.
+- **What came:** the Founder session fetched each file one time, on 2026-12-23, by the sites' own rules and without a refusal. They have 7,836,716 bytes together, so about 7.8 MB and not 7.3. You were told so on 2026-12-24.
+- **Not in the repository yet.** Each file comes with the change that needs it, and that change fills in its row in `docs/engineering/DATA_AND_FONT_INVENTORY.md`.
+- **Checked against:** `CLAUDE.md` 7.13 §4, §6 and §51; items 615, 625 and 628. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the inventory; the list of items without rows in `docs/requirements/README.md`.
+
+### A small program for the protected measurement file (item 631): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 631, answered | May I prepare the small program that adds the five lines, for you to run: "Yes, prepare it" (my recommendation) or "Not yet"? | **"Yes, prepare it"** |
+
+- **What you were told first:** the project has a protected file that lists which parts of the system the test-coverage check must count, and only you can change it. It needs five new lines. You had approved one of them (item 626), and the other four are for new parts of Alpha 2. The program adds only these lines, another session checks it, and you run it once.
+- **What that answer decided:** the program is prepared, and no more. It approved none of the four new lines. Each was to go in only when you typed `yes` under the five that the program shows.
+- **The five,** as you were told afterwards: `made-fonts` and `text-tables` are counted. `intuence-loader-service` and `typing-program` are not, since they run only inside our system. `pseudo-console` is not, with item 626's text.
+- **You also asked: "can you run that program and confirm".** The Founder session said no. The file is closed to every session, so that none can change what the project's test numbers count. A session that ran the program and typed `yes` would go around that.
+- **Then you ran it yourself, on 2026-12-24, and typed `yes` under exactly these five.** So the four new lines are approved, and `pseudo-console` as item 626 has it. One AI session had written the program and tried it on made-up files alone, and another had read it whole.
+- **What it made:** five commits, each with one entry, each on `main` `64cf55ff`: `1eab11d8` (`made-fonts`), `4b09438b` (`text-tables`), `b7be972c` (`intuence-loader-service`), `65e07f8f` (`typing-program`) and `dedc771a` (`pseudo-console`). The coordinating session checked them by numbers alone: each changes that one file, adds 1 line, or 9 for the last, and takes none away. No session opened the file.
+- **Each lands with the change that brings its part,** directly before it, and not alone.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440, 615 and 626. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### A try of the timer's check that a slow computer spoiled is measured again (item 632): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 632, answered | May a try that a slow computer spoiled be repeated: "Yes, change it" (my recommendation) or "Keep it"? | **"Yes, change it"** |
+
+- **What you were told first:**
+  - Today a start on a slow virtual computer can give up at the first try of this check, although three more are allowed. It was seen once, on one of GitHub's Macs.
+  - The change covers two cases: the timer ran at the right speed and at least half of its signals arrived; or all of its signals arrived, but too late to judge the speed. It holds for any of the first three tries. The fourth is still the last.
+  - A start still needs one good try, with the right speed and all 50 signals. No limit gets looser, and on a real computer nothing changes.
+  - **The side effect:** after a repeated try, two later checks of the timing may end as "not measured" and not as "failed", if the computer stays slow. That rule exists already and never counts as a pass, but more starts would reach it.
+  - **The risk:** on a virtual computer, a timer that is bad only at the beginning and then good would pass, with a line in the start's record.
+- **How the answer came:** you first wrote "You check that". The Founder session didn't take that as a yes. It checked the plan, told you what it found, and asked again.
+- **What it decides:** lane A's plan for TASKS item 435, whole. It adds to one sentence that came with item 576: "Before any good run nothing is waived." That sentence stays in ADR-0013, and a dated note comes beside it, with the code.
+- **What it doesn't decide:** anything on TASKS item 402.
+- **Checked against:** ADR-0013; items 471, 576 and 615. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 435; ADR-0013, with the code; the list of items without rows in `docs/requirements/README.md`.
+
+### A second small program, for the project's main test command (item 633): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 633, answered | When do you want to run the small program? | **You chose a time on that day, ran the program, and typed `yes` under the lines that it showed** |
+
+- **What you were told first:** the program adds "a short list and a few lines, so that our main test command also checks the small tool that makes our test fonts". It shows you the exact lines and changes nothing until you type `yes`.
+- **Why it needed you:** the lines stand in a part of the project's own tools that is closed to every session, so that none can change what the main test command checks. The Founder session refused to open it for a session.
+- **What the program said before your `yes`:** the lines with a list, and "If the project's own check doesn't take the loop, it adds the same two steps for made-fonts alone instead, without the list, and tells you so."
+- **What came of it:** the project's check didn't take the list. So the two plain steps for `made-fonts` went in, and no other line. One commit holds them, `5834fbdb`, twelve lines in one file. Its message says "the host-only packages", and it covers `made-fonts` alone.
+- **What your `yes` covers:** these lines, and no others. The next small tool needs steps of its own, and with them your answer again.
+- **What the program ran on it:** the format, the check on the list of what is counted, the check for mistakes in the tool, and that list's own 39 tests. All four passed. One AI session had written the program, and another had read it whole.
+- **It lands with TASKS item 442,** whose tests use that tool.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440, 615 and 631. Given in the Founder session's chat and relayed by it. Your choice of the time isn't quoted, since these records hold dates alone. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 442; the list of items without rows in `docs/requirements/README.md`.

@@ -14,4 +14,6 @@
 
 ## Narrative
 
-The crate writes one small good font of nine drawings, and the parts from which the tests build their faulty ones. It writes the format and the reader reads it, and one session wrote both from the same pages. So a mistake in reading the pages could be in both, and no test here would show it. The release's own font, made by others, and the second reader of TASKS item 447 are what can show that. Neither has been there yet: on 2026-12-23 this crate's fonts are the only ones that the reader has read.
+The crate writes one small good font of nine drawings, and the parts from which the tests build their faulty ones. It writes the format and the reader reads it, and one session wrote both from the same pages. So a mistake in reading the pages could be in both, and no test here would show it. The release's own font, made by others, and the second reader of TASKS item 447 are what can show that. On 2026-12-23 this crate's fonts were the only ones that the reader had read. On 2026-12-24 it read the release's font too, outside the tree, and the second reader printed the same lines. A misreading that both share would still not show.
+
+**It forbids `unsafe`.** The coordinating session added that line when the crate was made ready to land, on 2026-12-24. The crate held no `unsafe` before it either.

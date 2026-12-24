@@ -114,6 +114,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-controls"
+version = "0.0.0"
+dependencies = [
+ "intuence-keys",
+ "intuence-rendering",
+]
+
+[[package]]
 name = "intuence-core"
 version = "0.0.0"
 

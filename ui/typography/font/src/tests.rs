@@ -8,11 +8,15 @@ use std::collections::BTreeSet;
 
 const PLENTY: u32 = 10_000_000;
 
-/// The pieces of one drawing, by its number.
+/// The pieces of one drawing, by its number. Many fonts here have a drawing 0 like any other, and
+/// [`Font::outline`] refuses that one, so it is asked for behind it.
 fn outline(font: &Font<'_>, number: u16) -> Result<Vec<Piece>, Flaw> {
     let mut room = vec![Spot::default(); MAX_POINTS];
     let mut steps = PLENTY;
-    let outline = font.outline(Glyph(number), &mut room, &mut steps)?;
+    let outline = match number {
+        0 => font.numbered(0, &mut room, &mut steps),
+        _ => font.outline(Glyph(number), &mut room, &mut steps),
+    }?;
     let mut pieces = Vec::new();
     outline.pieces(|piece| pieces.push(piece));
     assert_eq!(outline.extent().is_none(), pieces.is_empty());
@@ -160,7 +164,7 @@ fn f1_the_box_holds_the_whole_drawing() {
         (30, 20, true),
     ]])]);
     let font = Font::open(&file).unwrap();
-    let outline = font.outline(Glyph(0), &mut room, &mut steps).unwrap();
+    let outline = font.numbered(0, &mut room, &mut steps).unwrap();
     assert_eq!(
         outline.extent(),
         Some(Extent {
@@ -629,7 +633,7 @@ fn f2_what_is_just_allowed_opens() {
 }
 
 /// One number for each flaw, as above.
-const FLAWS: usize = 11;
+const FLAWS: usize = 12;
 fn flaw_number(flaw: Flaw) -> usize {
     match flaw {
         Flaw::CutShort => 0,
@@ -643,6 +647,7 @@ fn flaw_number(flaw: Flaw) -> usize {
         Flaw::PartTurnedTwice => 8,
         Flaw::TooFar => 9,
         Flaw::TooMuchWork => 10,
+        Flaw::Unfilled => 11,
     }
 }
 
@@ -744,16 +749,45 @@ fn f2_every_flaw_has_its_name() {
         (4, 5, None),
     ] {
         let mut room = vec![Spot::default(); places];
-        let outline = font.outline(Glyph(0), &mut room, &mut steps);
+        let outline = font.numbered(0, &mut room, &mut steps);
         assert_eq!(outline.err(), expected, "{places} places");
         seen.extend(expected.map(flaw_number));
     }
+    let mut steps = PLENTY;
+    let unfilled = font.outline(Placed::EMPTY.glyph, &mut [], &mut steps);
+    seen.extend(unfilled.err().map(flaw_number));
     let all: BTreeSet<_> = (0..FLAWS).collect();
     assert_eq!(seen, all, "each flaw has its drawing");
     // The font around them is as good as before.
     assert_eq!(
         outline(&font, 0),
         Ok(lines(&[(0, 0), (0, 100), (100, 100), (100, 0)]))
+    );
+}
+
+/// A place that nobody filled names drawing 0, and here that is a real box. It gives a flaw, so the
+/// caller draws a box of its own and never the font's drawing (ADR-0024 T2 (f)), and nothing is paid
+/// for. As a part of another drawing, number 0 is one like any other.
+#[test]
+fn f2_an_empty_place_is_not_drawn() {
+    let whole = made::parts(&[Part::moved(0, 0, 0)]);
+    let file = font_of(vec![made::square(0, 0, 100), whole]);
+    let font = Font::open(&file).unwrap();
+    let mut room = vec![Spot::default(); MAX_POINTS];
+    let mut steps = PLENTY;
+    let outline = font.outline(Placed::EMPTY.glyph, &mut room, &mut steps);
+    assert_eq!(outline.err(), Some(Flaw::Unfilled));
+    assert_eq!(steps, PLENTY, "nothing is paid for");
+    let mut steps = PLENTY;
+    let outline = font.outline(Glyph(1), &mut room, &mut steps);
+    let box_of_100 = Extent {
+        least: at((0, 0)),
+        most: at((100, 100)),
+    };
+    assert_eq!(
+        outline.map(|outline| outline.extent()),
+        Ok(Some(box_of_100)),
+        "drawing 0 as a part"
     );
 }
 
@@ -890,7 +924,7 @@ fn f4_empty_parts_in_empty_parts_end_soon() {
     let file = font_of(drawings);
     let font = Font::open(&file).unwrap();
     let mut steps = PLENTY;
-    let flaw = font.outline(Glyph(0), &mut [], &mut steps).unwrap_err();
+    let flaw = font.numbered(0, &mut [], &mut steps).unwrap_err();
     assert_eq!(flaw, Flaw::TooManyParts);
     assert!(PLENTY - steps <= 300, "{} steps", PLENTY - steps);
 }
@@ -1761,6 +1795,49 @@ fn f6_the_ends_of_segments_and_what_is_beside_them() {
     );
 }
 
+/// An empty place names drawing 0, and no character gives that one. So an empty place is never one
+/// that a program has filled, and the program can tell the two apart.
+#[test]
+fn f6_no_character_gives_an_empty_place() {
+    for list in [
+        made::segments(&[('B', 0), ('C', 3)]),
+        made::groups(&[(0x42, 0x42, 0), (0x43, 0x43, 3)]),
+        // Drawing 0 for U+0000, drawing 1 for the next one, and so on.
+        made::groups(&[(0, 0x10_FFFF, 0)]),
+    ] {
+        let file = listing(list);
+        let font = Font::open(&file).unwrap();
+        let mut given = 0;
+        for character in '\0'..=char::MAX {
+            if let Some(glyph) = font.glyph(character) {
+                given += 1;
+                assert_ne!(
+                    glyph,
+                    Placed::EMPTY.glyph,
+                    "{character:?} gives an empty place"
+                );
+            }
+        }
+        assert_ne!(given, 0, "the list gives drawings");
+    }
+}
+
+/// A static that is all zeros takes no room in a program's file. Each field stands here by its name,
+/// so a new one changes this text.
+#[test]
+fn an_empty_place_is_all_zeros() {
+    let empty = format!("{:?}", Placed::EMPTY);
+    assert_eq!(
+        empty,
+        "Placed { glyph: Glyph(0), accent: false, width: 0, advance: 0, x: 0, y: 0, back: 0, along: 0 }"
+    );
+    let empty = format!("{:?}", Spot::EMPTY);
+    assert_eq!(
+        empty,
+        "Spot { at: Point { x: 0, y: 0 }, flags: 0, last: false }"
+    );
+}
+
 /// Of several lists, one that reaches every character is taken before one that does not, and the
 /// Windows platform's before Unicode's own, wherever they stand.
 #[test]
@@ -1852,7 +1929,7 @@ fn the_steps_grow_no_faster_than_the_line() {
         )
     };
     let nine_and_one = "\u{301}".repeat(9) + "\u{300}";
-    let mut faster = Vec::new();
+    let (mut faster, mut counted) = (Vec::new(), Vec::new());
     for (rules, pile, name) in [
         (
             vec![on(4, 0, E)],
@@ -1890,8 +1967,18 @@ fn the_steps_grow_no_faster_than_the_line() {
         if twice > 2 * once {
             faster.push(format!("{name}: {once} steps, then {twice}"));
         }
+        counted.push((once, twice));
     }
     assert!(faster.is_empty(), "too many steps: {}", faster.join("; "));
+    // The whole line, letter and accents, is paid for once at the start, once for each rule, and
+    // once when the drawings are put in their places. Beside that, a rule pays for its one table for
+    // each accent that it sees: the last two rules see one accent in ten. For 1,000 accents that is
+    // 3 × 1,001 + 1,000, then 4 × 1,001 + 2 × 1,000, and then 4 × 1,001 + 2 × 100.
+    assert_eq!(
+        counted,
+        [(4_003, 8_003), (6_004, 12_004), (4_204, 8_404)],
+        "the steps for 1,000 accents and for 2,000"
+    );
 }
 
 #[test]

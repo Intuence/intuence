@@ -116,6 +116,16 @@ pub struct Crossing {
 /// The caller's memory for 10,000 crossings is 120,000 bytes (ADR-0024 T9).
 const _: () = assert!(size_of::<Crossing>() == 12);
 
+impl Crossing {
+    /// Room for a crossing, with nothing in it yet. Each of its fields is 0, so a static that holds
+    /// only these takes no room in the program's file.
+    pub const EMPTY: Self = Self {
+        x: 0,
+        next: 0,
+        down: false,
+    };
+}
+
 /// How much room a mask of `height` pixels takes before the first crossing. Each time that the
 /// outline crosses one of the 16 lines in a row of pixels takes one place more: a letter that is
 /// 16 pixels high and crossed 6 times on each line takes 256 and 1,536.
@@ -261,7 +271,9 @@ impl<'r, 's> Filler<'r, 's> {
         self.straight(before, to)
     }
 
-    /// Puts a crossing in its place among those of its line.
+    /// Puts a crossing in its place among those of its line. It looks at them from the left, so the
+    /// cost of a line grows by the square of its crossings. The font alone decides how many there
+    /// are, within one letter, and each one looked at is paid for.
     fn cross(&mut self, line: i32, x: i32, down: bool) -> Result<(), Stop> {
         let mut before = usize::try_from(line).map_err(|_| Stop::NoRoom)?;
         let next = loop {

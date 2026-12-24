@@ -12,7 +12,7 @@
 //! Parts are walked with a fixed list of [`MAX_DEPTH`] places. No function here calls itself.
 
 use crate::bytes::{Bytes, Cursor, entry};
-use crate::{Font, Glyph, MAX_DEPTH, MAX_PARTS, MAX_POINTS, TooMuchWork, pay};
+use crate::{Font, Glyph, MAX_DEPTH, MAX_PARTS, MAX_POINTS, Placed, TooMuchWork, pay};
 use core::ops::RangeInclusive;
 
 /// Places in an outline are whole numbers of this fraction of a font unit (ADR-0024 T8).
@@ -70,6 +70,9 @@ pub enum Flaw {
     TooFar,
     /// The steps it was given are used up.
     TooMuchWork,
+    /// Drawing 0, the font's own "missing" one. No character has it, so it comes from a place that
+    /// nobody filled: [`Placed::EMPTY`].
+    Unfilled,
 }
 
 impl From<TooMuchWork> for Flaw {
@@ -114,6 +117,14 @@ pub struct Spot {
 const _: () = assert!(size_of::<Spot>() == 12);
 
 impl Spot {
+    /// Room for a point, with nothing in it yet. Each of its fields is 0, so a static that holds
+    /// only these takes no room in the program's file.
+    pub const EMPTY: Self = Self {
+        at: Point { x: 0, y: 0 },
+        flags: 0,
+        last: false,
+    };
+
     const fn on_curve(self) -> bool {
         self.flags & ON_CURVE != 0
     }
@@ -170,9 +181,25 @@ impl Font<'_> {
     ///
     /// It takes one from `steps` for each drawing it looks up, for each point it reads, and for
     /// each point that a part moves.
+    ///
+    /// The font's own "missing" drawing is refused before anything is read or paid for: a font could
+    /// make it look like a letter, and a place that nobody filled has to show as a box.
     pub fn outline<'r>(
         &self,
         glyph: Glyph,
+        room: &'r mut [Spot],
+        steps: &mut u32,
+    ) -> Result<Outline<'r>, Flaw> {
+        if glyph == Placed::EMPTY.glyph {
+            return Err(Flaw::Unfilled);
+        }
+        self.numbered(glyph.0, room, steps)
+    }
+
+    /// The outline of drawing `number`, whichever it is.
+    pub(crate) fn numbered<'r>(
+        &self,
+        number: u16,
         room: &'r mut [Spot],
         steps: &mut u32,
     ) -> Result<Outline<'r>, Flaw> {
@@ -183,14 +210,14 @@ impl Font<'_> {
             parts: 0,
             steps,
         };
-        points.read(glyph.0)?;
+        points.read(number)?;
         let Points { spots, used, .. } = points;
         let spots = spots.get_mut(..used).ok_or(Flaw::NoRoom)?;
         if !self.edges_agree && !spots.is_empty() {
             // The left edge stands where `hmtx` has it, and the outline's own is in its box.
-            let (_, edge) = self.width(glyph.0).ok_or(Flaw::CutShort)?;
+            let (_, edge) = self.width(number).ok_or(Flaw::CutShort)?;
             let own = self
-                .drawing(glyph.0)?
+                .drawing(number)?
                 .and_then(|drawing| drawing.i16(BOX_LEFT))
                 .ok_or(Flaw::CutShort)?;
             let aside = i32::from(edge).saturating_sub(own.into());

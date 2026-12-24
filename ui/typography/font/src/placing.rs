@@ -84,11 +84,20 @@ pub struct Placed {
     along: i32,
 }
 
-/// A program keeps one for each letter of a text, so its size is part of the memory that a text
-/// takes.
+/// A program keeps one for each drawing of the lines that it places, so its size is part of the
+/// program's memory.
 const _: () = assert!(size_of::<Placed>() == 32);
 
 impl Placed {
+    /// Room for a drawing, with nothing in it yet. Each of its fields is 0, so a static that holds
+    /// only these takes no room in the program's file.
+    ///
+    /// It stands for no letter: its drawing is the font's own "missing" one, number 0, which
+    /// [`Font::glyph`] never gives. [`Font::outline`] refuses it, so the caller draws a box there and
+    /// never the font's drawing. [`Font::place`] does not ask, and gives it that drawing's width. So
+    /// the program still counts the places it has filled, and hands on no more.
+    pub const EMPTY: Self = Self::new(Glyph(0), false);
+
     /// A drawing that [`Font::place`] has not placed yet. `accent` says whether its character is
     /// one: of the general category `Mn` or `Me`.
     pub const fn new(glyph: Glyph, accent: bool) -> Self {

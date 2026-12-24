@@ -149,6 +149,8 @@ pub(crate) fn pay(steps: &mut u32, count: usize) -> Result<(), TooMuchWork> {
 }
 
 /// One of the font's drawings. Only [`Font::glyph`] makes one, and only for a drawing the font has.
+/// Beside those there is the one in [`Placed::EMPTY`], number 0, which it never gives and
+/// [`Font::outline`] refuses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyph(u16);
 

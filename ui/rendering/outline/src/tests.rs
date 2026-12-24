@@ -477,6 +477,14 @@ fn an_edge_that_is_shared_leaves_no_seam() {
     }
 }
 
+/// A static that is all zeros takes no room in a program's file. Each field stands here by its name,
+/// so a new one changes this text.
+#[test]
+fn an_empty_crossing_is_all_zeros() {
+    let empty = format!("{:?}", Crossing::EMPTY);
+    assert_eq!(empty, "Crossing { x: 0, next: 0, down: false }");
+}
+
 /// The scale: rounded to the nearest step, turned over, and refused where 32 bits end.
 #[test]
 fn the_scale_rounds_to_the_nearest_step() {

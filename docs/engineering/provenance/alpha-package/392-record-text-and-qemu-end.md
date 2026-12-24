@@ -35,7 +35,7 @@
 
 **Limits kept, stated in the commits:**
 - `start.cmd` runs only on CI's Windows job, so its paths are shown there and not on the development Mac.
-- "The host tests check that every value start.cmd shows passes through `:printable`, not what `:printable` does. That runs only under cmd.exe, so the Windows package job is its only check. Control PR 549 shows that job catching a broken filter (starts 1, 2, 13 and 15)." (the Founder session's words). No host test caught that part of the control's plant, as predicted.
+- "The host tests check that every value start.cmd shows passes through `:printable`, not what `:printable` does. That runs only under cmd.exe, so the Windows package job is its only check. Control PR 549 shows that job catching a broken filter (starts 1, 2, 13 and 15)." (the Founder session's words). No host test caught that part of the control's plant, as predicted. **Corrected on 2026-12-24:** those four starts have no stop's row. On Windows a stop's row ends before the planted bytes, so for the stops that control showed nothing (TASKS item 390).
 - W1's cause is not known. A QEMU that ignores even Ctrl+C leaves only closing the window (TASKS item 400).
 - The worst W1 start takes the record's quiet bound and 15 and 10 seconds.
 - QEMU may leave between the last look for its status and `taskkill`, and its number may then be another process's; the image-name filter bounds that to a QEMU.

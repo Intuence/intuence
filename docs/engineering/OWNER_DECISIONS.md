@@ -4855,3 +4855,19 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **What it doesn't decide:** anything on TASKS item 402.
 - **Checked against:** ADR-0013; items 471, 576 and 615. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 435; ADR-0013, with the code; the list of items without rows in `docs/requirements/README.md`.
+
+### A second small program, for the project's main test command (item 633): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 633, answered | When do you want to run the small program? | **You chose a time on that day, ran the program, and typed `yes` under the lines that it showed** |
+
+- **What you were told first:** the program adds "a short list and a few lines, so that our main test command also checks the small tool that makes our test fonts". It shows you the exact lines and changes nothing until you type `yes`.
+- **Why it needed you:** the lines stand in a part of the project's own tools that is closed to every session, so that none can change what the main test command checks. The Founder session refused to open it for a session.
+- **What the program said before your `yes`:** the lines with a list, and "If the project's own check doesn't take the loop, it adds the same two steps for made-fonts alone instead, without the list, and tells you so."
+- **What came of it:** the project's check didn't take the list. So the two plain steps for `made-fonts` went in, and no other line. One commit holds them, `5834fbdb`, twelve lines in one file. Its message says "the host-only packages", and it covers `made-fonts` alone.
+- **What your `yes` covers:** these lines, and no others. The next small tool needs steps of its own, and with them your answer again.
+- **What the program ran on it:** the format, the check on the list of what is counted, the check for mistakes in the tool, and that list's own 39 tests. All four passed. One AI session had written the program, and another had read it whole.
+- **It lands with TASKS item 442,** whose tests use that tool.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440, 615 and 631. Given in the Founder session's chat and relayed by it. Your choice of the time isn't quoted, since these records hold dates alone. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 442; the list of items without rows in `docs/requirements/README.md`.

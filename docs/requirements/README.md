@@ -310,6 +310,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 630 | none | "Yes, download them", the owner's answer in the Founder session on 2026-12-23: eight of Unicode's files and one font are fetched, once, with their licence texts. Files from outside, which no row carries. `docs/engineering/DATA_AND_FONT_INVENTORY.md`. |
 | 631 | none | "Yes, prepare it", the owner's answer in the Founder session on 2026-12-24: a small program is prepared that adds five entries to the coverage measurement's own file. The owner ran it the same day and approved the five with a `yes`. How the project tests, which no row carries. |
 | 632 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-24: under a hypervisor, a first run of the timer's check that a slow computer spoiled is measured again. The rows that say when that check ends a start change with the code. TASKS item 435; ADR-0013. |
+| 633 | none | The owner's `yes` under the lines that a small program showed, run by the owner on 2026-12-24: the project's main test command also checks `made-fonts`, the tool that makes the test fonts. How the project tests, which no row carries. TASKS item 442. |
 
 ## Scope changes
 

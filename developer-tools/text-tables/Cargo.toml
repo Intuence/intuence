@@ -1,0 +1,14 @@
+[package]
+name = "text-tables"
+description = "Writes the text engine's tables from Unicode's data files (ADR-0024 T4). Host only: never linked into the OS."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+# Std plus first-party crates only; no third-party dependencies (CLAUDE.md §5).
+[dependencies]
+intuence-crypto.workspace = true
+
+[lints]
+workspace = true

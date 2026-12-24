@@ -231,13 +231,17 @@ if defined may_end if exist run\ended-nothing set "ended=0"
 rem Whether this file was changed to give the machine other memory than it came with, and the manifest with it: the word
 rem after the first -m of what QEMU got says how much. No, where it cannot be read (TASKS items 264, 338 and 424). QEMU
 rem takes a number alone and one with M as MiB, and one with G as GiB. Anything else is none here (TASKS item 443).
+rem Nothing is filled in behind a value that is taken apart: where that value is empty, cmd.exe goes on behind its name,
+rem and what it leaves of such a line can be no command. Then it ends this whole file there, whatever "if" stands first.
 set "given=%machine:* -m =%"
 for /f "tokens=1" %%m in ("%given%") do set "given=%%m"
 if defined given for /f "delims=0123456789MmGg" %%u in ("%given%") do set "given="
 set "gib="
 if defined given if /i "%given:~-1%"=="G" set "gib=yes"
 if defined gib set "given=%given:~0,-1%"
-if not defined gib if defined given if /i "%given:~-1%"=="M" set "given=%given:~0,-1%"
+set "mib="
+if not defined gib if defined given if /i "%given:~-1%"=="M" set "mib=yes"
+if defined mib set "given=%given:~0,-1%"
 if defined given for /f "delims=0123456789" %%u in ("%given%") do set "given="
 if defined given if "%given:~0,1%"=="0" set "given="
 if defined gib if defined given set /a given*=1024 >nul
@@ -248,7 +252,7 @@ if "%ended%"=="0" goto finished
 echo(
 rem A program in the machine can cause lines among QEMU's words, so they count as its own (SF-47). None has run where the
 rem record has no line of the system's or its loader's, and only then are QEMU's words said here.
-rem It has /i, as every search here for more than one text has: one that heeds upper and lower case can miss a line.
+rem It has /i, as has every search here for more than one text as it is: one that heeds case can miss a line.
 rem Before that, whether QEMU said anything: it did not where something else ended it (TASKS item 443).
 for %%s in (run\qemu-said.txt) do if "%%~zs"=="0" goto did_not_say
 "%system%\findstr.exe" /l /i /c:"@LOADER_PREFIX@" /c:"@KERNEL_PREFIX@" @LOG@ >nul 2>nul && goto said_in_its_file

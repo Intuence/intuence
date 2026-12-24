@@ -1145,7 +1145,7 @@ goto stopped
             // Whether the file gives the machine other memory than the package's, in MiB, before any row, those on an error
             // of QEMU's too, which end with the changed file's (TASKS item 443).
             "\n:ended\n",
-            "\nset \"given=%machine:* -m =%\"\nfor /f \"tokens=1\" %%m in (\"%given%\") do set \"given=%%m\"\nif defined given for /f \"delims=0123456789MmGg\" %%u in (\"%given%\") do set \"given=\"\nset \"gib=\"\nif defined given if /i \"%given:~-1%\"==\"G\" set \"gib=yes\"\nif defined gib set \"given=%given:~0,-1%\"\nif not defined gib if defined given if /i \"%given:~-1%\"==\"M\" set \"given=%given:~0,-1%\"\nif defined given for /f \"delims=0123456789\" %%u in (\"%given%\") do set \"given=\"\nif defined given if \"%given:~0,1%\"==\"0\" set \"given=\"\nif defined gib if defined given set /a given*=1024 >nul\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
+            "\nset \"given=%machine:* -m =%\"\nfor /f \"tokens=1\" %%m in (\"%given%\") do set \"given=%%m\"\nif defined given for /f \"delims=0123456789MmGg\" %%u in (\"%given%\") do set \"given=\"\nset \"gib=\"\nif defined given if /i \"%given:~-1%\"==\"G\" set \"gib=yes\"\nif defined gib set \"given=%given:~0,-1%\"\nset \"mib=\"\nif not defined gib if defined given if /i \"%given:~-1%\"==\"M\" set \"mib=yes\"\nif defined mib set \"given=%given:~0,-1%\"\nif defined given for /f \"delims=0123456789\" %%u in (\"%given%\") do set \"given=\"\nif defined given if \"%given:~0,1%\"==\"0\" set \"given=\"\nif defined gib if defined given set /a given*=1024 >nul\nset \"changed=\"\nif defined given if not \"%given%\"==\"512\" set \"changed=yes\"\n",
             "\nif \"%ended%\"==\"0\" goto finished\n",
             "Yours is %version%.\nif defined changed goto changed_rows\nexit /b\n:finished\n",
             "\n:early\nif defined after goto stopped_after\n",
@@ -1769,6 +1769,118 @@ goto stopped
             findstr_words(&["one", "one more"]),
             "/i /c:\"one\" /c:\"one more\""
         );
+    }
+
+    /// What stands behind the first value of `line` that is taken apart, as in `%name:~0,1%` and `%name:a=b%`, if it has
+    /// one. It goes through the line as `cmd.exe` does: `%%` is one sign, and `%1`, `%*` and `%~2` are what a part was
+    /// called with, which have no `%` at their end.
+    fn behind_a_part(line: &str) -> Option<&str> {
+        let mut rest = line;
+        loop {
+            let (_, after) = rest.split_once('%')?;
+            rest = match after.chars().next()? {
+                '%' | '*' | '0'..='9' => &after[1..],
+                '~' => after[1..].trim_start_matches(|c: char| c.is_ascii_alphabetic()),
+                _ => {
+                    let end = after.find(['%', ':'])?;
+                    let (name, next) = after.split_at(end + 1);
+                    if name.ends_with(':') {
+                        return next.split_once('%').map(|(_, behind)| behind);
+                    }
+                    next
+                }
+            };
+        }
+    }
+
+    /// The lines of `start.cmd` on which something is filled in behind a value that is taken apart, each with the line
+    /// right above it, which keeps that value from being empty there.
+    const NEVER_EMPTY: [(&str, &str); 1] = [
+        // A file's sum, which is "none" where Windows gave none.
+        (
+            "if not defined sum set \"sum=none\"",
+            "if /i \"%sum: =%\"==\"%~1\" exit /b",
+        ),
+    ];
+
+    /// TASKS item 443: a value that is taken apart is the last thing on its line of `start.cmd` that `cmd.exe` fills in,
+    /// and no `:` stands behind it. `cmd.exe` fills in a whole line before it carries out any of it, `if defined` too.
+    /// Of an empty value it takes `%name:` away and goes on behind that, so the `%` at the value's end begins another
+    /// name, which reaches to the next `%` or `:`. What is left may be no command, and then `cmd.exe` ends the whole
+    /// file there. Only the lines of [`NEVER_EMPTY`] may have more behind such a value.
+    fn a_part_is_the_last_to_be_filled_in(script: &str) -> Result<(), String> {
+        let code = code(script);
+        let mut named = NEVER_EMPTY.to_vec();
+        for (at, line) in code.iter().enumerate() {
+            let behind = behind_a_part(line).unwrap_or_default();
+            if !behind.contains(['%', ':']) {
+                continue;
+            }
+            let above = if at == 0 { "" } else { code[at - 1] };
+            let Some(one) = named.iter().position(|pair| *pair == (above, *line)) else {
+                return Err(format!(
+                    "line {}: more is filled in behind a value that may be empty: {line}",
+                    at + 1
+                ));
+            };
+            named.remove(one);
+        }
+        if named.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("named, and not there: {named:?}"))
+        }
+    }
+
+    #[test]
+    fn nothing_is_filled_in_behind_a_value_that_is_taken_apart() {
+        holds_and_catches(
+            a_part_is_the_last_to_be_filled_in,
+            &[
+                (
+                    "the letter M, asked for and taken off on one line",
+                    planted(" set \"mib=yes\"\nif defined mib set ", " set "),
+                ),
+                (
+                    "a sum that can be empty",
+                    planted("if not defined sum set \"sum=none\"\n", ""),
+                ),
+                (
+                    "a named line that is not there any more",
+                    planted("if /i \"%sum: =%\"==", "if /i \"%sum%\"=="),
+                ),
+                (
+                    "a name of for's behind the value",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\nfor %%u in (\"%given:~0,1%\") do set \"one=%%u\"\n",
+                    ),
+                ),
+                (
+                    "what a part was called with, behind the value",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\nif \"%given:~0,1%\"==\"%1\" exit /b\n",
+                    ),
+                ),
+                (
+                    "a label with its sign, behind the value",
+                    planted(
+                        "\n:quiet\n",
+                        "\n:quiet\nif \"%given:~0,1%\"==\"0\" goto :told\n",
+                    ),
+                ),
+            ],
+        );
+        // How a line is gone through: what is no value that is taken apart is passed over.
+        for (line, behind) in [
+            ("set \"a=%b%%c:~0,1%\"", Some("\"")),
+            ("set \"a=%b:c=d%%e%\"", Some("%e%\"")),
+            ("for %%a in (%1 %~f2 %*) do echo %b%: !c:~0,1!", None),
+            ("echo 100%% of it: %a%", None),
+        ] {
+            assert_eq!(behind_a_part(line), behind, "{line}");
+        }
     }
 
     /// Each `set "NAME=SOURCE"` of `line`, with its source up to the next quotation mark.

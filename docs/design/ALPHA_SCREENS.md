@@ -319,6 +319,8 @@ It was started with 256 MiB. The start file gives it 512 MiB: start it again
 from the start file, unchanged.
 ```
 
+They don't come where the start file can't read the amount, such as `1T`. There the usual rows stay, and they can ask for a report. Only after too little memory does no row come in their place.
+
 The processor (E3), with the same rows whether the system or its loader refused it. For one without NX the start files name `NX` themselves, since the loader's line, `intuence-boot: the processor has no NX bit`, has no names after `missing:` (TASKS item 428). Under KVM:
 
 ```

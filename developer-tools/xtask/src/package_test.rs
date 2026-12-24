@@ -158,11 +158,11 @@ fn less_memory(name: &str) -> Vec<(String, String)> {
     less
 }
 
-/// The change that gives the machine 1 GiB in the line of `-m` alone, as a person would make it in the start file `name`,
-/// where the machine's two nodes keep their sizes (TASKS item 443).
-fn memory_alone(name: &str) -> Vec<(String, String)> {
+/// The change that gives the machine `amount` in the line of `-m` alone, as a person would make it in the start file
+/// `name`, where the machine's two nodes keep their sizes (TASKS item 443).
+fn memory_alone(name: &str, amount: &str) -> Vec<(String, String)> {
     let (line, less) = less_memory(name).swap_remove(0);
-    vec![(line, less.replace("64M", "1G"))]
+    vec![(line, less.replace("64M", amount))]
 }
 
 /// Which ending a start with too little memory had, by the system's last word on it in `log` (TASKS item 424). Another
@@ -1806,6 +1806,7 @@ impl Tester<'_> {
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.says_a_changed_memory_after_an_error()?;
         self.says_it_in_a_folder_of_other_letters()?;
+        self.ends_whole_with_a_memory_it_does_not_read()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
         self.ends_on_a_processor_below_the_baseline()?;
         self.unchanged(&[LOG, LOG_BEFORE])?;
@@ -2559,7 +2560,7 @@ impl Tester<'_> {
     /// up to it, and the start file says after QEMU's words how much it was started with, in MiB.
     fn says_a_changed_memory_after_an_error(&self) -> Result {
         let what = "a start file that gives 1G in its line of -m alone";
-        let (words, _) = self.ends_with_record(what, "", &memory_alone(START_FILE))?;
+        let (words, _) = self.ends_with_record(what, "", &memory_alone(START_FILE, "1G"))?;
         let rows = format!(
             "It was started with 1024 MiB. The start file gives it {MEMORY_MIB} MiB: start it again\nfrom the start file, unchanged.\n"
         );
@@ -2575,6 +2576,23 @@ impl Tester<'_> {
         let work = target_dir().join("package").join(OTHER_LETTERS);
         let tester = Tester::unpacked(self.package, self.settings, &work)?;
         tester.says_a_changed_memory_after_an_error()
+    }
+
+    /// A start whose `-m` alone gives `1T`, which QEMU knows and refuses here, and which the start file does not read
+    /// (TASKS item 443). It reaches its last row all the same, and does not say how much it was started with. It is the
+    /// one start here that leaves `start.cmd` with an empty amount, and `cmd.exe` ends a whole file at a line that it
+    /// cannot read.
+    fn ends_whole_with_a_memory_it_does_not_read(&self) -> Result {
+        let what = "a start file that gives 1T in its line of -m alone";
+        let (words, _) = self.ends_with_record(what, "", &memory_alone(START_FILE, "1T"))?;
+        let last = words.lines().last().unwrap_or_default();
+        if !words.contains("QEMU stopped with an error. It said:\n")
+            || !last.contains(&format!(" was tested with QEMU {TESTED}. Yours is "))
+            || words.contains("It was started with")
+        {
+            return Err(format!("{what}: it did not end as it should:\n{words}"));
+        }
+        Ok(())
     }
 
     /// A start with less memory than the system's checks need (QA's E5, at 64 MiB): it ends by itself, and says how
@@ -4609,7 +4627,8 @@ mod tests {
             let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
             for changes in [
                 less_memory(name),
-                memory_alone(name),
+                memory_alone(name, "1G"),
+                memory_alone(name, "1T"),
                 below_the_baseline(name),
                 without_its_check(name),
                 without_filter(name),
@@ -4623,12 +4642,18 @@ mod tests {
                     );
                 }
             }
-            // The memory's row reads the start file's own line that begins with -m, which then says 64.
-            let memory = rewritten(&text, &less_memory(name)).expect("the memory");
-            let lines = memory
-                .lines()
-                .filter(|line| line.trim_start().starts_with("-m 64M "));
-            assert_eq!(lines.count(), 1, "{name}");
+            // The start file's own line that begins with -m then has the amount that was asked for.
+            for (changes, amount) in [
+                (less_memory(name), "-m 64M "),
+                (memory_alone(name, "1G"), "-m 1G "),
+                (memory_alone(name, "1T"), "-m 1T "),
+            ] {
+                let memory = rewritten(&text, &changes).expect("the memory");
+                let lines = memory
+                    .lines()
+                    .filter(|line| line.trim_start().starts_with(amount));
+                assert_eq!(lines.count(), 1, "{name}: {amount}");
+            }
         }
         let cmd = files.iter().find(|file| file.name == "start.cmd");
         let cmd = String::from_utf8(cmd.expect("start.cmd").bytes.clone()).expect("UTF-8");

@@ -225,6 +225,24 @@ const PROOF_FILES: &[ProofFile] = &[
         jobs: Jobs::Whole("intuence-paging"),
         kani_args: &["--no-assertion-reach-checks"],
     },
+    // TASKS item 442: the one function that every byte of a font is read through, and the filler's
+    // two sums. Each harness took under 4 seconds on the development Mac, its build included.
+    ProofFile {
+        package: "intuence-font",
+        file: "ui/typography/font/src/proofs.rs",
+        module: "proofs",
+        parent: "ui/typography/font/src/lib.rs",
+        jobs: Jobs::Whole("intuence-font"),
+        kani_args: &[],
+    },
+    ProofFile {
+        package: "intuence-outline",
+        file: "ui/rendering/outline/src/proofs.rs",
+        module: "proofs",
+        parent: "ui/rendering/outline/src/lib.rs",
+        jobs: Jobs::Whole("intuence-outline"),
+        kani_args: &[],
+    },
 ];
 
 /// The line a parent declares its proof module with, after `#[cfg(kani)]`.
@@ -289,6 +307,7 @@ const VNBF_PROOFS: &str = "runtime/vnbf/format/src/proofs.rs";
 const HANDLES: &str = "framekernel/src/handles.rs";
 const MAPPING: &str = "framekernel/src/mapping.rs";
 const PAGING: &str = "framekernel/paging/src/lib.rs";
+const OUTLINE: &str = "ui/rendering/outline/src/lib.rs";
 
 /// The controls. Each harness of [`PROOF_FILES`] is named by at least one.
 const CONTROLS: &[Control] = &[
@@ -1793,6 +1812,32 @@ const CONTROLS: &[Control] = &[
         to: "        access: Access,\n    ) -> Result<(), MapError> {\n        let _ = mem.allocate_table();\n        if virt >= 1 << 47 {\n",
         harnesses: &["proofs::map_user_refuses_the_kernel_half"],
         expect: &["no table taken"],
+    },
+    // TASKS item 442: a part of the font that runs past its end is given short.
+    Control {
+        name: "font-part-past-the-end-given-short",
+        file: "ui/typography/font/src/bytes.rs",
+        from: "self.0.get(at..at.checked_add(len)?).map(Self)",
+        to: "self.0.get(at..at.checked_add(len)?.min(self.0.len())).map(Self)",
+        harnesses: &["proofs::a_part_is_all_there_or_nothing"],
+        expect: &["assertion failed: there && part.len() == len"],
+    },
+    // The filler's span without its last pixel, and a shade for no cover at all.
+    Control {
+        name: "outline-span-without-its-last-pixel",
+        file: OUTLINE,
+        from: ".take(index(to).saturating_add(1))",
+        to: ".take(index(to))",
+        harnesses: &["proofs::a_span_adds_its_own_length"],
+        expect: &["assertion failed: sum == to - from"],
+    },
+    Control {
+        name: "outline-shade-for-no-cover",
+        file: OUTLINE,
+        from: ".saturating_add(ALL / 2) / ALL",
+        to: ".saturating_add(ALL) / ALL",
+        harnesses: &["proofs::a_shade_follows_its_cover"],
+        expect: &["assertion failed: shade(0) == 0 && shade(all) == 255"],
     },
 ];
 
@@ -4012,10 +4057,12 @@ warning: trailing semicolon in macro used in expression position
                 "intuence-frame-heap",
                 "vnbf-format",
                 "framekernel",
-                "intuence-paging"
+                "intuence-paging",
+                "intuence-font",
+                "intuence-outline"
             ]
         );
-        let line = "        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging]\n";
+        let line = "        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging, intuence-font, intuence-outline]\n";
         // Either half of the frame allocator's proofs left out.
         for half in [
             "intuence-frame-single-frames, ",
@@ -4027,12 +4074,12 @@ warning: trailing semicolon in macro used in expression position
         }
         let short = workflow.replace(
             line,
-            "        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, vnbf-format, framekernel, intuence-paging]\n",
+            "        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, vnbf-format, framekernel, intuence-paging, intuence-font, intuence-outline]\n",
         );
         assert_eq!(workflow_problems(&short).len(), 1);
         let old = workflow.replace(
             line,
-            "        job: [intuence-frame, vnbf-format, framekernel, intuence-paging]\n",
+            "        job: [intuence-frame, vnbf-format, framekernel, intuence-paging, intuence-font, intuence-outline]\n",
         );
         assert_eq!(workflow_problems(&old).len(), 1);
         let whole = workflow.replace(

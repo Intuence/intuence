@@ -1104,12 +1104,17 @@ fn job_problems(name: &str, workflow: &str, job: &str, check: &str) -> Vec<Strin
              set-up, its check and the step after it, as supply_chain.rs has them"
         )];
     }
-    // The rest of the job, up to the next one's comment or name. A key of the job itself is
-    // indented by four spaces, and may stand after its steps.
+    // The rest of the job, up to the next one's name. An empty line or a comment ends no job, in
+    // whatever column it stands (TASKS item 437). A key of the job itself is indented by four
+    // spaces, and may stand after its steps.
     let rest = workflow.split_once(&first).map_or("", |(_, rest)| rest);
     rest.lines()
-        .take_while(|line| line.is_empty() || line.starts_with("    "))
-        .filter(|line| line.starts_with("    ") && !line.starts_with("     "))
+        .filter(|line| {
+            let text = line.trim_start();
+            !text.is_empty() && !text.starts_with('#')
+        })
+        .take_while(|line| line.starts_with("    "))
+        .filter(|line| !line.starts_with("     "))
         .map(|line| {
             format!(
                 "{name}'s job for cargo-deny sets `{}` after its steps",

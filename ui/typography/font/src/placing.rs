@@ -64,7 +64,8 @@ const ONLY_THIS_CLASS: u16 = 0xFF00;
 ///
 /// A character that the caller leaves undrawn on purpose, such as a joiner, does not belong in the
 /// line: an accent after it would find it, and not the letter before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Placed {
     pub glyph: Glyph,
     /// Whether its character is an accent: of the general category `Mn` or `Me`.
@@ -83,6 +84,9 @@ pub struct Placed {
     /// How far its place in the line is from that of the last letter: 0 for a letter itself.
     along: i32,
 }
+
+// A width and a place tell a letter nearly as well as its drawing's number does.
+prints_its_name_alone!(Placed);
 
 /// A program keeps one for each drawing of the lines that it places, so its size is part of the
 /// program's memory.

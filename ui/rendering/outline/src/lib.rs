@@ -44,6 +44,21 @@
 )]
 #![forbid(unsafe_code)]
 
+/// For a type that tells what is drawn, which may be a letter that somebody typed: by its shape, by
+/// where it crosses a line, or by a length of it. So it prints its name and nothing that it holds
+/// (ADR-0024's table of threats). In this crate's own tests such a type prints everything, since a
+/// failure there has to say what was wrong. `tests/printed.rs` sees it as a program does.
+macro_rules! prints_its_name_alone {
+    ($name:ident $(<$($life:lifetime),+>)?) => {
+        #[cfg(not(test))]
+        impl core::fmt::Debug for $name $(<$($life),+>)? {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str(stringify!($name))
+            }
+        }
+    };
+}
+
 #[cfg(kani)]
 mod proofs;
 mod scale;
@@ -97,14 +112,18 @@ pub enum Stop {
 }
 
 /// A place in a drawing, in steps from the mask's upper left corner. `y` grows downwards.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Point {
     pub x: i32,
     pub y: i32,
 }
 
+prints_its_name_alone!(Point);
+
 /// Room for one place where the outline crosses one of the lines. See [`room`].
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Crossing {
     x: i32,
     /// Where the next crossing of the same line is, or 0 after the last.
@@ -112,6 +131,8 @@ pub struct Crossing {
     /// The outline goes down here.
     down: bool,
 }
+
+prints_its_name_alone!(Crossing);
 
 /// The caller's memory for 10,000 crossings is 120,000 bytes (ADR-0024 T9).
 const _: () = assert!(size_of::<Crossing>() == 12);
@@ -134,7 +155,7 @@ pub const fn room(height: u16) -> usize {
 }
 
 /// Fills one outline.
-#[derive(Debug)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Filler<'r, 's> {
     /// First one place for each line, from the top down, whose `next` leads to the line's first
     /// crossing. Then the crossings, as they came. Those of one line are in order from the left.
@@ -148,6 +169,8 @@ pub struct Filler<'r, 's> {
     stopped: Option<Stop>,
     steps: &'s mut u32,
 }
+
+prints_its_name_alone!(Filler<'_, '_>);
 
 impl<'r, 's> Filler<'r, 's> {
     /// Begins a drawing for a mask of `width` by `height` pixels.

@@ -27,9 +27,18 @@
 //!   refused the same way, by one line naming the job removed or the name given up, and merges
 //!   only as the last item below says. A job the tip's list does not hold, as a pull request that
 //!   adds one has, is judged by its result alone.
-//! - **What no mechanism here stops:** GitHub runs a pull request's own workflow file, so one that
-//!   rewrites the job `merge-rule` in `ci.yml` judges itself. The session that asks for a merge
-//!   reads every change under `.github/` and says so.
+//! - **The judge looks at what ran, too** ([`ran`]; TASKS item 437): at the change's own files under
+//!   `.github/`, at the four jobs whose result decides, whole ([`held`]), and at what says what
+//!   `cargo xtask` is ([`fixed`]). So a change that switches off `check`, and with it every gate, is
+//!   refused by a judge that isn't its own. For the same reason a change of one of these takes two
+//!   pull requests: the first adds the next text or SHA-256 to the judge's list, and the second
+//!   changes the file and takes the old one away.
+//! - **What no mechanism here stops:** GitHub runs a pull request's own workflow file, scripts and
+//!   gates (TASKS item 229). So a change of one of them can judge itself, and a job's log is then
+//!   its own too. Whoever merges looks at `check` as well as at `merge rule`, and asks git, and not
+//!   a log, which of the files that [`ran`] names the change touches, and whether it touches the
+//!   merge rule's own code. The session that asks for a merge reads each of them line by line, and
+//!   says so.
 //! - **A job removed or renamed on purpose** (TASKS item 314; the Founder session's ruling of
 //!   2026-12-11, under owner item 440). The judge cannot see a change to the list of jobs until it
 //!   lands, so such a pull request's merge rule is red. These conditions cover that case alone:
@@ -48,11 +57,12 @@
 //! dropped fails. It reads the workflow's lines and not its YAML, and refuses a line
 //! where a job's name stands that it cannot read plainly. It also refuses a Rust file that
 //! compiles a document in, since no job but `check` would then see the change. What it cannot
-//! see: a document a job opens while it runs, and a job's name made by an expression.
+//! see: a document a job opens while it runs.
 //!
 //! It holds the files under `.github/` too ([`files_problems`]; TASKS item 437): their names, their
 //! kinds and their bytes, the workflow files' plain YAML ([`plain`]), the actions and checkouts in
-//! them ([`tree`]), and what each job of `ci.yml` holds, step by step ([`shapes`]).
+//! them ([`tree`]), what they may do and the four jobs that decide ([`held`]), what each other job
+//! of `ci.yml` holds, step by step ([`shapes`]), and the scripts under `.github/ci/` ([`fixed`]).
 
 use std::path::Path;
 
@@ -61,9 +71,12 @@ use crate::lex;
 use crate::progress::BADGE;
 use crate::{Result, collect_files, documents, repo_root};
 
+mod fixed;
 #[cfg(test)]
 mod forms;
+mod held;
 mod plain;
+mod ran;
 mod shapes;
 mod tree;
 
@@ -469,7 +482,8 @@ fn kind_line(kind: &Kind) -> String {
 }
 
 /// `merge-rule kind` and `merge-rule verdict`, with the event, the branch, the commit to compare
-/// with and the change's last commit; `verdict` reads the jobs' results from `NEEDS`.
+/// with and the change's last commit; `verdict` reads the jobs' results from `NEEDS`, and the commit
+/// that they checked out from `CHECKED`.
 pub(crate) fn run(arguments: &[&str]) -> Result {
     let [what @ ("kind" | "verdict"), event, into, base, head] = arguments else {
         return Err(
@@ -511,6 +525,18 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
     }
     let mut refused = refusals(&kind, &results);
     refused.extend(verus_refusals(verus, &results));
+    let checked = std::env::var("CHECKED").ok();
+    match ran::look(change, checked.as_deref(), &|arguments| {
+        documents::git(&root, arguments)
+    }) {
+        Ok(seen) => {
+            for line in ran::lines(&seen) {
+                println!("xtask: merge-rule: {line}");
+            }
+            refused.extend(seen.problems);
+        }
+        Err(why) => refused.push(why),
+    }
     if refused.is_empty() {
         println!("xtask: merge-rule: passed");
         Ok(())
@@ -551,23 +577,24 @@ const VERUS_CONDITION: &str = "${{ needs.changes.outputs.verus != 'false' }}";
 /// 2026-12-14, under owner item 440), between installing the pinned toolchain and the check that
 /// it left the checkout as committed:
 ///
-/// - the folder's own tests. The Public file index workflow runs them too, but this workflow's
-///   last job cannot see that workflow's result, so without them here the merge rule could pass a
-///   change whose own tests fail.
 /// - each gate of `check` whose module reads the folder, by the modules' own account: the
 ///   product-name gate reads every tracked file, given the committed set of the formats' names as
 ///   `check` gives it (`product_name::SET_FILE`); the document gate reads every tracked file and
 ///   the history; `vet-gate` reads the list the index publishes (`identifiers::PUBLISHED`).
 /// - this module's gate, which holds the workflow that decides the run.
+/// - the folder's own tests. The Public file index workflow runs them too, but this workflow's
+///   last job cannot see that workflow's result, so without them here the merge rule could pass a
+///   change whose own tests fail. They stand behind the gates (TASKS item 437): they are the
+///   change's own code, and a step can change what the steps after it run.
 ///
 /// The limit: a gate added later that reads the folder must be added here by hand. Nothing here
 /// can see that it reads the folder.
 const SITE_STEPS: &[&str] = &[
-    "python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'",
     "cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml",
     "cargo --locked xtask document-gate",
     "cargo --locked xtask vet-gate",
     "cargo --locked xtask merge-rule-gate",
+    "python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'",
 ];
 
 /// What the `site` job runs before [`SITE_STEPS`], and after them.
@@ -936,13 +963,21 @@ fn documents_compiled_in(source: &str) -> Vec<(usize, String)> {
     found
 }
 
-/// What in `files`, those under `.github/`, is not as the merge rule takes it (TASKS item 437).
-fn files_problems(files: &[tree::File]) -> Vec<String> {
+/// What in `files`, those under `.github/`, is not as the merge rule takes it, for the gate and for
+/// the last job's judge alike (TASKS item 437); and the workflows among them.
+fn judged_problems(files: &[tree::File]) -> (Vec<(&str, plain::Workflow<'_>)>, Vec<String>) {
     let (workflows, mut problems) = tree::read(files);
     problems.extend(tree::action_problems(&workflows));
-    match workflows.iter().find(|(path, _)| *path == CI) {
-        Some((_, ci)) => problems.extend(shapes::problems(ci)),
-        None => problems.push(format!("{CI} is not there, or cannot be read")),
+    problems.extend(held::problems(&workflows));
+    (workflows, problems)
+}
+
+/// What [`judged_problems`] says of `files`, and what in the jobs of `ci.yml` isn't as the gate
+/// alone holds them.
+fn files_problems(files: &[tree::File]) -> Vec<String> {
+    let (workflows, mut problems) = judged_problems(files);
+    if let Some((_, ci)) = workflows.iter().find(|(path, _)| *path == CI) {
+        problems.extend(shapes::problems(ci));
     }
     problems
 }
@@ -978,6 +1013,13 @@ pub(crate) fn gate() -> Result {
     let mut problems = workflow_problems(&ci, &others);
     let github = tree::from_folder(&root).map_err(|e| format!("merge-rule gate: {e}"))?;
     problems.extend(files_problems(&github));
+    problems.extend(fixed::script_problems(&github));
+    let known = fixed::from_folder(&root).map_err(|e| format!("merge-rule gate: {e}"))?;
+    problems.extend(fixed::known_problems(&known));
+    // The names as git has them: a walk through the folder would meet what a build left there.
+    if let Some(paths) = documents::tracked_paths(&root)? {
+        problems.extend(fixed::name_problems(paths.iter().map(String::as_str)));
+    }
     let sources = files(&root, &|name| name.ends_with(".rs"))?;
     for path in &sources {
         for (line, document) in documents_compiled_in(&read(path)?) {
@@ -988,14 +1030,16 @@ pub(crate) fn gate() -> Result {
         }
     }
     if problems.is_empty() {
+        let (deciding, texts) = held::texts();
         println!(
-            "xtask: merge-rule gate: {} jobs, {} of them run on documents and {} on the public index's files alone, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; {} jobs as SHAPES has them; no document compiled into {} Rust files",
+            "xtask: merge-rule gate: {} jobs, {} of them run on documents and {} on the public index's files alone, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; {deciding} jobs that decide and the lines before them as one of {texts} texts; {} jobs as SHAPES has them; {} scripts as SCRIPTS has them; no document compiled into {} Rust files",
             JOBS.len(),
             running(&Kind::Documents(1)).count(),
             running(&Kind::Site(1)).count(),
             SITE_STEPS.len(),
             github.len(),
             shapes::SHAPES.len(),
+            fixed::scripts(),
             sources.len()
         );
         return Ok(());

@@ -1083,7 +1083,7 @@ fn the_site_job_runs_its_list_in_order() {
         );
     }
     // Two steps swapped, and one added.
-    let (document, vet) = (step(SITE_STEPS[2]), step(SITE_STEPS[3]));
+    let (document, vet) = (step(SITE_STEPS[1]), step(SITE_STEPS[2]));
     only(
         &site_edited(&[(&format!("{document}{vet}"), &format!("{vet}{document}"))]),
         steps,
@@ -1123,11 +1123,15 @@ fn the_site_job_runs_its_list_in_order() {
     );
 }
 
-/// The product-name gate in `site` is given the set `check` gives it, and each gate the plan found
-/// reading the folder stands in the list.
+/// The product-name gate in `site` is given the set `check` gives it, each gate the plan found
+/// reading the folder stands in the list, and the change's own tests stand behind them all.
 #[test]
 fn the_site_job_s_gates_are_check_s() {
-    assert!(SITE_STEPS[1].ends_with(&format!(" --formats {}", crate::product_name::SET_FILE)));
+    assert!(SITE_STEPS[0].ends_with(&format!(" --formats {}", crate::product_name::SET_FILE)));
+    let gates = SITE_STEPS
+        .iter()
+        .take_while(|step| step.starts_with("cargo --locked xtask "));
+    assert_eq!(gates.count(), SITE_STEPS.len() - 1);
     for gate in [
         "product-name-gate",
         "document-gate",
@@ -1346,4 +1350,224 @@ fn verus_s_job_is_held_to_its_condition() {
         )]),
         "must need `verus` once, and does 0 times",
     );
+}
+
+// ------------------------------------------------------------------ what ran
+
+/// A repository that holds today's files the judge looks at, in the commit `tip`.
+struct Ran {
+    repository: Repository,
+    tip: String,
+}
+
+impl Ran {
+    fn new(name: &str) -> Self {
+        let repository = Repository::new(name);
+        let root = repo_root();
+        let mut files = tree::from_folder(&root).unwrap();
+        files.extend(fixed::from_folder(&root).unwrap());
+        for file in files {
+            let text = String::from_utf8(file.holds.unwrap()).unwrap();
+            repository.write(&file.path, &text);
+        }
+        repository.write("Cargo.toml", "[workspace]\n");
+        let tip = repository.commit();
+        Self { repository, tip }
+    }
+
+    /// The last commit of a pull request that makes `change`, and GitHub's merge of it.
+    fn pull(&self, change: impl FnOnce(&Repository)) -> (String, String) {
+        self.repository.git(&[
+            "switch",
+            "--quiet",
+            "--discard-changes",
+            "--detach",
+            &self.tip,
+        ]);
+        change(&self.repository);
+        let head = self.repository.commit();
+        let merged = self.merge(&self.tip, &head);
+        // The judge reads the commit, whatever a step left in the folder.
+        self.repository.write(CI, "not read\n");
+        (head, merged)
+    }
+
+    /// A commit that holds `second`'s files and has these two parents, in this order.
+    fn merge(&self, first: &str, second: &str) -> String {
+        let files = format!("{second}^{{tree}}");
+        self.repository.git(&[
+            "commit-tree",
+            "-p",
+            first,
+            "-p",
+            second,
+            "-m",
+            "a merge",
+            &files,
+        ])
+    }
+
+    fn look(
+        &self,
+        event: &str,
+        base: &str,
+        head: &str,
+        checked: Option<&str>,
+    ) -> Result<ran::Seen> {
+        let change = Change {
+            event,
+            into: MAIN,
+            base,
+            head,
+        };
+        let root = &self.repository.0;
+        ran::look(change, checked, &|arguments| {
+            documents::git(root, arguments)
+        })
+    }
+
+    /// What the judge sees in a pull request that writes `text` to `path`.
+    fn with(&self, path: &str, text: &str) -> ran::Seen {
+        let (head, merged) = self.pull(|repository| repository.write(path, text));
+        self.look(PULL_REQUEST, &self.tip, &head, Some(&merged))
+            .unwrap()
+    }
+}
+
+/// The judge refuses a change of what decides, though every job's result is `success`; it leaves
+/// the rest to the gate; and it names each file that a reader has to look at.
+#[test]
+fn the_judge_looks_at_the_files_of_the_commit_that_ran() {
+    let ran = Ran::new("ran");
+    let seen = ran.with("docs/a.md", "# A\n");
+    assert_eq!(seen.problems, Vec::<String>::new());
+    assert_eq!(seen.touched, Ok(Vec::new()));
+    let github = tree::from_folder(&repo_root()).unwrap().len();
+    assert!(seen.files.1 == github && seen.files.0 > github, "{seen:?}");
+
+    let command = "      - run: cargo --locked xtask check\n";
+    let skipped = forms::replaced(&ci(), command, &format!("{command}        if: false\n"));
+    let other = "      - run: cargo --locked xtask vnbf-nversion --full\n";
+    let another_job = forms::replaced(&ci(), other, "      - run: true\n");
+    let read = |path: &str| fs::read_to_string(repo_root().join(path)).unwrap();
+    let more = |path: &str| format!("{}\n# more\n", read(path));
+    let not_known = "isn't the file that the merge rule knows";
+    let obeyed = "is a file that cargo, rustup or git would obey";
+    for (path, text, problem) in [
+        (CI, skipped, "job `check` isn't the text"),
+        (CI, another_job, ""),
+        (".github/ci/verus.sh", more(".github/ci/verus.sh"), ""),
+        (
+            ".github/ci/install-rust.sh",
+            more(".github/ci/install-rust.sh"),
+            not_known,
+        ),
+        (".cargo/config.toml", more(".cargo/config.toml"), not_known),
+        (".cargo/userspace.toml", more(".cargo/userspace.toml"), ""),
+        (
+            "rust-toolchain.toml",
+            more("rust-toolchain.toml"),
+            not_known,
+        ),
+        ("rust-toolchain", "1.100.1\n".to_string(), obeyed),
+        ("docs/.cargo/config.toml", "\n".to_string(), obeyed),
+        ("docs/.gitattributes", "* text\n".to_string(), obeyed),
+        ("Cargo.toml", "[workspace]\nmembers = []\n".to_string(), ""),
+        (
+            "developer-tools/xtask/Cargo.toml",
+            "[package]\n".to_string(),
+            "",
+        ),
+        (
+            ".github/workflows/x.yml",
+            "on: push\npermissions: {}\njobs:\n  x:\n    runs-on: x\n".to_string(),
+            "isn't one of the workflow files",
+        ),
+        (".github/x", "a\tb\n".to_string(), "isn't plain text"),
+    ] {
+        let seen = ran.with(path, &text);
+        if problem.is_empty() {
+            assert_eq!(seen.problems, Vec::<String>::new(), "{path}");
+        } else {
+            only(&seen.problems, problem);
+        }
+        assert_eq!(seen.touched, Ok(vec![path.to_string()]));
+        let lines = ran::lines(&seen);
+        assert!(
+            lines.len() == 2 && lines[1].contains(&format!("touches \"{path}\"")),
+            "{lines:?}"
+        );
+    }
+}
+
+/// A file that is gone, a link in a script's place, a submodule, and a push that has nothing to
+/// compare with.
+#[cfg(unix)]
+#[test]
+fn the_judge_sees_what_is_gone_and_what_is_a_link() {
+    let ran = Ran::new("ran-kinds");
+    let (head, merged) = ran.pull(|repository| {
+        fs::remove_file(repository.0.join("rust-toolchain.toml")).unwrap();
+        let script = repository.0.join(".github/ci/verus.sh");
+        fs::remove_file(&script).unwrap();
+        std::os::unix::fs::symlink("../../x", script).unwrap();
+        // A submodule that nobody fetched: an entry in the index, and an empty folder.
+        fs::create_dir(repository.0.join(".github/x")).unwrap();
+        let entry = format!("160000,{},.github/x", ran.tip);
+        repository.git(&["update-index", "--add", "--cacheinfo", &entry]);
+    });
+    let seen = ran
+        .look(PULL_REQUEST, &ran.tip, &head, Some(&merged))
+        .unwrap();
+    assert_eq!(
+        seen.problems,
+        [
+            ".github/ci/verus.sh isn't an ordinary file: it is a link",
+            ".github/x isn't an ordinary file: it is a submodule",
+            "rust-toolchain.toml is not there",
+        ]
+    );
+    let touched = [".github/ci/verus.sh", ".github/x", "rust-toolchain.toml"];
+    assert_eq!(seen.touched, Ok(touched.map(str::to_string).to_vec()));
+    let pushed = ran.look(PUSH, "", &head, Some(&head)).unwrap();
+    assert_eq!(pushed.problems, seen.problems);
+    let lines = ran::lines(&pushed);
+    assert!(
+        lines[1].contains("cannot be said: the workflow named no commit"),
+        "{lines:?}"
+    );
+}
+
+/// `CHECKED` is the change's own commit, or the judge looks at nothing and refuses.
+#[test]
+fn the_judge_looks_at_the_change_s_own_commit_alone() {
+    let ran = Ran::new("ran-checked");
+    let (head, merged) = ran.pull(|repository| repository.write("a", "a\n"));
+    let tip = ran.tip.as_str();
+    assert!(ran.look(PULL_REQUEST, tip, &head, Some(&merged)).is_ok());
+    assert!(ran.look(PUSH, tip, &head, Some(&head)).is_ok());
+    let turned = ran.merge(&head, tip);
+    let again = ran.merge(&merged, &head);
+    let name = "is not a commit's full name";
+    let cases: &[(&str, &str, Option<&str>, &str)] = &[
+        (PULL_REQUEST, tip, None, "CHECKED is not set"),
+        (PULL_REQUEST, tip, Some(""), name),
+        (PULL_REQUEST, tip, Some("HEAD"), name),
+        (PULL_REQUEST, tip, Some(OTHER), "git finds no commit"),
+        (PULL_REQUEST, tip, Some(tip), "doesn't merge"),
+        (PULL_REQUEST, tip, Some(&head), "doesn't merge"),
+        (PULL_REQUEST, tip, Some(&turned), "doesn't merge"),
+        (PULL_REQUEST, tip, Some(&again), "doesn't merge"),
+        (PULL_REQUEST, "", Some(&merged), "doesn't merge"),
+        (PUSH, tip, None, "CHECKED is not set"),
+        (PUSH, tip, Some(&merged), "is not the push's last commit"),
+        ("workflow_dispatch", tip, Some(&head), "nothing is known"),
+    ];
+    for (event, base, checked, why) in cases {
+        let refused = ran.look(event, base, &head, *checked).unwrap_err();
+        assert!(
+            refused.starts_with("CHECKED") && refused.contains(why),
+            "{event} {checked:?}: {refused}"
+        );
+    }
 }

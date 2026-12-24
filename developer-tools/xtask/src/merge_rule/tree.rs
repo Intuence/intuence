@@ -57,16 +57,36 @@ fn add_folder(root: &Path, folder: &str, files: &mut Vec<File>) -> Result {
             add_folder(root, &path, files)?;
             continue;
         }
-        let holds = if kind.is_file() {
-            Ok(fs::read(entry.path()).map_err(unread)?)
-        } else if kind.is_symlink() {
-            Err("a link")
-        } else {
-            Err("neither a file nor a folder")
-        };
+        let holds = holds(&entry.path(), kind).map_err(unread)?;
         files.push(File { path, holds });
     }
     Ok(())
+}
+
+/// What stands at `path` below the folder `root`, by that name and not where a link leads.
+pub(super) fn one(root: &Path, path: &str) -> Result<File> {
+    let at = root.join(path);
+    let holds = fs::symlink_metadata(&at)
+        .and_then(|found| holds(&at, found.file_type()))
+        .map_err(|e| format!("{path} cannot be read: {e}"))?;
+    Ok(File {
+        path: path.to_string(),
+        holds,
+    })
+}
+
+/// What the file at `at` holds, if `kind`, its own, is an ordinary file; or what it is.
+fn holds(
+    at: &Path,
+    kind: fs::FileType,
+) -> std::io::Result<std::result::Result<Vec<u8>, &'static str>> {
+    Ok(if kind.is_file() {
+        Ok(fs::read(at)?)
+    } else if kind.is_symlink() {
+        Err("a link")
+    } else {
+        Err("neither a file nor a folder")
+    })
 }
 
 /// The workflows among `files` that can be read, each with its path; and what in any of `files` is

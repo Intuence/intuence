@@ -4,11 +4,14 @@
 # judge; the rule is developer-tools/xtask/src/merge_rule.rs.
 #
 # Reads EVENT, INTO (the branch the change goes to) and HEAD (its last commit); on a push,
-# LAST_PASSED (last-passed.sh); for `verdict`, NEEDS.
+# LAST_PASSED (last-passed.sh); for `verdict`, NEEDS. Gives the judge CHECKED, the commit of this
+# checkout, whose files the judge reads through git (TASKS item 437).
 set -euo pipefail
 
 judge=$PWD
 base=
+CHECKED=$(git rev-parse --verify 'HEAD^{commit}')
+export CHECKED
 case $EVENT in
   pull_request)
     # The checkout is the merge commit GitHub made: its first parent is the tip of the branch

@@ -8406,6 +8406,18 @@ fn finish_step(
 // ------------------------------------------------------------------ check
 
 fn check() -> Result {
+    // The maker of the test fonts, host only (TASKS item 442). It takes seconds.
+    run_step(cargo().args([
+        "clippy",
+        "--package",
+        "made-fonts",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    run_step(cargo().args(["test", "--package", "made-fonts"]))?;
+
     // The compiler first, by the commit it reports, before any host gate runs. Cargo's
     // `rust-version` is a floor: it refuses an older compiler and lets a newer one through, and
     // until now the commit was first asked for at the first image build (TASKS item 52's

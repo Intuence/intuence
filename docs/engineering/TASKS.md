@@ -4495,7 +4495,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **Shown on the host alone:** 54 tests, with Unicode's own test files whole among them (853 lines on letters, 19,346 on line breaks), and 114 of 114 planted faults caught, each by the tests named for it. A second reading of the same files, by code that shares nothing with the tool, agrees with both tables for every code point.
       - **What it doesn't show:** anything on a screen, a line that is laid out, or a speed. No control uses it yet, because the signs for hidden characters come first (ADR-0024 T3 (d)).
       - **Still to come under this item:** those signs, with a rule that a hidden character is never an accent; a fuzz target, before Alpha 2 is given to anyone; the font behind the engine's calls (TASKS item 442); and Unicode's notice in the first package that holds a table.
-      - **One line of the owner's is in it,** `text-tables` in the list of what is counted, from the program of owner item 631. PLACE-OWNER-STEPS
+      - **Two commits of the owner's are in it,** each made by a small program that the owner ran: `text-tables` in the list of what is counted (owner item 631), and its two steps in `cargo xtask check` (owner item 634).
       - Provenance: `441-…` in the folders of `intuence-typography`, `text-tables` and `xtask`. No person has reviewed it.
 442. **The font's reader, and letters drawn from it (medium; CLAUDE.md §51; ADR-0024 T2, T4 and T9; owner items 616, 625 and 628). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); the R&D Lead session, plan first, for Alpha 2.**
     - **Why:** no program can show a letter yet, and a font file is untrusted input.

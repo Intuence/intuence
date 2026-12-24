@@ -8,7 +8,10 @@
 - **Toolchain requirements:** unchanged
 - **Code review:** no person has reviewed it
 - **Licensing status:** unchanged for this crate
-- **Test evidence:** on the development Mac, 2026-12-24, through the project's own commands: PLACE-EVIDENCE
+- **Test evidence:** on the development Mac, 2026-12-24, through the project's own commands:
+  `cargo xtask coverage-gate` passed, with 48 packages placed. The library's tests, its Clippy on the host and on both
+  freestanding targets, and the look for calls that could stop a program run in `cargo xtask check`, which the pull request
+  names. The job for licences runs on GitHub alone
 - **Known external firmware/data dependencies:** none
 - **Open-source references consulted (§3):** none
 
@@ -25,4 +28,7 @@ that licence is still refused.
 **One line of the coverage measurement's own file** counts `text-tables`, the tool that writes the tables. The owner added
 it by running a small program (owner item 631). It stands in a commit of its own, directly before this item's first.
 
-PLACE-OWNER-STEPS
+**Two steps in `cargo xtask check` for `text-tables`,** its Clippy and its tests, right behind those for `made-fonts`. The owner
+added them by running one small program more on 2026-12-24 (owner item 634), since that function is closed to every session. The
+commit is `ff5b1ffb`, twelve new lines, and it's merged here as it is. The gate on the list of what is counted is red on the
+commits before that merge, and green from it on.

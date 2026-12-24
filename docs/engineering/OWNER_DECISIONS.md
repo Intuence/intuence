@@ -4871,3 +4871,19 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **It lands with TASKS item 442,** whose tests use that tool.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440, 615 and 631. Given in the Founder session's chat and relayed by it. Your choice of the time isn't quoted, since these records hold dates alone. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 442; the list of items without rows in `docs/requirements/README.md`.
+
+### The same for the tool that makes our letter tables (item 634): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 634, answered | When do you want to run the second small program of this kind, the one for `text-tables`? | **You named a time on that day, ran the program, and typed `yes` under the lines that it showed** |
+
+- **What the program does:** it adds two plain steps, right behind the two for `made-fonts`, so that the project's main test command also checks the tool that writes the letter tables. It shows you the exact lines and changes nothing until you type `yes`.
+- **Why it needed you:** as for item 633. The lines stand in a part of the project's own tools that is closed to every session.
+- **What came of it:** one commit, `ff5b1ffb`, twelve lines in one file. The format, the check on the list of what is counted, the check for mistakes in the tool, and that list's own 39 tests passed.
+- **What your `yes` covers:** these lines, and no others.
+- **How it was checked:** by numbers alone. One commit, one file, twelve lines added and none taken away. No session read the lines. One AI session had written the program, and another had read it whole before you ran it.
+- **It lands with TASKS item 441,** whose tables that tool writes.
+- **Planned, and not decided:** after Alpha 2, these steps and the list of what is counted are to move to an ordinary file, so that no more such programs are needed. You will be asked once for that.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440, 615, 631 and 633. Given in the Founder session's chat and relayed by it. Your choice of the time isn't quoted, since these records hold dates alone. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 441; the list of items without rows in `docs/requirements/README.md`.

@@ -18,7 +18,7 @@ mod sources;
 mod table;
 pub mod ucd;
 
-pub use sources::{SOURCES, Source, UNICODE_VERSION};
+pub use sources::{SOURCES, Source, TEST_FILES, UNICODE_VERSION};
 pub use table::Table;
 
 /// One written file: its path below the engine's `src/tables`, and its text.

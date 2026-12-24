@@ -67,6 +67,21 @@ pub const SOURCES: &[Source] = &[
     },
 ];
 
+/// The two files with which the tests of `ui/typography` hold its rules. No table comes from them,
+/// so [`write`](crate::write) never asks for one.
+pub const TEST_FILES: &[Source] = &[
+    Source {
+        path: "auxiliary/GraphemeBreakTest.txt",
+        size: 137_090,
+        sha256: "b0cf047ee94485bbdc846de2b902f5f8a815f6b674f9d04223cddadd91c9df31",
+    },
+    Source {
+        path: "auxiliary/LineBreakTest.txt",
+        size: 3_178_750,
+        sha256: "fd9ff9eca411080085b41471bba79ae19d9db2e16924f9770b8509f1affd3f95",
+    },
+];
+
 /// The listed source at `path`.
 pub(crate) fn named(path: &str) -> Result<&'static Source, String> {
     SOURCES
@@ -133,8 +148,9 @@ mod tests {
 
     #[test]
     fn each_path_is_listed_once() {
-        for source in SOURCES {
-            let same = SOURCES.iter().filter(|other| other.path == source.path);
+        let all = || SOURCES.iter().chain(TEST_FILES);
+        for source in all() {
+            let same = all().filter(|other| other.path == source.path);
             assert_eq!(same.count(), 1, "{}", source.path);
         }
     }

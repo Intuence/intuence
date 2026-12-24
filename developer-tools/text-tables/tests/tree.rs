@@ -47,6 +47,16 @@ fn the_tables_in_the_tree_are_what_the_tool_writes() {
     );
 }
 
+/// Unicode's two test files are the ones that were fetched. If one could be shortened unseen, the
+/// tests that read it would still pass, and say less.
+#[test]
+fn the_test_files_are_the_ones_that_were_fetched() {
+    for file in text_tables::TEST_FILES {
+        let bytes = source(file).expect("a file in the tree");
+        file.check(&bytes).expect("the file that was fetched");
+    }
+}
+
 #[test]
 fn one_changed_byte_of_any_source_is_refused() {
     for changed in text_tables::SOURCES {

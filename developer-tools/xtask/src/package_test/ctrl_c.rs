@@ -1099,6 +1099,8 @@ fn line_of(text: &str) -> String {
     line
 }
 
+mod round;
+
 #[cfg(windows)]
 pub(super) use starts::run;
 
@@ -1125,6 +1127,8 @@ mod starts {
         passed, place_rows, places, readable_list, reply_rows, said_rows, seconds,
     };
 
+    mod control;
+
     /// How long the moment for Ctrl+C may take to come.
     const MOMENT_WITHIN: Duration = Duration::from_secs(180);
     /// How long after the machine's half began to wait the watching half may take to have its file open. Both begin
@@ -1149,6 +1153,10 @@ mod starts {
 
     /// `cargo xtask package-ctrl-c`, on Windows.
     pub(in super::super) fn run(settings: &Settings) -> Result {
+        // The control round alone, on a branch that is never merged.
+        if let Ok(name) = std::env::var("CONTROL_415") {
+            return control::run(settings, &name);
+        }
         let began = Instant::now();
         // LC5: every folder is made, and its start file changed, before Ctrl+C is turned on.
         let package = package::build()?;

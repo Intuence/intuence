@@ -1,0 +1,215 @@
+# TASKS items 415 and 454, the second control round on Windows, on a control branch only, never merged. It shows whether a
+# start without a window starts no QEMU that nobody watches, whether it does start one in every other case, and whether
+# each new line of the start file is needed: `developer-tools/xtask/src/package_test/ctrl_c/round.rs` has the starts.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no secret, and uploads and
+# keeps nothing: the job's log is the record. One job, so that QEMU's installer is fetched once.
+#
+# F comes first. If today's start file starts no QEMU there, the fault was misread, and nothing after it says anything. Then
+# no other start is made. Each step looks for a QEMU on the whole machine when its start is over. If one is left, no later
+# step runs. Nothing of a start is ended by its number. GitHub throws the machine away. Apart from that, a step that is not as
+# predicted makes the job red and the others still run, since each of them says something of its own.
+name: TASKS 415 and 454 control round (never merge)
+
+on:
+  push:
+    branches: [ci-control/t415-windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-415-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  round:
+    name: Ctrl+C before QEMU's own line, on Windows, and what each new line is for
+    # The image of package.yml's Windows job.
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the files out as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      # package.yml's own step. If a typed Ctrl+C reaches no program at all, nothing after it says anything of the start file.
+      - name: A typed Ctrl+C reaches a program in the pseudo console
+        run: cargo test --locked --package pseudo-console --test ctrl_c -- --nocapture
+      - name: Install QEMU, as START-HERE.txt says
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: No QEMU runs before the first start
+        run: bash .github/ci/control-416-left.sh "the whole round"
+
+      # The longest limit, since xtask is compiled here first.
+      - name: F, the fault, with the start file without this change
+        timeout-minutes: 25
+        run: |
+          bash .github/ci/control-415.sh F red 'QEMU was started: there is a run\qemu-said.txt'
+          echo "FAULT=seen" >> "$GITHUB_ENV"
+
+      - name: S1 to S7, on the files that land
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 15
+        run: cargo --locked xtask package-ctrl-c
+      - name: Nothing is left of S1 to S7
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "everything after S1 to S7"
+      - name: S5, five times
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 10
+        run: bash .github/ci/control-415.sh S5 green
+
+      # The held file, with Ctrl+C before QEMU's line, answered with Y.
+      - name: H1, QEMU's line does not look
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H1 red
+          'QEMU was started: there is a run\qemu-said.txt'
+      - name: H2, an old file of the watching half stays
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H2 red
+          'QEMU was started: there is a run\qemu-said.txt'
+      - name: H3, a folder that keeps no open file closed
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H3 red
+          'QEMU was started: there is a run\qemu-said.txt'
+
+      # The held file, in starts in which QEMU has to start.
+      - name: H4, the watching half does not have its file open
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H4 red
+          'QEMU was not started: there is no run\qemu-said.txt'
+      - name: G1, the watching half is late
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh G1 green
+      - name: H5, the same, and nobody asks whether its file is there
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H5 red
+          'QEMU was not started: there is no run\qemu-said.txt'
+      - name: G2, an old file of the watching half stays, and QEMU starts
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh G2 green
+      - name: H6, the same, and QEMU's line goes by that file
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H6 red
+          'QEMU was not started: there is no run\qemu-said.txt'
+      - name: G3, a folder in that file's place
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh G3 green
+      - name: H7, the same, and the watching half is to make its file there
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H7 red
+          '2 cmd.exe ran, and not 3: one of its two halves had ended before Ctrl+C'
+      # A folder there ends the watching half at once, as it does today. What this change must not do is leave QEMU out.
+      - name: G4, a folder in the place of QEMU's status
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh G4 red
+          '2 cmd.exe ran, and not 3: one of its two halves had ended before Ctrl+C'
+          --not 'QEMU was not started'
+      - name: H8, the same, and QEMU's line goes by the watching half's file
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H8 red
+          'QEMU was not started: there is no run\qemu-said.txt'
+
+      # The looks without a QEMU, with Ctrl+C before QEMU's line, answered with N.
+      - name: H9, those looks are not counted
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H9 red 'it had not ended 30 s after N'
+      - name: H10, the watching half does not leave after them
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H10 red 'it had not ended 30 s after N'
+      - name: G5, in a folder that keeps no open file closed it stays, as today
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh G5 red
+          'it had not ended 30 s after N'
+          --not 'QEMU was started'
+      - name: H11, the same, and it leaves
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh H11 red
+          'QEMU was started: there is a run\qemu-said.txt'
+      - name: H12, the machine's half writes another status
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H12 red 'it ended with status 1, and not with 130'
+      - name: O1, a look, the machine's half has no status of its own
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh O1 look
+
+      # The word of an earlier start that stays.
+      - name: G6, an old word stays, and Ctrl+C ends the start
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh G6 green
+      - name: H13, the same, and this start's word has no other name
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H13 red 'it ended with status 1, and not with 130'
+      - name: H14, the same, and it is read by its first name
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H14 red 'it ended with status 1, and not with 130'
+      - name: G7, an old word stays, and nobody stops the start
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh G7 red
+          'the start ended before Ctrl+C, with status 1'
+          --not 'with status 130'
+      - name: H15, the same, and the word is written by its first name
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H15 red 'the start ended before Ctrl+C, with status 130'
+
+      # TASKS item 454: the record of an earlier start, which another program has open.
+      - name: G8, the old record cannot be renamed, and no QEMU starts
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: >-
+          bash .github/ci/control-415.sh G8 red
+          'QEMU was not started: there is no run\qemu-said.txt'
+          --not 'with status 130'
+          --said 'record, intuence-log.txt, could not be renamed to'
+      - name: H16, the same, and nobody looks whether it is still there
+        if: ${{ !cancelled() && env.FAULT == 'seen' && env.LEFT != 'yes' }}
+        timeout-minutes: 5
+        run: bash .github/ci/control-415.sh H16 green
+
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

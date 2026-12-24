@@ -1,5 +1,6 @@
 # The package a tester starts (TASKS item 253), started as a tester would, on each kind of computer
-# it is for: `cargo xtask package-test`. Rulings of 2026-12-03, in the item's entry.
+# it is for: `cargo xtask package-test`. Rulings of 2026-12-03, in the item's entry. On Windows a typed Ctrl+C has to
+# end a start too: `cargo xtask package-ctrl-c` (TASKS items 415 and 416).
 #
 # It publishes nothing: no release, no artifact, no cache. Publishing is the owner's word alone.
 # It has no secret and only reads the repository, and its jobs are not among the ones a merge needs
@@ -40,6 +41,7 @@ on:
       - LICENSE-*
       - boot/**
       - developer-tools/alpha-package/**
+      - developer-tools/pseudo-console/**
       - developer-tools/vidl/**
       - developer-tools/vnbf-pack/**
       - developer-tools/vnbf-sign/**
@@ -47,18 +49,24 @@ on:
       - developer-tools/xtask/src/bench.rs
       - developer-tools/xtask/src/disk.rs
       - developer-tools/xtask/src/documents.rs
+      - developer-tools/xtask/src/first_program.rs
       - developer-tools/xtask/src/image_inputs.rs
       - developer-tools/xtask/src/interfaces.rs
       - developer-tools/xtask/src/main.rs
       - developer-tools/xtask/src/package.rs
       - developer-tools/xtask/src/package_lines.rs
       - developer-tools/xtask/src/package_test.rs
+      - developer-tools/xtask/src/package_test/**
+      - developer-tools/xtask/src/process_tree.rs
       - developer-tools/xtask/src/ring3.rs
+      - developer-tools/xtask/src/second_monitor.rs
+      - developer-tools/xtask/src/serial.rs
       - developer-tools/xtask/src/settings.rs
       - developer-tools/xtask/src/stack_overflow.rs
       - developer-tools/xtask/src/system.rs
       - developer-tools/xtask/src/system/**
       - developer-tools/xtask/src/toolchain.rs
+      - developer-tools/xtask/src/turns.rs
       - firmware/acpi/aml/**
       - firmware/acpi/spcr/**
       - firmware/acpi/tables/**
@@ -109,6 +117,7 @@ on:
       - LICENSE-*
       - boot/**
       - developer-tools/alpha-package/**
+      - developer-tools/pseudo-console/**
       - developer-tools/vidl/**
       - developer-tools/vnbf-pack/**
       - developer-tools/vnbf-sign/**
@@ -116,18 +125,24 @@ on:
       - developer-tools/xtask/src/bench.rs
       - developer-tools/xtask/src/disk.rs
       - developer-tools/xtask/src/documents.rs
+      - developer-tools/xtask/src/first_program.rs
       - developer-tools/xtask/src/image_inputs.rs
       - developer-tools/xtask/src/interfaces.rs
       - developer-tools/xtask/src/main.rs
       - developer-tools/xtask/src/package.rs
       - developer-tools/xtask/src/package_lines.rs
       - developer-tools/xtask/src/package_test.rs
+      - developer-tools/xtask/src/package_test/**
+      - developer-tools/xtask/src/process_tree.rs
       - developer-tools/xtask/src/ring3.rs
+      - developer-tools/xtask/src/second_monitor.rs
+      - developer-tools/xtask/src/serial.rs
       - developer-tools/xtask/src/settings.rs
       - developer-tools/xtask/src/stack_overflow.rs
       - developer-tools/xtask/src/system.rs
       - developer-tools/xtask/src/system/**
       - developer-tools/xtask/src/toolchain.rs
+      - developer-tools/xtask/src/turns.rs
       - firmware/acpi/aml/**
       - firmware/acpi/spcr/**
       - firmware/acpi/tables/**
@@ -297,6 +312,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The document gate asks this of each job with a `cargo test` (developer-tools/xtask/src/documents.rs).
+          fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
       - name: Install QEMU, as START-HERE.txt says
@@ -304,6 +321,18 @@ jobs:
       - name: Start the package as a tester would
         id: package
         run: bash .github/ci/package-test.sh
+      # TASKS items 415 and 416: a typed Ctrl+C ends a start of the package, also after a person's No to `cmd.exe`'s
+      # question. No other host has that question. The crate that makes the console compiles on Windows alone, so its
+      # Clippy is here. Its second test comes directly before the command: if the console passes no Ctrl+C on, what the
+      # command says of the start file counts for nothing.
+      - name: Clippy on the pseudo console's crate
+        run: cargo clippy --locked --package pseudo-console --all-targets -- -D warnings
+      - name: The pseudo console's judging, on made-up results
+        run: cargo test --locked --package pseudo-console --test ctrl_c_judging
+      - name: A typed Ctrl+C reaches a program in the pseudo console
+        run: cargo test --locked --package pseudo-console --test ctrl_c -- --nocapture
+      - name: A typed Ctrl+C ends a start of the package
+        run: cargo --locked xtask package-ctrl-c
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 

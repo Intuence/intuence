@@ -4632,6 +4632,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What:** that change, with a host test in which the reply comes at the moment of sending; the same question for the transmit ring and for the waits of the storage code; and two sentences that say today that this happens "on every boot".
     - **Until then** a red start on GitHub may be run again once only if its line is exactly this case, with the reason in the pull request. Anything else is read first. The run named above is not run again.
     - **Done when** the host test catches today's order put back, both older controls are caught again, and the check is as strict as before.
+453. **The project's pages name the address that the repository has since its move (medium; CLAUDE.md §60 and §79; owner item 635; TASKS items 263 and 344). Numbered by the coordinating session on 2026-12-24 at the Founder session's word (owner items 440 and 615); the coordinating session.**
+    - **What happened:** on 2026-12-24 the owner moved the repository to the GitHub organization `Intuence`, so its address is `Intuence/intuence`. GitHub leads the old address of the repository on to the new one. It does not do so for the site: `vighnesha-os.github.io/intuence` answers 404, and the site is at <https://intuence.github.io/intuence/>.
+    - **What it broke:** the site's workflow asks for the repository by name, so since the move it skips its job. The site's last build stood at the new address with whole links to the old one, so its pages opened without their style and pictures, and no link from one of the site's pages to another worked. Two sessions had asked the new address whether it answers and had not looked at the page; the owner saw it. The links on our other pages lead on, and depend on GitHub's redirect.
+    - **The site's part went first,** on the owner's word: pull request 624 (`4728d4d7`), five files, with the owner's own yes that GitHub may merge that one by itself (owner item 636). The rest follows in a pull request of its own.
+    - **What changes:** the workflow's one line; the site's builder, its list and its page; README, `SECURITY.md`, the guide for testers, the alpha plan and the issue forms; the address for reports in `START-HERE.txt`; and the name that xtask's issues gate holds a link to. A new test of the site holds the builder, the list and the workflow to one address.
+    - **What stays:** records keep the address of their day, and so do Alpha 1's published texts. The links to the maintainer's own page, the sponsors' page and `CODEOWNERS` name the owner's account, which has not moved.
+    - **No session creates a repository under an old name:** that would end GitHub's redirect.
+    - **`intuence.systems`** led to the site's old address for a while. The owner changed that on the same day, and it leads to the new one.
+    - **Done when** the site's workflow has run on `main`, and somebody has looked at the site's pages in a browser: style, pictures and links.
 
 ## Waiting on the owner
 

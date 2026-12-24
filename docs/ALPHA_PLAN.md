@@ -9,7 +9,7 @@ An alpha is one package of Intuence Operating System that a tester starts. This 
 | Alpha | What you can do with it | What has to come first | State |
 |---|---|---|---|
 | [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |
-| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | Nothing: it is done | **Reached** on 23 December 2026, and [published](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1) |
+| [**1**](#alpha-1-the-same-made-sturdier) | The same, made sturdier, and clearer about why it stopped | Nothing: it is done | **Reached** on 23 December 2026, and [published](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1) |
 | [**2**](#alpha-2-you-type-and-a-program-shows-it) | Type in English and see your words | The faults that Alpha 1's tests found; starting a signed program from a file; one design for text and controls | **Being built** |
 | [**3**](#alpha-3-the-first-controls) | Move between a label, a button and a text field by keyboard, and edit text | The same design as for Alpha 2 | Planned |
 | [**4**](#alpha-4-it-installs-onto-a-virtual-disk) | Install it onto a virtual disk, and start it from that disk | A design for what runs outside the kernel, and for how a driver runs | Planned |
@@ -72,7 +72,7 @@ From Alpha 1 on, an alpha's first page gives the number that this page gives, su
 
 ## Alpha 1: the same, made sturdier
 
-**Reached on 23 December 2026, and [published for testing](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1).** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
+**Reached on 23 December 2026, and [published for testing](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1).** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
 
 The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/TASKS.md).
 

@@ -106,7 +106,7 @@ If something goes wrong
   the date and time, and which processor the machine was given: with KVM, that
   is your computer's.
   You can report it on GitHub, with a free account there:
-    https://github.com/vighnesha-os/intuence/issues
+    https://github.com/Intuence/intuence/issues
   A report there is public. Before you add a file, or anything you copied
   from the terminal, please look in it for your user name and anything else
   about you, and take them out. Your user name can be part of a folder's name.

@@ -18,7 +18,8 @@
 //!   the results' folder and ends at its next run only while each is still the one it started
 //!   (`leftover`). Its one exception: one full-screen test sends SIGINT, and no other signal, to
 //!   start.sh's own process alone, found and checked as `start_file` says (TASKS item 340).
-//! - QEMU's monitor is a Unix socket in its temporary folder, never a TCP port (H1).
+//! - QEMU's monitor is a Unix socket in its temporary folder, never a TCP port (H1). So is its second
+//!   control line, which only a start has in which the tool holds a key down (`events`).
 //! - It wakes, unlocks, clicks and photographs nothing of the person's screen. A window's size is
 //!   read where macOS gives it without rights, only while the screen is on (C3; `window`).
 //!
@@ -39,6 +40,8 @@ pub mod record;
 pub mod report;
 pub mod screens;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod events;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod groups;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -61,6 +64,8 @@ mod start_sh;
 pub mod status;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod system;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod typed_held;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod typed_numbers;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

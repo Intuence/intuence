@@ -2,7 +2,13 @@
 //!
 //! **What this way shows, and what it can't.** `sendkey` presses a key of the machine's own keyboard.
 //! QEMU's window, the computer's keyboard and its layout have no part in it. So a result says "typed
-//! through QEMU's control line", and never only "typed".
+//! through QEMU's control line", and never only "typed". A key that has to stay down while others come goes
+//! out on QEMU's second line instead ([`crate::events`]), and the result says that too.
+//!
+//! **`sendkey` only queues a key.** Its empty answer comes at once, whether the key is down yet or not. So the
+//! tool names the time for which each key is held, and never relies on QEMU's own: the help of version 11.2.0
+//! says 100 ms, and its trace showed about 10. And it waits after each key until the queue is empty by QEMU's
+//! rule ([`queue_empties_after`]). So the time noted for a key is the one at which it went down.
 //!
 //! **A key counts as taken only if QEMU says nothing about it.** Any word back means that it refused the
 //! key. No answer in time means that nobody knows whether it was pressed. In both cases the test is "not
@@ -17,14 +23,29 @@
 //! the tool's own file there.
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::events::Events;
 use crate::monitor::Monitor;
 use crate::{Error, Result, error};
 
 /// How long QEMU may take to answer, beyond the time that a key is held.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+/// How long a key is held if nothing else is asked for. This isn't settled: the strip of the typing program's
+/// test twin has to show that each key arrives at this pace.
+pub const HELD: Duration = Duration::from_millis(20);
+/// How much later than asked QEMU's timers may come. On the development Mac 50 keys took 1.4 ms each beyond their
+/// time, so this leaves room for a busy computer.
+const LATE: Duration = Duration::from_millis(10);
+
+/// How long after QEMU's answer the queue of `sendkey` is empty again, if it was empty before a key that is held
+/// for `held`. QEMU 11.2.0 lets the key go after that time, and takes the next one from the queue once the same
+/// time is over again. The answer itself doesn't say so, and nothing else on the control line does.
+#[must_use]
+pub fn queue_empties_after(held: Duration) -> Duration {
+    held * 2 + LATE
+}
 
 /// What a key types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,15 +214,30 @@ pub const KEYS: &[Key] = &[
     other("meta_r", 0xE7),
 ];
 
-/// One press: a key, or several held together, such as Control, Alt and Delete.
+/// How each command begins that goes out on the first line.
+const SENDKEY: &str = "sendkey ";
+
+/// How a press goes out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// By `sendkey`, which lets the keys go by itself after this time.
+    Sendkey(Duration),
+    /// The key goes down on the second line, and stays down.
+    Down,
+    /// It's let go there.
+    Up,
+}
+
+/// One press: a key, or several held together, such as Control, Alt and Delete. Or half of one, on QEMU's
+/// second line: one key that goes down and stays down, or one that is let go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Press {
     keys: Vec<Key>,
-    held: Option<Duration>,
+    way: Way,
 }
 
 impl Press {
-    /// The keys of `names`, held together, such as `ctrl-alt-delete`.
+    /// The keys of `names`, held together for [`HELD`], such as `ctrl-alt-delete`.
     pub fn of(names: &str) -> Result<Self> {
         let mut keys: Vec<Key> = Vec::new();
         for name in names.split('-') {
@@ -214,7 +250,29 @@ impl Press {
             }
             keys.push(*key);
         }
-        Ok(Self { keys, held: None })
+        Ok(Self {
+            keys,
+            way: Way::Sendkey(HELD),
+        })
+    }
+
+    /// The key `name` goes down on the second line. It stays down until [`Press::up`], or until the start is
+    /// over: then [`Typist::let_go`] lets it go.
+    pub fn down(name: &str) -> Result<Self> {
+        Self::half(name, Way::Down)
+    }
+
+    /// The key `name` is let go on the second line.
+    pub fn up(name: &str) -> Result<Self> {
+        Self::half(name, Way::Up)
+    }
+
+    fn half(name: &str, way: Way) -> Result<Self> {
+        let keys = Self::of(name)?.keys;
+        if keys.len() != 1 {
+            return error("QEMU's second line takes one key at a time");
+        }
+        Ok(Self { keys, way })
     }
 
     /// The press that types `sign` on the main part of a US keyboard while Caps Lock is off.
@@ -244,19 +302,29 @@ impl Press {
         if time.as_millis() == 0 {
             return error("a key held for no time");
         }
-        self.held = Some(time);
+        let Way::Sendkey(held) = &mut self.way else {
+            return error("a key on the second line is held until it is let go");
+        };
+        *held = time;
         Ok(self)
     }
 
-    /// The command that QEMU's monitor takes.
+    /// The command that QEMU's monitor takes. For the second line it's what the key log says, `down ctrl`.
     #[must_use]
     pub fn command(&self) -> String {
         let names: Vec<&str> = self.keys.iter().map(|key| key.name).collect();
-        let mut command = format!("sendkey {}", names.join("-"));
-        if let Some(held) = self.held {
-            let _ = write!(command, " {}", held.as_millis());
+        let names = names.join("-");
+        match self.way {
+            Way::Sendkey(held) => format!("{SENDKEY}{names} {}", held.as_millis()),
+            Way::Down => format!("down {names}"),
+            Way::Up => format!("up {names}"),
         }
-        command
+    }
+
+    /// Whether it goes out on QEMU's second line.
+    #[must_use]
+    pub fn is_on_the_second_line(&self) -> bool {
+        matches!(self.way, Way::Down | Way::Up)
     }
 
     /// The keys' numbers, in the order in which they are pressed.
@@ -290,9 +358,9 @@ impl Stroke {
 /// What became of one key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Taken {
-    /// QEMU's control line took it, without a word. Whether it arrived, this doesn't say.
+    /// QEMU's control line took it, by the answer that says so. Whether it arrived, this doesn't say.
     Yes,
-    /// QEMU said something, which means that it refused it: its words.
+    /// QEMU refused it: its words.
     Refused(String),
     /// No answer that can be read came, so nobody knows whether it was pressed: why.
     Unknown(String),
@@ -303,7 +371,7 @@ pub enum Taken {
 /// One line of the key log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
-    /// Right before it was sent, from the start's beginning.
+    /// Right before it was sent, from the start's beginning. No other key was waiting in QEMU then.
     pub at: Duration,
     /// Right after QEMU's answer, or after the wait for one. For a key that was never sent it's `at`.
     pub answered: Duration,
@@ -322,21 +390,28 @@ pub struct Sent {
 pub struct Typist {
     began: Instant,
     within: Duration,
+    second: Events,
     sent: Vec<Sent>,
+    /// The keys that were let go on the way out.
+    released: Vec<Sent>,
 }
 
 impl Typist {
-    /// For a start that began at `began`. QEMU may take `within` for each answer.
+    /// For a start that began at `began`. QEMU may take `within` for each answer. `second` is the socket of its
+    /// second line, if this start has one.
     #[must_use]
-    pub fn new(began: Instant, within: Duration) -> Self {
+    pub fn new(began: Instant, within: Duration, second: Option<PathBuf>) -> Self {
         Self {
             began,
             within,
+            second: Events::new(second),
             sent: Vec::new(),
+            released: Vec::new(),
         }
     }
 
-    /// Sends one press, unless a key before it wasn't taken. `last_line` gives the record's last line.
+    /// Sends one press, unless a key before it wasn't taken. After one by `sendkey` it comes back only once
+    /// QEMU's queue is empty again. `last_line` gives the record's last line.
     pub fn press(
         &mut self,
         monitor: &mut Monitor,
@@ -349,15 +424,22 @@ impl Typist {
         let (taken, answered) = match self.first_lost() {
             Some(number) => (Taken::NotSent(number), at),
             None => {
-                let limit = self.within + press.held.unwrap_or_default();
-                let answer = monitor.ask(&command, limit);
-                let answered = self.began.elapsed();
-                let taken = match answer {
-                    Ok(said) => judged(&command, &said),
-                    Err(why) => Taken::Unknown(why.0),
+                let taken = match press.way {
+                    Way::Sendkey(held) => match monitor.ask(&command, self.within + held) {
+                        Ok(said) => judged(&command, &said),
+                        Err(why) => Taken::Unknown(why.0),
+                    },
+                    Way::Down | Way::Up => {
+                        let down = press.way == Way::Down;
+                        told(self.second.key(press.keys[0].name, down, self.within))
+                    }
                 };
-                (taken, answered)
+                (taken, self.began.elapsed())
             }
+        };
+        let empty = match (press.way, &taken) {
+            (Way::Sendkey(held), Taken::Yes) => answered + queue_empties_after(held),
+            _ => answered,
         };
         self.sent.push(Sent {
             at,
@@ -367,7 +449,36 @@ impl Typist {
             before,
             after: last_line(),
         });
+        std::thread::sleep(empty.saturating_sub(self.began.elapsed()));
         &self.sent[self.sent.len() - 1].taken
+    }
+
+    /// Lets each key go that this tool still holds down. Every start in which it types ends with this, however
+    /// far it came, before QEMU is asked to quit. If the watch of a start fails, the keys are let go with this
+    /// value ([`Events`]). `Err` says how many QEMU didn't let go, without their names.
+    pub fn let_go(&mut self, last_line: impl Fn() -> String) -> std::result::Result<(), String> {
+        while let Some(name) = self.second.held() {
+            let before = last_line();
+            let at = self.began.elapsed();
+            let taken = told(self.second.let_go(name, self.within));
+            self.released.push(Sent {
+                at,
+                answered: self.began.elapsed(),
+                command: format!("up {name}"),
+                taken,
+                before,
+                after: last_line(),
+            });
+        }
+        let all = self.released.len();
+        let lost = |sent: &&Sent| sent.taken != Taken::Yes;
+        match self.released.iter().filter(lost).count() {
+            0 => Ok(()),
+            lost => Err(format!(
+                "{lost} of the {all} key(s) that this tool still held may be down: QEMU didn't say that it let \
+                 them go"
+            )),
+        }
     }
 
     /// Sends `strokes` in order, each as long after the answer before it as it says.
@@ -413,10 +524,15 @@ impl Typist {
     pub fn outcome(&self) -> std::result::Result<String, String> {
         let all = self.sent.len();
         let Some(number) = self.first_lost() else {
-            return if all == 0 {
-                Err("no key was sent".to_owned())
-            } else {
-                Ok(format!("{all} key(s) typed through QEMU's control line"))
+            let first = |sent: &&Sent| sent.command.starts_with(SENDKEY);
+            let first = self.sent.iter().filter(first).count();
+            return match (first, all - first) {
+                (0, 0) => Err("no key was sent".to_owned()),
+                (_, 0) => Ok(format!("{all} key(s) typed through QEMU's control line")),
+                (_, second) => Ok(format!(
+                    "{first} key(s) typed through QEMU's control line, and {second} times a key pressed or let go \
+                     through its second one"
+                )),
             };
         };
         let why = match &self.sent[number - 1].taken {
@@ -431,11 +547,19 @@ impl Typist {
         Err(format!("key {number} of {all}: {why}{rest}"))
     }
 
-    /// The key log, one line for each key.
+    /// The key log, one line for each key, and one for each that was let go on the way out.
     #[must_use]
     pub fn log(&self) -> String {
         let mut log = String::new();
-        for (at, sent) in self.sent.iter().enumerate() {
+        let keys = (1..).zip(&self.sent).map(|(number, sent)| {
+            let which = format!("key {number} of {}", self.sent.len());
+            (which, sent)
+        });
+        let released = self
+            .released
+            .iter()
+            .map(|sent| ("on the way out".to_owned(), sent));
+        for (which, sent) in keys.chain(released) {
             let taken = match &sent.taken {
                 Taken::Yes => "taken".to_owned(),
                 Taken::Refused(words) => format!("refused: {words:?}"),
@@ -444,9 +568,7 @@ impl Typist {
             };
             let _ = writeln!(
                 log,
-                "key {} of {}, {:.3} s: {}: {taken}, answered at {:.3} s; the record's last line before: {:?}, after: {:?}",
-                at + 1,
-                self.sent.len(),
+                "{which}, {:.3} s: {}: {taken}, answered at {:.3} s; the record's last line before: {:?}, after: {:?}",
                 sent.at.as_secs_f64(),
                 sent.command,
                 sent.answered.as_secs_f64(),
@@ -468,6 +590,15 @@ impl Typist {
         }
         std::fs::write(file, self.log())?;
         Ok(())
+    }
+}
+
+/// What the second line's answer means.
+fn told(said: Result<Option<String>>) -> Taken {
+    match said {
+        Ok(None) => Taken::Yes,
+        Ok(Some(words)) => Taken::Refused(words),
+        Err(why) => Taken::Unknown(why.0),
     }
 }
 
@@ -528,18 +659,21 @@ fn shown(line: &str) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::events::tests::{Came, FIRST, Says, YES, made_up_line};
     use std::collections::BTreeSet;
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
-    use std::path::PathBuf;
     use std::thread::JoinHandle;
 
+    /// What QEMU 11.2.0 really answered: each command, and its answer in the line below.
+    const REAL: &str = include_str!("../tests/fixtures/sendkey-answers.txt");
+
     /// The command as QEMU's line editor repeats it: at each letter the whole line so far, a code that
-    /// clears the rest, and as many steps back. xtask's own test of a monitor's answer has this form
-    /// (`evidence.rs`). No kept file has a real answer to `sendkey`, so the first look must show it.
+    /// clears the rest, and as many steps back. After the last letter there are none.
     pub(crate) fn repeated(command: &str) -> String {
+        let back = |n: usize| if n == command.len() { 0 } else { n };
         (1..=command.len())
-            .map(|n| format!("{}\u{1b}[K{}", &command[..n], "\u{1b}[D".repeat(n)))
+            .map(|n| format!("{}\u{1b}[K{}", &command[..n], "\u{1b}[D".repeat(back(n))))
             .collect()
     }
 
@@ -580,7 +714,7 @@ pub(crate) mod tests {
     }
 
     fn quick() -> Typist {
-        Typist::new(Instant::now(), Duration::from_millis(400))
+        Typist::new(Instant::now(), Duration::from_millis(400), None)
     }
 
     #[test]
@@ -626,7 +760,7 @@ pub(crate) mod tests {
             .filter(|key| matches!(key.types, Types::Sign(_, _)))
             .count();
         assert_eq!((keys, with_signs), (47, 48));
-        assert_eq!(Press::sign(' ').unwrap().command(), "sendkey spc");
+        assert_eq!(Press::sign(' ').unwrap().command(), "sendkey spc 20");
     }
 
     #[test]
@@ -655,12 +789,13 @@ pub(crate) mod tests {
     #[test]
     fn a_press_is_written_as_qemu_takes_it() {
         let written = |press: Result<Press>| press.unwrap().command();
-        assert_eq!(written(Press::sign('a')), "sendkey a");
-        assert_eq!(written(Press::sign('?')), "sendkey shift-slash");
-        assert_eq!(written(Press::sign('\n')), "sendkey ret");
+        // Each names its time, so that QEMU's own never counts.
+        assert_eq!(written(Press::sign('a')), "sendkey a 20");
+        assert_eq!(written(Press::sign('?')), "sendkey shift-slash 20");
+        assert_eq!(written(Press::sign('\n')), "sendkey ret 20");
         assert_eq!(
             written(Press::of("ctrl-alt-delete")),
-            "sendkey ctrl-alt-delete"
+            "sendkey ctrl-alt-delete 20"
         );
         let held = Press::of("x").unwrap().held(Duration::from_secs(3));
         assert_eq!(written(held), "sendkey x 3000");
@@ -676,13 +811,19 @@ pub(crate) mod tests {
         assert_eq!(
             hello,
             [
-                "sendkey shift-h",
-                "sendkey i",
-                "sendkey spc",
-                "sendkey 4",
-                "sendkey ret"
+                "sendkey shift-h 20",
+                "sendkey i 20",
+                "sendkey spc 20",
+                "sendkey 4 20",
+                "sendkey ret 20"
             ]
         );
+        // On the second line it's one key, held until it's let go.
+        assert_eq!(written(Press::down("ctrl")), "down ctrl");
+        assert_eq!(written(Press::up("ctrl")), "up ctrl");
+        assert!(Press::down("ctrl-x").is_err());
+        assert!(Press::down("hash").is_err());
+        assert!(Press::down("x").unwrap().held(HELD).is_err());
     }
 
     #[test]
@@ -699,10 +840,13 @@ pub(crate) mod tests {
         );
         let log = typist.log();
         let second = log.lines().nth(1).unwrap();
-        assert!(second.contains(" s: sendkey shift-b: taken, answered at "));
+        assert!(second.contains(" s: sendkey shift-b 20: taken, answered at "));
         assert!(second.contains(" s; the record's last line before: \"begins: memory\""));
         drop(monitor);
-        assert_eq!(thread.join().unwrap(), ["sendkey a", "sendkey shift-b"]);
+        assert_eq!(
+            thread.join().unwrap(),
+            ["sendkey a 20", "sendkey shift-b 20"]
+        );
         std::fs::remove_dir_all(folder).unwrap();
         // No key at all is no pass either.
         assert_eq!(quick().outcome().unwrap_err(), "no key was sent");
@@ -729,7 +873,7 @@ pub(crate) mod tests {
         );
         assert_eq!(typist.sent()[2].taken, Taken::NotSent(2));
         drop(monitor);
-        assert_eq!(thread.join().unwrap(), ["sendkey a", "sendkey q"]);
+        assert_eq!(thread.join().unwrap(), ["sendkey a 20", "sendkey q 20"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -748,7 +892,7 @@ pub(crate) mod tests {
         assert!(matches!(&typist.sent()[1].taken, Taken::Unknown(why) if why.contains("in time")));
         assert_eq!(typist.sent()[2].taken, Taken::NotSent(2));
         drop(monitor);
-        assert_eq!(thread.join().unwrap(), ["sendkey a", "sendkey q"]);
+        assert_eq!(thread.join().unwrap(), ["sendkey a 20", "sendkey q 20"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
@@ -771,13 +915,13 @@ pub(crate) mod tests {
         );
         assert_eq!(times[1], times[0], "another key's time");
         drop(monitor);
-        assert_eq!(thread.join().unwrap(), ["sendkey a"]);
+        assert_eq!(thread.join().unwrap(), ["sendkey a 20"]);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
     fn a_held_key_gives_qemu_that_much_longer() {
-        // The answer to a key that is held may come only once it is let go.
+        // QEMU 11.2.0 answers at once. Another version may do so only once the key is let go.
         let folder = crate::system::temporary("keys-held").unwrap();
         let socket = folder.join("m.sock");
         let listener = UnixListener::bind(&socket).unwrap();
@@ -786,19 +930,125 @@ pub(crate) mod tests {
             stream.write_all(b"(qemu) ").unwrap();
             let mut byte = [0u8; 1];
             while stream.read(&mut byte).unwrap() == 1 && byte[0] != b'\n' {}
-            std::thread::sleep(Duration::from_millis(900));
-            let said = format!("{}\r\n(qemu) ", repeated("sendkey x 1000"));
+            std::thread::sleep(Duration::from_millis(600));
+            let said = format!("{}\r\n(qemu) ", repeated("sendkey x 500"));
             stream.write_all(said.as_bytes()).unwrap();
         });
         let mut monitor = Monitor::connect(&socket).unwrap();
         let press = Press::of("x")
             .unwrap()
-            .held(Duration::from_secs(1))
+            .held(Duration::from_millis(500))
             .unwrap();
         let mut typist = quick();
         assert_eq!(typist.press(&mut monitor, &press, String::new), &Taken::Yes);
         thread.join().unwrap();
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn no_key_goes_out_while_another_one_waits_in_the_queue() {
+        // QEMU answers at once, and its queue is empty after twice the time and a little more.
+        let held = Duration::from_millis(100);
+        assert_eq!(queue_empties_after(held), Duration::from_millis(210));
+        let (folder, mut monitor, thread) = made_up("keys-queue", vec![Some(""), Some("")]);
+        let mut typist = quick();
+        for name in ["x", "esc"] {
+            let press = Press::of(name).unwrap().held(held).unwrap();
+            typist.press(&mut monitor, &press, String::new);
+            // After the last one too: what follows may go out on the second line.
+            let sent = typist.sent.last().unwrap();
+            assert!(typist.began.elapsed() >= sent.answered + queue_empties_after(held));
+        }
+        assert!(typist.sent[1].at >= typist.sent[0].answered + queue_empties_after(held));
+        drop(monitor);
+        thread.join().unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// A typist with both lines to a made-up QEMU: its folders, and what came on the second line.
+    fn with_both_lines(
+        name: &str,
+        first: Vec<Option<&'static str>>,
+        second: Vec<Says>,
+    ) -> (PathBuf, Monitor, Typist, Came) {
+        let (folder, monitor, _) = made_up(name, first);
+        let socket = folder.join("e.sock");
+        let came = Came::default();
+        made_up_line(&socket, FIRST, second, Came::clone(&came));
+        let within = Duration::from_millis(400);
+        let typist = Typist::new(Instant::now(), within, Some(socket));
+        (folder, monitor, typist, came)
+    }
+
+    #[test]
+    fn a_key_on_the_second_line_is_held_until_it_is_let_go() {
+        let (folder, mut monitor, mut typist, came) =
+            with_both_lines("keys-second", vec![Some("")], vec![YES]);
+        let strokes = Stroke::all(vec![
+            Press::of("a").unwrap(),
+            Press::down("ctrl").unwrap(),
+            Press::down("x").unwrap(),
+            Press::up("x").unwrap(),
+        ]);
+        typist.strokes(&mut monitor, &strokes, String::new);
+        assert_eq!(
+            typist.outcome().unwrap(),
+            "1 key(s) typed through QEMU's control line, and 3 times a key pressed or let go through its second \
+             one"
+        );
+        assert_eq!(*came.lock().unwrap(), ["down ctrl", "down x", "up x"]);
+        assert_eq!(typist.let_go(String::new), Ok(()));
+        assert_eq!(came.lock().unwrap().last().unwrap(), "up ctrl");
+        // It isn't one of the keys that were to be sent, and the log has it.
+        assert_eq!(typist.sent().len(), 4);
+        let log = typist.log();
+        let lines: Vec<&str> = log.lines().collect();
+        assert_eq!(lines.len(), 5);
+        assert!(
+            lines[1].starts_with("key 2 of 4, ") && lines[1].contains(" s: down ctrl: taken, ")
+        );
+        assert!(
+            lines[4].starts_with("on the way out, ") && lines[4].contains(" s: up ctrl: taken, ")
+        );
+        // Nothing is left to let go, here or when it's dropped.
+        assert_eq!(typist.let_go(String::new), Ok(()));
+        drop(typist);
+        assert_eq!(came.lock().unwrap().len(), 4);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_key_that_qemu_does_not_let_go_is_told_without_its_name() {
+        let refusal = Says::This("{\"error\": {\"desc\": \"no key ctrl\"}}");
+        let (folder, mut monitor, mut typist, came) =
+            with_both_lines("keys-stuck", Vec::new(), vec![YES, refusal]);
+        // The second key is refused, so the third is never sent. The first is still down.
+        for name in ["ctrl", "alt", "x"] {
+            typist.press(&mut monitor, &Press::down(name).unwrap(), String::new);
+        }
+        assert!(typist.outcome().unwrap_err().starts_with("key 2 of 3: "));
+        assert_eq!(typist.sent()[2].taken, Taken::NotSent(2));
+        let words = typist.let_go(String::new).unwrap_err();
+        assert!(
+            words.starts_with("1 of the 1 key(s) that this tool still held may be down"),
+            "{words}"
+        );
+        assert!(!words.contains("ctrl"), "{words}");
+        drop(typist);
+        assert_eq!(*came.lock().unwrap(), ["down ctrl", "down alt", "up ctrl"]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn qemus_real_answers_are_read_and_the_made_up_ones_have_their_form() {
+        let lines: Vec<&str> = REAL.lines().filter(|line| !line.starts_with('#')).collect();
+        assert_eq!(lines.len(), 6);
+        for pair in lines.chunks(2) {
+            let real = pair[1].replace("^[", "\u{1b}").replace("^M", "\r\n");
+            assert_eq!(real, format!("{}\r\n", repeated(pair[0])));
+            assert_eq!(judged(pair[0], &real), Taken::Yes);
+            assert_ne!(judged("sendkey q 1", &real), Taken::Yes);
+        }
     }
 
     #[test]

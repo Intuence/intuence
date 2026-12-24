@@ -389,6 +389,11 @@ fn watched(
     let settings = Settings {
         real: real.to_path_buf(),
         socket: temp.join("m.sock"),
+        events: plan
+            .typed
+            .as_ref()
+            .filter(|typed| typed.holds_a_key())
+            .map(|_| temp.join("e.sock")),
         command_line: temp.join("command-line.txt"),
         pid: temp.join("qemu.pid"),
         change: plan.change.clone(),
@@ -482,7 +487,11 @@ fn watched(
         let mut ending: Option<Ending> = None;
         let mut last_reading: Option<Instant> = None;
         let mut finished_at: Option<Instant> = None;
-        let mut typing = plan.typed.as_ref().map(|typed| Typing::new(typed, since));
+        // An error in this watch drops it, and a key that it holds down is let go then (`events`).
+        let mut typing = plan
+            .typed
+            .as_ref()
+            .map(|typed| Typing::new(typed, since, settings.events.clone()));
         loop {
             if started.ended()?.is_some() {
                 break;
@@ -608,6 +617,14 @@ fn watched(
                     .join()
                     .unwrap_or_else(|_| "the holder of QEMU ended in a panic".to_owned()),
             );
+        }
+        // No key stays down, whether the typing went through, stopped at a step or was cut at the limit. If QEMU
+        // has ended, its keys are gone with it.
+        if let Some(typing) = typing.as_mut()
+            && let Err(why) = typing.let_go(|| last_line(folder))
+            && seen.qemu.is_some_and(system::alive)
+        {
+            seen.trouble.push(why);
         }
         // Ending from outside, as asked, or else at the limit.
         if started.ended()?.is_none() {

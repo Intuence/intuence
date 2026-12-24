@@ -18,7 +18,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::keys::{self, Press, Sent, Stroke, Taken, Typist};
@@ -59,6 +59,8 @@ pub const STOOD: Duration = Duration::from_secs(1);
 pub const BEGINS_WITHIN: Duration = Duration::from_secs(30);
 /// How long the page, or the record, may take to follow the keys.
 pub const FOLLOWS_WITHIN: Duration = Duration::from_secs(15);
+/// How long a page has to stay as it was after keys that must change nothing.
+pub const STAYS_FOR: Duration = Duration::from_secs(2);
 
 /// How long J9 holds its first two Esc, and how long after QEMU's answer to the first one the second goes out.
 /// The first has to be let go by then: else the kernel takes the second for a repeat.
@@ -76,6 +78,9 @@ pub enum Part {
     Keys(Vec<Stroke>),
     /// The page is another one than the last that stood, and it stands.
     NewPage,
+    /// The page is still the last that stood, at each reading for [`STAYS_FOR`]. The first other picture stops
+    /// the start.
+    SamePage,
     /// The record says that the program ended by itself.
     Ended,
     /// One of the system's own two pages is there again, and it stands.
@@ -168,14 +173,25 @@ impl Typed {
         Ok(Self { lines, parts })
     }
 
-    /// How many keys it sends if nothing stops it.
+    /// Its keys in order, over all its parts.
+    fn strokes(&self) -> impl Iterator<Item = &Stroke> {
+        self.parts.iter().flat_map(|part| match part {
+            Part::Keys(strokes) => strokes.as_slice(),
+            Part::NewPage | Part::SamePage | Part::Ended | Part::OwnPage => &[],
+        })
+    }
+
+    /// How many keys it sends if nothing stops it. On QEMU's second line the press and the release are two.
     #[must_use]
     pub fn keys(&self) -> usize {
-        let of = |part: &Part| match part {
-            Part::Keys(strokes) => strokes.len(),
-            Part::NewPage | Part::Ended | Part::OwnPage => 0,
-        };
-        self.parts.iter().map(of).sum()
+        self.strokes().count()
+    }
+
+    /// Whether it holds a key down, so that it needs QEMU's second line.
+    #[must_use]
+    pub fn holds_a_key(&self) -> bool {
+        self.strokes()
+            .any(|stroke| stroke.press.is_on_the_second_line())
     }
 
     /// `word`, then two Esc right after each other, and one more once the page has stood after them (J9).
@@ -214,6 +230,8 @@ pub enum Stop {
     Ended,
     /// After the keys no other page stood.
     NoNewPage,
+    /// The page changed where it had to stay as it was. The picture that shows it is the last one kept.
+    Changed,
     /// The record doesn't say that the program ended by itself.
     NoEnd(&'static str),
     /// It does, and none of the system's own pages came back.
@@ -241,6 +259,11 @@ impl fmt::Display for Stop {
                 f,
                 "no other page stood still within {} s of the keys",
                 FOLLOWS_WITHIN.as_secs()
+            ),
+            Self::Changed => write!(
+                f,
+                "the page changed within {} s of keys that had to change nothing",
+                STAYS_FOR.as_secs()
             ),
             Self::NoEnd(line) => write!(
                 f,
@@ -304,7 +327,8 @@ pub struct Steps {
     since: Option<Instant>,
     /// A picture that may stand, and when it was first there.
     standing: Option<(Image, Instant)>,
-    /// Each page that stood: the first one before any key.
+    /// Each page that stood: the first one before any key. After [`Stop::Changed`] the last one is the picture
+    /// that shows the change, and it need not have stood.
     pages: Vec<Image>,
     stop: Option<Stop>,
 }
@@ -376,9 +400,16 @@ impl Steps {
         // More than one part can be done by one reading, so that a way out follows its picture at once.
         while let Some(part) = self.parts.pop_front() {
             let (done, else_why) = match &part {
-                Part::Keys(_) | Part::NewPage if ended => return self.stopped(Stop::Ended),
+                Part::Keys(_) | Part::NewPage | Part::SamePage if ended => {
+                    return self.stopped(Stop::Ended);
+                }
                 Part::Keys(strokes) => return Do::Type(strokes.clone()),
                 Part::NewPage => (self.stands(moment, false), Stop::NoNewPage),
+                Part::SamePage if self.pages.last() != Some(moment.picture) => {
+                    self.pages.push(moment.picture.clone());
+                    return self.stopped(Stop::Changed);
+                }
+                Part::SamePage => (self.stayed(moment.now), Stop::Changed),
                 Part::Ended => (ended, Stop::NoEnd(self.lines.ended)),
                 Part::OwnPage => (self.stands(moment, true), Stop::NoOwnPage),
             };
@@ -396,6 +427,11 @@ impl Steps {
         }
         self.at = At::Over;
         Do::Leave
+    }
+
+    /// Whether [`STAYS_FOR`] is over since the first reading after the keys.
+    fn stayed(&self, now: Instant) -> bool {
+        self.since.is_some_and(|since| now - since >= STAYS_FOR)
     }
 
     /// Whether a page, another one than the last that stood, has stood long enough: one of the system's own if
@@ -438,12 +474,12 @@ pub struct Typing {
 }
 
 impl Typing {
-    /// For a start that began at `began`.
+    /// For a start that began at `began`. `second` is the socket of QEMU's second line, if this start has one.
     #[must_use]
-    pub fn new(typed: &Typed, began: Instant) -> Self {
+    pub fn new(typed: &Typed, began: Instant, second: Option<PathBuf>) -> Self {
         Self {
             steps: Steps::new(typed),
-            typist: Typist::new(began, keys::ANSWER_WITHIN),
+            typist: Typist::new(began, keys::ANSWER_WITHIN, second),
             before: None,
             began,
         }
@@ -471,6 +507,11 @@ impl Typing {
             }
             Do::Leave => true,
         }
+    }
+
+    /// Lets each key go that is still held ([`Typist::let_go`]). It comes before QEMU is asked to quit.
+    pub fn let_go(&mut self, last_line: impl Fn() -> String) -> std::result::Result<(), String> {
+        self.typist.let_go(last_line)
     }
 
     /// Takes the second look at `folder`. `ended` is when QEMU and the start file had both ended, or `None` if
@@ -509,7 +550,8 @@ pub struct Gave {
     /// Whether this tool had to end them by force.
     pub by_force: bool,
     /// Each page that stood, in order: the program's before any key, the one with the word, those after it, and
-    /// the system's own at the end if it came back.
+    /// the system's own at the end if it came back. After [`Stop::Changed`] the last one is the picture that shows
+    /// the change, and it need not have stood.
     pub pages: Vec<Image>,
     /// Why it stopped before its last part, if it did.
     pub stop: Option<Stop>,
@@ -803,18 +845,18 @@ impl Words {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::events::tests::{Came, FIRST, YES, made_up_line};
     use crate::keys::tests::{made_up, repeated};
     use crate::letters::Letters;
     use crate::record::LAST;
     use crate::shim::Settings;
-    use crate::start::{self, Plan};
+    use crate::start::{self, Plan, Seen};
     use crate::system;
     use std::cell::Cell;
     use std::io::Write as _;
     use std::os::unix::net::UnixListener;
-    use std::path::PathBuf;
     use std::thread::{JoinHandle, sleep};
 
     /// How long the made-up readings are apart, as the real ones.
@@ -1024,11 +1066,53 @@ mod tests {
         };
         let esc = |after| ("sendkey esc 20".to_owned(), after);
         assert_eq!(commands(play.until(2, &begun()).1), [esc(0), esc(60)]);
-        // The first has been let go before the second is pressed.
-        assert!(ESC_HELD < ESC_AGAIN_AFTER);
+        // The first has been let go before the second is pressed, and QEMU's queue is empty.
+        assert!(keys::queue_empties_after(ESC_HELD) < ESC_AGAIN_AFTER);
         assert_eq!(commands(play.until(3, &begun()).1), [esc(0)]);
         assert_eq!(play.until(OWN, &ended()), (STANDS, Do::Leave));
         assert_eq!(play.steps.stop, None);
+    }
+
+    #[test]
+    fn a_page_that_has_to_stay_is_looked_at_for_two_seconds() {
+        let one = |name| Part::Keys(Stroke::all(vec![Press::of(name).unwrap()]));
+        let typed = Typed {
+            lines: LINES,
+            parts: vec![
+                one("x"),
+                Part::NewPage,
+                one("ctrl-x"),
+                Part::SamePage,
+                one("esc"),
+                Part::NewPage,
+            ],
+        };
+        assert_eq!(typed.keys(), 3);
+        let there = || {
+            let mut play = Play::with_the_word(&typed);
+            assert_eq!(play.until(2, &begun()), (STANDS, keys(&["ctrl-x"])));
+            play
+        };
+        // Two seconds from the first reading after the keys. Then the next key goes out.
+        let mut play = there();
+        assert_eq!(play.until(2, &begun()), (9, keys(&["esc"])));
+        assert_eq!(play.until(3, &begun()), (STANDS, Do::Leave));
+        assert_eq!(play.steps.stop, None);
+        assert_eq!(play.steps.pages, [1, 2, 3].map(picture));
+
+        // The first other picture stops the start and is kept, at the first reading and at the last one.
+        for same in [0, 8] {
+            let mut play = there();
+            for _ in 0..same {
+                assert_eq!(play.read(2, &begun()), Do::Wait);
+            }
+            assert_eq!(play.read(4, &begun()), Do::Leave);
+            assert_eq!(play.steps.stop, Some(Stop::Changed));
+            assert_eq!(play.steps.pages, [1, 2, 4].map(picture));
+        }
+        let mut play = there();
+        assert_eq!(play.read(2, &ended()), Do::Leave);
+        assert_eq!(play.steps.stop, Some(Stop::Ended));
     }
 
     #[test]
@@ -1109,7 +1193,7 @@ mod tests {
         sleep(Duration::from_millis(1));
         let (socket, mut monitor, thread) = made_up(name, answers);
         let typed = Typed::word(LINES, word, WayOut::Esc).unwrap();
-        let mut typing = Typing::new(&typed, Instant::now());
+        let mut typing = Typing::new(&typed, Instant::now(), None);
         // The readings are made up, and their times too. The looks and the keys have real ones.
         let mut now = Instant::now();
         let readings = [
@@ -1192,9 +1276,9 @@ mod tests {
         let mut wanted: Vec<String> = word
             .text()
             .chars()
-            .map(|letter| format!("sendkey {letter}"))
+            .map(|letter| format!("sendkey {letter} 20"))
             .collect();
-        wanted.extend(["sendkey esc".to_owned(), "sendkey esc".to_owned()]);
+        wanted.extend(["sendkey esc 20".to_owned(), "sendkey esc 20".to_owned()]);
         assert_eq!(start.commands, wanted);
         let (outcome, words) = alone(start.judged(&word, kept()));
         assert_eq!(outcome, Outcome::Passed, "{words}");
@@ -1285,7 +1369,7 @@ mod tests {
 
         // Where no key went out, nothing was typed, and there is nothing to search.
         let folder = system::temporary("typed-nobody").unwrap();
-        let typing = Typing::new(&Typed::quiet(LINES), Instant::now());
+        let typing = Typing::new(&Typed::quiet(LINES), Instant::now(), None);
         let gave = typing.end(&folder, Some(Instant::now()), false);
         assert_eq!(gave.stop, Some(Stop::Cut));
         let made = Made {
@@ -1432,11 +1516,23 @@ mod tests {
         image.to_ppm()
     }
 
-    /// A made-up machine for [`START_FILE`] in `folder`, which plays QEMU's control line, writes the record
-    /// and shows the pages. Page 1 stands for a second. Then the checks' last line is there, and the last page
-    /// stands for 10.5 s before the program begins. So both limits of an ordinary start would end this one: 2 s
-    /// on the last page, and 10 s after that line in which no last page was read.
-    fn machine(folder: PathBuf) -> JoinHandle<Vec<String>> {
+    /// What the made-up machine shows once keys have come.
+    pub(crate) enum Shown {
+        /// The program's page with this sign on it.
+        Page(&'static str),
+        /// The program has ended by itself, and the system's last page is back.
+        End,
+    }
+
+    /// A made-up machine for [`START_FILE`] in `folder`, which plays QEMU's control lines, writes the record
+    /// and shows the pages. Page 1 stands for a second. Then the checks' last line is there, and the program
+    /// begins `begins` after the machine did. From the first key on `shown` says what is there, by all the keys
+    /// so far. It gives what came on both lines, `quit` too.
+    fn machine(
+        folder: PathBuf,
+        begins: Duration,
+        shown: fn(&[String]) -> Shown,
+    ) -> JoinHandle<Vec<String>> {
         std::thread::spawn(move || {
             let settings = loop {
                 let text = std::fs::read_to_string(folder.join("settings.txt"));
@@ -1446,6 +1542,10 @@ mod tests {
                 sleep(Duration::from_millis(10));
             };
             let listener = UnixListener::bind(&settings.socket).unwrap();
+            let came = Came::default();
+            if let Some(events) = &settings.events {
+                made_up_line(events, FIRST, vec![YES], Came::clone(&came));
+            }
             std::fs::copy(folder.join("pid.txt"), &settings.pid).unwrap();
             let write = |line: &str| {
                 let log = folder.join("intuence-log.txt");
@@ -1466,7 +1566,6 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             stream.write_all(b"QEMU 11.2.0 monitor\r\n(qemu) ").unwrap();
             let began = Instant::now();
-            let mut commands = Vec::new();
             let mut line = Vec::new();
             let mut byte = [0u8; 1];
             while stream.read(&mut byte).is_ok_and(|n| n == 1) {
@@ -1477,68 +1576,125 @@ mod tests {
                 let command = String::from_utf8(std::mem::take(&mut line)).unwrap();
                 if let Some(file) = command.strip_prefix("screendump ") {
                     write("intuence-kernel: RESULT: all 87 checks passed.");
-                    let shown = match commands.len() {
-                        0 if began.elapsed() < Duration::from_secs(1) => first.clone(),
-                        0 if began.elapsed() < Duration::from_millis(11_500) => {
+                    let keys = came.lock().unwrap().clone();
+                    let picture = match keys.as_slice() {
+                        [] if began.elapsed() < Duration::from_secs(1) => first.clone(),
+                        [] if began.elapsed() < begins => {
                             write(LAST);
                             last.clone()
                         }
-                        0 => {
+                        [] => {
+                            write(LAST);
                             write(LINES.started);
                             page("0")
                         }
-                        12 => page("1"),
-                        13 => page("6"),
-                        14 => {
-                            write(LINES.ended);
-                            last.clone()
-                        }
-                        // A look between two keys that belong together.
-                        _ => page("7"),
+                        keys => match shown(keys) {
+                            Shown::Page(sign) => page(sign),
+                            Shown::End => {
+                                write(LINES.ended);
+                                last.clone()
+                            }
+                        },
                     };
-                    std::fs::write(file, shown).unwrap();
-                } else if command == "quit" {
+                    std::fs::write(file, picture).unwrap();
+                } else {
+                    came.lock().unwrap().push(command.clone());
+                }
+                if command == "quit" {
                     std::fs::write(folder.join("quit"), "").unwrap();
                     break;
-                } else {
-                    commands.push(command.clone());
                 }
                 let said = format!("{}\r\n(qemu) ", repeated(&command));
                 stream.write_all(said.as_bytes()).unwrap();
             }
-            commands
+            came.lock().unwrap().clone()
         })
     }
 
-    #[test]
-    fn a_typed_start_goes_its_whole_way_through_the_watch() {
-        let top = system::temporary("typed-whole").unwrap();
+    /// One whole start with the made-up machine.
+    pub(crate) struct Whole {
+        /// The folder of all that it wrote, to be removed.
+        pub(crate) top: PathBuf,
+        /// The package before the start.
+        package: Look,
+        /// What the tool saw.
+        pub(crate) seen: Seen,
+        /// What came to the machine.
+        pub(crate) came: Vec<String>,
+    }
+
+    /// Starts [`START_FILE`] and types what `typed` says, within `limit`. For the rest see [`machine`].
+    pub(crate) fn whole_start(
+        name: &str,
+        typed: Typed,
+        limit: Duration,
+        begins: Duration,
+        shown: fn(&[String]) -> Shown,
+    ) -> Whole {
+        let top = system::temporary(name).unwrap();
         let folder = top.join("package");
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join("start.sh"), START_FILE).unwrap();
         let package = Look::at(&folder);
-        let machine = machine(folder.clone());
-        let word = word();
+        let machine = machine(folder.clone(), begins, shown);
         let plan = Plan {
-            typed: Some(Typed::word(LINES, &word, WayOut::Esc).unwrap()),
+            typed: Some(typed),
+            limit,
             // There is no QEMU with lists of firmware beside it.
             firmware: false,
             ..Plan::off_screen()
         };
-        let letters = Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap();
-        let mut seen = start::start(
+        let seen = start::start(
             &folder,
             &plan,
             Path::new("/bin/sh"),
-            &letters,
+            &Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap(),
             &top.join("terminal.txt"),
             &top.join("results"),
         )
         .unwrap();
-        assert_eq!(machine.join().unwrap().len(), 14);
         assert_eq!(seen.trouble, Vec::<String>::new());
         assert!(seen.status.is_some_and(|status| status.success()) && !seen.qemu_left);
-        assert!(!seen.timed_out && !seen.ended_by_tool);
+        assert!(!seen.ended_by_tool);
+        Whole {
+            top,
+            package,
+            seen,
+            came: machine.join().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_typed_start_goes_its_whole_way_through_the_watch() {
+        let word = word();
+        let typed = Typed::word(LINES, &word, WayOut::Esc).unwrap();
+        assert!(!typed.holds_a_key(), "it needs no second line");
+        // The last page stands for 10.5 s before the program begins. So both limits of an ordinary start would
+        // end this one: 2 s on the last page, and 10 s after the checks' last line in which no last page was
+        // read.
+        let Whole {
+            top,
+            package,
+            mut seen,
+            came,
+        } = whole_start(
+            "typed-whole",
+            typed,
+            Duration::from_secs(240),
+            Duration::from_millis(11_500),
+            |keys| match keys.len() {
+                12 => Shown::Page("1"),
+                13 => Shown::Page("6"),
+                14 => Shown::End,
+                // A look between two keys that belong together.
+                _ => Shown::Page("7"),
+            },
+        );
+        // The 14 keys, and then the tool asked QEMU to end.
+        assert_eq!(came.len(), 15);
+        assert_eq!(came[14], "quit");
+        assert!(!seen.timed_out);
+        let letters = Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap();
         // The page of the program is in the pictures, and in nothing that a result says.
         let gave = seen.typed.take().unwrap();
         assert_eq!(gave.stop, None);
@@ -1570,7 +1726,7 @@ mod tests {
         assert!(!has(before, "quit", "") && has(&gave.after, "quit", ""));
         let made = Made {
             package,
-            options: plan.options,
+            options: Vec::new(),
             way_out: WayOut::Esc,
         };
         let one = gave.judged(word, kept(), READ, made, seen.printed);

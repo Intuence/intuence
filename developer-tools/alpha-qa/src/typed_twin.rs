@@ -15,9 +15,9 @@ use crate::report::Outcome;
 use crate::typed_start::TOO_EARLY;
 
 /// Esc's number on the keyboard page of the USB HID Usage Tables.
-const ESC: u8 = 0x29;
+pub(crate) const ESC: u8 = 0x29;
 /// How long the question must have stood, in the kernel's microseconds, before an Esc ends the program.
-const COUNTS_FROM: i32 = 300_000;
+pub(crate) const COUNTS_FROM: i32 = 300_000;
 /// How often two Esc are pressed if they show nothing, before the row is "not run".
 const TRIES: usize = 3;
 
@@ -32,7 +32,7 @@ pub enum Event {
     Held,
 }
 
-/// What the strip said at one moment, as far as J9 needs it.
+/// What the strip said at one moment, as far as J9 and J22 (c) need it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strip {
     /// How many key events have arrived. After 65,535 comes 0.
@@ -41,6 +41,8 @@ pub struct Strip {
     pub key: u8,
     /// What the last event was.
     pub event: Event,
+    /// Which of the eight modifier keys were down after it: bit n for the key 0xE0 + n (ADR-0022, I3).
+    pub down: u8,
     /// Whether keys were lost before it.
     pub lost: bool,
     /// When it happened: the low 32 bits of the kernel's microseconds.
@@ -65,7 +67,7 @@ pub enum Shown {
 
 /// The microseconds from the question's picture to the event. Below 0 the event came first. Both times start
 /// again after about 71 minutes, so their difference is taken in 32 bits too.
-fn after_the_question(at: u32, asked: u32) -> i32 {
+pub(crate) fn after_the_question(at: u32, asked: u32) -> i32 {
     at.wrapping_sub(asked).cast_signed()
 }
 
@@ -164,6 +166,7 @@ mod tests {
         count: 65_534,
         key: 0x08,
         event: Event::Released,
+        down: 0,
         lost: false,
         at: u32::MAX - 400_000,
         asked: None,
@@ -173,6 +176,7 @@ mod tests {
         count: 2,
         key: ESC,
         event: Event::Released,
+        down: 0,
         lost: false,
         at: 0,
         asked: Some(u32::MAX - 99_999),

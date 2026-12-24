@@ -302,6 +302,17 @@ J9 presses Esc twice, right after each other. The second one must not end the pr
 time its own keys, but the program doesn't tell whether the second key arrived. So J9 is never a
 pass by this tool alone ([`src/typed_twin.rs`](src/typed_twin.rs)).
 
+**How the keys go out.** QEMU's `sendkey` puts a key into a queue, and answers at once. So the tool
+names the time for which each key is held, and waits after it until the queue is empty by QEMU's own
+rule. While `sendkey` holds a key, no other one gets through. A key that has to stay down while
+others come goes out on QEMU's second control line instead, on a socket beside the first one
+([`src/events.rs`](src/events.rs)). Only a start that needs that line has it. The tool lets such a
+key go before it asks QEMU to quit, however far the start came.
+
+J22 (c) needs that: Esc has to end the program though Control or the left Alt key is stuck down. The
+steps and the judgement are there ([`src/typed_held.rs`](src/typed_held.rs)), and no group runs them
+yet. It passes only if the test twin showed the same.
+
 ## The groups
 
 | Group | Tests |

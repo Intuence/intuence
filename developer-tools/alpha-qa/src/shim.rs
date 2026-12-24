@@ -5,7 +5,8 @@
 //!
 //! - records QEMU's whole command line and its own process number (H2);
 //! - gives QEMU a monitor on a Unix socket in the tool's temporary folder in place of `-monitor
-//!   none`, never a TCP port (H1);
+//!   none`, never a TCP port (H1), and beside it the second control line, on a socket of its own, if
+//!   this start holds a key down (`events`);
 //! - makes the one change its group asks for: a device taken away, another processor, less
 //!   memory, another screen, a disk of the tool's, no keyboard, no window, or a made-up version;
 //! - never lets QEMU fill the screen: a command line that asks for `full-screen=on` gets
@@ -27,8 +28,8 @@ use crate::{Error, Result, error};
 pub const NAME: &str = "qemu-system-x86_64";
 /// The settings' file, beside the stand-in.
 pub const SETTINGS: &str = "alpha-qa-stand-in.txt";
-/// How many lines its settings have: real, socket, command-line, pid, change and hidden.
-const SETTINGS_LINES: usize = 6;
+/// How many lines its settings have: real, socket, events, command-line, pid, change and hidden.
+const SETTINGS_LINES: usize = 7;
 
 /// The one change a group makes to QEMU's command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +102,8 @@ pub struct Settings {
     pub real: PathBuf,
     /// The monitor's socket.
     pub socket: PathBuf,
+    /// The second control line's, for a start that needs one (`events`).
+    pub events: Option<PathBuf>,
     /// Where QEMU's command line is recorded, an argument a line.
     pub command_line: PathBuf,
     /// Where QEMU's process number is recorded.
@@ -117,9 +120,10 @@ impl Settings {
     #[must_use]
     pub fn to_text(&self) -> String {
         format!(
-            "real={}\nsocket={}\ncommand-line={}\npid={}\nchange={}\nhidden={}\n",
+            "real={}\nsocket={}\nevents={}\ncommand-line={}\npid={}\nchange={}\nhidden={}\n",
             self.real.display(),
             self.socket.display(),
+            self.events.as_deref().unwrap_or(Path::new("")).display(),
             self.command_line.display(),
             self.pid.display(),
             self.change.to_line(),
@@ -137,6 +141,10 @@ impl Settings {
         Ok(Self {
             real: PathBuf::from(value("real")?),
             socket: PathBuf::from(value("socket")?),
+            events: match value("events")? {
+                "" => None,
+                path => Some(PathBuf::from(path)),
+            },
             command_line: PathBuf::from(value("command-line")?),
             pid: PathBuf::from(value("pid")?),
             change: Change::from_line(value("change")?)?,
@@ -313,10 +321,17 @@ pub fn full_screen(args: &[String]) -> bool {
 }
 
 /// QEMU's command line as the stand-in gives it to the real QEMU: the monitor on its socket, the
-/// change made, and no window if the settings say so or if the start file asked for a full
-/// screen. A full screen never passes.
+/// second control line on its own if the settings name one, the change made, and no window if the
+/// settings say so or if the start file asked for a full screen. A full screen never passes.
 pub fn final_args(args: &[String], settings: &Settings) -> Result<Vec<String>> {
     let mut out = rewrite(args, &settings.socket, &settings.change)?;
+    if let Some(events) = &settings.events {
+        if out.iter().any(|arg| arg == "-qmp") {
+            return error("stand-in: QEMU's command line has a second control line already");
+        }
+        out.push("-qmp".to_owned());
+        out.push(format!("unix:{},server=on,wait=off", events.display()));
+    }
     if settings.hidden || full_screen(&out) {
         out = hidden(out)?;
     }
@@ -468,6 +483,7 @@ mod tests {
         let settings = Settings {
             real: PathBuf::from("/q/qemu"),
             socket: PathBuf::from("/t/m.sock"),
+            events: None,
             command_line: PathBuf::from("/t/c.txt"),
             pid: PathBuf::from("/t/p.txt"),
             change: Change::Nothing,
@@ -480,6 +496,20 @@ mod tests {
         // Without a full screen and not hidden, its window stays as asked.
         let out = final_args(&line(QEMU), &settings).unwrap();
         assert!(out.contains(&"cocoa,show-cursor=on".to_owned()));
+        // Without a socket for it there is no second control line, and with one it's on that socket alone.
+        assert!(!out.contains(&"-qmp".to_owned()));
+        let settings = Settings {
+            events: Some("/t/e.sock".into()),
+            ..settings
+        };
+        let more = final_args(&line(QEMU), &settings).unwrap();
+        assert_eq!(more[..out.len()], out);
+        assert_eq!(
+            more[out.len()..],
+            ["-qmp", "unix:/t/e.sock,server=on,wait=off"]
+        );
+        let twice = line(&format!("{QEMU} -qmp none"));
+        assert!(final_args(&twice, &settings).is_err());
     }
 
     #[test]
@@ -551,16 +581,20 @@ mod tests {
 
     #[test]
     fn settings_read_back() {
-        let settings = Settings {
+        let mut settings = Settings {
             real: "/opt/q/bin/qemu-system-x86_64".into(),
             socket: "/t/m.sock".into(),
+            events: None,
             command_line: "/t/command-line.txt".into(),
             pid: "/t/qemu.pid".into(),
             change: Change::Screen(800, 600),
             hidden: true,
         };
-        assert_eq!(Settings::parse(&settings.to_text()).unwrap(), settings);
-        assert_eq!(settings.to_text().lines().count(), SETTINGS_LINES);
+        for events in [None, Some("/t/e.sock".into())] {
+            settings.events = events;
+            assert_eq!(Settings::parse(&settings.to_text()).unwrap(), settings);
+            assert_eq!(settings.to_text().lines().count(), SETTINGS_LINES);
+        }
         for change in [
             Change::Nothing,
             Change::Without("nvme,".into()),
@@ -600,6 +634,7 @@ mod tests {
         let settings = Settings {
             real: me.clone(),
             socket: folder.join("m.sock"),
+            events: None,
             command_line: folder.join("c.txt"),
             pid: folder.join("p.txt"),
             change: Change::Nothing,

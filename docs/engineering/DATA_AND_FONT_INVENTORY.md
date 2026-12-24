@@ -56,7 +56,7 @@ Each address begins with `https://www.unicode.org/Public/18.0.0/ucd/`. The liste
 | `UnicodeData.txt` | Line breaks, and the signs for hidden characters | 2.0 MB | not yet | | | |
 | `auxiliary/LineBreakTest.txt` | Test of line breaks | 3.0 MB | not yet | | | |
 
-**Read the head of `DerivedCoreProperties.txt` before anything else.** ADR-0024 (T3 (d)) needs the characters of the property Variation_Selector. It counts on the property Default_Ignorable_Code_Point in this file to cover them, and nobody has checked that. If it does not, nobody fetches another file for it: that is a new question to the owner.
+**The head of `DerivedCoreProperties.txt` was read before anything else.** ADR-0024 (T3 (d)) needs the characters of the property Variation_Selector. It counts on the property Default_Ignorable_Code_Point in this file to cover them. Checked on 2026-12-24: it does. So nobody fetches another file for it.
 
 ### Alpha 3: words (2 files)
 

@@ -277,7 +277,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging]
+        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging, intuence-font, intuence-outline]
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -476,8 +476,9 @@ jobs:
   # own (the coordinating session's ruling of 2026-11-26); `check` replays kept crashes as host
   # tests instead. Each job first runs the harness's own tests and the control `smoke_finds`,
   # which must find its planted crash, or the build's coverage guidance is not working. A
-  # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153) runs that
-  # next, from its seeds, and must find its planted failure too.
+  # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153; `font`'s
+  # `font_finds`, TASKS item 442) runs that next, from its seeds, and must find its planted
+  # failure too.
   #
   # A crash or a timeout fails the job. It is a finding for the coordinating session, and the
   # pull request does not merge until that session has read it. Fuzzing finds bugs and proves
@@ -537,6 +538,8 @@ jobs:
           - dhcp_client
           - tftp_packet
           - tftp_download
+          - font
+          - outline
     env:
       TARGET: ${{ matrix.target }}
     steps:

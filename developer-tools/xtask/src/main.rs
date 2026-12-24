@@ -600,6 +600,9 @@ const FREESTANDING_LIBS: &[&str] = &[
     "intuence-cpu-features",
     // The 2D renderer of the kernel's rasterizer proof and of the UI (ADR-0021 G5; TASKS item 237).
     "intuence-rendering",
+    // The reader of the release's font, and the filler of its outlines (ADR-0024 T4; TASKS item 442).
+    "intuence-font",
+    "intuence-outline",
     // The US keyboard layout above the kernel (ADR-0022 I3; TASKS item 289, K1): the kernel's
     // decoder tests type through it, and programs will link it.
     "intuence-keys",
@@ -8403,6 +8406,18 @@ fn finish_step(
 // ------------------------------------------------------------------ check
 
 fn check() -> Result {
+    // The maker of the test fonts, host only (TASKS item 442). It takes seconds.
+    run_step(cargo().args([
+        "clippy",
+        "--package",
+        "made-fonts",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    run_step(cargo().args(["test", "--package", "made-fonts"]))?;
+
     // The compiler first, by the commit it reports, before any host gate runs. Cargo's
     // `rust-version` is a floor: it refuses an older compiler and lets a newer one through, and
     // until now the commit was first asked for at the first image build (TASKS item 52's

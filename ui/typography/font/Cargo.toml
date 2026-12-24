@@ -1,0 +1,20 @@
+[package]
+name = "intuence-font"
+description = "Reads one font file with TrueType outlines: its characters, widths, outlines, kerning and accents (no_std, no alloc, safe; ADR-0024 T2)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+made-fonts = { path = "../../../tests/made-fonts" }
+
+[lints]
+workspace = true
+
+# Prints what the reader reads in a font file, for item 447's second reader (TASKS item 442).
+[[example]]
+name = "font_lines"
+test = true

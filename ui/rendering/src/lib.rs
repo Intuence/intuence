@@ -265,6 +265,10 @@ pub const DEMO_WIDTH: i32 = 160;
 pub const DEMO_HEIGHT: i32 = 48;
 pub const DEMO_CRC: u32 = 0x912d_f877;
 
+// Named here and not at the top: a stop's place in the kernel's image is a file and a line, so this
+// way no line that the kernel uses moves (TASKS item 442).
+mod shades;
+
 #[cfg(test)]
 mod tests {
     use super::*;

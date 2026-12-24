@@ -29,6 +29,9 @@
 //! - **The font's reader and the filler** (ADR-0024 X4; TASKS item 442): [`font::raw`] opens any
 //!   bytes as a font, sets a text in it and draws it, and [`font::outline`] fills any lines and
 //!   curves.
+//! - **Intuence UI's text engine** (TASKS item 441): [`text::exercise`] asks its six calls on
+//!   letters and line breaks about any bytes, at any place, as both kinds of words, and counts what
+//!   each costs.
 //!
 //! Written for Intuence Operating System from `docs/spec/VNBF.md`, ACPI 6.6 chapter 20 and the crates' public
 //! interfaces. No other project's harnesses or grammars were read (CLAUDE.md §3). The device
@@ -53,6 +56,7 @@ pub mod nvme;
 pub mod pci;
 pub mod signature;
 pub mod spcr;
+pub mod text;
 pub mod tftp;
 pub mod vcbor;
 pub mod virtio;

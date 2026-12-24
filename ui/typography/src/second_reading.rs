@@ -1,6 +1,7 @@
-//! Both tables against Unicode's files, for every one of the 1,114,112 code points.
+//! Both tables and the list of hidden characters against Unicode's files, for every one of the
+//! 1,114,112 code points.
 //!
-//! `text-tables` writes the tables, and its own test shows that they are what it writes. That says
+//! `text-tables` writes them, and its own test shows that they are what it writes. That says
 //! nothing about whether it reads Unicode's files rightly: a range that ended one code point too
 //! early would stand in the tool and in the tables alike. So the files are read here a second
 //! time, by other and simpler code that shares nothing with the tool, and each value is compared.
@@ -10,7 +11,7 @@
 
 use std::ops::RangeInclusive;
 
-use crate::tables::{letter_value_of, letters, line_value_of, lines};
+use crate::tables::{is_hidden_point, letter_value_of, letters, line_value_of, lines};
 
 const CODE_POINTS: usize = 0x11_0000;
 
@@ -99,6 +100,27 @@ fn categories() -> Vec<&'static str> {
     all
 }
 
+/// Which characters nobody sees, by ADR-0024 T3 (d) in its own words. A format character that joins
+/// the one behind it to its own letter is visible: it stands with numbers or words.
+fn hidden(clusters: &[&str], categories: &[&str]) -> Vec<bool> {
+    let mut all: Vec<bool> = (0..CODE_POINTS)
+        .map(|point| match categories[point] {
+            "Cc" | "Zl" | "Zp" => true,
+            "Zs" => point != usize::from(b' '),
+            "Cf" => clusters[point] != "Prepend",
+            _ => false,
+        })
+        .collect();
+    for (range, words) in statements(DERIVED_CORE) {
+        if words == ["Default_Ignorable_Code_Point"] {
+            all[range].fill(true);
+        }
+    }
+    // The block Tags.
+    all[0xE0000..0xE0080].fill(true);
+    all
+}
+
 /// Fails if a value of the table called `name` is not the one read here, and shows the first few.
 fn compare(name: &str, table: fn(usize) -> u8, here: impl Fn(usize) -> u8) {
     let wrong: Vec<usize> = (0..CODE_POINTS)
@@ -123,6 +145,7 @@ fn compare(name: &str, table: fn(usize) -> u8, here: impl Fn(usize) -> u8) {
 fn the_table_for_letters_is_what_unicodes_files_say() {
     let (clusters, conjuncts) = (only_word(GRAPHEME_BREAK), conjuncts());
     let (pictures, categories) = (pictures(), categories());
+    let hidden = hidden(&clusters, &categories);
     compare("letters", letter_value_of, |point| {
         let cluster = match clusters[point] {
             "Other" => 0,
@@ -152,11 +175,29 @@ fn the_table_for_letters_is_what_unicodes_files_say() {
         if pictures[point] {
             value += letters::PICTOGRAPHIC;
         }
-        if ["Mn", "Me"].contains(&categories[point]) {
+        if ["Mn", "Me"].contains(&categories[point]) && !hidden[point] {
             value += letters::ACCENT;
         }
         value
     });
+}
+
+#[test]
+fn the_list_of_hidden_characters_is_what_unicodes_files_say() {
+    let (clusters, categories) = (only_word(GRAPHEME_BREAK), categories());
+    let hidden = hidden(&clusters, &categories);
+    let listed = |point: usize| u8::from(u32::try_from(point).is_ok_and(is_hidden_point));
+    compare("hidden characters", listed, |point| u8::from(hidden[point]));
+
+    // The format characters that have no sign, by number (T3 (d)).
+    let visible: Vec<usize> = (0..CODE_POINTS)
+        .filter(|point| categories[*point] == "Cf" && !hidden[*point])
+        .collect();
+    let decided = [
+        0x600, 0x601, 0x602, 0x603, 0x604, 0x605, 0x6DD, 0x70F, 0x890, 0x891, 0x8E2, 0x110BD,
+        0x110CD,
+    ];
+    assert_eq!(visible, decided, "{visible:x?}");
 }
 
 /// Each class by its own name, with the engine's constant of the same name.

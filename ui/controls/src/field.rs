@@ -122,7 +122,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
 
     /// What Backspace would remove starts here.
     pub(crate) fn before_the_cursor<E: Engine>(&self, engine: &E) -> usize {
-        engine.before(Text::typed(self.words()), self.length)
+        engine.before(Text::typed_in_lines(self.words()), self.length)
     }
 
     /// The one way in which the words change: `words` come in place of those from `from` to `to`.
@@ -140,7 +140,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         if to != self.length || !engine.can_treat(words) {
             return Err(Refused::NotSupported);
         }
-        let from = engine.letter_start(Text::typed(self.words()), from);
+        let from = engine.letter_start(Text::typed_in_lines(self.words()), from);
         let end = from.saturating_add(words.len());
         let old = self.length;
         let Some(room) = self.words.get_mut(from..end) else {
@@ -209,7 +209,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         let mut next = kept;
         let lines = &mut *self.lines;
         engine.lay_out(
-            Text::typed(words),
+            Text::typed_in_lines(words),
             paragraph,
             self.size,
             self.inside.length,
@@ -226,7 +226,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         self.count = next;
         let position = self.cursor();
         self.caret = engine.find(
-            Text::typed(words_of(self.words, self.length)),
+            Text::typed_in_lines(words_of(self.words, self.length)),
             self.size,
             self.lines.get(..self.count).unwrap_or(&[]),
             position,
@@ -311,7 +311,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         let Some(line) = lines.get(number) else {
             return;
         };
-        let text = Text::typed(self.words());
+        let text = Text::typed_in_lines(self.words());
         engine.draw(text, self.size, line, place, look::INK, &mut canvas);
         if keyboard && self.caret.line == number {
             // Behind the spaces at a line's end, the cursor stays at the edge.
@@ -388,7 +388,7 @@ mod tests {
                     .collect();
                 let from = plain.len() - dice.below(9).min(plain.len());
                 // A place inside a letter is moved to the letter's start.
-                let start = engine.letter_start(Text::typed(&plain), from);
+                let start = engine.letter_start(Text::typed_in_lines(&plain), from);
                 let done = field.replace(&mut engine, from, plain.len(), &brought);
                 if start + brought.len() > ROOM {
                     assert!(matches!(done, Err(Refused::Full)));
@@ -407,7 +407,7 @@ mod tests {
                 // The lines are those of laying out the whole text at once.
                 let mut whole = Vec::new();
                 let (size, length) = (field.size, field.inside.length);
-                let text = Text::typed(&plain);
+                let text = Text::typed_in_lines(&plain);
                 engine.lay_out(text, 0, size, length, &mut |line| whole.push(line));
                 assert_eq!(field.lines[..field.count], whole);
             }

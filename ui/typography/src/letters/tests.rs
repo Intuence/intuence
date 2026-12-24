@@ -4,6 +4,8 @@ use crate::chars::reads;
 use crate::sequences::{every_text, joined, kinds, long_texts};
 use crate::tables::count;
 use crate::unicode_tests;
+// The rules alone: these names stand in front of the calls that show signs.
+use crate::words::without_signs::{backspace, letter_start, letters, next_edge, previous_edge};
 
 const UNICODE: &str = include_str!(
     "../../../../developer-tools/text-tables/data/ucd-18.0.0/auxiliary/GraphemeBreakTest.txt"

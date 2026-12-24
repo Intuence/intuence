@@ -3,7 +3,10 @@
 use core::fmt;
 use core::str::{Chars, from_utf8};
 
-/// One character, and the bytes `start..end` it was read from.
+use crate::words::{Kind, Words};
+
+/// One character as the rules get it, and the bytes `start..end` it was read from. It is U+FFFD
+/// where the text has a hidden one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Placed {
     pub(crate) start: usize,
@@ -19,7 +22,7 @@ impl fmt::Debug for Placed {
     }
 }
 
-/// Every character of `text`, in order.
+/// Every character of `words`, in order.
 ///
 /// **Every call of this crate reads a text through this function, and none looks at the bytes by
 /// itself.** The signs for hidden characters come in here (ADR-0024 T3 (d)). A call that went
@@ -32,9 +35,10 @@ impl fmt::Debug for Placed {
 ///
 /// `core` has `utf8_chunks` for this, but that is a call out of the library which the no-panic
 /// check doesn't know. [`from_utf8`] is one that it does.
-pub(crate) fn characters(text: &[u8]) -> Characters<'_> {
+pub(crate) fn characters(words: Words<'_>) -> Characters<'_> {
     Characters {
-        rest: text,
+        rest: words.bytes(),
+        kind: words.kind(),
         good: "".chars(),
         bad: 0,
         place: 0,
@@ -46,6 +50,8 @@ pub(crate) fn characters(text: &[u8]) -> Characters<'_> {
 pub(crate) struct Characters<'a> {
     /// What no look at the bytes has reached yet.
     rest: &'a [u8],
+    /// Which hidden characters get no sign.
+    kind: Kind,
     /// What is left of the good part being read.
     good: Chars<'a>,
     /// The length of the bad piece after it; 0 if there is none.
@@ -89,15 +95,15 @@ impl Characters<'_> {
     fn placed(&mut self, character: char, length: usize) -> Placed {
         #[cfg(test)]
         reads::one();
-        #[cfg(test)]
-        let character = stand_in::of(character);
+        #[cfg(feature = "count-work")]
+        crate::cost::one_character();
         let start = self.place;
         // A text's length fits, so its places do.
         self.place = start.saturating_add(length);
         Placed {
             start,
             end: self.place,
-            character,
+            character: self.kind.shown(character),
         }
     }
 }
@@ -161,37 +167,9 @@ pub(crate) mod reads {
     }
 }
 
-/// Lets a test have one character read as another, as a sign will stand for a hidden one.
-#[cfg(test)]
-mod stand_in {
-    use std::cell::Cell;
-
-    thread_local! {
-        static STAND_IN: Cell<Option<(char, char)>> = const { Cell::new(None) };
-    }
-
-    pub(super) fn of(character: char) -> char {
-        match STAND_IN.get() {
-            Some((hidden, sign)) if hidden == character => sign,
-            _ => character,
-        }
-    }
-
-    /// What `work` gives while each `hidden` is read as `sign`.
-    pub(super) fn during<T>(hidden: char, sign: char, work: impl FnOnce() -> T) -> T {
-        STAND_IN.set(Some((hidden, sign)));
-        let given = work();
-        STAND_IN.set(None);
-        given
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::raw::{
-        LineEnd, backspace, letter_start, letters, line_places, next_edge, previous_edge,
-    };
 
     /// Good and bad UTF-8: a stray byte, an overlong form, a half of a pair, a value past the last
     /// code point, and characters of each length.
@@ -203,7 +181,7 @@ mod tests {
         for length in 0..=MIXED.len() {
             let text = &MIXED[..length];
             let mut place = 0;
-            for placed in characters(text) {
+            for placed in characters(Words::new(text)) {
                 assert_eq!(placed.start, place, "cut at {length}");
                 assert!(placed.end > placed.start);
                 place = placed.end;
@@ -216,57 +194,11 @@ mod tests {
     fn the_characters_are_the_standard_ones() {
         for length in 0..=MIXED.len() {
             let text = &MIXED[..length];
-            let read: String = characters(text).map(|placed| placed.character).collect();
-            assert_eq!(read, String::from_utf8_lossy(text), "cut at {length}");
+            // None of them is hidden, so the signs change nothing here.
+            for words in [Words::new(text), Words::without_signs(text)] {
+                let read: String = characters(words).map(|placed| placed.character).collect();
+                assert_eq!(read, String::from_utf8_lossy(text), "cut at {length}");
+            }
         }
-    }
-
-    /// One character is read as another here, and each of the six calls must answer for the text
-    /// as it is then read. A call that looked at the bytes by itself would give the old answer.
-    #[test]
-    fn all_six_calls_read_through_the_one_function() {
-        // The accent is the bytes 2 and 3, and one letter with its space. Read as an `x`, it is a
-        // letter of its own.
-        let text = "a \u{301}b".as_bytes();
-        let answers = || {
-            let all: Vec<_> = letters(text).expect("a short text").collect();
-            (
-                all,
-                letter_start(text, 3),
-                next_edge(text, 1),
-                previous_edge(text, 4),
-                backspace(text, 4),
-            )
-        };
-        let one = (
-            vec![0..1, 1..4, 4..5],
-            Ok(1),
-            Ok(Some(4)),
-            Ok(Some(1)),
-            Ok(Some(1..4)),
-        );
-        let two = (
-            vec![0..1, 1..2, 2..4, 4..5],
-            Ok(2),
-            Ok(Some(2)),
-            Ok(Some(2)),
-            Ok(Some(2..4)),
-        );
-        assert_eq!(answers(), one);
-        assert_eq!(stand_in::during('\u{301}', 'x', answers), two);
-
-        // The sixth call reads a text twice: for its letters, and for the rules on line breaks.
-        let places = |text: &str| -> Vec<_> {
-            let places = line_places(text.as_bytes()).expect("a short text");
-            places.collect()
-        };
-        let end = |place| (place, LineEnd::Must);
-        let may = |place| (place, LineEnd::May);
-        assert_eq!(places("a \u{301}b"), [end(5)]);
-        let read_as_x = stand_in::during('\u{301}', 'x', || places("a \u{301}b"));
-        assert_eq!(read_as_x, [may(2), end(5)], "its letters");
-        assert_eq!(places("acb"), [end(3)]);
-        let read_as_a_space = stand_in::during('c', ' ', || places("acb"));
-        assert_eq!(read_as_a_space, [may(2), end(3)], "its rules");
     }
 }

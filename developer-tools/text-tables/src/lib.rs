@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 mod heading;
+mod hidden;
 mod letters;
 mod lines;
 mod sources;
@@ -38,5 +39,9 @@ pub fn write(
         source.check(&bytes)?;
         Ok(bytes)
     };
-    Ok(vec![letters::write(&mut given)?, lines::write(&mut given)?])
+    Ok(vec![
+        hidden::write(&mut given)?,
+        letters::write(&mut given)?,
+        lines::write(&mut given)?,
+    ])
 }

@@ -13,6 +13,7 @@ use crate::tables::lines::{
     EM, EMOJI_RESERVED, EMOJI_RESERVED_AL, EX, GL, H2, H3, HH, HL, HY, ID, IN, IS, JL, JT, JV, LF,
     NL, NS, NU, OP, PO, PR, QU, QU_FINAL, QU_INITIAL, RI, SP, SY, VF, VI, WJ, ZW, ZWJ,
 };
+use crate::words::Words;
 
 /// A character and the marks on it.
 #[derive(Clone, Copy)]
@@ -355,9 +356,9 @@ pub(super) struct Places<'a> {
 }
 
 impl<'a> Places<'a> {
-    pub(super) fn new(text: &'a [u8]) -> Self {
+    pub(super) fn new(words: Words<'a>) -> Self {
         let mut units = Units {
-            characters: characters(text),
+            characters: characters(words),
             held: None,
         };
         Self {
@@ -366,7 +367,7 @@ impl<'a> Places<'a> {
             third: units.next(),
             units,
             past: Past::default(),
-            end: Some(text.len()),
+            end: Some(words.len()),
         }
     }
 }

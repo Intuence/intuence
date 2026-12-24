@@ -1,11 +1,12 @@
 use super::*;
 use crate::MAX_BYTES;
 use crate::chars::reads;
-use crate::letters::letters;
 use crate::sequences::{every_text, joined, kinds, long_texts};
 use crate::tables::lines::{BK, CLASS_BITS, CR, LF, NL, SP, ZW, ZWJ};
 use crate::tables::{count, line_value};
 use crate::unicode_tests;
+// The rules alone: these names stand in front of the calls that show signs.
+use crate::words::without_signs::{letters, line_places};
 
 const UNICODE: &str = include_str!(
     "../../../../developer-tools/text-tables/data/ucd-18.0.0/auxiliary/LineBreakTest.txt"
@@ -22,7 +23,7 @@ fn found(text: &str) -> Vec<(usize, LineEnd)> {
 
 /// What the annex's rules give, before the places inside letters are left out.
 fn by_the_rules(text: &str) -> Vec<(usize, LineEnd)> {
-    rules::Places::new(text.as_bytes()).collect()
+    rules::Places::new(Words::without_signs(text.as_bytes())).collect()
 }
 
 /// `text` with a `|` at each place where a line may end, and a `¶` where it must.

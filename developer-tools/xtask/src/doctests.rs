@@ -395,7 +395,7 @@ const CONTROLS: &[Control] = &[
         }],
     },
     // TASKS item 445: a control's name is the program's own words (ADR-0024 T3 (d) and T6 (a)). So
-    // it is never made from a text that was read at run time, and never blank.
+    // it is never made from a text that was read at run time, is never blank, and ends no line.
     Control {
         name: "own-words-from-run-time",
         edits: &[Edit {
@@ -417,7 +417,19 @@ const CONTROLS: &[Control] = &[
         }],
         doctests: &[Doctest {
             file: OWN,
-            line: "/// let blank = intuence_controls::own!(\"   \");",
+            line: "/// let name = intuence_controls::own!(\"   \");",
+        }],
+    },
+    Control {
+        name: "own-words-that-end-a-line",
+        edits: &[Edit {
+            file: OWN,
+            from: "            b' ' => {}\n",
+            to: "            b' ' | b'\\n' => {}\n",
+        }],
+        doctests: &[Doctest {
+            file: OWN,
+            line: "/// let name = intuence_controls::own!(\"Type\\nsomething\");",
         }],
     },
 ];

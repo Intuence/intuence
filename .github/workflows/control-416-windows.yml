@@ -1,0 +1,189 @@
+# TASKS items 415 and 416, the control round on Windows, on a control branch only, never merged (plan 3 over plan 2,
+# accepted by the coordinating session and the Founder session, 2026-12-23). It shows whether `cargo xtask package-ctrl-c`
+# passes on the files that land, and whether each of its starts can fail: W1 to W7, T1 and T2 each take one thing out, and
+# must be red by their own words. L1 to L3 are looks. They print what comes and decide nothing.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no secret, and uploads and
+# keeps nothing: the job's log is the record. One job, so that QEMU's installer is fetched once.
+#
+# Between the steps, a step of the workflow's own looks for a QEMU on the whole machine. If one is left, no later step of
+# the round runs. Nothing of a start is ended by its number. W1's shell ends the second QEMU, which it started itself.
+# GitHub throws the machine away. A step that is not as predicted makes the job red and the others still run, since each of
+# them says something of its own.
+name: TASKS 415 and 416 control round (never merge)
+
+on:
+  push:
+    branches: [ci-control/t416-windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-416-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  round:
+    name: Ctrl+C in the package's start, on Windows, and what each check is red for
+    # The image of package.yml's Windows job.
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the files out as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      # The three steps on the crate are package.yml's. If a typed Ctrl+C reaches no program at all, nothing after them says
+      # anything of the start file, and the job ends there.
+      - name: Clippy on the pseudo console's crate
+        run: cargo clippy --locked --package pseudo-console --all-targets -- -D warnings
+      - name: The pseudo console's judging, on made-up results
+        run: cargo test --locked --package pseudo-console --test ctrl_c_judging
+      - name: A typed Ctrl+C reaches a program in the pseudo console
+        run: cargo test --locked --package pseudo-console --test ctrl_c -- --nocapture
+      - name: Install QEMU, as START-HERE.txt says
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: No QEMU runs before the first start
+        id: ready
+        run: bash .github/ci/control-416-left.sh "the whole round"
+
+      - name: S1 to S4, on the files that land
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 25
+        run: |
+          cargo --locked xtask package-ctrl-c
+          # A figure for the entry, and no check.
+          echo "the folders of the package's copies, in MiB:"
+          du -m --max-depth=1 target/package || echo "they could not be measured"
+      - name: Nothing is left of S1 to S4
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W1, W2, W3, W6, W7, T1, T2, W5, L2, L3, L1, W4"
+
+      - name: W1, red by S1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: bash .github/ci/control-416-w1.sh 'it had not ended 30 s after N'
+      - name: Nothing is left of W1, and its second QEMU is gone
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W2, W3, W6, W7, T1, T2, W5, L2, L3, L1, W4"
+
+      - name: W2, red by S3
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: >-
+          bash .github/ci/control-416.sh W2
+          'it said "QEMU did not quit, and the start file could not make it quit. Press Ctrl+C."'
+      - name: Nothing is left of W2
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W3, W6, W7, T1, T2, W5, L2, L3, L1, W4"
+
+      - name: W3, red by S4
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: bash .github/ci/control-416.sh W3 'it had not ended 30 s after N'
+      - name: Nothing is left of W3
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W6, W7, T1, T2, W5, L2, L3, L1, W4"
+
+      # A QEMU that hears "quit" ends its start too. The first words come if that is over before the look 3 s after it.
+      - name: W6, red by S3
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: >-
+          bash .github/ci/control-416.sh W6
+          'the start ended before Ctrl+C'
+          'the plant did not take effect'
+      - name: Nothing is left of W6
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W7, T1, T2, W5, L2, L3, L1, W4"
+
+      - name: W7, red by S4
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: bash .github/ci/control-416.sh W7 'it had not ended 30 s after N'
+      - name: Nothing is left of W7
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "T1, T2, W5, L2, L3, L1, W4"
+
+      # TASKS item 443: package-test's start in a folder of other letters, with the start file's old way to its memory.
+      - name: T1, red by package-test's start in a folder of other letters
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: >-
+          bash .github/ci/control-416.sh T1
+          'in a folder of other letters: a start file that gives 1G in its line of -m alone: it did not say so'
+      - name: Nothing is left of T1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "T2, W5, L2, L3, L1, W4"
+
+      # TASKS item 443: package-test's start with 1T, with the start file's old line on the letter M. Nobody has seen how
+      # cmd.exe ends the file there. Either its status is not 1, or it is 1 and the start file's last row is missing.
+      - name: T2, red by package-test's start with a memory that the start file does not read
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: >-
+          bash .github/ci/control-416.sh T2
+          'T2: RED: with 1T: it ended with exit code: '
+          'a start file that gives 1T in its line of -m alone: it did not end as it should'
+      - name: Nothing is left of T2
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W5, L2, L3, L1, W4"
+
+      # The first start here whose console is closed while its QEMU runs, so it stands after those that need nothing of it.
+      # The second words would come if the system finished its checks within those 30 s, since nothing had stopped it.
+      - name: W5, red by S1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: bash .github/ci/control-416.sh W5 'no question in 30 s' 'it ended without a question'
+      - name: Nothing is left of W5
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "L2, L3, L1, W4"
+
+      - name: L2, a look at Ctrl+C in the first second of a start
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: CONTROL_416=L2 cargo --locked xtask package-ctrl-c
+      - name: Nothing is left of L2
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "L3, L1, W4"
+
+      - name: L3, a look at Ctrl+C in a start with a window
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: CONTROL_416=L3 cargo --locked xtask package-ctrl-c
+      - name: Nothing is left of L3
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "L1, W4"
+
+      # L1 and W4 may each leave a QEMU that nobody watches, so they come last.
+      - name: L1, a look at Ctrl+C before QEMU's own line
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 12
+        run: CONTROL_416=L1 cargo --locked xtask package-ctrl-c
+      - name: Nothing is left of L1
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "W4"
+
+      - name: W4, red by S4
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        timeout-minutes: 8
+        run: >-
+          bash .github/ci/control-416.sh W4
+          'one of its two halves had ended before Ctrl+C'
+          'the start ended before Ctrl+C'
+      - name: Nothing is left of W4
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && env.LEFT != 'yes' }}
+        run: bash .github/ci/control-416-left.sh "none, since W4 is the last"
+
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

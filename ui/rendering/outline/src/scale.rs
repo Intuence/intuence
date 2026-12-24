@@ -9,12 +9,16 @@ const TOO_FAR: Point = Point {
 };
 
 /// Makes an outline as large as it is drawn, and puts it in its place on the mask.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Scale {
     steps: i64,
     units: i64,
     zero: Point,
 }
+
+// Whoever makes a mask just as large as a letter puts `zero` where that letter begins.
+prints_its_name_alone!(Scale);
 
 impl Scale {
     /// `units` of the outline become `steps` of a pixel, and the outline's own zero point goes to

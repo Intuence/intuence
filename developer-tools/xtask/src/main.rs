@@ -603,6 +603,8 @@ const FREESTANDING_LIBS: &[&str] = &[
     // The reader of the release's font, and the filler of its outlines (ADR-0024 T4; TASKS item 442).
     "intuence-font",
     "intuence-outline",
+    // The text engine's letters and line breaks (ADR-0024 T4; TASKS item 441).
+    "intuence-typography",
     // The US keyboard layout above the kernel (ADR-0022 I3; TASKS item 289, K1): the kernel's
     // decoder tests type through it, and programs will link it.
     "intuence-keys",

@@ -10,8 +10,8 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 |---|--:|--:|
 | Done | 59 | 3.3% |
 | Built | 411 | 23.3% |
-| In progress | 295 | 16.8% |
-| Not started | 998 | 56.6% |
+| In progress | 297 | 16.9% |
+| Not started | 996 | 56.5% |
 | **Total** | **1,763** | **100.0%** |
 
 ## What the states mean
@@ -27,11 +27,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 253 |
+| The development host | 255 |
 | An emulator (QEMU) | 188 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,038 |
+| No evidence yet | 1,036 |
 
 ## By milestone
 
@@ -47,7 +47,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 126 | 0 (0.0%) | 11.9% | 10.3% | 77.8% |
+| M8. Native graphics | not started | 126 | 0 (0.0%) | 11.9% | 11.1% | 77.0% |
 | M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
 | M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -107,7 +107,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | DisplayPort and HDMI HDMI 2.1; DisplayPort not pinned yet | 5 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | Intel High Definition Audio not pinned yet | 1 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | Unicode 18.0 | 11 | 0 (0.0%) | 0.0% | 45.5% | 54.5% |
-| OpenType font format not pinned yet | 4 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| OpenType font format 1.9.1, with its errata page | 4 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | UTF-8 (RFC 3629) RFC 3629 | 1 | 0 (0.0%) | 0.0% | 100.0% | 0.0% |
 | TPM 2.0 Library and TCG PC Client Library version 185; PC Client: current | 2 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | The Update Framework (TUF) 1.0.37 | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -321,7 +321,7 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR-0020: Scheduling across processors: moving threads, balancing, placement, classes, accounting and quotas (M3) | 24 | 0 (0.0%) | 16.7% | 58.3% | 25.0% |
 | ADR-0021: The graphics path to the first pixels | 14 | 0 (0.0%) | 42.9% | 0.0% | 57.1% |
 | ADR-0022: Typed input from the keyboard | 9 | 0 (0.0%) | 88.9% | 0.0% | 11.1% |
-| ADR-0024: Text and the first controls | 13 | 0 (0.0%) | 0.0% | 53.8% | 46.2% |
+| ADR-0024: Text and the first controls | 13 | 0 (0.0%) | 0.0% | 61.5% | 38.5% |
 
 </details>
 
@@ -332,7 +332,7 @@ Rules on how the work is done, of `CLAUDE.md` and of the ADRs. They hold at ever
 
 | | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Standing rules | 397 | 14 (3.5%) | 10.6% | 20.2% | 65.7% |
+| Standing rules | 397 | 14 (3.5%) | 10.6% | 20.4% | 65.5% |
 
 </details>
 
@@ -1024,7 +1024,7 @@ Named in CLAUDE.md §55. §17 baseline: none. Implemented in: none yet.
 <details>
 <summary>SP-21. Unicode 18.0: 11 requirements</summary>
 
-Named in CLAUDE.md §17, §51. §17 baseline: S17-14. Implemented in: none yet.
+Named in CLAUDE.md §17, §51. §17 baseline: S17-14. Implemented in: `intuence-typography`, `text-tables`.
 
 | Requirement | State |
 |---|---|
@@ -1043,9 +1043,9 @@ Named in CLAUDE.md §17, §51. §17 baseline: S17-14. Implemented in: none yet.
 </details>
 
 <details>
-<summary>SP-22. OpenType font format not pinned yet: 4 requirements</summary>
+<summary>SP-22. OpenType font format 1.9.1, with its errata page: 4 requirements</summary>
 
-Named in CLAUDE.md §51. §17 baseline: none. Implemented in: none yet.
+Named in CLAUDE.md §51; ADR-0024. §17 baseline: none. Implemented in: `intuence-font`.
 
 | Requirement | State |
 |---|---|
@@ -1747,7 +1747,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 20 | 42 | 81 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 126 | 0 | 15 | 13 | 98 |
+| M8. Native graphics | 126 | 0 | 15 | 14 | 97 |
 | M9. Installable operating system | 85 | 0 | 0 | 1 | 84 |
 | M10. Connectivity and laptop support | 131 | 1 | 0 | 11 | 119 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |
@@ -1795,7 +1795,7 @@ The milestone, feature-area and specification tables, with the number of require
 | DisplayPort and HDMI HDMI 2.1; DisplayPort not pinned yet | 5 | 0 | 0 | 0 | 5 |
 | Intel High Definition Audio not pinned yet | 1 | 0 | 0 | 0 | 1 |
 | Unicode 18.0 | 11 | 0 | 0 | 5 | 6 |
-| OpenType font format not pinned yet | 4 | 0 | 0 | 0 | 4 |
+| OpenType font format 1.9.1, with its errata page | 4 | 0 | 0 | 0 | 4 |
 | UTF-8 (RFC 3629) RFC 3629 | 1 | 0 | 0 | 1 | 0 |
 | TPM 2.0 Library and TCG PC Client Library version 185; PC Client: current | 2 | 0 | 0 | 0 | 2 |
 | The Update Framework (TUF) 1.0.37 | 10 | 0 | 0 | 0 | 10 |

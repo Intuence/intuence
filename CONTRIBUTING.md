@@ -65,4 +65,4 @@ Do not put the details of a vulnerability in a public issue, pull request or dis
 
 ## 6. Licence
 
-A contribution is offered under MIT OR Apache-2.0, like the rest of the repository ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). Files from others keep their own licences, stated in them or beside them. The two tables in `ui/typography/src/tables/` are written from Unicode's data by a tool, and nobody changes them by hand.
+A contribution is offered under MIT OR Apache-2.0, like the rest of the repository ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). Files from others keep their own licences, stated in them or beside them. The three tables in `ui/typography/src/tables/` are written from Unicode's data by a tool, and nobody changes them by hand.

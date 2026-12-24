@@ -29,8 +29,10 @@ counted where every reading and every look-up goes through, with one line each.
 
 **Nothing that ships can have the counters.** They are behind the feature `count-work`, and
 `src/lib.rs` has a `compile_error!` for a build with that feature and without debug assertions. That
-line alone holds it. No list of features exists that would have to name it, as far as the
-coordinating session's search went; xtask's closed files weren't in that search.
+line alone holds it. It fires in every release build, and the calls that build what ships name
+`--release`, by the coordinating session's reading at `93e2f4d7`. No list of features exists that
+would have to name it, as far as the coordinating session's search went; xtask's closed files
+weren't in that search.
 
 **The two numbers are atomic,** so the crate still has no `unsafe` code. They are sums since the
 program began, and hold nothing of a text. A caller takes the difference around one call.

@@ -166,8 +166,20 @@ class BuildTest(unittest.TestCase):
         urls = {node.text for node in sitemap.findall(".//{*}loc")}
         self.assertEqual(urls, seen)
         self.assertEqual(len(urls), 4)
-        self.assertTrue(all(urlsplit(url).hostname == "vighnesha-os.github.io" for url in urls))
+        self.assertTrue(all(urlsplit(url).hostname == "intuence.github.io" for url in urls))
         self.assertIn("noindex", (self.output / "404.html").read_text())
+
+    def test_one_address_stands_in_the_builder_the_list_and_the_workflow(self):
+        # The repository's own files. After a move to another address, one that was forgotten stops the
+        # site in silence: the workflow skips its job, or the builder refuses its destination.
+        own = Path(__file__).resolve().parents[2]
+        listed = json.loads((own / builder.MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual((listed["repository"], listed["base_url"]), (builder.REPOSITORY, builder.BASE_URL))
+        workflow = (own / ".github/workflows/public-index.yml").read_text(encoding="utf-8")
+        self.assertEqual(workflow.count("github.repository == "), 1)
+        self.assertIn(f"    if: github.repository == '{builder.REPOSITORY}' && ", workflow)
+        owner, name = builder.REPOSITORY.split("/")
+        self.assertEqual(builder.BASE_URL, f"https://{owner.lower()}.github.io/{name}/")
 
     def test_symlinks_are_refused_without_following_them(self):
         (self.root / "README.md").symlink_to("/etc/passwd")

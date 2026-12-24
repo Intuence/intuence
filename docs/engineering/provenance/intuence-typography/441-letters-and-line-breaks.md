@@ -15,9 +15,10 @@
 - **Toolchain requirements:** unchanged
 - **Code review:** the coordinating session's, one AI review, by reading: draft 4 whole, held
   against Unicode's own files, every difference up to draft 10, and the later change to what the
-  types print. The Chief Security Architect, also an AI session, read the plan and not the code, and
-  set five points before the first commit. It did not check the two annexes or Unicode's files. No
-  person has reviewed it
+  types print. The Chief Security Architect, also an AI session, read the plan and set five points
+  before the first commit. Later it read some of the crate's files for the step that comes next, and
+  said in which two types the change to what they print has to sit. It has not seen that change
+  itself, and it did not check the two annexes or Unicode's files. No person has reviewed it
 - **Licensing status:** (MIT OR Apache-2.0) AND Unicode-3.0, for the data in the written tables
 - **Test evidence:** two runs that passed, on a Mac. The first, 2026-12-24, 01:23Z to 01:28Z, was on
   draft 10. All 34 host tests that there were passed. Among them: Unicode's two test files whole,

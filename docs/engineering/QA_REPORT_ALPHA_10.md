@@ -371,3 +371,30 @@ The readings were taken by report 9's reader, only from QA's own kept records: 6
 - **T2b,** 02:31 to 02:38 UTC: the eight starts, on QEMU 11.2.0, and then the pair on 11.1.3. It ended with 0.
 - **The search for the two messages** ran once after T2 and once after T3.
 - The project's branches, worktrees and remotes were listed before and after T2, and were the same.
+
+## Added on 2026-12-23, after the report: which of the passed checks had nothing to test
+
+Lane D counted this afterwards, by reading the records of this report. No start was made for it, and no result above changes. **Four of the 87 checks had nothing to test, and all four count among the 86 that passed.** The last page doesn't say so. Alpha 1's page on GitHub and the testers' guide do.
+
+| Check | The record's own words |
+|---|---|
+| `sealed image` | "the boot loader verified no program, so there is no image to map, and nothing to prove" |
+| `IBPB at each change of process` | "148 changes of process on 2 processors, 0 barriers, 3522 resumes without one; this processor has no IBPB to measure" |
+| `i8042` | "the FADT says this platform has none" |
+| `keyboard` | "not supported: no i8042 controller answered" |
+
+- **How it was counted:** one whole record was read line by line (`out-a/start/record-start-1.txt`, `7bfb4042…`, 633 lines). Its 84 lines with `begins: ` name 87 checks, since three of them name two each. The verdict counts 87 too.
+- **In how many starts:** 25 of the report's records name all 87 checks, and every one of them has the same four lines.
+
+**Six more tested only a part.** Here the check did its work, and the record says of a part that it wasn't run or can't be shown on this machine. This table is a judgement of lane D's, since other checks also met a smaller machine than a real one.
+
+| Check | What was left out, in the record's words |
+|---|---|
+| `load balancing` | Six of its nine parts: "needs three processors taking part (2): not run" |
+| `affinity` | "no group of the plan of two or more leaves out CPU 1: not exercised" |
+| `hardware capacity` | "heat: not supported: no thermal sensor", and the processor's own sources of capacity on "0 of 2" |
+| `NVMe` | "no online processor has an APIC ID above 255 (the largest is 1): nothing beyond compatibility-format MSI to prove" |
+| `IOMMU proofs through NVMe` | "reserved memory: none is identity-mapped for the NVMe controller …, so the proofs through it did not run" |
+| `remapped I/O APIC` | "the source-ID check cannot be shown on this platform" |
+
+From Alpha 2 on, a check with nothing to test isn't counted as passed (ADR-0013's Amendment 6; TASKS item 430).

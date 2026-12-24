@@ -103,7 +103,7 @@ pub(crate) const BOT: &str = "github-actions[bot]";
 /// report the item came from (TASKS item 364). Its address is public already (the issue forms,
 /// the README, `SECURITY.md`). The gate holds a link to it at pull-request time, and the live
 /// modes refuse to plan one when the run's repository is another.
-pub(crate) const THIS_REPOSITORY: &str = "vighnesha-os/intuence";
+pub(crate) const THIS_REPOSITORY: &str = "Intuence/intuence";
 
 /// The bullet, under an item's numbered line, that links to the outside report the item came
 /// from (TASKS item 364). It and this repository's address for the report are the whole line.

@@ -518,10 +518,11 @@ fn boot(
             FileError::Firmware(s) => {
                 fail(out, s, format_args!("cannot read {KERNEL_PATH}: {s:?}"))
             }
+            // "cannot read" is the firmware's answer alone, and the start files tell the two apart (TASKS item 428).
             FileError::Size(_) | FileError::Short => fail(
                 out,
                 Status::LOAD_ERROR,
-                format_args!("cannot read {KERNEL_PATH}: {e:?}"),
+                format_args!("the kernel file cannot be used: {e:?}"),
             ),
         })?
         .bytes();
@@ -674,8 +675,13 @@ fn boot(
     #[cfg(intuence_stack_measure)]
     measure::phase_end(measure::Phase::Program, out);
     // B3: place it.
-    let span =
-        place::span(&v.image).map_err(|e| fail(out, Status::LOAD_ERROR, format_args!("{e:?}")))?;
+    let span = place::span(&v.image).map_err(|e| {
+        fail(
+            out,
+            Status::LOAD_ERROR,
+            format_args!("the kernel has no part to load: {e:?}"),
+        )
+    })?;
     let span_pages = usize::try_from(span.div_ceil(PAGE as u64)).map_err(|_| {
         fail(
             out,

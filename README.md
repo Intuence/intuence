@@ -9,7 +9,7 @@
 <p align="center">Founder and Maintainer: <a href="https://github.com/vighnesha-os">VIGHNESHA BOJJA</a></p>
 
 <p align="center">
-  <a href="https://github.com/vighnesha-os/intuence/actions/workflows/ci.yml"><img src="https://github.com/vighnesha-os/intuence/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="Test x86-64"></a>
+  <a href="https://github.com/Intuence/intuence/actions/workflows/ci.yml"><img src="https://github.com/Intuence/intuence/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="Test x86-64"></a>
   <a href="https://octocounts.com/github/vighnesha-os/intuence/tree/main"><img src="https://api.octocounts.com/badge/vighnesha-os/intuence/branch/main" alt="OctoCounts: lines of code on main"></a>
   <a href="PROGRESS.md"><img src="assets/badges/requirements-done.svg" alt="Requirements done: the share and count are on the progress page"></a>
 </p>
@@ -18,7 +18,7 @@
   <a href="docs/ALPHA_PLAN.md"><b>The plan, alpha by alpha</b></a> ·
   <a href="PROGRESS.md">Progress</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-  <a href="https://vighnesha-os.github.io/intuence/">Website</a>
+  <a href="https://intuence.github.io/intuence/">Website</a>
 </p>
 
 > **It is in early development and not ready for real use.** So far it runs only in a virtual machine. Alpha 1, an early test version, is out: [the guide for testers](docs/ALPHA_TEST_GUIDE.md) says how to get it and start it.
@@ -62,7 +62,7 @@ An alpha is one package that a tester starts. From Alpha 2 on, each adds somethi
 | **4** | Install it onto a virtual disk, and start it from that disk |
 | **5** | Write a few lines, save them, start again and find them |
 
-Alpha 0 was reached on 18 December 2026, and Alpha 1 on 23 December 2026. Alpha 1 is [published for testing](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1). Alpha 2 is being built. The others are planned, and none has a date.
+Alpha 0 was reached on 18 December 2026, and Alpha 1 on 23 December 2026. Alpha 1 is [published for testing](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1). Alpha 2 is being built. The others are planned, and none has a date.
 
 **[Read the alpha plan](docs/ALPHA_PLAN.md)** for what each alpha holds, how it is tested and what it cannot do.
 
@@ -158,7 +158,7 @@ In `docs/`, the pages people look for most:
 
 ## Taking part
 
-- **Ask a question or share an idea** in the [discussions](https://github.com/vighnesha-os/intuence/discussions).
+- **Ask a question or share an idea** in the [discussions](https://github.com/Intuence/intuence/discussions).
 - **Contribute:** [`CONTRIBUTING.md`](CONTRIBUTING.md) says what a change needs. It must be original, and every commit carries a sign-off. The [code of conduct](CODE_OF_CONDUCT.md) applies to everyone.
 - **Report a security problem privately,** never in a public issue: [`SECURITY.md`](SECURITY.md) says how.
 
@@ -169,7 +169,7 @@ Intuence Operating System is licensed under either of
 - the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
 - the MIT License ([LICENSE-MIT](LICENSE-MIT)),
 
-at your option. Third-party test data in this repository keeps its own licence, stated beside it.
+at your option. Files from others keep their own licences, stated in them or beside them: some test data, and Unicode's data files with the three tables written from them (Unicode License v3).
 
 ## Credits
 

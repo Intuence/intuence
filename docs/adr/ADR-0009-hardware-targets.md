@@ -118,6 +118,8 @@ Zen 5 itself launched in 2024: Ryzen 9000, Ryzen AI 300 and EPYC 9005 are Zen 5 
 | Intel | Panther Lake (January 2026); Xeon 6+ Clearwater Forest (Q2 2026, by Intel's product pages); Wildcat Lake (April 2026); Nova Lake when it ships | Lunar Lake, Arrow Lake (and its 2026 refresh), Granite Rapids, older |
 | AMD | Ryzen AI 400 "Gorgon Point" (Zen 5 refresh, January 2026); EPYC "Venice" (Zen 6, introduced July 2026); Zen 6 Ryzen when it ships | Ryzen 9000, Ryzen AI 300, EPYC 9005; anything on Zen 4 or older |
 
+*A dated note, 2026-12-23 (decided by the Founder session, owner items 440 and 615):* EPYC 8005, launched in May 2026, is outside the scope. AMD's page for the series counts it to the 5th generation of EPYC, whose first processors, EPYC 9005, launched in 2024. AMD also says that it goes into boards made for EPYC 8004. H1 goes by when the generation first launched, and not by the processor's own date. AMD's sentence on the generation has a slip in it, which the research ledger names. EPYC 8005 can serve as a bench machine.
+
 Everything else is bench equipment: it may be used for testing, but no support or qualification claim rests on it (§76, rules 30 and 40).
 
 *Corrected on 2026-11-12, accepted by the owner ("Accept all 7", decision sheet items 257 and 258).* Two of the table's launch facts were read again against Intel's own pages, for TASKS item 16 (its ledger `docs/research/2026-11-12-cpu-identification-table.md`, section 3, commit `6791317` on `claude/t16-cpu-ident-621a3b`, which lands with the third batch):

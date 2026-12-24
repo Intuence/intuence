@@ -67,12 +67,19 @@ impl Rect {
 
 /// A borrowed 32-bit pixel surface: `width` × `height`, each row `stride` pixels apart
 /// (`stride >= width`).
-#[derive(Debug)]
 pub struct Surface<'a> {
     pixels: &'a mut [u32],
     width: i32,
     height: i32,
     stride: i32,
+}
+
+/// It prints its name and no pixel: a picture can hold words that somebody typed (ADR-0024's table
+/// of threats).
+impl core::fmt::Debug for Surface<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Surface")
+    }
 }
 
 impl<'a> Surface<'a> {
@@ -264,6 +271,10 @@ pub fn demo_scene(s: &mut Surface<'_>) {
 pub const DEMO_WIDTH: i32 = 160;
 pub const DEMO_HEIGHT: i32 = 48;
 pub const DEMO_CRC: u32 = 0x912d_f877;
+
+// Named here and not at the top: a stop's place in the kernel's image is a file and a line, so this
+// way no line that the kernel uses moves (TASKS item 442).
+mod shades;
 
 #[cfg(test)]
 mod tests {

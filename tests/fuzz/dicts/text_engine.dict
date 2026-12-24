@@ -1,0 +1,64 @@
+# libFuzzer dictionary for the `text_engine` target (TASKS item 441): characters that the rules on letters
+# and line breaks treat apart, in UTF-8. The fuzzer changes bytes, and would seldom write one whole.
+# A line feed, a carriage return, and other controls.
+"\x0A"
+"\x0D"
+"\x09"
+"\x0B"
+"\xC2\x85"
+# The ends of a line and of a paragraph.
+"\xE2\x80\xA8"
+"\xE2\x80\xA9"
+# Spaces: one that holds, a thin one, a wide one.
+"\xC2\xA0"
+"\xE2\x80\x89"
+"\xE3\x80\x80"
+# Hidden: a space without width, both joiners, the word joiner, a soft hyphen, a turn of the
+# direction, a filler, a variation selector, a tag.
+"\xE2\x80\x8B"
+"\xE2\x80\x8C"
+"\xE2\x80\x8D"
+"\xE2\x81\xA0"
+"\xC2\xAD"
+"\xE2\x80\xAE"
+"\xE3\x85\xA4"
+"\xEF\xB8\x8F"
+"\xF3\xA0\x81\x81"
+# Accents: above, below, and a circle around.
+"\xCC\x81"
+"\xCC\xA3"
+"\xE2\x83\x9D"
+# An Arabic number sign, which joins what follows it.
+"\xD8\x80"
+# Devanagari: a letter, the sign that joins consonants, a vowel sign with room of its own.
+"\xE0\xA4\x95"
+"\xE0\xA5\x8D"
+"\xE0\xA4\xBF"
+# Telugu: a letter and the sign that joins consonants.
+"\xE0\xB0\x95"
+"\xE0\xB1\x8D"
+# Korean: the three parts of a syllable, and a whole one.
+"\xE1\x84\x80"
+"\xE1\x85\xA1"
+"\xE1\x86\xA8"
+"\xEA\xB0\x80"
+# Emoji: a person, a skin colour, half of a flag.
+"\xF0\x9F\x91\xA9"
+"\xF0\x9F\x8F\xBD"
+"\xF0\x9F\x87\xAE"
+# Hebrew, Arabic, Chinese and Japanese letters.
+"\xD7\x90"
+"\xD8\xA8"
+"\xE4\xB8\x80"
+"\xE3\x81\x82"
+# Quotation marks, a dash, a dot leader.
+"\xC2\xAB"
+"\xC2\xBB"
+"\xE2\x80\x9C"
+"\xE2\x80\x9D"
+"\xE2\x80\x94"
+"\xE2\x80\xA4"
+# Bytes that are not UTF-8: alone, and a character cut short.
+"\xFF"
+"\xE2\x82"
+"\xF0\x9F"

@@ -36,6 +36,8 @@ The device object reports width, height, stride and format. Two 32-bit layouts a
 
 ### G4. The first program that draws is a proof before the compositor, not its first form
 
+*2026-12-23: by Amendment 2, one more place lends the display until the compositor exists, to one signed program after the checks. The same holds for G2.*
+
 The first-pixels program is a carried boot-proof program: the boot proof alone grants it the display; it draws one frame and ends, and the display returns (G1 (b)). The compositor's threat model therefore still comes before the compositor's design (exit test M8-3). The display capability is itself a privileged interface (§58), so this ADR states its threats now (see "Threats").
 
 ### G5. The renderer starts from `raster.rs`, moved to `ui/rendering/`, with no second copy
@@ -113,3 +115,158 @@ The kernel's rasterizer proof depends on the new crate. The image and dependency
 **Migration.** None for programs: the holder's mapping keeps its rights. A holder whose writes must be on the screen at a given moment fences them itself. The kernel's take-back fences them in any case.
 
 Note, 2026-12-06 (TASKS item 274, review finding R274-R3-5; owner item 480). The kernel claims the framebuffer's pages when it installs its address space, so `map_mmio` refuses any range over them with `Claimed`. A second mapping, uncached as every MMIO mapping is, would give write-combining pages two memory types. Intel does not support that, and says the result can be undefined (SDM 325384-093, Vol. 3A §14.12.4). AMD's manual forbids only mixing cacheable and uncacheable types on one page, and counts both WC and UC as uncacheable (APM 24593 r3.46, Vol. 2 §7.8.7). On both, writes through that mapping would be made outside any drawing, so no fence would bound them. A display driver that maps a range over those pages, the whole BAR that holds the framebuffer included, needs this rule changed first: the kernel would hand its claim over with the display, under a decision of its own.
+
+## Amendment 2 (Accepted, 2026-12-23, by the Founder session under owner items 440 and 615; nothing of it is built): the screen and the keyboard for one signed program after the checks
+
+**Performance cost** (ADR-0018 V3): Unmeasured, owed (cost ledger row CL85), once a start, before the verdict, the program's process made and its file's entry checked; after the last line of the checks, two loans, one comparison and the start. Nothing on a path that runs often. A key costs nothing more than ADR-0022 says.
+
+**Context.** Until now only boot proofs were lent the screen (G4) and the keyboard (ADR-0022). Alpha 2 has a program of its own: a person types, and it shows the words (ADR-0024, T12). It is a signed file beside the kernel's (ADR-0002, Amendment 8). This amendment says what the kernel does before, around and after it. **All of it is built before anybody outside the project gets the program.**
+
+### P1. One program, started from one place
+
+One named place in the kernel starts one signed program, after the verdict and the last line of the checks. No other program starts after it in that boot.
+
+- **It starts only if its own check has passed (P2), and the checks "display", "first frame", "keyboard" and "sealed image".** Its own check comes after these four. When it starts, every other process has ended, the picture's too.
+- **It starts only on a screen that shows the pages,** from 640 by 400 to 1280 by 800 pixels (ADR-0024, T12).
+- **Whatever keeps it from starting and is known before the last line of the checks is said before that line** (P5).
+- **Its signature is no reason to trust it:** in Alpha 2 it is made with a test key that anybody can use.
+
+### P2. The program's file is one of the counted checks
+
+- **Whether a program is expected is fixed when the kernel is built.** It is never taken from the fact that a file is missing. A kernel that expects none has no such check.
+- **The check passes** if the loader handed over a verified program (an entry of the kind `Program`, ADR-0002 Amendment 8, F4), the entry's shape is right, and P3's preparation and P4's first comparison succeeded.
+- **It fails** if the file was missing or refused, if its entry is malformed, or if the preparation or the comparison failed. The start goes on, as F3 says.
+- **A failure is a failed check like any other:** on the last page, in the record and in the verdict, and the start file asks for a report. A start without a window has it too, since it comes before the verdict.
+- **A screen of another size is no failure,** and no reason for a report.
+
+### P3. What can be done before the verdict is done there
+
+The process is made and its file mapped, and the start record's place and size are fixed, before the verdict. So a program that cannot be made is a failed check, and not a surprise after a good result.
+
+**Two things cannot come before the verdict: the loans.** The kernel draws the first page until the last check has ended, and one holder at a time has the screen (G1 (c)). So the screen and the keyboard are lent after the last line of the checks, right before the program starts.
+
+**The Loader Service makes the program ready, and has no more part in it from then on.** It reads a file that anybody can sign, so it is not trusted with what comes after:
+
+1. **From the first comparison on, only the kernel can reach the program.** The Loader Service's access to it ends before, and what ADR-0005's Amendment 13 checks at the start (K4 (5) and (6)) holds from that moment.
+2. **The Loader Service can't let it run.** For this program its call ends with "ready". Only P1's place starts it.
+3. **The kernel holds the process itself,** so that it isn't reclaimed when the Loader Service's handle closes.
+4. **The right to be lent the screen and the keyboard, and any right to a developer's call, comes from P1's place alone,** and never from whoever made the process.
+5. **The start record is written once, after both loans, from the program's own handle table.** No handle of a loan is ever sent (G1 (c)).
+
+### P4. What the program may hold
+
+- Beside the handles to itself that every program has: the screen and the keyboard, and nothing else.
+- **Among its limits:** no developer's call, since one of them writes to the record without any handle, and no right to start a program.
+- **The kernel compares both, the handles and the limits, with that list twice:** before the verdict, without the loans, as part of P2; and right before the start, with them, from the program's handle table as it then is. If the second comparison differs, or a loan fails, that table is closed, what was lent is taken back, and the program never runs.
+- Only then is it true that the program cannot save or send what is typed.
+
+### P5. What the record says about the program, and who reads it
+
+**Every line about the program begins with `intuence-kernel: alpha: typing program: `.** What follows:
+
+| Before the last line of the checks | When |
+|---|---|
+| `not started, because its check failed` | P2's check failed |
+| `not started, because a check that it rests on failed` | one of P1's four |
+| `not on this screen: ` and the sizes | the screen is outside P1's bounds |
+
+| After it | When |
+|---|---|
+| `started` | right before its first instruction |
+| `did not start` | a loan failed, or the second comparison differed, and not because of the keys that take the screen back |
+| `ended by itself` | it asked to end (narrowed by the note of 2026-12-23 below) |
+| `ended by a fault: ` and its kind | (one more kind: the note below) the kind is a name from the kernel's own list. A refused system call is one, and so is a page of its file that does not match its hash |
+| `gave the screen back` | it closed its handle to the screen and went on running |
+| `taken back` | a person pressed the keys that take the screen back (ADR-0022, I4), from the first loan on, also before the program's first instruction. A loan that is refused because of them belongs here |
+
+- **One line about its end, the first that comes.** Nothing that the program does later makes another.
+- **"Taken back" is always a person's act.** Only the interrupt's own handler sees those keys, so the program can neither cause this ending nor imitate it. No words say that the program has ended: it may still run, without screen or keys.
+- **Never in the record:** an address or a register; a fault's error code, of which the program can choose 16 bits; the number of a refused system call; the exit code; how many keys were typed.
+- **Accepted by name:** a program chooses how it ends. With a fixed list of kinds, that tells about one letter, once in a start.
+
+**Note of 2026-12-23, on how the program's own errors are told** (the Founder session, owner items 440 and 615; nothing of it is built). A program that stops on an error of its own asks to end like any other. By the table alone such a start would look as if it had ended well.
+
+- **The typing program ends with exit code 0 only if it ended as it was meant to, and with any other code if not.** That is a promise of this one program, its runtime included, and a test holds it. The kernel looks only at whether the code is 0, and only for this program. It is no rule for other programs: ADR-0011's L14 stays as it is, and how a process's end is reported in general is still to be decided there.
+- **What the record says:** `ended by itself` comes only for exit code 0. Every other code gives `ended by a fault: an error of its own`, one more kind from the kernel's own list. The code itself stays out of the record. If the screen or the keyboard was taken back first, `taken back` stays the one line, whatever the code.
+- **Tests:** the program ends once by a panic, and once by a call that failed. The page, the terminal and status 1 say so. The planted fault: the kernel takes every exit for an ordinary one.
+
+**The verdict and the result stay as they were:** they are about the checks, and the program comes after them. So these lines have to be read:
+
+**In a start with a window** (a full screen is one). The first row alone holds without a window too:
+
+| What the record has behind the last line of the checks | The last page | The start file | Status |
+|---|---|---|---|
+| **a stop of the kernel** | the stop's report | that the system stopped after its checks. It asks for a report, and the good result is not shown as the outcome. This comes before everything else | 1 |
+| `did not start` | a row of its own | the result, that it did not start, and a request for a report | 1 |
+| `ended by a fault` | a row of its own | the result, that an error ended it, and a request for a report | 1 |
+| `started`, and no line about its end | none: nobody is left to read it | the result, and that the program was still running when the machine ended; if the person didn't close the window, please report it | 0 |
+| no line at all, and none before it | none | the result, and that the program had not started yet; start it again, and report it if it happens twice | 1 |
+| anything else | as without a program | as without a program | as the result says |
+
+- **The status, one rule from Alpha 2 on:** 0 only where there is a whole result and it asks for no report; 130 after Control and C, or Control and \, before a result; 1 for everything else. A request that depends on something the start file can't know, as in the row for a program still running, doesn't change the status.
+- **Without a window** the start file ends the machine at the last line of the checks. It judges the record up to that line, and behind it only a stop's report. A stop in the last second, after the start file has begun to end the machine, may or may not be in the record. If it is there, it counts.
+- **The start files print their own fixed words** for the program and for such a stop, and never a line of the record.
+
+### P6. What a stop of the kernel shows
+
+A stop's report prints registers. They could hold typed letters, up to 32 in four of them, and the report would show them. So, from the mark on:
+
+- RAX, RBX, RCX and RDX are never shown, whatever they hold, and so not even when they hold one of the kernel's own addresses: an address in a table that was reached by a key's number gives the key away;
+- RIP, RSP and each address of a panic's backtrace are shown as before if they lie in one of the kernel's windows, and otherwise as "not shown". The line that begins with `intuence-kernel: rsp ` stays, since the start files know an exception by it;
+- the exception and its error code, the flags, the code segment, the machine check's text and a panic's message stay.
+
+**The mark** is set by P1's place just before the loans. It is set once and never cleared in that boot, because after the keys that take the screen back the program may still be running with the typed words. The keyboard's proof does not set it. The report reads it without a lock, because it may run while the keyboard's lock is held.
+
+**A panic's message stays free of keys.** A check refuses, in the keyboard's files, any stop whose message carries a value.
+
+**Accepted by name:** RIP can tell which branch the kernel was in, and so at most something about one key.
+
+### P7. The way out, and what is left behind
+
+- **The keys that take the screen back work for as long as the program has the screen, or is being given it, also when it no longer has the keyboard.** The program is lent neither again in that boot.
+- At the end of the loan the queue of keys is emptied. The screen is cleared before the last page or a stop's report is drawn.
+
+### What this changes elsewhere
+
+| Where | The change |
+|---|---|
+| G2 and G4 | Until the compositor exists, two places lend the screen: the boot proof and P1's. The second lends it to one program, once in a start |
+| ADR-0022, I1 | The same two places lend the keyboard |
+| ADR-0022, I4 | P7's first rule |
+| ADR-0005, the notes on the roles 6 and 8 | The same two places. The kernel puts both loans into the start record itself |
+| ADR-0005, Amendment 13, K2 to K4 | P3's five conditions, for this one program |
+| ADR-0002 Amendment 8, F3 | A dated note: the start still goes on, and in the alpha's package a refused or missing file counts as a failed check |
+| ADR-0013 | The new check's consequence is `Report`: the start goes on |
+| The gate on listed names | P1's place joins the list, for both lenders, and no other file does |
+| The system's threat model, the row "A program that is not a boot proof is lent the display", and EX14 | For this one program, P1 to P7 and the rows FS1 to FS8 stand in place of the compositor's threat model. For any other program the row stays |
+| The system's threat model, the row "Any program not built from this repository runs" | Accepted by name for Alpha 2: whoever can change the program's file can change the kernel's and the loader's beside it (DS1), so another program there gives nobody a new power. The condition: no page of the project invites anybody to put a program of their own there. From the first version that does, the row holds in full |
+
+### Tests, each with a planted fault that must be caught
+
+| Test | The planted fault |
+|---|---|
+| The program's file is missing, damaged, signed for the wrong role, or too large: the check fails, on the page, in the record and in the terminal, with and without a window | "Expected" taken from the file's presence: a missing file then passes |
+| A program that cannot be made fails the check before the verdict | The preparation moved behind the verdict |
+| The check "keyboard" is made to fail: no program starts, and the record says why before its last line | P1's condition taken out, and the keyboard not held back |
+| A Loader Service that keeps its handle maps a page into the program, or starts it, after the first comparison: refused | Its access is left open |
+| A program that holds one handle too many, or is allowed the developer's calls, is not started, at each of the two comparisons | Each comparison taken out; the comparison reads the handles alone |
+| The program ends by a fault, and by a page that does not match its hash: the last page and the terminal say so, and the status is 1 | The start file does not read the line |
+| A planted stop of the kernel after the verdict, while the program runs: the terminal says that the system stopped, and the status is 1 | The start file reads the result first |
+| The window is closed while the program runs: the result, that the program was still running, and status 0 | A missing end line taken for a fault |
+| A record with the last line of the checks and no line about the program, in a start with a window: the row for it, and status 1. The same without a window: the result, and status 0 | The case left out; the same row without a window |
+| On a screen outside the bounds: the reason stands before the last line, no request for a report, and the status is the result's | The line begins as `did not start` does, or the start file looks for those words anywhere |
+| The program closes its keyboard handle and draws on, and the keys that take the screen back are pressed: the screen comes back, and a loan to that program is refused | Today's code, where it keeps the screen |
+| Those keys are pressed after the screen's loan and before the keyboard's: the program never runs, the line says `taken back`, the screen comes back, and the status is the result's | Today's code, where the handler finds no keyboard loan and does nothing; a refused loan is always `did not start` |
+| The program closes its handle to the screen, runs on, and then faults: one line, `gave the screen back` | A second line for the later fault |
+| The program faults with an address made of typed letters: none of them is in the record, neither as letters nor as numbers | The address written to the record |
+| It ends with an exit code, a refused call's number and a fault's error code made of typed letters: none is in the record | Each of the three written to it |
+| Two planted stops of the kernel, with known letters in all four general registers: one while the program runs, one after the keys that take the screen back. None is shown | The report without P6; the mark cleared at the loan's end |
+| After the program's end, and after a planted stop, no pixel of its page is left | The screen not cleared |
+| After the end of the loan, a new reader gets none of the old keys | The queue not emptied |
+| A stop in the keyboard's files whose message carries a value is refused by the check | One such message added |
+
+**Order:** TASKS items 313, 420 and 427 come before the program; the last one is P7's first rule. P2 to P5 come with it, and the start files' part in the same pull request as the kernel's.
+
+**Alternatives.** Starting the program before the verdict: then the checks would share the machine with a program, and a person's typing would hold up the result. Making the program's end part of the verdict: then a start without a window would have no verdict. Leaving the start file as it is: then a program that never came would look like a good start. Letting the Loader Service start the program and pass the loans on: then the service that reads a file anybody can sign would hold the screen and the keys.
+
+**Migration.** None for programs. The number of checks goes up by one in the alpha's kernel, and with it the count on both pages. A script that reads the start file's status gets 1 where it got 0 before: for a check that failed unexpectedly or was not measured, and for a window that closed before the result.

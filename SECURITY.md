@@ -9,7 +9,7 @@ Intuence Operating System is in early development. No release is out yet, so non
 1. Open the repository's **Security** tab.
 2. Choose **Report a vulnerability**.
 
-The direct address is <https://github.com/vighnesha-os/intuence/security/advisories/new>. Only you and the repository's maintainers can read the report.
+The direct address is <https://github.com/Intuence/intuence/security/advisories/new>. Only you and the repository's maintainers can read the report.
 
 **Do not put the details of a vulnerability in a public issue, pull request or discussion.**
 

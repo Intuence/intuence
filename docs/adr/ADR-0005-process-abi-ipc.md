@@ -410,6 +410,8 @@ ADR-0020 S16 lends a waiting thread's weight and class to the owner of a lock it
 
 **Note, 2026-12-03 (owner item 454).** The start record gains the role `DISPLAY = 6`, "the display, lent to this process". Its entry's type is `memory_object` and its one right is `map`. A program that was not lent the display has no such entry. Only the boot proof lends it, as above.
 
+**Note, 2026-12-23 (owner items 440 and 615; ADR-0021 Amendment 2).** For the display's role and the keyboard's, 6 and 8, a second place lends beside the boot proof: the one that starts one signed program after the checks. The kernel puts both loans into that program's start record itself.
+
 **Note, 2026-12-06 (owner item 476; TASKS item 274).** The display's device object is mapped write-combining, through PAT entry 1 (ADR-0021 Amendment 1), in place of "uncached (write-combining later, as a measured change)" above. Every other device object, when one exists, is mapped uncached: a device object's mapping takes its memory type from its kind (`userspace::DeviceKind`), and only the display's kind is write-combining. No MMIO range is ever write-combining: write merging and speculative reads are unsafe on device registers. The cost is ADR-0021 Amendment 1's, ledger row CL65.
 
 ## Amendment 13 (Accepted, 2026-12-03, by the Founder session under item 440, as owner item 447): the calls a user-mode loader needs, for the first signed program
@@ -445,6 +447,101 @@ ADR-0020 S16 lends a waiting thread's weight and class to the owner of a lock it
 
 The work is bounded by the child's limit on mappings, and it is on no hot path.
 
+**Notes of 2026-12-23 to K1, K2, K3, K4 and K9: the two forms of the right to launch** (owner items 440 and 615, decided by the Founder session; TASKS item
+246).
+
+- **K1, the right to launch has two forms.** A process may hold `process.launch` as `Start` or as `Ready`. Both calls ask for the right before they read any
+  argument, in either form.
+  - **`Start`:** a successful `process_start` starts the child's first thread, as K3 says.
+  - **`Ready`:** a successful `process_start` does everything that K3 and K4 say, up to the first thread, and the thread doesn't start. The child is
+    **ready**: whole, closed and at rest. From then on the kernel holds it, by a reference of its own, and the kernel alone starts it or gives it up.
+    The kernel keeps the entry point and the stack pointer itself, as it checked them in the call, and reads neither again from anything that a program
+    can write.
+  - **The form is set once, by the kernel, when it starts that launcher itself.** It is no field of `process_limits` or of `start_request`. A launcher
+    can't read it, choose it or pass it on, and a process made by `process_create` has no right to launch in any form. The gate on listed names holds
+    the places that may give it.
+  - **Who gets which:** the Loader Service that makes Alpha 2's program ready before the verdict (ADR-0021, Amendment 2, P3) gets `Ready`. The session
+    launcher will get `Start`.
+  - **The place for a ready child.** The kernel makes one place for a ready child when it starts such a launcher, and gives it with the right. The place is
+    empty, then filled, then taken, and never empty again. The launcher holds the right as long as its place is empty, so the form `Ready` is good for
+    one child. Filling the place is the last step of a start in this form. If two threads of the launcher start two children at the same time, one start
+    fills it and returns `ok`. The other is undone as a start that failed, and returns `access_denied`. The kernel takes a ready child only from the
+    place of the launcher that it started for it.
+  - **A ready child has a stage of its own.** Nobody may change its space in it, a start is refused, and the clean-up of a failed start leaves it alone.
+    Only the kernel's own start leads out of it, or giving the child up. A thread starts only in a space that is its process's own.
+- **K3, in the form `Ready`: the start record.** Its place and its size are fixed in the call, after the space has been closed and compared, and its pages
+  are mapped there, empty. The kernel writes it when it starts the child: once, from the child's own handle table as it then is, read in one hold of
+  the table's lock, before the thread starts. The rest of its last page stays zero. The kernel fixes how many entries it will add itself, and never the
+  request. As in every start, the record's pages are the child's own and no memory object. No handle to them exists, they count against none of the
+  child's limits, and its creator has paid for them at `process_create`. One bound they share with what the creator mapped: the page tables that a space
+  may have. Where those are used up, the start returns `limit`.
+- **K4 (2) and (5), what the launcher's handle can still do.** A successful `process_start` takes `write` **and `manage`** from the launcher's handle, in both
+  forms. `wait` stays. Both rights go only when the call returns `ok`: after any other result the handle has the rights that it had, so the launcher may
+  try again or close (3).
+  - **A second start through that handle** therefore returns `access_denied`, where K4 (2) said `invalid_args`.
+  - **As the answer to a second start, `invalid_args` is left for one case:** two threads of the launcher start the same child at the same time, and both
+    calls began while the handle had `manage`. One of them goes on. The other returns `invalid_args` and changes nothing.
+  - **A ready child is as closed as a started one.** No `memory_map`, `memory_unmap` or `memory_protect` reaches it through any handle: the rule of (5) holds
+    from the moment the start closes the space, which is before the comparison of (6), and in the form `Ready` until the kernel starts it.
+  - **The rights go just after the start. So every call that needs `manage` or `write` on another process asks the space's stage too, and doesn't rest on
+    the right alone.**
+  - **A start that fails at its last step** gives the space back to the creator, also where the space had become the child's own a moment before. Only the
+    call that handed it over can do that, and only while no thread has run in the child. It does so as the last step of its clean-up. If the kernel loses
+    the value that stands for this, the space stays closed to the creator, and never comes open.
+- **K4 (6), what the comparison counts.** It is over the memory objects that the child's mapping records name when the space has been closed, and those are
+  the creator's doing alone. `system.core` and the start record are not among them, since neither is a memory object: the frames of the first are shared
+  by every process, read and execute only, and no handle names them; the second is mapped by the kernel after the comparison, in the same call.
+  - **The comparison knows each kind of memory object by name.** An object of frames is counted. A sealed image is left out, since nothing can write it.
+    Any other kind refuses the start. A new kind doesn't compile until somebody has decided about it.
+  - **The comparison never allows a reference more than it can name.**
+  - **A limit.** From "ready" on nobody can change the program. Whether the launcher put it together as its file says, the kernel doesn't know: it reads no
+    program file (VNBF §8.2). What is held is what the program may do.
+- **K4 (1), a ready child that the kernel gives up.** The kernel gives it up in every case in which it doesn't start it: the launcher didn't end in time, a
+  comparison said no, a loan failed, the screen doesn't fit, or a check that the program rests on failed. Giving up is an act of its own, and not the end
+  of a reference. The process counts as ended, so that no thread can start in it. Its table is closed, what it was lent goes back, and its memory goes
+  back too, also while the launcher still has its handle. Then `terminated` is raised. In the kernel a ready child is a value that is either started or
+  given up, and one that is dropped is given up. So a launcher that waits doesn't wait for ever. **`terminated` can therefore come without the program
+  having run,** and the interface says so.
+- **K9, the controls that change or are new:**
+
+| | Shown | Planted |
+|---|---|---|
+| (5) a | A second start through the launcher's handle, after `ok`: `access_denied`, and the child has one thread, or none in the form `Ready` | `manage` left on the handle |
+| (5) b | Two threads of the launcher start one child at the same time. Each round has one `ok` and no second thread in the child. The other call returns `invalid_args`, or `access_denied` if it began after the first had ended. **The Loom model of a start shows the order, with the stage `Ready` and the place in it. The boot shows the answers** | The space's stage not asked |
+| (5) c | A start that fails when its thread is put into the run queue: the same handle maps, unmaps and starts again, and that start is `ok` | The rights taken before the last step; the space not given back |
+| (15) | After `ok` in the form `Ready`: a map, an unmap and a protect are refused, nothing runs, and the child stands after its launcher has ended. A second start of it, and a late failure of another start, leave it ready | The space opened again; the thread started; the kernel's reference left out; the clean-up of a failed start leads out of the stage |
+| (16) | A child made by `process_create` calls both calls: `access_denied`. Its creator had the form `Start` | The form copied from the creator |
+| (17) | A ready child is given up **while its launcher still has its handle open**: a launcher that waits sees `terminated`, and the heap, the frames and the creator's money are back | The signal not raised; the table left open; a thread that may start after the child was given up |
+| (18) | A launcher in the form `Ready` makes two children and starts one: `ok`. The start of the other and a third `process_create` return `access_denied`. And two threads start two children at the same time: one `ok`, one `access_denied`, and the refused child is whole and still its creator's to change | The right not tied to the place; the place filled before the last step that can fail |
+| (19) | A ready child that the boot proof's launcher left behind is not what the kernel takes for another launcher | One place for the whole kernel |
+| (20) | The start record of a ready child: the program finds exactly its entries, with the values and rights that its table has, and zero to the end of the page. Its pages are zero before the kernel writes, with frames that held a pattern just before. The program can't make it writable, and a write to it ends the thread. A child whose launcher used every mapping that it gave it still starts. The launcher asks to unmap or protect there: `access_denied` | The record written from what was noted at "ready"; written before the loans; mapped for writing; the frames not cleared; counted against the child; the stage not asked |
+
+- **Alternatives.**
+  - **The program starts at once and waits for a word.** Then it would run before the verdict and share the machine with the checks. The first of
+    ADR-0021's two comparisons would be of a process that is running, and the start record would have to be written before the loans.
+  - **The Loader Service runs after the verdict.** Then the check of the program's file would not be among the counted checks. A missing or refused file
+    would show itself after a good result.
+  - **A field in the request, or a call of its own,** by which the launcher asks for "ready". Then the launcher chooses, and the first launcher reads a file
+    that anybody can sign.
+  - **`manage` stays on the handle.** G3's draft lets whoever holds `manage` start another thread in the process, at an address of its choice. A launcher that
+    kept it could run code in a child that it can no longer write to. And a second start would have to be refused by the stage alone. A call that ends a
+    process, if one comes, says itself who gets the right for it.
+  - **The start record as a memory object of the kernel's.** It would need rules so that it takes none of the child's mappings, that no handle to it is made,
+    and that the comparison names it. As pages of the child's own it needs none of them, and a program can't unmap it, as today.
+  - **A place in the run queue that is taken before the space is handed over,** so that nothing can fail after it. It would change the run queue and its
+    models for one rare failure. Giving the space back does the same with the stage alone.
+- **Performance cost** (ADR-0018 V3). Beyond CL67: the three calls on memory read the stage once, under the lock that they take today, and a lookup of a
+  handle compares one byte more. Both are measured before and after when it is built. Two rights are taken from one entry, under the table's lock,
+  once in a start. The switch, the tick, the wake-up and the entry of a system call don't change.
+- **Migration.** None. Both calls are new, in a minor of `system.kernel` that no release has carried.
+
+**Two more notes of 2026-12-23 to K1 and K9, for the first Loader Service** (owner items 440 and 615, decided by the Founder session; TASKS items 246 and 247).
+
+- **K1, which program the first Loader Service starts.** It is built with the content digest (VNBF §4.5) of the one program that it may make ready. It compares that with the digest in the image's header before it reads anything else of the image. The boot loader has shown by then that the header's digest is the image's own. Another program ends the service with a number of its own. This holds for the Loader Service that the boot starts. The one that starts installed programs asks a service which they are, and that is decided with it.
+- **K1, the end of the wait.** When the kernel stops waiting for a launcher in the form `Ready`, for whatever reason, it takes the place for the ready child, filled or empty. After that the launcher doesn't hold the right any more. A start that comes later is undone and returns `access_denied`, and so does `process_create`. This changes one sentence of the notes above: the place is empty, then filled or not, then taken, and never filled again.
+  - One call in the kernel does it, with two answers: a child, or none. So no way out of the wait can forget it.
+  - Its control in K9: the wait ends with the place empty, and the launcher then starts a child. It gets `access_denied`, and what the child took is back. The planted fault leaves the place open. The race goes into the Loom model.
+
 **Alternatives.**
 - K4 (6) left to the Loader Service's conduct: then the kernel's rule in (5) would stop a launcher from changing the child's address space, and not from writing its memory.
 - The Loader Service holds `cit.grant` and checks signatures itself. That is a change to VNBF §8.2, and it gives the service that reads untrusted images the power to list any root.
@@ -460,7 +557,7 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
 - K1 to K6 are additions in a new minor of `system.kernel`.
 - K5's single source becomes the Package Service's once it exists. Since the CIT is extended only by the Package Service, that is the first time a call adds to it.
 
-**Performance cost (ADR-0018 V3).** Unmeasured, owed (cost ledger rows CL66 and CL67): the first fill of each page of a sealed mapping hashes that page and compares it (CL66, TASKS item 244); each start reads and compares one count for each unsealed object mapped into the child, within its limit on mappings (CL67, TASKS item 246). Both are new paths, and no existing call does more work.
+**Performance cost (ADR-0018 V3).** Unmeasured, owed (cost ledger rows CL66 and CL67): the first fill of each page of a sealed mapping hashes that page and compares it (CL66, TASKS item 244); each start reads and compares one count for each unsealed object mapped into the child, within its limit on mappings (CL67, TASKS item 246). Both are new paths, and no existing call does more work. *(2026-12-23, TASKS item 246: the last sentence isn't right. The three calls on memory read the space's stage once, and a lookup of a handle compares one byte more. The notes of 2026-12-23 have it, and both are measured when they are built.)*
 
 ## Amendment 14 (Accepted, 2026-12-07, by the Founder session under item 440, as owner item 508): the keyboard object, for typed input
 

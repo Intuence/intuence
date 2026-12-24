@@ -68,7 +68,9 @@ Stop and ask before any work depends on one of these:
 - a change to the product's approved scope or to the directive;
 - a runtime dependency exception;
 - spending money, creating an account, or anything sent outside the repository in the project's name;
-- a merge to `main`. Ask once per pull request, when its checks are green. Never enable auto-merge.
+- a merge to `main`. Ask once per pull request, when its checks are green. Never enable auto-merge on a pull request that changes anything but documents. On one that changes documents only, the Founder session alone may switch it on (item 609).
+
+The Founder session answers these for the owner within the limits of items 440, 441 and 615; publishing, spending, accepting terms, accounts and keys, and anything said outside stay with the owner in person.
 
 One coordinating session gives out owner-item and TASKS numbers: ask it, and search every branch before using one.
 

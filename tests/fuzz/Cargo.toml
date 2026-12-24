@@ -247,3 +247,36 @@ path = "targets/tftp_download.rs"
 test = false
 doc = false
 bench = false
+
+# The font's reader (ADR-0024 X4; TASKS item 442): any bytes as a font, opened, set and drawn; its
+# control, the same target with a planted failure behind a kerning rule; and the filler alone, on
+# any lines and curves.
+[[bin]]
+name = "font"
+path = "targets/font.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "font_finds"
+path = "targets/font_finds.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "outline"
+path = "targets/outline.rs"
+test = false
+doc = false
+bench = false
+
+# Intuence UI's text engine (ADR-0024; TASKS item 441): letters and line breaks, on any bytes and
+# at any place.
+[[bin]]
+name = "text_engine"
+path = "targets/text_engine.rs"
+test = false
+doc = false
+bench = false

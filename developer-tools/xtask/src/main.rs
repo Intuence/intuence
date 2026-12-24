@@ -54,6 +54,7 @@ mod package_test;
 mod panic_boot;
 mod panic_counts;
 mod per_cpu;
+mod probe_names;
 mod process_tree;
 mod product_name;
 mod profile_merge;
@@ -607,9 +608,17 @@ const FREESTANDING_LIBS: &[&str] = &[
     "intuence-cpu-features",
     // The 2D renderer of the kernel's rasterizer proof and of the UI (ADR-0021 G5; TASKS item 237).
     "intuence-rendering",
+    // The reader of the release's font, and the filler of its outlines (ADR-0024 T4; TASKS item 442).
+    "intuence-font",
+    "intuence-outline",
+    // The text engine's letters and line breaks (ADR-0024 T4; TASKS item 441).
+    "intuence-typography",
     // The US keyboard layout above the kernel (ADR-0022 I3; TASKS item 289, K1): the kernel's
     // decoder tests type through it, and programs will link it.
     "intuence-keys",
+    // The first controls and the thin layer under them (ADR-0024 T5 to T10; TASKS item 445), which
+    // programs will link.
+    "intuence-controls",
     "intuence-abi",
     "intuence-syscalls",
     "intuence-directory",
@@ -8413,6 +8422,30 @@ fn finish_step(
 // ------------------------------------------------------------------ check
 
 fn check() -> Result {
+    // The maker of the test fonts, host only (TASKS item 442). It takes seconds.
+    run_step(cargo().args([
+        "clippy",
+        "--package",
+        "made-fonts",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    run_step(cargo().args(["test", "--package", "made-fonts"]))?;
+
+    // The maker of the letter tables, host only (TASKS item 441).
+    run_step(cargo().args([
+        "clippy",
+        "--package",
+        "text-tables",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]))?;
+    run_step(cargo().args(["test", "--package", "text-tables"]))?;
+
     // The compiler first, by the commit it reports, before any host gate runs. Cargo's
     // `rust-version` is a floor: it refuses an older compiler and lets a newer one through, and
     // until now the commit was first asked for at the first image build (TASKS item 52's
@@ -9093,6 +9126,8 @@ fn no_panic_check() -> Result {
         let own = nm_symbols(&nm, obj, "--defined-only")?;
         let undefined = nm_symbols(&nm, obj, "-u")?;
         require_symbols(package, obj, own.len() + undefined.len())?;
+        // Generic code is in the object only through the library's probe (TASKS item 445).
+        probe_names::check(package, &own)?;
         if *package == NO_PANIC_AML_LIBRARY {
             aml_library.extend(own.iter().cloned());
         }

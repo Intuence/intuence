@@ -218,6 +218,8 @@ M3-6 needs the prerequisites in "Before a first boot on a machine in scope".
 | A13-Am3 | A kernel stack lost to a stalled shootdown reported, not failed, or its boot run once more, on the oversubscribed software-processor machines (ADR-0013 Amendment 3, items 313, 314 and 316; placed by the coordinating session under item 264's rule, in no exit test). Ended by the change that lands TASKS item 73 (2026-11-20), and removed from scope (item 316) |
 | A13-Am4 | The network card's proof joins the verdict (ADR-0013 Amendment 4, item 460; placed by the coordinating session under item 264's rule, in no exit test). Built by TASKS item 255, step P6, for the developer alpha |
 | A13-Am5 | A network that is not QEMU's own is "not checked" (ADR-0013 Amendment 5, item 496; placed by the coordinating session under item 264's rule, in no exit test). Built by TASKS item 288, for the developer alpha |
+| A13-Am6 | A proof that had nothing to test is not "passed" (ADR-0013 Amendment 6, items 440 and 615; placed by the coordinating session under item 264's rule, in no exit test). TASKS item 430, for Alpha 2 |
+| A13-Am7 | The keyboard's proof can end as "not checked" when a person kept pressing keys (ADR-0013 Amendment 7, items 440 and 615; placed by the coordinating session under item 264's rule, in no exit test). TASKS item 429, for Alpha 2 |
 | A09-H4, A09-H5 | The first machines, one hybrid and one with SMT, as M3-6 asks; what to check before buying |
 | S13-05 | Explicit memory ordering |
 | S18-03, S18-04 | ADRs for the scheduler and for locking (TASKS item 27) |
@@ -507,6 +509,18 @@ These tests need a keyboard and a pointer: ADR-0014 S3 has the GUI take input fr
 |---|---|
 | A22-Am1 | Where the loan's record may be dropped (ADR-0022 Amendment 1) |
 
+**One more row placed here (items 440 and 615, 2026-12-23).** To be built by TASKS items 313 and 427, in no exit test, and it changes none.
+
+| Rows | Subject |
+|---|---|
+| A22-Am2 | The keys that take the screen back, after a lost byte and without a keyboard loan (ADR-0022 Amendment 2) |
+
+**Thirteen more rows placed here (owner items 616, 625 and 628, 2026-12-23).** Accepted with ADR-0024, text and the first controls. TASKS items 441 and 442 build the first of them; in no exit test, and they change none.
+
+| Rows | Subject |
+|---|---|
+| A24-T1 to A24-T13 | Text and the first controls: where the text engine runs, the font, what a text and a place in it are, the path to pixels, named controls and their keys, units and scales, limits, the thin layer, keyboard layouts, Alpha 2's program, and what programs may rely on (ADR-0024) |
+
 **One more row placed here (item 463, 2026-12-03).** In no exit test, and it changes none.
 
 | Rows | Subject |
@@ -518,6 +532,12 @@ These tests need a keyboard and a pointer: ADR-0014 S3 has the GUI take input fr
 | Rows | Subject |
 |---|---|
 | A21-Am1 | The framebuffer mapped write-combining (ADR-0021 Amendment 1) |
+
+**Seven more rows placed here (items 440 and 615, 2026-12-23).** ADR-0021 Amendment 2, to be built by TASKS items 246 to 248, 313, 420, 427 and 444; in no exit test, and they change none.
+
+| Rows | Subject |
+|---|---|
+| A21-P1 to A21-P7 | The screen and the keyboard for one signed program after the checks: where it is started, its file as a counted check, what is done before the verdict, what it may hold, what the record says, what a stop's report shows, and the way out (ADR-0021 Amendment 2) |
 
 **An aim for the controls' tests (owner item 457, 2026-12-03).** WCAG 2.2 at level AA, read for software with W3C's WCAG2ICT. It changes no exit test, and no conformance is claimed before it is tested.
 

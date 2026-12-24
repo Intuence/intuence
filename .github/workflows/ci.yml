@@ -166,7 +166,8 @@ jobs:
         run: bash .github/ci/checkout-unchanged.sh
 
   # A change of developer-tools/public-index/'s files alone (TASKS item 358): in `check`'s place,
-  # the folder's own tests and the gates that read the folder or decide the run. The steps are
+  # the gates that read the folder or decide the run, and behind them the folder's own tests: those
+  # are the change's own code, and a step can change what a later one runs. The steps are
   # SITE_STEPS in developer-tools/xtask/src/merge_rule.rs, and the merge-rule gate holds this job
   # to them, in order. The condition is `!= 'false'` and not `== 'true'`: a judge from before
   # TASKS item 358 answers no `site`, and the pull request that adds this job is judged by that
@@ -185,8 +186,6 @@ jobs:
           fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
-      - name: The public index's own tests
-        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
       - name: The product-name gate, with the committed set of the formats' names
         run: cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml
       - name: The document gate
@@ -195,6 +194,8 @@ jobs:
         run: cargo --locked xtask vet-gate
       - name: The merge-rule gate
         run: cargo --locked xtask merge-rule-gate
+      - name: The public index's own tests
+        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
@@ -261,9 +262,15 @@ jobs:
   # free for a public repository (CLAUDE.md §80). One job for each package of the proof files, so
   # that none passes 120 minutes (the coordinating session's ruling of 2026-11-27, after the one
   # job took 122), and `intuence-frame`'s split by proof file (its ruling Q6 on TASKS item 154,
-  # which put that package's job near 120 minutes on an EPYC 7763): `cargo xtask kani-gate` holds
-  # this list to the jobs `PROOF_FILES` names, and its host tests show that the jobs together run
-  # every harness and every control once.
+  # which put that package's job near 120 minutes on an EPYC 7763). The frame allocator's file is
+  # shared by two jobs, `intuence-frame-single-frames` and `intuence-frame-runs-and-reclaim`,
+  # since its one job ended at 116 minutes in a run where every other job had ended by about 56
+  # (TASKS item 436). Which proofs each of the two runs is written out in `PROOF_FILES`
+  # (developer-tools/xtask/src/kani.rs), and a control runs in the job of its proofs. `cargo
+  # xtask kani-gate` holds this matrix to the jobs `PROOF_FILES` names and refuses a proof that no
+  # job lists, and its host tests show that the jobs together run every harness and every control
+  # once. The gate knows this whole job line by line, but for its comments: a change to the job
+  # is made in that file's `KANI_JOB` too.
   kani:
     name: Kani's proofs and controls (${{ matrix.job }})
     needs: changes
@@ -271,7 +278,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [intuence-frame-frames, intuence-frame-heap, vnbf-format, framekernel, intuence-paging]
+        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging, intuence-font, intuence-outline]
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -470,8 +477,9 @@ jobs:
   # own (the coordinating session's ruling of 2026-11-26); `check` replays kept crashes as host
   # tests instead. Each job first runs the harness's own tests and the control `smoke_finds`,
   # which must find its planted crash, or the build's coverage guidance is not working. A
-  # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153) runs that
-  # next, from its seeds, and must find its planted failure too.
+  # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153; `font`'s
+  # `font_finds`, TASKS item 442) runs that next, from its seeds, and must find its planted
+  # failure too.
   #
   # A crash or a timeout fails the job. It is a finding for the coordinating session, and the
   # pull request does not merge until that session has read it. Fuzzing finds bugs and proves
@@ -531,6 +539,9 @@ jobs:
           - dhcp_client
           - tftp_packet
           - tftp_download
+          - font
+          - outline
+          - text_engine
     env:
       TARGET: ${{ matrix.target }}
     steps:

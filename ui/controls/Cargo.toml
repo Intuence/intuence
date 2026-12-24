@@ -1,0 +1,14 @@
+[package]
+name = "intuence-controls"
+description = "Intuence UI's first controls, label and text field, and the thin layer under them (no_std, no alloc, safe; ADR-0024)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+intuence-keys = { path = "../../runtime/keys" }
+intuence-rendering = { path = "../rendering" }
+
+[lints]
+workspace = true

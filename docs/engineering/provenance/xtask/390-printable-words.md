@@ -30,3 +30,4 @@
 **Limits:**
 - On Windows the rows of a failing QEMU and their controls run in CI alone.
 - The byte 0x9B alone is not planted here, since a planted record is text.
+- **Added on 2026-12-24:** the characters stand at the end of each planted line, and a row doesn't always say that end. On Windows no stop's row does: it says what comes before the first backquote, or the first 73 characters. So there these starts pass whether the filter works or not. In `start.sh` four of the stops' starts say them here, and those of a panic, an exception and a memory map are cut before them; its own tests plant them there too. TASKS item 390 has the mend.

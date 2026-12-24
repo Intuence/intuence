@@ -20,9 +20,9 @@
   own it worked out the list of hidden characters and the accents from Unicode's files, and both
   came out the same. It ran none of this code. While it answered the plan, it had also read
   `lib.rs`, `chars.rs`, `letters.rs` and `lines.rs` of the first step. The Founder session's, also
-  an AI session: the whole change, by reading. With a small program of its own it worked the list
-  out from the commit's copies of Unicode's files, and got the same 22 ranges and 4,276 code points.
-  No person has reviewed it
+  an AI session: the whole change, by reading, but for the data lines of `tables/letters.rs`. With a
+  small program of its own it worked the list out from the commit's copies of Unicode's files, and
+  got the same 22 ranges and 4,276 code points. No person has reviewed it
 - **Licensing status:** (MIT OR Apache-2.0) AND Unicode-3.0, for the data in the written tables
 - **Test evidence:** two runs on a Mac, 2026-12-24, both on the files as they land, to the byte.
   Together they make up the 152 planted faults of this step in its three crates. The first,

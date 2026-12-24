@@ -12,9 +12,10 @@
 - **Code review:** the coordinating session's, one AI review, by reading: the first draft whole. It
   found one fault in a test's made-up data, which was mended before the first run. The Chief
   Security Architect's, also an AI session: the whole change, by reading. It ran none of it. The
-  Founder session's, also an AI session: the whole change, by reading. With a small program of its
-  own it worked the list out from the commit's copies of Unicode's files, and got the same 22 ranges
-  and 4,276 code points. No person has reviewed it
+  Founder session's, also an AI session: the whole change, by reading, but for the data lines of
+  `tables/letters.rs`. With a small program of its own it worked the list out from the commit's
+  copies of Unicode's files, and got the same 22 ranges and 4,276 code points. No person has
+  reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** a run on a Mac, 2026-12-24, 04:08:18Z to 04:35:56Z, on the files as they land.
   All 37 host tests of the crate passed, and the five examples of `own!`: two that must compile and

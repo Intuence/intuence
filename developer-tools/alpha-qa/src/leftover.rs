@@ -899,9 +899,10 @@ mod tests {
             other_name,
             "is not named as this tool names its folders",
         ));
-        // Named so, with its own inode, but in another folder than the system's temporary one.
+        // Named so, with its own inode, but in another folder than the system's temporary one. A 0
+        // stands before its number, which `system::temporary` never writes, so no test gets this name.
         let elsewhere = results_folder("elsewhere");
-        let inside = elsewhere.join(format!("alpha-qa-{}-start-999", std::process::id()));
+        let inside = elsewhere.join(format!("alpha-qa-{}-start-0999", std::process::id()));
         std::fs::create_dir(&inside).unwrap();
         let group = ended_group();
         Note::write(&out, group, Path::new("/t/d"), Some(&inside)).unwrap();
@@ -909,7 +910,7 @@ mod tests {
         // A link where the folder was, named as the tool names its folders, to a folder of
         // another's: the link is noted as it is, and neither it nor that folder is touched.
         let target = results_folder("target");
-        let link = std::env::temp_dir().join(format!("alpha-qa-{}-start-998", std::process::id()));
+        let link = std::env::temp_dir().join(format!("alpha-qa-{}-start-0998", std::process::id()));
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let group = ended_group();
@@ -1045,6 +1046,9 @@ mod tests {
     fn a_start_folders_name_is_known() {
         assert!(tools_name("alpha-qa-87520-start-0"));
         assert!(tools_name("alpha-qa-1-start-12"));
+        // `system::temporary` counts on for the whole process, so a number can have any length.
+        assert!(tools_name("alpha-qa-87520-start-1000"));
+        assert!(tools_name("alpha-qa-87520-start-4294967295"));
         assert!(!tools_name("alpha-qa-87520-start-"));
         assert!(!tools_name("alpha-qa--start-0"));
         assert!(!tools_name("alpha-qa-87520-id-0"));

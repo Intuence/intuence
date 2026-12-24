@@ -7,8 +7,10 @@
 //! processor then drives a live datapath over the link — it posts receive buffers, obtains a
 //! DHCP lease, and goes on only if the lease is QEMU's own network's plan (`qemunet`, TASKS item
 //! 288): then it resolves QEMU's gateway by ARP, pings it and fetches a file from it by TFTP
-//! (transmit and receive of real Ethernet/IPv4/UDP frames). Receive is interrupt-driven: for
-//! every frame the thread sleeps on a wait queue that only the NIC's interrupt handler wakes.
+//! (transmit and receive of real Ethernet/IPv4/UDP frames). Receive is interrupt-driven: the
+//! thread sleeps on a wait queue that only the NIC's interrupt handler wakes, unless a frame is
+//! there already. For the replies to the three requests it sends from inside its wait it always
+//! sleeps ([`RxRing::recv`], TASKS item 452).
 //!
 //! The ring memory is zeroed DMA pages (`dma::DeviceDma`). When the device offers
 //! `VIRTIO_F_ACCESS_PLATFORM` its DMA goes through the IOMMU: the driver accepts the feature,
@@ -35,6 +37,7 @@ use intuence_frame::sync::SpinLock;
 use crate::console::Console;
 use crate::dma::DeviceDma;
 use crate::qemunet::{self, BusMastering, Dhcp, Sent, Stop, StopSteps, Stopped, WhileRequesting};
+use crate::sending_wait::look_then_send;
 use crate::txproof::{self, Transmit};
 use crate::wait::WaitQueue;
 
@@ -838,10 +841,16 @@ impl RxRing {
     /// so a stream of frames that are dropped cannot hold them back (the review's ruling 3). It
     /// runs with interrupts disabled and under the wait queue's lock, before the thread
     /// registers, and the receive interrupt is routed to this thread's processor. So the
-    /// interrupt of the reply to that frame comes only once the thread is registered, and wakes
-    /// it: the first DHCP OFFER's does on every boot, as the boot flow's ARP request's did before
-    /// TASKS item 288. The condition takes [`TX`]'s lock inside [`NET_WAIT`]'s; nothing takes
-    /// them the other way.
+    /// interrupt of the reply to that frame is served only once the thread is registered, and wakes
+    /// it.
+    ///
+    /// **The condition reads the ring before it kicks, and answers with that** (`look_then_send`,
+    /// TASKS item 452). So the thread sleeps for such a reply however fast the card is, if no
+    /// other frame was there: for the DHCP OFFER, the ACK and ARP's reply, which are the three
+    /// sleeps the proof can count on. Until that item it read the ring after the kick. A card that
+    /// had answered by then left it no reason to sleep, and a start in which every reply came so
+    /// was refused with nothing wrong. The condition takes [`TX`]'s lock inside [`NET_WAIT`]'s;
+    /// nothing takes them the other way.
     fn recv(&mut self, deadline: u64) -> Option<&[u8]> {
         if self.fault || CARD_STOPPED.load(Ordering::Acquire) {
             return None;
@@ -874,14 +883,20 @@ impl RxRing {
             return None;
         }
         let (used, last) = (self.q.used, self.last_used);
-        let arrived_or_kick = || {
-            if let Some(ring) = TX.lock().as_mut() {
-                ring.kick_queued();
-            }
-            virtqueue::used_idx(&used) != last
+        // What the ring said before the kick is the answer, also where the reply came while the
+        // kick ran (TASKS item 452).
+        let arrived_then_kick = || {
+            look_then_send(
+                || virtqueue::used_idx(&used) != last,
+                || {
+                    if let Some(ring) = TX.lock().as_mut() {
+                        ring.kick_queued();
+                    }
+                },
+            )
         };
         let blocked = NET_WAIT
-            .wait_until_deadline(arrived_or_kick, deadline)
+            .wait_until_deadline(arrived_then_kick, deadline)
             .ok()?;
         RX_BLOCKED.fetch_add(blocked, Ordering::Relaxed);
         // Read again after the wait (TASKS item 291, S2): a receive that wakes after the stop takes
@@ -1575,13 +1590,13 @@ fn resolve_gateway(rx: &mut RxRing, our_mac: Mac, ours: Ipv4) -> Option<Mac> {
 }
 
 /// The receive thread: runs the live datapath over the queues the bring-up handed over,
-/// sleeping on [`NET_WAIT`] for every frame until the NIC's used-buffer interrupt wakes it.
-/// It posts its receive buffers, only while the transmit ring is there (TASKS item 291, R291-1), and
-/// says so (`RX_ARMED`), then takes a DHCP lease, sending each
-/// message from inside the wait for its reply, so that the first OFFER's interrupt is what wakes
-/// it ([`RxRing::recv`]). Only on a lease that is QEMU's plan does it go on (TASKS item 288):
-/// it resolves the gateway by ARP, announces the lease, pings the gateway and fetches a file by
-/// TFTP. Records what it found (`RX_DONE` last), then exits.
+/// sleeping on [`NET_WAIT`] until the NIC's used-buffer interrupt wakes it, unless the next frame
+/// is there already. It posts its receive buffers, only while the transmit ring is there (TASKS
+/// item 291, R291-1), and says so (`RX_ARMED`), then takes a DHCP lease, sending each message from
+/// inside the wait for its reply, so that it sleeps until the reply's interrupt wakes it, however
+/// fast the card is ([`RxRing::recv`], TASKS item 452). Only on a lease that is QEMU's plan does it
+/// go on (TASKS item 288): it resolves the gateway by ARP, announces the lease, pings the gateway
+/// and fetches a file by TFTP. Records what it found (`RX_DONE` last), then exits.
 extern "sysv64" fn net_thread(_: u64) -> ! {
     let setup = crate::cpu::without_interrupts(|| *SETUP.lock());
     if let Some(s) = setup
@@ -1975,9 +1990,10 @@ pub(crate) fn prove(
 
     // Live datapath over the NIC, interrupt-driven: hand the queues to a receive thread on
     // `target`, which takes a DHCP lease itself, each message sent from inside the wait for its
-    // reply, so that the first OFFER's interrupt is what wakes the sleeping thread. The boot flow
-    // sends nothing (TASKS item 288), and waits for the thread, bounded, so a NIC whose interrupt
-    // never wakes the thread fails here instead of hanging.
+    // reply, so that the reply's interrupt is what wakes the sleeping thread, however fast the card
+    // is: `blocked` and `wakes` below rest on that (TASKS item 452). The boot flow sends nothing
+    // (TASKS item 288), and waits for the thread, bounded, so a NIC whose interrupt never wakes the
+    // thread fails here instead of hanging.
     let mut spawned = false;
     if let (Some(rxq), Some(txq)) = (rx, tx)
         && let Some(ring) = TxRing::new(txq, notify_base, mul, dma)

@@ -313,6 +313,12 @@ J22 (c) needs that: Esc has to end the program though Control or the left Alt ke
 steps and the judgement are there ([`src/typed_held.rs`](src/typed_held.rs)), and no group runs them
 yet. It passes only if the test twin showed the same.
 
+**A key that is held repeats, and QEMU repeats none.** So for J5, J9 and J26 (d) the tool presses it
+again itself on the second line: once, half a second later twenty times more, 33 ms apart, and then
+one release ([`src/typed_repeats.rs`](src/typed_repeats.rs)). Only the test twin can show that the
+kernel took the later presses for repeats. New presses in their place are a failure, and one press
+alone is "not run". No group runs these steps yet either.
+
 ## The groups
 
 | Group | Tests |

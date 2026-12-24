@@ -180,6 +180,12 @@ pub fn stuck_key(
             format!("its strip could not be read: {why}"),
         ),
     };
+    both(package, twin)
+}
+
+/// A row that the package's start and the twin's make together. It has passed only if both have, and failed if one
+/// of them has.
+pub(crate) fn both(package: (Outcome, String), twin: (Outcome, String)) -> (Outcome, String) {
     let outcome = match (package.0, twin.0) {
         (Outcome::Failed, _) | (_, Outcome::Failed) => Outcome::Failed,
         (Outcome::Passed, Outcome::Passed) => Outcome::Passed,

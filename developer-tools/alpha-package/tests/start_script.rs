@@ -2878,6 +2878,58 @@ fn a_start_that_cannot_write_its_machine_s_number_starts_none() {
     });
 }
 
+/// What a start says beside an earlier start's record that could not be renamed (TASKS item 454).
+const OLD_RECORD_ROWS: &str = "
+The last start's record, intuence-log.txt, could not be renamed to
+intuence-log-before.txt. Is one of them locked, or open in another program?
+Please unlock or close it, and start this again. If that does not help,
+unpack the ZIP file into a new folder and start it there.
+
+The System was not started.
+";
+
+/// TASKS item 454: where the record of an earlier start cannot be renamed, no machine is started, and that start's result
+/// is not told as this one's. The earlier start here has finished. `mv` is a program that fails, and then one that says it
+/// has done its work and has done nothing; each says in which language it was started. Last it is the system's own, and a
+/// folder in the way makes it fail. The program in QEMU's place leaves the record as it is, as QEMU has to leave a locked
+/// one. The start without a window comes first: with nothing to stop it, it tells the old result without anybody's help.
+#[test]
+fn a_record_that_cannot_be_renamed_is_never_told_as_this_start_s() {
+    in_each_shell("old-record", |tester| {
+        tester.starts(&["--headless"]).said_all(&[ITS_RESULT]);
+        let old = tester.file("intuence-log.txt");
+        assert!(!old.is_empty());
+        tester.has_qemu("exec sleep 60", "none\ncocoa");
+        fs::remove_file(tester.root.join("given")).expect("what QEMU was given");
+        let refuses = |does: &str, mv_says: &str| {
+            for options in [&["--headless"][..], &[]] {
+                let ended = tester.starts(options);
+                let start = format!("mv does {does:?}, {options:?}: {}", ended.said);
+                assert!(
+                    !ended.said.contains(ITS_RESULT),
+                    "the old result is told: {start}"
+                );
+                assert_eq!(ended.status, Some(1), "{start}");
+                ended.said_all(&[OLD_RECORD_ROWS, mv_says]);
+                assert!(tester.given().is_empty(), "QEMU was started: {start}");
+                assert_eq!(tester.file("intuence-log.txt"), old, "{start}");
+            }
+        };
+        let mv = tester.qemu().with_file_name("mv");
+        for does in ["exit 1", "exit 0"] {
+            let text = format!("#!/bin/sh\necho \"mv in ${{LC_ALL:-no language}}\" >&2\n{does}\n");
+            write(&mv, text.as_bytes(), 0o755);
+            refuses(does, "mv in C\n");
+        }
+        fs::remove_file(&mv).expect("the program in mv's place");
+        let before = tester.folder().join("intuence-log-before.txt");
+        let in_the_way = before.join("intuence-log.txt");
+        fs::create_dir_all(&in_the_way).expect("a folder in the way");
+        fs::write(in_the_way.join("a file"), "so that it is not empty").expect("a file");
+        refuses("what the system's does", "mv: ");
+    });
+}
+
 /// The start file is asked to end in the moment after the machine's start, which a second's sleep
 /// makes long here, before it can end the machine: without a window, in one, and in a full screen.
 #[test]

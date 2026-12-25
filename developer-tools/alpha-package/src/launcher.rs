@@ -3541,6 +3541,64 @@ goto stopped
         );
     }
 
+    /// The rows of a start beside an earlier start's record that could not be renamed, in both start files (TASKS item
+    /// 454, in the HCI Architect's words).
+    const OLD_RECORD: [&str; 4] = [
+        "The last start's record, intuence-log.txt, could not be renamed to",
+        "intuence-log-before.txt. Is one of them locked, or open in another program?",
+        "Please unlock or close it, and start this again. If that does not help,",
+        "unpack the ZIP file into a new folder and start it there.",
+    ];
+
+    /// TASKS item 454: no QEMU starts beside the record of an earlier start, whose result could be told as this one's. The
+    /// look is on the line that moves the record, so that `package-test`, which makes a comment of that line's beginning to
+    /// keep a record of its own, takes the look out with it. This holds the text of `start.cmd`. `start.sh` is run with a
+    /// `mv` that fails, in `tests/start_script.rs`.
+    fn no_start_beside_an_old_record(script: &str) -> Result<(), String> {
+        let said = OLD_RECORD.map(|row| format!("echo {row}\n")).concat();
+        let rows = once(
+            script,
+            &format!("\n:not_moved\necho(\n{said}goto not_started\n"),
+        )?;
+        let moved = once(
+            script,
+            "\nif exist intuence-log.txt move /y intuence-log.txt intuence-log-before.txt >nul& if exist intuence-log.txt goto not_moved\n",
+        )?;
+        let starts = script
+            .find("\"%qemu%\" %machine% ")
+            .ok_or("QEMU is never started")?;
+        if !(rows < moved && moved < starts) {
+            return Err("the look at the old record comes too late".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_record_that_stays_ends_a_start_before_qemu() {
+        let look = "& if exist intuence-log.txt goto not_moved\n";
+        let last = format!("echo {}\n", OLD_RECORD[3]);
+        holds_and_catches(
+            no_start_beside_an_old_record,
+            &[
+                ("no look", planted(look, "\n")),
+                (
+                    "a look that package-test would leave in",
+                    planted(look, "\nif exist intuence-log.txt goto not_moved\n"),
+                ),
+                (
+                    "rows after which the start goes on",
+                    planted(&format!("{last}goto not_started\n"), &last),
+                ),
+            ],
+        );
+        // The last of these rows also ends another refusal of `start.sh`, so the four are looked for as one call.
+        let rows = OLD_RECORD
+            .map(|row| format!("\"{row}\""))
+            .join(" \\\n        ");
+        let call = format!("    stop {rows}\n");
+        assert_eq!(text("start.sh").matches(&call).count(), 1, "{call}");
+    }
+
     /// TASKS item 400, in the HCI Architect's words, which the owner approved on 2026-12-22: a start without a window
     /// says what Windows may ask after Ctrl+C, directly after the row that names Ctrl+C and before anything runs.
     fn says_what_windows_may_ask(script: &str) -> Result<(), String> {

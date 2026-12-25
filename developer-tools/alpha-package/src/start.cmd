@@ -181,12 +181,20 @@ echo(
 echo The files that the machine writes to could not be copied into run\.
 echo Is the disk full?
 goto not_started
+rem Beside the record of an earlier start none is started: that one's result could be told as this one's (TASKS item 454).
+:not_moved
+echo(
+echo The last start's record, @LOG@, could not be renamed to
+echo @LOG_BEFORE@. Is one of them locked, or open in another program?
+echo Please unlock or close it, and start this again. If that does not help,
+echo unpack the ZIP file into a new folder and start it there.
+goto not_started
 :copied
 "%system%\attrib.exe" -r run\@OWN_VARIABLES@
 setlocal EnableDelayedExpansion
 >run\@VARIABLES_FROM@ echo(!from!
 endlocal
-if exist @LOG@ move /y @LOG@ @LOG_BEFORE@ >nul
+if exist @LOG@ move /y @LOG@ @LOG_BEFORE@ >nul& if exist @LOG@ goto not_moved
 
 rem The machine. Every file of it is named from this folder.
 set machine=^

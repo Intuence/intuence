@@ -697,6 +697,9 @@ fn longest_chain(candidates: &[(Kind, Partition)], cpus: &[u32]) -> Vec<Level> {
 /// For each node that holds a processor, the others in ascending SLIT distance (ruling Q7), for
 /// the idle pull's outward search (TASKS item 98). `distance(from, to)` is the SLIT's, `None`
 /// where the SLIT does not reach: such a node comes last. Ties keep the nodes' order.
+///
+/// Each distance is read once, before the sort. So the sort compares plain numbers, and every node
+/// is in the order once, whatever `distance` answers.
 pub fn node_order(
     nodes: &[u32],
     distance: impl Fn(u32, u32) -> Option<u8>,
@@ -706,9 +709,14 @@ pub fn node_order(
     held.dedup();
     held.iter()
         .map(|&from| {
-            let mut others: Vec<u32> = held.iter().copied().filter(|&to| to != from).collect();
-            others.sort_by_key(|&to| (distance(from, to).map_or(u16::MAX, u16::from), to));
-            (from, others)
+            let mut others: Vec<(u32, u32)> = held
+                .iter()
+                .copied()
+                .filter(|&to| to != from)
+                .map(|to| (distance(from, to).map_or(u32::MAX, u32::from), to))
+                .collect();
+            others.sort_unstable();
+            (from, others.into_iter().map(|(_, to)| to).collect())
         })
         .collect()
 }
@@ -740,6 +748,7 @@ mod tests {
     use super::*;
     use crate::testing::{Rng, cases};
     use crate::topology::{CacheLeaf, Caches};
+    use core::cell::{Cell, RefCell};
     use std::string::ToString;
 
     /// Brute force: P's group is the largest aligned block inside every member's claim, and two
@@ -1306,5 +1315,47 @@ mod tests {
         );
         // A node beyond the SLIT comes last.
         assert_eq!(node_order(&[0, 7, 1], slit)[0], (0, vec![1, 7]));
+    }
+
+    #[test]
+    fn each_distance_between_two_nodes_is_asked_for_once() {
+        for count in [1, 2, 4, 5, 24, 64] {
+            let nodes: Vec<u32> = (0..count).rev().collect();
+            let asked = RefCell::new(Vec::new());
+            let order = node_order(&nodes, |from, to| {
+                asked.borrow_mut().push((from, to));
+                Some(((from * 7 + to * 13) % 50 + 10) as u8)
+            });
+            let mut asked = asked.into_inner();
+            asked.sort_unstable();
+            let every: Vec<(u32, u32)> = (0..count)
+                .flat_map(|from| (0..count).map(move |to| (from, to)))
+                .filter(|(from, to)| from != to)
+                .collect();
+            assert_eq!(asked, every, "{count} nodes");
+            assert_eq!(order.len(), nodes.len());
+        }
+    }
+
+    /// Answers that change from question to question, one of them none: each node's others are all
+    /// in its order, once.
+    #[test]
+    fn every_node_is_in_the_order_once_whatever_the_distances_are() {
+        const NONE_AT: u32 = 100;
+        let nodes: Vec<u32> = (0..24).collect();
+        let rng = RefCell::new(Rng::new(0x534C_4954));
+        let asked = Cell::new(0u32);
+        let order = node_order(&nodes, |_, _| {
+            asked.set(asked.get() + 1);
+            (asked.get() != NONE_AT).then(|| rng.borrow_mut().next() as u8)
+        });
+        assert!(asked.get() > NONE_AT);
+        assert_eq!(order.len(), nodes.len());
+        for (from, others) in &order {
+            let mut others = others.clone();
+            others.sort_unstable();
+            let every: Vec<u32> = nodes.iter().copied().filter(|to| to != from).collect();
+            assert_eq!(others, every, "from node {from}");
+        }
     }
 }

@@ -520,12 +520,12 @@ fn requester(at: Address) -> Requester {
 
 /// Spins until `done()` holds or [`TIMEOUT_NS`] passes; returns whether it held.
 fn poll(mut done: impl FnMut() -> bool) -> bool {
-    let deadline = crate::monotonic::monotonic_nanos() + TIMEOUT_NS;
+    let deadline = crate::monotonic::monotonic_nanos().saturating_add(TIMEOUT_NS);
     loop {
         if done() {
             return true;
         }
-        if crate::monotonic::monotonic_nanos() > deadline {
+        if crate::clock::reached(crate::monotonic::monotonic_nanos(), deadline) {
             return done();
         }
         core::hint::spin_loop();

@@ -652,7 +652,7 @@ fn documents_need_check_and_a_job_that_failed_is_never_a_skipped_one() {
 
 /// What `LEAVING` holds, written a second time, so that one more there fails these tests
 /// (TASKS item 457).
-const MAY_BE_GONE: &[&str] = &["images-on-macos"];
+const MAY_BE_GONE: &[&str] = &[];
 
 #[test]
 fn results_that_name_too_little_are_refused() {
@@ -751,49 +751,6 @@ fn a_job_is_missed_unless_it_is_about_to_leave() {
     }
     // The gate asks of the last job too, which has no result of its own.
     assert_eq!(missing(|job| job != LAST, &[]), (Vec::new(), vec![LAST]));
-}
-
-/// TASKS item 457: the comparison with a Mac may be gone from the results, from `ci.yml` and from
-/// the last job's `needs`, all at once and alone. While it is there it has to succeed, and the
-/// last job has to need it. This test goes with the job.
-#[test]
-fn the_comparison_with_a_mac_may_leave_and_nothing_else_with_it() {
-    const JOB: &str = "images-on-macos";
-    let code = code("a reason");
-    for result in ["skipped", "failure", "cancelled", ""] {
-        assert_eq!(
-            refused(&code, &[(JOB, result)]),
-            [format!("job `{JOB}`: {result}")]
-        );
-    }
-    let mut results = results_for(&code, None, JOB);
-    assert!(refusals(&code, &results).is_empty());
-    results.retain(|(job, _)| job != "kani");
-    assert_eq!(refusals(&code, &results), ["job `kani` has no result"]);
-
-    let needed = "      - images-on-macos\n";
-    only(
-        &edited(&[(needed, "")]),
-        "must need `images-on-macos` once, and does 0 times",
-    );
-    let text = ci();
-    let from = text.find("\n  images-on-macos:\n").unwrap();
-    let to = from + 1 + text[from + 1..].find("\n  kani:\n").unwrap();
-    let without = format!("{}{}", &text[..from], &text[to..]);
-    let held = |text: &str| files_problems(&[forms::file(CI, text)]);
-    // The last job still needs it, though it's gone.
-    only(
-        &held(&without),
-        "doesn't name every other job of the file once",
-    );
-    let without = without.replace(needed, "");
-    assert_eq!(workflow_problems(&without, &[]), Vec::<String>::new());
-    assert_eq!(held(&without), Vec::<String>::new());
-    let without = without.replace("      - kani\n", "");
-    only(
-        &workflow_problems(&without, &[]),
-        "must need `kani` once, and does 0 times",
-    );
 }
 
 /// A job the list does not hold, as a pull request that adds one has, is judged by its result
@@ -1118,7 +1075,7 @@ fn the_site_job_runs_its_list_in_order() {
     let text = ci();
     let whole = {
         let from = text.find(&format!("\n  {SITE_JOB}:\n")).unwrap();
-        let to = from + 1 + text[from + 1..].find("\n  # Decision item 275").unwrap();
+        let to = from + 1 + text[from + 1..].find("\n  # Kani's proofs").unwrap();
         text[from..to].to_string()
     };
     assert_eq!(text.matches(&whole).count(), 1);

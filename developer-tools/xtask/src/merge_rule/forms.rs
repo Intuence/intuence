@@ -404,15 +404,20 @@ fn an_upload_takes_no_key_that_the_list_doesn_t_know() {
 #[test]
 fn what_stays_open_passes() {
     let text = ci();
+    // Another hash for an action in every place at once; `ci.yml` has this one in one place.
     let download = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
     let other = format!("actions/download-artifact@{}", "a".repeat(40));
-    assert_eq!(text.matches(download).count(), 2);
-    assert_eq!(
-        problems(&text.replace(download, &other)),
-        Vec::<String>::new()
+    let moved = replaced(&text, download, &other);
+    assert_eq!(problems(&moved), Vec::<String>::new());
+    // With today's hash in another file, it's refused.
+    let again = format!(
+        "on: push\npermissions: {{}}\njobs:\n  one:\n    runs-on: x\n    steps:\n      - uses: {download}\n"
     );
     told(
-        &problems(&text.replacen(download, &other, 1)),
+        &files_problems(&[
+            file(CI, &moved),
+            file(".github/workflows/package.yml", &again),
+        ]),
         &[TWO_HASHES],
         "in one place alone",
     );

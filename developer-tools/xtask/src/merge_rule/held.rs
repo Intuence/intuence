@@ -168,7 +168,6 @@ steps:
 const FILES: &[&str] = &[
     "advisories.yml",
     "ci.yml",
-    // The comparison with a Mac, once it has left `ci.yml` (TASKS item 457).
     "images-on-macos.yml",
     "issues.yml",
     "package.yml",
@@ -570,8 +569,8 @@ mod tests {
         }
     }
 
-    /// TASKS item 457: the file that the comparison with a Mac moves to. It is known, and it may
-    /// read and nothing else.
+    /// TASKS item 457: the file of the comparison with a Mac is known, and it may read and nothing
+    /// else.
     #[test]
     fn the_file_of_the_comparison_with_a_mac_may_only_read() {
         let one = |top: &str, job: &str| {

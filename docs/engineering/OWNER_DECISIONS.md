@@ -4978,4 +4978,4 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **What it does not change yet:** the rule on GitHub. That takes two small pull requests, under the old rule, and nobody goes around it until then.
 - **Performance cost** (ADR-0018 V3): none, by construction. It is a decision on how the project tests.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions" and "Require evidence for accuracy"), §75 and §80; items 275, 440 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the question and the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
-- **Where it is written:** this sheet; TASKS item 457; the list of items without rows in `docs/requirements/README.md`.
+- **Where it is written:** this sheet; TASKS item 457; the list of items without rows in `docs/requirements/README.md`. *(Since the second change of TASKS item 457 the rows S60-03 and S60-11 name it, and it's off that list.)*

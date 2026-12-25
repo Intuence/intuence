@@ -12,8 +12,10 @@ name: Test the package
 on:
   pull_request:
     # What is in the package, what makes and starts it, and what this file uses: a change of
-    # anything the package is made from is started on every host, the Mac included, before it is
-    # merged (TASKS items 293 and 306). That is every crate an image of the package is built from
+    # anything the package is made from is started on every host before it is merged, the Mac
+    # included (TASKS items 293 and 306). GitHub often has no Mac, and no merge waits for one: a
+    # session then has started the package on the development Mac (owner item 640, TASKS item 457).
+    # That is every crate an image of the package is built from
     # (the loader, the kernel and the programs the kernel carries), what those crates read from
     # outside their folders, the workspace's manifest and lock, the toolchain, and what makes the
     # package from the images. A host test derives the crates and what they read from Cargo's graph
@@ -156,6 +158,9 @@ on:
       - tests/kernel/pin-program/**
       - tests/kernel/typed-keys/**
       - ui/rendering/**
+  # To start it by hand on `main` or on a release's tag, for a commit whose run found no Mac or
+  # that changed none of these files.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -309,10 +314,12 @@ jobs:
 
   # One package, whichever host made it: by its hash in the jobs' outputs, so that the package
   # itself is kept nowhere. A package built on Windows is nobody's to download, and is compared for
-  # what it says alone.
+  # what it says alone. The merge-rule gate holds both comparisons, the three jobs whose numbers
+  # they compare, and what stands outside the jobs, the events apart
+  # (developer-tools/xtask/src/merge_rule/macs.rs).
   same-bytes:
-    name: the same bytes on each host
-    needs: [linux, ubuntu, macos, windows]
+    name: the same bytes in both Linux jobs, and what Windows made
+    needs: [linux, ubuntu, windows]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -322,7 +329,6 @@ jobs:
         env:
           LINUX: ${{ needs.linux.outputs.sha256 }}
           UBUNTU: ${{ needs.ubuntu.outputs.sha256 }}
-          MACOS: ${{ needs.macos.outputs.sha256 }}
           WINDOWS: ${{ needs.windows.outputs.sha256 }}
         run: |
           case $WINDOWS in
@@ -330,13 +336,39 @@ jobs:
             "$LINUX") windows="$WINDOWS, the same as Linux's" ;;
             *) windows="$WINDOWS, not the same as Linux's" ;;
           esac
-          printf '%s\n' "Linux: $LINUX" "Ubuntu: $UBUNTU" "macOS: $MACOS" "Windows: $windows" |
+          printf '%s\n' "Linux: $LINUX" "Ubuntu: $UBUNTU" "Windows: $windows" |
             tee -a "$GITHUB_STEP_SUMMARY"
-          if [ -z "$LINUX" ] || [ -z "$UBUNTU" ] || [ -z "$MACOS" ]; then
+          if [ -z "$LINUX" ] || [ -z "$UBUNTU" ]; then
             echo "::error::a job gave no number, so the packages cannot be compared: look at that job" >&2
             exit 1
           fi
-          if [ "$LINUX" != "$UBUNTU" ] || [ "$LINUX" != "$MACOS" ]; then
+          if [ "$LINUX" != "$UBUNTU" ]; then
+            echo "::error::the hosts made different packages" >&2
+            exit 1
+          fi
+
+  # The same with a Mac (TASKS item 457). It has no `if:`, so it runs only when both jobs passed.
+  # When GitHub has no Mac, `macos` ends as cancelled with no step run, and this job is skipped:
+  # neither green nor red. An alpha is published only when it is green on the alpha's own commit
+  # (docs/ALPHA_PLAN.md).
+  same-bytes-mac:
+    name: the same bytes on a Mac
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Compare the packages' SHA-256
+        env:
+          LINUX: ${{ needs.linux.outputs.sha256 }}
+          MACOS: ${{ needs.macos.outputs.sha256 }}
+        run: |
+          printf '%s\n' "Linux: $LINUX" "macOS: $MACOS" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$LINUX" ] || [ -z "$MACOS" ]; then
+            echo "::error::a job gave no number, so the packages cannot be compared: look at that job" >&2
+            exit 1
+          fi
+          if [ "$LINUX" != "$MACOS" ]; then
             echo "::error::the hosts made different packages" >&2
             exit 1
           fi

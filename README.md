@@ -70,21 +70,32 @@ Beyond the alphas, [the roadmap](docs/ROADMAP.md) lists the 14 milestones to a f
 
 ## What you see when it starts
 
-These are Alpha 0's own screens. To see Alpha 1 on your own computer, follow [the guide for testers](docs/ALPHA_TEST_GUIDE.md).
+These are Alpha 1's own screens, one after the other:
 
-**First, it says what it is and what it is not,** then shows its 87 checks as they run:
+![Three screens of Alpha 1 in turn: the first page while its checks run, a picture of a sunset, and the result page, with 86 of 87 checks passed and 1 failed, as expected here. Each is described below.](docs/assets/alpha/22b4106f-5067f416-start.gif)
 
-![The first page of Intuence Operating System 0.1.0-dev, build 0, a development snapshot. It says never to use it for real data, to use it only in QEMU, that AI tools wrote almost all of it and no person has reviewed it line by line, and that its signature uses a test key. Below, 87 checks run in six rows, with one X expected in the processors row.](docs/assets/alpha/d49cd4d2-abaacae9-page-1.png)
+1. **It says what it is and what it is not,** then runs 87 checks.
+2. **A test program draws a picture,** for about 8 seconds.
+3. **It shows the result:** 86 of 87 checks passed. The one failure is expected, because QEMU's software processor lacks the guards that stop one program from learning another's secrets by timing.
 
-**Then a test program draws a picture,** for about 8 seconds:
+<details>
+<summary><b>See the three screens one by one</b></summary>
 
-![A sunset drawn in flat bands: a pale sun half below the horizon, the sky shading from deep blue through violet and pink to gold, and the sun's reflection in broken bars on a dark blue sea.](docs/assets/alpha/d49cd4d2-abaacae9-picture.png)
+The first page, when 76 of the 87 checks had their mark:
 
-**Last, the result:** 86 of 87 checks passed. The one failure is expected, because QEMU's software processor lacks the guards that stop one program from learning another's secrets by timing.
+![The first page of Intuence Operating System, Alpha 1, a development snapshot. It says never to use it for real data, to use it only in QEMU, that AI tools wrote almost all of it and no person has reviewed it line by line, and that its signature uses a test key. Below, 87 checks run in six rows, with one X expected in the processors row. The last row has no mark yet.](docs/assets/alpha/22b4106f-5067f416-page-1.png)
 
-![The result page: 86 of 87 checks passed, and 1 failed, as expected here. Programs, isolation, messages, the disk, the network and the picture all worked. The speculation controls check failed, as it always does on QEMU's software processor.](docs/assets/alpha/d49cd4d2-abaacae9-result.png)
+The picture:
 
-They are QEMU's own screen dumps from the test run of 17 December 2026 ([its report](docs/engineering/QA_REPORT_ALPHA_9.md)), converted to PNG without changing a pixel. The alpha plan names [the exact file](docs/ALPHA_PLAN.md#alpha-0-it-starts-checks-itself-and-stops) they come from.
+![A sunset drawn in flat bands: a pale sun half below the horizon, the sky shading from deep blue through violet and pink to gold, and the sun's reflection in broken bars on a dark blue sea.](docs/assets/alpha/22b4106f-5067f416-picture.png)
+
+The result:
+
+![The result page: 86 of 87 checks passed, and 1 failed, as expected here. Programs, isolation, messages, the disk, the network and the picture all worked. The speculation controls check failed, as it always does on QEMU's software processor.](docs/assets/alpha/22b4106f-5067f416-result.png)
+
+</details>
+
+They are QEMU's own screen dumps from one start of [the published file](docs/ALPHA_PLAN.md#alpha-1-the-same-made-sturdier) on 23 December 2026 ([its report](docs/engineering/QA_REPORT_ALPHA_10.md)), converted without changing a pixel. To see it on your own computer, follow [the guide for testers](docs/ALPHA_TEST_GUIDE.md).
 
 ## Why Intuence Operating System
 

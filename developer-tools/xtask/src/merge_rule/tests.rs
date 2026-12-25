@@ -650,15 +650,19 @@ fn documents_need_check_and_a_job_that_failed_is_never_a_skipped_one() {
     }
 }
 
+/// What `LEAVING` holds, written a second time, so that one more there fails these tests
+/// (TASKS item 457).
+const MAY_BE_GONE: &[&str] = &["images-on-macos"];
+
 #[test]
 fn results_that_name_too_little_are_refused() {
-    // Every job of the list but the last, in its order (TASKS item 314).
+    // Every job of the list but the last and those that may be gone, in its order (TASKS item 314).
     let every: Vec<String> = JOBS
         .iter()
-        .filter(|(job, _)| *job != LAST)
+        .filter(|(job, _)| *job != LAST && !MAY_BE_GONE.contains(job))
         .map(|(job, _)| format!("job `{job}` has no result"))
         .collect();
-    assert_eq!(every.len(), JOBS.len() - 1);
+    assert_eq!(every.len(), JOBS.len() - 1 - MAY_BE_GONE.len());
     for kind in [Kind::Documents(1), Kind::Site(1), code("a reason")] {
         assert_eq!(refusals(&kind, &results("{}").unwrap()), every);
     }
@@ -695,19 +699,101 @@ fn results_for(kind: &Kind, added: Option<(&str, &str)>, dropped: &str) -> Vec<(
 /// TASKS item 314 (finding C287-C3): a job the list holds with no result is refused, for code
 /// and for documents. The finding's case is `fuzz`, dropped from `ci.yml` and from a pull
 /// request's own list: the tip's list still holds it. The control: with every result, both
-/// kinds pass.
+/// kinds pass. A job about to leave may have none, and no other (TASKS item 457).
 #[test]
 fn every_job_the_list_holds_must_have_a_result() {
     for kind in [code("a reason"), Kind::Documents(1), Kind::Site(1)] {
         assert!(refusals(&kind, &results_for(&kind, None, "")).is_empty());
+        let mut may_be_gone = Vec::new();
         for (job, _) in JOBS.iter().filter(|(job, _)| *job != LAST) {
-            assert_eq!(
-                refusals(&kind, &results_for(&kind, None, job)),
-                [format!("job `{job}` has no result")],
-                "{kind:?}"
-            );
+            let refused = refusals(&kind, &results_for(&kind, None, job));
+            if refused.is_empty() {
+                may_be_gone.push(*job);
+                continue;
+            }
+            assert_eq!(refused, [format!("job `{job}` has no result")], "{kind:?}");
         }
+        assert_eq!(may_be_gone, MAY_BE_GONE, "{kind:?}");
     }
+}
+
+/// TASKS item 457: a job that is about to leave is still in the list, and is taken out of both at
+/// once. A name that stayed in `LEAVING` alone would let a later job of that name be missing unseen.
+#[test]
+fn a_job_about_to_leave_is_still_in_the_list() {
+    for job in LEAVING {
+        assert!(JOBS.iter().any(|(listed, _)| listed == job), "{job}");
+    }
+}
+
+/// TASKS item 457: which jobs are missing, and which of these may be. It is asked with a list of
+/// its own, so it holds when `LEAVING` is empty too.
+#[test]
+fn a_job_is_missed_unless_it_is_about_to_leave() {
+    let code = code("a reason");
+    let all = results_for(&code, None, "");
+    let without = |gone: &[&str]| -> Vec<(String, String)> {
+        let there = all.iter().filter(|(job, _)| !gone.contains(&job.as_str()));
+        there.cloned().collect()
+    };
+    // What is gone, what may be, and then what is found of each.
+    let cases: &[[&[&str]; 4]] = &[
+        [&[], &["fuzz"], &[], &[]],
+        [&["fuzz"], &["fuzz"], &["fuzz"], &[]],
+        [&["fuzz"], &[], &[], &["fuzz"]],
+        [&["kani", "fuzz"], &["fuzz"], &["fuzz"], &["kani"]],
+        // What the list doesn't hold isn't missed, whatever `leaving` says.
+        [&[], &["another"], &[], &[]],
+    ];
+    for [gone, leaving, may, lost] in cases {
+        let found = without_result(&without(gone), leaving);
+        assert_eq!(found, (may.to_vec(), lost.to_vec()), "{gone:?}");
+    }
+    // The gate asks of the last job too, which has no result of its own.
+    assert_eq!(missing(|job| job != LAST, &[]), (Vec::new(), vec![LAST]));
+}
+
+/// TASKS item 457: the comparison with a Mac may be gone from the results, from `ci.yml` and from
+/// the last job's `needs`, all at once and alone. While it is there it has to succeed, and the
+/// last job has to need it. This test goes with the job.
+#[test]
+fn the_comparison_with_a_mac_may_leave_and_nothing_else_with_it() {
+    const JOB: &str = "images-on-macos";
+    let code = code("a reason");
+    for result in ["skipped", "failure", "cancelled", ""] {
+        assert_eq!(
+            refused(&code, &[(JOB, result)]),
+            [format!("job `{JOB}`: {result}")]
+        );
+    }
+    let mut results = results_for(&code, None, JOB);
+    assert!(refusals(&code, &results).is_empty());
+    results.retain(|(job, _)| job != "kani");
+    assert_eq!(refusals(&code, &results), ["job `kani` has no result"]);
+
+    let needed = "      - images-on-macos\n";
+    only(
+        &edited(&[(needed, "")]),
+        "must need `images-on-macos` once, and does 0 times",
+    );
+    let text = ci();
+    let from = text.find("\n  images-on-macos:\n").unwrap();
+    let to = from + 1 + text[from + 1..].find("\n  kani:\n").unwrap();
+    let without = format!("{}{}", &text[..from], &text[to..]);
+    let held = |text: &str| files_problems(&[forms::file(CI, text)]);
+    // The last job still needs it, though it's gone.
+    only(
+        &held(&without),
+        "doesn't name every other job of the file once",
+    );
+    let without = without.replace(needed, "");
+    assert_eq!(workflow_problems(&without, &[]), Vec::<String>::new());
+    assert_eq!(held(&without), Vec::<String>::new());
+    let without = without.replace("      - kani\n", "");
+    only(
+        &workflow_problems(&without, &[]),
+        "must need `kani` once, and does 0 times",
+    );
 }
 
 /// A job the list does not hold, as a pull request that adds one has, is judged by its result

@@ -313,6 +313,10 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 634 | none | The owner's `yes` under the lines that a second such program showed, run by the owner on 2026-12-24: the project's main test command also checks `text-tables`, the tool that writes the letter tables. How the project tests, which no row carries. TASKS item 441. |
 | 635 | none | "Yes, that was me", the owner's answer on 2026-12-24: the repository's move to the GitHub organization `Intuence` was the owner's own step, so its address is `Intuence/intuence`. A decision of naming, which no row carries. TASKS item 453. |
 | 636 | none | "Yes, let it merge", the owner's answer in the Founder session on 2026-12-24: GitHub merges pull request 624, the website's repair, by itself once all its tests are green. How one change lands, which no row carries. TASKS item 453. |
+| 637 | none | "Yes, allow it", the owner's answer in the Founder session on 2026-12-24: sessions may delete the compiled files in their own finished test copies, under five conditions. A rule for the development computer, which no row carries. |
+| 638 | none | "Wait for Alpha 2", the owner's answer in the Founder session on 2026-12-25: no post on Hacker News or Reddit before Alpha 2 is published, and then the owner is asked again. How the project speaks outside, which no row carries. |
+| 639 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-25 to a preview of the README's slideshow with Alpha 1's screens. It carries out item 611. `README.md`; `docs/ALPHA_PLAN.md`. |
+| 640 | none | "Yes, run them here", the owner's answer in the Founder session on 2026-12-25: before each merge both Mac tests run on the development Mac, and no merge waits for GitHub's Macs. Before Alpha 2 is published both must have passed there too. How the project tests, which no row carries. TASKS item 457. |
 
 ## Scope changes
 

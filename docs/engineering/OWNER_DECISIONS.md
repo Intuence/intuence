@@ -4535,6 +4535,7 @@ The other eight are the Founder session's, under item 440. You were told that th
   1. The Founder session makes it after QA report 10, from the unchanged screen dumps of one ordinary start in that report. Lane D keeps those dumps with the package's hash.
   2. It lands as a documents-only pull request of its own, and not while a code pull request waits to merge.
   3. You see it before the push.
+- **Carried out:** you saw the finished part on 2026-12-25 and said yes to it (item 639).
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §85; items 440 and 556. Given in the Founder session's chat. The coordinating session read the question and the answer in that session's own record. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
 
@@ -4649,7 +4650,7 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **What the lock does:** once a release is published, GitHub lets nobody change its file or move its tag. It counts for releases that are published after it was switched on. You switched it on in person, and the Founder session read it back.
 - **What it decides:** Alpha 1's SHA-256 stands on its page on GitHub and in the tag's text, and in no second place outside. No page of the project says that there is one.
 - **What goes with it, by the Founder session under item 440:** Alpha 1 keeps the test key that anyone can sign with, as the Chief Security Architect proposed on 2026-12-22, and its page says so in plain words. The first public release needs the project's own key.
-- **Not decided:** posts on Hacker News and Reddit. The Founder session answered that question in its own chat, and you haven't chosen yet.
+- **Not decided:** posts on Hacker News and Reddit. The Founder session answered that question in its own chat, and you haven't chosen yet. *(Decided on 2026-12-25: they wait for Alpha 2, item 638.)*
 - **Checked against:** `CLAUDE.md` 7.13 §60 and §76; `docs/ALPHA_PLAN.md` ("Before any alpha is published"); items 440, 610, 613, 614 and 615. Given in the Founder session's chat. The coordinating session read both answers in that session's own record, and took the questions as that session gave them. No person has reviewed this entry.
 - **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
 
@@ -4913,3 +4914,68 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It is a decision on how one change lands.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 440, 609, 615 and 635. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 453; the list of items without rows in `docs/requirements/README.md`.
+
+### Sessions may delete compiled files in their own finished test copies (item 637): your answer, 2026-12-24
+
+| # | Question | Answer |
+|---|---|---|
+| 637, answered | "May the sessions delete the compiled files in their own finished test copies, from now on without asking you each time? The deletion can't be undone, but the files can be made again. You can answer "Yes, allow it" or "Ask me each time"." | **"Yes, allow it"** |
+
+- **Why you were asked:** test runs build in copies of the repository, and the compiled files of the finished ones had nearly filled the development computer's disk. Several test runs were waiting for room.
+- **What your answer covers:** compiled files alone, which can be made again from the source. The code, the results and the logs stay.
+- **What it does not cover:** a copy that another session made, a session's own working folder, and any other file. Those deletions still need a word of their own.
+- **The Founder session's five conditions** (item 440):
+  1. A session deletes only what it made itself. A folder of a session that no longer works stays until the Founder session says otherwise.
+  2. It deletes only a folder named `target` in its own scratch folder that is no link and holds Cargo's mark, `CACHEDIR.TAG`.
+  3. The test run is over, and its result is accepted, or it was replaced by a later accepted run and the cause is written down. The logs that a record names are saved elsewhere, and no later step still reads the folder.
+  4. No test run is going on meanwhile.
+  5. Each path is written out in the command, and the coordinating session sees the list first.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a rule for the development computer.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions" and "Maintain durable engineering records") and §75; items 440 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Posts on Hacker News and Reddit wait for Alpha 2 (item 638): your answer, 2026-12-25
+
+| # | Question | Answer |
+|---|---|---|
+| 638, answered | "Shall we wait with Hacker News and Reddit until Alpha 2 is out?" | **"Wait for Alpha 2"** |
+
+- **What came before it:** you had asked "Can we post in HN show and reddit?". The Founder session said what both sites' rules ask for, as far as it had found them, and recommended to wait. You could choose between "Wait for Alpha 2" and "Post now".
+- **What your answer covers:** no post on either site before Alpha 2 is published. It settles what item 619 had left open.
+- **What it is not:** a word to post. Once Alpha 2 is published you will be asked again.
+- **A rule for every session** (the Founder session, item 440): Hacker News takes no text that an AI wrote or edited, neither in posts nor in replies. So no session drafts or polishes a text for it. You would write it alone, and a session may only give you facts when you ask.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a decision on how the project speaks outside.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440, 615, 619 and 624. Given in the Founder session's chat and relayed by it. The coordinating session looked the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### The README's slideshow, as you saw it (item 639): your answer, 2026-12-25
+
+| # | Question | Answer |
+|---|---|---|
+| 639, answered | "Shall I put this slideshow in the README?" | **"Yes, add it"** |
+
+- **What came before it:** you had asked "what happened to update README?". The Founder session showed you the finished part as a preview. You could choose between "Yes, add it" and "Change something".
+- **What your answer covers:** the part of the README on what you see when it starts, as you saw it: Alpha 1's three screens as one animated picture, and the three still pictures below it, in a part that opens with a click. It carries out item 611.
+- **Where the pictures come from:** one start of Alpha 1's published file in QA report 10. They are QEMU's own screen dumps, converted without changing a pixel, and named by the file's SHA-256 and commit (item 556).
+- **What stays:** Alpha 0's three pictures stay in the repository, and the alpha plan links to them.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a change of documents.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §85; items 440, 556, 609, 611 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
+- **Where it is written:** this sheet; `README.md` and `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Merges rely on Mac tests run on the development Mac (item 640): your answer, 2026-12-25
+
+| # | Question | Answer |
+|---|---|---|
+| 640, your question | — (your question) | **"Mac runners are not available in CI, which causing lot of delay what do you think? add this mac as hosted runner or run those checks here instead of in CI, what do you think"** |
+| 640, answered | Shall I change the rule so that merges rely on the Mac tests run on this Mac, instead of waiting for GitHub's Macs: "Yes, run them here" or "Keep waiting"? | **"Yes, run them here"** |
+
+- **What you were told first:** only two tests need a Mac: one checks that a Mac builds exactly the same files as Linux, and the other starts the test package on a Mac. The Founder session advised against making this Mac a runner of GitHub's, since the repository is public and code from a stranger's pull request could run on it. It recommended to run both tests here.
+- **What you decided:**
+  1. Before each merge a session runs both tests here, on exactly the code to be merged, and the Founder session checks the results.
+  2. GitHub's own Mac tests stay, but no merge waits for them. If one of them finds a real fault, everything stops.
+  3. Before Alpha 2 is published, both must also have passed on GitHub's own Macs, on exactly that version.
+- **What it loosens, as you were told:** today GitHub itself blocks a merge until the first of these tests has passed. After the change that depends on a session that runs it and on the Founder session's check. GitHub still enforces all its other required tests.
+- **What it does not change yet:** the rule on GitHub. That takes two small pull requests, under the old rule, and nobody goes around it until then.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a decision on how the project tests.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions" and "Require evidence for accuracy"), §75 and §80; items 275, 440 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the question and the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 457; the list of items without rows in `docs/requirements/README.md`.

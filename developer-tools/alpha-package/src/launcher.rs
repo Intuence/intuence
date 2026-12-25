@@ -2357,7 +2357,7 @@ goto stopped
     fn qemu_s_words_wait_for_an_empty_record(script: &str) -> Result<(), String> {
         let starts: Vec<&str> = script
             .lines()
-            .filter(|line| line.starts_with("\"%qemu%\" %machine% "))
+            .filter(|line| line.contains("\"%qemu%\" %machine% "))
             .collect();
         if starts.len() != 2 {
             return Err(format!("{} starts of the machine", starts.len()));
@@ -2827,6 +2827,10 @@ goto stopped
         "for %%f in (\"run\\qemu.pid\") do if \"!padded:~%%~zf!\"==\"\" (echo A4: the file has more than the number and its line's end)>run\\refused& goto end_refused\n",
     );
 
+    /// The look whether the file of QEMU's errors that an earlier start left is gone (TASKS item 415).
+    const SAID_NEW: &str =
+        "set \"said_new=\"\nif not exist run\\qemu-said.txt set \"said_new=yes\"\n";
+
     /// `part` without its comments.
     fn code_of(part: &str) -> String {
         part.lines()
@@ -2837,7 +2841,9 @@ goto stopped
 
     /// TASKS item 399, QE1 (`csa-t399-conditions-2026-12-20.md`, a746334a…): the number file, and every flag of an end
     /// of QEMU, is removed before QEMU starts and after a second start is refused; and the other half may end a QEMU
-    /// only where none of them is left.
+    /// only where none of them is left. The file of QEMU's errors is removed with them, and a variable of its own says
+    /// whether it was gone, so that `may_end` stays as it was (TASKS item 415; the Chief Security Architect's point 1,
+    /// 2026-12-23).
     fn removed_before_qemu_starts(script: &str) -> Result<(), String> {
         let at = |piece: &str| {
             script
@@ -2847,7 +2853,17 @@ goto stopped
         let refused = at("9>run\\process call :start")?;
         let removed = at("\ndel /f /q run\\test-disk.img ")?;
         let line = script[removed + 1..].lines().next().unwrap_or_default();
-        for flag in ["qemu.pid", "refused", "ended", "made-quit", "ended-nothing"] {
+        for flag in [
+            "asked",
+            "asked-2",
+            "watching",
+            "qemu.pid",
+            "refused",
+            "ended",
+            "made-quit",
+            "ended-nothing",
+            "qemu-said.txt",
+        ] {
             if !line.contains(&format!(" run\\{flag} ")) {
                 return Err(format!("run\\{flag} is not removed before QEMU starts"));
             }
@@ -2855,14 +2871,17 @@ goto stopped
         let may = at(
             "\nset \"may_end=\"\nif not exist run\\qemu.pid if not exist run\\ended if not exist run\\made-quit if not exist run\\ended-nothing set \"may_end=yes\"\n",
         )?;
-        let pipeline = at("\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n")?;
-        if !(refused < removed && removed < may && may < pipeline) {
+        let said = at(&format!("\n{SAID_NEW}"))?;
+        let pipeline = at("\n.\\start.cmd --its-end %hold%| .\\start.cmd --the-machine\n")?;
+        if !(refused < removed && removed < may && may < said && said < pipeline) {
             return Err(
-                "the refusal, the removal, its look and QEMU's start are out of order".into(),
+                "the refusal, the removal, its looks and QEMU's start are out of order".into(),
             );
         }
-        if script.matches("may_end=yes").count() != 1 {
-            return Err("may_end is set elsewhere too".into());
+        for name in ["may_end=yes", "said_new=yes"] {
+            if script.matches(name).count() != 1 {
+                return Err(format!("{name} is set elsewhere too"));
+            }
         }
         Ok(())
     }
@@ -2885,6 +2904,25 @@ goto stopped
                     planted(
                         "if not exist run\\qemu.pid if not exist run\\ended if not exist run\\made-quit if not exist run\\ended-nothing set \"may_end=yes\"\n",
                         "set \"may_end=yes\"\n",
+                    ),
+                ),
+                (
+                    "an earlier start's file of errors that is left there",
+                    planted(" run\\qemu-said.txt 2>nul\n", " 2>nul\n"),
+                ),
+                (
+                    "said_new whatever is left",
+                    planted(
+                        "if not exist run\\qemu-said.txt set \"said_new=yes\"\n",
+                        "set \"said_new=yes\"\n",
+                    ),
+                ),
+                (
+                    "the look before the removal",
+                    planted(SAID_NEW, "").replacen(
+                        "\ndel /f /q run\\test-disk.img ",
+                        &format!("\n{SAID_NEW}del /f /q run\\test-disk.img "),
+                        1,
                     ),
                 ),
             ],
@@ -3208,7 +3246,7 @@ goto stopped
                 .find(piece)
                 .ok_or_else(|| format!("there is no {piece:?}"))
         };
-        let asked = at(":asked\n(echo asked)>run\\asked\necho quit\n")?;
+        let asked = at(":asked\n(echo asked)>run\\%asked%\necho quit\n")?;
         let waited = at(&format!(
             "if %waited% lss {END_WAIT_SECONDS} goto end_wait\n{CHECKED}"
         ))?;
@@ -3408,11 +3446,19 @@ goto stopped
         )));
     }
 
+    /// The two lines by which the half that watches the record leaves once QEMU has ended: its number file, once seen or
+    /// long missed, is not there, and the file of its errors can be opened for writing again (TASKS items 400 and 415).
+    const GONE: &str = "if defined begun if not exist run\\qemu.pid (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))\nif defined gone exit /b\n";
+
+    /// The wait's count.
+    const COUNTED: &str = "set /a waited+=1 >nul\n";
+
     /// TASKS item 399, the HCI Architect's check 4: the wait looks for QEMU's status each second, so that a QEMU that
-    /// Ctrl+C ended is never ended again, nor said to have been made to quit.
+    /// Ctrl+C ended is never ended again, nor said to have been made to quit. After Ctrl+C no status comes before this
+    /// half has ended, so each second it also looks for QEMU's own end, the last second included (TASKS item 415).
     fn looks_each_second(script: &str) -> Result<(), String> {
         let wait = format!(
-            "set \"waited=0\"\n:end_wait\nif exist run\\status exit /b\n\"%system%\\ping.exe\" -n 2 127.0.0.1 >nul\nset /a waited+=1 >nul\nif %waited% lss {END_WAIT_SECONDS} goto end_wait\n"
+            "set \"waited=0\"\n:end_wait\nif exist run\\status exit /b\n\"%system%\\ping.exe\" -n 2 127.0.0.1 >nul\n{COUNTED}{GONE}if %waited% lss {END_WAIT_SECONDS} goto end_wait\n"
         );
         if !script.contains(&wait) {
             return Err("the wait is not as it must be".into());
@@ -3422,12 +3468,37 @@ goto stopped
 
     #[test]
     fn the_wait_looks_for_qemu_s_status_each_second() {
+        let looked = format!("{COUNTED}{GONE}");
+        let back = format!("if %waited% lss {END_WAIT_SECONDS} goto end_wait\n");
         holds_and_catches(
             looks_each_second,
-            &[(
-                "a wait that does not look",
-                planted(":end_wait\nif exist run\\status exit /b\n", ":end_wait\n"),
-            )],
+            &[
+                (
+                    "a wait that does not look",
+                    planted(":end_wait\nif exist run\\status exit /b\n", ":end_wait\n"),
+                ),
+                (
+                    "a wait that does not look for QEMU's end",
+                    planted(&looked, COUNTED),
+                ),
+                (
+                    "a look for QEMU's end only after the last second",
+                    planted(
+                        &format!("{looked}{back}"),
+                        &format!("{COUNTED}{back}{GONE}"),
+                    ),
+                ),
+                (
+                    "an end that QEMU's file of errors does not show",
+                    planted(
+                        &looked,
+                        &looked.replace(
+                            "(2>nul (>>run\\qemu-said.txt set \"gone=yes\"))",
+                            "set \"gone=yes\"",
+                        ),
+                    ),
+                ),
+            ],
         );
     }
 
@@ -3468,17 +3539,25 @@ goto stopped
         );
     }
 
-    /// TASKS item 400: the lines by which the half that watches the record leaves once QEMU has ended. Only this
-    /// start's number file counts, by `may_end` (the Chief Security Architect's S1, 2026-12-22).
-    const LEAVES: &str = "if defined may_end if exist run\\qemu.pid set \"begun=yes\"\nif defined begun if not exist run\\qemu.pid (2>nul (>>run\\qemu-said.txt set \"gone=yes\"))\nif defined gone exit /b\n";
+    /// The lines by which the half that watches the record takes it that QEMU has begun, before it asks whether QEMU has
+    /// ended ([`GONE`]). It has seen this start's number file, by `may_end` (TASKS item 400; the Chief Security
+    /// Architect's S1, 2026-12-22). Or it has seen this start's file of QEMU's errors, by `said_new`, in 15 looks
+    /// without a number file, and the folder keeps an open file closed to others: `run\process`, which the start holds
+    /// open, cannot be opened here (TASKS item 415; that role's points 1 and 2, 2026-12-23).
+    const BEGUN: &str = concat!(
+        "if defined may_end if exist run\\qemu.pid set \"begun=yes\"\n",
+        "if defined may_end if defined said_new if not defined begun if exist run\\qemu-said.txt set /a unseen+=1 >nul\n",
+        "if %unseen% geq 15 if not defined begun (2>nul (>>run\\process set \"unheld=yes\"))\n",
+        "if %unseen% geq 15 if not defined unheld set \"begun=yes\"\n",
+    );
 
     /// That half's first look at the record.
     const FIRST_LOOK: &str = "\"%system%\\findstr.exe\" /l /c:\"kernel: the end\" intuence-log.txt >nul 2>nul && goto asked\n";
 
     /// TASKS item 400: after Ctrl+C the machine's half stands at Windows' own question and writes no status until the
-    /// other half has ended. So that one leaves, before it looks at the record, once QEMU's number file was there and is
-    /// gone and the file of QEMU's errors can be opened for writing again; and what it goes by is empty at first and set
-    /// nowhere else. This holds the text. What Windows does with it, a start on Windows shows.
+    /// other half has ended. So that one leaves, before it looks at the record, once QEMU has begun and has ended
+    /// ([`BEGUN`], [`GONE`]); and what it goes by is empty at first and set nowhere else. This holds the text. What
+    /// Windows does with it, a start on Windows shows (TASKS item 416).
     fn leaves_once_qemu_has_ended(script: &str) -> Result<(), String> {
         let half = segment(script, "\n:its_end\n", "\n:asked\n")?;
         let lines: Vec<&str> = half
@@ -3486,14 +3565,21 @@ goto stopped
             .filter(|line| !line.starts_with("rem "))
             .collect();
         let begins = format!(
-            "\n:its_end\nset \"since=0\"\nset \"quiet=0\"\nset \"size=\"\nset \"begun=\"\nset \"gone=\"\n:its_end_again\nif exist run\\status exit /b\n{LEAVES}{FIRST_LOOK}"
+            "\n:its_end\nset \"since=0\"\nset \"quiet=0\"\nset \"size=\"\nset \"begun=\"\nset \"gone=\"\nset \"unseen=0\"\nset \"unheld=\"\nset \"unbegun=0\"\n:its_end_again\nif exist run\\status exit /b\n{BEGUN}{GONE}{FIRST_LOOK}"
         );
         if !lines.join("\n").starts_with(&begins) {
             return Err(format!("the half does not leave as it must:\n{half}"));
         }
-        for name in ["set \"begun=", "set \"gone="] {
-            if script.matches(name).count() != 2 {
-                return Err(format!("{name} is not in its two places alone"));
+        for (name, places) in [
+            ("set \"begun=", 3),
+            ("set \"gone=", 3),
+            ("set \"unseen=", 1),
+            ("unseen+=", 1),
+            ("set \"unheld=", 2),
+        ] {
+            let there = script.matches(name).count();
+            if there != places {
+                return Err(format!("{name} is in {there} places, and not in {places}"));
             }
         }
         Ok(())
@@ -3501,7 +3587,8 @@ goto stopped
 
     #[test]
     fn the_end_s_half_leaves_once_qemu_has_ended() {
-        let after = format!("{FIRST_LOOK}{LEAVES}");
+        let leaves = format!("{BEGUN}{GONE}");
+        let after = format!("{FIRST_LOOK}{leaves}");
         holds_and_catches(
             leaves_once_qemu_has_ended,
             &[
@@ -3528,13 +3615,66 @@ goto stopped
                 ),
                 (
                     "leaving only after the look for the last line",
-                    planted(LEAVES, "").replacen(FIRST_LOOK, &after, 1),
+                    planted(&leaves, "").replacen(FIRST_LOOK, &after, 1),
                 ),
                 (
                     "a number file of an earlier start",
                     planted(
                         "if defined may_end if exist run\\qemu.pid set",
                         "if exist run\\qemu.pid set",
+                    ),
+                ),
+                (
+                    "no count of the looks without a number file",
+                    planted(
+                        "if defined may_end if defined said_new if not defined begun if exist run\\qemu-said.txt set /a unseen+=1 >nul\n",
+                        "",
+                    ),
+                ),
+                (
+                    "a count that begins before QEMU has a file of errors",
+                    planted(
+                        "if not defined begun if exist run\\qemu-said.txt set /a",
+                        "if not defined begun set /a",
+                    ),
+                ),
+                (
+                    "a count that an earlier start's file of errors begins",
+                    planted(
+                        "if defined said_new if not defined begun",
+                        "if not defined begun",
+                    ),
+                ),
+                (
+                    "a count beside an earlier start's flags",
+                    planted(
+                        "if defined may_end if defined said_new",
+                        "if defined said_new",
+                    ),
+                ),
+                (
+                    "a count that is over at its first look",
+                    planted("set \"unseen=0\"\n", "set \"unseen=15\"\n"),
+                ),
+                (
+                    "no look whether the folder keeps an open file closed",
+                    planted(
+                        "if %unseen% geq 15 if not defined unheld set",
+                        "if %unseen% geq 15 set",
+                    ),
+                ),
+                (
+                    "that look at a file that nobody holds",
+                    planted(
+                        "(>>run\\process set \"unheld=yes\")",
+                        "(>>run\\nobody set \"unheld=yes\")",
+                    ),
+                ),
+                (
+                    "that look only once the count has decided",
+                    planted(
+                        "if %unseen% geq 15 if not defined begun (2>nul (>>run\\process set \"unheld=yes\"))\nif %unseen% geq 15 if not defined unheld set \"begun=yes\"\n",
+                        "if %unseen% geq 15 if not defined unheld set \"begun=yes\"\nif %unseen% geq 15 if not defined begun (2>nul (>>run\\process set \"unheld=yes\"))\n",
                     ),
                 ),
             ],
@@ -3599,10 +3739,248 @@ goto stopped
         assert_eq!(text("start.sh").matches(&call).count(), 1, "{call}");
     }
 
+    /// The looks by which a start knows whether its machine's half can go by the watching half's file (TASKS item 415; the
+    /// Chief Security Architect's points, 2026-12-24): nothing of an earlier start is left, and the folder keeps an open
+    /// file closed to others. The file itself is made once, by the half that holds it.
+    const HOLD: &str = concat!(
+        "set \"hold=\"\n",
+        "if not exist run\\status if not exist run\\watching set \"hold=8>run\\watching \"\n",
+        "2>nul (>>run\\process set \"hold=\")\n",
+    );
+
+    /// The machine's half, without its comments. It starts no program before it makes the file of QEMU's errors.
+    const THE_MACHINE: &str = concat!(
+        "\n:the_machine\n",
+        "set \"left=\"\n",
+        "(if defined hold if exist run\\watching (2>nul (>>run\\watching set \"left=yes\"))) & if not defined left \"%qemu%\" %machine% -display none -pidfile run\\qemu.pid -monitor stdio -serial file:intuence-log.txt >nul 2>run\\qemu-said.txt\n",
+        "if defined left (echo 0)>run\\status& exit /b\n",
+        "(echo %errorlevel%)>run\\status\n",
+        "exit /b\n",
+    );
+
+    /// TASKS item 415: the machine's half starts QEMU unless the watching half has begun and has gone, which its file says:
+    /// it is there, and can be opened. The look and QEMU's start are one line. Where QEMU is left out, the half writes the
+    /// status 0 itself. This holds the text. What Windows does with it, only a start on Windows shows.
+    fn starts_qemu_only_while_it_is_watched(script: &str) -> Result<(), String> {
+        let removed = once(script, "\ndel /f /q run\\test-disk.img ")?;
+        let looked = once(script, &format!("\n{HOLD}"))?;
+        let halves = once(
+            script,
+            "\n.\\start.cmd --its-end %hold%| .\\start.cmd --the-machine\n",
+        )?;
+        if !(removed < looked && looked < halves) {
+            return Err("the removal, the looks and the two halves are out of order".into());
+        }
+        let half = code_of(segment(script, "\n:the_machine\n", "\n:its_end\n")?);
+        if half != THE_MACHINE {
+            return Err(format!("the machine's half is not as it must be:\n{half}"));
+        }
+        for (name, places) in [("set \"hold=", 3), ("set \"left=", 2)] {
+            let there = script.matches(name).count();
+            if there != places {
+                return Err(format!("{name} is in {there} places, and not in {places}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn qemu_starts_only_while_the_other_half_is_there() {
+        holds_and_catches(
+            starts_qemu_only_while_it_is_watched,
+            &[
+                (
+                    "a QEMU that starts whoever has gone",
+                    planted("& if not defined left \"%qemu%\"", "& \"%qemu%\""),
+                ),
+                (
+                    "a look on a line before QEMU's",
+                    planted(" & if not defined left ", "\nif not defined left "),
+                ),
+                (
+                    "a half that has yet to begin, taken for one that has gone",
+                    planted(
+                        "(if defined hold if exist run\\watching (",
+                        "(if defined hold (",
+                    ),
+                ),
+                (
+                    "a look in a start that does not go by the file",
+                    planted("(if defined hold if exist", "(if exist"),
+                ),
+                (
+                    "the word on the watching half's question in its place",
+                    planted("& if not defined left ", "& if not exist run\\asked "),
+                ),
+                (
+                    "a status that is found, and not the half's own",
+                    planted("if defined left (echo 0)>run\\status& exit /b\n", ""),
+                ),
+                (
+                    "a watching half that has no file open",
+                    planted("--its-end %hold%|", "--its-end |"),
+                ),
+                (
+                    "an earlier start's file that stays",
+                    planted(
+                        "if not exist run\\status if not exist run\\watching set",
+                        "if not exist run\\status set",
+                    ),
+                ),
+                (
+                    "an earlier start's status that stays",
+                    planted(
+                        "if not exist run\\status if not exist run\\watching set",
+                        "if not exist run\\watching set",
+                    ),
+                ),
+                (
+                    "a folder that keeps no open file closed",
+                    planted("2>nul (>>run\\process set \"hold=\")\n", ""),
+                ),
+            ],
+        );
+    }
+
+    /// How each look of the watching half ends: its two bounds, its second, and its way back.
+    const BOUNDS: &str = concat!(
+        "if defined hold if defined said_new if not exist run\\qemu-said.txt set /a unbegun+=1 >nul\n",
+        "if %unbegun% geq 30 echo quit& exit /b\n",
+        "if %quiet% geq 120 (echo quiet)>run\\quiet& goto asked\n",
+        "\"%system%\\ping.exe\" -n 2 127.0.0.1 >nul\n",
+        "goto its_end_again\n",
+    );
+
+    /// TASKS item 415: where this start's QEMU has no file of errors after 30 looks, no QEMU has begun. Then the watching
+    /// half leaves with no word in `run`, so that nothing is said of a QEMU that did not quit. Each look starts three
+    /// programs, and the machine's half starts none before it makes that file ([`THE_MACHINE`]), so the bound grows with
+    /// a slow computer. A look that starts fewer needs that thought again, and is refused here. It leaves so only where the
+    /// machine's half goes by this one's file: otherwise that half would start a QEMU which nobody watches.
+    fn leaves_where_no_qemu_began(script: &str) -> Result<(), String> {
+        once(script, "\nset \"unbegun=0\"\n:its_end_again\n")?;
+        let look = code_of(segment(script, "\n:its_end_again\n", "\n:asked\n")?);
+        if !look.ends_with(BOUNDS) {
+            return Err(format!("a look does not end as it must:\n{look}"));
+        }
+        let programs = look.matches("\"%system%\\").count();
+        if programs != 3 {
+            return Err(format!("a look starts {programs} programs, and not 3"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_watching_half_leaves_where_no_qemu_has_begun() {
+        holds_and_catches(
+            leaves_where_no_qemu_began,
+            &[
+                (
+                    "a half that stays",
+                    planted("if %unbegun% geq 30 echo quit& exit /b\n", ""),
+                ),
+                (
+                    "a half that leaves a QEMU which has begun",
+                    planted(
+                        "if defined said_new if not exist run\\qemu-said.txt set /a",
+                        "if defined said_new set /a",
+                    ),
+                ),
+                (
+                    "a half that leaves where the other does not go by its file",
+                    planted("if defined hold if defined said_new", "if defined said_new"),
+                ),
+                (
+                    "a count beside an earlier start's file of errors",
+                    planted(
+                        "if defined said_new if not exist run\\qemu-said.txt set /a",
+                        "if not exist run\\qemu-said.txt set /a",
+                    ),
+                ),
+                (
+                    "a count that is over at its first look",
+                    planted("set \"unbegun=0\"\n", "set \"unbegun=30\"\n"),
+                ),
+                (
+                    "a half that leaves no word for a QEMU that begins just then",
+                    planted("geq 30 echo quit& exit /b\n", "geq 30 exit /b\n"),
+                ),
+                (
+                    "a bound that comes after the quiet's",
+                    planted(
+                        "if %unbegun% geq 30 echo quit& exit /b\nif %quiet% geq 120 (echo quiet)>run\\quiet& goto asked\n",
+                        "if %quiet% geq 120 (echo quiet)>run\\quiet& goto asked\nif %unbegun% geq 30 echo quit& exit /b\n",
+                    ),
+                ),
+                (
+                    "a look that does not wait its second",
+                    planted(
+                        "\"%system%\\ping.exe\" -n 2 127.0.0.1 >nul\ngoto its_end_again\n",
+                        "goto its_end_again\n",
+                    ),
+                ),
+                (
+                    "a look that starts fewer programs",
+                    planted(
+                        FIRST_LOOK,
+                        "for %%l in (intuence-log.txt) do if %%~zl geq 9999 goto asked\n",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// The name of the watching half's word, which another one takes the place of where an earlier start's word stays.
+    const ASKED: &str = "set \"asked=asked\"\nif exist run\\asked set \"asked=asked-2\"\n";
+
+    /// TASKS item 415: a word of an earlier start that could not be removed is never read as this start's. It would take
+    /// "Stopped." away from a start that Ctrl+C ended.
+    fn an_old_word_is_never_read(script: &str) -> Result<(), String> {
+        let removed = once(script, "\ndel /f /q run\\test-disk.img ")?;
+        let named = once(script, &format!("\n{ASKED}"))?;
+        let read = once(
+            script,
+            "\nif \"%ended%\"==\"0\" if not exist run\\%asked% set \"interrupted=yes\"\n",
+        )?;
+        let written = once(script, "\n(echo asked)>run\\%asked%\n")?;
+        if !(removed < named && named < read && read < written) {
+            return Err("the word's name, its reading and its writing are out of order".into());
+        }
+        // Twice where the files are removed, and once where its name is chosen.
+        let there = code_of(script).matches("run\\asked").count();
+        if there != 3 {
+            return Err(format!("the word's file is named {there} times, and not 3"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_word_of_an_earlier_start_is_not_this_one_s() {
+        holds_and_catches(
+            an_old_word_is_never_read,
+            &[
+                (
+                    "one name whatever is left",
+                    planted("if exist run\\asked set \"asked=asked-2\"\n", ""),
+                ),
+                (
+                    "a word read by its first name",
+                    planted(
+                        "if not exist run\\%asked% set",
+                        "if not exist run\\asked set",
+                    ),
+                ),
+                (
+                    "a word written by its first name",
+                    planted("(echo asked)>run\\%asked%", "(echo asked)>run\\asked"),
+                ),
+            ],
+        );
+    }
+
     /// TASKS item 400, in the HCI Architect's words, which the owner approved on 2026-12-22: a start without a window
     /// says what Windows may ask after Ctrl+C, directly after the row that names Ctrl+C and before anything runs.
     fn says_what_windows_may_ask(script: &str) -> Result<(), String> {
-        let rows = "\n:without_a_window\necho It is running without a window, and ends when it has finished or has stopped.\necho To leave before, press Ctrl+C.\necho Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".\necho It may ask more than once. Each time, type the letter for Yes and press Enter.\n.\\start.cmd --its-end | .\\start.cmd --the-machine\n";
+        let rows = "\n:without_a_window\necho It is running without a window, and ends when it has finished or has stopped.\necho To leave before, press Ctrl+C.\necho Windows may then ask you to confirm, for example \"Terminate batch job (Y/N)?\".\necho It may ask more than once. Each time, type the letter for Yes and press Enter.\n.\\start.cmd --its-end %hold%| .\\start.cmd --the-machine\n";
         if !script.contains(rows) {
             return Err("the rows on Ctrl+C are not as they must be".into());
         }

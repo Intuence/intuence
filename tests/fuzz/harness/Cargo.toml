@@ -27,3 +27,10 @@ intuence-boot-uefi = { path = "../../../boot/uefi", features = ["test-trust-stor
 intuence-crypto = { path = "../../../security/crypto" }
 # The SPCR's parser, fed directly (TASKS item 153).
 intuence-spcr = { path = "../../../firmware/acpi/spcr" }
+# The font's reader and the filler, and the writer of made-up fonts for their seeds (TASKS item
+# 442).
+intuence-font = { path = "../../../ui/typography/font" }
+intuence-outline = { path = "../../../ui/rendering/outline" }
+made-fonts = { path = "../../made-fonts" }
+# Intuence UI's text engine, which counts its work for the target `text_engine` (TASKS item 441).
+intuence-typography = { path = "../../../ui/typography", features = ["count-work"] }

@@ -56,9 +56,23 @@ Read this at the start of a session, after [`AGENTS.md`](../../AGENTS.md). Intue
 1. **The contract** comes first. A ruling is written into it when it is given, because a session can lose its context at any time. The contract enters `TASKS.md` with the hand-over.
 2. **The hand-over** gives the branch and its tip, what changed, each gate with the commit and the place it ran on, who reviewed it, and what was not verified.
 3. **After a piece is cleared,** its branch gets no more commits, and is kept until the piece is on `main`.
-4. **The merge request** is made once for a pull request, when every check is green at its exact head. Item 430 has a shorter rule for a pull request of documents only.
+4. **The merge request** is made once for a pull request, when every check is green at its exact head. The one exception is a Mac's job that no machine took, with what waits for that job (point 9). Item 430 has a shorter rule for a pull request of documents only.
 5. **A request names every changed file under `.github/`, and any change to the merge rule's own code, and says that the asking session read it.** GitHub takes a pull request's workflow files from the pull request itself, so a change there can change the check that judges it, and no gate here stops that (TASKS item 229).
 6. **A sensitive batch is named so in its merge request:** one that touches a file allowed `unsafe`, any assembly, the system-call, IPC or capability paths, cryptography, the loader and the boot's chain of trust, speculation hardening, or the IOMMU and DMA. The Founder session chooses which of them the owner's free runs of ultrareview, the AI review in Anthropic's cloud, look at; the merge does not wait for one. Its record reads "AI review (ultrareview), started by the owner, <date>, <n> findings", and it is never called a human review (items 485 and 486).
+7. **A turn that stops is reported to the Founder session, with its fix, before the next turn starts.** For two kinds of stop, the coordinating session's own reading is enough (the Founder session, 2026-12-22, item 440):
+   - **Formatting alone,** shown by comparing the files without their white space.
+   - **Clippy alone,** when all of this holds: Clippy names the lint, and the fix is its own suggestion, applied exactly; the coordinating session has read it in place, and no printed word and no behaviour changes; it adds no `allow`; and it touches no `unsafe` block, assembly, atomic ordering, lock, or arithmetic that can wrap or overflow. The turn runs again from its start, and the Founder session gets the stop and its fix in one line.
+8. **A push that must wait for a result checks for it in its own script,** which stops unless the named result file is there (the Founder session, 2026-12-22, item 440). A branch once went out before the runs it was to wait for (TASKS item 394).
+9. **Before a change of code is merged, a session runs both Mac tests on the development Mac,** and the Founder session checks what came out (owner item 640; TASKS item 457). They are `cargo xtask reproducible-gate` and the package's start, on the merge commit that GitHub made for the pull request and that its jobs built. No merge waits for GitHub's own Macs, and no mechanism on GitHub holds this run.
+   - **One line says it,** in the pull request's text before the merge and in the merge commit's message: "Mac tests, run by a session on the development Mac (Apple M1 Max, macOS X, QEMU Y); no GitHub job shows this. GitHub's merge commit C, tree T. Images: N of N files the same as on Linux (run R). Package: started, SHA-256 S, the same as on Linux (run P); K parts not run: (the first), …, (the last). GitHub's own Mac jobs at the head: images green, package still waiting."
+   - **What didn't run is said there too.** Every line of the package's log that begins with `xtask: package-test: not run:` goes into it, each in short, and K is their number. Where nothing ran, the line says "Mac tests: not run, documents alone", and where `package.yml` didn't run, "no number from Linux to compare with".
+   - **T is the tree that the merge gives.** If only documents changed on `main` since the run, the run still counts, and the line says so. A document is what the merge rule calls one (`is_document`), asked of git over the whole difference and not by eye.
+   - **Only changes that the project's own sessions wrote run there,** every commit of them. This is checked by the commits' hashes before the run. A change that takes over somebody else's patch, or a suggestion accepted on GitHub, counts as an outside one. An outside pull request waits for GitHub's Mac or for the owner's word.
+     - **The commits:** the merge commit's parents are, in this order, `main`'s tip and the head that a session made on this Mac and pushed. The second is compared with the local branch. No author's name counts.
+     - **The tree** is computed on this Mac from these two (`git merge-tree --write-tree`), so nothing that GitHub sends decides what runs. If the merge commit has another one, the run stops and somebody looks.
+     - **A commit that a program made on GitHub** counts as an outside one too, whoever opened the pull request.
+     - **The owner's word for an outside change** is asked for only after a session has read the whole change and has told the owner what would run on the Mac.
+   - **A test that ran and failed stops everything,** there and on GitHub. The merge rule doesn't see GitHub's Mac jobs. So whoever asks for a merge looks at both at the exact head, and the line says how they stood: green, not run, or still waiting. A red one means no merge. One that was still waiting at a merge is looked at again before the next merge word is asked for. "Cancelled" with no step run is a Mac that never came, or a run that a newer one replaced; neither is green. Such a job isn't started again on a pull request; on `main` once a day at most, and if no commit of `main` has passed both jobs on GitHub for seven days, that goes to the Founder session. A release's commit is started again until both are green (`docs/ALPHA_PLAN.md`).
 
 ## 4. What is written where
 
@@ -71,6 +85,19 @@ Read this at the start of a session, after [`AGENTS.md`](../../AGENTS.md). Intue
 | A lesson about working here | §5 below |
 
 **Private notes may hold a draft, never the only copy of something another session needs.** These stay out of the repository: personal data, contact details, another person's machine, money, account limits and session identifiers. Owner item 514 makes one exception: the reviewers' names and e-mail addresses, and the crates.io publisher entries, that cargo-vet writes into `supply-chain/*/imports.lock` for the audit sets it imports. They stay in those files exactly as cargo-vet writes them, and are copied nowhere else.
+
+### Reading outside sites
+
+The Founder session's rule of 2026-12-22 (item 440), for every session and every agent that one starts. `git` and `gh` keep their own rules.
+
+1. **The site's robots rules come first, then one request at a time,** never several in one command or loop. The first refusal, notice or rate limit ends the reading of that site, and is reported in one line.
+2. **Under an honest name:** a general one that says an automated reader is asking, never a browser's, with nothing in it about the owner, the project or an address. Where a site asks automated readers for a contact, it is not read until the owner has answered. Where a site refuses a reader that names itself honestly, that is a refusal.
+3. **A refusal is never worked around:** no other network, proxy, cached copy or mirror, and no request to see whether it still stands. The IACR's ePrint archive refused on 2026-12-22, so no session contacts it.
+4. **What cannot be read is written down as not read,** and nothing is claimed from it. A paper may come from the standard itself, from its publisher's open page or from an author's own page, where that site allows it.
+
+### Signing commits
+
+Until the plan of TASKS item 410 is accepted, nobody changes a Git setting for signing, in one worktree or for the whole computer (owner item 608; TASKS item 410). How and where a key is kept goes in no public record.
 
 ## 5. Lessons
 
@@ -108,6 +135,7 @@ Each one comes from a run, a merge or a record that went wrong, or nearly did. `
 | Give copied and restored files new modification times | Cargo took a restored file for an unchanged one, and used the planted build again | TASKS items 166 and 204 |
 | A test of a wait, a retry or a race must show that it happened | Three mechanisms had passing checks and never ran, because the emulator's timing never needed them. Make the condition happen, and check that it did | The handoff, "A passing check can hide a path that never ran" |
 | Try a new timing rule on the 65- and 67-processor machines before you build on it | Two rulings made without figures from them failed correct kernels | TASKS item 66; ADR-0020 S23 |
+| Before the first compile, search every crate that uses a changed public struct or function, the build tool included | A field was added after a search of the kernel's crates alone, and the build tool's no longer compiled | TASKS item 394 |
 
 ### Records and decisions
 
@@ -116,6 +144,8 @@ Each one comes from a run, a merge or a record that went wrong, or nearly did. `
 | Follow a finding to the code that guards it before you report it | A finding said that the boot proofs write to any disk. Every write had waited on a check of the disk for 18 days | TASKS item 171 |
 | Before you ask for a decision on a specification, search its errata and the decision sheet | Nine readings found by comparing two parsers were already settled, so nothing was asked | Items 385 to 407 |
 | Correct a wrong record where it stands, with the date and what was wrong | Others may have acted on the first text, and must be able to see that it changed | Items 381 and 415 |
+| Check a sentence that others will repeat against the code, word by word, before you send it | "Loosens no bound" was sent to two sessions about a change that waives one on purpose. The first correction still missed a part | TASKS item 394 |
+| Check a "done" line against what was built, not against its plan | The alpha plan said that the kernel refuses a request. The change had made two counters wider, and refuses nothing | TASKS items 350 and 367 |
 
 ## 6. Adding a lesson
 

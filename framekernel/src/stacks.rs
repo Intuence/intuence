@@ -409,16 +409,16 @@ fn cost(com1: &mut Console, tsc_hz: u64) -> bool {
     // from taking the next round's stack; without the wait every later round ended `Busy` and
     // none was counted (0 of 16 on the 67-processor sparse machine, 2026-11-20; control K5). The
     // independent review of TASKS item 73, T73-3, corrected these words.
-    let (mut alone, mut reclaiming, mut interrupts) = (0, 0, 0);
+    let (mut alone, mut reclaiming, mut interrupts) = (0, 0u64, 0);
     for _ in 0..stack::IDLE {
         drop(GuardedStack::new(MEASURED));
         stack::trim();
         let start = rdtsc();
         let done = stack::reclaim();
-        let took = rdtsc().wrapping_sub(start);
+        let took = rdtsc().saturating_sub(start);
         if done.stacks == 1 {
             alone += 1;
-            reclaiming += took;
+            reclaiming = reclaiming.saturating_add(took);
             interrupts += done.interrupts;
         } else {
             reclaimed(tsc_hz);

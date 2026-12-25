@@ -33,6 +33,8 @@ pub const USER_END: u64 = 0x0000_8000_0000_0000;
 pub const DIRECT_MAP_WINDOW: u64 = 0xFFFF_8000_0000_0000;
 /// Size of the direct-map window.
 pub const DIRECT_MAP_WINDOW_SIZE: u64 = 0x0000_4000_0000_0000;
+/// End of the direct-map window. [`build`] maps no region past it.
+pub const DIRECT_MAP_WINDOW_END: u64 = DIRECT_MAP_WINDOW + DIRECT_MAP_WINDOW_SIZE;
 /// Granularity of the direct-map slide (H3).
 pub const DIRECT_MAP_ALIGN: u64 = 1 << 30;
 /// Start of the kernel-image window (H2): the top 2 GiB.
@@ -111,7 +113,7 @@ pub const fn stack_region_room(size: u64) -> u64 {
 /// About 2^23.95 of them (ADR-0008 Amendment 1, D3: 2^24 before the reserve).
 pub const STACK_PLACEMENTS: u64 = (STACK_WINDOW_SIZE - STACK_REGION_RESERVE) / LARGE_PAGE;
 const _: () = assert!(
-    STACK_WINDOW == DIRECT_MAP_WINDOW + DIRECT_MAP_WINDOW_SIZE
+    STACK_WINDOW == DIRECT_MAP_WINDOW_END
         && STACK_WINDOW + STACK_WINDOW_SIZE == FRAMEBUFFER_WINDOW
         && STACK_REGION_SIZE.is_multiple_of(LARGE_PAGE)
         && STACK_REGION_RESERVE.is_multiple_of(LARGE_PAGE)
@@ -513,6 +515,11 @@ pub fn map_framebuffer_as(
 }
 
 /// Builds the address space described in the module documentation.
+///
+/// # Errors
+///
+/// [`MapError::Overflow`] if an address passes 2^64, or if a region of the direct map would end
+/// past the map's window ([`DIRECT_MAP_WINDOW_END`]); any error of [`AddressSpace::map_range`].
 pub fn build(
     mem: &mut impl TableMemory,
     at: &Placement,
@@ -545,6 +552,13 @@ pub fn build(
             .direct_map_base
             .checked_add(base)
             .ok_or(MapError::Overflow)?;
+        // The whole region lies in the direct map's window: the next one is the kernel stacks'.
+        if virt
+            .checked_add(bytes)
+            .is_none_or(|end| end > DIRECT_MAP_WINDOW_END)
+        {
+            return Err(MapError::Overflow);
+        }
         let (small, large) = space.map_range(mem, virt, base, bytes, rw)?;
         stats.add(Stats {
             direct_bytes: bytes,
@@ -677,6 +691,10 @@ mod tests {
     /// TASKS item 337, condition 5: a region of the firmware's memory map whose base plus its size
     /// would pass 2^64, and a kernel-stack region whose guard page is the last page below 2^64, are
     /// refused with `Overflow` through `build`, each with a control as above.
+    ///
+    /// Since TASKS item 423 the first case is refused by the window's check, before `map_range`
+    /// sees it. `map_range`'s own check of the virtual end has its case in
+    /// `map_range_uses_large_pages_where_aligned`.
     #[test]
     fn a_memory_map_region_past_2_to_the_64_is_refused_not_a_stop() {
         let tables = pool(64);
@@ -703,6 +721,39 @@ mod tests {
             build(&mut mem, &stack, &last, &[]).err(),
             Some(MapError::Overflow)
         );
+    }
+
+    /// With the direct map at its highest place, 1 GiB below its window's end: a region that ends
+    /// at 1 GiB is mapped, and one that ends a page later is refused.
+    #[test]
+    fn the_direct_map_ends_inside_its_window() {
+        const GIB: u64 = 1 << 30;
+        let tables = pool(64);
+        let mut mem = TablePool::new(&tables, POOL_BASE);
+        let highest = Placement {
+            direct_map_base: DIRECT_MAP_WINDOW_END - DIRECT_MAP_ALIGN,
+            ..at()
+        };
+        let last = GIB - PAGE;
+        let fits = [region(last, 1, RegionKind::Usable)];
+        let (space, stats) = build(&mut mem, &highest, &fits, &[]).unwrap();
+        assert_eq!(stats.direct_bytes, PAGE);
+        assert_eq!(
+            space
+                .translate(&mem, DIRECT_MAP_WINDOW_END - PAGE)
+                .map(|t| t.phys),
+            Some(last)
+        );
+        for past in [
+            region(last, 2, RegionKind::Usable),
+            region(GIB, 1, RegionKind::Usable),
+        ] {
+            assert_eq!(
+                build(&mut mem, &highest, &[past], &[]).err(),
+                Some(MapError::Overflow),
+                "{past:x?}"
+            );
+        }
     }
 
     #[test]

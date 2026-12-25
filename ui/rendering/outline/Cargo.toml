@@ -1,0 +1,12 @@
+[package]
+name = "intuence-outline"
+description = "Fills an outline of lines and curves in shades of grey, in whole numbers (no_std, no alloc, safe; ADR-0024 T4 step 9)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

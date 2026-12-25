@@ -66,8 +66,6 @@ impl Records for Tables {
 
 /// The machine's shootdown state.
 static SHOOTDOWN: Shootdown<Tables> = Shootdown::new(Tables);
-/// TSC cycles the last completed shootdown took, for the boot report.
-pub static LAST_CYCLES: AtomicU64 = AtomicU64::new(0);
 /// Each CPU index whose processor turned on global pages.
 pub static GLOBAL_PAGES: PerCpu<AtomicBool> = PerCpu::new(
     "intuence_frame::tlb::GLOBAL_PAGES",
@@ -297,54 +295,23 @@ pub(crate) fn processors_holding(root: u64) -> u32 {
     SHOOTDOWN.processors_holding(root)
 }
 
-/// The result of a kernel request. A processor that never answers is left holding a
-/// translation of memory the caller is about to reuse, so the kernel stops.
-fn finished(outcome: Result<Completed, Stalled>, asked_at: u64) -> u64 {
+/// Flushes every TLB entry on every online processor: for changes to many pages at once, which
+/// the caller made first.
+///
+/// If a processor does not answer within about a second, the stall is returned. That processor may
+/// still reach what the caller took away, so the caller keeps it: nothing may use that memory, or
+/// those addresses, until a fresh request has completed.
+pub(crate) fn shootdown_all() -> Result<Completed, Stalled> {
+    let asked_at = rdtsc();
+    let outcome = SHOOTDOWN.shoot(&Hardware, Request::Everything, Scope::Kernel);
     note(&outcome, asked_at);
-    match outcome {
-        Ok(done) => {
-            LAST_CYCLES.store(done.ticks, Ordering::Relaxed);
-            done.ticks
-        }
-        Err(Stalled { cpu, .. }) => {
-            panic!("TLB shootdown: CPU {cpu} did not answer within a second")
-        }
-    }
-}
-
-/// Invalidates the page holding `addr` on every online processor, after the caller changed
-/// its mapping. Returns the TSC cycles it took.
-///
-/// # Panics
-///
-/// If a processor does not answer within about a second. The caller is about to reuse
-/// memory that processor may still reach, so carrying on would not be memory-safe.
-pub fn shootdown(addr: u64) -> u64 {
-    let asked_at = rdtsc();
-    finished(
-        SHOOTDOWN.shoot(&Hardware, Request::page(addr), Scope::Kernel),
-        asked_at,
-    )
-}
-
-/// Flushes every TLB entry on every online processor: for changes to many pages at once.
-///
-/// # Panics
-///
-/// As for [`shootdown`].
-pub fn shootdown_all() -> u64 {
-    let asked_at = rdtsc();
-    finished(
-        SHOOTDOWN.shoot(&Hardware, Request::Everything, Scope::Kernel),
-        asked_at,
-    )
+    outcome
 }
 
 /// Drops the translations of the `pages` pages from `base` on every online processor, after the
 /// caller took them out of the kernel's tables; more than `MAX_LISTED_PAGES` pages flush every
-/// translation. A stall is returned rather than stopping the kernel: the stack region's caller
-/// (`stack`, through `intuence_sync::slots`) then keeps the pages and what they held until a fresh
-/// request for them completes (TASKS item 73).
+/// translation. A stall is returned, as for [`shootdown_all`]: the caller keeps the pages and what
+/// they held until a fresh request for them completes (TASKS item 73).
 pub(crate) fn shootdown_kernel_pages(base: u64, pages: u64) -> Result<Completed, Stalled> {
     let request = if (1..=intuence_sync::shootdown::MAX_LISTED_PAGES).contains(&pages) {
         Request::Pages { base, pages }
@@ -354,9 +321,6 @@ pub(crate) fn shootdown_kernel_pages(base: u64, pages: u64) -> Result<Completed,
     let asked_at = rdtsc();
     let outcome = SHOOTDOWN.shoot(&Hardware, request, Scope::Kernel);
     note(&outcome, asked_at);
-    if let Ok(done) = outcome {
-        LAST_CYCLES.store(done.ticks, Ordering::Relaxed);
-    }
     outcome
 }
 

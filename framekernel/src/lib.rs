@@ -342,6 +342,9 @@ mod program_proof;
 #[cfg(target_os = "none")]
 mod sched;
 pub mod settled;
+// Only in the build whose last processor takes no interrupt during two of the proofs.
+#[cfg(intuence_silent_cpu)]
+mod silent_cpu;
 // TASKS item 163: only in the stack-overflow build, and in the host tests of its two judges.
 #[cfg(any(test, intuence_stack_overflow))]
 mod stack_overflow;

@@ -114,6 +114,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-controls"
+version = "0.0.0"
+dependencies = [
+ "intuence-keys",
+ "intuence-rendering",
+]
+
+[[package]]
 name = "intuence-core"
 version = "0.0.0"
 
@@ -137,6 +145,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-font"
+version = "0.0.0"
+dependencies = [
+ "made-fonts",
+]
+
+[[package]]
 name = "intuence-frame"
 version = "0.0.0"
 dependencies = [
@@ -155,6 +170,10 @@ version = "0.0.0"
 
 [[package]]
 name = "intuence-keys"
+version = "0.0.0"
+
+[[package]]
+name = "intuence-outline"
 version = "0.0.0"
 
 [[package]]
@@ -215,7 +234,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "intuence-typography"
+version = "0.0.0"
+
+[[package]]
 name = "intuence-version"
+version = "0.0.0"
+
+[[package]]
+name = "made-fonts"
 version = "0.0.0"
 
 [[package]]
@@ -225,6 +252,17 @@ dependencies = [
  "intuence-abi",
  "intuence-kernel-client",
  "intuence-rt",
+]
+
+[[package]]
+name = "pseudo-console"
+version = "0.0.0"
+
+[[package]]
+name = "text-tables"
+version = "0.0.0"
+dependencies = [
+ "intuence-crypto",
 ]
 
 [[package]]
@@ -322,6 +360,7 @@ dependencies = [
  "intuence-crypto",
  "intuence-test-reserved-memory",
  "intuence-version",
+ "pseudo-console",
  "vidl",
  "vnbf-format",
  "vnbf-merkle",

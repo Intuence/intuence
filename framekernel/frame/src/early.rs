@@ -203,8 +203,8 @@ impl Entry {
         ptr::eq(stored, RELOCATION_TARGET.as_ptr())
     }
 
-    /// Copies and validates the boot info, checks its kernel segment list and summarizes its
-    /// region array; then the boot steps can be taken.
+    /// Copies and validates the boot info, summarizes its region array, checks that the array names
+    /// the boot stack, and checks its kernel segment list; then the boot steps can be taken.
     pub fn read_boot_info(self) -> Result<Early, InvalidBootInfo> {
         boot::check_address(self.boot_info.addr())?;
         // SAFETY: `boot_info` is non-null and aligned (checked above) and readable (the entry
@@ -225,6 +225,7 @@ impl Entry {
         // a valid value.
         let regions = unsafe { slice::from_raw_parts(first, array.len) };
         let summary = boot::summarize(regions)?;
+        boot::check_stack_region(regions, &info)?;
         let segment_array = boot::segment_array(&info)?;
         let first = ptr::with_exposed_provenance::<KernelSegment>(phys::to_virt(
             segment_array.addr as u64,
@@ -811,12 +812,17 @@ impl Early {
             }
             // SAFETY: `USER_PROBE_PAGE` is the page this function mapped above, used by nothing
             // else, and nothing relies on it being mapped.
-            if unsafe { vm::unmap(USER_PROBE_PAGE) }.is_err() {
-                ok = false;
+            if let Err(why) = unsafe { vm::unmap(USER_PROBE_PAGE) } {
+                let _ = writeln!(
+                    com1,
+                    "intuence-kernel: cannot unmap the user probe page ({why:?}); its memory is kept"
+                );
+                // A processor may still reach it as a user page, so it is not given back.
+                return false;
             }
         }
-        // SAFETY: `frame` came from `alloc_zeroed(layout)` and is no longer mapped as a user
-        // page.
+        // SAFETY: `frame` came from `alloc_zeroed(layout)` and is not mapped as a user page: it
+        // never was, or `unmap` has returned `Ok`, so no processor reaches it as one.
         unsafe { dealloc(frame, layout) };
         ok
     }

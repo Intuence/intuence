@@ -40,13 +40,98 @@ const REFUSED: [&str; 2] = [
 ];
 /// What the terminal says of a start that the system's refused timer ended, in place of [`UNFINISHED`] (TASKS item 269).
 const REFUSED_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt, says \"APIC timer is wrong\".
+It ended before The System had finished. Its record,
+intuence-log.txt, says \"APIC timer is wrong\".
 That can happen when your computer is slow or has too much else to do.
 Close other programs and try again: each start is a new one.
-If it happens again, please keep intuence-log.txt and report it. START-HERE.txt says how.
+If it happens again, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ";
 /// How the system's line begins that says, last, that it had too little memory for its checks (TASKS item 264).
 const TOO_LITTLE: &str = "intuence-kernel: too little memory: ";
+/// What stands between that line's two figures where the system stopped before it knew what it had for its checks, and
+/// where it knew (TASKS item 424).
+const TOO_LITTLE_AT_MOST: &str = " MiB at most, and the checks need ";
+const TOO_LITTLE_FREE: &str = " MiB free as the checks began, and they need ";
+/// The rows of a start that ended with too little memory before the system knew what it had for its checks, with its
+/// record's two figures (TASKS item 424).
+fn at_most_rows(most: &str, need: &str) -> String {
+    format!(
+        "It ended before The System had finished. Its record,\n\
+         intuence-log.txt, says it had too little memory: it could use {most} MiB at most,\n\
+         where its checks need {need} MiB.\n"
+    )
+}
+/// The same where it knew.
+fn free_rows(free: &str, need: &str) -> String {
+    format!(
+        "It ended before The System had finished. Its record,\n\
+         intuence-log.txt, says it had too little memory: {free} MiB free as its checks\n\
+         began, where they need {need} MiB.\n"
+    )
+}
+/// The same where the record's line has neither form.
+const BARE_ROWS: &str = "\
+It ended before The System had finished. Its record,
+intuence-log.txt, says it had too little memory.
+";
+/// The rows after those where the start file gave the memory it came with.
+const ENOUGH_ROWS: &str = "\
+The start file gave it 512 MiB, which should be enough. Please keep
+intuence-log.txt and report it, with your QEMU's version, 9.0.4.
+START-HERE.txt says how.
+";
+/// The rows where the start file was changed to give `mib` MiB.
+fn given_rows(mib: u32) -> String {
+    format!(
+        "It was started with {mib} MiB. The start file gives it 512 MiB: start it again\n\
+         from the start file, unchanged.\n"
+    )
+}
+/// The rows of a start whose loader could not get memory, by its own line `said` (TASKS item 424).
+fn loader_memory_rows(said: &str) -> String {
+    format!(
+        "It ended before The System had started: its loader could not\n\
+         get the memory it needs. Its record, intuence-log.txt, says:\n\
+         \x20 {said}\n"
+    )
+}
+/// The two lines that the loader writes under a refusal where it stays, as `boot/uefi/src/ending.rs` has them (TASKS items
+/// 373 and 428).
+const CLOSES: [&str; 2] = [
+    "This start has stopped, for the reason above. Nothing more will happen here.",
+    "Close this window, or leave full screen. The start file then says what to do.",
+];
+/// The line that it writes there where it goes back to the firmware, with its apostrophe as a word of a shell's in single
+/// quotation marks has it: so [`writes`] and [`halts_after`] take it.
+const GOES_BACK: &str =
+    r"This start has stopped, for the reason above. The firmware'\''s own lines follow.";
+/// The rows of a start whose loader found no kernel that it can use (TASKS item 428).
+const NO_KERNEL_ROWS: &str = "\
+It ended before The System had started: its loader found no
+kernel that it can use. Unpack the ZIP file again.
+If it ends so again, please report it. START-HERE.txt says how.
+";
+/// The rows of a start that its loader ended for a reason without rows of its own, by its own line `said` (TASKS item 428).
+fn loader_refused_rows(said: &str) -> String {
+    format!(
+        "It ended before The System had started: its loader could not go\n\
+         on. Its record, intuence-log.txt, says:\n\
+         \x20 {said}\n\
+         Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\n\
+         START-HERE.txt says how.\n"
+    )
+}
+/// The rows of a start without a window in whose record nothing of the system's or its loader's had come (TASKS item 424).
+const NEVER_STARTED_ROWS: &str = "\
+It ended before The System had started: QEMU's firmware never
+started it. Nothing new came for 2 minutes, so the start file ended it.
+";
+/// The same where nothing at all had come.
+const NO_RECORD_ROWS: &str = "\
+It ended before The System had finished: it wrote no record in
+2 minutes, so the start file ended it.
+";
 /// The lines after which the system or its loader never goes on, in the kernel's and the loader's own words (TASKS
 /// item 338).
 const STOPS: Stops = Stops {
@@ -227,24 +312,33 @@ impl Tester {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        let said = fs::read_to_string(&said).expect("its words");
+        let said = String::from_utf8_lossy(&fs::read(&said).expect("its words")).into_owned();
         assert!(
             !self.machine_runs(),
             "{}: the machine was left running: {said}",
             self.shell
         );
-        assert!(!self.folder().join("run/process").exists(), "{said}");
+        for name in ["run/process", "run/machine"] {
+            assert!(!self.folder().join(name).exists(), "{name}: {said}");
+        }
         Ended {
             status: status.code(),
             said,
         }
     }
 
-    /// Whether the program in QEMU's place still runs. One that does is ended here.
-    fn machine_runs(&self) -> bool {
+    /// Whether the program in QEMU's place is still there. A signal also reaches one that is ending, or that has ended
+    /// and was not collected yet, so for a moment this can say yes to a program that no longer runs.
+    fn machine_is_there(&self) -> bool {
         let machine = fs::read_to_string(self.pid()).unwrap_or_default();
-        let runs = !machine.trim().is_empty() && signal("-0", machine.trim());
+        !machine.trim().is_empty() && signal("-0", machine.trim())
+    }
+
+    /// The same, and one that is there is ended here.
+    fn machine_runs(&self) -> bool {
+        let runs = self.machine_is_there();
         if runs {
+            let machine = fs::read_to_string(self.pid()).unwrap_or_default();
             signal("-KILL", machine.trim());
         }
         runs
@@ -253,7 +347,8 @@ impl Tester {
     /// A firmware list called `name`, `text` with `@ROOT@` for the folder of its files.
     fn has_firmware(&self, name: &str, code: &str, text: &str) {
         let files = self.root.join("firmware");
-        write(&files.join(code), b"code", 0o444);
+        // Its own name, so that a test can tell which one was copied.
+        write(&files.join(code), code.as_bytes(), 0o444);
         write(&files.join("variables.fd"), b"variables", 0o444);
         let text = text.replace("@ROOT@", files.to_str().expect("UTF-8"));
         write(&self.lists().join(name), text.as_bytes(), 0o644);
@@ -345,6 +440,7 @@ impl Tester {
             "intuence-log-before.txt",
             "run/test-disk.img",
             "run/firmware-variables.fd",
+            "run/firmware-code.fd",
             "run/qemu-said.txt",
         ] {
             let bytes = format!("an earlier start's {name}");
@@ -370,6 +466,12 @@ impl Tester {
     }
 }
 
+/// `word` in single quotes, so that a shell that reads a line gets it back whole: one of its own ends the quotes,
+/// stands behind a backslash, and begins them again.
+fn in_quotes(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
 /// A start in a terminal of its own, as a person has one: what is typed there reaches the start as input or as a
 /// signal, and what it says is what the person sees. `script` makes the terminal, which macOS and Linux have.
 struct Terminal<'a> {
@@ -389,7 +491,7 @@ impl<'a> Terminal<'a> {
         if cfg!(target_os = "macos") {
             script.args(["-q", "/dev/null"]).args(words);
         } else {
-            let quoted = words.map(|word| format!("'{}'", word.to_str().expect("UTF-8")));
+            let quoted = words.map(|word| in_quotes(word.to_str().expect("UTF-8")));
             // No shell between `script` and the start, which would get Ctrl+C too.
             let line = format!("exec {}", quoted.collect::<Vec<_>>().join(" "));
             script.args(["-q", "-e", "-c", &line, "/dev/null"]);
@@ -408,13 +510,37 @@ impl<'a> Terminal<'a> {
         }
     }
 
+    /// One with a shell between the terminal and the start, as a person has one, so that the terminal outlives the
+    /// start. Without it the terminal goes when the start ends, and takes a machine that was left running with it: a
+    /// test would then miss that machine (TASKS item 424). The shell catches what is typed and does nothing with it. It
+    /// does not ignore it, since what it starts would then ignore it too.
+    fn shelled(tester: &'a Tester, options: &[&str]) -> Self {
+        let start = tester.command(options);
+        let mut between = Command::new("/bin/sh");
+        between
+            .args([
+                "-c",
+                "trap : INT QUIT; \"$0\" \"$@\"; printf '\\nended: %s\\n' $?; read -r enter",
+            ])
+            .arg(start.get_program())
+            .args(start.get_args());
+        for (name, value) in start.get_envs() {
+            between.env(name, value.expect("a value"));
+        }
+        Self::runs(tester, &between)
+    }
+
     /// One that waits for Enter, with everything said that comes before it.
     fn waits(tester: &'a Tester, options: &[&str]) -> Self {
-        let terminal = Self::runs(tester, &tester.command(options));
+        Self::runs(tester, &tester.command(options)).asks()
+    }
+
+    /// This one, once it waits for Enter.
+    fn asks(self) -> Self {
         wait_for("the question", || {
-            terminal.said().ends_with("press Control+C.\n")
+            self.said().ends_with("press Control+C.\n")
         });
-        terminal
+        self
     }
 
     fn said(&self) -> String {
@@ -425,6 +551,17 @@ impl<'a> Terminal<'a> {
     fn types(&mut self, keys: &str) {
         let input = self.script.stdin.as_mut().expect("its input");
         input.write_all(keys.as_bytes()).expect("its input");
+    }
+
+    /// Holds Control+C down for three seconds, or until the start has ended.
+    fn holds(&mut self) {
+        for _ in 0..60 {
+            if self.said().contains("\nended: ") {
+                break;
+            }
+            self.types("\x03");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// Sends `name` to the start itself, and not to what it started.
@@ -447,6 +584,150 @@ impl<'a> Terminal<'a> {
         }
         let _ = self.script.kill();
         panic!("it did not end within 30 s: {}", self.said());
+    }
+
+    /// How the start in a terminal of [`Terminal::shelled`] ended, which must be soon, and whether its machine still
+    /// ran then. Both are looked at while the terminal is open, and only then does the shell in it get its Enter.
+    fn ends_while_open(self) -> (Ended, bool) {
+        self.ends_while_open_after(Duration::ZERO)
+    }
+
+    /// The same, where what the start ran may take `patience` to go once the start has ended. Nothing is ended in that
+    /// time: a program that was really left would otherwise be taken for one that went.
+    fn ends_while_open_after(mut self, patience: Duration) -> (Ended, bool) {
+        let ended = |said: String| {
+            let (said, status) = said.rsplit_once("\nended: ")?;
+            let status = status.strip_suffix('\n')?.parse().ok()?;
+            Some(Ended {
+                status: Some(status),
+                said: said.to_string(),
+            })
+        };
+        for _ in 0..300 {
+            if let Some(ended) = ended(self.said()) {
+                let since = Instant::now();
+                while since.elapsed() < patience && self.tester.machine_is_there() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let left = self.tester.machine_runs();
+                self.types("\n");
+                self.ends();
+                return (ended, left);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let left = self.tester.machine_runs();
+        let _ = self.script.kill();
+        panic!(
+            "{}: it did not end within 30 s, and its machine runs: {left}: {}",
+            self.tester.shell,
+            self.said()
+        );
+    }
+}
+
+/// On Linux `script` gives its words to a shell as one line. Each has to get there whole, also one with a quote in it,
+/// as [`Terminal::shelled`] has one: without that the line falls apart, and no start begins (TASKS item 424).
+#[test]
+fn a_shell_gets_each_word_in_quotes_whole() {
+    let words = [r"it's one \n word, \", "", r#"'"$0"' $? #"#];
+    let line = words.map(in_quotes).join(" ");
+    let line = format!("for word in {line}; do printf '<%s>\\n' \"$word\"; done");
+    let whole = words.map(|word| format!("<{word}>\n")).concat();
+    for shell in shells() {
+        let output = Command::new(shell).args(["-c", &line]).output();
+        let told = String::from_utf8(output.expect("a shell").stdout).expect("UTF-8");
+        assert_eq!(told, whole, "{shell}: {line}");
+    }
+}
+
+/// The ways to stop a start: Control+C, the same twice, Control+Backslash, a terminal's window that closes, and a
+/// program that ends it.
+const WAYS: [&str; 5] = ["\x03", "\x03\x03", "\x1c", "HUP", "TERM"];
+
+/// One more, for the test of it alone: Control+C held down.
+const HELD: &str = "held";
+
+/// Stops a start with `options` in the way `how`, once its machine runs, in a terminal that outlives it. Nothing may be
+/// left running, and its file of who runs from the folder must be gone.
+fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
+    stopped_after(tester, options, how, Duration::ZERO)
+}
+
+/// How long a program that a start only asked something may take to go, once that start has ended (TASKS item 455). On
+/// GitHub's Linux it was now and then still there, after Control+Backslash. That it was busy with the dump that this
+/// key asks for is a guess.
+///
+/// It is for no start that began a machine: such a start says that its machine is gone, so it has to be. And it is over
+/// long before the program of [`takes_a_minute`] ends by itself, also where the start took all of the 30 s that it has
+/// to end. So one that is really left is still there then.
+const TO_GO: Duration = Duration::from_secs(10);
+
+/// [`stopped`], where what the start ran may take `patience` to go.
+fn stopped_after(tester: &Tester, options: &[&str], how: &str, patience: Duration) -> Ended {
+    let _ = fs::remove_file(tester.pid());
+    let mut terminal = Terminal::shelled(tester, options);
+    if options.contains(&"--full-screen") {
+        terminal = terminal.asks();
+        terminal.types("\n");
+    }
+    wait_for("the machine's start", || {
+        fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n'))
+    });
+    match how {
+        "HUP" | "TERM" => terminal.gets(how),
+        HELD => terminal.holds(),
+        keys => terminal.types(keys),
+    }
+    let (ended, left) = terminal.ends_while_open_after(patience);
+    assert!(
+        !left,
+        "{}, {options:?}, {how:?}: the machine was left running {} s after the start's end: {}",
+        tester.shell,
+        patience.as_secs(),
+        ended.said
+    );
+    for name in ["run/process", "run/machine"] {
+        assert!(
+            !tester.folder().join(name).exists(),
+            "{}, {options:?}: {name}",
+            tester.shell
+        );
+    }
+    no_row_of_the_shell_s(&ended);
+    ended
+}
+
+/// Fails where a shell said on the terminal how a program behind it ended, as bash does: with the start file's name, the
+/// number of a line of it, and the words of the start (TASKS item 443).
+fn no_row_of_the_shell_s(ended: &Ended) {
+    assert!(!ended.said.contains(": line "), "{}", ended.said);
+}
+
+/// What the program in QEMU's place does in a start that somebody stops: it has `finished`; it is `slow`, and writes the
+/// last of its record only when it is asked to end, a second later; it is `early`, at its first checks; the system has
+/// stopped for a `reason` that its record says; or it has finished and is `loud`, and ends with words and an error of
+/// its own when it is asked to end.
+fn machine(tester: &Tester, how: &str) -> String {
+    let record = "printf 'a: first\\r\\nkernel: verdict: degraded: 8 of 9 proofs passed; failed: speculation controls\\r\\nkernel: RESULT: 8 of 9 checks passed. 1 FAILED, as expected here.\\r\\n' >intuence-log.txt";
+    let end = "printf 'kernel: the end\\r\\n' >>intuence-log.txt";
+    let number = format!("echo $$ >'{}'", tester.pid().display());
+    // A minute, as the others: one that a failed test leaves behind ends by itself.
+    let runs = "i=0; while [ $i -lt 600 ]; do i=$((i + 1)); sleep 0.1; done";
+    match how {
+        "finished" => format!("{record}; {end}; {number}; exec sleep 60"),
+        "slow" => format!(
+            "{record}; ends() {{ sleep 1; {end}; exit 0; }}; trap ends TERM; {number}; {runs}"
+        ),
+        "early" => format!("{record}; {number}; exec sleep 60"),
+        "reason" => {
+            let last = format!("{TOO_LITTLE}50{TOO_LITTLE_AT_MOST}104 MiB");
+            halts_after(&["a: first", NO_REGION, &last], &tester.pid())
+        }
+        "loud" => format!(
+            "{record}; {end}; ends() {{ echo 'terminating on signal 15' >&2; exit 1; }}; trap ends TERM; {number}; {runs}"
+        ),
+        other => panic!("no machine {other}"),
     }
 }
 
@@ -512,6 +793,8 @@ fn parts() -> Parts {
             late: LATE.into(),
             timer_wrong: TIMER_WRONG.into(),
             too_little: TOO_LITTLE.into(),
+            too_little_at_most: TOO_LITTLE_AT_MOST.into(),
+            too_little_free: TOO_LITTLE_FREE.into(),
             unmeasured: UNMEASURED.into(),
             unmeasured_text: UNMEASURED_ROWS.map(String::from).to_vec(),
             stops: STOPS,
@@ -592,7 +875,7 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
             "The System, Alpha 1 (1.2.3-alpha.1), a development snapshot\n",
             "  * Never use it for $(real) data.\n",
             &format!("QEMU: 9.0.4. The System was tested with {TESTED}.\n"),
-            "software processor, which is much slower",
+            "Processor: QEMU's software processor,\nwhich is much slower than your computer's own.\n",
             &format!("{ITS_RESULT}The full record is in "),
         ]);
         let given = tester.given();
@@ -600,9 +883,13 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
         assert_eq!(value(&given, "-display", ""), "none");
         assert_eq!(value(&given, "-serial", ""), "file:intuence-log.txt");
         assert_eq!(value(&given, "-cpu", ""), "max");
-        // The firmware's own file is only read, and a comma in its path is QEMU's way of writing it.
-        let code = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-        assert!(code.ends_with("/firmware/code,, 1.fd"), "{code}");
+        // QEMU gets a copy of its firmware's code, and only reads it. So it isn't told where that file lies, which can
+        // hold the person's name (TASKS item 390).
+        assert_eq!(
+            value(&given, "-drive", "if=pflash,format=raw,readonly=on,"),
+            "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd"
+        );
+        assert_eq!(tester.file("run/firmware-code.fd"), b"code, 1.fd");
         // What the machine writes is a copy, which it can write to whatever the first one's mode is.
         assert_eq!(tester.file("run/firmware-variables.fd"), b"variables");
         assert_eq!(tester.file("run/test-disk.img"), b"disk");
@@ -661,11 +948,11 @@ fn a_qemu_without_a_template_gets_the_package_s_store() {
             assert_eq!(tester.file(&name), packaged, "{name} was written to");
         }
         let given = tester.given();
-        let code_given = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-        assert!(
-            code_given.ends_with("/firmware/code,, 1.fd"),
-            "{code_given}"
+        assert_eq!(
+            value(&given, "-drive", "if=pflash,format=raw,readonly=on,"),
+            "if=pflash,format=raw,readonly=on,file=run/firmware-code.fd"
         );
+        assert_eq!(tester.file("run/firmware-code.fd"), vec![0x5A; length]);
     });
 }
 
@@ -729,15 +1016,12 @@ fn what_was_copied_is_named_and_never_by_its_path() {
             }
             let ended = tester.starts(&["--headless", "--software"]);
             assert_eq!(ended.status, Some(0), "{how}: {}", ended.said);
-            let code_given = value(
-                &tester.given(),
-                "-drive",
-                "if=pflash,format=raw,readonly=on,file=",
-            )
-            .to_string();
+            // It is that folder's firmware, and no word that QEMU is given names the folder (TASKS item 390).
+            assert_eq!(tester.file("run/firmware-code.fd"), vec![0x5A; code]);
+            let given = tester.given();
             assert!(
-                code_given.contains("/a-person/qemu/code,, 1.fd"),
-                "{code_given}"
+                !given.iter().any(|word| word.contains("a-person")),
+                "{given:?}"
             );
             let named =
                 String::from_utf8(tester.file("run/firmware-variables-from.txt")).expect("UTF-8");
@@ -764,12 +1048,12 @@ fn what_was_copied_is_named_and_never_by_its_path() {
 
 #[test]
 fn a_start_with_a_window_takes_the_one_qemu_has() {
-    let mac = "To see it fill your screen, close that window and start it again, with --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands at the sides.\nPlease do not click its green button: it does not make the page larger, and it hides the window's buttons.\n";
+    let mac = "To see it fill your screen, close that window and start it again,\nwith --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands\nat the sides.\nPlease do not click its green button: it does not make the page larger,\nand it hides the window's buttons.\n";
     let gtk =
-        "To make it larger or smaller: press Ctrl, Alt and the plus or the minus key together.";
+        "To make it larger or smaller:\npress Ctrl, Alt and the plus or the minus key together.\n";
     let back = [
-        "Your mouse pointer can leave the window, whatever its title says. If not, press Control, Option and G together.",
-        "Your mouse pointer can leave the window, whatever its title says. If not, press Ctrl, Alt and G together.",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Control, Option and G together.\n",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Ctrl, Alt and G together.\n",
     ];
     for (displays, window, size, keys) in [
         (
@@ -824,7 +1108,7 @@ node,nodeid=1,memdev=onuma1
 -numa
 dist,src=0,dst=1,val=21
 -drive
-if=pflash,format=raw,readonly=on,file=@ROOT@/firmware/code,, 1.fd
+if=pflash,format=raw,readonly=on,file=run/firmware-code.fd
 -drive
 if=pflash,format=raw,file=run/firmware-variables.fd
 -device
@@ -904,9 +1188,8 @@ fn each_start_gives_qemu_these_words_and_no_other() {
             tester.starts(options)
         };
         assert_eq!(ended.status, Some(0), "{options:?}: {}", ended.said);
-        let machine = MACHINE.replace("@ROOT@", tester.root.to_str().expect("UTF-8"));
         let expected = format!(
-            "{processor}{machine}-display\n{window}\n-monitor\nnone\n-serial\nfile:intuence-log.txt\n"
+            "{processor}{MACHINE}-display\n{window}\n-monitor\nnone\n-serial\nfile:intuence-log.txt\n"
         );
         let given = fs::read_to_string(tester.root.join("given")).expect("its words");
         assert_eq!(given, expected, "{options:?} with {displays}");
@@ -920,12 +1203,53 @@ To leave, press Command+Tab to come back to this window, and then Control+C.
 Press Enter, and it fills your screen. To stop now, press Control+C.
 ";
 const NOT_STARTED: &str = "\nStopped. The System was not started.\n";
-/// What the terminal says under its first line when a start had not finished, its window closed or its full screen
-/// stopped: who left a stuck one is asked to keep its record.
+/// How the rows begin of a start whose window is gone before a result came, and of one that its person stopped in a
+/// window: who only wanted to leave hears first that nothing is wrong (TASKS item 428).
+const CLOSED: &str = "\
+There is no result, because the window closed before it came.
+If you closed it to leave, nothing is wrong.
+";
+const LEFT: &str = "\
+Stopped.
+There is no result, because you left before it came.
+If you only wanted to leave, nothing is wrong.
+";
+/// The rest of each, and of each where nothing had come into the record.
+const CLOSED_ROWS: &str = "\
+Did it close by itself, had no new dot come for 2 minutes, or had its page
+given way to small technical lines? Then please keep intuence-log.txt, which
+says how far it came, and try again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+";
+const LEFT_ROWS: &str = "\
+Had no new dot come for 2 minutes, or had its page given way to small
+technical lines? Then please keep intuence-log.txt, which says how far it
+came, and try again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+";
+const CLOSED_UNRECORDED_ROWS: &str = "\
+It had written no record yet. If it closed by itself, or had shown nothing
+for 2 minutes, please start it again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+";
+const LEFT_UNRECORDED_ROWS: &str = "\
+It had written no record yet. If it had shown nothing for 2 minutes,
+please start it again: each start is a new one.
+If that happens again, please report it. START-HERE.txt says how.
+";
+/// The rows of a system that stopped after its checks had finished, and what to do then (TASKS item 428).
+const STOPPED_AFTER: &str = "\
+The System finished its checks, and then it stopped by itself.
+That is a fault, even if every check passed.
+What it said last is at the end of its record, intuence-log.txt.
+";
+const STOPPED_AFTER_ROWS: &str = "Please keep that file and report it. START-HERE.txt says how.\n";
+/// What the terminal says under its first line where a machine without a window ended by itself before the system had
+/// finished, and the record gives no reason.
 const UNFINISHED: &str = "\
-Did it end by itself, had no new dot come for 2 minutes, or had its page given way to small
-technical lines? Then please keep intuence-log.txt, which says how far it came, and try
-again: each start is a new one.
+Did it end by itself, had no new dot come for 2 minutes, or had its page given
+way to small technical lines? Then please keep intuence-log.txt, which says how
+far it came, and try again: each start is a new one.
 ";
 
 /// The screen hides Terminal's window, so a person has to have read how to leave. The lines come first, then the wait
@@ -1003,6 +1327,86 @@ fn a_full_screen_that_is_stopped_before_enter_leaves_everything_as_it_was() {
     });
 }
 
+/// A start that was stopped at `place`, before its machine ran, in the way `how`: 130 never comes without "Stopped."
+/// (TASKS item 428). It blames nothing that the stop itself cut short.
+fn was_not_started(tester: &Tester, ended: &Ended, place: &str, how: &str) {
+    let what = format!("{}, {place}, {how:?}: {}", tester.shell, ended.said);
+    assert_eq!(ended.status, Some(130), "{what}");
+    assert!(ended.said.ends_with(NOT_STARTED), "{what}");
+    for never in ["damaged", "which version"] {
+        assert!(!ended.said.contains(never), "{what}");
+    }
+    assert_eq!(tester.given(), [""; 0], "QEMU was started: {what}");
+    assert!(!tester.folder().join("run/process").exists(), "{what}");
+}
+
+/// A program that writes its number, as [`stopped`] waits for it, and then takes a minute.
+fn takes_a_minute(tester: &Tester) -> String {
+    let pid = tester.pid();
+    format!("#!/bin/sh\necho $$ >'{}'\nexec sleep 60\n", pid.display())
+}
+
+/// Before it has the folder for itself: its file of who runs from there is not written yet.
+#[test]
+fn a_start_that_is_stopped_while_its_files_are_checked_says_so() {
+    in_each_shell("stopped-checking", |tester| {
+        let checks = tester.qemu().with_file_name("shasum");
+        write(&checks, takes_a_minute(tester).as_bytes(), 0o755);
+        for keys in ["\x03", "\x1c"] {
+            let ended = stopped_after(tester, &["--headless"], keys, TO_GO);
+            was_not_started(tester, &ended, "the check of the files", keys);
+        }
+    });
+}
+
+/// Once it has the folder for itself. A shell acts on a signal only when the program that it waits for has ended, so the
+/// program in QEMU's place sends the two that no key sends, and then says its version.
+#[test]
+fn a_start_that_is_stopped_while_qemu_says_its_version_says_so() {
+    in_each_shell("stopped-asking", |tester| {
+        write(&tester.qemu(), takes_a_minute(tester).as_bytes(), 0o755);
+        for keys in ["\x03", "\x1c"] {
+            let ended = stopped_after(tester, &["--headless"], keys, TO_GO);
+            was_not_started(tester, &ended, "QEMU's version", keys);
+        }
+        for name in ["HUP", "TERM"] {
+            let sends = format!(
+                "#!/bin/sh\nkill -{name} \"$(cat run/process)\"\necho 'QEMU emulator version 9.0.4'\n"
+            );
+            write(&tester.qemu(), sends.as_bytes(), 0o755);
+            let ended = tester.starts(&["--headless"]);
+            was_not_started(tester, &ended, "QEMU's version", name);
+        }
+    });
+}
+
+/// The last moment before the machine, without a window, in one, and after Enter for a full screen. Each start goes on
+/// that far although the one before it was stopped there.
+#[test]
+fn a_start_that_is_stopped_right_before_its_machine_says_so() {
+    in_each_shell("stopped-last", |tester| {
+        tester.script_says_once(
+            "# The machine. Every file of it is named from this folder.\n",
+            "kill -TERM $$\n",
+        );
+        for options in [&["--headless"][..], &[], &["--full-screen"]] {
+            let mut terminal = Terminal::shelled(tester, options);
+            if options.contains(&"--full-screen") {
+                terminal = terminal.asks();
+                terminal.types("\n");
+            }
+            let (ended, left) = terminal.ends_while_open();
+            assert!(!left, "{options:?}: {}", ended.said);
+            was_not_started(
+                tester,
+                &ended,
+                &format!("right before the machine, {options:?}"),
+                "TERM",
+            );
+        }
+    });
+}
+
 /// Nobody can press Enter where the input is no terminal, whatever is in it. And where the output is none, nobody sees
 /// how to leave.
 #[test]
@@ -1050,89 +1454,313 @@ fn a_full_screen_without_a_terminal_is_refused() {
 /// program that ends the start do the same. So does Control+Backslash, which a shell keeps from what runs behind it.
 #[test]
 fn a_full_screen_that_is_stopped_ends_the_machine_and_tells_of_its_result() {
-    let pid = |tester: &Tester| tester.root.join("pid");
-    let record = "printf 'a: first\\r\\nkernel: verdict: degraded: 8 of 9 proofs passed; failed: speculation controls\\r\\nkernel: RESULT: 8 of 9 checks passed. 1 FAILED, as expected here.\\r\\n' >intuence-log.txt";
-    let end = "printf 'kernel: the end\\r\\n' >>intuence-log.txt";
     in_each_shell("stopped-after", |tester| {
-        let number = format!("echo $$ >'{}'", pid(tester).display());
-        // It has finished; it writes the last of its record only when it is asked to end, and takes a while; it is at
-        // its first checks.
-        let finished = format!("{record}; {end}; {number}; exec sleep 60");
-        let slow = format!(
-            "{record}; ends() {{ sleep 1; {end}; exit 0; }}; trap ends TERM; {number}; while :; do sleep 0.1; done"
-        );
-        let early = format!("{record}; {number}; exec sleep 60");
-        let stopped = format!("\nStopped.\n{UNFINISHED}");
-        for (machine, result) in [(&finished, true), (&slow, true), (&early, false)] {
-            for how in ["\x03", "\x03\x03", "\x1c", "HUP", "TERM"] {
-                tester.has_qemu(machine, "cocoa");
-                let _ = fs::remove_file(pid(tester));
-                let mut terminal = Terminal::waits(tester, &["--full-screen"]);
-                terminal.types("\n");
-                wait_for("the machine's start", || {
-                    fs::read_to_string(pid(tester)).is_ok_and(|pid| pid.ends_with('\n'))
-                });
-                match how {
-                    "HUP" | "TERM" => terminal.gets(how),
-                    keys => terminal.types(keys),
-                }
-                let ended = terminal.ends();
-                let machine = fs::read_to_string(pid(tester)).expect("its number");
-                let runs = signal("-0", machine.trim());
-                if runs {
-                    signal("-KILL", machine.trim());
-                }
-                assert!(
-                    !runs,
-                    "{how:?}: the machine is still running: {}",
-                    ended.said
-                );
-                assert!(!tester.folder().join("run/process").exists());
-                let told = format!(
-                    "{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n"
-                );
-                if result {
-                    assert_eq!(ended.status, Some(0), "{how:?}: {}", ended.said);
-                    assert!(ended.said.ends_with(&told), "{how:?}: {}", ended.said);
-                } else {
-                    assert_eq!(ended.status, Some(130), "{how:?}: {}", ended.said);
-                    assert!(ended.said.ends_with(&stopped), "{how:?}: {}", ended.said);
-                    assert!(
-                        !ended.said.contains("checked itself"),
-                        "{how:?}: {}",
-                        ended.said
-                    );
-                }
-            }
+        for how in WAYS {
+            tells_of_its_result(tester, &["--full-screen"], "cocoa", how);
         }
     });
 }
 
-/// Who presses Control+C once more, or Control+Backslash, while the result is read from the record, still gets it. They
-/// come from a `tail` of the test's own, which the start file uses there.
+/// That a start with `options` and QEMU's window `display`, stopped in the way `how`, tells of its result where the
+/// system had finished, or finished as it was asked to end, and says what to do with its record where it had not.
+fn tells_of_its_result(tester: &Tester, options: &[&str], display: &str, how: &str) {
+    let told = format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+    let left = format!("\n{LEFT}{LEFT_ROWS}");
+    for (does, status, rows, never) in [
+        ("finished", 0, &told, "Stopped."),
+        ("slow", 0, &told, "Stopped."),
+        ("early", 130, &left, "checked itself"),
+    ] {
+        tester.has_qemu(&machine(tester, does), display);
+        let ended = stopped(tester, options, how);
+        let case = format!("{options:?}, {display}, {how:?}, {does}: {}", ended.said);
+        assert_eq!(ended.status, Some(status), "{case}");
+        assert!(ended.said.ends_with(rows), "{case}");
+        assert!(!ended.said.contains(never), "{case}");
+    }
+}
+
+/// TASKS item 424: in a window too, Control+C in the terminal does what closing the window does, and so do the other
+/// ways to stop it, in each window that QEMU can have. Until then the start file died of it, without a row.
+#[test]
+fn a_start_in_a_window_that_is_stopped_ends_the_machine_and_tells_of_its_result() {
+    in_each_shell_at_once("window-stopped", |tester| {
+        std::thread::scope(|scope| {
+            for display in ["cocoa", "gtk", "sdl"] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("window-stopped-{display}"), tester.shell);
+                    for how in WAYS {
+                        tells_of_its_result(&tester, &[], display, how);
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// TASKS item 424: a start in a window that is stopped after the system ended for a reason says that reason, as a full
+/// screen does. And what QEMU says and returns because it was asked to end is no error of the start's.
+#[test]
+fn a_window_that_is_stopped_says_the_reason_and_never_blames_qemu() {
+    in_each_shell_at_once("window-reason", |tester| {
+        tester.has_qemu(&machine(tester, "reason"), "cocoa");
+        let ended = stopped(tester, &[], "\x03");
+        assert_eq!(ended.status, Some(130), "{}", ended.said);
+        let rows = format!("\nStopped.\n{}{ENOUGH_ROWS}", at_most_rows("50", "104"));
+        assert!(
+            ended.said.ends_with(&rows),
+            "its reason is not said: {}",
+            ended.said
+        );
+        for never in ["There is no result", "nothing is wrong"] {
+            assert!(!ended.said.contains(never), "{never}: {}", ended.said);
+        }
+
+        tester.has_qemu(&machine(tester, "loud"), "cocoa");
+        let ended = stopped(tester, &[], "\x03");
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
+        // It was asked, and said so.
+        assert_eq!(
+            tester.file("run/qemu-said.txt"),
+            b"terminating on signal 15\n"
+        );
+        let told = format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+        assert!(ended.said.ends_with(&told), "{}", ended.said);
+        for never in ["terminating", "QEMU stopped with an error", "Stopped."] {
+            assert!(!ended.said.contains(never), "{never}: {}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 424: without a window each way ends the machine too. Control+Backslash did not: the start file died of it,
+/// and QEMU, which a shell keeps it from, ran on without a parent.
+#[test]
+fn a_start_without_a_window_that_is_stopped_leaves_nothing_running() {
+    in_each_shell_at_once("headless-stopped", |tester| {
+        tester.has_qemu(&machine(tester, "early"), "none");
+        for how in WAYS {
+            let ended = stopped(tester, &["--headless"], how);
+            assert_eq!(ended.status, Some(130), "{how:?}: {}", ended.said);
+            let rows = "\nStopped.\nIt had not finished. Its record, intuence-log.txt, says how far it came.\n";
+            assert!(ended.said.ends_with(rows), "{how:?}: {}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 443: zsh is a Mac's own shell, and somebody types `zsh start.sh`. It keeps names for itself that `sh` does
+/// not. `status` is one, and a start died of it, without a window with its QEMU left running. So each kind of end is
+/// tried with zsh here. A host that has no zsh tries nothing.
+#[test]
+fn a_start_by_zsh_ends_as_any_other() {
+    const ZSH: &str = "/bin/zsh";
+    if !Path::new(ZSH).exists() {
+        println!("not tried: this host has no {ZSH}");
+        return;
+    }
+    let tester = &Tester::new("by-zsh", ZSH);
+    let told = format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+    let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
+    assert_eq!(ended.status, Some(0), "{}", ended.said);
+    assert!(ended.said.ends_with(&told), "{}", ended.said);
+
+    for how in WAYS {
+        tells_of_its_result(tester, &[], "cocoa", how);
+        tester.has_qemu(&machine(tester, "early"), "none");
+        let ended = stopped(tester, &["--headless"], how);
+        assert_eq!(ended.status, Some(130), "{how:?}: {}", ended.said);
+        ended.said_all(&["\nStopped.\nIt had not finished. "]);
+    }
+
+    tester.has_qemu("echo 'no such thing' >&2; exit 1", "cocoa");
+    for options in [&["--headless"][..], &[]] {
+        let ended = tester.starts(options);
+        assert_eq!(ended.status, Some(1), "{options:?}: {}", ended.said);
+        ended.said_all(&["\nQEMU stopped with an error. It said:\nno such thing\n"]);
+    }
+    tester
+        .starts(&["--no-such-option"])
+        .refused(&["It does not know the option \"--no-such-option\"."]);
+}
+
+/// The row of a start that made its QEMU quit, where QEMU did not act on being asked.
+const MADE_IT_QUIT: &str =
+    "\nQEMU did not quit when asked, so after 15 seconds the start file made it quit.\n";
+
+/// The rows where nobody can say that the QEMU with the number `machine` has ended.
+fn may_still_run_rows(machine: &str) -> String {
+    format!(
+        "\n\
+         QEMU may still be running: the start file could not make sure that it ended.\n\
+         If you see its window, close it. If it stays, or you see none, nothing is\n\
+         urgent: QEMU ends at the latest when you restart your computer.\n\
+         It ran as process {machine}. Another program can have that number by now, so\n\
+         do not end that process unless you know what it is.\n"
+    )
+}
+
+/// What the program in QEMU's place does where it ignores every signal that it can: `first`, its number, and a minute.
+fn deaf(tester: &Tester, first: &str) -> String {
+    format!(
+        "trap '' HUP INT QUIT TERM; {first}; echo $$ >'{}'; i=0; while [ $i -lt 60 ]; do i=$((i + 1)); sleep 1; done",
+        tester.pid().display()
+    )
+}
+
+/// TASKS item 443: a QEMU that does not act on being asked to end is made to quit, in a window, in a full screen and
+/// without a window, for each way to stop a start. Until then no key got the person out. The result still comes, if
+/// there is one.
+#[test]
+fn a_qemu_that_does_not_end_when_asked_is_made_to_quit() {
+    let finished = "printf 'a: first\\r\\nkernel: RESULT: all 84 checks passed.\\r\\nkernel: the end\\r\\n' >intuence-log.txt";
+    in_each_shell_at_once("deaf", |tester| {
+        std::thread::scope(|scope| {
+            for (name, options, display) in [
+                ("window", &[][..], "gtk"),
+                ("full", &["--full-screen"][..], "cocoa"),
+                ("none", &["--headless"][..], "none"),
+            ] {
+                for (number, how) in WAYS.into_iter().enumerate() {
+                    scope.spawn(move || {
+                        let tester = Tester::new(&format!("deaf-{name}-{number}"), tester.shell);
+                        tester.has_qemu(&deaf(&tester, ": >intuence-log.txt"), display);
+                        let ended = stopped(&tester, options, how);
+                        assert_eq!(ended.status, Some(130), "{name}, {how:?}: {}", ended.said);
+                        ended.said_all(&[&format!("{MADE_IT_QUIT}\nStopped.\n")]);
+                    });
+                }
+            }
+            for (name, options) in [("told", &[][..]), ("told-none", &["--headless"][..])] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("deaf-{name}"), tester.shell);
+                    tester.has_qemu(&deaf(&tester, finished), "gtk");
+                    // Without a window the start file asks QEMU to end by itself, once the system has finished.
+                    let ended = if name == "told" {
+                        stopped(&tester, options, "\x03")
+                    } else {
+                        tester.ends_by_itself(options, Duration::from_secs(40))
+                    };
+                    assert_eq!(ended.status, Some(0), "{name}: {}", ended.said);
+                    ended.said_all(&[MADE_IT_QUIT, "Its result:\n  all 84 checks passed.\n"]);
+                    assert!(!ended.said.contains("Stopped."), "{name}: {}", ended.said);
+                    no_row_of_the_shell_s(&ended);
+                });
+            }
+        });
+    });
+}
+
+/// TASKS item 443: where `ps` cannot say whose the number is, or shows another program, the start file ends nothing. It
+/// still ends itself after both its waits, of 25 seconds in all, says that QEMU may still run, and leaves the number for
+/// the next start.
+#[test]
+fn a_qemu_that_cannot_be_looked_at_is_left_and_the_start_still_ends() {
+    in_each_shell_at_once("deaf-unseen", |tester| {
+        std::thread::scope(|scope| {
+            for (kind, looks) in [("silent", "exit 1"), ("other", "echo 'sleep 60'")] {
+                for options in [&[][..], &["--headless"][..]] {
+                    scope.spawn(move || {
+                        let name = format!("deaf-{kind}-{}", options.len());
+                        let tester = Tester::new(&name, tester.shell);
+                        let ps = format!("#!/bin/sh\n{looks}\n");
+                        write(&tester.qemu().with_file_name("ps"), ps.as_bytes(), 0o755);
+                        let record = "printf 'a: first\\r\\n' >intuence-log.txt";
+                        tester.has_qemu(&deaf(&tester, record), "gtk");
+                        let mut start = tester
+                            .command(options)
+                            .stdout(Stdio::piped())
+                            .stderr(Stdio::piped())
+                            .spawn()
+                            .expect("a shell");
+                        wait_for("the machine's start", || {
+                            fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n'))
+                        });
+                        let machine = fs::read_to_string(tester.pid()).expect("its number");
+                        let began = Instant::now();
+                        assert!(signal("-TERM", &start.id().to_string()));
+                        while start.try_wait().expect("its end").is_none() {
+                            if began.elapsed() > Duration::from_secs(40) {
+                                let _ = start.kill();
+                                let _ = signal("-KILL", machine.trim());
+                                panic!("{name}: it did not end within 40 s");
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        let ended = Ended::new(&start.wait_with_output().expect("its words"));
+                        let runs = signal("-0", machine.trim());
+                        let kept = tester.file("run/machine");
+                        let _ = signal("-KILL", machine.trim());
+                        assert!(
+                            runs,
+                            "{name}: the start ended a program that it did not know"
+                        );
+                        assert_eq!(kept, machine.as_bytes(), "{name}");
+                        assert_eq!(ended.status, Some(130), "{name}: {}", ended.said);
+                        let rows = may_still_run_rows(machine.trim());
+                        ended.said_all(&[&format!("{rows}\nStopped.\n")]);
+                        assert!(
+                            !ended.said.contains("made it quit"),
+                            "{name}: {}",
+                            ended.said
+                        );
+                        no_row_of_the_shell_s(&ended);
+                    });
+                }
+            }
+        });
+    });
+}
+
+/// TASKS item 443: who holds Control+C down still gets the result. Each further one would end the start file's `sleep`
+/// and its `ps` too, and use up within the three seconds all the time that QEMU has to end. The program in QEMU's place
+/// takes eight seconds for that, and writes the last of its record only then.
+#[test]
+fn held_keys_do_not_use_up_the_time_that_the_machine_has_to_end() {
+    let told = &format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+    in_each_shell_at_once("held", |tester| {
+        std::thread::scope(|scope| {
+            for options in [&[][..], &["--headless"][..]] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("held-{}", options.len()), tester.shell);
+                    let slow = machine(&tester, "slow");
+                    let slower = slow.replace("{ sleep 1; ", "{ trap '' TERM; sleep 8; ");
+                    assert_ne!(slow, slower);
+                    tester.has_qemu(&slower, "gtk");
+                    let ended = stopped(&tester, options, HELD);
+                    let unsure = "QEMU may still be running";
+                    assert!(!ended.said.contains(unsure), "{options:?}: {}", ended.said);
+                    assert_eq!(ended.status, Some(0), "{options:?}: {}", ended.said);
+                    assert!(ended.said.ends_with(told), "{options:?}: {}", ended.said);
+                });
+            }
+        });
+    });
+}
+
+/// Who presses Control+C once more, or Control+Backslash, while the result is read from the record, still gets it, in a
+/// full screen and in a window. They come from an `awk` of the test's own, which the start file uses there. It sends
+/// them as a terminal does, to every program of the start and not to its shell alone: the shell would go on in any case,
+/// and the programs that read the record for it would not (TASKS item 424).
 #[test]
 fn a_second_control_c_does_not_take_the_result_away() {
     in_each_shell("twice-stopped", |tester| {
-        let pid = tester.root.join("pid");
+        let pid = tester.pid();
         let sent = tester.root.join("sent");
         let (pid_path, sent_path) = (pid.display(), sent.display());
         write(
-            &tester.qemu().with_file_name("tail"),
-            format!("#!/bin/sh\n[ ! -f '{pid_path}' ] || {{ for how in INT QUIT; do kill -$how \"$(cat run/process)\"; done; echo sent >>'{sent_path}'; }}\nexec /usr/bin/tail \"$@\"\n").as_bytes(),
+            &tester.qemu().with_file_name("awk"),
+            format!("#!/bin/sh\n[ ! -f '{pid_path}' ] || {{ echo sent >>'{sent_path}'; for how in INT QUIT; do kill -$how 0; done; }}\nexec /usr/bin/awk \"$@\"\n").as_bytes(),
             0o755,
         );
-        tester.has_qemu(&format!("echo $$ >'{pid_path}'; {FINISHES}"), "none\ncocoa");
-        let mut terminal = Terminal::waits(tester, &["--full-screen"]);
-        terminal.types("\n");
-        wait_for("the record's end", || {
-            String::from_utf8_lossy(&tester.file("intuence-log.txt")).contains(LAST_LINE)
-        });
-        terminal.types("\x03");
-        let ended = terminal.ends();
-        assert!(sent.exists(), "no second one was sent");
-        assert_eq!(ended.status, Some(0), "{}", ended.said);
-        let told = format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
-        assert!(ended.said.ends_with(&told), "{}", ended.said);
+        tester.has_qemu(&machine(tester, "finished"), "none\ncocoa");
+        for options in [&["--full-screen"][..], &[]] {
+            let _ = fs::remove_file(&sent);
+            let ended = stopped(tester, options, "\x03");
+            assert!(sent.exists(), "{options:?}: no second one was sent");
+            assert_eq!(ended.status, Some(0), "{options:?}: {}", ended.said);
+            let told =
+                format!("{ITS_RESULT}The full record is in intuence-log.txt, in this folder.\n");
+            assert!(ended.said.ends_with(&told), "{options:?}: {}", ended.said);
+        }
     });
 }
 
@@ -1148,15 +1776,15 @@ fn a_full_screen_whose_machine_ends_by_itself_is_told_of() {
             ),
             (
                 "echo early >intuence-log.txt",
-                0,
-                &format!("\nIt ended before The System had finished.\n{UNFINISHED}"),
+                1,
+                &format!("\n{CLOSED}{CLOSED_ROWS}"),
             ),
             (
                 &format!(
                     "printf 'a: first\\r\\n{}\\r\\n' >intuence-log.txt",
                     REFUSED[0]
                 ),
-                0,
+                1,
                 &format!("\n{REFUSED_ROWS}"),
             ),
         ] {
@@ -1176,9 +1804,9 @@ fn a_full_screen_whose_machine_ends_by_itself_is_told_of() {
 #[test]
 fn a_screen_that_cannot_be_filled_is_refused_before_anything_is_started() {
     let both =
-        "\nPlease leave one out: --full-screen fills the screen, and --headless has no window.\n";
-    let other = "\nPlease start this without --full-screen, which has been tried only in QEMU's own window on a Mac.\n";
-    let none = "\nThis QEMU has no window of its own. ";
+        "\nPlease leave one out: --full-screen fills the screen,\nand --headless has no window.\n";
+    let other = "\nPlease start this without --full-screen, which has been tried only in QEMU's\nown window on a Mac.\n";
+    let none = "\nThis QEMU has no window of its own.\n";
     in_each_shell("not-filled", |tester| {
         let before = tester.an_earlier_start();
         for (options, displays, words) in [
@@ -1410,7 +2038,8 @@ fn an_older_qemu_is_not_started_with_its_software_processor() {
 
 /// With a window or without one, the result is the last page's own sentence, which says whether a failure is
 /// expected, and under it stand the names of the checks that failed. The start file itself judges nothing: where
-/// the record has no such sentence, it says what the checks came to, and no more.
+/// the record has no such sentence, it says what the checks came to, and no more. Its status is 0 for the two results
+/// that ask for nothing, and 1 for any other and for none (TASKS item 428).
 #[test]
 fn the_result_is_the_last_pages_own_sentence() {
     in_each_shell("results", |tester| {
@@ -1448,6 +2077,11 @@ fn the_result_is_the_last_pages_own_sentence() {
             ),
             ("84 of 84 proofs passed", "", "84 of 84 checks passed"),
         ] {
+            let good = [
+                "all 84 checks passed.",
+                "82 of 84 checks passed. 2 FAILED, as expected here.",
+            ];
+            let status = i32::from(!good.contains(&result));
             let record = if result.is_empty() {
                 format!("{VERDICT}{verdict}")
             } else {
@@ -1458,10 +2092,12 @@ fn the_result_is_the_last_pages_own_sentence() {
             tester.has_qemu(&finishes, "gtk");
             for options in [&[][..], &["--software"], &["--headless"]] {
                 let ended = tester.starts(options);
-                assert_eq!(ended.status, Some(0), "{}", ended.said);
+                assert_eq!(ended.status, Some(status), "{}", ended.said);
                 ended.said_all(&[&format!(
                     " finished. Its result:\n  {says}\nThe full record is in "
                 )]);
+                // A window that is gone after its result has that result.
+                assert!(!ended.said.contains("There is no result"), "{}", ended.said);
             }
         }
     });
@@ -1469,7 +2105,7 @@ fn the_result_is_the_last_pages_own_sentence() {
 
 /// What a start says of a timer that came late.
 const SAYS: &str =
-    "  Your computer was probably busy or slow, so some checks took longer. That is no fault.\n";
+    "  Your computer was probably busy or slow, so some checks took longer.\n  That is no fault.\n";
 
 /// The parts that did not work have a line under the checks that failed, and a late timer is called no fault only under
 /// the two results that say that nothing is wrong: never under one that asks for a report, never under one that is cut
@@ -1544,7 +2180,9 @@ fn a_late_timer_is_no_excuse_for_what_is_to_be_reported() {
             tester.has_qemu(&finishes, "gtk");
             for options in [&[][..], &["--headless"]] {
                 let ended = tester.starts(options);
-                assert_eq!(ended.status, Some(0), "{}", ended.said);
+                // The two results under which it is no fault are the two that are good.
+                let status = i32::from(!says.ends_with(SAYS));
+                assert_eq!(ended.status, Some(status), "{}", ended.said);
                 ended.said_all(&[&format!(
                     " finished. Its result:\n{says}The full record is in "
                 )]);
@@ -1579,7 +2217,7 @@ fn the_checks_not_measured_are_named_under_the_result() {
             let finishes = format!("printf '{record}{LAST_LINE}\\r\\n' >intuence-log.txt");
             tester.has_qemu(&finishes, "gtk");
             let ended = tester.starts(&["--headless"]);
-            assert_eq!(ended.status, Some(0), "{}", ended.said);
+            assert_eq!(ended.status, Some(1), "{}", ended.said);
             ended.said_all(&[&format!(
                 " finished. Its result:\n  {result}\n  FAILED: speculation controls\n{said_parts}  NOT MEASURED: wait timing\n{rows}The full record is in "
             )]);
@@ -1593,15 +2231,15 @@ fn the_checks_not_measured_are_named_under_the_result() {
 fn a_busy_or_slow_computer_is_told_of() {
     in_each_shell("late", |tester| {
         let at_once = FINISHES.replace("; exec sleep 60", "");
-        for (runs, line, says) in [
-            (at_once.as_str(), "kernel: 50 came late (1 s)", true),
-            (&at_once, "kernel: 50 came", false),
-            ("", "kernel: 50 came late (1 s)", false),
+        for (runs, line, says, status) in [
+            (at_once.as_str(), "kernel: 50 came late (1 s)", true, 0),
+            (&at_once, "kernel: 50 came", false, 0),
+            ("", "kernel: 50 came late (1 s)", false, 1),
         ] {
             let runs = format!("{runs}\necho '{line}' >>intuence-log.txt");
             tester.has_qemu(&runs, "gtk");
             let ended = tester.starts(&[]);
-            assert_eq!(ended.status, Some(0), "{}", ended.said);
+            assert_eq!(ended.status, Some(status), "{}", ended.said);
             let after = format!("{ITS_RESULT}{SAYS}The full record is in ");
             assert_eq!(ended.said.contains(&after), says, "{}", ended.said);
             assert_eq!(ended.said.contains("probably"), says, "{}", ended.said);
@@ -1627,20 +2265,19 @@ fn a_refused_timer_is_told_of_in_place_of_the_rows_for_a_start_that_ended_early(
             for options in [&[][..], &["--headless"]] {
                 tester.has_qemu(&record(line), "gtk");
                 let ended = tester.starts(options);
-                let status = if options.is_empty() { 0 } else { 1 };
-                assert_eq!(ended.status, Some(status), "{}", ended.said);
+                assert_eq!(ended.status, Some(1), "{}", ended.said);
                 let rows = if refused {
                     format!("\n{REFUSED_ROWS}")
+                } else if options.is_empty() {
+                    format!("\n{CLOSED}{CLOSED_ROWS}")
                 } else {
                     format!("\nIt ended before The System had finished.\n{UNFINISHED}")
                 };
                 assert!(ended.said.ends_with(&rows), "{line}: {}", ended.said);
-                assert_eq!(
-                    ended.said.contains("Did it end"),
-                    !refused,
-                    "{}",
-                    ended.said
-                );
+                for words in ["small technical lines", "nothing is wrong"] {
+                    let there = ended.said.contains(words);
+                    assert_eq!(there, rows.contains(words), "{words}: {}", ended.said);
+                }
                 assert_eq!(
                     ended.said.contains("slow or has too much else to do"),
                     refused,
@@ -1755,9 +2392,7 @@ fn the_firmware_is_the_one_that_qemus_lists_put_first() {
         let used = || {
             let ended = tester.starts(&["--headless"]);
             assert_eq!(ended.status, Some(0), "{}", ended.said);
-            let given = tester.given();
-            let code = value(&given, "-drive", "if=pflash,format=raw,readonly=on,file=");
-            code.rsplit('/').next().unwrap_or_default().to_string()
+            String::from_utf8(tester.file("run/firmware-code.fd")).expect("UTF-8")
         };
         assert_eq!(used(), "1.fd");
         // The person's own lists go before QEMU's of the same name, and an empty one hides it.
@@ -1800,16 +2435,156 @@ fn a_qemu_that_fails_is_told_of_with_the_versions_tested() {
 fn a_start_that_ended_early_is_not_called_finished() {
     in_each_shell("early", |tester| {
         tester.has_qemu("echo 'kernel: result: none' >intuence-log.txt", "gtk");
-        for (options, status) in [(&["--headless"][..], 1), (&[], 0)] {
+        let ended_early = format!("\nIt ended before The System had finished.\n{UNFINISHED}");
+        let closed = format!("\n{CLOSED}{CLOSED_ROWS}");
+        for (options, rows) in [(&["--headless"][..], ended_early), (&[], closed)] {
             let ended = tester.starts(options);
-            assert_eq!(ended.status, Some(status), "{}", ended.said);
-            ended.said_all(&[
-                "It ended before The System had finished",
-                "Did it end by itself, had no new dot come for 2 minutes, or ",
-                "small\ntechnical lines?",
-                "try\nagain: each start is a new one",
-            ]);
+            assert_eq!(ended.status, Some(1), "{}", ended.said);
+            assert!(ended.said.ends_with(&rows), "{}", ended.said);
             assert!(!ended.said.contains("checked itself"), "{}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 428: a window that closed before anything came into the record, and one that its person stopped then. The
+/// rows say so and ask nobody to keep a record that has nothing in it. Where the start file gives other memory than it
+/// came with, they speak of that alone.
+#[test]
+fn a_window_that_left_no_record_says_so() {
+    in_each_shell("unrecorded", |tester| {
+        for changed in [false, true] {
+            let (closed, left) = if changed {
+                tester.script_says_once("    -m 512M \\\n", "    -m 48M \\\n");
+                (given_rows(48), given_rows(48))
+            } else {
+                (CLOSED_UNRECORDED_ROWS.into(), LEFT_UNRECORDED_ROWS.into())
+            };
+            // A record without a byte, and none at all.
+            for does in [": >intuence-log.txt", ":"] {
+                tester.has_qemu(does, "gtk");
+                let ended = tester.starts(&[]);
+                assert_eq!(ended.status, Some(1), "{does}: {}", ended.said);
+                let rows = format!("\n\n{CLOSED}{closed}");
+                assert!(ended.said.ends_with(&rows), "{does}: {}", ended.said);
+            }
+            tester.has_qemu(&writes_nothing(&tester.pid()), "gtk");
+            let ended = stopped(tester, &[], "\x03");
+            assert_eq!(ended.status, Some(130), "{}", ended.said);
+            let rows = format!("\n{LEFT}{left}");
+            assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 428, the check that the HCI Architect asked for most: "nothing is wrong" never stands where the record says
+/// why the system stopped. Each line after which the system or its loader does not go on is in the record of a window that
+/// is gone. Behind the checks' last line, the same line is a fault that came after them, and there is no result either.
+#[test]
+fn a_window_that_is_gone_says_the_record_s_reason_and_never_that_nothing_is_wrong() {
+    in_each_shell_at_once("reasons", |tester| {
+        for line in STOPS.all().into_iter().chain([TIMER_WRONG, TOO_LITTLE]) {
+            tester.has_qemu(&writes(&["a: first", line]), "gtk");
+            let ended = tester.starts(&[]);
+            assert_eq!(ended.status, Some(1), "{line}: {}", ended.said);
+            for never in ["nothing is wrong", "There is no result", "Its result:"] {
+                assert!(
+                    !ended.said.contains(never),
+                    "{line}: {never}: {}",
+                    ended.said
+                );
+            }
+        }
+        for line in STOPS.all() {
+            tester.has_qemu(&writes(&["a: first", LAST_LINE, line]), "gtk");
+            let ended = tester.starts(&[]);
+            assert_eq!(ended.status, Some(1), "{line}: {}", ended.said);
+            let rows = format!("\n\n{STOPPED_AFTER}{STOPPED_AFTER_ROWS}");
+            assert!(ended.said.ends_with(&rows), "{line}: {}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 428: a system that stopped after its checks has no result, however good the one in its record is: in a window
+/// that is gone, in one that its person stopped, and without one. The rows say neither that result nor the stop's own
+/// line, which can have what the person typed. Where the start file gives other memory, they say that in place of asking
+/// for a report.
+#[test]
+fn a_system_that_stopped_after_its_checks_has_no_result() {
+    let lines = [
+        "a: first",
+        "kernel: verdict: 84 of 84 proofs passed",
+        "kernel: RESULT: all 84 checks passed.",
+        LAST_LINE,
+        "intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:",
+        "boom",
+    ];
+    in_each_shell_at_once("after-checks", |tester| {
+        for changed in [false, true] {
+            let last = if changed {
+                tester.script_says_once("    -m 512M \\\n", "    -m 48M \\\n");
+                given_rows(48)
+            } else {
+                STOPPED_AFTER_ROWS.into()
+            };
+            let mut starts = Vec::new();
+            tester.has_qemu(&writes(&lines), "gtk");
+            starts.push(tester.starts(&[]));
+            starts.push(tester.starts(&["--headless"]));
+            tester.has_qemu(&halts_after(&lines, &tester.pid()), "gtk");
+            starts.push(stopped(tester, &[], "\x03"));
+            for ended in starts {
+                assert_eq!(ended.status, Some(1), "{}", ended.said);
+                let rows = format!("\n{STOPPED_AFTER}{last}");
+                assert!(ended.said.ends_with(&rows), "{}", ended.said);
+                for never in ["Its result:", "checks passed", "boom", "nothing is wrong"] {
+                    assert!(!ended.said.contains(never), "{never}: {}", ended.said);
+                }
+            }
+        }
+    });
+}
+
+/// TASKS item 428: the result, and each part under it, is the first line of the record that begins so, before the checks'
+/// last line. What stands after that line can be a program's in the machine, which can write a better result than the
+/// system's, or a worse one.
+#[test]
+fn what_stands_after_the_checks_last_line_is_none_of_the_result() {
+    let good = [
+        "kernel: verdict: 84 of 84 proofs passed",
+        "kernel: RESULT: all 84 checks passed.",
+    ];
+    let bad = [
+        "kernel: verdict: degraded: 83 of 84 proofs passed; failed: speculation controls",
+        "kernel: RESULT: 83 of 84 checks passed. 1 FAILED. Please report it.",
+        "kernel: did not work: disk",
+        "kernel: not measured: wait timing",
+    ];
+    let cases = [
+        (
+            [&good[..], &bad[..2], &[LAST_LINE], &bad].concat(),
+            0,
+            "  all 84 checks passed.\n",
+        ),
+        (
+            [&bad[..2], &good, &[LAST_LINE], &good].concat(),
+            1,
+            "  83 of 84 checks passed. 1 FAILED. Please report it.\n  FAILED: speculation controls\n",
+        ),
+        (
+            [&good[..1], &[LAST_LINE], &good, &bad].concat(),
+            1,
+            "  84 of 84 checks passed\n",
+        ),
+    ];
+    in_each_shell("after-last", |tester| {
+        for (lines, status, says) in &cases {
+            tester.has_qemu(&writes(lines), "gtk");
+            for options in [&[][..], &["--headless"]] {
+                let ended = tester.starts(options);
+                assert_eq!(ended.status, Some(*status), "{lines:?}: {}", ended.said);
+                let rows = format!(" finished. Its result:\n{says}The full record is in ");
+                assert!(ended.said.contains(&rows), "{lines:?}: {}", ended.said);
+            }
         }
     });
 }
@@ -1831,6 +2606,8 @@ fn signal(signal: &str, pid: &str) -> bool {
     sent.expect("kill").status.success()
 }
 
+/// The program in QEMU's place becomes `sleep` here, so nothing shows it as a QEMU, and the start file that still runs is
+/// what refuses the second start.
 #[test]
 fn a_second_start_is_refused_and_a_stopped_one_leaves_nothing_running() {
     in_each_shell("twice", |tester| {
@@ -1871,12 +2648,332 @@ fn a_second_start_is_refused_and_a_stopped_one_leaves_nothing_running() {
     });
 }
 
+/// TASKS item 443: a QEMU that ended with an error and without a word, as one does that something else ended, is said
+/// not to have told why. One that wrote an empty row has said something. And no shell adds a row of its own.
+#[test]
+fn a_qemu_that_did_not_say_why_is_told_of_as_one() {
+    in_each_shell_at_once("no-words", |tester| {
+        for options in [&["--headless"][..], &[]] {
+            for (does, says) in [
+                ("exit 1", ", and did not say why.\n"),
+                ("kill -KILL $$", ", and did not say why.\n"),
+                ("echo >&2; exit 1", ". It said:\n\n"),
+            ] {
+                tester.has_qemu(does, "gtk");
+                let ended = tester.starts(options);
+                assert_eq!(ended.status, Some(1), "{does}: {}", ended.said);
+                let rows = format!(
+                    "\nQEMU stopped with an error{says}\nThe System was tested with QEMU {TESTED}. Yours is 9.0.4.\n"
+                );
+                assert!(ended.said.ends_with(&rows), "{does}: {}", ended.said);
+                no_row_of_the_shell_s(&ended);
+            }
+        }
+    });
+}
+
+/// TASKS item 443: the two rows for a start file that was changed to give other memory come after an error of QEMU's
+/// too, which can refuse such a start. They say MiB, whichever letter stood behind the number. Where the start file
+/// cannot tell how much it gives, and where it gives what it came with, they do not come.
+#[test]
+fn a_changed_memory_is_said_in_mib_after_an_error_too() {
+    in_each_shell_at_once("given", |tester| {
+        std::thread::scope(|scope| {
+            for (gives, mib) in [
+                ("48M", Some(48)),
+                ("1G", Some(1024)),
+                ("2g", Some(2048)),
+                ("96", Some(96)),
+                ("512", None),
+                ("0", None),
+                ("lots", None),
+                ("1M5", None),
+                ("G1", None),
+            ] {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("given-{gives}"), tester.shell);
+                    tester.script_says_once("    -m 512M \\\n", &format!("    -m {gives} \\\n"));
+                    let rows = mib.map_or_else(String::new, given_rows);
+                    for options in [&["--headless"][..], &[]] {
+                        tester.has_qemu("echo 'no such memory' >&2; exit 1", "gtk");
+                        let ended = tester.starts(options);
+                        assert_eq!(ended.status, Some(1), "{gives}: {}", ended.said);
+                        let end = format!(
+                            "\nno such memory\n\nThe System was tested with QEMU {TESTED}. Yours is 9.0.4.\n{rows}"
+                        );
+                        assert!(ended.said.ends_with(&end), "{gives}: {}", ended.said);
+
+                        tester.has_qemu(&writes(&["a: first"]), "gtk");
+                        let ended = tester.starts(options);
+                        assert_eq!(ended.status, Some(1), "{gives}: {}", ended.said);
+                        assert!(ended.said.ends_with(&rows), "{gives}: {}", ended.said);
+                        let said = ended.said.contains("It was started with");
+                        assert_eq!(said, mib.is_some(), "{gives}: {}", ended.said);
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// The end of a start that found an earlier one's QEMU, `machine`, still running (TASKS item 424).
+fn still_runs_rows(machine: &str) -> String {
+    format!(
+        "\n\
+         An earlier start still runs, from this folder or from a copy of it: QEMU, as\n\
+         process {machine}.\n\
+         If you see its window, close it. If you see none, type this line here,\n\
+         and press Enter. It ends that QEMU and nothing else:\n\
+         \x20 kill {machine}\n\
+         Then start this again.\n\
+         \n\
+         The System was not started.\n"
+    )
+}
+
+/// The same where nothing can say what the process `machine` is.
+fn may_run_rows(machine: &str) -> String {
+    format!(
+        "\n\
+         An earlier start may still run, from this folder or from a copy of it, as\n\
+         process {machine}.\n\
+         The start file cannot see what that is: it may be another program of yours.\n\
+         If an earlier start's window is still open, close it, and start this again.\n\
+         If you see none, do not end that process unless you know what it is.\n\
+         You can unpack the ZIP file into a new folder and start it there.\n\
+         \n\
+         The System was not started.\n"
+    )
+}
+
+/// Kills a start with `options` once its machine runs, which goes on without it, and gives the machine's number. The
+/// program in QEMU's place stays one to its end here, a minute later, so that `ps` shows its name and its words as it
+/// does a real one's.
+fn left_behind(tester: &Tester, options: &[&str]) -> String {
+    let _ = fs::remove_file(tester.pid());
+    tester.has_qemu(
+        &format!(
+            "printf 'a: first\\r\\n' >intuence-log.txt; echo $$ >'{}'; i=0; while [ $i -lt 600 ]; do i=$((i + 1)); sleep 0.1; done",
+            tester.pid().display()
+        ),
+        "none\ncocoa",
+    );
+    let mut start = tester
+        .command(options)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("a shell");
+    wait_for("the machine's start", || {
+        fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n'))
+    });
+    start.kill().expect("a signal");
+    start.wait().expect("its end");
+    let machine = fs::read_to_string(tester.pid()).expect("its number");
+    assert!(
+        signal("-0", machine.trim()),
+        "the machine ended with its start"
+    );
+    assert_eq!(tester.file("run/machine"), machine.as_bytes());
+    machine.trim().to_string()
+}
+
+/// A second start beside `machine` is refused with exactly `rows` at its end. It starts no QEMU, changes nothing in the
+/// folder, and leaves the machine running.
+fn leaves_alone(tester: &Tester, machine: &str, rows: &str) {
+    let _ = fs::remove_file(tester.root.join("given"));
+    let before = tester.everything();
+    let ended = tester.starts(&["--headless"]);
+    ended.refused(&[]);
+    assert!(ended.said.ends_with(rows), "{}", ended.said);
+    assert!(!ended.said.contains("already running"), "{}", ended.said);
+    assert!(tester.given().is_empty(), "QEMU was started again");
+    assert!(tester.everything() == before, "the folder was changed");
+    assert!(signal("-0", machine), "the machine was ended");
+}
+
+/// TASKS item 424: a start file that was killed leaves its QEMU running, without a window and in one. The next start
+/// names that QEMU and starts none beside it, also where another program has got the old start file's number by now.
+/// Once the QEMU has ended, a start goes on, and its number is gone with it.
+#[test]
+fn a_machine_that_outlived_its_start_is_named_and_gets_no_other_beside_it() {
+    in_each_shell_at_once("outlived", |tester| {
+        for options in [&["--headless"][..], &[]] {
+            let machine = left_behind(tester, options);
+            let rows = still_runs_rows(&machine);
+            leaves_alone(tester, &machine, &rows);
+            // This test's own number, of a program that lives.
+            write(
+                &tester.folder().join("run/process"),
+                format!("{}\n", std::process::id()).as_bytes(),
+                0o644,
+            );
+            leaves_alone(tester, &machine, &rows);
+            fs::remove_file(tester.folder().join("run/process")).expect("the file");
+            // A copy of the folder that has that QEMU's number: its words are the same, so the rows speak of both.
+            let copy = Tester::new("outlived-copy", tester.shell);
+            let number = format!("{machine}\n");
+            write(&copy.folder().join("run/machine"), number.as_bytes(), 0o644);
+            leaves_alone(&copy, &machine, &rows);
+            assert!(tester.machine_runs());
+            wait_for("the machine's end", || !signal("-0", &machine));
+
+            tester.has_qemu(FINISHES, "none\ncocoa");
+            let ended = tester.starts(&["--headless"]);
+            assert_eq!(ended.status, Some(0), "{}", ended.said);
+            ended.said_all(&[ITS_RESULT]);
+            assert!(!tester.folder().join("run/machine").exists());
+        }
+        // A window's machine that ends by itself.
+        tester.has_qemu(&writes(&["a: first"]), "cocoa");
+        let ended = tester.starts(&[]);
+        assert_eq!(ended.status, Some(1), "{}", ended.said);
+        assert!(!tester.folder().join("run/machine").exists());
+    });
+}
+
+/// TASKS item 424: where `ps` cannot say what the living number is, the start is refused too, and nobody is told to end
+/// that process.
+#[test]
+fn a_process_that_cannot_be_looked_at_is_never_to_be_ended() {
+    in_each_shell_at_once("unseen", |tester| {
+        write(
+            &tester.qemu().with_file_name("ps"),
+            b"#!/bin/sh\nexit 1\n",
+            0o755,
+        );
+        let machine = left_behind(tester, &["--headless"]);
+        let rows = may_run_rows(&machine);
+        assert!(!rows.contains("kill"));
+        leaves_alone(tester, &machine, &rows);
+        assert!(tester.machine_runs());
+    });
+}
+
+/// TASKS item 424: a number in `run/machine` that is another program's by now, a person's own QEMU among them, or no
+/// process's, or no number at all, stops no start, and the start ends no such program.
+#[test]
+fn a_number_that_is_not_this_folder_s_qemu_stops_no_start() {
+    in_each_shell_at_once("stranger", |tester| {
+        let number = tester.folder().join("run/machine");
+        let goes_on = |left: &str| {
+            write(&number, left.as_bytes(), 0o644);
+            let ended = tester.starts(&["--headless"]);
+            assert_eq!(ended.status, Some(0), "{left:?}: {}", ended.said);
+            ended.said_all(&[ITS_RESULT]);
+            assert!(!number.exists(), "{left:?}");
+        };
+        let own = tester.root.join("own/qemu-system-x86_64");
+        write(
+            &own,
+            b"i=0; while [ $i -lt 600 ]; do i=$((i + 1)); sleep 0.1; done\n",
+            0o644,
+        );
+        let mut sleep = Command::new("sleep");
+        sleep.arg("60");
+        let mut own_qemu = Command::new("/bin/sh");
+        own_qemu.arg(&own).args(["-drive", "file=own.img"]);
+        for mut stranger in [sleep, own_qemu] {
+            let mut stranger = stranger.spawn().expect("a program");
+            goes_on(&format!("{}\n", stranger.id()));
+            assert!(
+                stranger.try_wait().expect("its state").is_none(),
+                "the start ended another program"
+            );
+            let _ = stranger.kill();
+            let _ = stranger.wait();
+        }
+        let mut gone = Command::new("true").spawn().expect("a program");
+        let dead = gone.id().to_string();
+        gone.wait().expect("its end");
+        for left in [
+            format!("{dead}\n").as_str(),
+            dead.as_str(),
+            "",
+            "0\n",
+            "-1\n",
+            "12 34\n",
+            "abc\n",
+            "99999999999\n",
+        ] {
+            goes_on(left);
+        }
+    });
+}
+
+/// TASKS item 424: where the machine's number cannot be written, no machine is started, and the rows speak of the folder and
+/// not of an error of QEMU's.
+#[test]
+fn a_start_that_cannot_write_its_machine_s_number_starts_none() {
+    in_each_shell("no-number", |tester| {
+        fs::create_dir_all(tester.folder().join("run/machine")).expect("a folder in its place");
+        for options in [&["--headless"][..], &[]] {
+            let ended = tester.starts(options);
+            ended.refused(&["could not be copied into run/.\nIs the disk full?\n"]);
+            assert!(!ended.said.contains("QEMU stopped"), "{}", ended.said);
+            assert!(tester.given().is_empty(), "QEMU was started");
+        }
+    });
+}
+
+/// What a start says beside an earlier start's record that could not be renamed (TASKS item 454).
+const OLD_RECORD_ROWS: &str = "
+The last start's record, intuence-log.txt, could not be renamed to
+intuence-log-before.txt. Is one of them locked, or open in another program?
+Please unlock or close it, and start this again. If that does not help,
+unpack the ZIP file into a new folder and start it there.
+
+The System was not started.
+";
+
+/// TASKS item 454: where the record of an earlier start cannot be renamed, no machine is started, and that start's result
+/// is not told as this one's. The earlier start here has finished. `mv` is a program that fails, and then one that says it
+/// has done its work and has done nothing; each says in which language it was started. Last it is the system's own, and a
+/// folder in the way makes it fail. The program in QEMU's place leaves the record as it is, as QEMU has to leave a locked
+/// one. The start without a window comes first: with nothing to stop it, it tells the old result without anybody's help.
+#[test]
+fn a_record_that_cannot_be_renamed_is_never_told_as_this_start_s() {
+    in_each_shell("old-record", |tester| {
+        tester.starts(&["--headless"]).said_all(&[ITS_RESULT]);
+        let old = tester.file("intuence-log.txt");
+        assert!(!old.is_empty());
+        tester.has_qemu("exec sleep 60", "none\ncocoa");
+        fs::remove_file(tester.root.join("given")).expect("what QEMU was given");
+        let refuses = |does: &str, mv_says: &str| {
+            for options in [&["--headless"][..], &[]] {
+                let ended = tester.starts(options);
+                let start = format!("mv does {does:?}, {options:?}: {}", ended.said);
+                assert!(
+                    !ended.said.contains(ITS_RESULT),
+                    "the old result is told: {start}"
+                );
+                assert_eq!(ended.status, Some(1), "{start}");
+                ended.said_all(&[OLD_RECORD_ROWS, mv_says]);
+                assert!(tester.given().is_empty(), "QEMU was started: {start}");
+                assert_eq!(tester.file("intuence-log.txt"), old, "{start}");
+            }
+        };
+        let mv = tester.qemu().with_file_name("mv");
+        for does in ["exit 1", "exit 0"] {
+            let text = format!("#!/bin/sh\necho \"mv in ${{LC_ALL:-no language}}\" >&2\n{does}\n");
+            write(&mv, text.as_bytes(), 0o755);
+            refuses(does, "mv in C\n");
+        }
+        fs::remove_file(&mv).expect("the program in mv's place");
+        let before = tester.folder().join("intuence-log-before.txt");
+        let in_the_way = before.join("intuence-log.txt");
+        fs::create_dir_all(&in_the_way).expect("a folder in the way");
+        fs::write(in_the_way.join("a file"), "so that it is not empty").expect("a file");
+        refuses("what the system's does", "mv: ");
+    });
+}
+
 /// The start file is asked to end in the moment after the machine's start, which a second's sleep
-/// makes long here, before it can end the machine.
+/// makes long here, before it can end the machine: without a window, in one, and in a full screen.
 #[test]
 fn a_signal_right_after_the_machine_s_start_leaves_nothing_running() {
     in_each_shell("at-once", |tester| {
-        let pid = tester.root.join("pid");
+        let pid = tester.pid();
         tester.has_qemu(
             &format!(
                 "echo $$ >'{}'; kill -TERM $PPID; exec sleep 60",
@@ -1885,21 +2982,17 @@ fn a_signal_right_after_the_machine_s_start_leaves_nothing_running() {
             "none\ncocoa",
         );
         tester.script_says("    machine=$!\n", "    machine=$!\n    sleep 1\n");
-        for filled in [false, true] {
-            let ended = if filled {
-                let mut terminal = Terminal::waits(tester, &["--full-screen"]);
+        for options in [&["--headless"][..], &[], &["--full-screen"]] {
+            let _ = fs::remove_file(&pid);
+            let mut terminal = Terminal::shelled(tester, options);
+            if options.contains(&"--full-screen") {
+                terminal = terminal.asks();
                 terminal.types("\n");
-                terminal.ends()
-            } else {
-                tester.starts(&["--headless"])
-            };
-            let machine = fs::read_to_string(&pid).expect("its number");
-            let runs = signal("-0", machine.trim());
-            if runs {
-                signal("-KILL", machine.trim());
             }
-            assert!(!runs, "{}: {}", tester.shell, ended.said);
-            assert_eq!(ended.status, Some(130), "{}", ended.said);
+            let (ended, left) = terminal.ends_while_open();
+            assert!(pid.exists(), "{options:?}: {}", ended.said);
+            assert!(!left, "{}, {options:?}: {}", tester.shell, ended.said);
+            assert_eq!(ended.status, Some(130), "{options:?}: {}", ended.said);
             ended.said_all(&["\nStopped.\n"]);
         }
     });
@@ -1922,63 +3015,402 @@ fn the_file_starts_from_any_folder() {
     ended.said_all(&["checked itself and finished"]);
 }
 
+/// What a program in QEMU's place does as a system that writes `lines` and then ends.
+fn writes(lines: &[&str]) -> String {
+    let words: String = lines.iter().map(|line| format!(" '{line}'")).collect();
+    format!("printf '%s\\r\\n'{words} >intuence-log.txt")
+}
+
 /// A start that ended with too little memory for the system's checks says so with the record's figures, in place of the
-/// rows for any start that ended early, in a window and without one. The line written as the checks begin, which a start
-/// that still passes has too, changes nothing alone. Where the start file was changed to give the machine less memory,
-/// and the manifest with it, the rows say how much it was started with (TASKS item 264).
+/// rows for any start that ended early and of those for the check or the memory map that failed for it, in a window and
+/// without one. The rows say how early it stopped: before the system knew what it had for its checks, or after (TASKS
+/// item 424). The line written as the checks begin, which a start that still passes has too, changes nothing alone.
+///
+/// Where the start file was changed to give the machine less memory, and the manifest with it, the rows say how much it
+/// was started with (TASKS item 264). Where it gave what it came with, they say that this should be enough and ask for
+/// a report: that is said for too little memory alone, and never for a memory map that the system could not use.
 #[test]
 fn too_little_memory_is_told_of_in_place_of_the_rows_for_a_start_that_ended_early() {
-    let record = |lines: &[&str]| {
-        let lines: String = lines.iter().map(|line| format!("{line}\\r\\n")).collect();
-        format!("printf '{lines}' >intuence-log.txt")
-    };
-    let early = "intuence-kernel: memory: too little for the checks: 79 MiB free as they begin, and they need 104 MiB";
-    let refused = "intuence-kernel: boot refused: memory objects failed; the kernel stops rather than run without it (ADR-0013)";
-    let last = format!("{TOO_LITTLE}79 MiB free as the checks began, and they need 104 MiB");
-    let stopped = ["a: first", early, refused, last.as_str()];
-    let rows = "It ended before The System had finished. Its record, intuence-log.txt,\n\
-        says it had too little memory: 79 MiB free as its checks began, where they need 104 MiB.\n";
+    let heap = "intuence-kernel: boot refused: kernel heap failed; the kernel stops rather than run without it (ADR-0013)";
+    let begins = "intuence-kernel: memory: too little for the checks: 79 MiB free as they begin, and they need 104 MiB";
+    let objects = "intuence-kernel: boot refused: memory objects failed; the kernel stops rather than run without it (ADR-0013)";
+    let at_most = format!("{TOO_LITTLE}50{TOO_LITTLE_AT_MOST}104 MiB");
+    let free = format!("{TOO_LITTLE}79{TOO_LITTLE_FREE}104 MiB");
+    let (at_most, free) = (at_most.as_str(), free.as_str());
+    let (map_rows, most_rows) = (unusable_rows("9.0.4"), at_most_rows("50", "104"));
+    let free_rows = free_rows("79", "104");
+    let any = format!("It ended before The System had finished.\n{UNFINISHED}");
+    let closed = format!("{CLOSED}{CLOSED_ROWS}");
+    let cases: [(&[&str], u32, String, &[&str]); 9] = [
+        (
+            &["a: first", NO_REGION, at_most],
+            512,
+            format!("{most_rows}{ENOUGH_ROWS}"),
+            &["what its loader", "Did it end"],
+        ),
+        (
+            &["a: first", NO_REGION, at_most],
+            64,
+            format!("{most_rows}{}", given_rows(64)),
+            &["what its loader", "Did it end", "report it"],
+        ),
+        (
+            &["a: first", heap, at_most],
+            512,
+            format!("{most_rows}{ENOUGH_ROWS}"),
+            &["what failed", "Did it end"],
+        ),
+        (
+            &["a: first", heap, at_most],
+            64,
+            format!("{most_rows}{}", given_rows(64)),
+            &["what failed", "Did it end", "report it"],
+        ),
+        (
+            &["a: first", begins, objects, free],
+            512,
+            format!("{free_rows}{ENOUGH_ROWS}"),
+            &["what failed", "Did it end"],
+        ),
+        (
+            &["a: first", begins, objects, free],
+            96,
+            format!("{free_rows}{}", given_rows(96)),
+            &["what failed", "Did it end", "report it"],
+        ),
+        (
+            &["a: first", NO_REGION],
+            512,
+            map_rows.clone(),
+            &[
+                "too little memory",
+                "It was started with",
+                "should be enough",
+            ],
+        ),
+        (
+            &["a: first", NO_REGION],
+            256,
+            format!("{}{}", what_happened(&map_rows), given_rows(256)),
+            &["too little memory", "should be enough", "report it"],
+        ),
+        (
+            &["a: first", begins],
+            512,
+            any.clone(),
+            &["too little memory", "should be enough"],
+        ),
+    ];
+    let memory = |mib: u32| format!("    -m {mib}M \\\n");
     in_each_shell("too-little", |tester| {
-        for options in [&[][..], &["--headless"]] {
-            let status = if options.is_empty() { 0 } else { 1 };
-            tester.has_qemu(&record(&stopped), "gtk");
-            let ended = tester.starts(options);
-            assert_eq!(ended.status, Some(status), "{}", ended.said);
-            assert!(ended.said.ends_with(&format!("\n{rows}")), "{}", ended.said);
-            assert!(!ended.said.contains("Did it end"), "{}", ended.said);
-            tester.has_qemu(&record(&["a: first", early]), "gtk");
-            let ended = tester.starts(options);
-            let unfinished = format!("\nIt ended before The System had finished.\n{UNFINISHED}");
-            assert!(ended.said.ends_with(&unfinished), "{}", ended.said);
+        for (lines, mib, rows, never) in &cases {
+            if *mib != 512 {
+                tester.script_says_once(&memory(512), &memory(*mib));
+            }
+            tester.has_qemu(&writes(lines), "gtk");
+            for options in [&[][..], &["--headless"]] {
+                // Without a reason in the record, a window that is gone has rows of its own.
+                let gone = options.is_empty() && *rows == any;
+                let rows = if gone { &closed } else { rows };
+                let ended = tester.starts(options);
+                let case = format!("{lines:?}, {mib} MiB, {options:?}: {}", ended.said);
+                assert_eq!(ended.status, Some(1), "{case}");
+                assert!(ended.said.ends_with(&format!("\n{rows}")), "{case}");
+                assert_eq!(ended.said.contains("nothing is wrong"), gone, "{case}");
+                for never in *never {
+                    assert!(!ended.said.contains(never), "{never}: {case}");
+                }
+                let words = tester.given();
+                assert_eq!(value(&words, "-m", ""), format!("{mib}M"), "{words:?}");
+            }
+            if *mib != 512 {
+                tester.script_says_once(&memory(*mib), &memory(512));
+            }
         }
-        let script = tester.folder().join("start.sh");
-        let manifest = tester.folder().join("MANIFEST.txt");
-        let good = fs::read(&script).expect("the script");
-        let listed = fs::read_to_string(&manifest).expect("the manifest");
-        let text = String::from_utf8(good.clone()).unwrap();
-        // The memory's line, in exactly one place (TASKS item 338).
-        assert_eq!(
-            text.matches("    -m 512M \\\n").count(),
-            1,
-            "the script's memory"
-        );
-        let less = text.replace("    -m 512M \\\n", "    -m 96M \\\n");
-        let relisted = listed.replace(&manifest::sha256(&good), &manifest::sha256(less.as_bytes()));
-        assert_ne!(relisted, listed, "the script's line in the manifest");
-        write(&script, less.as_bytes(), 0o755);
-        fs::write(&manifest, &relisted).expect("the manifest");
-        tester.has_qemu(&record(&stopped), "gtk");
+        // A start file whose own memory was taken out says neither how much it gave nor that it was enough.
+        tester.script_says_once(&memory(512), "");
+        tester.has_qemu(&writes(&["a: first", NO_REGION, at_most]), "gtk");
         let ended = tester.starts(&["--headless"]);
-        let given = "It was started with 96 MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.\n";
+        let rows = format!("\n{most_rows}");
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+    });
+}
+
+/// TASKS item 424: the figures come from the record's first line on too little memory, and only where that line is one
+/// that the system writes: each figure of 1 to 4 digits, and the second with its unit. Any other line is said without
+/// figures, and never with one that is cut, missing or taken from a later line.
+#[test]
+fn the_figures_of_too_little_memory_are_the_first_line_s_and_only_where_it_is_whole() {
+    let at_most = |most: &str, need: &str| format!("{most}{TOO_LITTLE_AT_MOST}{need}");
+    let whole = at_most("50", "104 MiB");
+    let bare = BARE_ROWS.to_string();
+    let cases = [
+        (at_most("9999", "9999 MiB"), at_most_rows("9999", "9999")),
+        (
+            format!("9999{TOO_LITTLE_FREE}9999 MiB"),
+            free_rows("9999", "9999"),
+        ),
+        (at_most("0", "104 MiB"), at_most_rows("0", "104")),
+        (at_most("12345", "104 MiB"), bare.clone()),
+        (at_most("50", "10400 MiB"), bare.clone()),
+        (at_most("", "104 MiB"), bare.clone()),
+        // A letter, and no digit.
+        (at_most("5O", "104 MiB"), bare.clone()),
+        (at_most("50", "104 KiB"), bare.clone()),
+        ("50 MiB here, 104 MiB there".into(), bare.clone()),
+        (
+            format!("50 MiB here, 104 MiB there\\r\\n{TOO_LITTLE}{whole}"),
+            bare,
+        ),
+        (format!("{whole}; more"), at_most_rows("50", "104")),
+    ];
+    in_each_shell("figures", |tester| {
+        for (rest, rows) in &cases {
+            let lines = format!("a: first\\r\\n{NO_REGION}\\r\\n{TOO_LITTLE}{rest}\\r\\n");
+            tester.has_qemu(&format!("printf '{lines}' >intuence-log.txt"), "none");
+            let ended = tester.starts(&["--headless"]);
+            assert_eq!(ended.status, Some(1), "{rest}: {}", ended.said);
+            let rows = format!("\n{rows}{ENOUGH_ROWS}");
+            assert!(ended.said.ends_with(&rows), "{rest}: {}", ended.said);
+            assert!(!ended.said.contains("what its loader"), "{}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 424: a start without a window whose loader could not get memory says so with the loader's own line, in place
+/// of the rows for a record that went quiet. Only a line of the loader's that says it ended the start is one: a file that
+/// could not be read for another reason is none, and neither is the line after which the loader goes on, though it can hold
+/// the firmware's same word. A record with nothing at all has rows of its own. The loader's closing line stands under the
+/// lines on memory too, and they still have the rows on memory (TASKS item 428).
+#[test]
+fn a_loader_without_memory_is_told_of_by_its_own_line_and_no_other() {
+    let read = r"cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_OUT_OF_RESOURCES";
+    let not_found = r"intuence-boot: cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_NOT_FOUND";
+    let goes_on = "intuence-boot: no program: EFI_OUT_OF_RESOURCES: no memory for its page hashes: cannot allocate 1 pages";
+    let quiet = |last: &str| {
+        format!(
+            "It ended before The System had finished: nothing new came in its\n\
+             record, intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+             The last line it wrote there was:\n\
+             \x20 {last}\n\
+             Please keep intuence-log.txt, which says how far it came, and try again:\n\
+             each start is a new one.\n\
+             If it happens again, please report it. START-HERE.txt says how.\n"
+        )
+    };
+    let loader = |said: &str| format!("{}{ENOUGH_ROWS}", loader_memory_rows(said));
+    let long = format!("cannot allocate {} pages for the kernel", "1".repeat(80));
+    let cases: Vec<(&str, Vec<String>, String)> = vec![
+        (
+            "pages",
+            vec![
+                "intuence-boot: cannot allocate 1738 pages for the kernel".into(),
+                CLOSES[0].into(),
+            ],
+            loader("cannot allocate 1738 pages for the kernel"),
+        ),
+        (
+            "read",
+            vec![format!("intuence-boot: {read}"), CLOSES[0].into()],
+            loader(read),
+        ),
+        (
+            "long",
+            vec![format!("intuence-boot: {long}"), CLOSES[0].into()],
+            loader(&format!("{}...", &long[..FAULT_WIDTH - 3])),
+        ),
+        ("not-found", vec![not_found.into()], quiet(not_found)),
+        (
+            "goes-on",
+            vec![goes_on.into()],
+            quiet(&format!("{}...", &goes_on[..FAULT_WIDTH - 3])),
+        ),
+    ];
+    in_each_shell_at_once("loader-memory", |tester| {
+        std::thread::scope(|scope| {
+            for (name, lines, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("loader-{name}"), tester.shell);
+                    tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+                    let mut all = vec!["BdsDxe: loading Boot0001", "intuence-boot: firmware"];
+                    all.extend(lines.iter().map(String::as_str));
+                    all.push("BdsDxe: failed to start Boot0001");
+                    tester.has_qemu(&halts_after(&all, &tester.pid()), "none");
+                    let ended = tester
+                        .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+                    assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
+                    let rows = format!("\n\n{rows}");
+                    assert!(ended.said.ends_with(&rows), "{name}: {}", ended.said);
+                });
+            }
+        });
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        tester.has_qemu(&writes_nothing(&tester.pid()), "none");
+        let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+        assert_eq!(ended.status, Some(1), "{}", ended.said);
+        let rows = format!(
+            "\n\n{NO_RECORD_ROWS}\
+             Please try again: each start is a new one.\n\
+             If it happens again, please report it, with your QEMU's version, 9.0.4.\n\
+             START-HERE.txt says how.\n"
+        );
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        // A start whose record has such a line of the loader's, and which finished, gives its result alone.
+        tester.has_qemu(&FINISHES.replace("a: first", goes_on), "none");
+        let ended = tester.starts(&["--headless"]);
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
+        ended.said_all(&[ITS_RESULT]);
         assert!(
-            ended.said.ends_with(&format!("\n{rows}{given}")),
+            !ended.said.contains("its loader could not"),
             "{}",
             ended.said
         );
-        let words = tester.given();
-        assert_eq!(value(&words, "-m", ""), "96M", "{words:?}");
-        write(&script, &good, 0o755);
-        fs::write(&manifest, listed).expect("the manifest");
+    });
+}
+
+/// TASKS item 424: where the start file was changed to give other memory, every ending without a result says what
+/// happened, and then only how much it was started with and to start it again unchanged. Nobody is asked to report a
+/// package that was changed, or to try anything else. A start with a result is told of as any other.
+#[test]
+fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
+    let line = |text: &str| text.to_string();
+    let cases: Vec<(&str, Vec<String>, String)> = vec![
+        ("nothing", vec![], NO_RECORD_ROWS.into()),
+        (
+            "firmware",
+            vec![line("BdsDxe: failed to load Boot0002: Not Found")],
+            NEVER_STARTED_ROWS.into(),
+        ),
+        (
+            "quiet",
+            vec![line("intuence-kernel: begins: memory objects")],
+            line(
+                "It ended before The System had finished: nothing new came in its\nrecord, intuence-log.txt, for 2 minutes, so the start file ended it.\nThe last line it wrote there was:\n  intuence-kernel: begins: memory objects\n",
+            ),
+        ),
+        (
+            "loader-memory",
+            vec![line(
+                "intuence-boot: cannot allocate 1738 pages for the kernel",
+            )],
+            loader_memory_rows("cannot allocate 1738 pages for the kernel"),
+        ),
+        (
+            "timer",
+            vec![
+                line(REFUSED[0]),
+                line(
+                    "intuence-kernel: boot refused: APIC timer failed; the kernel stops rather than run without it (ADR-0013)",
+                ),
+            ],
+            line(
+                "It ended before The System had finished. Its record,\nintuence-log.txt, says \"APIC timer is wrong\".\nThat can happen when your computer is slow or has too much else to do.\n",
+            ),
+        ),
+        ("below", vec![line(BELOW)], BELOW_ROWS.into()),
+        (
+            "unisolated",
+            vec![line(UNISOLATED)],
+            what_happened(UNISOLATED_ROWS),
+        ),
+        (
+            "panic",
+            vec![
+                line("intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:"),
+                line("boom"),
+            ],
+            what_happened(&fault_rows("panic: boom (at framekernel/src/x.rs:10:5)")),
+        ),
+        (
+            "halted",
+            vec![line(BOOT_FLOW)],
+            what_happened(&fault_rows("the kernel did not start on the boot flow")),
+        ),
+        (
+            "map",
+            vec![line(NO_REGION)],
+            what_happened(&unusable_rows("9.0.4")),
+        ),
+        (
+            "rejected",
+            vec![line("intuence-boot: kernel rejected: bad signature")],
+            line(
+                "It ended before The System had started: its loader found no\nkernel that it can use.\n",
+            ),
+        ),
+        (
+            "loader-refused",
+            vec![
+                line("intuence-boot: cannot place the kernel"),
+                line(CLOSES[0]),
+            ],
+            what_happened(&loader_refused_rows("cannot place the kernel")),
+        ),
+        (
+            "loader-panic",
+            vec![
+                line("intuence-boot: panic: panicked at boot/uefi/src/main.rs:1:2:"),
+                line("boom"),
+            ],
+            line(
+                "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\n",
+            ),
+        ),
+    ];
+    let changed = |tester: &Tester| {
+        tester.script_says_once("    -m 512M \\\n", "    -m 48M \\\n");
+    };
+    in_each_shell_at_once("changed", |tester| {
+        std::thread::scope(|scope| {
+            for (name, lines, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("changed-{name}"), tester.shell);
+                    tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+                    changed(&tester);
+                    let lines: String = lines
+                        .iter()
+                        .map(|line| format!("printf '%s\\r\\n' '{line}'; "))
+                        .collect();
+                    let machine = format!(
+                        "{{ :; {lines}}} >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+                        tester.pid().display()
+                    );
+                    tester.has_qemu(&machine, "none");
+                    let ended = tester
+                        .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+                    assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
+                    let end = format!("\n\n{rows}{}", given_rows(48));
+                    assert!(ended.said.ends_with(&end), "{name}: {}", ended.said);
+                    for never in ["report it", "Please", "Unpack", "--software"] {
+                        assert!(!rows.contains(never), "{name}: {never}: {rows}");
+                    }
+                });
+            }
+        });
+        // A window that closed, a machine that ended by itself without one, and Control and C in a window.
+        changed(tester);
+        tester.has_qemu(&writes(&["a: first"]), "gtk");
+        let early = "It ended before The System had finished.\n";
+        for (options, says) in [(&[][..], CLOSED), (&["--headless"], early)] {
+            let ended = tester.starts(options);
+            assert_eq!(ended.status, Some(1), "{}", ended.said);
+            let rows = format!("\n\n{says}{}", given_rows(48));
+            assert!(ended.said.ends_with(&rows), "{options:?}: {}", ended.said);
+        }
+        tester.has_qemu(&machine(tester, "early"), "gtk");
+        let ended = stopped(tester, &[], "\x03");
+        let rows = format!("\n{LEFT}{}", given_rows(48));
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        // With a result, nothing of it is said.
+        tester.has_qemu(FINISHES, "none");
+        let ended = tester.starts(&["--headless"]);
+        assert_eq!(ended.status, Some(0), "{}", ended.said);
+        ended.said_all(&[ITS_RESULT]);
+        assert!(
+            !ended.said.contains("It was started with"),
+            "{}",
+            ended.said
+        );
     });
 }
 
@@ -1988,6 +3420,14 @@ fn halts_after(lines: &[&str], pid: &Path) -> String {
     let words: String = lines.iter().map(|line| format!(" '{line}'")).collect();
     format!(
         "printf '%s\\r\\n'{words} >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+        pid.display()
+    )
+}
+
+/// The same, of a machine into whose record nothing ever comes.
+fn writes_nothing(pid: &Path) -> String {
+    format!(
+        ": >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
         pid.display()
     )
 }
@@ -2008,8 +3448,9 @@ const BELOW: &str = "intuence-kernel: this CPU is below the x86-64-v3 baseline I
 const LOADER_BELOW: &str = "intuence-boot: this processor is below the x86-64-v3 baseline Intuence Operating System requires; missing: AVX2 FMA; the kernel is not started";
 /// Their rows, the same for each, before the ones for the processor it was given.
 const BELOW_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt,
-says the processor it was given lacks what The System needs: AVX2 FMA.
+It ended before The System had finished. Its record,
+intuence-log.txt, says the processor it was given lacks what
+The System needs: AVX2 FMA.
 ";
 /// The system's stop where it cannot keep itself from user pages, as the kernel writes it (TASKS item 374).
 const UNISOLATED: &str =
@@ -2023,18 +3464,21 @@ fn incomplete(smep: bool, smap: bool) -> String {
 /// The rows for QEMU's software processor where it lacks `lacks`, each name after a space (TASKS item 374).
 fn lacking_rows(lacks: &str) -> String {
     format!(
-        "It ended before The System had finished. Its record, intuence-log.txt,\n\
-         says the processor it was given lacks what The System needs:{lacks}.\n\
-         It was given QEMU's software processor, which should have all that The System\n\
-         needs. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\n\
-         START-HERE.txt says how.\n"
+        "It ended before The System had finished. Its record,\n\
+         intuence-log.txt, says the processor it was given lacks what\n\
+         The System needs:{lacks}.\n\
+         It was given QEMU's software processor, which should have all that\n\
+         The System needs. Please keep intuence-log.txt and report it,\n\
+         with your QEMU's version, 9.0.4. START-HERE.txt says how.\n"
     )
 }
 /// The rows for user isolation that failed where the processor has what it needs (TASKS item 374).
 const UNISOLATED_ROWS: &str = "\
-It ended before The System had finished. Its record, intuence-log.txt,
-says what failed that it cannot go on without: user isolation. So it stopped.
-Please keep intuence-log.txt and report it. START-HERE.txt says how.
+It ended before The System had finished. Its record,
+intuence-log.txt, says what failed that it cannot go on without:
+user isolation.
+So it stopped. Please keep intuence-log.txt and report it.
+START-HERE.txt says how.
 ";
 /// A memory map that the system could not use, as the kernel writes it.
 const NO_REGION: &str =
@@ -2046,14 +3490,20 @@ fn unusable_rows(version: &str) -> String {
         "no usable region can hold the 1234-page frame bitmap and table pool",
     )
 }
+/// `rows` up to what to do, which begins with "Please keep" on a row of its own or behind a sentence.
+fn what_happened(rows: &str) -> String {
+    let (before, _) = rows.split_once("Please keep").expect("what to do");
+    format!("{}\n", before.trim_end())
+}
 /// The rows of a start that ended on a line of [`Stops::unusable`] that the row says as `said`, with this QEMU's
 /// `version`.
 fn unusable_rows_saying(version: &str, said: &str) -> String {
     format!(
-        "It ended before The System had finished: it could not use what its loader\n\
-         handed it. Its record, intuence-log.txt, says:\n\
+        "It ended before The System had finished: it could not use\n\
+         what its loader handed it. Its record, intuence-log.txt, says:\n\
          \x20 {said}\n\
-         Please keep intuence-log.txt and report it, with your QEMU's version, {version}. START-HERE.txt says how.\n"
+         Please keep intuence-log.txt and report it, with your QEMU's version, {version}.\n\
+         START-HERE.txt says how.\n"
     )
 }
 /// The kernel's line where it did not start on its boot flow, as `framekernel/src/kernel.rs` writes it (TASKS item
@@ -2065,8 +3515,8 @@ const RELOCATIONS: &str = "intuence-kernel: invalid image: relocations not appli
 /// The rows that a fault of the system's own brings, around what it said.
 fn fault_rows(said: &str) -> String {
     format!(
-        "It ended before The System had finished: it stopped on an error in its own\n\
-         code. Its record, intuence-log.txt, says:\n\
+        "It ended before The System had finished: it stopped on an error\n\
+         in its own code. Its record, intuence-log.txt, says:\n\
          \x20 {said}\n\
          Please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
     )
@@ -2078,7 +3528,8 @@ fn fault_rows(said: &str) -> String {
 #[test]
 fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why() {
     let refused = "intuence-kernel: boot refused: kernel heap, TLB shootdown failed; the kernel stops rather than run without them (ADR-0013)";
-    let memory = format!("{TOO_LITTLE}79 MiB free as the checks began, and they need 104 MiB");
+    let at_most = format!("{TOO_LITTLE}50{TOO_LITTLE_AT_MOST}104 MiB");
+    let memory = format!("{TOO_LITTLE}79{TOO_LITTLE_FREE}104 MiB");
     let timer = "intuence-kernel: boot refused: APIC timer failed; the kernel stops rather than run without it (ADR-0013)";
     let breakpoint =
         "intuence-kernel: exception 3 (#BP breakpoint) at rip image +0x1f20, error code 0x0";
@@ -2092,16 +3543,17 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
     );
     let violated =
         "intuence-kernel: page protection violated: a user page read from the kernel: Read";
+    let long = format!("intuence-boot: cannot place {}", "1".repeat(80));
     let cases: Vec<(&str, Vec<&str>, String)> = vec![
         (
             "below",
             vec!["a: first", BELOW],
-            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+            lacking_rows(" AVX2 FMA"),
         ),
         (
             "loader-below",
             vec!["intuence-boot: firmware", LOADER_BELOW, "BdsDxe: failed to start Boot0001"],
-            format!("{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n"),
+            lacking_rows(" AVX2 FMA"),
         ),
         // TASKS item 374: the processor's rows, naming what the line before the stop names as false.
         ("no-smap", vec!["a: first", no_smap.as_str(), UNISOLATED], lacking_rows(" SMAP")),
@@ -2115,12 +3567,18 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
         (
             "refused",
             vec!["a: first", refused],
-            "It ended before The System had finished. Its record, intuence-log.txt,\nsays what failed that it cannot go on without: kernel heap, TLB shootdown. So it stopped.\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+            UNISOLATED_ROWS.replace("user isolation", "kernel heap, TLB shootdown"),
         ),
         (
             "memory",
             vec!["a: first", "intuence-kernel: boot refused: memory objects failed; the kernel stops rather than run without it (ADR-0013)", memory.as_str()],
-            "It ended before The System had finished. Its record, intuence-log.txt,\nsays it had too little memory: 79 MiB free as its checks began, where they need 104 MiB.\n".into(),
+            format!("{}{ENOUGH_ROWS}", free_rows("79", "104")),
+        ),
+        // TASKS item 424: too little memory that the system met before its checks, at the memory map.
+        (
+            "memory-early",
+            vec!["a: first", NO_REGION, at_most.as_str()],
+            format!("{}{ENOUGH_ROWS}", at_most_rows("50", "104")),
         ),
         (
             "timer",
@@ -2167,7 +3625,46 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 "intuence-boot: panic: panicked at boot/uefi/src/main.rs:1:2:",
                 "boom",
             ],
-            "It ended before The System had started: its loader stopped on an error in its own\ncode. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+            "It ended before The System had started: its loader stopped on an\nerror in its own code. Its record, intuence-log.txt, says:\n  panic: boom (at boot/uefi/src/main.rs:1:2)\nPlease keep intuence-log.txt and report it. START-HERE.txt says how.\n".into(),
+        ),
+        // TASKS item 428: every other refusal of the loader's has its closing line under it, and ends by that. A processor
+        // without NX has the processor's rows, and a kernel that it cannot use says to unpack the ZIP file again. For any
+        // other, the rows quote its last own line, whether the loader stays or goes back to the firmware, and also where no
+        // start file has ever heard of the reason.
+        (
+            "no-nx",
+            vec!["intuence-boot: firmware", "intuence-boot: the processor has no NX bit", CLOSES[0], CLOSES[1]],
+            lacking_rows(" NX"),
+        ),
+        (
+            "no-kernel",
+            vec!["intuence-boot: firmware", r"intuence-boot: no Framekernel image at \EFI\INTUENCE\KERNEL.VNBF", CLOSES[0], CLOSES[1]],
+            NO_KERNEL_ROWS.into(),
+        ),
+        (
+            "short-kernel",
+            vec!["intuence-boot: firmware", "intuence-boot: the kernel file cannot be used: Short", CLOSES[0], CLOSES[1]],
+            NO_KERNEL_ROWS.into(),
+        ),
+        (
+            "unread",
+            vec!["intuence-boot: firmware", r"intuence-boot: cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_DEVICE_ERROR", CLOSES[0], CLOSES[1]],
+            loader_refused_rows(r"cannot read \EFI\INTUENCE\KERNEL.VNBF: EFI_DEVICE_ERROR"),
+        ),
+        (
+            "not-placed",
+            vec!["intuence-boot: firmware", "intuence-boot: cannot place the kernel: NotWritable(4096)", CLOSES[0], CLOSES[1]],
+            loader_refused_rows("cannot place the kernel: NotWritable(4096)"),
+        ),
+        (
+            "unheard-of",
+            vec!["intuence-boot: firmware", "intuence-boot: a reason that nobody has written yet", GOES_BACK, "BdsDxe: failed to start Boot0001"],
+            loader_refused_rows("a reason that nobody has written yet"),
+        ),
+        (
+            "long-refusal",
+            vec![long.as_str(), CLOSES[0], CLOSES[1]],
+            loader_refused_rows(&format!("cannot place {}...", "1".repeat(FAULT_WIDTH - 3 - 13))),
         ),
     ];
     in_each_shell_at_once("stops", |tester| {
@@ -2200,8 +3697,8 @@ fn a_start_without_a_window_ends_by_itself_where_the_system_stops_and_says_why()
                 );
                 let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                 assert_eq!(ended.status, Some(1), "{}", ended.said);
-                let rows = "\nIt ended before The System had started: its loader refused the kernel\nit was given. Unpack the ZIP file again.\nIf it ends so again, please report it. START-HERE.txt says how.\n";
-                assert!(ended.said.ends_with(rows), "{}", ended.said);
+                let rows = format!("\n{NO_KERNEL_ROWS}");
+                assert!(ended.said.ends_with(&rows), "{}", ended.said);
             });
         });
     });
@@ -2278,8 +3775,16 @@ fn a_start_whose_record_stays_the_same_ends_by_itself() {
         tester.has_qemu(&halts_after(&["a: first"], &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
         assert_eq!(ended.status, Some(1), "{}", ended.said);
-        let rows = "\nIt ended before The System had finished: nothing new came in its record,\nintuence-log.txt, for 2 minutes, so the start file ended it. Please keep intuence-log.txt,\nwhich says how far it came, and try again: each start is a new one.\nIf it happens again, please report it. START-HERE.txt says how.\n";
-        assert!(ended.said.ends_with(rows), "{}", ended.said);
+        let rows = format!(
+            "\n{NEVER_STARTED_ROWS}\
+             Please try again: each start is a new one.\n\
+             If it happens again, please keep intuence-log.txt and report it, with your\n\
+             QEMU's version, 9.0.4. START-HERE.txt says how.\n"
+        );
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
+        // TASKS item 424's starts with little memory say why this row names no memory: the firmware's lines are the
+        // same for any reason.
+        assert!(!ended.said.contains("memory"), "{}", ended.said);
         // A line every 2 seconds, for 8, and then the result.
         let pid = tester.pid();
         tester.has_qemu(
@@ -2318,15 +3823,12 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
             "  intuence-boot: loading the kernel",
         ),
         ("long", vec!["a: first", long.as_str()], cut.as_str()),
-        // TASKS item 373: the loader's two closing lines after a refusal that is no stop line have no first word of
-        // its own, so the row is still the refusal's reason.
+        // A refusal whose closing line never came: only that line says that the loader does not go on (TASKS item 428).
         (
-            "closing",
+            "unclosed",
             vec![
                 "intuence-boot: firmware",
                 "intuence-boot: cannot read the kernel: NOT_FOUND",
-                "This start has stopped, for the reason above. Nothing more will happen here.",
-                "Close this window, or leave full screen. The start file then says what to do.",
             ],
             "  intuence-boot: cannot read the kernel: NOT_FOUND",
         ),
@@ -2342,18 +3844,205 @@ fn a_start_that_went_quiet_says_the_last_line_its_system_wrote() {
                         .ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
                     assert_eq!(ended.status, Some(1), "{name}: {}", ended.said);
                     let rows = format!(
-                        "\nIt ended before The System had finished: nothing new came in its record,\n\
-                         intuence-log.txt, for 2 minutes, so the start file ended it.\n\
+                        "\nIt ended before The System had finished: nothing new came in its\n\
+                         record, intuence-log.txt, for 2 minutes, so the start file ended it.\n\
                          The last line it wrote there was:\n\
                          {last}\n\
-                         Please keep intuence-log.txt, which says how far it came, and try\n\
-                         again: each start is a new one.\n\
+                         Please keep intuence-log.txt, which says how far it came, and try again:\n\
+                         each start is a new one.\n\
                          If it happens again, please report it. START-HERE.txt says how.\n"
                     );
                     assert!(ended.said.ends_with(&rows), "{name}: {}", ended.said);
                 });
             }
         });
+    });
+}
+
+/// Bytes that a terminal would act on, or that are no printable ASCII, as a program in the machine may write them (SF-47,
+/// role 16's list): ESC with a CSI and with an OSC sequence, which a BEL ends; ESC alone; DEL; a CR inside a line; a NUL;
+/// a byte that is no UTF-8; and C1's CSI, as the byte 0x9B and as U+009B. The CR stands right before the NUL: a filter
+/// that drops a line's CR before it has replaced the bytes can lose it there.
+const ACTS: &[u8] = b"\x1b[2J\x1b]0;t\x07\x1b\x7f\r\0\xff\x9b\xc2\x9b";
+
+/// `bytes` as a start may say them: each one that is no printable ASCII is a "?".
+fn shown(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            b' '..=b'~' => char::from(byte),
+            _ => '?',
+        })
+        .collect()
+}
+
+/// `text`, with [`ACTS`] in the place of each "@".
+fn acting(text: &str) -> Vec<u8> {
+    text.split('@')
+        .map(str::as_bytes)
+        .collect::<Vec<_>>()
+        .join(ACTS)
+}
+
+/// Asserts that all that the last start of `tester` said, on both of its outputs, is printable ASCII and line ends.
+fn said_only_printable_ascii(tester: &Tester, what: &str) {
+    let said = fs::read(tester.root.join("said")).expect("its words");
+    let wrong: Vec<u8> = said
+        .iter()
+        .copied()
+        .filter(|byte| !matches!(byte, b'\n' | b' '..=b'~'))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{}: {what}: the terminal got the bytes {wrong:x?}: {}",
+        tester.shell,
+        shown(&said)
+    );
+}
+
+/// SF-47, HT1 and HT3: a program in the machine can write any byte to the record, and can cause lines among QEMU's words.
+/// Whatever part of either a start says, the terminal gets printable ASCII alone, with a "?" for each other byte, and the
+/// rest of the line is still said. The bytes are in each kind of line that a start quotes, and on both outputs of the
+/// program in QEMU's place, with and without a window. The record itself keeps every byte.
+#[test]
+fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
+    let result = format!(
+        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{LAST_LINE}\r\n"
+    );
+    let too_little = format!("{TOO_LITTLE}@\r\n");
+    // The record, and the rows that say the part of it with the bytes.
+    let cases: [(&str, &str, &str); 11] = [
+        (
+            "refusal",
+            "intuence-boot: cannot place @\r\nThis start has stopped, for the reason above. Nothing more will happen here.\r\n",
+            "says:\n  cannot place @\n",
+        ),
+        (
+            "words",
+            "intuence-kernel: panic: panicked at x.rs:1:2:\r\nlost @.\r\n",
+            "  panic: lost @. (at x.rs:1:2)\n",
+        ),
+        (
+            "place",
+            "intuence-kernel: panic: panicked at @.rs:1:2:\r\n",
+            "  panic: panicked at @.rs:1:2\n",
+        ),
+        (
+            "exception",
+            "intuence-kernel: exception 14 @ at\r\nintuence-kernel: rsp 0x0\r\n",
+            "  exception 14 @ at\n",
+        ),
+        (
+            "map",
+            "intuence-kernel: no usable region can hold @ pages\r\n",
+            "  no usable region can hold @ pages\n",
+        ),
+        (
+            "check",
+            "intuence-kernel: boot refused: heap @ failed; the rest\r\n",
+            "without:\nheap @.\n",
+        ),
+        (
+            "isolation",
+            "intuence-kernel: supervisor protection from user pages is not in force: user @ failed\r\n",
+            "without:\nuser @.\n",
+        ),
+        (
+            "processor",
+            "intuence-kernel: below; missing: AVX2 @ FMA: CPU baseline failed\r\n",
+            "needs: AVX2 @ FMA.\n",
+        ),
+        (
+            "loader",
+            "intuence-boot: cannot allocate @ pages\r\n",
+            "  cannot allocate @ pages\n",
+        ),
+        ("memory", &too_little, BARE_ROWS),
+        (
+            "result",
+            &result,
+            "\n  8 of 9 checks @\n  FAILED: @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n",
+        ),
+    ];
+    in_each_shell_at_once("bytes", |tester| {
+        std::thread::scope(|scope| {
+            for (name, record, rows) in &cases {
+                scope.spawn(move || {
+                    let tester = Tester::new(&format!("bytes-{name}"), tester.shell);
+                    let record = acting(record);
+                    write(&tester.root.join("record"), &record, 0o644);
+                    write(&tester.root.join("acts"), &acting("qemu: @\n"), 0o644);
+                    tester.has_qemu(
+                        &format!(
+                            "cat '{root}/record' >intuence-log.txt; cat '{root}/acts'; cat '{root}/acts' >&2; exit 0",
+                            root = tester.root.display()
+                        ),
+                        "none\ncocoa",
+                    );
+                    let rows = rows.replace('@', &shown(ACTS));
+                    for options in [&["--headless", "--software"][..], &["--software"]] {
+                        let what = format!("{name}, {options:?}");
+                        let ended = tester.ends_by_itself(options, Duration::from_secs(30));
+                        said_only_printable_ascii(&tester, &what);
+                        assert!(ended.said.contains(&rows), "{what}: {}", ended.said);
+                        // The program in QEMU's place wrote on both outputs, and none of it is QEMU's failure.
+                        assert!(!ended.said.contains("qemu: "), "{what}: {}", ended.said);
+                        assert_eq!(tester.file("intuence-log.txt"), record, "{what}");
+                    }
+                });
+            }
+        });
+    });
+}
+
+/// SF-47: the same for the last line of a start that went quiet, whose row a program in the machine can choose.
+#[test]
+fn a_quiet_start_s_last_line_is_printable_ascii_in_the_terminal() {
+    in_each_shell_at_once("quiet-bytes", |tester| {
+        tester.script_says_once("[ $quiet -lt 120 ]", "[ $quiet -lt 3 ]");
+        let record = acting("intuence-kernel: begins: @ objects\r\n");
+        write(&tester.root.join("record"), &record, 0o644);
+        tester.has_qemu(
+            &format!(
+                "cat '{}' >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+                tester.root.join("record").display(),
+                tester.pid().display()
+            ),
+            "none",
+        );
+        let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
+        said_only_printable_ascii(tester, "quiet");
+        let row = format!("\n  intuence-kernel: begins: {} objects\n", shown(ACTS));
+        assert!(ended.said.contains(&row), "{}", ended.said);
+    });
+}
+
+/// SF-47 and TASKS item 390: where QEMU fails, its own words are said through the same filter, from both of its outputs,
+/// and the person's home folder in them is "~". They are said whatever the record has, since nothing in them can act.
+#[test]
+fn the_words_of_a_qemu_that_failed_are_printable_ascii_without_the_home_folder() {
+    in_each_shell_at_once("failed-bytes", |tester| {
+        let home = tester.root.join("home");
+        let words = format!("qemu: {0}/a @: no, {0}/b\n", home.display());
+        write(&tester.root.join("acts"), &acting(&words), 0o644);
+        tester.has_qemu(
+            &format!(
+                "echo 'intuence-kernel: begins' >intuence-log.txt; cat '{root}/acts'; cat '{root}/acts' >&2; exit 1",
+                root = tester.root.display()
+            ),
+            "none\ncocoa",
+        );
+        let row = format!("qemu: ~/a {}: no, ~/b\n", shown(ACTS));
+        for options in [&["--headless", "--software"][..], &["--software"]] {
+            let ended = tester.ends_by_itself(options, Duration::from_secs(30));
+            assert_eq!(ended.status, Some(1), "{options:?}: {}", ended.said);
+            said_only_printable_ascii(tester, "failed");
+            assert!(
+                ended.said.contains(&format!("It said:\n{row}{row}")),
+                "{options:?}: {}",
+                ended.said
+            );
+        }
     });
 }
 
@@ -2450,15 +4139,8 @@ fn the_frame_allocator_s_normal_line_ends_no_start() {
 fn a_row_has_this_qemu_s_version_and_the_memory_the_start_file_gave() {
     in_each_shell_at_once("versions", |tester| {
         for version in ["9.0.4", "10.2.1"] {
-            for (lines, rows) in [
-                (
-                    [BELOW],
-                    format!(
-                        "{BELOW_ROWS}It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, {version}.\nSTART-HERE.txt says how.\n"
-                    ),
-                ),
-                ([NO_REGION], unusable_rows(version)),
-            ] {
+            let below = lacking_rows(" AVX2 FMA").replace("9.0.4", version);
+            for (lines, rows) in [([BELOW], below), ([NO_REGION], unusable_rows(version))] {
                 tester.has_qemu_of(version, &halts_after(&lines, &tester.pid()), "none");
                 let ended =
                     tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
@@ -2472,14 +4154,9 @@ fn a_row_has_this_qemu_s_version_and_the_memory_the_start_file_gave() {
         tester.script_says_once("    -m 512M \\\n", "    -m 96M \\\n");
         tester.has_qemu(&halts_after(&[NO_REGION], &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless", "--software"], Duration::from_secs(20));
-        let given = "It was started with 96 MiB. The start file gives it 512 MiB: start it again from the start file, unchanged.\n";
-        assert!(
-            ended
-                .said
-                .ends_with(&format!("\n{}{given}", unusable_rows("9.0.4"))),
-            "{}",
-            ended.said
-        );
+        let rows = unusable_rows("9.0.4");
+        let rows = format!("\n{}{}", what_happened(&rows), given_rows(96));
+        assert!(ended.said.ends_with(&rows), "{}", ended.said);
     });
 }
 
@@ -2498,7 +4175,7 @@ fn a_processor_below_the_baseline_under_kvm_is_told_to_try_the_software_one() {
             ended.said
         );
         let rows = format!(
-            "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n"
+            "\n{BELOW_ROWS}That is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n"
         );
         assert!(ended.said.ends_with(&rows), "{}", ended.said);
     });
@@ -2515,7 +4192,22 @@ fn a_processor_without_smap_under_kvm_is_told_to_try_the_software_one() {
         tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
         let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
         assert_eq!(ended.status, Some(1), "{}", ended.said);
-        let rows = "\nIt ended before The System had finished. Its record, intuence-log.txt,\nsays the processor it was given lacks what The System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before, with --software\nafter start.sh. If that ends so too, please keep intuence-log.txt and report it. START-HERE.txt says how.\n";
+        let rows = "\nIt ended before The System had finished. Its record,\nintuence-log.txt, says the processor it was given lacks what\nThe System needs: SMAP.\nThat is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n";
+        assert!(ended.said.ends_with(rows), "{}", ended.said);
+    });
+}
+
+/// TASKS item 428: so is one that KVM lends without NX, which `start.sh` does not look for before it takes KVM, and which
+/// the loader refuses.
+#[test]
+fn a_processor_without_nx_under_kvm_is_told_to_try_the_software_one() {
+    in_each_shell_at_once("no-nx-kvm", |tester| {
+        tester.is_a_linux_pc().lends_its_processor();
+        let lines = ["intuence-boot: the processor has no NX bit", CLOSES[0]];
+        tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
+        let ended = tester.ends_by_itself(&["--headless"], Duration::from_secs(20));
+        assert_eq!(ended.status, Some(1), "{}", ended.said);
+        let rows = "\nIt ended before The System had finished. Its record,\nintuence-log.txt, says the processor it was given lacks what\nThe System needs: NX.\nThat is your computer's own processor, through KVM. Start it again as before,\nwith --software after start.sh. If that ends so too, please keep\nintuence-log.txt and report it. START-HERE.txt says how.\n";
         assert!(ended.said.ends_with(rows), "{}", ended.said);
     });
 }
@@ -2562,9 +4254,9 @@ fn a_start_in_a_window_is_never_ended_by_the_start_file() {
         assert!(signal("-TERM", machine.trim()));
         let status = start.wait().expect("its end");
         let said = fs::read_to_string(&said).expect("its words");
-        assert_eq!(status.code(), Some(0), "{said}");
-        let rows = "It was given QEMU's software processor, which should have all that The System\nneeds. Please keep intuence-log.txt and report it, with your QEMU's version, 9.0.4.\nSTART-HERE.txt says how.\n";
-        assert!(said.ends_with(&format!("\n{BELOW_ROWS}{rows}")), "{said}");
+        assert_eq!(status.code(), Some(1), "{said}");
+        let rows = format!("\n{}", lacking_rows(" AVX2 FMA"));
+        assert!(said.ends_with(&rows), "{said}");
     });
 }
 
@@ -2572,20 +4264,26 @@ fn a_start_in_a_window_is_never_ended_by_the_start_file() {
 /// with 130 (TASKS item 338).
 #[test]
 fn ctrl_c_without_a_window_says_why_if_the_record_does() {
-    let memory = format!("{TOO_LITTLE}79 MiB free as the checks began, and they need 104 MiB");
+    let memory = format!("{TOO_LITTLE}79{TOO_LITTLE_FREE}104 MiB");
+    let too_little = format!("\nStopped.\n{}{ENOUGH_ROWS}", free_rows("79", "104"));
     in_each_shell_at_once("ctrl-c", |tester| {
-        for (lines, rows) in [
+        let pid = tester.pid();
+        for (does, rows) in [
             (
-                vec!["a: first", memory.as_str()],
-                "\nStopped.\nIt ended before The System had finished. Its record, intuence-log.txt,\nsays it had too little memory: 79 MiB free as its checks began, where they need 104 MiB.\n",
+                halts_after(&["a: first", memory.as_str()], &pid),
+                too_little.as_str(),
             ),
             (
-                vec!["a: first"],
+                halts_after(&["a: first"], &pid),
                 "\nStopped.\nIt had not finished. Its record, intuence-log.txt, says how far it came.\n",
             ),
+            (
+                writes_nothing(&pid),
+                "\nStopped.\nIt had not finished, and had written no record yet.\n",
+            ),
         ] {
-            let _ = fs::remove_file(tester.pid());
-            tester.has_qemu(&halts_after(&lines, &tester.pid()), "none");
+            let _ = fs::remove_file(&pid);
+            tester.has_qemu(&does, "none");
             let running = tester
                 .command(&["--headless", "--software"])
                 .stdout(Stdio::piped())

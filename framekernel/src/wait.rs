@@ -263,7 +263,8 @@ extern "sysv64" fn timed_waiter(which: u64) -> ! {
     } else {
         (&SOON, &SOON_SET, LONG_MS)
     };
-    let result = queue.wait_until_deadline(|| flag.load(Ordering::Acquire), start + ms * 1_000_000);
+    let deadline = start.saturating_add(ms * 1_000_000);
+    let result = queue.wait_until_deadline(|| flag.load(Ordering::Acquire), deadline);
     let waited = (crate::time::monotonic_nanos() - start) / 1_000_000;
     let ticks = sched::queue_ticks(me).wrapping_sub(ticks_at_start);
     drop(pin);
@@ -313,11 +314,11 @@ fn run_timed(far: CpuIndex, bsp: CpuIndex, tsc_hz: u64) -> Option<TimedRun> {
     SOON_SET.store(true, Ordering::Release);
     SOON.wake_one();
     let signalled = rdtsc();
-    away += sched::yield_until_away(
+    away = away.saturating_add(sched::yield_until_away(
         || FINISHED.load(Ordering::Acquire) == before + 2,
         tsc_hz,
         sched::OTHERS_PATIENCE,
-    );
+    ));
     let now = rdtsc();
     let elapsed = now.wrapping_sub(start);
     let waited_ms = now.wrapping_sub(signalled) / (tsc_hz / 1000).max(1);

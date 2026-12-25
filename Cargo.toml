@@ -20,6 +20,8 @@ members = [
     "boot/uefi",
     "developer-tools/alpha-package",
     "developer-tools/alpha-qa",
+    "developer-tools/pseudo-console",
+    "developer-tools/text-tables",
     "developer-tools/vnbf-pack",
     "developer-tools/vidl",
     "developer-tools/vnbf-sign",
@@ -32,7 +34,11 @@ members = [
     "framekernel/features",
     "framekernel/frame/sync",
     "framekernel/paging",
+    "ui/controls",
     "ui/rendering",
+    "ui/rendering/outline",
+    "ui/typography",
+    "ui/typography/font",
     "framekernel/syscalls",
     "runtime/abi",
     "runtime/core",
@@ -56,6 +62,8 @@ members = [
     "tests/kernel/first-program",
     "tests/kernel/pin-program",
     "tests/kernel/typed-keys",
+    # Writes the made-up fonts of the font reader's tests and fuzz seeds (TASKS item 442).
+    "tests/made-fonts",
     # VNBF's N-version check: the comparison, the first implementation's side and the second
     # parser (VNBF §13 item 6; TASKS item 164).
     "tests/vnbf-nversion/compare",
@@ -76,6 +84,8 @@ default-members = [
     "boot/info",
     "developer-tools/alpha-package",
     "developer-tools/alpha-qa",
+    "developer-tools/pseudo-console",
+    "developer-tools/text-tables",
     "developer-tools/vidl",
     "developer-tools/vnbf-pack",
     "developer-tools/vnbf-sign",
@@ -87,7 +97,11 @@ default-members = [
     "framekernel/features",
     "framekernel/frame/sync",
     "framekernel/paging",
+    "ui/controls",
     "ui/rendering",
+    "ui/rendering/outline",
+    "ui/typography",
+    "ui/typography/font",
     "framekernel/syscalls",
     "runtime/abi",
     "runtime/keys",
@@ -98,6 +112,7 @@ default-members = [
     "runtime/version",
     "security/crypto",
     "security/random",
+    "tests/made-fonts",
     "tests/vnbf-nversion/compare",
     "tests/vnbf-nversion/second",
 ]
@@ -163,6 +178,8 @@ unreachable_pub = "warn"
 # verdict (TASKS item 240). Only `cargo xtask boot-alpha` sets it, into `target/alpha`, as above.
 # `cfg(intuence_late_ap)`: processors that go on after the boot processor gave up on them (TASKS item
 # 250). Only `cargo xtask boot-late-ap` sets it, into `target/late-ap`, as above.
+# `cfg(intuence_silent_cpu)`: a processor that takes no interrupt during two of the boot proofs (TASKS
+# item 421). Only `cargo xtask boot-silent-cpu` sets it, into `target/silent-cpu`, as above.
 # `cfg(intuence_typed_keys)`: the keyboard proof's steps that wait for keys (TASKS item 289, K3). Only
 # `cargo xtask boot-typed-keys` and boot-test's typed scenario set it, into `target/typed-keys`, as above.
 # `cfg(intuence_real_computer)`: the loader for a real computer, which after a refusal waits for a key
@@ -170,7 +187,7 @@ unreachable_pub = "warn"
 # (TASKS item 384; ADR-0002 Amendment 9 as the Founder session revised it, owner item 440). Set by no
 # build yet: only 384's QEMU boots set it, into a target directory of their own. A build for real
 # computers, once one exists, must set it; never with `intuence_bench`.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(intuence_bench)', 'cfg(intuence_bench_minimal)', 'cfg(intuence_bench_bisect)', 'cfg(intuence_bench_kernel)', 'cfg(intuence_stack_measure)', 'cfg(intuence_stack_overflow)', 'cfg(intuence_panic_boot)', 'cfg(intuence_alpha)', 'cfg(intuence_late_ap)', 'cfg(intuence_typed_keys)', 'cfg(intuence_real_computer)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)', 'cfg(intuence_bench)', 'cfg(intuence_bench_minimal)', 'cfg(intuence_bench_bisect)', 'cfg(intuence_bench_kernel)', 'cfg(intuence_stack_measure)', 'cfg(intuence_stack_overflow)', 'cfg(intuence_panic_boot)', 'cfg(intuence_alpha)', 'cfg(intuence_late_ap)', 'cfg(intuence_silent_cpu)', 'cfg(intuence_typed_keys)', 'cfg(intuence_real_computer)'] }
 
 [workspace.lints.clippy]
 # CLAUDE.md §13 and final rule 5: every unsafe boundary documents its invariants.

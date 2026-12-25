@@ -33,6 +33,7 @@ A thick arrow crosses a trust boundary. The threat models that cover them: [syst
 - **Storage.** The native filesystem's on-disk format ([ADR-0006](adr/ADR-0006-intuencefs.md)).
 - **Security.** One random-number generator for the whole kernel ([ADR-0016](adr/ADR-0016-kernel-random-numbers.md)), and speculation and processor hardening ([ADR-0017](adr/ADR-0017-speculation-processor-hardening.md)). The threat model is in [`engineering/THREAT_MODEL_SYSTEM.md`](engineering/THREAT_MODEL_SYSTEM.md).
 - **Input.** Typed input from the keyboard ([ADR-0022](adr/ADR-0022-typed-input.md)), being built.
+- **Text and controls.** A text engine that is a library inside each program, the system's own font, and controls that are named nodes first ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Designed, and not built yet.
 - **Console.** An early console that does not need the classic serial port ([ADR-0010](adr/ADR-0010-early-console.md)).
 
 ## Files and trust

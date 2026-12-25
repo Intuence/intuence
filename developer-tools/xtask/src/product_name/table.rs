@@ -395,6 +395,10 @@ pub(super) const KEPT: &[Keep] = &[
             "security/crypto/tests/vectors/wycheproof/LICENSE",
         ]),
     },
+    Keep {
+        name: "a character's name in Unicode's data, whose bytes nobody may change (TASKS item 441)",
+        scope: Scope::Files(&["developer-tools/text-tables/data/ucd-18.0.0/UnicodeData.txt"]),
+    },
     // The machine's turn lock, in the common git directory that every worktree shares: a
     // renamed xtask and one not yet renamed must take the same lock, or two turns could run at
     // once (the coordinating session's ruling of 2026-11-30). TASKS item 215's step 2 renames its

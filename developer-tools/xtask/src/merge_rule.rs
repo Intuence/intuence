@@ -23,24 +23,35 @@
 //!   own.
 //! - **The judge asks for a result from every job it lists** ([`JOBS`]; TASKS item 314). So a pull
 //!   request that drops a job, from `ci.yml` or from the last job's `needs`, is refused by the
-//!   tip's list, whatever its own list says. One that removes or renames a job on purpose is
-//!   refused the same way, by one line naming the job removed or the name given up, and merges
-//!   only as the last item below says. A job the tip's list does not hold, as a pull request that
-//!   adds one has, is judged by its result alone.
-//! - **What no mechanism here stops:** GitHub runs a pull request's own workflow file, so one that
-//!   rewrites the job `merge-rule` in `ci.yml` judges itself. The session that asks for a merge
-//!   reads every change under `.github/` and says so.
-//! - **A job removed or renamed on purpose** (TASKS item 314; the Founder session's ruling of
-//!   2026-12-11, under owner item 440). The judge cannot see a change to the list of jobs until it
-//!   lands, so such a pull request's merge rule is red. These conditions cover that case alone:
-//!   1. Its description and its TASKS entry name each job it removes or renames, with the reason,
-//!      before CI runs. A red line that names any other job, or has any other cause, blocks as it
-//!      always has.
-//!   2. A renamed job ran under its new name in the same run and passed, judged by its result. A
-//!      removal says what now covers the removed job's checks, or that nothing does and why; the
-//!      second needs the Founder session's word for it in so many words, beyond the merge word.
-//!   3. The merge word for it quotes the red line it accepts. Without that, the red line blocks.
-//!   4. The run of the push to `main` that follows is green, the merge rule included, under the
+//!   tip's list, whatever its own list says. A job that is to go stands in the tip's [`LEAVING`]
+//!   first, as the last item below says. A job the tip's list does not hold, as a pull request
+//!   that adds one has, is judged by its result alone.
+//! - **The judge looks at what ran, too** ([`ran`]; TASKS item 437): at the change's own files under
+//!   `.github/`, at the four jobs whose result decides, whole ([`held`]), and at what says what
+//!   `cargo xtask` is ([`fixed`]). So a change that switches off `check`, and with it every gate, is
+//!   refused by a judge that isn't its own. For the same reason a change of one of these takes two
+//!   pull requests: the first adds the next text or SHA-256 to the judge's list, and the second
+//!   changes the file and takes the old one away.
+//! - **What no mechanism here stops:** GitHub runs a pull request's own workflow file, scripts and
+//!   gates (TASKS item 229). So a change of one of them can judge itself, and a job's log is then
+//!   its own too. Whoever merges looks at `check` as well as at `merge rule`, and asks git, and not
+//!   a log, which of the files that [`ran`] names the change touches, and whether it touches the
+//!   merge rule's own code. The session that asks for a merge reads each of them line by line, and
+//!   says so.
+//! - **A job removed or renamed on purpose** (TASKS items 314 and 457; the Founder session's
+//!   rulings of 2026-12-11 and 2026-12-25, under owner item 440). The judge cannot see a change to
+//!   the list of jobs until it lands, and `main` takes no pull request whose merge rule is red
+//!   (decision item 591). So it takes two, the rule first:
+//!   1. The first puts the job into [`LEAVING`], and changes nothing of what runs. From then on the
+//!      judge passes a change that has no result for this one job, and the gate a `ci.yml` without
+//!      it. While the job is there, it still has to succeed, and the last job still has to need it.
+//!   2. The second takes the job out of `ci.yml`, [`JOBS`] and [`LEAVING`]. A renamed job runs
+//!      under its new name in the same run, and is judged by its result.
+//!   3. The description and the TASKS entry of both name the job, with the reason, before CI runs.
+//!      They say what covers its checks from then on, or that nothing does and why; that last needs
+//!      the Founder session's word in so many words, beyond the merge word.
+//!   4. The merge word for the second quotes the judge's line that says that the job has no result.
+//!   5. The run of the push to `main` that follows is green, the merge rule included, under the
 //!      new list. If it is not, it goes to the Founder session before anything else lands.
 //!
 //! [`gate`], part of `check`, holds `ci.yml` to [`JOBS`], so a job added under a new name fails
@@ -48,7 +59,14 @@
 //! dropped fails. It reads the workflow's lines and not its YAML, and refuses a line
 //! where a job's name stands that it cannot read plainly. It also refuses a Rust file that
 //! compiles a document in, since no job but `check` would then see the change. What it cannot
-//! see: a document a job opens while it runs, and a job's name made by an expression.
+//! see: a document a job opens while it runs.
+//!
+//! It holds the files under `.github/` too ([`files_problems`]; TASKS item 437): their names, their
+//! kinds and their bytes, the workflow files' plain YAML ([`plain`]), the actions and checkouts in
+//! them ([`tree`]), what they may do and the four jobs that decide ([`held`]), what each other job
+//! of `ci.yml` holds, step by step ([`shapes`]), and the scripts under `.github/ci/` ([`fixed`]).
+//! The comparisons with a Mac stand in other files, and no merge waits for them; it holds their
+//! text, and that of the jobs whose numbers they compare ([`macs`]; TASKS item 457).
 
 use std::path::Path;
 
@@ -56,6 +74,16 @@ use crate::json::Json;
 use crate::lex;
 use crate::progress::BADGE;
 use crate::{Result, collect_files, documents, repo_root};
+
+mod fixed;
+#[cfg(test)]
+mod forms;
+mod held;
+mod macs;
+mod plain;
+mod ran;
+mod shapes;
+mod tree;
 
 /// The branch item 430 speaks of.
 const MAIN: &str = "main";
@@ -342,7 +370,6 @@ const JOBS: &[(&str, Runs)] = &[
     // files alone, which `site` checks (TASKS item 358).
     ("check", Runs::UnlessSite),
     (SITE_JOB, Runs::ForSite),
-    ("images-on-macos", Runs::UnlessShort),
     ("kani", Runs::UnlessShort),
     ("boot-software-cpu", Runs::UnlessShort),
     ("boot-real-cpu", Runs::UnlessShort),
@@ -357,6 +384,23 @@ const JOBS: &[(&str, Runs)] = &[
     (VERUS_JOB, Runs::ForVerus),
     (LAST, Runs::Last),
 ];
+
+/// The jobs of [`JOBS`] that are about to leave `ci.yml` (TASKS item 457): the judge takes a change
+/// that has no result for one, and the gate a `ci.yml` without it. One that is there still has to
+/// succeed. The pull request that takes the job out of `ci.yml` takes it out of both lists, so in
+/// quiet times this one is empty.
+const LEAVING: &[&str] = &[];
+
+/// The jobs of [`JOBS`] that aren't `there`: first those that `leaving` holds, and then the others.
+fn missing(
+    there: impl Fn(&str) -> bool,
+    leaving: &[&str],
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    JOBS.iter()
+        .map(|(job, _)| *job)
+        .filter(|job| !there(job))
+        .partition(|job| leaving.contains(job))
+}
 
 /// The id of Verus's job (TASKS item 149).
 const VERUS_JOB: &str = "verus";
@@ -396,17 +440,27 @@ fn results(needs: &str) -> Result<Vec<(String, String)>> {
         .collect()
 }
 
+/// The jobs of [`JOBS`] but the last that have no result: first those that `leaving` holds, and
+/// then the others.
+fn without_result(
+    results: &[(String, String)],
+    leaving: &[&str],
+) -> (Vec<&'static str>, Vec<&'static str>) {
+    let there = |job: &str| job == LAST || results.iter().any(|(name, _)| name == job);
+    missing(there, leaving)
+}
+
 /// Why a change of this kind does not pass with these results: nothing, if it does. Every job of
-/// [`JOBS`] but the last must have a result (TASKS item 314). One that does not run on this kind
-/// may be skipped, and passes if it ran and succeeded; any other must succeed. A job the list does
-/// not hold is judged by its result alone, and may be skipped for documents only.
+/// [`JOBS`] but the last and those of [`LEAVING`] must have a result (TASKS item 314). One that
+/// does not run on this kind may be skipped, and passes if it ran and succeeded; any other must
+/// succeed, one of [`LEAVING`] too. A job the list does not hold is judged by its result alone, and
+/// may be skipped for documents only.
 fn refusals(kind: &Kind, results: &[(String, String)]) -> Vec<String> {
-    let mut refused = Vec::new();
-    for (job, _) in JOBS.iter().filter(|(_, runs)| *runs != Runs::Last) {
-        if !results.iter().any(|(name, _)| name == job) {
-            refused.push(format!("job `{job}` has no result"));
-        }
-    }
+    let (_, lost) = without_result(results, LEAVING);
+    let mut refused: Vec<String> = lost
+        .iter()
+        .map(|job| format!("job `{job}` has no result"))
+        .collect();
     for (job, result) in results {
         let may_skip = JOBS
             .iter()
@@ -459,7 +513,8 @@ fn kind_line(kind: &Kind) -> String {
 }
 
 /// `merge-rule kind` and `merge-rule verdict`, with the event, the branch, the commit to compare
-/// with and the change's last commit; `verdict` reads the jobs' results from `NEEDS`.
+/// with and the change's last commit; `verdict` reads the jobs' results from `NEEDS`, and the commit
+/// that they checked out from `CHECKED`.
 pub(crate) fn run(arguments: &[&str]) -> Result {
     let [what @ ("kind" | "verdict"), event, into, base, head] = arguments else {
         return Err(
@@ -499,8 +554,23 @@ pub(crate) fn run(arguments: &[&str]) -> Result {
     for (job, result) in &results {
         println!("xtask: merge-rule: {job}: {result}");
     }
+    for job in without_result(&results, LEAVING).0 {
+        println!("xtask: merge-rule: {job}: no result, and it needs none: LEAVING holds it");
+    }
     let mut refused = refusals(&kind, &results);
     refused.extend(verus_refusals(verus, &results));
+    let checked = std::env::var("CHECKED").ok();
+    match ran::look(change, checked.as_deref(), &|arguments| {
+        documents::git(&root, arguments)
+    }) {
+        Ok(seen) => {
+            for line in ran::lines(&seen) {
+                println!("xtask: merge-rule: {line}");
+            }
+            refused.extend(seen.problems);
+        }
+        Err(why) => refused.push(why),
+    }
     if refused.is_empty() {
         println!("xtask: merge-rule: passed");
         Ok(())
@@ -541,23 +611,24 @@ const VERUS_CONDITION: &str = "${{ needs.changes.outputs.verus != 'false' }}";
 /// 2026-12-14, under owner item 440), between installing the pinned toolchain and the check that
 /// it left the checkout as committed:
 ///
-/// - the folder's own tests. The Public file index workflow runs them too, but this workflow's
-///   last job cannot see that workflow's result, so without them here the merge rule could pass a
-///   change whose own tests fail.
 /// - each gate of `check` whose module reads the folder, by the modules' own account: the
 ///   product-name gate reads every tracked file, given the committed set of the formats' names as
 ///   `check` gives it (`product_name::SET_FILE`); the document gate reads every tracked file and
 ///   the history; `vet-gate` reads the list the index publishes (`identifiers::PUBLISHED`).
 /// - this module's gate, which holds the workflow that decides the run.
+/// - the folder's own tests. The Public file index workflow runs them too, but this workflow's
+///   last job cannot see that workflow's result, so without them here the merge rule could pass a
+///   change whose own tests fail. They stand behind the gates (TASKS item 437): they are the
+///   change's own code, and a step can change what the steps after it run.
 ///
 /// The limit: a gate added later that reads the folder must be added here by hand. Nothing here
 /// can see that it reads the folder.
 const SITE_STEPS: &[&str] = &[
-    "python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'",
     "cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml",
     "cargo --locked xtask document-gate",
     "cargo --locked xtask vet-gate",
     "cargo --locked xtask merge-rule-gate",
+    "python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'",
 ];
 
 /// What the `site` job runs before [`SITE_STEPS`], and after them.
@@ -730,8 +801,9 @@ impl<'a> Job<'a> {
     }
 }
 
-/// What in `ci`, the text of `ci.yml`, is not as [`JOBS`] says, and what in the other workflows
-/// (`others`, each with its path) would show a second check under the required one's name.
+/// What in `ci`, the text of `ci.yml`, is not as [`JOBS`] and [`LEAVING`] say, and what in the
+/// other workflows (`others`, each with its path) would show a second check under the required
+/// one's name.
 fn workflow_problems(ci: &str, others: &[(String, String)]) -> Vec<String> {
     let jobs = match jobs_in(ci) {
         Ok(jobs) => jobs,
@@ -748,10 +820,9 @@ fn workflow_problems(ci: &str, others: &[(String, String)]) -> Vec<String> {
         };
         problems.extend(job_problems(job, *runs, &jobs));
     }
-    for (id, _) in JOBS {
-        if !jobs.iter().any(|job| job.id == *id) {
-            problems.push(format!("{CI}: no job `{id}`, which JOBS lists"));
-        }
+    let (_, lost) = missing(|id| jobs.iter().any(|job| job.id == id), LEAVING);
+    for id in lost {
+        problems.push(format!("{CI}: no job `{id}`, which JOBS lists"));
     }
     let shown = |text: &str| {
         text.lines()
@@ -926,9 +997,29 @@ fn documents_compiled_in(source: &str) -> Vec<(usize, String)> {
     found
 }
 
+/// What in `files`, those under `.github/`, is not as the merge rule takes it, for the gate and for
+/// the last job's judge alike (TASKS item 437); and the workflows among them.
+fn judged_problems(files: &[tree::File]) -> (Vec<(&str, plain::Workflow<'_>)>, Vec<String>) {
+    let (workflows, mut problems) = tree::read(files);
+    problems.extend(tree::action_problems(&workflows));
+    problems.extend(held::problems(&workflows));
+    (workflows, problems)
+}
+
+/// What [`judged_problems`] says of `files`, and what in the jobs of `ci.yml` isn't as the gate
+/// alone holds them.
+fn files_problems(files: &[tree::File]) -> Vec<String> {
+    let (workflows, mut problems) = judged_problems(files);
+    if let Some((_, ci)) = workflows.iter().find(|(path, _)| *path == CI) {
+        problems.extend(shapes::problems(ci));
+    }
+    problems
+}
+
 /// `cargo xtask check`'s gate on the merge rule, which `site` runs too: `ci.yml` as [`JOBS`] and
-/// [`SITE_STEPS`] say, no second check of the required one's name, and no document compiled into a
-/// program.
+/// [`SITE_STEPS`] say, no second check of the required one's name, the files under `.github/` as
+/// [`files_problems`] takes them, the comparisons with a Mac as [`macs`] has them, and no document
+/// compiled into a program.
 pub(crate) fn gate() -> Result {
     let root = repo_root();
     let read = |path: &Path| {
@@ -955,6 +1046,16 @@ pub(crate) fn gate() -> Result {
         }
     }
     let mut problems = workflow_problems(&ci, &others);
+    let github = tree::from_folder(&root).map_err(|e| format!("merge-rule gate: {e}"))?;
+    problems.extend(files_problems(&github));
+    problems.extend(macs::problems(&github));
+    problems.extend(fixed::script_problems(&github));
+    let known = fixed::from_folder(&root).map_err(|e| format!("merge-rule gate: {e}"))?;
+    problems.extend(fixed::known_problems(&known));
+    // The names as git has them: a walk through the folder would meet what a build left there.
+    if let Some(paths) = documents::tracked_paths(&root)? {
+        problems.extend(fixed::name_problems(paths.iter().map(String::as_str)));
+    }
     let sources = files(&root, &|name| name.ends_with(".rs"))?;
     for path in &sources {
         for (line, document) in documents_compiled_in(&read(path)?) {
@@ -965,12 +1066,17 @@ pub(crate) fn gate() -> Result {
         }
     }
     if problems.is_empty() {
+        let (deciding, texts) = held::texts();
         println!(
-            "xtask: merge-rule gate: {} jobs, {} of them run on documents and {} on the public index's files alone, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; no document compiled into {} Rust files",
+            "xtask: merge-rule gate: {} jobs, {} of them run on documents, {} on the public index's files alone and {} about to leave, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; {deciding} jobs that decide and the lines before them as one of {texts} texts; {} jobs as SHAPES has them; the comparisons with a Mac as macs.rs has them; {} scripts as SCRIPTS has them; no document compiled into {} Rust files",
             JOBS.len(),
             running(&Kind::Documents(1)).count(),
             running(&Kind::Site(1)).count(),
+            LEAVING.len(),
             SITE_STEPS.len(),
+            github.len(),
+            shapes::SHAPES.len(),
+            fixed::scripts(),
             sources.len()
         );
         return Ok(());

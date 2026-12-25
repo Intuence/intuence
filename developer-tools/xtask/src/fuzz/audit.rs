@@ -7,9 +7,9 @@
 //! for. If the redirect to the hidden log is taken away, libFuzzer prints that input as hex and
 //! Base64 and names its file by its SHA-1, and the search finds them. The inputs searched for are
 //! every file libFuzzer or `tmin` kept under the run's work folders: the controls' (`smoke_finds`,
-//! and `mldsa65_finds` in the `mldsa65` job) and any finding's, and every form `tmin` left in the
-//! fuzz folder's own `artifacts` (R8). What it prints names the control or target and the form,
-//! never the bytes.
+//! `mldsa65_finds` in the `mldsa65` job, and `font_finds` in the `font` job) and any finding's, and
+//! every form `tmin` left in the fuzz folder's own `artifacts` (R8). What it prints names the
+//! control or target and the form, never the bytes.
 //!
 //! A harness's assertion prints what it was given in its own `Debug` form, which no list of forms
 //! can cover, so a panic's or an assertion's words anywhere in the job's output fail the audit,

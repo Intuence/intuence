@@ -1,6 +1,6 @@
 # Try Intuence Operating System's alpha: a guide for testers
 
-**Alpha 1 is out for testing.** [Its page](https://github.com/vighnesha-os/intuence/releases/tag/v0.1.0-alpha.1) has the file and the file's SHA-256. [The lines below](#1-get-it-and-let-your-computer-check-it) fetch the file, check it and start it.
+**Alpha 1 is out for testing.** [Its page](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1) has the file and the file's SHA-256. [The lines below](#1-get-it-and-let-your-computer-check-it) fetch the file, check it and start it.
 
 With QEMU already on your computer, the whole test should take less than ten minutes. If you need longer, please tell us, because then this page has a fault. Read only the lines for your own system, and "Report a fault" only if you have one.
 
@@ -57,7 +57,7 @@ Paste the lines for your system. With them your computer makes a folder `intuenc
 **On a Mac,** in the Terminal app:
 
 ```bash
-mkdir -p ~/intuence-test && cd ~/intuence-test && curl --fail --location --output intuence.zip 'https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip'
+mkdir -p ~/intuence-test && cd ~/intuence-test && curl --fail --location --output intuence.zip 'https://github.com/Intuence/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip'
 if echo '22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25  intuence.zip' | shasum -a 256 -c -
 then unzip -q -o intuence.zip && echo 'This is the published file, and it is unpacked. You can start it.' || echo 'This is the published file, but it could not be unpacked.'
 else echo 'Do NOT start it. This is not the published file, or it did not arrive whole.'
@@ -67,7 +67,7 @@ fi
 **On Linux,** in a terminal:
 
 ```bash
-mkdir -p ~/intuence-test && cd ~/intuence-test && curl --fail --location --output intuence.zip 'https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip'
+mkdir -p ~/intuence-test && cd ~/intuence-test && curl --fail --location --output intuence.zip 'https://github.com/Intuence/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip'
 if echo '22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25  intuence.zip' | sha256sum -c -
 then unzip -q -o intuence.zip && echo 'This is the published file, and it is unpacked. You can start it.' || echo 'This is the published file, but it could not be unpacked.'
 else echo 'Do NOT start it. This is not the published file, or it did not arrive whole.'
@@ -79,7 +79,7 @@ fi
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\intuence-test" | Out-Null
 Set-Location "$HOME\intuence-test"
-curl.exe --fail --location --output intuence.zip "https://github.com/vighnesha-os/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip"
+curl.exe --fail --location --output intuence.zip "https://github.com/Intuence/intuence/releases/download/v0.1.0-alpha.1/intuence-operating-system-0.1.0-alpha.1-5067f4165a29.zip"
 if ((Get-FileHash intuence.zip -Algorithm SHA256).Hash -eq "22b4106fa0dfae39f419cff89b01b001ef40239c2e343e3341a19f666fcf1b25") {
     Expand-Archive intuence.zip . -Force -ErrorAction Stop
     "This is the published file, and it is unpacked. You can start it."
@@ -209,6 +209,10 @@ In each case, close other programs and start it again first, even where the last
 
 **If you start it with `--headless`, without a window, leave it with Ctrl and C, and not with Ctrl and `\`.** On a Mac, Ctrl and `\` was seen to end the start file and leave QEMU running where you can't see it, and Linux should do the same. If that happens, end `qemu-system-x86_64` in Activity Monitor, or in your system's list of processes, before you start the package again. Alpha 2 is to mend this.
 
+**On Windows, Ctrl and C in the first moment of such a start, before QEMU has begun, can leave QEMU running where you can't see it.** If you leave it that early, say yes where Windows asks you to confirm, and then close that window too. That should end QEMU as well.
+
+**With `--headless`, a start can show you the last start's result as its own.** That can happen where it can't rename `intuence-log.txt`, because that file or `intuence-log-before.txt` is locked, or open in another program. An error message of your computer's own then stands above the line that begins with `QEMU:`. Another sign is a result that comes within a few seconds, while `intuence-log.txt` still has the date and time of an earlier start. If you see either sign, please do not use or report that result. Unlock or close the file, and start again. If that does not help, unpack the ZIP file into a new folder and start it there.
+
 **What it does on your computer:** it installs nothing, downloads nothing and sends nothing. The system in the window sees none of your disks, and its network ends inside QEMU.
 
 ## Report a fault
@@ -225,7 +229,7 @@ Please report it if:
 
 **What is in it:** what the system said while it started, the date and time, and which processor it was given. On Linux that can be your computer's own: its maker, its model numbers and its speed. The form asks you to leave out network addresses. The ones in this log are QEMU's own, the same on every computer, so you can leave them in. It should hold no name and no file of yours. Near its beginning the record says that this loader "must never ship". It means a release: this version accepts a test key, and no release may. Please look through it before you send it, because **a report is public.**
 
-**Where:** the [bug report form](https://github.com/vighnesha-os/intuence/issues/new?template=bug_report.yml) on GitHub, for which you need a free account. The form was made for programmers, so this is what to write:
+**Where:** the [bug report form](https://github.com/Intuence/intuence/issues/new?template=bug_report.yml) on GitHub, for which you need a free account. The form was made for programmers, so this is what to write:
 
 | Field | What to write |
 |---|---|
@@ -254,7 +258,7 @@ The project has one maintainer. Each report is welcome, and no answer by a certa
 | Windows Server 2025, QEMU 11.2.0 | An automatic test made Windows's own file, whose SHA-256 is another one, `eee2414080a15dbd21e339223e9b46b5ce13de94cafcfc6e8d4b35896d270817` (owner item 517), and came to the last page after 37.9 seconds. The file on Alpha 1's page has other bytes. That page says whether it has been started on Windows. **Windows 10 and 11 have not been tried** |
 | Ubuntu 24.04 | Two automatic tests made the same file: one with QEMU 11.2.0, which came to the last page after 38.1 seconds with KVM and after 36.1 seconds with QEMU's software processor, and one with Ubuntu's own QEMU 8.2.2, which runs it only with KVM, after 39.2 seconds. **No person has started it on Linux, and no other Linux has been tried** |
 
-**The automatic tests ran on GitHub's computers, not on a tester's.** Each made the package itself from the same source code, and started it with its start file. The times above are of starts without the window. They are in one run, [number 51213654328](https://github.com/vighnesha-os/intuence/actions/runs/51213654328).
+**The automatic tests ran on GitHub's computers, not on a tester's.** Each made the package itself from the same source code, and started it with its start file. The times above are of starts without the window. They are in one run, [number 51213654328](https://github.com/Intuence/intuence/actions/runs/51213654328).
 
 **Not tried by a person yet:** this file, on any system, and this page from its first line to its last. The project's owner decided that Alpha 1 can be published without that. If something on this page does not work, that is a fault of the page, and a report helps.
 

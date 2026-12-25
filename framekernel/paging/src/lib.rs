@@ -797,8 +797,9 @@ impl AddressSpace {
     ///
     /// Returns the number of 4 KiB and of 2 MiB pages mapped. On error, every leaf this call
     /// mapped is removed again, so the range is as it was and a later call can map it; only
-    /// tables created along the way stay, empty, for that later call to use. The caller must
-    /// invalidate the TLB for what this removed if these tables are live.
+    /// tables created along the way stay, empty, for that later call to use. If these tables are
+    /// live, the caller must invalidate the TLB for what this removed. Only for device registers
+    /// mapped uncached may it leave that out, and only if it never maps or uses that range again.
     pub fn map_range(
         &mut self,
         mem: &mut impl TableMemory,

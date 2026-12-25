@@ -109,7 +109,9 @@ pub(crate) fn places() -> Vec<(&'static str, Place)> {
         (ALPHA_PACKAGE, Place::Covered(Tests::All)),
         (QA_PACKAGE, Place::Covered(Tests::All)),
         (VIDL_PACKAGE, Place::Covered(Tests::All)),
+        ("text-tables", Place::Covered(Tests::All)),
         (NVERSION_FIRST_PACKAGE, Place::Covered(Tests::All)),
+        ("made-fonts", Place::Covered(Tests::All)),
     ];
     places.extend(
         FREESTANDING_LIBS
@@ -132,6 +134,15 @@ pub(crate) fn places() -> Vec<(&'static str, Place)> {
     );
     places.push(("vnbf-nversion", Place::NotCovered(NVERSION)));
     places.push(("vnbf-second", Place::NotCovered(NVERSION)));
+    places.push((
+        "pseudo-console",
+        Place::NotCovered(
+            "`pseudo-console` is a host tool for Windows alone: xtask types into a Windows console \
+             through it. On every other system the crate is empty, so where the coverage job runs, \
+             none of its lines are compiled and none can be counted. What shows it working is CI's \
+             Windows package job, which starts it. No line count stands for it.",
+        ),
+    ));
     places
 }
 

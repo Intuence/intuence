@@ -66,6 +66,12 @@ impl Scale {
     }
 }
 
+/// Whether the monotonic clock, at `now`, has reached `deadline`. The deadline's own nanosecond
+/// counts, so the highest number that the clock can show is a deadline it reaches as well.
+pub const fn reached(now: u64, deadline: u64) -> bool {
+    now >= deadline
+}
+
 /// A [`Scale`] that one processor publishes once and every processor then reads without
 /// a lock (the clock's read path).
 #[derive(Debug)]
@@ -286,6 +292,22 @@ mod tests {
         let s = Scale::new(u64::MAX).unwrap();
         assert_eq!(s.ticks_for(u64::MAX), u64::MAX);
         assert_eq!(Scale::new(0), None);
+    }
+
+    /// A deadline is reached at its own nanosecond, also the highest one, which nothing can pass.
+    #[test]
+    fn a_deadline_is_reached_at_its_own_count_and_not_before() {
+        for deadline in [1, 1_000_000, u64::MAX - 1, u64::MAX] {
+            assert!(!reached(deadline - 1, deadline), "{deadline}");
+            assert!(reached(deadline, deadline), "{deadline}");
+        }
+        assert!(reached(0, 0));
+        assert!(reached(1_000_001, 1_000_000));
+        assert!(reached(u64::MAX, u64::MAX - 1));
+        // A saturated sum, as the waits make their deadlines.
+        let deadline = (u64::MAX - 5).saturating_add(10);
+        assert!(!reached(u64::MAX - 1, deadline));
+        assert!(reached(u64::MAX, deadline));
     }
 
     #[test]

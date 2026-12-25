@@ -1,6 +1,7 @@
 # Continuous integration (CLAUDE.md §8 and §82; the owner's decision, item 32 of
-# docs/engineering/OWNER_DECISIONS.md): the project's gates on x86-64 Linux, and one job on
-# macOS that builds the images there and compares them with the Linux job's (decision item 275).
+# docs/engineering/OWNER_DECISIONS.md): the project's gates on x86-64 Linux. The comparison with
+# the images that a Mac makes (decision item 275) is a workflow of its own, images-on-macos.yml:
+# GitHub often has no Mac, and no merge waits for one (owner item 640, TASKS item 457).
 #
 # GitHub's standard runners are free for this public repository, and this workflow uses nothing
 # else (§80). It has no secrets and only reads the repository.
@@ -153,9 +154,9 @@ jobs:
           name: reproducible-gate-files
           path: target/xtask/reproducible/files
           if-no-files-found: warn
-          # Kept 7 days (TASKS item 368). A `--failed` rerun of the macOS job below fetches these
-          # files from the run's first attempt, and reruns have done so about two days after the
-          # run. A comparison that fails is also read afterwards, byte by byte.
+          # Kept 7 days (TASKS item 368). Before a merge a session compares their digests with the
+          # ones the development Mac makes (TASKS item 457). Where one differs, the files are read
+          # afterwards, byte by byte.
           retention-days: 7
           # A re-run of the job replaces the files of the attempt before it (the review of TASKS
           # item 52, finding 9).
@@ -166,7 +167,8 @@ jobs:
         run: bash .github/ci/checkout-unchanged.sh
 
   # A change of developer-tools/public-index/'s files alone (TASKS item 358): in `check`'s place,
-  # the folder's own tests and the gates that read the folder or decide the run. The steps are
+  # the gates that read the folder or decide the run, and behind them the folder's own tests: those
+  # are the change's own code, and a step can change what a later one runs. The steps are
   # SITE_STEPS in developer-tools/xtask/src/merge_rule.rs, and the merge-rule gate holds this job
   # to them, in order. The condition is `!= 'false'` and not `== 'true'`: a judge from before
   # TASKS item 358 answers no `site`, and the pull request that adds this job is judged by that
@@ -185,8 +187,6 @@ jobs:
           fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
-      - name: The public index's own tests
-        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
       - name: The product-name gate, with the committed set of the formats' names
         run: cargo --locked xtask product-name-gate --formats developer-tools/xtask/src/product_name/formats.toml
       - name: The document gate
@@ -195,62 +195,8 @@ jobs:
         run: cargo --locked xtask vet-gate
       - name: The merge-rule gate
         run: cargo --locked xtask merge-rule-gate
-      - name: The job left the checkout as committed
-        run: bash .github/ci/checkout-unchanged.sh
-
-  # Decision item 275 (CLAUDE.md §75): the images are compared across two kinds of host on every
-  # run. The reproducible-build gate in `check` builds each image twice on one machine, which
-  # cannot see an input that every build on that machine shares: where the toolchain is, the
-  # host the compiler reports, the linker's name for itself. Each of those once made an image
-  # other bytes on a Mac than on Linux (docs/research/2026-11-11-toolchain-path-in-images.md).
-  # This job builds the same files on a macOS host and compares them, file by file, with the
-  # files the Linux job kept. A difference, a file on one side only, or no Linux artifact fails
-  # it.
-  #
-  # `macos-26` is one of GitHub's standard runners, free for a public repository (§80); the
-  # labels that end in -large or -xlarge are not. It is an Apple-processor machine, the kind of
-  # host the development Mac is: two kinds of host, not three. The images are unsigned, and
-  # the commit is whatever was pushed, not a release candidate.
-  #
-  # The comparison is a step of this job and not a job of its own: `reproducible-compare`
-  # compares a directory with the checkout's own kept files, and only a job that ran the gate
-  # has those.
-  images-on-macos:
-    name: the images on a macOS host, compared with the Linux host's
-    needs: [changes, check]
-    if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the pinned Rust toolchain
-        run: bash .github/ci/install-rust.sh
-      - run: cargo --locked xtask reproducible-gate
-      - name: Keep the files the reproducible-build gate read
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reproducible-gate-files-macos
-          path: target/xtask/reproducible/files
-          if-no-files-found: warn
-          # Kept 7 days, as the Linux job's files are (TASKS item 368): a failed comparison is
-          # read afterwards from both.
-          retention-days: 7
-          # A re-run of the job replaces the files of the attempt before it (the review of TASKS
-          # item 52, finding 9).
-          overwrite: true
-      # Outside the checkout, which the last step holds unchanged. If the Linux job kept
-      # nothing, this step fails, and so does the job.
-      - name: Fetch the files the Linux job kept
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: reproducible-gate-files
-          path: ${{ runner.temp }}/linux-files
-      - name: Compare this host's files with the Linux host's
-        run: cargo --locked xtask reproducible-compare "$RUNNER_TEMP/linux-files"
+      - name: The public index's own tests
+        run: python3 -I -m unittest discover -s developer-tools/public-index -p 'test_*.py'
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
@@ -261,9 +207,15 @@ jobs:
   # free for a public repository (CLAUDE.md §80). One job for each package of the proof files, so
   # that none passes 120 minutes (the coordinating session's ruling of 2026-11-27, after the one
   # job took 122), and `intuence-frame`'s split by proof file (its ruling Q6 on TASKS item 154,
-  # which put that package's job near 120 minutes on an EPYC 7763): `cargo xtask kani-gate` holds
-  # this list to the jobs `PROOF_FILES` names, and its host tests show that the jobs together run
-  # every harness and every control once.
+  # which put that package's job near 120 minutes on an EPYC 7763). The frame allocator's file is
+  # shared by two jobs, `intuence-frame-single-frames` and `intuence-frame-runs-and-reclaim`,
+  # since its one job ended at 116 minutes in a run where every other job had ended by about 56
+  # (TASKS item 436). Which proofs each of the two runs is written out in `PROOF_FILES`
+  # (developer-tools/xtask/src/kani.rs), and a control runs in the job of its proofs. `cargo
+  # xtask kani-gate` holds this matrix to the jobs `PROOF_FILES` names and refuses a proof that no
+  # job lists, and its host tests show that the jobs together run every harness and every control
+  # once. The gate knows this whole job line by line, but for its comments: a change to the job
+  # is made in that file's `KANI_JOB` too.
   kani:
     name: Kani's proofs and controls (${{ matrix.job }})
     needs: changes
@@ -271,7 +223,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [intuence-frame-frames, intuence-frame-heap, vnbf-format, framekernel, intuence-paging]
+        job: [intuence-frame-single-frames, intuence-frame-runs-and-reclaim, intuence-frame-heap, vnbf-format, framekernel, intuence-paging, intuence-font, intuence-outline]
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -470,8 +422,9 @@ jobs:
   # own (the coordinating session's ruling of 2026-11-26); `check` replays kept crashes as host
   # tests instead. Each job first runs the harness's own tests and the control `smoke_finds`,
   # which must find its planted crash, or the build's coverage guidance is not working. A
-  # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153) runs that
-  # next, from its seeds, and must find its planted failure too.
+  # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153; `font`'s
+  # `font_finds`, TASKS item 442) runs that next, from its seeds, and must find its planted
+  # failure too.
   #
   # A crash or a timeout fails the job. It is a finding for the coordinating session, and the
   # pull request does not merge until that session has read it. Fuzzing finds bugs and proves
@@ -531,6 +484,9 @@ jobs:
           - dhcp_client
           - tftp_packet
           - tftp_download
+          - font
+          - outline
+          - text_engine
     env:
       TARGET: ${{ matrix.target }}
     steps:
@@ -901,7 +857,6 @@ jobs:
       - toolchain
       - check
       - site
-      - images-on-macos
       - kani
       - boot-software-cpu
       - boot-real-cpu

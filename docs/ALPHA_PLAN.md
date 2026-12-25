@@ -40,7 +40,7 @@ An alpha is one package of Intuence Operating System that a tester starts. This 
 - test data is written to a virtual disk and read back;
 - a small file comes from QEMU's own network, not from the internet.
 
-[README shows its screens](../README.md#what-you-see-when-it-starts).
+Its screens: [the first page](assets/alpha/d49cd4d2-abaacae9-page-1.png), [the picture](assets/alpha/d49cd4d2-abaacae9-picture.png) and [the result](assets/alpha/d49cd4d2-abaacae9-result.png).
 
 **How it was tested:**
 
@@ -72,7 +72,7 @@ From Alpha 1 on, an alpha's first page gives the number that this page gives, su
 
 ## Alpha 1: the same, made sturdier
 
-**Reached on 23 December 2026, and [published for testing](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1).** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found.
+**Reached on 23 December 2026, and [published for testing](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1).** It adds nothing new to try. It is Alpha 0 with the faults put right that its tests and reviews found. [README shows its screens](../README.md#what-you-see-when-it-starts).
 
 The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/TASKS.md).
 

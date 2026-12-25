@@ -543,7 +543,7 @@ pub fn judge_window(watch: &TickWatch, wanted: u64, bound: u64) -> WindowVerdict
 pub const WINDOW_RUNS_SECONDS: u64 = 120;
 /// The most runs within that budget, which bounds the lines printed.
 pub const WINDOW_RUNS_MOST: u32 = 32;
-/// The pause before each further run, every processor idle, so that an episode can pass.
+/// The pause before each further run, every other processor idle, so that an episode can pass.
 pub const WINDOW_PAUSE_SECONDS: u64 = 2;
 
 /// Whether the preemption proof runs its window again after run `runs` (from 1), whose verdict

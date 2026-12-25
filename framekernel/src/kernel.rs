@@ -487,8 +487,13 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         crate::late_ap::run(flow, &mut com1, &online, tsc_hz);
         // M3, second step: preemptive kernel threads on every online processor. Its proofs
         // run to the end and are judged together (ADR-0013 R4): the proofs after a failure
-        // use only the kernel's fixed programs, and the operator sees every result.
-        sched::prove(flow, &mut com1, &online, tsc_hz, &mut proofs);
+        // use only the kernel's fixed programs, and the operator sees every result. But not
+        // where preemption could not be measured, or this processor's timer died while it was or
+        // was not set as timed (R4's note of TASKS item 404): the proofs after it need that tick,
+        // and the boot is refused right here.
+        if !sched::prove(flow, &mut com1, &online, tsc_hz, &mut proofs) {
+            stop_if_refused(&mut com1, proofs);
+        }
         // TASKS item 163, the stack-overflow build only: every processor's scheduler now runs, and
         // a thread on the last one overflows its stack. It never returns.
         #[cfg(intuence_stack_overflow)]

@@ -30,7 +30,8 @@ use crate::runqueue::{
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, ThisCpu, rdtsc};
 use crate::preemption_window::{
-    Holders, HoldersLine, Part, Reading, Shares, Shown, WindowLine, beyond_three_to_two,
+    Holders, HoldersLine, Looks, OwnTime, Part, Reading, RunHead, Shares, ShortOfTicks, Shown,
+    WindowLine, beyond_three_to_two, silent_for, tick_lost,
 };
 use crate::process::UserContext;
 use crate::slow_host::{MarginsLine, NotMeasuredLine, WeightsOutcome, WeightsRun, weights_outcome};
@@ -2620,21 +2621,45 @@ const fn worker_arg(run: u64, slot: usize) -> u64 {
     (run << 32) | slot as u64
 }
 
+/// How long a worker on the boot processor runs at most, by its own time ([`OwnTime`]): the
+/// window's budget and two seconds more, in seconds, and in TSC ticks, set before the workers
+/// start (TASKS item 404).
+///
+/// Only the timer takes a processor from a worker. If the boot processor's timer dies while one
+/// runs there, the boot flow never runs again, and it is the one that would tell the worker to
+/// stop. On any other processor the boot flow still can.
+///
+/// **A good window never outlasts it.** In the window a worker runs no longer than the window
+/// lasts, its budget at most, and a machine that stands still is one long step, which counts
+/// nothing. Before the window it runs for a few ticks. On a host that lets no round of the worker
+/// end within [`RUNNING_STEP`] it never gives up; there the check fails anyway, as its workers show
+/// no time at all.
+const WORKER_LIFE_SECONDS: u64 = WINDOW_BUDGET_SECONDS + 2;
+static WORKER_LIFE: AtomicU64 = AtomicU64::new(u64::MAX);
+
 /// A worker that never yields: until [`STOP`] it adds up the time it sees itself run, so it
-/// only ever gives up its processor when the timer preempts it.
+/// only ever gives up its processor when the timer preempts it. On the boot processor, the first
+/// of the proof's order, it also ends by itself after [`WORKER_LIFE`], and then tells the others to
+/// stop: the second worker there needs no life of its own, and the boot flow runs again and finds
+/// the window's budget over.
 extern "sysv64" fn worker(arg: u64) -> ! {
     let (run, slot) = (arg >> 32, (arg & 0xFFFF_FFFF) as usize);
     let limit = RUNNING_STEP.load(Ordering::Relaxed);
-    let mut last = rdtsc();
+    let life = if slot < 2 {
+        WORKER_LIFE.load(Ordering::Relaxed)
+    } else {
+        u64::MAX
+    };
+    let mut own = OwnTime::from(rdtsc());
     while !STOP.load(Ordering::Relaxed) {
-        let now = rdtsc();
-        let step = now.wrapping_sub(last);
-        last = now;
-        if let Some(p) = worker_entry(&PROGRESS, slot)
+        if let Some(step) = own.step(rdtsc(), limit)
+            && let Some(p) = worker_entry(&PROGRESS, slot)
             && RUN.load(Ordering::Relaxed) == run
-            && step < limit
         {
             p.fetch_add(step, Ordering::Relaxed);
+        }
+        if own.outlived(life) {
+            STOP.store(true, Ordering::Relaxed);
         }
         core::hint::spin_loop();
     }
@@ -3355,8 +3380,13 @@ struct WindowRun {
     /// Each processor's two workers' slots in its queue, and what the scheduler's own account has
     /// of its contexts over the window (TASKS item 402), in the proof's order.
     slots: alloc::vec::Vec<[usize; 2]>,
-    /// `None` where a worker had ended before the window did, which none does.
+    /// `None` where a worker had ended by itself before the window did ([`WORKER_LIFE`]): its
+    /// account went with it.
     shares: alloc::vec::Vec<Option<Shares>>,
+    /// The boot flow's TSC where the window ended, and whether the boot processor has no tick left
+    /// to count on ([`tick_lost`]; TASKS item 404).
+    ended: u64,
+    tick_lost: bool,
     /// Whether every worker exited after the window.
     exited: bool,
 }
@@ -3364,8 +3394,8 @@ struct WindowRun {
 /// What a processor's queue says of its two workers, in `slots`, and of the processor, at its
 /// clock ([`Reading`]; TASKS item 402). In the hold of the queue's lock that the caller has, so
 /// that the parts and the watch are of one moment. The record lock is taken under the queue's,
-/// the order a switch takes them in, as [`accounts_on`] takes it. The workers don't move and end
-/// only after the window, so a slot is its worker's for as long as the window reads it.
+/// the order a switch takes them in, as [`accounts_on`] takes it. The workers don't move, and
+/// nothing else is spawned while the window lasts, so a slot is its worker's until that worker ends.
 fn reading_of(queue: &RunQueue<Placed>, slots: [usize; 2]) -> Reading {
     let worker = |slot: usize| match running(queue, slot) {
         Running::Thread(record) => {
@@ -3428,13 +3458,19 @@ fn run_window(
                 watch_of(id).is_some_and(|w| matches!(w.read_back, ReadBack::Otherwise(..)))
             })
     };
-    let budget = tsc_hz.saturating_mul(WINDOW_BUDGET_SECONDS);
-    while !settled() && rdtsc().wrapping_sub(start) < budget {
-        // Interrupts on only while halted: the timer may switch to a worker here, and this
-        // flow resumes after `hlt` when its turn comes round again.
-        cpu::idle_disabling();
-    }
-    let elapsed_ms = rdtsc().wrapping_sub(start) / (tsc_hz / 1000).max(1);
+    // Once a period: a look takes every processor's queue lock.
+    let mut looks = Looks::once_in(period);
+    // A worker here that gave up before the window opened has waited for a tick longer than the
+    // whole budget: one second more says whether any comes (`timer_died`).
+    let seconds = if STOP.load(Ordering::Relaxed) {
+        1
+    } else {
+        WINDOW_BUDGET_SECONDS
+    };
+    let budget = tsc_hz.saturating_mul(seconds);
+    poll_until(|now| now.wrapping_sub(start) >= budget || (looks.due(now) && settled()));
+    let ended = rdtsc();
+    let elapsed_ms = ended.wrapping_sub(start) / (tsc_hz / 1000).max(1);
     let mut watches = alloc::vec::Vec::with_capacity(cpus.len());
     let mut switches = alloc::vec::Vec::with_capacity(cpus.len());
     let mut shares = alloc::vec::Vec::with_capacity(cpus.len());
@@ -3462,13 +3498,30 @@ fn run_window(
         tsc_hz,
         2000,
     );
+    // The boot processor is the first in the proof's order (`Online::cpus`).
+    let tick_lost = watches
+        .first()
+        .is_some_and(|watch| tick_lost(watch, WINDOW_TICKS, ended, tsc_hz));
     WindowRun {
         elapsed_ms,
         watches,
         switches,
         slots,
         shares,
+        ended,
+        tick_lost,
         exited,
+    }
+}
+
+/// Waits in the boot flow until `done` says so of its own TSC, and polls: a tick or another
+/// interrupt is taken between two rounds, and may switch to a thread, after whose turn this flow
+/// goes on. Never by a halt (TASKS item 404): a timer that has died would never end it, and `done`
+/// would never see the time.
+fn poll_until(mut done: impl FnMut(u64) -> bool) {
+    while !done(rdtsc()) {
+        cpu::interrupt_window();
+        core::hint::spin_loop();
     }
 }
 
@@ -3485,7 +3538,9 @@ fn spawn_workers(cpus: &[CpuIndex], run: u64) -> Result<alloc::vec::Vec<[usize; 
 
 /// As [`spawn_workers`], for a run after the first, with the workers' counts from zero. Only after
 /// every worker of the run before has exited (its [`WindowRun::exited`]), so that nothing of it is
-/// left to run (the addendum review's T66-R11).
+/// left to run (the addendum review's T66-R11). They are new threads, each with a measure of its
+/// own time from zero ([`OwnTime`]): a worker that lived on through several runs would add their
+/// times up and come to the end of its [`WORKER_LIFE`] in a good one (TASKS item 404).
 fn respawn_workers(cpus: &[CpuIndex], run: u64) -> Result<alloc::vec::Vec<[usize; 2]>, CpuIndex> {
     RUN.store(run, Ordering::Relaxed);
     EXITED.store(run << 32, Ordering::Release);
@@ -3568,11 +3623,13 @@ fn say_window(
     spent_seconds: u64,
 ) {
     let ms = |w: &TickWatch, ticks: u64| ticks / (w.period.saturating_mul(timer::HZ) / 1000).max(1);
-    let _ = write!(
-        com1,
-        "intuence-kernel: scheduler: window of {} ms, run {attempt}, {spent_seconds} s of {WINDOW_RUNS_SECONDS} spent: ",
-        run.elapsed_ms
-    );
+    let head = RunHead {
+        elapsed_ms: run.elapsed_ms,
+        attempt,
+        spent_seconds,
+        budget_seconds: WINDOW_RUNS_SECONDS,
+    };
+    let _ = write!(com1, "intuence-kernel: scheduler: {head}");
     let _ = match verdict {
         (WindowVerdict::InBounds, _) => write!(
             com1,
@@ -3594,11 +3651,15 @@ fn say_window(
                 _ => ": scheduler failed",
             };
             match v {
-                WindowVerdict::Short => write!(
-                    com1,
-                    "CPU {id} took {} of {WINDOW_TICKS} ticks in the window{what}",
-                    w.ticks
-                ),
+                WindowVerdict::Short => {
+                    let short = ShortOfTicks {
+                        cpu: id.get(),
+                        ticks: w.ticks,
+                        wanted: WINDOW_TICKS,
+                        silent_ms: ms(&w, silent_for(&w, run.ended)),
+                    };
+                    write!(com1, "{short}{what}")
+                }
                 WindowVerdict::WrongRate => match w.read_back {
                     ReadBack::Otherwise(register, got, want) => write!(
                         com1,
@@ -3694,13 +3755,21 @@ fn say_shares(
 /// `proofs`, and `kernel_main` decides what they mean (ADR-0013). Fairness counts loop
 /// iterations, which a processor sharing a physical core skews with nothing wrong, so it is a
 /// separate result from preemption.
+///
+/// Returns whether the proofs after the window could run at all (ADR-0013 R4's note of TASKS item
+/// 404). `false` where the window could not be measured, or the boot processor's timer died while
+/// it was, or read back otherwise than it was set ([`tick_lost`]): preemption has then failed, and
+/// nothing after it has run, because some of those proofs put threads on this processor that never
+/// yield, and each of their sleeps counts this processor's ticks. The caller refuses the boot at
+/// once.
+#[must_use]
 pub(crate) fn prove(
     flow: Pinned<'_>,
     com1: &mut Console,
     online: &crate::smp::Online,
     tsc_hz: u64,
     proofs: &mut Tally,
-) {
+) -> bool {
     crate::bootproof::begins(com1, &[Proof::Preemption, Proof::Fairness]);
     let cpus = online.cpus();
     // Balancing is set up before any count is taken: what it allocates is kept for good (TASKS
@@ -3724,6 +3793,10 @@ pub(crate) fn prove(
         (tsc_hz / 1_000_000).max(1) * RUNNING_STEP_MICROS,
         Ordering::Relaxed,
     );
+    WORKER_LIFE.store(
+        tsc_hz.saturating_mul(WORKER_LIFE_SECONDS),
+        Ordering::Relaxed,
+    );
     let mut slots = match spawn_workers(cpus, 1) {
         Ok(slots) => slots,
         Err(id) => {
@@ -3732,7 +3805,7 @@ pub(crate) fn prove(
                 "intuence-kernel: cannot spawn on CPU {id}: scheduler failed"
             );
             proofs.record(Proof::Preemption, false);
-            return;
+            return false;
         }
     };
     // The boot flow, which never moves: its witness serves the whole proof (TASKS item 93).
@@ -3743,7 +3816,7 @@ pub(crate) fn prove(
             "intuence-kernel: the local APIC is not in x2APIC mode: scheduler failed"
         );
         proofs.record(Proof::Preemption, false);
-        return;
+        return false;
     };
     let bsp = me.index();
     // The boot processor is at place 0 of the period: it waits nothing (TASKS item 203).
@@ -3759,7 +3832,7 @@ pub(crate) fn prove(
             "intuence-kernel: the boot processor has no TLB shootdown record: scheduler failed"
         );
         proofs.record(Proof::Preemption, false);
-        return;
+        return false;
     }
     note_started(me, saw_go);
     timer::start_periodic(&lapic);
@@ -3794,7 +3867,7 @@ pub(crate) fn prove(
                 ),
             };
             proofs.record(Proof::Preemption, false);
-            return;
+            return false;
         }
     }
     let workers = 2 * cpus.len();
@@ -3813,7 +3886,7 @@ pub(crate) fn prove(
                         "intuence-kernel: cannot spawn on CPU {id}: scheduler failed"
                     );
                     proofs.record(Proof::Preemption, false);
-                    return;
+                    return false;
                 }
             };
         }
@@ -3853,13 +3926,11 @@ pub(crate) fn prove(
         if !again {
             break (run, verdict.0);
         }
-        // Every worker of the run has exited: a pause with every processor idle, so that an
-        // episode of the host's stalls can pass before the next run.
+        // Every worker of the run has exited: a pause with every other processor idle, so that an
+        // episode of the host's stalls can pass before the next run. This flow polls through it.
         let pause = WINDOW_PAUSE_SECONDS.saturating_mul(tsc_hz);
         let paused = rdtsc();
-        while rdtsc().wrapping_sub(paused) < pause {
-            cpu::idle_disabling();
-        }
+        poll_until(|now| now.wrapping_sub(paused) >= pause);
     };
     say_tick_phases(com1, cpus, tsc_hz);
     let elapsed_ms = run.elapsed_ms;
@@ -3898,6 +3969,7 @@ pub(crate) fn prove(
     if let Some(line) = shown.left_out() {
         let _ = writeln!(com1, "intuence-kernel: scheduler: {line}");
     }
+    let tick_lost = run.tick_lost;
     // Given back now: the reaping proof below finds the heap where it was before the first
     // spawn.
     drop(run);
@@ -3908,8 +3980,14 @@ pub(crate) fn prove(
             cpus.len()
         );
     }
-    proofs.record(Proof::Preemption, ok);
+    // The caller stops the boot only for a recorded failure, so a lost tick is one by itself,
+    // whatever the run's verdict says.
+    proofs.record(Proof::Preemption, ok && !tick_lost);
     proofs.record(Proof::Fairness, fair_everywhere);
+    // The proofs after this one need that tick.
+    if tick_lost {
+        return false;
+    }
     crate::bootproof::begins(com1, &[Proof::Weights]);
     match prove_weights(com1, cpus, bsp, tsc_hz) {
         WeightsOutcome::NotMeasured => proofs.record_unmeasured(Proof::Weights),
@@ -4143,6 +4221,7 @@ pub(crate) fn prove(
     // thread has run: the migration proofs print them after their pulled phases, before the
     // balancing proof's looks, which TASKS item 208's figures need (report only).
     pull::report(com1, tsc_hz);
+    true
 }
 
 /// Starts the boot processor's scheduler and timer once more, as [`prove`] does, after

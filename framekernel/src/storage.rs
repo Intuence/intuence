@@ -74,6 +74,7 @@ use intuence_frame::sync::SpinLock;
 
 use crate::cpu::CpuIndex;
 use crate::dma::DeviceDma;
+use crate::sending_wait::submit_then_ask;
 use crate::wait::WaitQueue;
 use intuence_frame::percpu::PerCpu;
 
@@ -2069,12 +2070,18 @@ enum CpuOp {
     Flush,
 }
 
-/// One command on this processor's own queue, the proof's `step`: submitted under its lock,
-/// then waited for by blocking until its interrupt (the wait's condition is the completion
-/// queue itself), within its deadline (`nvme::deadline_ms`). A transfer's PRPs come from
-/// `nvme::prps` and the namespace's block size (L7; the review's F8). Copies the page out for a
-/// read. The queue's record holds the step as outstanding while it runs, then how it ended
-/// (P1; the review's F1). Returns whether it succeeded.
+/// One command on this processor's own queue, the proof's `step`: submitted under its lock from
+/// inside the wait for its completion, and waited for by blocking until its interrupt (the wait's
+/// condition is the completion queue itself), within its deadline (`nvme::deadline_ms`), which
+/// counts from before the submission. A transfer's PRPs come from `nvme::prps` and the namespace's
+/// block size (L7; the review's F8). Copies the page out for a read. The queue's record holds the
+/// step as outstanding while it runs, then how it ended (P1; the review's F1). Returns whether it
+/// succeeded.
+///
+/// **It blocks once at least, however fast the controller is** (`submit_then_ask`, TASKS item 452):
+/// [`prove_x2apic`] asks for blocks and as many wake-ups, and a command that went out before the wait
+/// could complete before the thread slept. The wait's lock is taken first, then the queue's, as
+/// every look at the completion queue takes them.
 fn cpu_command(
     me: crate::cpu::ThisCpu<'_>,
     step: &'static str,
@@ -2085,7 +2092,7 @@ fn cpu_command(
         return false;
     };
     let start = crate::time::monotonic_nanos();
-    let submitted = crate::cpu::without_interrupts(|| {
+    let prepared = crate::cpu::without_interrupts(|| {
         let mut g = slot.lock();
         let q = g.as_mut().ok_or(Fault::NoQueue)?;
         q.record.begin(step, start);
@@ -2097,43 +2104,58 @@ fn cpu_command(
             }
             CpuOp::Flush => Ok((0, 0)),
         };
-        let prps = match prps {
-            Ok(prps) => prps,
-            Err(fault) => {
-                q.record.end(step, Err(fault), 0);
-                return Err(fault);
-            }
-        };
-        let sent = submit_on(&mut q.qp, q.regs, q.stride, |cid| match op {
-            CpuOp::Read { lba, blocks } => Command::transfer(false, cid, nsid, lba, blocks, prps),
-            CpuOp::Write { lba, blocks } => Command::transfer(true, cid, nsid, lba, blocks, prps),
-            CpuOp::Flush => Command::flush(cid, nsid),
-        });
-        if let Err(fault) = sent {
+        if let Err(fault) = prps {
             q.record.end(step, Err(fault), 0);
         }
-        sent
+        prps.map(|prps| (nsid, prps))
     });
-    let Ok((cid, ms)) = submitted else {
+    let Ok((nsid, prps)) = prepared else {
         return false;
     };
+    let command = |cid| match op {
+        CpuOp::Read { lba, blocks } => Command::transfer(false, cid, nsid, lba, blocks, prps),
+        CpuOp::Write { lba, blocks } => Command::transfer(true, cid, nsid, lba, blocks, prps),
+        CpuOp::Flush => Command::flush(cid, nsid),
+    };
+    // The deadline that the submission gives ([`submit_on`]), known before it: a command's ID changes
+    // nothing of it (`nvme`'s test `a_command_s_deadline_does_not_depend_on_its_id`).
+    let ms = nvme::deadline_ms(false, command(0).opcode);
+    let submitted = core::cell::Cell::new(None);
     let done = core::cell::Cell::new(None);
     let deadline = start.saturating_add(ms * 1_000_000);
     let waited = wait.wait_until_deadline(
         || {
-            let r = slot
-                .lock()
-                .as_mut()
-                .and_then(|q| poll_on(&mut q.qp, q.regs, q.stride, cid));
-            let ready = r.is_some();
-            if ready {
-                done.set(r);
-            }
-            ready
+            submit_then_ask(
+                &submitted,
+                || {
+                    let mut g = slot.lock();
+                    let q = g.as_mut().ok_or(Fault::NoQueue)?;
+                    let sent = submit_on(&mut q.qp, q.regs, q.stride, command);
+                    if let Err(fault) = sent {
+                        q.record.end(step, Err(fault), 0);
+                    }
+                    sent.map(|(cid, _)| cid)
+                },
+                |cid| {
+                    let r = slot
+                        .lock()
+                        .as_mut()
+                        .and_then(|q| poll_on(&mut q.qp, q.regs, q.stride, cid));
+                    let ready = r.is_some();
+                    if ready {
+                        done.set(r);
+                    }
+                    ready
+                },
+            )
         },
         deadline,
     );
     count_blocks(me, *waited.as_ref().unwrap_or(&0));
+    // Refused before it reached the controller: the queue's record says why already.
+    let Some(Ok(_)) = submitted.get() else {
+        return false;
+    };
     let us = (crate::time::monotonic_nanos() - start) / 1000;
     let result = match done.get() {
         Some(Ok(c)) if c.status.ok() => Ok(()),
@@ -2471,7 +2493,9 @@ fn prove_per_cpu(
 ///   area);
 /// - every time a thread there blocked for a completion, an interrupt taken there woke it:
 ///   blocks and wake-ups are equal, and not zero. An interrupt sent anywhere else wakes
-///   nobody, and the thread would sleep until its deadline instead.
+///   nobody, and the thread would sleep until its deadline instead. They cannot be zero on a
+///   machine that works: each command of the per-processor proof blocks once at least, however
+///   fast the controller is ([`cpu_command`], TASKS item 452).
 ///
 /// With no such processor (APIC IDs 0-255) there is nothing beyond compatibility format to
 /// prove; that is reported, and passes. `cpus` is in [`queue_order`]'s order: with remapping the

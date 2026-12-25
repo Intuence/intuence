@@ -96,6 +96,7 @@
 //! - [`raster`]: a 2D software rasterizer (fills, blits, alpha blend) for the UI;
 //! - [`runqueue`]: the per-CPU round-robin run queue (scheduler policy);
 //! - [`semver`]: semantic-version parsing and precedence (package dependency resolution);
+//! - [`sending_wait`]: one look of a wait that sends what it waits for (TASKS item 452);
 //! - [`serial`]: a polled 16550 UART driver over an abstract register interface;
 //! - [`report`]: the exact console text;
 //! - [`slow_host`]: what the scheduler's weights proof comes to on a slow host (TASKS item 394);
@@ -239,6 +240,8 @@ pub mod route;
 pub mod rtc;
 pub mod runqueue;
 pub mod semver;
+// TASKS item 452: a wait that sends what it waits for, and why it always sleeps; host-tested.
+pub mod sending_wait;
 pub mod serial;
 // TASKS item 394: what the scheduler's weights proof comes to, host-tested.
 pub mod slow_host;

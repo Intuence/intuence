@@ -887,7 +887,7 @@ fn against_unmaps(
     let space = process.memory()?;
     let count = |thread: u64, which: u64| space.read_u64(words_of(thread) + 8 * which).unwrap_or(0);
     let read = || [0, 1].map(|thread| count(thread, 1));
-    let calls = || [0, 1].map(|thread| count(thread, 1) + count(thread, 2));
+    let calls = || [0, 1].map(|thread| count(thread, 1).saturating_add(count(thread, 2)));
     // Whether each thread's count has risen by `more` since `from`, waiting for that.
     let risen = |now: &dyn Fn() -> [u64; 2], from: [u64; 2], more: u64| {
         let there = || {

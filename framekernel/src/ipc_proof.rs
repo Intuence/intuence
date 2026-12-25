@@ -753,7 +753,7 @@ fn ping_pong(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) 
         return false;
     }
     let ended = await_end(&ping, tsc_hz, 20) && await_end(&pong, tsc_hz, 5);
-    let cycles = cpu::rdtsc().wrapping_sub(start);
+    let cycles = cpu::rdtsc().saturating_sub(start);
     let micros = cycles / (tsc_hz / 1_000_000).max(1);
     let (ping_reports, pong_reports) = (ping.reports(), pong.reports());
     let wakes = ipc::cross_cpu_wakes().wrapping_sub(wakes_before);
@@ -780,7 +780,7 @@ fn ping_pong(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) 
         let _ = writeln!(
             com1,
             "intuence-kernel: ipc: ping-pong round trip: {} ns between two processors",
-            micros * 1000 / ROUNDS.max(1)
+            micros.saturating_mul(1000) / ROUNDS.max(1)
         );
     }
     right

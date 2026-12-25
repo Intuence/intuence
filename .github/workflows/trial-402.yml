@@ -1,0 +1,49 @@
+# A TRIAL of TASKS items 402 and 404, on a control branch only, never merged. On one of GitHub's Macs it starts the
+# packages of the two commits before this one in turns, one start of the first, one of the second, and so on, each with
+# one processor. Every start's figures are printed, and nothing is judged here: the numbers that decide were fixed
+# before the first start, and stand in the message of the commit that adds this file.
+#
+# One job at a time, and at most three in all. The second and the third are this job run again, each on a word of its
+# own, and only when no pull request of ours waits for a Mac.
+#
+# It runs on a push to its own branch alone. ci.yml and package.yml run on pull requests and on pushes to main, so
+# neither runs here. It has no secret, uploads nothing and keeps nothing. No boot here qualifies any hardware (§74,
+# rule 30): the devices are QEMU's.
+name: TASKS 402 trial (never merge)
+
+on:
+  push:
+    branches: [ci-control/t402-trial-1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trial-402
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: macOS, starts of two commits in turns
+    runs-on: macos-26
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # This commit and the two before it.
+          fetch-depth: 3
+      - name: The computer
+        run: sysctl machdep.cpu.brand_string hw.logicalcpu hw.memsize
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Install Homebrew's QEMU, as START-HERE.txt says
+        run: |
+          brew --version
+          brew install qemu
+          brew list --versions qemu
+      - name: Start both packages in turns
+        # From a copy outside the checkout, which the script puts at each of the two commits.
+        run: |
+          cp .github/ci/trial-402.sh "$RUNNER_TEMP/trial-402.sh"
+          bash "$RUNNER_TEMP/trial-402.sh" "$(git rev-parse HEAD~2)" "$(git rev-parse HEAD~1)" 120 "$RUNNER_TEMP/trial"

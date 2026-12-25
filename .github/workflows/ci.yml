@@ -273,6 +273,8 @@ jobs:
         env:
           INTUENCE_BOOT_TEST_ONLY: program
         run: cargo --locked xtask boot-test
+      # The boot that types the secure attention key into the running kernel (TASKS item 458).
+      - run: cargo --locked xtask boot-typed-keys
       # A failed boot's evidence (TASKS item 165): its serial log, the last screen boot-test read,
       # the QEMU command line and the line it failed on, under target/xtask/failed-boots, one
       # directory a boot. Only when a step failed: a job whose boots all pass uploads nothing. The

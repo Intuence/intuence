@@ -80,6 +80,7 @@ pub(super) const SHAPES: &[Shape] = &[
             QEMU,
             "cargo --locked xtask boot-matrix",
             "cargo --locked xtask boot-test (env: {INTUENCE_BOOT_TEST_ONLY: program})",
+            "cargo --locked xtask boot-typed-keys",
             KEEP_WHEN_FAILED,
         ],
     },

@@ -75,6 +75,8 @@ use crate::lex;
 use crate::progress::BADGE;
 use crate::{Result, collect_files, documents, repo_root};
 
+#[cfg(test)]
+mod boots;
 mod fixed;
 #[cfg(test)]
 mod forms;

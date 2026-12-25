@@ -1,5 +1,5 @@
 //! TASKS item 289, K3 (ADR-0022; ruling Q4): the keyboard's typed boot. `cargo xtask boot-typed-keys` runs it
-//! alone, and `boot-test` runs it as one of its scenarios, so it is in CI's default set.
+//! alone, as a job of CI does (TASKS item 458), and `boot-test` runs it as one of its scenarios.
 //!
 //! The build is the kernel with one more flag, `--cfg intuence_typed_keys` ([`CFG`]), given by
 //! `toolchain::typed_keys_config` alone, into `target/typed-keys` ([`target`]). The flag adds only the
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use crate::settings::Settings;
-use crate::{Looks, Result, Scenario, Typing, stack_overflow, toolchain};
+use crate::{Looks, Result, Scenario, Typing, boot_scenarios, stack_overflow, toolchain};
 
 /// The text every line of the typed part holds and no other image may (F2).
 pub(crate) const MARKER: &[u8] = b"typed keys boot";
@@ -136,10 +136,9 @@ pub(crate) fn build() -> Result<Vec<u8>> {
     )
 }
 
-/// Whether `boot-test`'s filter `only` chooses the typed boot, as `select_scenarios` would: its kernel is
-/// built only then.
+/// Whether `boot-test`'s filter `only` chooses the typed boot: its kernel is built only then.
 pub(crate) fn chosen(only: &str) -> bool {
-    only.is_empty() || only.split(',').any(|part| LABEL.contains(part))
+    boot_scenarios::chosen(LABEL, only)
 }
 
 /// `cargo xtask boot-typed-keys`: the build and the boot, on the machine `base` describes.

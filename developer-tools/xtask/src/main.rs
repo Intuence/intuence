@@ -18,6 +18,7 @@ mod amlalloc;
 mod asmflags;
 mod begins;
 mod bench;
+mod boot_scenarios;
 mod build_settings;
 mod corestubs;
 mod costs;
@@ -10439,7 +10440,10 @@ fn boot_test(settings: &Settings, machine_line: Option<&str>) -> Result {
     let krn_path = pack_kernel(&build_kernel()?)?;
     // The boots of a program file that is wrong are `boot-test`'s own (TASKS item 245): they ask
     // nothing of the machine, so `boot-matrix` does not repeat them on each of its own.
-    let scenarios = boot_test_scenarios(&krn_path, settings, machine_line.is_none())?;
+    let by_itself = machine_line.is_none();
+    let scenarios = boot_test_scenarios(&krn_path, settings, by_itself)?;
+    let made: Vec<&str> = scenarios.iter().map(|(s, _)| s.label).collect();
+    boot_scenarios::check(&made, by_itself, &settings.only)?;
     let chosen = select_scenarios(&scenarios, &settings.only)?;
     for (scenario, kernel) in &chosen {
         run_scenario(scenario, kernel, settings, machine_line)?;
@@ -10461,7 +10465,7 @@ fn select_scenarios<'a>(
 ) -> Result<Vec<&'a (Scenario, Vec<u8>)>> {
     let chosen: Vec<_> = scenarios
         .iter()
-        .filter(|(s, _)| only.is_empty() || only.split(',').any(|p| s.label.contains(p)))
+        .filter(|(s, _)| boot_scenarios::chosen(s.label, only))
         .collect();
     if chosen.is_empty() {
         return Err(settings::no_scenario_matches(only, scenarios.len()));

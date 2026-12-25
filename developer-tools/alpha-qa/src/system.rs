@@ -9,6 +9,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -292,10 +293,19 @@ pub fn real_qemu(given: Option<&Path>) -> Result<PathBuf> {
     Ok(found.canonicalize()?)
 }
 
-/// A new folder of this tool's own in the system's temporary folder.
+/// A new folder of this tool's own in the system's temporary folder. No name is given twice in one
+/// process, not even after its folder was removed (TASKS item 450): whoever still has the name of a
+/// folder that is gone would otherwise find, or remove, somebody else's.
 pub fn temporary(name: &str) -> Result<PathBuf> {
-    let base = std::env::temp_dir();
-    for n in 0..1000 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    numbered(&std::env::temp_dir(), name, &NEXT)
+}
+
+/// The same in `base`, with the number that `next` has. Each try takes a number, also one that finds a
+/// folder there already: a process that had this one's number can have left it.
+fn numbered(base: &Path, name: &str, next: &AtomicU32) -> Result<PathBuf> {
+    for _ in 0..1000 {
+        let n = next.fetch_add(1, Ordering::Relaxed);
         let folder = base.join(format!("alpha-qa-{}-{name}-{n}", std::process::id()));
         if std::fs::create_dir(&folder).is_ok() {
             return Ok(folder);
@@ -393,6 +403,41 @@ mod tests {
         .unwrap();
         assert_eq!((said.out.as_str(), said.err.as_str()), ("out\n", "err\n"));
         assert_eq!(said.status.and_then(|s| s.code()), Some(3));
+    }
+
+    #[test]
+    fn no_temporary_folders_name_is_given_twice() {
+        let first = temporary("twice").unwrap();
+        std::fs::remove_dir(&first).unwrap();
+        let second = temporary("twice").unwrap();
+        std::fs::remove_dir(&second).unwrap();
+        assert_ne!(first, second);
+
+        // A folder that is there already is passed over, and stays as it is.
+        let base = temporary("numbers").unwrap();
+        let next = AtomicU32::new(7);
+        let named = |n: u32| base.join(format!("alpha-qa-{}-x-{n}", std::process::id()));
+        std::fs::create_dir(named(7)).unwrap();
+        std::fs::write(named(7).join("kept.txt"), "kept\n").unwrap();
+        let given: Vec<PathBuf> = (0..3)
+            .map(|_| {
+                let folder = numbered(&base, "x", &next).unwrap();
+                std::fs::remove_dir(&folder).unwrap();
+                folder
+            })
+            .collect();
+        let kept = named(7).join("kept.txt").exists();
+
+        // The limit counts the tries and not the numbers, and it is still there.
+        let past = AtomicU32::new(5000);
+        let large = numbered(&base, "x", &past);
+        let nowhere = numbered(&base.join("nowhere"), "x", &past);
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(given, [named(8), named(9), named(10)]);
+        assert!(kept);
+        assert_eq!(large.unwrap(), named(5000));
+        assert!(nowhere.is_err());
+        assert_eq!(past.into_inner(), 6001);
     }
 
     #[test]

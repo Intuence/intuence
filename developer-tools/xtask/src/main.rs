@@ -447,6 +447,13 @@ commands:
               feature or processor for the loader, and only the listed integer and
               hardening features for the kernel, so no SIMD (TASKS item 22; part of
               check; quick)
+  kernel-stops [--tables DIR] [--propose NEW-DIR]
+              only the comparison of both kernels with the list of their stops, as check makes
+              it; builds both kernels. With --tables, the three tables in DIR stand in for the
+              tree's. With --propose, it writes into NEW-DIR the tables as the kernels need
+              them, and a report with each old row beside its new one. It changes nothing in
+              the tree, and marks each row that somebody has to read (TASKS items 350, 367
+              and 413)
   linker-text-gate <ELF>...
               only the check the reproducible-build gate makes of each ELF it builds, on
               files named here: `.comment` holds the line .cargo/config.toml fixes for the
@@ -6625,6 +6632,9 @@ fn main() -> ExitCode {
         ["version"] => image_inputs::write_version_file(),
         ["version-gate"] => image_inputs::version_gate(),
         ["image-graph-gate"] => image_inputs::graph_gate(),
+        ["kernel-stops", rest @ ..] => {
+            in_turn("kernel-stops", || instances::kernel_stops_command(rest))
+        }
         ["linker-text-gate", files @ ..] => image_inputs::linker_text_gate(files),
         ["reproducible-compare", directory] => reproducible::compare(Path::new(directory)),
         ["same-records", before, after, "--count", count] => {

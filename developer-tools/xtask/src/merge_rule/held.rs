@@ -163,10 +163,13 @@ steps:
 ];
 
 /// The files under `.github/workflows/`, by name. GitHub runs any file it finds there, with the
-/// rights it asks for, so another one is refused until it is in this list.
+/// rights it asks for, so another one is refused until it is in this list. A file of the list
+/// doesn't have to be there.
 const FILES: &[&str] = &[
     "advisories.yml",
     "ci.yml",
+    // The comparison with a Mac, once it has left `ci.yml` (TASKS item 457).
+    "images-on-macos.yml",
     "issues.yml",
     "package.yml",
     "processor-sweep.yml",
@@ -565,6 +568,32 @@ mod tests {
                 path,
             );
         }
+    }
+
+    /// TASKS item 457: the file that the comparison with a Mac moves to. It is known, and it may
+    /// read and nothing else.
+    #[test]
+    fn the_file_of_the_comparison_with_a_mac_may_only_read() {
+        let one = |top: &str, job: &str| {
+            let text =
+                format!("on: push\n{top}jobs:\n  macos:\n    name: x\n{job}    runs-on: x\n");
+            with(".github/workflows/images-on-macos.yml", &text)
+        };
+        let read = "permissions:\n  contents: read\n";
+        assert_eq!(one(read, ""), Vec::<String>::new());
+        let write = "permissions:\n  contents: write\n";
+        told(&one(write, ""), &[WRITE], "at the top");
+        let write = "    permissions:\n      contents: write\n";
+        told(&one(read, write), &[WRITE], "in a job");
+        told(
+            &one("", ""),
+            &["says nothing of its rights at the top"],
+            "nothing",
+        );
+        let shown = "    name: merge rule\n";
+        let text = format!("on: push\n{read}jobs:\n  macos:\n{shown}    runs-on: x\n");
+        let found = with(".github/workflows/images-on-macos.yml", &text);
+        told(&found, &[SHOWN], "the required check's name");
     }
 
     #[test]

@@ -176,7 +176,7 @@ One engine, one order. The right-hand column is what must hold from the first li
 | Scripts | Yes: a run already has the place for it | **With Hindi and Telugu,** the first time one line needs two fonts | Under ½, not in the plan's 2 to 3 |
 | Direction | Yes: a line is already a list of runs with directions | **M8, with Arabic,** as the plan says | 1 to 2, not in the plan's 2 to 3 |
 
-- **I found one reason against waiting, and it does not hold for Alphas 2 and 3.** Some fonts have "é" only as one drawing, so the engine may have to join "e" and its accent to find it (C). The US layout types neither. If the chosen font needs it, that small part comes with the first layout that types accents.
+- **I found one reason against waiting, and it does not hold for Alphas 2 and 3.** Some fonts have "é" only as one drawing, so the engine may have to join "e" and its accent to find it (C). The US layout types neither. If the chosen font needs it, that small part comes with the first layout that types accents. TASKS item 447 counted where Noto Sans Regular has no rule for a letter and an accent: 8,530 of the 34,583 pairs that it could compare with the development Mac's engine (`docs/engineering/provenance/intuence-font/447-second-reader.md`).
 - **One reason to be careful:** passwords must be normalized the same way for ever, or a person is locked out after an update. So the design for storing passwords, which comes before Alpha 4, says whether it needs this step.
 - **What it saves Alpha 2:** about one batch.
 - **What it changes in the plan the owner approved (item 605):** one line of `ALPHA_PLAN.md`. Unicode's rules for words move from Alpha 2 to Alpha 3. The Founder session decided this, because it is order inside an approved plan and can be turned back at no cost before Alpha 2 is built. The owner is told of it by name. The line changes in the pull request that carries this record. `AFTER_THE_ALPHA.md`, task 2, is split the same way.
@@ -576,6 +576,8 @@ The attackers are whoever made a font, whoever made a text, and a program that w
 **What Unicode's files cannot test:** shaping. Unicode publishes no test for it. What Alpha 2's kerning and marks are checked against is the project's own: the made-up font of X3 has one pair that is kerned and one accent with its place, worked out by hand.
 
 **For Hindi, Telugu and Arabic, later:** the project's own cases, written from Microsoft's pages on each script and from Unicode's core text, and checked by people who read the language. Unicode also publishes rendering cases under its licence. Which scripts they cover, and under what terms their fonts are, nobody could read yet. Another engine's results are never used.
+
+*A dated note, 2026-12-24 (TASKS item 447; decided by the Founder session, owner items 440 and 615):* the last sentence stays, and it holds for every test in every language: no expected answer comes from another engine. One comparison beside the tests is allowed, for the release's Noto Sans Regular alone. Once our two readers agree on the file, their figures are compared with those of the development computer's own font engine. A difference is a question. It is settled from the format's published pages and the file's bytes, and the other engine's answer is never the reason for a change. None of its figures goes into the repository. Shaping for Hindi, Telugu and Arabic is not part of this.
 
 **What only a person can judge,** and nobody has:
 

@@ -137,7 +137,7 @@ fn the_chord_ends_the_loan_after(key: &[u8]) {
     for lost in 0..key.len() {
         for chord in &chords {
             let (mut d, mut k) = (Decoder::new(), Kernel::new());
-            let loan = k.begin_loan(P1, false).expect("the lend");
+            let loan = k.lend_both(P1);
             bytes(&mut d, &mut k, &[&without(key, lost)]);
             assert_eq!(k.present(), Some(loan), "{key:02x?} alone, byte {lost}");
             bytes(&mut d, &mut k, &[&chord.presses, &chord.releases]);
@@ -176,7 +176,7 @@ fn if_the_chord_loses_a_byte_the_next_one_ends_the_loan() {
         let once = [&chord.presses[..], &chord.releases[..]].concat();
         for lost in 0..once.len() {
             let (mut d, mut k) = (Decoder::new(), Kernel::new());
-            k.begin_loan(P1, false).expect("the lend");
+            k.lend_both(P1);
             bytes(&mut d, &mut k, &[&without(&once, lost)]);
             if k.present().is_some() {
                 unseen += 1;
@@ -199,14 +199,13 @@ fn after_a_lost_byte_of_its_releases_the_chord_ends_the_next_loan() {
     for chord in chords().iter().filter(|chord| chord.at_press) {
         for lost in 0..chord.releases.len() {
             let (mut d, mut k) = (Decoder::new(), Kernel::new());
-            k.begin_loan(P1, false).expect("the lend");
+            k.lend_both(P1);
             bytes(&mut d, &mut k, &[&chord.presses]);
             assert_eq!((k.present(), k.mark()), (None, Some(P1)));
             bytes(&mut d, &mut k, &[&without(&chord.releases, lost)]);
-            // The keyboard's thread, and then the next holder.
+            // The keyboard's thread, the screen's way back, and then the next holder.
             assert_eq!(k.take_notice(), Some(Some(P1)));
-            assert!(k.move_mark(P1, || ()));
-            k.begin_loan(P2, false).expect("the next lend");
+            k.lend_both(P2);
             bytes(&mut d, &mut k, &[&chord.presses, &chord.releases]);
             assert_eq!(
                 (k.present(), k.mark()),
@@ -225,7 +224,7 @@ fn after_a_lost_byte_of_its_releases_the_chord_ends_the_next_loan() {
 #[test]
 fn a_break_lost_inside_a_sequence_forgets_the_keys_down_and_not_the_chords() {
     let (mut d, mut k) = (Decoder::new(), Kernel::new());
-    let loan = k.begin_loan(P1, false).expect("the lend");
+    let loan = k.lend_both(P1);
     bytes(&mut d, &mut k, &[&A, &A, &RIGHT_CTRL]);
     // The break without its last byte, then a whole key, then A again without a break.
     bytes(&mut d, &mut k, &[&[0xE0], &RIGHT_ALT, &A]);
@@ -255,7 +254,7 @@ fn a_break_lost_inside_a_sequence_forgets_the_keys_down_and_not_the_chords() {
 #[test]
 fn the_grey_keys_extra_bytes_do_not_clear() {
     let (mut d, mut k) = (Decoder::new(), Kernel::new());
-    let loan = k.begin_loan(7, false).expect("the lend");
+    let loan = k.lend_both(7);
     bytes(&mut d, &mut k, &[&LEFT_CTRL, &LEFT_ALT]);
     assert_eq!(
         bytes(&mut d, &mut k, &[&[0xE0, 0x2A], &GREY_DELETE]),
@@ -276,7 +275,7 @@ fn only_a_prefix_inside_a_key_clears() {
         (broken_by_a_prefix, Kind::Pressed),
     ] {
         let (mut d, mut k) = (Decoder::new(), Kernel::new());
-        let loan = k.begin_loan(P1, false).expect("the lend");
+        let loan = k.lend_both(P1);
         bytes(&mut d, &mut k, &[&A, &between, &A]);
         let found = kinds(&mut k, loan);
         assert_eq!(found.last(), Some(&(0x04, kind)), "{between:02x?}");
@@ -294,7 +293,7 @@ fn only_a_prefix_inside_a_key_clears() {
 #[test]
 fn a_prefix_and_an_unknown_byte_give_nothing() {
     let (mut d, mut k) = (Decoder::new(), Kernel::new());
-    let _ = k.begin_loan(7, false).expect("the lend");
+    let _ = k.lend_both(7);
     assert_eq!(write_byte(&mut d, &mut k, 0xE0, 0), None);
     assert_eq!(write_byte(&mut d, &mut k, 0x2A, 0), None);
     assert_eq!(k.queued(), 0);

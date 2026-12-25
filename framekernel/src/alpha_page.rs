@@ -344,6 +344,9 @@ pub enum Picture {
     NotTested,
     /// The program was not launched, or drew something else, or did not do what it must.
     Failed,
+    /// The secure attention key took the screen back, and nothing else went wrong (TASKS item 427;
+    /// `crate::picture`). It is no fault, and no part that did not work.
+    TakenBack,
 }
 
 impl fmt::Display for Picture {
@@ -354,6 +357,7 @@ impl fmt::Display for Picture {
             Self::NotRun => "not run, because the first-frame proof did not pass",
             Self::NotTested => "not tested",
             Self::Failed => "failed",
+            Self::TakenBack => "taken back",
         })
     }
 }
@@ -784,7 +788,11 @@ fn not_worked(tally: Tally, found: Found) -> impl Iterator<Item = &'static str> 
             "network",
             tally.passed(Proof::NetworkCard) && found.network_card,
         ),
-        ("picture", found.picture == Picture::Worked),
+        // A person took the screen back with the keys: that is no fault.
+        (
+            "picture",
+            matches!(found.picture, Picture::Worked | Picture::TakenBack),
+        ),
     ]
     .into_iter()
     .chain(found.others.named())
@@ -945,6 +953,7 @@ fn write_last_as(
         Picture::NotRun => NOT_RUN,
         Picture::NotTested => "Not tested. It has no screen that this picture can be drawn on.",
         Picture::Failed => WENT_ON_WITHOUT,
+        Picture::TakenBack => "Ended early from the keyboard. That is no fault.",
     };
     let programs = answer(
         tally,

@@ -58,6 +58,22 @@ mod models;
 #[allow(dead_code, unreachable_pub)]
 #[path = "../../../src/runqueue.rs"]
 mod runqueue;
+// The order in which the screen is handed to a program, and the record of that loan (ADR-0022 I4;
+// TASKS item 427). Both are pure and live in the Framekernel library; compiled in here, the model
+// of the hand-over's last question runs those two files.
+#[cfg(all(test, loom))]
+#[allow(dead_code, unreachable_pub)]
+#[path = "../../../src/handover.rs"]
+mod handover;
+#[cfg(all(test, loom))]
+#[allow(dead_code, unreachable_pub)]
+#[path = "../../../src/keyboard/screen.rs"]
+mod screen;
+/// Where `handover.rs` looks for what `screen.rs` has.
+#[cfg(all(test, loom))]
+mod keyboard {
+    pub(crate) use crate::screen::NotBegun;
+}
 
 /// What the locks are built on: `core` in every real build, Loom's checked versions when
 /// this crate's own tests are built with `--cfg loom`. [`Ordering`] is the same type in both,

@@ -487,8 +487,52 @@ fn a_picture_that_failed_is_to_be_reported() {
     }
 }
 
+/// The last page's words for a picture that the secure attention key ended.
+const ENDED_EARLY: &str = "Ended early from the keyboard. That is no fault.";
+
+/// The package's machine, where a person took the screen back from the picture with the secure attention key.
+const TAKEN_BACK: Found = Found {
+    picture: Picture::TakenBack,
+    ..WORKED
+};
+
+/// The picture was taken back from the keyboard (TASKS item 427): its row says so, and the result and the text under
+/// it are those of a picture that worked. Nobody is asked for a report that wasn't before.
+#[test]
+fn a_picture_that_was_taken_back_changes_its_own_row_alone() {
+    for known in [Known::NOTHING, SOFTWARE, KVM, KVM_ELSEWHERE] {
+        for failed in [
+            &[][..],
+            &[Proof::SpeculationControls],
+            &[Proof::SpeculationControls, Proof::IoApicRemapped],
+            &[Proof::Nvme],
+        ] {
+            let page = |found| {
+                text(&last_on(all_but(failed), found, known))
+                    .lines()
+                    .map(String::from)
+                    .collect::<Vec<_>>()
+            };
+            let (worked, taken_back) = (page(WORKED), page(TAKEN_BACK));
+            let same = worked.len() == taken_back.len();
+            assert!(same, "more than its own row: {taken_back:?}");
+            let other: Vec<_> = worked
+                .iter()
+                .zip(&taken_back)
+                .filter(|(was, is)| was != is)
+                .collect();
+            let [(was, is)] = other[..] else {
+                panic!("more than its own row: {other:?}");
+            };
+            assert!(was.starts_with("  Picture    Worked. "), "{was}");
+            assert_eq!(*is, format!("  Picture    {ENDED_EARLY}"));
+        }
+    }
+    assert_eq!(format!("{}", Picture::TakenBack), "taken back");
+}
+
 /// The disk, the network and the picture, each with every other thing that it can come to: never all that is expected
-/// of the package's machine.
+/// of the package's machine. A picture that was taken back is not among them, since that is no fault.
 fn not_whole() -> Vec<Found> {
     let mut not_whole = Vec::new();
     for disk in [Disk::Written, Disk::ReadOnly, Disk::None] {
@@ -621,7 +665,9 @@ fn results(tally: Tally, found: Found, known: Known) -> [String; 2] {
                 .and_then(|row| row.strip_prefix(name))
                 .is_some_and(|rest| rest.starts_with(' '))
         });
-        let worked = rows.next().unwrap()[13..].starts_with("Worked. ");
+        let row = &rows.next().unwrap()[13..];
+        // A person ended the picture early with the keys, which is no part that did not work (TASKS item 427).
+        let worked = row.starts_with("Worked. ") || row == ENDED_EARLY;
         assert_eq!(rows.next(), None, "{page}");
         (!worked).then(|| name.to_lowercase())
     });
@@ -762,6 +808,7 @@ fn the_record_names_the_parts_that_did_not_work() {
     };
     let speculation = all_but(&[Proof::SpeculationControls]);
     assert_eq!(line(speculation, WORKED), "");
+    assert_eq!(line(speculation, TAKEN_BACK), "");
     let nothing = Found {
         disk: Disk::None,
         network_card: false,
@@ -857,6 +904,13 @@ fn the_record_has_the_last_pages_result() {
     }
     for (tally, found, known, result) in [
         (all_but(&[]), WORKED, KVM, "all 84 checks passed."),
+        (all_but(&[]), TAKEN_BACK, KVM, "all 84 checks passed."),
+        (
+            speculation,
+            TAKEN_BACK,
+            SOFTWARE,
+            "83 of 84 checks passed. 1 FAILED, as expected here.",
+        ),
         (
             all_but(&[]),
             failed_picture,
@@ -1038,6 +1092,7 @@ fn each_line_says_what_the_boot_found() {
             Picture::Failed,
             "FAILED. Intuence Operating System went on without it.",
         ),
+        (Picture::TakenBack, ENDED_EARLY),
     ] {
         assert!(line(Found { picture, ..WORKED }, "Picture").contains(says));
     }
@@ -1177,7 +1232,7 @@ fn every_page_of_every_boot_fits() {
         memory: None,
     };
     assert_eq!(last(all_but(&rest), nothing).rows(), 24);
-    for found in not_whole().into_iter().chain([WORKED, nothing]) {
+    for found in not_whole().into_iter().chain([WORKED, TAKEN_BACK, nothing]) {
         let mut tallies = vec![worst, all_but(&[]), Tally::new(), all_but(&rest)];
         // Two digits in each of the three counts.
         let mut half = Tally::new();

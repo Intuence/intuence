@@ -1,4 +1,5 @@
-//! The keyboard core's host tests (ADR-0022, "Tests and controls", K2; TASKS item 289).
+//! The keyboard core's host tests (ADR-0022, "Tests and controls", K2; TASKS item 289). Those of the screen's
+//! loan are in `screen/tests.rs`, and those of its hand-over in `handover/tests.rs` (TASKS item 427).
 
 use super::*;
 extern crate std;
@@ -18,8 +19,19 @@ const P3: u64 = 103;
 
 type Kernel = Keyboard<CAPACITY>;
 
+/// Lends `holder` the screen and then the keyboard. If the screen is lent, that loan ends first.
 fn lent(k: &mut Kernel, holder: u64) -> Loan {
-    k.begin_loan(holder, false).expect("the lend")
+    k.lend_both(holder)
+}
+
+/// The first step of the screen's lender alone, for loan `loan`, from a console that lets it go.
+fn begin_screen(
+    k: &mut Kernel,
+    loan: u64,
+    holder: u64,
+    flagged: &HashSet<u64>,
+) -> Result<(), NotBegun<()>> {
+    k.begin_screen(loan, holder, flagged.contains(&holder), || Ok(()))
 }
 
 fn read_all<const CAP: usize>(k: &mut Keyboard<CAP>, loan: u64) -> Vec<Event> {
@@ -53,14 +65,16 @@ fn fill(k: &mut Kernel) {
     }
 }
 
-/// The keyboard's thread, as far as the core goes: it learns of the chords, and moves a mark
-/// onto its process, setting the process's flag first (I4).
+/// The keyboard's thread, as far as the core goes: it learns of the chords, and takes the screen back
+/// from the process that one of them names. If the chord came first, that process's flag is set where
+/// the record goes out (I4).
 fn thread(k: &mut Kernel, flagged: &mut HashSet<u64>) {
-    let _ = k.take_notice();
-    if let Some(holder) = k.mark() {
-        assert!(k.move_mark(holder, || {
+    if let Some(Some(holder)) = k.take_notice()
+        && let Some(out) = k.screen().filter(|out| out.holder == holder)
+    {
+        let _ = k.end_screen(out.loan, false, || {
             flagged.insert(holder);
-        }));
+        });
     }
 }
 
@@ -233,7 +247,7 @@ fn the_drop_rule_holds_for_every_sequence_at_capacity_4() {
 
     let started = std::time::Instant::now();
     let mut k = Keyboard::<4>::new();
-    let loan = k.begin_loan(P1, false).expect("the lend").number;
+    let loan = k.lend_both(P1).number;
     let root = Node {
         k,
         open: [false; 3],
@@ -461,31 +475,37 @@ fn the_chord_is_caught_with_a_full_queue() {
     assert_eq!(k.queued(), 0);
 }
 
-/// P11: between the chord and the thread's move, the escaped process, and everyone else, is
-/// refused; ending its loan again changes nothing; once moved, its flag refuses it.
+/// P11: between the chord and the screen's way back, the mark refuses the escaped process both loans,
+/// and nobody else is lent a screen that is still out. Ending the keyboard's loan again changes
+/// nothing. Once the record is out, the process's flag refuses it.
 #[test]
 fn the_escaped_process_is_refused_before_the_thread_has_run() {
     let mut k = Kernel::new();
+    let mut flagged = HashSet::new();
     let loan = lent(&mut k, P1);
     assert_eq!(chord(&mut k), Write::Chord(Some(loan)));
     // The window: the thread has not run.
-    assert!(!k.may_lend(P1, false));
     assert_eq!(k.begin_loan(P1, false), Err(Refused::Escaped));
-    assert!(
-        !k.may_lend(P2, false),
-        "nobody, while the mark has not moved"
+    assert_eq!(
+        begin_screen(&mut k, 2, P1, &flagged),
+        Err(NotBegun::Escaped)
     );
-    // KB1's way ends the same loan again, and changes nothing.
+    assert_eq!(begin_screen(&mut k, 2, P2, &flagged), Err(NotBegun::Out));
+    assert_eq!(k.begin_loan(P2, false), Err(Refused::NoDisplay));
+    // The keyboard's loan is over already, so its end changes nothing.
     let before = k.clone();
     assert!(!k.end_loan(loan.number));
     assert!(k == before);
     // The thread runs.
-    let mut flagged = HashSet::new();
-    assert_eq!(k.take_notice(), Some(Some(P1)));
     thread(&mut k, &mut flagged);
-    assert_eq!(k.mark(), None);
-    assert!(!k.may_lend(P1, flagged.contains(&P1)));
-    assert!(k.may_lend(P2, flagged.contains(&P2)));
+    assert_eq!((k.mark(), k.screen()), (None, None));
+    assert_eq!(flagged, HashSet::from([P1]));
+    assert_eq!(k.begin_loan(P1, true), Err(Refused::Escaped));
+    assert_eq!(
+        begin_screen(&mut k, 2, P1, &flagged),
+        Err(NotBegun::Escaped)
+    );
+    assert_eq!(begin_screen(&mut k, 2, P2, &flagged), Ok(()));
 }
 
 /// Two escapes in a row: both processes stay refused for the rest of the boot.
@@ -496,50 +516,60 @@ fn after_two_escapes_both_processes_are_refused() {
     let first = lent(&mut k, P1);
     assert_eq!(chord(&mut k), Write::Chord(Some(first)));
     thread(&mut k, &mut flagged);
-    let second = k
-        .begin_loan(P2, flagged.contains(&P2))
-        .expect("another process");
+    let second = lent(&mut k, P2);
     assert_eq!(chord(&mut k), Write::Chord(Some(second)));
     thread(&mut k, &mut flagged);
     for holder in [P1, P2] {
-        assert!(!k.may_lend(holder, flagged.contains(&holder)), "{holder}");
+        assert_eq!(
+            begin_screen(&mut k, 3, holder, &flagged),
+            Err(NotBegun::Escaped),
+            "{holder}"
+        );
         assert_eq!(
             k.begin_loan(holder, flagged.contains(&holder)),
-            Err(Refused::Escaped)
+            Err(Refused::Escaped),
+            "{holder}"
         );
     }
-    assert!(k.may_lend(P3, flagged.contains(&P3)));
+    assert_eq!(begin_screen(&mut k, 3, P3, &flagged), Ok(()));
 }
 
-/// The chord, then the escaped process closes its display before the thread runs: every lend is
-/// refused until the mark has moved, and the escaped process for the rest of the boot.
+/// The chord, then the escaped process closes its handle to the screen before the thread runs. The
+/// record goes out with the mark, so the process is flagged there, and the next holder can come at
+/// once. The thread's late round finds nothing to take back. The escaped process stays refused for the
+/// rest of the boot.
 #[test]
-fn a_mark_not_yet_moved_refuses_every_lend() {
+fn a_program_that_closes_its_screen_after_the_chord_is_flagged_there() {
     let mut k = Kernel::new();
     let mut flagged = HashSet::new();
     let first = lent(&mut k, P1);
     assert_eq!(chord(&mut k), Write::Chord(Some(first)));
-    // P1 closes its display handle: its display loan is over, so KB2's check alone would let
-    // another process have the display and the keyboard.
-    assert_eq!(k.begin_loan(P2, false), Err(Refused::Escaped));
-    assert!(!k.may_lend(P3, false));
-    thread(&mut k, &mut flagged);
+    // P1 closes its handle, as `display::closed` tells the core.
+    assert!(
+        !k.end_screen(1, true, || {
+            flagged.insert(P1);
+        }),
+        "the chord had ended the keyboard's loan"
+    );
+    assert_eq!(flagged, HashSet::from([P1]));
+    assert_eq!(k.cause_of(P1), Some(Cause::KeysCame));
     let second = lent(&mut k, P2);
-    k.end_loan(second.number);
+    thread(&mut k, &mut flagged);
+    assert_eq!(k.present(), Some(second), "the round is P1's and not P2's");
     let third = lent(&mut k, P3);
     k.end_loan(third.number);
-    assert!(!k.may_lend(P1, flagged.contains(&P1)));
-    assert_eq!(
-        k.begin_loan(P1, flagged.contains(&P1)),
-        Err(Refused::Escaped)
-    );
+    assert_eq!(k.begin_loan(P1, true), Err(Refused::Escaped));
+    assert_eq!(flagged, HashSet::from([P1]));
 }
 
+/// The keyboard is lent once at a time, and only to the process that has the screen (KB2).
 #[test]
-fn a_lend_while_lent_is_refused() {
+fn a_lend_while_lent_and_one_without_the_screen_are_refused() {
     let mut k = Kernel::new();
+    assert_eq!(k.begin_loan(P1, false), Err(Refused::NoDisplay));
     lent(&mut k, P1);
-    assert_eq!(k.begin_loan(P2, false), Err(Refused::Lent));
+    assert_eq!(k.begin_loan(P1, false), Err(Refused::Lent));
+    assert_eq!(k.begin_loan(P2, false), Err(Refused::NoDisplay));
 }
 
 #[test]
@@ -631,9 +661,9 @@ enum Step {
     Release(u16),
     /// The decoder lost a byte: the handler's resynchronisation.
     Loss,
-    /// The thread has moved the mark, and another process is lent the keyboard.
+    /// The screen has come back if it was out, and another process is lent it and the keyboard.
     Begin,
-    /// The loan ends without the chord.
+    /// The loan of the keyboard ends without the chord. The program keeps the screen.
     End,
 }
 
@@ -653,7 +683,7 @@ const STEPS: [Step; 9] = [
 const LONGEST: usize = 7;
 
 /// Goes on from `k` with every step that is possible, and checks the core after each. `down` holds
-/// the keys that are really down, and `holder` is the last process that was lent the keyboard.
+/// the keys that are really down, and `holder` is the last process that was lent both.
 /// `deletes` counts the Deletes that came while a Control and an Alt were really held.
 fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, deletes: &mut usize) {
     if path.len() == LONGEST {
@@ -689,10 +719,9 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
                         matches!(write, Write::Chord(_) | Write::ChordKey),
                         "a Delete with a Control and an Alt held gave {write:?}: {path:?}"
                     );
-                    assert!(
-                        !pressed || k.present().is_none(),
-                        "a loan outlived the keys: {path:?}"
-                    );
+                    let on = k.present().is_some()
+                        || k.screen().is_some_and(|out| out.cause != Cause::KeysCame);
+                    assert!(!pressed || !on, "a loan outlived the keys: {path:?}");
                 } else {
                     assert!(
                         !matches!(write, Write::Chord(_)),
@@ -703,11 +732,8 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
             Step::Loss => k.forget_down(),
             Step::Begin => {
                 let _ = k.take_notice();
-                if let Some(marked) = k.mark() {
-                    assert!(k.move_mark(marked, || ()), "{path:?}");
-                }
                 holder += 1;
-                assert!(k.begin_loan(holder, false).is_ok(), "{path:?}");
+                k.lend_both(holder);
             }
             Step::End => {
                 let loan = k.present().map_or(0, |loan| loan.number);
@@ -729,7 +755,8 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
 
 /// Amendment 2 (TASKS item 313): in every sequence of up to [`LONGEST`] presses, releases, losses,
 /// and loans begun and ended, no Delete that comes while a Control and an Alt are held is queued,
-/// and its press leaves nothing lent. No other key, and no Delete without both, is the chord.
+/// and its press leaves nothing lent: neither the keyboard nor, once the program has closed that, the
+/// screen (TASKS item 427). No other key, and no Delete without both, is the chord.
 #[test]
 fn no_sequence_queues_a_delete_while_both_are_held() {
     let mut deletes = 0;

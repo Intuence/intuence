@@ -12,7 +12,8 @@
 //!
 //! Nothing types in this boot, so no key reaches the program. **The typed build** (`--cfg intuence_typed_keys`,
 //! which `cargo xtask boot-typed-keys` gives) types a fixed sequence with QEMU's `sendkey` once the program is
-//! ready, holds a key across a new loan, and sends the secure attention key (`typed.rs`). That is all the flag
+//! ready, holds a key across a new loan, and sends the secure attention key at four moments (`typed.rs`; TASKS
+//! item 427 for the last three). That is all the flag
 //! changes: the interrupt, the decoder, the queue and the read are the same code in both builds, and the flag
 //! appears in no other module (the names gate).
 //!
@@ -31,11 +32,12 @@ use intuence_frame::objref::ObjectRef;
 
 use crate::console::{Console, LENDING};
 use crate::cpu::CpuIndex;
-use crate::display;
+use crate::display::{self, BACK_SECONDS};
 use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::kbd::{self, NotLent};
-use crate::launch::{self, Given, LendDisplay, ProgramLimits};
+use crate::keyboard::Refused;
+use crate::launch::{self, Given, ProgramLimits};
 use crate::lending::State;
 use crate::process::{BOOT_PROOF_PRINCIPAL, Ending, Limits, MemoryLimits, ObjectLimits, Process};
 use crate::program::TYPED_KEYS;
@@ -44,16 +46,21 @@ use crate::{memory, sched};
 #[cfg(intuence_typed_keys)]
 mod typed;
 
-/// Every build but the typed one: nothing is typed, so the program must have read nothing, and there is no
-/// second loan.
+/// Every build but the typed one: nothing is typed, so the program must have read nothing, there is no second
+/// loan, and no program draws, so each has the same limits.
 #[cfg(not(intuence_typed_keys))]
 mod typed {
     use core::cell::Cell;
 
-    use super::{EVENT, Launched};
+    use super::{EVENT, Launched, RUN};
     use crate::console::Console;
     use crate::cpu::CpuIndex;
+    use crate::launch::ProgramLimits;
     use crate::process::Process;
+
+    pub(super) fn limits(_: &[&[u8]]) -> &'static ProgramLimits {
+        &RUN
+    }
 
     pub(super) fn keys(
         _: &mut Console,
@@ -86,6 +93,10 @@ mod typed {
         _: CpuIndex,
         _: u64,
     ) -> bool {
+        true
+    }
+
+    pub(super) const fn who_came_first(_: &mut Console, _: &Process, _: CpuIndex, _: u64) -> bool {
         true
     }
 }
@@ -129,7 +140,8 @@ const LAUNCHER: Limits = Limits {
 
 /// What the program is given (ADR-0005 G6): its five start handles and a port, room for many events' messages,
 /// the developer calls, since it reports what its record holds, the keyboard (the stand-in for I1's
-/// capability), one port with one binding, and one thread.
+/// capability), one port with one binding, and one thread. It may map nothing. In the typed build the one launch
+/// whose program draws has limits of its own ([`typed::limits`]).
 const RUN: ProgramLimits = ProgramLimits {
     limits: Limits {
         handles: 8,
@@ -252,38 +264,75 @@ impl Launched<'_> {
     fn let_go(self, tsc_hz: u64) -> (Option<Ending>, bool) {
         let _ = ipc::handle_close(self.launcher, self.end, Need::NOTHING);
         let over = || self.process.ending().is_some() && with_the_console();
-        sched::yield_until(over, tsc_hz, 10);
+        sched::yield_until(over, tsc_hz, BACK_SECONDS);
         if !with_the_console() {
             let _ = display::recall();
-            sched::yield_until(with_the_console, tsc_hz, 10);
+            sched::yield_until(with_the_console, tsc_hz, BACK_SECONDS);
         }
         (self.process.ending(), with_the_console())
     }
 }
+
+/// Why the program was not launched: a lender's own answer, where one refused it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NotLaunched {
+    /// The display was not lent to it.
+    Display(display::NotLent),
+    /// The keyboard was not, after the display was.
+    Keyboard(NotLent),
+    /// The launch failed otherwise.
+    Launch(Error),
+}
+
+impl fmt::Display for NotLaunched {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Display(why) => write!(f, "it was not lent the display: {why}"),
+            Self::Keyboard(why) => write!(f, "it was not lent the keyboard: {why}"),
+            Self::Launch(error) => write!(f, "its launch failed with {error:?}"),
+        }
+    }
+}
+
+/// What gives the program its keyboard entry.
+type GiveKeys<'a> = dyn Fn(&ObjectRef<Process>) -> Result<Handle, NotLent> + 'a;
 
 /// Launches the program from `launcher` on `cpu`, lent the display, given the keyboard by `keys`, and
 /// given `args`.
 fn launch<'a>(
     com1: &Console,
     launcher: &'a Process,
-    keys: &LendDisplay<'_>,
+    keys: &GiveKeys<'_>,
     args: &[&[u8]],
     cpu: CpuIndex,
-) -> Result<Launched<'a>, Error> {
-    let (theirs, ours) = ipc::create_channel(&launcher.account)?;
-    let end = launcher.grant(Object::Channel(ours), rights::CHANNEL)?;
+) -> Result<Launched<'a>, NotLaunched> {
+    let (theirs, ours) = ipc::create_channel(&launcher.account).map_err(NotLaunched::Launch)?;
+    let end = launcher
+        .grant(Object::Channel(ours), rights::CHANNEL)
+        .map_err(NotLaunched::Launch)?;
+    // What a lender answered: the launch itself carries an error of the system calls and no more.
+    let refused = Cell::new(None);
     let screen = |child: &ObjectRef<Process>| {
-        display::lend_display(child, com1).map_err(|_| Error::NotSupported)
+        display::lend_display(child, com1).map_err(|why| {
+            refused.set(Some(NotLaunched::Display(why)));
+            Error::NotSupported
+        })
+    };
+    let board = |child: &ObjectRef<Process>| {
+        keys(child).map_err(|why| {
+            refused.set(Some(NotLaunched::Keyboard(why)));
+            Error::AccessDenied
+        })
     };
     let given = Given {
         bootstrap: Some(theirs),
         directory: None,
         display: Some(&screen),
-        keyboard: Some(keys),
+        keyboard: Some(&board),
         args,
         env: &[],
     };
-    let launched = launch::load_program(launcher, &TYPED_KEYS, &RUN)
+    let launched = launch::load_program(launcher, &TYPED_KEYS, typed::limits(args))
         .and_then(|loaded| launch::start_program(loaded, given, cpu));
     match launched {
         Ok(launched) => Ok(Launched {
@@ -293,17 +342,9 @@ fn launch<'a>(
         }),
         Err(error) => {
             let _ = ipc::handle_close(launcher, end, Need::NOTHING);
-            Err(error)
+            Err(refused.get().unwrap_or(NotLaunched::Launch(error)))
         }
     }
-}
-
-/// Lends a child the keyboard, as only the kernel does.
-fn lend_keys(child: &ObjectRef<Process>) -> Result<Handle, Error> {
-    kbd::lend_keyboard(child).map_err(|why| match why {
-        NotLent::Failed(error) => error,
-        _ => Error::AccessDenied,
-    })
 }
 
 /// What the program must report of its start record, and then of its first read, its copy and its send.
@@ -340,12 +381,12 @@ fn refused(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -
         let lent = display::lend_display(&p, com1).is_ok();
         let refused = kbd::lend_keyboard(&p);
         let _ = display::recall();
-        sched::yield_until(with_the_console, tsc_hz, 10);
+        sched::yield_until(with_the_console, tsc_hz, BACK_SECONDS);
         lent && refused == Err(NotLent::NotGranted)
     });
     // A process granted the keyboard that does not hold the display.
-    let undisplayed =
-        holder(true).is_some_and(|p| kbd::lend_keyboard(&p) == Err(NotLent::NoDisplay));
+    let undisplayed = holder(true)
+        .is_some_and(|p| kbd::lend_keyboard(&p) == Err(NotLent::Refused(Refused::NoDisplay)));
     // A launch whose keyboard entry is an event's handle, not a keyboard's loan (S13). It is typed-keys' own
     // image through the same `start_program` path, with a real start record: Q12's reason for a second
     // program, that the script interpreter takes no start record, is met by a Rust image (the coordinating
@@ -369,12 +410,14 @@ fn refused(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -
     let (failed, quiet, alone) = match crate::event::Event::create(&launcher.account) {
         Ok(mut event) => {
             let not_a_loan = |child: &ObjectRef<Process>| {
-                child.grant(Object::Event(event.clone()), rights::EVENT)
+                child
+                    .grant(Object::Event(event.clone()), rights::EVENT)
+                    .map_err(NotLent::Failed)
             };
             let failed = launch(com1, launcher, &not_a_loan, &[], cpu)
                 .map(|program| program.let_go(tsc_hz))
                 .err();
-            sched::yield_until(with_the_console, tsc_hz, 10);
+            sched::yield_until(with_the_console, tsc_hz, BACK_SECONDS);
             ipc::reap_closed();
             let settled = sched::settle(tsc_hz).is_ok();
             let quiet = kbd::quiet();
@@ -384,9 +427,9 @@ fn refused(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -
                 settled && ObjectRef::get_mut(&mut event).is_some(),
             )
         }
-        Err(error) => (Some(error), kbd::quiet(), false),
+        Err(error) => (Some(NotLaunched::Launch(error)), kbd::quiet(), false),
     };
-    let wrong_type = failed == Some(Error::WrongType);
+    let wrong_type = failed == Some(NotLaunched::Launch(Error::WrongType));
     if !wrong_type {
         let _ = writeln!(
             com1,
@@ -422,12 +465,12 @@ fn refused(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -
 
 /// The program, lent the display and the keyboard, until the display is taken back.
 fn lent(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -> bool {
-    let program = match launch(com1, launcher, &lend_keys, &[], cpu) {
+    let program = match launch(com1, launcher, &kbd::lend_keyboard, &[], cpu) {
         Ok(program) => program,
-        Err(error) => {
+        Err(why) => {
             let _ = writeln!(
                 com1,
-                "intuence-kernel: keyboard: {} was not launched: {error:?}{}",
+                "intuence-kernel: keyboard: {} was not launched: {why}{}",
                 TYPED_KEYS.name,
                 verdict(false)
             );
@@ -466,7 +509,9 @@ fn lent(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -> b
     let unread = typed::unread(com1, launcher, cpu, tsc_hz);
     // In the typed build, a read of one key before the keyboard thread's round (TASKS item 289's U1, (a)).
     let key_before = typed::key_before_round(com1, launcher, cpu, tsc_hz);
-    second && unread && key_before && ok
+    // In the typed build, the secure attention key at three more moments (TASKS item 427).
+    let first = typed::who_came_first(com1, launcher, cpu, tsc_hz);
+    second && unread && key_before && first && ok
 }
 
 /// A read before the keyboard thread's round loses no wake-up (TASKS item 289's U1, (b)), and neither does
@@ -477,11 +522,11 @@ fn lent(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -> b
 fn before_round(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u64) -> bool {
     let (mut keys, others) = (Vec::new(), Cell::new(0));
     let launched = |com1: &mut Console, which: &str, args: &[&[u8]]| {
-        let launched = launch(com1, launcher, &lend_keys, args, cpu);
-        if let Err(error) = &launched {
+        let launched = launch(com1, launcher, &kbd::lend_keyboard, args, cpu);
+        if let Err(why) = &launched {
             let _ = writeln!(
                 com1,
-                "intuence-kernel: keyboard: {which} was not launched: {error:?}{}",
+                "intuence-kernel: keyboard: {which} was not launched: {why}{}",
                 verdict(false)
             );
         }
@@ -510,7 +555,7 @@ fn before_round(com1: &mut Console, launcher: &Process, cpu: CpuIndex, tsc_hz: u
     kbd::hold_thread(true);
     let recalled = display::recall();
     let took = second.tell() && second.until(TOOK, &mut keys, &others, tsc_hz) == Some(1);
-    sched::yield_until(with_the_console, tsc_hz, 10);
+    sched::yield_until(with_the_console, tsc_hz, BACK_SECONDS);
     let next = launched(com1, "the next holder", &[]);
     let next_ready = next
         .as_ref()

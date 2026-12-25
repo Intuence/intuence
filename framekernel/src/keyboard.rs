@@ -1,8 +1,9 @@
-//! The keyboard's core (ADR-0022 I2, I4, I6 and I7; TASKS item 289, K2): the queue, the loan, the
-//! records of keys down and the secure attention key's mark. Pure: no interrupt, no object, no
-//! lock and no allocation. K3 keeps one [`Keyboard`] in one `SpinLock`, taken only with
-//! interrupts off, and calls it from the keyboard's interrupt handler, `keyboard_read`, the two
-//! lenders and the keyboard's thread.
+//! The keyboard's core (ADR-0022 I2, I4, I6 and I7; TASKS items 289, K2, and 427): the queue, the
+//! loan, the records of keys down and the record of the screen's loan, with the secure attention
+//! key's mark in it. Pure: no interrupt, no object, no lock and no allocation. K3 keeps one
+//! [`Keyboard`] in one `SpinLock`, taken only with interrupts off, and calls it from the keyboard's
+//! interrupt handler, `keyboard_read`, the two lenders, the screen's way back, a program's end and
+//! the keyboard's thread.
 //!
 //! **What it holds.**
 //! - The queue of I7, with its drop rule: *D*, the number of keys whose press is queued or was
@@ -18,21 +19,28 @@
 //!   - the chord's filter's own, of the Control and Alt keys alone (I4 and KB5 as Amendment 2 has
 //!     them; TASKS item 313). A press enters a key, and only its release takes it out. A loss, a
 //!     loan's start and a loan's end leave it as it is.
-//! - The mark: the one place where the chord puts the process it escaped from, until the
-//!   keyboard's thread moves it onto that process as a flag (I4, P11).
+//! - The record of the screen's loan (I4, Amendment 2; TASKS item 427; `keyboard/screen.rs`): whose
+//!   it is, whether the screen has been given, and what ended it first. If that was the chord, it
+//!   is the mark. The keyboard is lent only to the process whose record this is, and its loan ends
+//!   where the record goes out, both in one hold of the lock.
 //!
 //! **What is not here.** The objects and their `readable` signal, the thread, the interrupt, the
 //! system call and the process's flag are K3's. [`Keyboard::readable`] says what the signal must
-//! be, so that the thread can set it from the queue's state under the lock.
+//! be, so that the thread can set it from the queue's state under the lock. The process's flag is
+//! set where the record goes out ([`Keyboard::end_screen`]).
 //!
 //! **Nothing typed is printed** (KB9): the queue, the records and the events have no `Debug`
 //! outside the host tests, and [`Keyboard`]'s own prints counts only.
 
 mod keys;
 mod queue;
+mod screen;
 
 pub use keys::Keys;
 pub use queue::{EVENT_BYTES, Event, Kind, Queue};
+pub use screen::{Cause, NotBegun, Out, Over};
+
+use screen::Screen;
 
 /// The kernel's queue: 64 events, 1 KiB (I7).
 pub const CAPACITY: usize = 64;
@@ -67,7 +75,8 @@ pub enum Write {
     /// Nothing is lent: the key was decoded for the chord, and goes nowhere.
     NotLent,
     /// The chord: Delete was pressed while a Control and an Alt were held, or a Delete that wasn't
-    /// yet the chord's was released. The loan it ended, if one was on (I4). The handler wakes the
+    /// yet the chord's was released. The loan of the keyboard it ended, if one was on (I4): a loan
+    /// of the screen whose end it asks for stands in the thread's notice. The handler wakes the
     /// keyboard's thread.
     Chord(Option<Loan>),
     /// The chord's Delete again: its release, or a repeat that has nothing to end. To nobody, and
@@ -86,11 +95,14 @@ pub enum Read {
     LoanEnded,
 }
 
-/// Why a lend was refused.
+/// Why the keyboard was not lent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// The process escaped in this boot, or a chord's mark has not yet moved (I4).
+    /// The secure attention key ended a loan of this process in this boot (I4).
     Escaped,
+    /// The process does not have the screen (KB2): its loan's record is not there, or the screen
+    /// has not been given to it yet, or something other than the chord has ended that loan.
+    NoDisplay,
     /// The keyboard is lent.
     Lent,
     /// No loan number is left.
@@ -116,10 +128,12 @@ pub struct Keyboard<const CAP: usize> {
     filter: Keys,
     /// The note that the chord's Delete is down: its repeats and its release go to nobody.
     chord_delete: bool,
-    /// The process the last chord escaped from, until the thread moves it onto the process.
-    mark: Option<u64>,
+    /// The record of the screen's loan, and its last end. The mark is in it.
+    screen: Screen,
     /// Chords since the thread last asked: `Some(Some(holder))` if one ended a loan.
     notice: Option<Option<u64>>,
+    /// The notices there have been: for each the thread writes one line (wrapping).
+    notices: u64,
     /// The next event queued carries the flag.
     flag_next: bool,
     /// Events dropped in this boot (saturating).
@@ -127,12 +141,12 @@ pub struct Keyboard<const CAP: usize> {
 }
 
 impl<const CAP: usize> core::fmt::Debug for Keyboard<CAP> {
-    /// Counts and the loan only, never a key (KB9).
+    /// Counts and the loans only, never a key (KB9).
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Keyboard")
             .field("queued", &self.queue.len())
             .field("loan", &self.present)
-            .field("marked", &self.mark.is_some())
+            .field("screen", &self.screen.out())
             .field("dropped", &self.dropped)
             .finish_non_exhaustive()
     }
@@ -155,8 +169,9 @@ impl<const CAP: usize> Keyboard<CAP> {
             lost: Keys::EMPTY,
             filter: Keys::EMPTY,
             chord_delete: false,
-            mark: None,
+            screen: Screen::NONE,
             notice: None,
+            notices: 0,
             flag_next: false,
             dropped: 0,
         }
@@ -233,8 +248,9 @@ impl<const CAP: usize> Keyboard<CAP> {
     /// `None` if it is a key like any other. In this order:
     ///
     /// 1. Pressed while a Control and an Alt are held, also if Delete is thought to be down
-    ///    already: the chord, and the note is set. If the note was set before and nothing is lent,
-    ///    this is a repeat, whose line has been written, and nothing is said again.
+    ///    already: the chord, and the note is set. If the note was set before and the chord has
+    ///    nothing left to end, neither of the keyboard nor of the screen, this is a repeat, whose
+    ///    line is written once, and nothing is said again.
     /// 2. Released while both are held, without the note: the chord too. The press had reached the
     ///    program as an ordinary key. No note is left, since Delete has just come up.
     /// 3. With the note: to nobody. The release clears it.
@@ -252,7 +268,7 @@ impl<const CAP: usize> Keyboard<CAP> {
         let noted = self.chord_delete;
         if self.chord_held() && (pressed || !noted) {
             self.chord_delete = pressed;
-            if noted && self.present.is_none() {
+            if noted && self.present.is_none() && !self.screen.has_one_to_end() {
                 return Some(Write::ChordKey);
             }
             return Some(Write::Chord(self.escape()));
@@ -264,19 +280,27 @@ impl<const CAP: usize> Keyboard<CAP> {
         None
     }
 
-    /// The chord: ends the present loan, if one is on, marks its holder, and leaves the thread its
-    /// notice. The loan it ended.
+    /// The chord, all of it in the handler's one hold of the lock: ends the present loan and empties
+    /// its queue, if one is on; marks the process that has the screen, or is on its way to it,
+    /// unless something else ended that loan first; and leaves the thread its notice, on which it
+    /// starts the screen's way back. The keyboard's loan that it ended.
+    ///
+    /// Without a record of the screen's loan it marks nobody. It still ends the keyboard's loan,
+    /// though none is on without that record.
     fn escape(&mut self) -> Option<Loan> {
         let ended = self.present;
-        if let Some(loan) = ended {
-            // One section: the loan ends, the queue is emptied, and the process is marked.
+        if ended.is_some() {
             self.close();
-            self.mark = Some(loan.holder);
         }
-        self.notice = match (self.notice, ended) {
+        let holder = self.screen.keys_came().or(ended.map(|loan| loan.holder));
+        if self.notice.is_none() {
+            // Not at each press: a chord that comes before the thread has asked adds no line.
+            self.notices = self.notices.wrapping_add(1);
+        }
+        self.notice = match (self.notice, holder) {
             // A chord that ended a loan is kept over one that ended none.
             (Some(Some(holder)), None) => Some(Some(holder)),
-            _ => Some(ended.map(|loan| loan.holder)),
+            _ => Some(holder),
         };
         ended
     }
@@ -346,29 +370,95 @@ impl<const CAP: usize> Keyboard<CAP> {
         }
     }
 
-    /// Whether `holder` may be lent the keyboard or the display, which both lenders ask under the
-    /// same lock (I4, P11). `escaped` is the process's own flag, which the thread set when it
-    /// moved a mark onto it.
-    pub fn may_lend(&self, holder: u64, escaped: bool) -> bool {
-        // A process escaped from in this boot, once its mark has moved.
-        if escaped {
-            return false;
+    /// Whether the secure attention key ended a loan of `holder` in this boot, which both lenders
+    /// ask first (I4, P11), and the screen's lender again before it answers for a loan that was over
+    /// early. `escaped` is the process's own flag, read in this same hold of the lock. It is set in
+    /// the hold in which the record with the mark goes out, so one of the two always says it.
+    pub fn is_escaped(&self, holder: u64, escaped: bool) -> bool {
+        escaped || self.screen.mark() == Some(holder)
+    }
+
+    /// The first step of the screen's lender (`handover.rs`), for its loan `loan` to `holder`: if
+    /// this process may have the screen and no other loan of it is there, `leave` takes it from the
+    /// console, and the record goes in. All of it is one hold of the lock, so from here on the
+    /// chord finds the loan.
+    ///
+    /// # Errors
+    ///
+    /// [`NotBegun`], with nothing changed.
+    pub fn begin_screen<E>(
+        &mut self,
+        loan: u64,
+        holder: u64,
+        escaped: bool,
+        leave: impl FnOnce() -> Result<(), E>,
+    ) -> Result<(), NotBegun<E>> {
+        if self.is_escaped(holder, escaped) {
+            return Err(NotBegun::Escaped);
         }
-        // The escaped process, before the thread has moved its mark: the window. The next rule
-        // refuses it too; this one is P11's own, so that the window's refusal of the escaped
-        // process does not rest on the rule for everyone else.
-        if self.mark == Some(holder) {
+        self.screen.begin(loan, holder, leave)
+    }
+
+    /// The last question of the screen's lender, asked once the loan can be mapped: is the record
+    /// of `loan` still there, and has nothing ended it? Then the screen counts as given, and the
+    /// keyboard may follow it.
+    pub fn give_screen(&mut self, loan: u64) -> bool {
+        self.screen.give(loan)
+    }
+
+    /// The end of loan `loan` of the screen, for whatever reason, in one hold of the lock (I2, I4,
+    /// KB1): its record goes out, the keyboard's loan ends, and if the chord ended the screen's loan
+    /// first, `flag` sets the process's own flag. `gave_back`: the program closed its handle to the
+    /// screen. True if the keyboard's loan ended with it, so that the thread has work. If there is
+    /// no record of that loan, nothing changes.
+    pub fn end_screen(&mut self, loan: u64, gave_back: bool, flag: impl FnOnce()) -> bool {
+        let Some(over) = self.screen.end(loan, gave_back) else {
             return false;
+        };
+        if over.cause == Cause::KeysCame {
+            flag();
         }
-        // Anyone, while a mark has not moved, so that a second chord cannot write over it.
-        self.mark.is_none()
+        let keys = self.present.is_some();
+        if keys {
+            self.close();
+        }
+        keys
+    }
+
+    /// The last thread of the process `holder` has been counted out. If it has the screen, or is to
+    /// get it, and nothing ended that loan before, this did.
+    pub fn program_ended(&mut self, holder: u64) {
+        self.screen.program_ended(holder);
+    }
+
+    /// What ended the last loan of the screen that the process `holder` had, or was to have:
+    /// [`Cause::Running`] while nothing has, and any other answer is final. `None` if the core knows
+    /// nothing of it, since it never had one or another loan has ended since.
+    pub fn cause_of(&self, holder: u64) -> Option<Cause> {
+        self.screen.cause_of(holder)
+    }
+
+    /// The record of the screen's loan, while there is one.
+    pub const fn screen(&self) -> Option<Out> {
+        self.screen.out()
+    }
+
+    /// The last loan of the screen that is over.
+    pub const fn last_over(&self) -> Option<Over> {
+        self.screen.over()
     }
 
     /// Lends the keyboard to `holder` (I2): a new loan number, and the loan's records cleared
-    /// (I6). The lender has already checked that `holder` holds the display's open loan (KB2).
+    /// (I6). Only to the process that has the screen (KB2), which is asked here, in the same hold of
+    /// the lock: the record is there, is this process's, says that the screen was given, and
+    /// nothing has ended that loan. A program that has ended, or that gave the screen back, does
+    /// not have it; only one that the chord escaped from is answered as that.
     pub fn begin_loan(&mut self, holder: u64, escaped: bool) -> Result<Loan, Refused> {
-        if !self.may_lend(holder, escaped) {
+        if self.is_escaped(holder, escaped) {
             return Err(Refused::Escaped);
+        }
+        if !self.screen.is_held_by(holder) {
+            return Err(Refused::NoDisplay);
         }
         if self.present.is_some() {
             return Err(Refused::Lent);
@@ -383,8 +473,9 @@ impl<const CAP: usize> Keyboard<CAP> {
         Ok(loan)
     }
 
-    /// Ends loan `loan` (I2): its display taken back, its holder ended or its handle closed. True
-    /// if it ended now; ending a loan that has already ended changes nothing (P11).
+    /// Ends loan `loan` of the keyboard alone (I2): its handle was closed, or it could not be
+    /// given. The screen's loan stays, and the chord still ends that. True if it ended now; ending
+    /// a loan that has already ended changes nothing (P11).
     pub fn end_loan(&mut self, loan: u64) -> bool {
         if self.present.map(|p| p.number) == Some(loan) {
             self.close();
@@ -414,29 +505,23 @@ impl<const CAP: usize> Keyboard<CAP> {
         self.present
     }
 
-    /// The process in the mark's place, which the thread has yet to move (I4).
-    pub const fn mark(&self) -> Option<u64> {
-        self.mark
+    /// The process the chord marked, while the record of its screen's loan is there (I4).
+    pub fn mark(&self) -> Option<u64> {
+        self.screen.mark()
     }
 
-    /// The thread's move of the mark onto process `holder` (I4): `flag` sets that process's flag,
-    /// and only then is the place cleared, so the process is refused throughout. False, and
-    /// nothing done, if the place does not hold `holder`. If the process has already ended,
-    /// `flag` sets nothing: it can be lent nothing, and its ID is never used again in the boot.
-    pub fn move_mark(&mut self, holder: u64, flag: impl FnOnce()) -> bool {
-        if self.mark != Some(holder) {
-            return false;
-        }
-        flag();
-        self.mark = None;
-        true
-    }
-
-    /// The chords since the thread last asked, if any: `Some(Some(holder))` if one ended
-    /// `holder`'s loan, whose display the thread then takes back by that ID, and `Some(None)`
-    /// if none did. The console's line is the thread's.
+    /// The chords since the thread last asked, if any: `Some(Some(holder))` if one ended a loan of
+    /// `holder`'s, whose display the thread then takes back by that ID, and `Some(None)` if none
+    /// did. The console's line is the thread's.
     pub fn take_notice(&mut self) -> Option<Option<u64>> {
         self.notice.take()
+    }
+
+    /// The notices there have been in this boot (wrapping), each with one line that the thread
+    /// writes, or has written. Whoever writes about the end of a loan waits until that many are
+    /// written, so that no two lines mix.
+    pub const fn notices(&self) -> u64 {
+        self.notices
     }
 
     /// Events dropped in this boot (I7: counted, never named).
@@ -460,6 +545,22 @@ impl<const CAP: usize> Keyboard<CAP> {
     #[cfg(test)]
     pub(crate) fn newest(&self) -> Option<Event> {
         self.queue.newest()
+    }
+
+    /// Lends `holder` the screen and then the keyboard, for the host tests, each step answered as
+    /// it is when nothing comes between. A loan of the screen that is still there goes back first.
+    #[cfg(test)]
+    pub(crate) fn lend_both(&mut self, holder: u64) -> Loan {
+        if let Some(out) = self.screen() {
+            let _ = self.end_screen(out.loan, false, || ());
+        }
+        let loan = self.last_over().map_or(1, |over| over.loan + 1);
+        assert_eq!(
+            self.begin_screen(loan, holder, false, || Ok::<(), ()>(())),
+            Ok(())
+        );
+        assert!(self.give_screen(loan));
+        self.begin_loan(holder, false).expect("the lend")
     }
 }
 

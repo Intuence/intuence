@@ -1,6 +1,13 @@
-//! This program's two mappings as memory Rust can use: the frame it draws, in an object of its own, and the
-//! display. The only file of this program that may hold `unsafe` (`cargo xtask check`'s gate lists it). Each
+//! A program's mappings as memory Rust can use: the frame it draws, in an object of its own, and the display. Each
 //! function here makes the mapping it gives out, so what it says of that memory it has asked for itself.
+//!
+//! Two programs compile this file, each for itself: first-frame, which uses both mappings and only writes to the
+//! display, and typed-keys, which maps the display alone, writes to it and reads back what it wrote (TASKS item
+//! 427). "This program", below, is the one that it is compiled into. It is the only file of either that may hold
+//! `unsafe` (`cargo xtask check`'s gate lists it), and neither maps anything after the display.
+//!
+//! A program that compiles it has a `Step` at its root, which says what it was doing when a call failed, with
+//! `MapDisplay`, and with `Create` and `MapOwn` for [`canvas`].
 
 use intuence_kernel_client::system_kernel::kernel::client;
 use intuence_kernel_client::system_kernel::types::{
@@ -32,6 +39,7 @@ fn map(own: Handle, object: Handle, length: u64, step: Step) -> Result<*mut u32,
 }
 
 /// Memory of this program's own for `pixels` pixels, all zero.
+#[allow(dead_code)] // typed-keys has no frame of its own.
 pub(crate) fn canvas(own: Handle, pixels: usize) -> Result<&'static mut [u32], Step> {
     let bytes = (pixels as u64)
         .checked_mul(WORD)
@@ -51,8 +59,8 @@ pub(crate) fn canvas(own: Handle, pixels: usize) -> Result<&'static mut [u32], S
     Ok(unsafe { core::slice::from_raw_parts_mut(first, pixels) })
 }
 
-/// The display's memory, mapped. Every access is a volatile write: it is a device's memory, which the kernel
-/// maps write-combining (ADR-0021 Amendment 1) and may take away at any time, and then the next write ends the
+/// The display's memory, mapped. Every access is volatile: it is a device's memory, which the kernel maps
+/// write-combining (ADR-0021 Amendment 1) and may take away at any time, and then the next access ends the
 /// program. Its writes may wait in the processor's write-combining buffers until [`Screen::fence`].
 pub(crate) struct Screen {
     first: *mut u32,
@@ -77,6 +85,22 @@ impl Screen {
             // read and write. This value alone refers to that memory, and gives out no reference to it.
             unsafe { at.write_volatile(value) };
         }
+    }
+
+    /// Word `word` as the display has it, or `None` past its end. For what this program wrote itself, call
+    /// [`Self::fence`] first. It is slow, since the display's memory is not cached.
+    #[allow(dead_code)] // first-frame reads nothing back.
+    pub(crate) fn read(&self, word: usize) -> Option<u32> {
+        if word >= self.words {
+            return None;
+        }
+        let at = self.first.wrapping_add(word);
+        // SAFETY: `word` is under `self.words`, so `at` is a word of the mapping [`Self::map`] made, whole. It can be
+        // read, since `map` asks for reading and writing, and any 32 bits are a `u32`. This gives out no reference to
+        // that memory. If the loan of the display is over by now, its pages are gone from this program, and nothing
+        // else lies there, since nothing is mapped after the display: the access faults and the kernel ends the
+        // program, and nothing else happens.
+        Some(unsafe { at.read_volatile() })
     }
 
     /// Makes every write so far reach the display before any later store of this program's (SFENCE): before

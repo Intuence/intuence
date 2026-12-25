@@ -45,6 +45,13 @@
 //! thread and, after it, its processor's exit and reaper, which on the machine follow it on the
 //! same processor.
 //!
+//! The order in which the screen is handed to a program (`framekernel/src/handover.rs`) and the
+//! keyboard core's record of that loan (`framekernel/src/keyboard/screen.rs`; both TASKS item 427)
+//! are real too, compiled in as the run queue is. What stands in for the kernel there: `Lender`,
+//! whose steps before the loan opens do nothing, since the record is in before the model's threads
+//! start; and `Lent`, the loan's word and the process's flag as `Relaxed` atomics beside the core's
+//! real lock.
+//!
 //! Copies, written by hand here, standing in for kernel code; nothing compares them with it:
 //!
 //! - `ThreadName` is `sched::ThreadRef`: a record and its generation. `OnCpu::current_thread` is
@@ -67,6 +74,11 @@
 //! - `wake_all` is the loop of `WaitQueue::wake_all` in `framekernel/src/wait.rs`.
 //! - `monotonic_nanos` stands for `time::monotonic_nanos`, and `yield_now` for `sched::yield_now`
 //!   (to Loom, a spin).
+//! - `Lent::bring_back` is `display::bring_back` up to where the record is out: whoever closes the
+//!   loan's word takes the record out and sets the flag, as `Keyboard::end_screen` does. The
+//!   holder's entry isn't here: a round that finds none finds the loan closed, or not open yet.
+//!   `Lender::escaped` is `Keyboard::is_escaped`, and the thread that presses the key makes the call
+//!   `Keyboard::escape` makes.
 //!
 //! # What is proved
 //!
@@ -178,6 +190,11 @@
 //!   whose marks and lowerings interleave with its own in one count, beside one on another
 //!   processor, or beside one on its processor whose exit brought no mark (an exit's lowering
 //!   consumes its own thread's mark, so it cannot stand for another's).
+//! - The screen's hand-over (ADR-0022 I4; TASKS item 427): a loan that opens while the secure
+//!   attention key comes is ended, by the lender or by the keyboard's thread, and its process is
+//!   flagged. A lender that finds the loan over says that the key ended it, also if the thread has
+//!   closed the loan and not yet taken the record out. The core's lock carries the order: the
+//!   loan's word and the flag are `Relaxed` here.
 //!
 //! # What is not proved
 //!
@@ -233,6 +250,9 @@
 //!   frees the block it replaced (so the order in which a grower frees that block and then
 //!   clears its mark), and the kernel's own part (its handles, quotas, exit). Those are host
 //!   tests (`ports.rs`), reading, or the kernel's, in stage 2 of S3-6.
+//! - The screen's hand-over beyond the key: any other end of the loan, a step that fails, the steps
+//!   before the loan opens, and the screen's way back to the console. Every order of those is tried
+//!   on the host, a step at a time (`framekernel/src/handover/tests.rs`).
 //!
 //! # What the models add
 //!
@@ -269,9 +289,12 @@ use crate::balance::{self, Element, Load, Masks};
 use crate::contexts::{BOOT_FLOW, Contexts, Refused};
 use crate::exits::Exits;
 use crate::floor::MonotonicFloor;
+use crate::handover::{self, Early, Steps, Stopped};
+use crate::keyboard::NotBegun;
 use crate::ports::{self, Kind, Packet, Port, Reservation, Source, Storage, TakeError, Unreserved};
 use crate::refcount::RefCount;
 use crate::runqueue::{CAPACITY, DEFAULT_WEIGHT, RunQueue};
+use crate::screen::{Cause, Over, Screen};
 use crate::shootdown::{
     Confirmation, Held, Request, Rounds, Scope, Shootdown, Stalled, TlbHardware,
 };
@@ -4896,6 +4919,180 @@ fn balance_a_stale_idle_hint_is_not_taken_for_an_idle_processor() {
                 found.is_none(),
                 "a stale hint was taken for an idle processor"
             );
+        },
+    );
+}
+
+// ---------------------------------------------------------------- the screen's hand-over (TASKS item 427)
+
+/// The loan that is handed over in the hand-over's model, and the process it is for.
+const SCREEN_LOAN: u64 = 1;
+const SCREEN_HOLDER: u64 = 7;
+
+/// What the keyboard core's lock guards there: the record of the screen's loan, and whether the
+/// keyboard's thread has a notice to take.
+struct KeyboardCore {
+    screen: Screen,
+    notice: bool,
+}
+
+/// What the kernel keeps around the hand-over. The two words outside the lock are `Relaxed`, weaker
+/// than the kernel's, so that what orders them is the core's lock.
+struct Lent {
+    /// `kbd::CORE`.
+    core: SpinLock<KeyboardCore>,
+    /// `display::OPEN`: the loan that can be taken back, or 0.
+    open: AtomicU64,
+    /// The process's own flag, set by whoever takes out a record that the secure attention key marked.
+    flag: AtomicBool,
+}
+
+impl Lent {
+    /// `display::bring_back` as far as the core: whoever closes the loan takes its record out.
+    fn bring_back(&self) {
+        if self
+            .open
+            .compare_exchange(SCREEN_LOAN, 0, Relaxed, Relaxed)
+            .is_err()
+        {
+            return;
+        }
+        // `Keyboard::end_screen`: the record goes out, and the flag is set, in one hold of the lock.
+        let mut core = self.core.lock();
+        let over = core.screen.end(SCREEN_LOAN, false);
+        if over.is_some_and(|over| over.cause == Cause::KeysCame) {
+            self.flag.store(true, Relaxed);
+        }
+    }
+}
+
+/// The screen's lender from its sixth step on: the record is in, and the word and the holder's entry
+/// are written, before the model's threads start.
+struct Lender<'a>(&'a Lent);
+
+impl Steps for Lender<'_> {
+    type Handle = ();
+    type Refused = ();
+    type Failed = ();
+
+    fn begin(&mut self) -> Result<(), NotBegun<()>> {
+        Ok(())
+    }
+
+    fn stop_drawing(&mut self) -> bool {
+        true
+    }
+
+    fn clear(&mut self) {}
+
+    fn say_lent(&mut self) -> bool {
+        true
+    }
+
+    fn write_holder(&mut self) {}
+
+    fn open(&mut self) {
+        self.0.open.store(SCREEN_LOAN, Relaxed);
+    }
+
+    fn withheld(&mut self) -> bool {
+        false
+    }
+
+    fn give(&mut self) -> bool {
+        self.0.core.lock().screen.give(SCREEN_LOAN)
+    }
+
+    fn grant(&mut self) -> Result<(), ()> {
+        Ok(())
+    }
+
+    fn end_record(&mut self) {}
+
+    fn console_goes_on(&mut self) {}
+
+    fn take_back(&mut self, _: Early) {
+        self.0.bring_back();
+    }
+
+    /// `Keyboard::is_escaped`: the record and the flag, in one hold of the lock.
+    fn escaped(&mut self) -> bool {
+        let core = self.0.core.lock();
+        core.screen.mark() == Some(SCREEN_HOLDER) || self.0.flag.load(Relaxed)
+    }
+}
+
+/// The secure attention key comes while a lender opens a loan of the screen and asks its last
+/// question, and the keyboard's thread then takes the screen back. The loan opens outside the core's
+/// lock and the question is asked inside, so this is where one processor could miss what another
+/// did. Whenever the key comes, the loan ends and the process is flagged; and if the lender finds
+/// the loan over, it says that the key ended it, also while the thread is still at it.
+#[test]
+fn handover_the_key_ends_the_loan_whenever_it_comes() {
+    check(
+        "handover_the_key_ends_the_loan_whenever_it_comes",
+        preempted(3, SPINS),
+        EXHAUSTIVE,
+        || {
+            let mut screen = Screen::NONE;
+            let begun = screen.begin(SCREEN_LOAN, SCREEN_HOLDER, || Ok::<(), ()>(()));
+            assert_eq!(begun, Ok(()));
+            let lent = Arc::new(Lent {
+                core: SpinLock::new(KeyboardCore {
+                    screen,
+                    notice: false,
+                }),
+                open: AtomicU64::new(0),
+                flag: AtomicBool::new(false),
+            });
+            let work = Arc::new(Notify::new());
+            // The interrupt handler, in its one hold of the lock (`Keyboard::escape`).
+            let key = {
+                let (lent, work) = (Arc::clone(&lent), Arc::clone(&work));
+                thread::spawn(move || {
+                    let mut core = lent.core.lock();
+                    assert_eq!(core.screen.keys_came(), Some(SCREEN_HOLDER));
+                    core.notice = true;
+                    drop(core);
+                    work.notify();
+                })
+            };
+            // The keyboard's thread: `kbd::serve`, then `display::escaped`.
+            let round = {
+                let (lent, work) = (Arc::clone(&lent), Arc::clone(&work));
+                thread::spawn(move || {
+                    // Loom's `Notify` can wake it with nothing to do, so the notice decides.
+                    loop {
+                        work.wait();
+                        if core::mem::take(&mut lent.core.lock().notice) {
+                            break;
+                        }
+                    }
+                    lent.bring_back();
+                })
+            };
+            let answer = handover::hand_over(&mut Lender(&lent));
+            key.join().unwrap();
+            round.join().unwrap();
+            let by_the_key = Err(Stopped::Escaped { step_failed: false });
+            assert!(
+                answer == Ok(()) || answer == by_the_key,
+                "an end by the key was answered as somebody else's: {answer:?}"
+            );
+            assert_eq!(
+                lent.open.load(Relaxed),
+                0,
+                "the key came and the screen's loan stayed open"
+            );
+            let core = lent.core.lock();
+            assert_eq!(core.screen.out(), None, "a record was left in");
+            let over = Over {
+                loan: SCREEN_LOAN,
+                holder: SCREEN_HOLDER,
+                cause: Cause::KeysCame,
+            };
+            assert_eq!(core.screen.over(), Some(over));
+            assert!(lent.flag.load(Relaxed), "the process was not flagged");
         },
     );
 }

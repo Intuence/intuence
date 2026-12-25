@@ -9,8 +9,8 @@
   Pause (I4, I5, KB5, KB11 and KB13)
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** Chief Architects, an AI session, read the whole draft, the planted faults and the turn's script before the
-  run, 2026-12-25. No person has reviewed it
+- **Code review:** the coordinating session, an AI session, read the whole draft, the planted faults and the turn's script before
+  the run, 2026-12-25. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** the crate's host tests, eight of them new, and twelve planted faults that they refuse. The narrative names them
 - **Known external firmware/data dependencies:** none

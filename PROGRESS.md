@@ -9,9 +9,9 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | State | Requirements | Share |
 |---|--:|--:|
 | Done | 57 | 3.2% |
-| Built | 413 | 23.4% |
+| Built | 414 | 23.5% |
 | In progress | 298 | 16.9% |
-| Not started | 995 | 56.5% |
+| Not started | 994 | 56.4% |
 | **Total** | **1,763** | **100.0%** |
 
 ## What the states mean
@@ -28,10 +28,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | Environment | Requirements |
 |---|--:|
 | The development host | 256 |
-| An emulator (QEMU) | 188 |
+| An emulator (QEMU) | 189 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,035 |
+| No evidence yet | 1,034 |
 
 ## By milestone
 
@@ -47,7 +47,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 126 | 0 (0.0%) | 11.9% | 11.9% | 76.2% |
+| M8. Native graphics | not started | 126 | 0 (0.0%) | 12.7% | 11.9% | 75.4% |
 | M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
 | M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -320,7 +320,7 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR-0019: ACPI 6.6, everything it asks of the operating system on x86-64 | 9 | 0 (0.0%) | 44.4% | 11.1% | 44.5% |
 | ADR-0020: Scheduling across processors: moving threads, balancing, placement, classes, accounting and quotas (M3) | 24 | 0 (0.0%) | 16.7% | 58.3% | 25.0% |
 | ADR-0021: The graphics path to the first pixels | 14 | 0 (0.0%) | 42.9% | 0.0% | 57.1% |
-| ADR-0022: Typed input from the keyboard | 9 | 0 (0.0%) | 88.9% | 0.0% | 11.1% |
+| ADR-0022: Typed input from the keyboard | 9 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
 | ADR-0024: Text and the first controls | 13 | 0 (0.0%) | 0.0% | 69.2% | 30.8% |
 
 </details>
@@ -1747,7 +1747,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 20 | 42 | 81 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 126 | 0 | 15 | 15 | 96 |
+| M8. Native graphics | 126 | 0 | 16 | 15 | 95 |
 | M9. Installable operating system | 85 | 0 | 0 | 1 | 84 |
 | M10. Connectivity and laptop support | 131 | 1 | 0 | 11 | 119 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |

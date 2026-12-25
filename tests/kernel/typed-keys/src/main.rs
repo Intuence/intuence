@@ -27,11 +27,22 @@
 //! fired within [`WAKE_NS`], and 0 if not. With a key, it reads what is left. It waits until its launcher
 //! closes its end, and ends with [`LET_GO`].
 //!
+//! Given [`ALONE`], it maps the display and draws on it, closes its keyboard handle and keeps the display's, and
+//! draws something else in the same place. It says [`DREW`] with 1 if it read that back, and [`READY`] with 1 if
+//! the close succeeded. From then on it leaves the display alone. It waits until its launcher closes its end, and
+//! ends with [`LET_GO`]. Given [`FAULT`], it calls itself until its stack is full, which the page below the stack
+//! ends with a page fault (both TASKS item 427).
+//!
 //! It prints nothing: a key is never written to a console (ADR-0022 KB9). What it reports and says, and its
 //! exit codes, are a contract with the proof, which keeps its own copy of every constant below.
 #![no_std]
 #![no_main]
 #![deny(unsafe_code)]
+
+// The display as memory: first-frame's own file, compiled here too, so that there is one copy of its `unsafe`.
+#[allow(unsafe_code)]
+#[path = "../../first-frame/src/mapped.rs"]
+mod mapped;
 
 use intuence_abi::start::role;
 use intuence_kernel_client::system_kernel::kernel::client;
@@ -39,6 +50,8 @@ use intuence_kernel_client::system_kernel::kernel::server::KeyboardReadError;
 use intuence_kernel_client::system_kernel::types::{KeyEvent, Rights, Signals};
 use intuence_kernel_client::vidl_rt::{CallError, Handle};
 use intuence_rt::Start;
+
+use crate::mapped::Screen;
 
 intuence_rt::main!(main);
 
@@ -48,6 +61,10 @@ const UNREAD: &[u8] = b"unread";
 const BEFORE_KEY: &[u8] = b"before-key";
 /// Or: read `loan_ended` before the thread has had its round (U1, case b).
 const BEFORE_END: &[u8] = b"before-end";
+/// Or: close the keyboard, keep the display and draw on (TASKS item 427).
+const ALONE: &[u8] = b"alone";
+/// Or: end by a page fault of its own (TASKS item 427).
+const FAULT: &[u8] = b"fault";
 
 /// Its tag for "it read", with 1 if the read answered as its case expects.
 const TOOK: u32 = 0x544F_4F4B;
@@ -56,28 +73,44 @@ const WOKEN: u32 = 0x574F_4B45;
 /// How long it waits for the binding to fire: five seconds, in nanoseconds.
 const WAKE_NS: u64 = 5_000_000_000;
 
+/// Its tag for "it drew without its keyboard", with 1 if it read back what it had drawn.
+const DREW: u32 = 0x4452_4557;
+/// The pixels it draws, from the display's first word on.
+const PIXELS: usize = 64;
+/// What it draws there while it has its keyboard.
+const WITH_KEYS: u32 = 0x0020_4060;
+/// What it draws there once it has closed it.
+const WITHOUT_KEYS: u32 = 0x00C0_A080;
+
 /// Its tag for "ready".
 const READY: u32 = 0x5245_4144;
 /// Its tag for "the loan ended", with its waits in the high half.
 const ENDED: u32 = 0x454E_4445;
 /// It was let go once its loan had ended.
 const LET_GO: u64 = 0x474F_4E45;
+/// It was to fault, and did not.
+const NO_FAULT: u64 = 0x4E4F_464C;
 /// It was not lent the keyboard.
 const NO_KEYBOARD: u64 = 0x4E4F_4B42;
-/// Its start record has no entry for its launcher.
+/// Its start record has no entry for its launcher, or, given [`ALONE`], none for the display or its own process.
 const NO_RECORD: u64 = 0x4D49_5353;
 /// A call it needs failed: its low bits say which ([`Step`]).
 const FAILED: u64 = 0x4641_0000;
 
 /// What it was doing when a call failed.
 #[derive(Clone, Copy)]
-enum Step {
+pub(crate) enum Step {
     Say = 1,
     Port = 2,
     Arm = 3,
     Wait = 4,
     Read = 5,
     Clock = 6,
+    Info = 7,
+    MapDisplay = 8,
+    // `mapped.rs` names these two for a memory object of a program's own, which this program doesn't make.
+    Create = 9,
+    MapOwn = 10,
 }
 
 /// Events one read takes at most: `keyboard_read`'s bound.
@@ -108,6 +141,14 @@ fn main(start: &Start) -> u64 {
     let ran = match arg {
         Some(BEFORE_KEY) => before(keyboard, launcher, true),
         Some(BEFORE_END) => before(keyboard, launcher, false),
+        Some(ALONE) => {
+            let (Some(display), Some(own)) = (found(role::DISPLAY), found(role::SELF_PROCESS))
+            else {
+                return NO_RECORD;
+            };
+            alone(keyboard, launcher, display, own)
+        }
+        Some(FAULT) => return NO_FAULT ^ deeper(1),
         _ => lent(keyboard, launcher, arg == Some(UNREAD)),
     };
     match ran {
@@ -212,6 +253,36 @@ fn lent(keyboard: Handle, launcher: Handle, unread: bool) -> Result<(), Step> {
             }
         }
     }
+}
+
+/// The program without its keyboard: its loan of the display goes on until something ends it. It draws once
+/// before it closes the keyboard's handle and once after, in the same place, so what it reads back can only be the
+/// second drawing. Then it leaves the display alone: an access once the display is taken back would end it.
+fn alone(keyboard: Handle, launcher: Handle, display: Handle, own: Handle) -> Result<(), Step> {
+    let info = client::display_info(display).map_err(|_| Step::Info)?;
+    let mut screen = Screen::map(own, display, info.length.ok_or(Step::Info)?)?;
+    screen.write(0, &[WITH_KEYS; PIXELS], false);
+    screen.fence();
+    let closed = client::handle_close(keyboard).is_ok();
+    screen.write(0, &[WITHOUT_KEYS; PIXELS], false);
+    screen.fence();
+    let drew = (0..PIXELS).all(|word| screen.read(word) == Some(WITHOUT_KEYS));
+    say(launcher, DREW, u32::from(drew))?;
+    say(launcher, READY, u32::from(closed))?;
+    client::wait_one(launcher, Signals::PEER_CLOSED, NEVER).map_err(|_| Step::Wait)?;
+    Ok(())
+}
+
+/// Calls itself, a page of stack each time, so that it soon touches the page below its stack, which is not there.
+/// `black_box` keeps the compiler from seeing that nothing is done with what it returns. 0 if it ever returns.
+fn deeper(depth: u64) -> u64 {
+    let page = core::hint::black_box([depth; 512]);
+    if depth == 0 {
+        return 0;
+    }
+    let below = deeper(core::hint::black_box(depth.wrapping_add(1)));
+    core::hint::black_box(&page);
+    below
 }
 
 /// The monotonic clock, in nanoseconds.

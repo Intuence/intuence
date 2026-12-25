@@ -27,6 +27,9 @@
 //!
 //! **The alpha's build** (`--cfg intuence_alpha`, which `cargo xtask boot-alpha` gives) launches the program once
 //! more after the verdict, and lets its picture stay for a person to see (`show`). That is all the flag changes.
+//! There the keyboard has started, so the secure attention key can take the screen back at any moment
+//! (ADR-0022 I4; TASKS item 427): `crate::picture` decides what the picture came to then. The three launches of
+//! the proof come before the keyboard's own proof starts it, so no key can end one of them.
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
@@ -40,19 +43,19 @@ use intuence_frame::objref::ObjectRef;
 
 use crate::console::{Console, LENDING};
 use crate::cpu::{self, CpuIndex};
-use crate::display::{self, NotLent};
+use crate::display::{self, BACK_SECONDS, NotLent};
 use crate::handles::Need;
 use crate::ipc::{self, Object};
-use crate::launch::{self, Given, ProgramLimits};
+use crate::launch::{self, Given, LendDisplay, ProgramLimits};
 use crate::lending::State;
 use crate::mapping::Rate;
+use crate::picture::DRAWN;
 use crate::process::{BOOT_PROOF_PRINCIPAL, Ending, Limits, MemoryLimits, ObjectLimits, Process};
 use crate::program::FIRST_FRAME;
 use crate::raster::{Surface, first_frame};
 use crate::{memory, sched};
 
-// The program's constants (`tests/kernel/first-frame/src/main.rs`), copied.
-const DRAWN: u64 = 0x4452_4157;
+// The program's constant (`tests/kernel/first-frame/src/main.rs`), copied. Two more are in `crate::picture`.
 const NO_DISPLAY: u64 = 0x4E4F_4E45;
 
 /// The largest display this is proven on, in pages: 1920 by 1200 pixels. The program has the screen mapped twice,
@@ -144,12 +147,12 @@ impl Launched<'_> {
     fn let_go(self, tsc_hz: u64) -> Gone {
         let _ = ipc::handle_close(self.launcher, self.end, Need::NOTHING);
         let over = || self.process.ending().is_some() && with_the_console();
-        sched::yield_until(over, tsc_hz, 10);
+        sched::yield_until(over, tsc_hz, BACK_SECONDS);
         // Read before the display is taken back: after that the console has it whatever the program's end did.
         let back = with_the_console();
         if !back {
             let _ = display::recall();
-            sched::yield_until(with_the_console, tsc_hz, 10);
+            sched::yield_until(with_the_console, tsc_hz, BACK_SECONDS);
         }
         Gone {
             ending: self.process.ending(),
@@ -179,12 +182,16 @@ fn with_the_console() -> bool {
     LENDING.state() == State::Console
 }
 
-/// Launches the program from `launcher` on `cpu`, under `run`, with the display if `lend`.
+/// What a launch with the display does with the program before it is lent it: nothing in the proof. The alpha's
+/// picture keeps the program's address space, which a program that has ended has no more.
+type Before<'a> = &'a dyn Fn(&Process);
+
+/// Launches the program from `launcher` on `cpu`, under `run`, with the display if `lend` is there.
 fn launch<'a>(
     com1: &Console,
     launcher: &'a Process,
     run: &ProgramLimits,
-    lend: bool,
+    lend: Option<Before<'_>>,
     cpu: CpuIndex,
 ) -> Result<Launched<'a>, NotLaunched> {
     let (lent, refused) = (Cell::new(false), Cell::new(None));
@@ -197,6 +204,9 @@ fn launch<'a>(
         .grant(Object::Channel(ours), rights::CHANNEL)
         .map_err(failed)?;
     let to_child = |child: &ObjectRef<Process>| {
+        if let Some(before) = lend {
+            before(child);
+        }
         let handle = display::lend_display(child, com1);
         lent.set(handle.is_ok());
         handle.map_err(|why| {
@@ -207,7 +217,7 @@ fn launch<'a>(
     let given = Given {
         bootstrap: Some(theirs),
         directory: None,
-        display: lend.then_some(&to_child),
+        display: lend.map(|_| &to_child as &LendDisplay<'_>),
         keyboard: None,
         args: &[],
         env: &[],
@@ -346,17 +356,18 @@ struct Drew<'a> {
 }
 
 /// Launches the program with the display, waits until it has drawn, and looks at the screen. It is still there
-/// then, and waits to be let go.
+/// then, and waits to be let go. `before` as [`launch`] has it.
 fn draw<'a>(
     com1: &Console,
     memory: &DisplayMemory,
     launcher: &'a Process,
+    before: Before<'_>,
     cpu: CpuIndex,
     tsc_hz: u64,
 ) -> Result<Drew<'a>, NotDrawn> {
     let frame = expected(memory).ok_or(NotDrawn::Memory)?;
-    let program =
-        launch(com1, launcher, &run(memory.pages(), 1), true, cpu).map_err(NotDrawn::Launch)?;
+    let run = run(memory.pages(), 1);
+    let program = launch(com1, launcher, &run, Some(before), cpu).map_err(NotDrawn::Launch)?;
     let said = RefCell::new(None);
     let done = || {
         if said.borrow().is_none() {
@@ -366,7 +377,7 @@ fn draw<'a>(
     };
     sched::yield_until(done, tsc_hz, PATIENCE);
     let Some(micros) = said.into_inner() else {
-        return Err(NotDrawn::Silent(program.let_go(tsc_hz).ending));
+        return Err(NotDrawn::Silent(program.let_go(tsc_hz)));
     };
     Ok(Drew {
         compared: compare(memory, &frame),
@@ -383,8 +394,8 @@ enum NotDrawn {
     Memory,
     /// The program was not launched.
     Launch(NotLaunched),
-    /// It did not say that it had drawn. How it ended, if it did.
-    Silent(Option<Ending>),
+    /// It did not say that it had drawn. What came of letting it go.
+    Silent(Gone),
 }
 
 impl fmt::Display for NotDrawn {
@@ -392,7 +403,7 @@ impl fmt::Display for NotDrawn {
         match self {
             Self::Memory => f.write_str("the kernel had no memory for a frame to compare"),
             Self::Launch(why) => why.fmt(f),
-            Self::Silent(ending) => {
+            Self::Silent(Gone { ending, .. }) => {
                 write!(
                     f,
                     "it did not say that it had drawn, and ended as {ending:?}"
@@ -413,7 +424,7 @@ fn without(
     tsc_hz: u64,
 ) -> bool {
     let before = crc(memory);
-    let launched = launch(com1, launcher, &run(memory.pages(), 1), false, cpu);
+    let launched = launch(com1, launcher, &run(memory.pages(), 1), None, cpu);
     let (ended, back, reports) = launched.map_or((false, false, Vec::new()), |program| {
         sched::yield_until(|| program.process.ending().is_some(), tsc_hz, 10);
         let reports = program.process.reports();
@@ -439,7 +450,8 @@ fn cut_short(
     cpu: CpuIndex,
     tsc_hz: u64,
 ) -> bool {
-    let failed = launch(com1, launcher, &run(memory.pages(), 0), true, cpu)
+    let run = run(memory.pages(), 0);
+    let failed = launch(com1, launcher, &run, Some(&|_| ()), cpu)
         .map(|program| program.let_go(tsc_hz))
         .err();
     let after = failed
@@ -465,7 +477,7 @@ fn with(
     cpu: CpuIndex,
     tsc_hz: u64,
 ) -> bool {
-    let drew = match draw(com1, memory, launcher, cpu, tsc_hz) {
+    let drew = match draw(com1, memory, launcher, &|_| (), cpu, tsc_hz) {
         Ok(drew) => drew,
         Err(why) => {
             let _ = writeln!(
@@ -593,6 +605,12 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
 /// Seconds the picture stays (the coordinating session's ruling on TASKS item 240's contract, Q2).
 #[cfg(intuence_alpha)]
 use crate::alpha_page::{PICTURE_SECONDS as STAYS, Picture};
+#[cfg(intuence_alpha)]
+use crate::{
+    kbd,
+    keyboard::Cause,
+    picture::{self, Came, End, Screen, Seen},
+};
 
 /// Launches the program once more, after the boot's verdict, and lets its picture stay for [`STAYS`] seconds
 /// (TASKS item 240). The boot processor's scheduler runs again for it and is then stopped, so the boot flow can
@@ -626,7 +644,7 @@ pub(crate) fn show(
     picture
 }
 
-/// The launch, on the boot processor, which every machine has.
+/// The launch, on the boot processor, which every machine has, and what the picture came to ([`picture::judge`]).
 #[cfg(intuence_alpha)]
 fn shown(com1: &mut Console, tsc_hz: u64) -> Picture {
     let memory = match drawable() {
@@ -646,39 +664,97 @@ fn shown(com1: &mut Console, tsc_hz: u64) -> Picture {
         );
         return Picture::Failed;
     };
-    let drew = match draw(com1, memory, &launcher, CpuIndex::BOOT, tsc_hz) {
-        Ok(drew) => drew,
+    // The program's number and its address space, from before it is lent the screen until it is judged.
+    let kept = RefCell::new(None);
+    let keep = |child: &Process| {
+        *kept.borrow_mut() = child.memory().map(|space| (child.id(), space));
+    };
+    let drew = draw(com1, memory, &launcher, &keep, CpuIndex::BOOT, tsc_hz);
+    let why = drew.as_ref().err().copied();
+    let (came, back) = match drew {
+        Ok(drew) => stays(com1, memory, drew, tsc_hz),
+        Err(NotDrawn::Silent(gone)) => (Came::Silent(gone.ending.into()), gone.back),
         Err(why) => {
-            let _ = writeln!(
-                com1,
-                "intuence-kernel: alpha: the picture was not drawn: {why}"
+            // Whoever lent the screen has given it back to the console, or another flow is at it.
+            sched::yield_until(with_the_console, tsc_hz, BACK_SECONDS);
+            let by_key = matches!(
+                why,
+                NotDrawn::Launch(NotLaunched::Display(NotLent::Escaped {
+                    step_failed: false
+                }))
             );
-            return Picture::Failed;
+            (Came::NotLaunched { by_key }, with_the_console())
         }
     };
-    let seen = drew.compared;
-    let _ = writeln!(
-        com1,
-        "intuence-kernel: alpha: the picture is on the screen for {STAYS} s: {} pixels of {} by {} read back, {} of them not the frame's{}, and {} words beside them not zero",
-        seen.pixels,
-        memory.width(),
-        memory.height(),
-        seen.wrong,
-        First(seen.first),
-        seen.beside
-    );
-    let over = || drew.program.process.ending().is_some();
-    sched::yield_until(over, tsc_hz, STAYS);
-    let stayed = !over() && LENDING.state() == State::Lent;
-    let gone = drew.program.let_go(tsc_hz);
-    let (ended, back) = (gone.with(DRAWN), gone.back);
-    if seen.is_the_frame() && stayed && ended && back {
-        Picture::Worked
-    } else {
+    let (id, space) = kept.into_inner().unzip();
+    let past = space.map(|space| space.display()).unwrap_or_default();
+    let what = kbd::what_ended(id.unwrap_or(0));
+    // If the key was pressed, its line comes first, whole.
+    kbd::wait_for_lines(what.lines, tsc_hz);
+    let picture = picture::judge(&Seen {
+        came,
+        marked: what.cause == Some(Cause::KeysCame),
+        screen: Screen {
+            at: past.at,
+            pages: memory.pages(),
+            taken: past.taken,
+            refused: past.refused,
+        },
+        back,
+    });
+    if picture != Picture::Failed {
+        return picture;
+    }
+    if let Some(why) = why {
+        let _ = writeln!(
+            com1,
+            "intuence-kernel: alpha: the picture was not drawn: {why}"
+        );
+    } else if let Came::Drew { stayed, end, .. } = came {
+        let ended = end == End::Exited(DRAWN);
         let _ = writeln!(
             com1,
             "intuence-kernel: alpha: the picture stayed: {stayed}; the program ended as it must: {ended}; its end gave the console the screen: {back}"
         );
-        Picture::Failed
     }
+    if !back && why.is_some() {
+        let _ = writeln!(
+            com1,
+            "intuence-kernel: alpha: the console did not have the screen again within {BACK_SECONDS} s"
+        );
+    }
+    picture
+}
+
+/// The program has drawn: its picture stays for [`STAYS`] seconds, or until something ends its loan, and then it
+/// is let go. How far it came, and whether the console got the screen back.
+#[cfg(intuence_alpha)]
+fn stays(com1: &mut Console, memory: &DisplayMemory, drew: Drew<'_>, tsc_hz: u64) -> (Came, bool) {
+    let Drew {
+        program,
+        compared: seen,
+        ..
+    } = drew;
+    let id = program.process.id();
+    let on = || kbd::what_ended(id).cause == Some(Cause::Running);
+    // Asked once every pixel had been read. If the loan was on then, the program had the screen all the while.
+    let right = on().then(|| seen.is_the_frame());
+    if right.is_some() {
+        let _ = writeln!(
+            com1,
+            "intuence-kernel: alpha: the picture is on the screen for {STAYS} s: {} pixels of {} by {} read back, {} of them not the frame's{}, and {} words beside them not zero",
+            seen.pixels,
+            memory.width(),
+            memory.height(),
+            seen.wrong,
+            First(seen.first),
+            seen.beside
+        );
+    }
+    let over = || program.process.ending().is_some() || !on();
+    sched::yield_until(over, tsc_hz, STAYS);
+    let stayed = !over() && LENDING.state() == State::Lent;
+    let gone = program.let_go(tsc_hz);
+    let end = End::from(gone.ending);
+    (Came::Drew { right, stayed, end }, gone.back)
 }

@@ -11,11 +11,12 @@
 //!
 //! The boot is `boot-test`'s kernel boot, with the typed proof's lines in place of the line of the boot that
 //! types nothing ([`scenario`]). xtask types through QEMU's second monitor, a unix socket of its own
-//! (ADR-0022 KB7; never TCP), at five of the kernel's lines ([`TYPING`]): the sequence, x held for
-//! [`HOLD`] ms, control, alt and delete, y, which its holder leaves unread, and z, which its holder reads
-//! before the keyboard thread's round (TASKS item 289's U1). On a machine whose keyboard
-//! has nothing to prove (no 8042, or IRQ 1 not routed) the kernel prints none of
-//! those lines, nothing is typed, and the boot is judged as `boot-test`'s own.
+//! (ADR-0022 KB7; never TCP), at eight of the kernel's lines ([`TYPING`]): the sequence, x held for
+//! [`HOLD`] ms, control, alt and delete, y, which its holder leaves unread, z, which its holder reads
+//! before the keyboard thread's round (TASKS item 289's U1), and control, alt and delete three times more: with
+//! the screen lent alone, between the two loans, and after the program's own fault (TASKS item 427). On a machine
+//! whose keyboard has nothing to prove (no 8042, or IRQ 1 not routed) the kernel prints none of those lines,
+//! nothing is typed, and the boot is judged as `boot-test`'s own.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -80,6 +81,17 @@ const UNREAD_LINE: &str = "intuence-kernel: keyboard: typed keys boot: one key u
 const BEFORE_LINE: &str =
     "intuence-kernel: keyboard: typed keys boot: one key read before the thread's round";
 
+/// The program has closed its keyboard, has the screen still, and has drawn on it once more (TASKS item 427).
+const ALONE_LINE: &str = "intuence-kernel: keyboard: typed keys boot: the secure attention key with the screen lent alone";
+/// The program has been lent the screen, and the keyboard's lender has not been asked yet.
+const BETWEEN_LINE: &str =
+    "intuence-kernel: keyboard: typed keys boot: the secure attention key between the two loans";
+/// The program has ended by a fault of its own, and the kernel has recorded that.
+const FAULT_LINE: &str = "intuence-kernel: keyboard: typed keys boot: the secure attention key after the program's own fault";
+
+/// The secure attention key.
+const CHORD: &[(&str, u64)] = &[("sendkey ctrl-alt-delete", 0)];
+
 /// What xtask types, and at which line: QEMU's `sendkey` names (QEMU's manual), each with the pause after
 /// it. The burst, 1 to 5, has none. x is held for [`HOLD`] ms.
 const TYPING: &[Typing] = &[
@@ -100,9 +112,12 @@ const TYPING: &[Typing] = &[
         ],
     ),
     (HOLD_LINE, &[("sendkey x 3000", 0)]),
-    (CHORD_LINE, &[("sendkey ctrl-alt-delete", 0)]),
+    (CHORD_LINE, CHORD),
     (UNREAD_LINE, &[("sendkey y", 0)]),
     (BEFORE_LINE, &[("sendkey z", 0)]),
+    (ALONE_LINE, CHORD),
+    (BETWEEN_LINE, CHORD),
+    (FAULT_LINE, CHORD),
 ];
 
 /// Where the typed kernel is built.
@@ -182,6 +197,18 @@ fn markers() -> Vec<String> {
         "intuence-kernel: keyboard: typed keys boot: a holder that read nothing after it was ready had y typed, and the display was taken back with y queued: true; the next holder's first read was told to wait, and it read nothing of y: true; taken back with the display, its read answered loan_ended: true; both ended with their own code: true; the console had the screen again: true".into(),
         BEFORE_LINE.into(),
         "intuence-kernel: keyboard: typed keys boot: a holder that read z's press before the keyboard thread's round, its release still queued, was woken through its port by that round: true; it ended with its own code: true; the console had the screen again: true".into(),
+        "intuence-kernel: keyboard: typed keys boot: a holder drew on the screen once more after it had closed its keyboard, and read back what it had drawn: true".into(),
+        ALONE_LINE.into(),
+        "intuence-kernel: keyboard: the secure attention key: process ".into(),
+        "'s loan ended, and it is lent nothing more in this boot".into(),
+        "intuence-kernel: keyboard: typed keys boot: a holder closed its keyboard and kept the screen: true; the secure attention key ended its loan of the screen, and the console had the screen again: true; it is lent neither again: true; it ended with its own code: true".into(),
+        BETWEEN_LINE.into(),
+        "intuence-kernel: keyboard: the secure attention key: process ".into(),
+        "'s loan ended, and it is lent nothing more in this boot".into(),
+        "intuence-kernel: keyboard: typed keys boot: the secure attention key came once a program had been lent the screen, and before it was lent the keyboard: both lenders refused it then: true; it was not launched, for that reason: true; no loan of the keyboard began: true; the console had the screen again: true".into(),
+        FAULT_LINE.into(),
+        "intuence-kernel: keyboard: the secure attention key: nothing was lent".into(),
+        "intuence-kernel: keyboard: typed keys boot: a holder ended by a fault of its own: true; the secure attention key that came after it did not change what had ended its loan: true; that is a failure: true; with the key's mark it would not be one: true; the console had the screen again: true".into(),
     ]
 }
 

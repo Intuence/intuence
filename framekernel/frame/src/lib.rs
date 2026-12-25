@@ -70,6 +70,7 @@ pub mod trap;
 pub mod unwind;
 pub mod usercopy;
 pub mod vtd;
+pub mod window;
 
 #[cfg(test)]
 mod testing;

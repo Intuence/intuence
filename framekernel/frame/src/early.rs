@@ -811,12 +811,17 @@ impl Early {
             }
             // SAFETY: `USER_PROBE_PAGE` is the page this function mapped above, used by nothing
             // else, and nothing relies on it being mapped.
-            if unsafe { vm::unmap(USER_PROBE_PAGE) }.is_err() {
-                ok = false;
+            if let Err(why) = unsafe { vm::unmap(USER_PROBE_PAGE) } {
+                let _ = writeln!(
+                    com1,
+                    "intuence-kernel: cannot unmap the user probe page ({why:?}); its memory is kept"
+                );
+                // A processor may still reach it as a user page, so it is not given back.
+                return false;
             }
         }
-        // SAFETY: `frame` came from `alloc_zeroed(layout)` and is no longer mapped as a user
-        // page.
+        // SAFETY: `frame` came from `alloc_zeroed(layout)` and is not mapped as a user page: it
+        // never was, or `unmap` has returned `Ok`, so no processor reaches it as one.
         unsafe { dealloc(frame, layout) };
         ok
     }

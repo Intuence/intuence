@@ -3808,7 +3808,10 @@ pub(crate) fn prove(
         crate::ipc_proof::prove_objects(com1, cpus, bsp, tsc_hz),
     );
     crate::bootproof::begins(com1, &[Proof::KernelHalf]);
-    proofs.record(Proof::KernelHalf, crate::aspace::prove_kernel_half(com1));
+    proofs.record(
+        Proof::KernelHalf,
+        crate::aspace::prove_kernel_half(com1, tsc_hz),
+    );
     crate::bootproof::begins(com1, &[Proof::AddressSpaces]);
     proofs.record(
         Proof::AddressSpaces,

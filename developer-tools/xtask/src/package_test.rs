@@ -113,6 +113,15 @@ const NETWORK: [&str; 5] = [
     "intuence-kernel: virtio-net initramfs: ",
 ];
 
+/// How the lines begin that the start with one processor shows of its preemption window, whether it passed or not
+/// (TASKS item 402): how late the timer's ticks came, what the two workers counted, and the window's ticks and the
+/// turns by the scheduler's account. A slow computer's good start left none of them in a job's log before.
+const WINDOW_FIGURES: [&str; 3] = [
+    "intuence-kernel: APIC timer: ",
+    "intuence-kernel: scheduler: CPU 0: workers ",
+    "intuence-kernel: scheduler: CPU 0's window: ",
+];
+
 /// The parts that [`with_less`] takes away, by their names in the record.
 const MISSING: &str = "disk, device protection, second processor";
 
@@ -1234,6 +1243,13 @@ fn verdict_lines(log: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The lines of the record `log` that begin as [`WINDOW_FIGURES`] has it, in the record's order.
+fn window_figures(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| WINDOW_FIGURES.iter().any(|b| line.starts_with(b)))
+        .collect()
+}
+
 /// How many lines of one record's that differ from the other's are printed, at most, for each.
 const DIFFERENCES_SHOWN: usize = 40;
 
@@ -2193,7 +2209,12 @@ impl Tester<'_> {
             if !result.ends_with(alpha_page::REPORT) {
                 return Err(format!("the result asks for no report: {result:?}"));
             }
-            println!("xtask: package-test: without {MISSING}: {result}");
+            println!(
+                "xtask: package-test: without {MISSING}: {result}; its preemption window on the one processor:"
+            );
+            for line in window_figures(&log) {
+                println!("  | {line}");
+            }
             Ok(())
         });
         judged.map_err(|e| start.failed(format!("without {MISSING}: {e}")))?;
@@ -4319,6 +4340,7 @@ mod paths;
 mod tests {
     use framekernel::alpha_page::Picture;
     use framekernel::bootproof::{Proof, Tally};
+    use framekernel::preemption_window::{Holders, HoldersLine, Part, Shares, WindowLine};
 
     use super::*;
 
@@ -4356,6 +4378,48 @@ mod tests {
                 assert_eq!(start, boot);
             }
         }
+    }
+
+    /// The start with one processor shows the kernel's own lines on its window, and no other processor's (TASKS item 402).
+    #[test]
+    fn the_window_s_figures_are_the_kernel_s_lines_in_their_order() {
+        let shares = Shares {
+            workers: [Part { turns: 17, ran: 1 }; 2],
+            rest: Part { turns: 17, ran: 1 },
+        };
+        let window = |cpu: usize| {
+            let line = WindowLine {
+                cpu,
+                boot: cpu == 0,
+                workers: [2 * cpu, 2 * cpu + 1],
+                shares: Some(shares),
+                ticks: 51,
+                longest: 1,
+                tsc_hz: 1000,
+            };
+            format!("intuence-kernel: scheduler: {line}")
+        };
+        let holders = HoldersLine {
+            cpu: 0,
+            boot: true,
+            workers: [0, 1],
+            slots: [1, 2],
+            holders: &Holders::new(),
+            ticks: 2,
+            tsc_hz: 1000,
+        };
+        let shown = [
+            "intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 1434 ms".to_string(),
+            "intuence-kernel: scheduler: CPU 0: workers 0 and 1 counted 9 and 8, 51 context switches"
+                .to_string(),
+            window(0),
+            format!("intuence-kernel: scheduler: {holders}"),
+        ];
+        let mut log = shown.to_vec();
+        log.insert(1, "intuence-kernel: wall clock: ".into());
+        log.push(window(1));
+        assert_eq!(window_figures(&log.join("\r\n")), shown);
+        assert!(window_figures("intuence-kernel: scheduler: window of 517 ms, run 1").is_empty());
     }
 
     #[test]

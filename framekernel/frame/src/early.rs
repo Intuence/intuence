@@ -203,8 +203,8 @@ impl Entry {
         ptr::eq(stored, RELOCATION_TARGET.as_ptr())
     }
 
-    /// Copies and validates the boot info, checks its kernel segment list and summarizes its
-    /// region array; then the boot steps can be taken.
+    /// Copies and validates the boot info, summarizes its region array, checks that the array names
+    /// the boot stack, and checks its kernel segment list; then the boot steps can be taken.
     pub fn read_boot_info(self) -> Result<Early, InvalidBootInfo> {
         boot::check_address(self.boot_info.addr())?;
         // SAFETY: `boot_info` is non-null and aligned (checked above) and readable (the entry
@@ -225,6 +225,7 @@ impl Entry {
         // a valid value.
         let regions = unsafe { slice::from_raw_parts(first, array.len) };
         let summary = boot::summarize(regions)?;
+        boot::check_stack_region(regions, &info)?;
         let segment_array = boot::segment_array(&info)?;
         let first = ptr::with_exposed_provenance::<KernelSegment>(phys::to_virt(
             segment_array.addr as u64,

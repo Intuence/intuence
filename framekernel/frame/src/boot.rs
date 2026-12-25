@@ -47,7 +47,8 @@ pub enum InvalidBootInfo {
     /// 64 bits.
     Bases,
     /// `stack_base` or `stack_size` is not whole pages, the stack is empty, there is no page for
-    /// its guard above page 0, or it ends past the end of physical memory (2^52).
+    /// its guard above page 0, or it ends past the end of physical memory (2^52); or no region is
+    /// just the stack and its guard page ([`check_stack_region`]).
     Stack,
 }
 
@@ -132,6 +133,28 @@ fn stack_is_placed(info: &BootInfo) -> bool {
         && info.stack_size.is_multiple_of(PAGE_SIZE)
         && info.stack_size != 0
         && is_physical(info.stack_base, info.stack_size)
+}
+
+/// Checks that one region of kind [`RegionKind::KernelStack`] is just the boot stack of a header
+/// that [`validate`] accepted and the guard page below it. The page tables leave the first page of
+/// a stack's region out only if it is the guard (`intuence_paging::layout`), so with a region that
+/// begins elsewhere the guard could be mapped.
+pub fn check_stack_region(
+    regions: &[MemoryRegion],
+    info: &BootInfo,
+) -> Result<(), InvalidBootInfo> {
+    let guard = info.stack_base.checked_sub(PAGE_SIZE);
+    let pages = (info.stack_size / PAGE_SIZE).checked_add(1);
+    let named = regions.iter().any(|r| {
+        RegionKind::from_raw(r.kind) == Some(RegionKind::KernelStack)
+            && Some(r.base) == guard
+            && Some(r.pages) == pages
+    });
+    if named {
+        Ok(())
+    } else {
+        Err(InvalidBootInfo::Stack)
+    }
 }
 
 /// Where the kernel segment array lives, once [`segment_array`] has accepted it.
@@ -576,6 +599,33 @@ mod tests {
         ] {
             assert_eq!(with_stack(at, size), Err(InvalidBootInfo::Stack), "{what}");
         }
+    }
+
+    #[test]
+    fn the_stack_s_region_is_the_stack_and_its_guard_page_and_nothing_else() {
+        let info = header();
+        let (guard, pages) = (0x3F_F000, 0x11);
+        let stack = region(guard, pages, RegionKind::KernelStack);
+        let before = region(0x1000, 1, RegionKind::Usable);
+        assert_eq!(check_stack_region(&[before, stack], &info), Ok(()));
+        for (what, base, pages, kind) in [
+            ("a page up", guard + 4096, pages, RegionKind::KernelStack),
+            ("a page down", guard - 4096, pages, RegionKind::KernelStack),
+            ("a page short", guard, pages - 1, RegionKind::KernelStack),
+            ("a page long", guard, pages + 1, RegionKind::KernelStack),
+            ("another kind", guard, pages, RegionKind::LoaderReclaimable),
+        ] {
+            assert_eq!(
+                check_stack_region(&[before, region(base, pages, kind)], &info),
+                Err(InvalidBootInfo::Stack),
+                "{what}"
+            );
+        }
+        assert_eq!(
+            check_stack_region(&[], &info),
+            Err(InvalidBootInfo::Stack),
+            "no region"
+        );
     }
 
     #[test]

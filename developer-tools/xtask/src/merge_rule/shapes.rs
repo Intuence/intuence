@@ -198,7 +198,7 @@ pub(super) const SHAPES: &[Shape] = &[
             FETCH_WITH_HISTORY,
             "bash .github/ci/processor-report.sh (env: {RUNNER_LABEL: coverage})",
             RUST,
-            "cargo --locked xtask coverage (continue-on-error: true, timeout-minutes: 80)",
+            "cargo --locked xtask coverage (continue-on-error: true, timeout-minutes: 95)",
             REPORT,
             KEEP_UNLESS_CANCELLED,
             UNCHANGED,

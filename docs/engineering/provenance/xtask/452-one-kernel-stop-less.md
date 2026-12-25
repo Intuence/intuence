@@ -9,8 +9,10 @@
 - **Code review:** the coordinating session, an AI session, compared the tool's three tables with the ones before on 2026-12-24. No
   person has reviewed it
 - **Licensing status:** unchanged
-- **Test evidence:** `cargo xtask kernel-stops --propose`, on both kernels with TASKS item 452's two changes: 1,799 of 1,800 rows, all 880
-  indirect calls and all 1,383 digests are kept, none is changed and none is new. The table is that proposal, byte for byte
+- **Test evidence:** `cargo xtask kernel-stops --propose`, on both kernels with TASKS item 452's two changes: one row goes, and no other
+  row, indirect call or digest changes. The table is that proposal, byte for byte. The tool ran again on a trial join with TASKS items
+  421 and 423 (2026-12-24), and on the join with `main` that lands (`1deeb942`, 2026-12-25). Both times it proposed the join's own three
+  tables, byte for byte.
 - **Known external firmware/data dependencies:** none
 - **Open-source references consulted (§3):** none
 

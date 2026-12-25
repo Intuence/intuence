@@ -31,8 +31,8 @@ it. It was found by asking the network card's question of the disk, and shown wi
 record says why, as before. The deadline is asked before the submission, of `nvme::deadline_ms` for the same command with the ID 0. A host
 test holds for every ID that this is the number which the submission gives.
 
-**One possible stop less.** The deadline now comes from two fixed numbers, so the compiler rules out that its product overflows. The list of
-kernel stops loses that row, and no other row differs.
+**One possible stop less.** The deadline came from fixed numbers before too, but through the submission's answer. Now this function asks
+for it itself, so the compiler sees that its product can't overflow. The list of kernel stops loses that row, and no other row differs.
 
 **Not changed:** the first interrupt proof (`io_thread`) and the proof of each processor's own queue ask for one interrupt for each
 command, and for no sleep. That count has no room at all: a start could be refused if the last interrupt came after the boot flow had

@@ -209,6 +209,10 @@ In each case, close other programs and start it again first, even where the last
 
 **If you start it with `--headless`, without a window, leave it with Ctrl and C, and not with Ctrl and `\`.** On a Mac, Ctrl and `\` was seen to end the start file and leave QEMU running where you can't see it, and Linux should do the same. If that happens, end `qemu-system-x86_64` in Activity Monitor, or in your system's list of processes, before you start the package again. Alpha 2 is to mend this.
 
+**On Windows, Ctrl and C in the first moment of such a start, before QEMU has begun, can leave QEMU running where you can't see it.** If you leave it that early, say yes where Windows asks you to confirm, and then close that window too. That should end QEMU as well.
+
+**With `--headless`, a start can show you the last start's result as its own.** That can happen where it can't rename `intuence-log.txt`, because that file or `intuence-log-before.txt` is locked, or open in another program. An error message of your computer's own then stands above the line that begins with `QEMU:`. Another sign is a result that comes within a few seconds, while `intuence-log.txt` still has the date and time of an earlier start. If you see either sign, please do not use or report that result. Unlock or close the file, and start again. If that does not help, unpack the ZIP file into a new folder and start it there.
+
 **What it does on your computer:** it installs nothing, downloads nothing and sends nothing. The system in the window sees none of your disks, and its network ends inside QEMU.
 
 ## Report a fault

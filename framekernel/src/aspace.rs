@@ -758,7 +758,10 @@ fn read_from(space: &UserSpace, addr: u64) -> Probe {
 /// - The control, in every boot: from a space that lacks that slot, which is what every space
 ///   used to be, the same read faults. So the read can tell the two apart. The framework builds
 ///   that space and drops it within the read (`KernelProbe::read_without_its_slot`).
-pub(crate) fn prove_kernel_half(com1: &mut Console) -> bool {
+/// - The page of its own is taken off every processor before the verdict. A processor that answers
+///   late is asked again (`tlb::until_answered`); if it never answers, the proof fails, and the
+///   page is kept for good.
+pub(crate) fn prove_kernel_half(com1: &mut Console, tsc_hz: u64) -> bool {
     let no_memory = |com1: &mut Console| {
         let _ = writeln!(
             com1,
@@ -769,7 +772,7 @@ pub(crate) fn prove_kernel_half(com1: &mut Console) -> bool {
     let Some(space) = UserSpace::new() else {
         return no_memory(com1);
     };
-    let Some(probe) = KernelProbe::new() else {
+    let Some(mut probe) = KernelProbe::new() else {
         let _ = writeln!(
             com1,
             "intuence-kernel: address spaces: cannot map the probe page: address spaces failed"
@@ -786,12 +789,34 @@ pub(crate) fn prove_kernel_half(com1: &mut Console) -> bool {
     };
     let visible = from_space == Probe::Completed;
     let control = matches!(from_lacking, Probe::Faulted { error: 0, address } if address == addr);
-    let right = fixed && local && visible && control;
+    // Both reads are over, and no thread of this proof can read the page: only this flow did.
+    let gone = crate::tlb::until_answered(
+        &mut probe,
+        KernelProbe::unmap,
+        KernelProbe::worth_asking,
+        tsc_hz,
+    );
+    let right = fixed && local && visible && control && gone.is_ok();
     let _ = writeln!(
         com1,
         "intuence-kernel: address spaces: the kernel half is the same tables in every space: {fixed}; a kernel mapping made at {addr:#x}, in a top-level slot of its own, after a space was created is visible from that space: {visible}; from a space lacking the slot, the same read faults: {control}; the probe page is not global: {local}{}",
         if right { "" } else { ": address spaces failed" }
     );
+    match gone {
+        Ok(((), 0)) => {}
+        Ok(((), again)) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: address spaces: the probe page has left every processor; one answered late (requests sent again: {again})"
+            );
+        }
+        Err(given_up) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: address spaces: the probe page has not left every processor: {given_up}; it is kept for good: address spaces failed"
+            );
+        }
+    }
     right
 }
 

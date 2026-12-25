@@ -164,9 +164,10 @@ const FILES: &[(&str, &str)] = &[
 /// The flags F1 holds to their listed files: the bench build's, TASKS item 127's stack
 /// measurement, whose rule is the same (the coordinating session's ruling on TASKS item 127, Q1),
 /// TASKS item 163's stack-overflow boot (its ruling Q1), TASKS item 239's panic boot, TASKS item
-/// 240's alpha, TASKS item 250's late processors, TASKS item 289's typed keys and TASKS item 384's loader for a
-/// real computer, each with the one function that gives its flag (the review's finding 6).
-const FLAGS: [(&str, &[(&str, &str)]); 18] = [
+/// 240's alpha, TASKS item 250's late processors, TASKS item 289's typed keys, TASKS item 384's loader for a
+/// real computer and TASKS item 421's silent processor, each with the one function that gives its flag (the
+/// review's finding 6).
+const FLAGS: [(&str, &[(&str, &str)]); 20] = [
     (CFG, FILES),
     (MINIMAL_CFG, MINIMAL_FILES),
     (BISECT_CFG, BISECT_FILES),
@@ -190,6 +191,11 @@ const FLAGS: [(&str, &[(&str, &str)]); 18] = [
     ),
     (crate::late_ap::CFG, crate::late_ap::FILES),
     (crate::late_ap::CONFIG_FN, crate::late_ap::CONFIG_FILES),
+    (crate::silent_cpu::CFG, crate::silent_cpu::FILES),
+    (
+        crate::silent_cpu::CONFIG_FN,
+        crate::silent_cpu::CONFIG_FILES,
+    ),
     (crate::typed_keys::CFG, crate::typed_keys::FILES),
     (
         crate::typed_keys::CONFIG_FN,
@@ -314,6 +320,8 @@ fn check_found(flag: &str, files: &[(&str, &str)], found: &[String]) -> Result {
         }
         crate::late_ap::CFG => "the late processors' flag",
         crate::late_ap::CONFIG_FN => "the function that gives the late processors' flag",
+        crate::silent_cpu::CFG => "the silent processor's flag",
+        crate::silent_cpu::CONFIG_FN => "the function that gives the silent processor's flag",
         crate::typed_keys::CFG => "the keyboard's typed boot's flag",
         crate::typed_keys::CONFIG_FN => "the function that gives the keyboard's typed boot's flag",
         crate::real_computer::CFG => "the flag of the loader for a real computer",

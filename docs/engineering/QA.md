@@ -17,7 +17,7 @@
    4. The report gets a dated line with the new commit, the new SHA-256, and what was compared.
 2. **The result is written,** in `docs/engineering/`, one file for each package tested. It gives the file's SHA-256; each system with its version, its processor and its QEMU version; each test as **pass**, **fail** or **not run**, with what was seen; and who ran it.
 3. **"Not run" is never a pass.** The package passes only when every test of this list passes on macOS, and CI's package jobs on Linux and Windows (`package.yml`) each start the file as a tester would, come to the verdict and pass. On those two systems the jobs count, and nothing else:
-   - **Linux's two jobs** count for the file under test only where their SHA-256 is its own. The job "the same bytes on each host" holds them equal to macOS's.
+   - **Linux's two jobs** count for the file under test only where their SHA-256 is its own. The job "the same bytes in both Linux jobs, and what Windows made" holds the two equal, and "the same bytes on a Mac" holds them equal to macOS's, when GitHub had a Mac (TASKS item 457).
    - **Windows's job** builds a file of other bytes (owner item 517), so it counts for that system and its start file. The result names the file it started.
    - **The record is kept.** The result names each run and job, and QA keeps each job's log with its evidence on the day it reads it, since GitHub's logs expire. The logs stay out of the repository, because they hold the runners' own names.
    - **Said plainly:** the result and the tester's page say that no person has run it on Linux or on Windows.

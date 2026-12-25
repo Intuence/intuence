@@ -77,9 +77,10 @@ use core::arch::asm;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-use intuence_paging::PAGE;
 use intuence_paging::layout::{self, STACK_REGION, STACK_REGION_SIZE};
-pub use intuence_sync::shootdown::Stalled;
+use intuence_paging::{MapError, PAGE};
+use intuence_sync::leaving::Leaving;
+pub use intuence_sync::shootdown::{Completed, Stalled};
 pub use intuence_sync::slots::State;
 use intuence_sync::slots::{Counts, Reclaim, Slots, Taken};
 
@@ -87,6 +88,7 @@ use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::descriptors::{KERNEL_CODE, KERNEL_DATA, USER_CODE, USER_DATA};
 use crate::memory::{self, OwnedFrame};
 use crate::stackpaint::{self, PAINT};
+use crate::vm::UnmapError;
 
 /// The address space each stack has: the stack at its top, unmapped space below.
 pub const SLOT: u64 = layout::STACK_SLOT;
@@ -915,13 +917,26 @@ pub enum ThreadStart {
 /// and probes on every processor. It is in the stack region, in a slot of its own like a
 /// one-page stack, so taking it away splits nothing in the direct map. It is never a Rust object
 /// anyone holds a reference to: the holder sees it only through [`crate::cpu::probe_read`], so
-/// taking the mapping away breaks nothing. Dropping it gives the slot back.
+/// taking the mapping away breaks nothing. Dropping it gives the slot back, unless the page has
+/// left the tables and no shootdown of it has completed: its slot and its frame are then kept for
+/// good.
 #[derive(Debug)]
 pub struct GuardablePage {
     /// Its slot: the page at the top, nothing below.
     slot: usize,
-    /// The page has left the tables and every processor's TLB, and its frame is free.
-    unmapped: bool,
+    state: Guardable,
+}
+
+/// Where a [`GuardablePage`] stands.
+#[derive(Debug)]
+enum Guardable {
+    /// In the tables, which hold its frame.
+    Mapped,
+    /// Out of the tables, with its frame; a processor may still hold a translation of it.
+    Leaving(Leaving<OwnedFrame>),
+    /// Out of the tables and, by a shootdown that completed, of every processor's TLB; its frame
+    /// is free.
+    Gone,
 }
 
 impl GuardablePage {
@@ -936,7 +951,7 @@ impl GuardablePage {
         }
         Some(Self {
             slot,
-            unmapped: false,
+            state: Guardable::Mapped,
         })
     }
 
@@ -945,60 +960,98 @@ impl GuardablePage {
         stack_low(self.slot, 1)
     }
 
-    /// Takes the page out of the tables, if it is still there, and its frame with it; returns
-    /// the frame. The caller shoots down before freeing it.
-    fn take_out(&self) -> Option<OwnedFrame> {
-        if self.unmapped {
-            return None;
+    /// Takes the page out of the tables, and its frame with it, unless an earlier call has. Fails
+    /// if it has gone already, or the tables held nothing there; nothing has changed then.
+    fn take_out(&mut self) -> Result<(), UnmapError> {
+        match self.state {
+            Guardable::Mapped => {
+                let mut frame = [None];
+                crate::vm::unmap_stack_pages(self.addr(), &mut frame);
+                let [Some(frame)] = frame else {
+                    return Err(MapError::NotMapped(self.addr()).into());
+                };
+                self.state = Guardable::Leaving(Leaving::new(frame));
+                Ok(())
+            }
+            Guardable::Leaving(_) => Ok(()),
+            Guardable::Gone => Err(MapError::NotMapped(self.addr()).into()),
         }
-        let mut frame = [None];
-        crate::vm::unmap_stack_pages(self.addr(), &mut frame);
-        let [frame] = frame;
-        frame
     }
 
-    /// Unmaps it on every processor with a single-page shootdown. `false` if it was not mapped.
-    pub fn unmap(&mut self) -> bool {
-        let Some(frame) = self.take_out() else {
-            return false;
+    /// Takes in what became of a request that covered this page, sent after [`Self::take_out`]: its
+    /// frame is freed only if the request completed.
+    fn take_answer(&mut self, outcome: Result<Completed, Stalled>) {
+        let Guardable::Leaving(leaving) = &mut self.state else {
+            return;
         };
-        crate::tlb::shootdown(self.addr());
-        let _ = memory::free_frame(frame);
-        self.unmapped = true;
-        true
-    }
-
-    /// Unmaps several pages with one full flush on every processor. `false` if one of them was
-    /// not mapped, or there are more than eight.
-    pub fn unmap_all(pages: &mut [&mut Self]) -> bool {
-        let mut frames: [Option<OwnedFrame>; 8] = [const { None }; 8];
-        let Some(taken) = frames.get_mut(..pages.len()) else {
-            return false;
-        };
-        for (frame, page) in taken.iter_mut().zip(pages.iter()) {
-            *frame = page.take_out();
-        }
-        crate::tlb::shootdown_all();
-        let all = taken.iter().all(Option::is_some);
-        for frame in frames.into_iter().flatten() {
+        let release = |frame| {
             let _ = memory::free_frame(frame);
+        };
+        if leaving.ask(|| outcome, release).is_ok() {
+            self.state = Guardable::Gone;
+        }
+    }
+
+    /// Unmaps it on every processor with a single-page shootdown, and returns how that went. If a
+    /// processor did not answer, the page has left the tables, but its frame and its slot are kept;
+    /// a further call takes nothing out and sends a fresh shootdown.
+    pub fn unmap(&mut self) -> Result<Completed, UnmapError> {
+        self.take_out()?;
+        let outcome = crate::tlb::shootdown_kernel_pages(self.addr(), 1);
+        self.take_answer(outcome);
+        outcome.map_err(UnmapError::Stalled)
+    }
+
+    /// Unmaps several pages with one full flush on every processor; the rest is as for
+    /// [`Self::unmap`]. Nothing is taken out, and nothing sent, if one of them has gone already.
+    pub fn unmap_all(pages: &mut [&mut Self]) -> Result<Completed, UnmapError> {
+        if let Some(gone) = pages
+            .iter()
+            .find(|page| matches!(page.state, Guardable::Gone))
+        {
+            return Err(MapError::NotMapped(gone.addr()).into());
         }
         for page in pages.iter_mut() {
-            page.unmapped = true;
+            page.take_out()?;
         }
-        all
+        let outcome = crate::tlb::shootdown_all();
+        for page in pages.iter_mut() {
+            page.take_answer(outcome);
+        }
+        outcome.map_err(UnmapError::Stalled)
+    }
+
+    /// Whether unmapping it is worth asking for now: no request for it has stalled, or the
+    /// processor that did not answer has served something since. Never a proof that no processor
+    /// reaches the page: only [`Self::unmap`] or [`Self::unmap_all`] succeeding is.
+    pub fn worth_asking(&self) -> bool {
+        match &self.state {
+            Guardable::Leaving(leaving) => leaving.worth_asking(crate::tlb::answered),
+            Guardable::Mapped | Guardable::Gone => true,
+        }
+    }
+
+    /// Keeps the page's slot for good, with whatever it holds, for a holder that cannot be sure
+    /// that nothing will use its address again: a thread that has not finished may still probe it.
+    /// Nothing else is ever mapped there, so such a probe reaches this page or faults.
+    pub fn keep(self) {
+        let page = core::mem::ManuallyDrop::new(self);
+        // A frame that has left the tables is kept with it: a `ManuallyDrop` drops nothing.
+        if !without_interrupts(|| REGION.leak(page.slot)) {
+            stop_if_broken();
+        }
     }
 }
 
 impl Drop for GuardablePage {
     fn drop(&mut self) {
-        let refused = without_interrupts(|| {
-            if self.unmapped {
-                // Nothing is mapped in the slot, and no processor holds a translation of it.
-                !REGION.abandon(self.slot)
-            } else {
-                REGION.give_back(self.slot, false).is_none()
-            }
+        let refused = without_interrupts(|| match self.state {
+            Guardable::Mapped => REGION.give_back(self.slot, false).is_none(),
+            // A processor may still hold a translation of the page, so nothing may be mapped here
+            // again. Its frame is kept too (`Leaving`).
+            Guardable::Leaving(_) => !REGION.leak(self.slot),
+            // Nothing is mapped in the slot, and no processor holds a translation of it.
+            Guardable::Gone => !REGION.abandon(self.slot),
         });
         if refused {
             stop_if_broken();

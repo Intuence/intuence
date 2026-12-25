@@ -25,6 +25,10 @@
 //! `system.core`'s stubs, VIDL §11's two named shims) are the generator's output under the
 //! target directory, written at each build.
 //!
+//! One host crate may hold `unsafe` too ([`HOST_UNSAFE_CRATE`], TASKS item 416), since no safe interface of Rust's
+//! makes a Windows pseudo console. Each file that needs it is listed with its exact number of sites
+//! ([`HOST_UNSAFE_FILES`]), and every other file of the crate is listed too, and holds none ([`HOST_SAFE_FILES`]).
+//!
 //! The gate ends with two on the assembly inside those sites: what a block promises the
 //! compiler about the flags (`asmflags`, CLAUDE.md §13), and where the processor's two
 //! random-number instructions may be run (`mnemonics`, CLAUDE.md §59; ADR-0016 R2).
@@ -251,6 +255,35 @@ const RING3_ROOTS: &[&str] = &[
 /// What each of [`RING3_ROOTS`] carries.
 const DENY: &str = "#![deny(unsafe_code)]";
 
+/// The one host crate that may hold `unsafe`: the Windows pseudo console that `cargo xtask package-ctrl-c` types Ctrl+C
+/// into, on Windows alone (TASKS items 400 and 416).
+const HOST_UNSAFE_CRATE: &str = "developer-tools/pseudo-console";
+
+/// The files of [`HOST_UNSAFE_CRATE`] that hold `unsafe`, each with its number of sites and what it needs them for. One
+/// site more or one fewer is refused, so a change of either comes with a change here, which a reader sees.
+const HOST_UNSAFE_FILES: &[(&str, usize, &str)] = &[
+    (
+        "developer-tools/pseudo-console/src/kernel32.rs",
+        1,
+        "Kernel32's declarations, in the one `unsafe extern \"system\"` block, each written from Microsoft's reference",
+    ),
+    (
+        "developer-tools/pseudo-console/src/lib.rs",
+        19,
+        "each call of those declarations, and each handle taken into std's owned types, one operation per block with its SAFETY note",
+    ),
+];
+
+/// Every other Rust file of [`HOST_UNSAFE_CRATE`]. None of them holds `unsafe`: the listener and the tests use the
+/// crate's safe interface alone.
+const HOST_SAFE_FILES: &[&str] = &[
+    "developer-tools/pseudo-console/src/listener.rs",
+    "developer-tools/pseudo-console/src/listener_words.rs",
+    "developer-tools/pseudo-console/tests/ctrl_c.rs",
+    "developer-tools/pseudo-console/tests/ctrl_c_judging.rs",
+    "developer-tools/pseudo-console/tests/judging/mod.rs",
+];
+
 /// Files under [`FRAMEWORK`] that hold no `unsafe` and still cannot carry the attribute: it would
 /// reach the listed modules declared beneath them, and the crate would not compile. The compiler
 /// cannot hold these to the rule, so the gate counts their sites itself.
@@ -389,6 +422,23 @@ pub(crate) fn gate() -> Result {
         ring3.len().saturating_sub(RING3_UNSAFE_FILES.len()),
         RING3_CRATES.len(),
         RING3_ROOTS.len()
+    );
+    let host = read_host(&root)?;
+    let problems = host_problems(&host);
+    if !problems.is_empty() {
+        return Err(format!(
+            "`unsafe` in the host crate {HOST_UNSAFE_CRATE} is for the files the gate lists, in the numbers it lists, and the gate lists every Rust file of the crate (HOST_UNSAFE_FILES and HOST_SAFE_FILES in developer-tools/xtask/src/unsafety.rs; TASKS item 416):\n  {}",
+            problems.join("\n  ")
+        ));
+    }
+    println!(
+        "xtask: unsafe gate: in the host crate {HOST_UNSAFE_CRATE}, {} sites in the {} files listed for them, each with its number, and none in its other {}",
+        HOST_UNSAFE_FILES
+            .iter()
+            .map(|(_, sites, _)| sites)
+            .sum::<usize>(),
+        HOST_UNSAFE_FILES.len(),
+        HOST_SAFE_FILES.len()
     );
     let forbidding = scanned.framework.values().filter(|f| f.forbids).count();
     println!(
@@ -673,6 +723,57 @@ fn ring3_problems(files: &BTreeMap<String, String>) -> Vec<String> {
     problems
 }
 
+/// The Rust files of [`HOST_UNSAFE_CRATE`], by their paths from the repository's root.
+fn read_host(root: &Path) -> Result<BTreeMap<String, String>> {
+    let mut paths = Vec::new();
+    collect_files(
+        &root.join(HOST_UNSAFE_CRATE),
+        &|_| false,
+        &|name| name.ends_with(".rs"),
+        &mut paths,
+    )
+    .map_err(|e| format!("unsafe gate: {HOST_UNSAFE_CRATE}: {e}"))?;
+    let mut files = BTreeMap::new();
+    for path in paths {
+        let shown = path
+            .strip_prefix(root)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .to_string_lossy()
+            .replace('\\', "/");
+        files.insert(shown, read(&path)?);
+    }
+    Ok(files)
+}
+
+/// What is wrong with `files`, the host crate's Rust files: one that is on neither list; a listed one that is gone; and
+/// one with another number of sites than its list allows, which is none on [`HOST_SAFE_FILES`].
+fn host_problems(files: &BTreeMap<String, String>) -> Vec<String> {
+    let mut listed: BTreeMap<&str, usize> = BTreeMap::new();
+    listed.extend(
+        HOST_UNSAFE_FILES
+            .iter()
+            .map(|(path, sites, _)| (*path, *sites)),
+    );
+    listed.extend(HOST_SAFE_FILES.iter().map(|path| (*path, 0)));
+    let mut problems = Vec::new();
+    for (path, text) in files {
+        let found = count_sites(text);
+        match listed.remove(path.as_str()) {
+            None => problems.push(format!(
+                "{path}: {found} `unsafe` sites, and it is on neither list"
+            )),
+            Some(allowed) if allowed != found => problems.push(format!(
+                "{path}: {found} `unsafe` sites, and the list says {allowed}"
+            )),
+            Some(_) => {}
+        }
+    }
+    // What is left was in no file read, so a wrong path of the crate is red too.
+    let gone = listed.keys();
+    problems.extend(gone.map(|path| format!("{path}: listed, and not found")));
+    problems
+}
+
 fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -943,6 +1044,71 @@ mod tests {
                 .keys()
                 .all(|path| RING3_CRATES.iter().any(|c| path.starts_with(c)))
         );
+    }
+
+    /// TASKS item 416: the host crate as its lists say it is passes, and every other form of it is refused by name.
+    #[test]
+    fn host_unsafe_is_only_in_the_listed_files_and_numbers() {
+        let clean = || -> BTreeMap<String, String> {
+            let unsafes = HOST_UNSAFE_FILES
+                .iter()
+                .map(|(path, sites, _)| ((*path).to_string(), "unsafe { x() }\n".repeat(*sites)));
+            let safes = HOST_SAFE_FILES
+                .iter()
+                .map(|path| ((*path).to_string(), "// unsafe\nfn a() {}".to_string()));
+            unsafes.chain(safes).collect()
+        };
+        assert_eq!(host_problems(&clean()), Vec::<String>::new());
+
+        let (lib, sites) = (HOST_UNSAFE_FILES[1].0, HOST_UNSAFE_FILES[1].1);
+        let with = |path: &str, text: String| {
+            let mut files = clean();
+            files.insert(path.to_string(), text);
+            host_problems(&files)
+        };
+        // One site more than the list has, and one fewer.
+        for found in [sites + 1, sites - 1] {
+            assert_eq!(
+                with(lib, "unsafe { x() }\n".repeat(found)),
+                [format!(
+                    "{lib}: {found} `unsafe` sites, and the list says {sites}"
+                )]
+            );
+        }
+        // One site in a file that may hold none.
+        let safe = HOST_SAFE_FILES[0];
+        assert_eq!(
+            with(safe, "fn a() { unsafe { x() } }".to_string()),
+            [format!("{safe}: 1 `unsafe` sites, and the list says 0")]
+        );
+        // A file on neither list, with a site and with none.
+        let third = "developer-tools/pseudo-console/src/third.rs";
+        for (text, found) in [("fn a() { unsafe { x() } }", 1), ("fn a() {}", 0)] {
+            assert_eq!(
+                with(third, text.to_string()),
+                [format!(
+                    "{third}: {found} `unsafe` sites, and it is on neither list"
+                )]
+            );
+        }
+        // A listed file that is gone, of either list, and a path at which there is nothing.
+        for gone in [lib, safe] {
+            let mut files = clean();
+            files.remove(gone);
+            assert_eq!(
+                host_problems(&files),
+                [format!("{gone}: listed, and not found")]
+            );
+        }
+        let all = HOST_UNSAFE_FILES.len() + HOST_SAFE_FILES.len();
+        assert_eq!(host_problems(&BTreeMap::new()).len(), all);
+    }
+
+    #[test]
+    fn the_host_gate_sees_the_real_tree() {
+        let files = read_host(&repo_root()).expect("the host crate");
+        assert_eq!(host_problems(&files), Vec::<String>::new());
+        assert!(files.keys().all(|path| path.starts_with(HOST_UNSAFE_CRATE)));
     }
 
     #[test]

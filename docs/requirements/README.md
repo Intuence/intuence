@@ -129,7 +129,7 @@ Two cells move the figure by themselves. A row marked `info` leaves the count, a
 | List | Rows |
 |---|---|
 | done | H-05 |
-| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S60-03, S60-11, S62-01, S62-16, S62-17, S72-08, S73-03, S79-04, S82-19, S84-07, S84-11, S84-12 |
+| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S62-01, S62-16, S62-17, S72-08, S73-03, S79-04, S82-19, S84-07, S84-11, S84-12 |
 | done | F-01 |
 | done | A08-D5, A15-D8, A18-V2, A18-V3, A18-V5, A18-V8 |
 | info | H-01, H-02, H-03, H-04, H-09, H-10 |
@@ -313,6 +313,9 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 634 | none | The owner's `yes` under the lines that a second such program showed, run by the owner on 2026-12-24: the project's main test command also checks `text-tables`, the tool that writes the letter tables. How the project tests, which no row carries. TASKS item 441. |
 | 635 | none | "Yes, that was me", the owner's answer on 2026-12-24: the repository's move to the GitHub organization `Intuence` was the owner's own step, so its address is `Intuence/intuence`. A decision of naming, which no row carries. TASKS item 453. |
 | 636 | none | "Yes, let it merge", the owner's answer in the Founder session on 2026-12-24: GitHub merges pull request 624, the website's repair, by itself once all its tests are green. How one change lands, which no row carries. TASKS item 453. |
+| 637 | none | "Yes, allow it", the owner's answer in the Founder session on 2026-12-24: sessions may delete the compiled files in their own finished test copies, under five conditions. A rule for the development computer, which no row carries. |
+| 638 | none | "Wait for Alpha 2", the owner's answer in the Founder session on 2026-12-25: no post on Hacker News or Reddit before Alpha 2 is published, and then the owner is asked again. How the project speaks outside, which no row carries. |
+| 639 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-25 to a preview of the README's slideshow with Alpha 1's screens. It carries out item 611. `README.md`; `docs/ALPHA_PLAN.md`. |
 
 ## Scope changes
 

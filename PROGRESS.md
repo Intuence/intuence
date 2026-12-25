@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**59 of 1,763 requirements are done (3.3%).** Done is the only state that counts as complete.
+**57 of 1,763 requirements are done (3.2%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -8,8 +8,8 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | State | Requirements | Share |
 |---|--:|--:|
-| Done | 59 | 3.3% |
-| Built | 411 | 23.3% |
+| Done | 57 | 3.2% |
+| Built | 413 | 23.4% |
 | In progress | 298 | 16.9% |
 | Not started | 995 | 56.5% |
 | **Total** | **1,763** | **100.0%** |
@@ -52,7 +52,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | M12. System updates and recovery | not started | 75 | 0 (0.0%) | 8.0% | 1.3% | 90.7% |
-| M13. Production qualification | not started | 113 | 2 (1.8%) | 4.4% | 11.5% | 82.3% |
+| M13. Production qualification | not started | 113 | 0 (0.0%) | 6.2% | 11.5% | 82.3% |
 
 In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 331 of the 397 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 66 where a test checks them: 66 in the milestones above and 0 among the 68.
 
@@ -71,12 +71,12 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 (0.0%) | 0.0% | 2.1% | 97.9% |
 | GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 10.4% | 89.6% |
 | Networking, audio and peripherals | §54 to §56 | 42 | 0 (0.0%) | 0.0% | 23.8% | 76.2% |
-| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 3 (5.0%) | 13.3% | 18.3% | 63.4% |
+| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 1 (1.7%) | 16.7% | 18.3% | 63.3% |
 | Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
-| **All fourteen areas** | | 834 | 18 (2.2%) | 15.5% | 12.3% | 70.0% |
+| **All fourteen areas** | | 834 | 16 (1.9%) | 15.7% | 12.4% | 70.0% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -252,7 +252,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | §57. Authentication and identity | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §58. Security architecture | 18 | 0 (0.0%) | 27.8% | 16.7% | 55.5% |
 | §59. Cryptographic implementation | 11 | 1 (9.1%) | 18.2% | 45.4% | 27.3% |
-| §60. Software supply-chain security | 11 | 2 (18.2%) | 9.1% | 18.2% | 54.5% |
+| §60. Software supply-chain security | 11 | 0 (0.0%) | 27.3% | 18.2% | 54.5% |
 | §61. Privacy | 8 | 0 (0.0%) | 0.0% | 12.5% | 87.5% |
 
 **Versions, updates and recovery (§62 to §65)**
@@ -1752,7 +1752,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M10. Connectivity and laptop support | 131 | 1 | 0 | 11 | 119 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |
 | M12. System updates and recovery | 75 | 0 | 6 | 1 | 68 |
-| M13. Production qualification | 113 | 2 | 5 | 13 | 93 |
+| M13. Production qualification | 113 | 0 | 7 | 13 | 93 |
 
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
@@ -1765,12 +1765,12 @@ The milestone, feature-area and specification tables, with the number of require
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 | 0 | 1 | 47 |
 | GUI | §50 to §53 | 67 | 0 | 0 | 7 | 60 |
 | Networking, audio and peripherals | §54 to §56 | 42 | 0 | 0 | 10 | 32 |
-| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 3 | 8 | 11 | 38 |
+| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 1 | 10 | 11 | 38 |
 | Versions, updates and recovery | §62 to §65 | 48 | 2 | 6 | 0 | 40 |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 | 10 | 8 | 49 |
-| **All fourteen areas** | | 834 | 18 | 129 | 103 | 584 |
+| **All fourteen areas** | | 834 | 16 | 131 | 103 | 584 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|

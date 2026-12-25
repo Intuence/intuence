@@ -146,9 +146,11 @@ pub struct Counts {
     pub lost: usize,
     /// Pages mapped in the region: those of Live, Idle and Retired slots, of slots being
     /// reclaimed for the first time, and of slots lost by [`Slots::leak`], which stay mapped
-    /// because a processor may still run on them. A slot reclaimed for the first time is counted
-    /// until its shootdown returns, though its unmap may have run (T73-7). A slot waiting after a
-    /// stall counts none: its pages left the tables before its first shootdown.
+    /// because a processor may still run on them. A boot proof's page that left the tables without
+    /// a shootdown that completed is lost too, and stays counted, though it is mapped no more. A
+    /// slot reclaimed for the first time is counted until its shootdown returns, though its unmap
+    /// may have run (T73-7). A slot waiting after a stall counts none: its pages left the tables
+    /// before its first shootdown.
     pub pages: u64,
 }
 

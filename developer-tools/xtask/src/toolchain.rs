@@ -422,6 +422,12 @@ pub(crate) fn late_ap_config() -> Result<Vec<String>> {
     kernel_flag_config(r#"["--cfg","intuence_late_ap"]"#)
 }
 
+/// The same with `--cfg intuence_silent_cpu`: a processor that takes no interrupt during two of the proofs (TASKS
+/// item 421). Only `silent_cpu::build` and its Clippy run use it, into `target/silent-cpu`.
+pub(crate) fn silent_cpu_config() -> Result<Vec<String>> {
+    kernel_flag_config(r#"["--cfg","intuence_silent_cpu"]"#)
+}
+
 /// The same with `--cfg intuence_typed_keys`: the keyboard proof's steps that wait for keys (TASKS item 289, K3).
 /// Only `typed_keys::build` and its Clippy run use it, into `target/typed-keys`.
 pub(crate) fn typed_keys_config() -> Result<Vec<String>> {

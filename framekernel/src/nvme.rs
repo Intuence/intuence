@@ -1600,6 +1600,20 @@ mod tests {
         const { assert!(FLUSH_DEADLINE_MS >= IO_DEADLINE_MS && IO_DEADLINE_MS >= ADMIN_DEADLINE_MS) };
     }
 
+    /// TASKS item 452: the per-processor proof asks for a command's deadline before the command is submitted,
+    /// from the same command with the ID 0. The submission asks with the ID it gives. Both are the same number,
+    /// for each command that the proof sends.
+    #[test]
+    fn a_command_s_deadline_does_not_depend_on_its_id() {
+        for cid in 0..=u16::MAX {
+            let read = Command::transfer(false, cid, 1, 2048, 8, (0x1000, 0));
+            let write = Command::transfer(true, cid, 1, 2048, 1, (0x1000, 0));
+            let flush = Command::flush(cid, 1);
+            let ms = [read, write, flush].map(|command| deadline_ms(false, command.opcode));
+            assert_eq!(ms, [10_000, 10_000, 30_000], "ID {cid}");
+        }
+    }
+
     /// P1: each way a command can fail names itself, and says whether the command may still
     /// be live.
     #[test]

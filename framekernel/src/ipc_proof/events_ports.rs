@@ -992,7 +992,7 @@ pub(crate) fn prove_user_clock(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -
         k.written.call(clock(CLK + 8 * i, OK));
     }
     let readings = k.written.script.report_bytes(CLK, (8 * READS) as usize);
-    let deadline = time::monotonic_nanos() + WAIT_NANOS;
+    let deadline = time::monotonic_nanos().saturating_add(WAIT_NANOS);
     k.written
         .call(wait("", never, SIG, deadline, Error::TimedOut.raw()));
     let after_at = CLK + 8 * READS;

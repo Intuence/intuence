@@ -65,6 +65,8 @@
 //! kinds and their bytes, the workflow files' plain YAML ([`plain`]), the actions and checkouts in
 //! them ([`tree`]), what they may do and the four jobs that decide ([`held`]), what each other job
 //! of `ci.yml` holds, step by step ([`shapes`]), and the scripts under `.github/ci/` ([`fixed`]).
+//! The comparisons with a Mac stand in other files, and no merge waits for them; it holds their
+//! text, and that of the jobs whose numbers they compare ([`macs`]; TASKS item 457).
 
 use std::path::Path;
 
@@ -77,6 +79,7 @@ mod fixed;
 #[cfg(test)]
 mod forms;
 mod held;
+mod macs;
 mod plain;
 mod ran;
 mod shapes;
@@ -367,7 +370,6 @@ const JOBS: &[(&str, Runs)] = &[
     // files alone, which `site` checks (TASKS item 358).
     ("check", Runs::UnlessSite),
     (SITE_JOB, Runs::ForSite),
-    ("images-on-macos", Runs::UnlessShort),
     ("kani", Runs::UnlessShort),
     ("boot-software-cpu", Runs::UnlessShort),
     ("boot-real-cpu", Runs::UnlessShort),
@@ -387,10 +389,7 @@ const JOBS: &[(&str, Runs)] = &[
 /// that has no result for one, and the gate a `ci.yml` without it. One that is there still has to
 /// succeed. The pull request that takes the job out of `ci.yml` takes it out of both lists, so in
 /// quiet times this one is empty.
-///
-/// `images-on-macos` goes to a workflow of its own, since GitHub often has no Mac for it and no
-/// merge is to wait for one (owner item 640).
-const LEAVING: &[&str] = &["images-on-macos"];
+const LEAVING: &[&str] = &[];
 
 /// The jobs of [`JOBS`] that aren't `there`: first those that `leaving` holds, and then the others.
 fn missing(
@@ -1019,7 +1018,8 @@ fn files_problems(files: &[tree::File]) -> Vec<String> {
 
 /// `cargo xtask check`'s gate on the merge rule, which `site` runs too: `ci.yml` as [`JOBS`] and
 /// [`SITE_STEPS`] say, no second check of the required one's name, the files under `.github/` as
-/// [`files_problems`] takes them, and no document compiled into a program.
+/// [`files_problems`] takes them, the comparisons with a Mac as [`macs`] has them, and no document
+/// compiled into a program.
 pub(crate) fn gate() -> Result {
     let root = repo_root();
     let read = |path: &Path| {
@@ -1048,6 +1048,7 @@ pub(crate) fn gate() -> Result {
     let mut problems = workflow_problems(&ci, &others);
     let github = tree::from_folder(&root).map_err(|e| format!("merge-rule gate: {e}"))?;
     problems.extend(files_problems(&github));
+    problems.extend(macs::problems(&github));
     problems.extend(fixed::script_problems(&github));
     let known = fixed::from_folder(&root).map_err(|e| format!("merge-rule gate: {e}"))?;
     problems.extend(fixed::known_problems(&known));
@@ -1067,7 +1068,7 @@ pub(crate) fn gate() -> Result {
     if problems.is_empty() {
         let (deciding, texts) = held::texts();
         println!(
-            "xtask: merge-rule gate: {} jobs, {} of them run on documents, {} on the public index's files alone and {} about to leave, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; {deciding} jobs that decide and the lines before them as one of {texts} texts; {} jobs as SHAPES has them; {} scripts as SCRIPTS has them; no document compiled into {} Rust files",
+            "xtask: merge-rule gate: {} jobs, {} of them run on documents, {} on the public index's files alone and {} about to leave, all judged by `{CHECK_NAME}`; `{SITE_JOB}` runs the {} steps SITE_STEPS lists; {} files under .github plain; {deciding} jobs that decide and the lines before them as one of {texts} texts; {} jobs as SHAPES has them; the comparisons with a Mac as macs.rs has them; {} scripts as SCRIPTS has them; no document compiled into {} Rust files",
             JOBS.len(),
             running(&Kind::Documents(1)).count(),
             running(&Kind::Site(1)).count(),

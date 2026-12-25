@@ -1,0 +1,123 @@
+# The images on two kinds of host, compared file by file (decision item 275, CLAUDE.md §75). The
+# reproducible-build gate in ci.yml's `check` builds each image twice on one machine, which cannot
+# see an input that every build on that machine shares: where the toolchain is, the host the
+# compiler reports, the linker's name for itself. Each of those once made an image other bytes on
+# a Mac than on Linux (docs/research/2026-11-11-toolchain-path-in-images.md).
+#
+# No merge waits for this workflow, since GitHub often has no Mac for it (owner item 640, TASKS
+# item 457). Before each merge a session makes the comparison on the development Mac, and nothing on
+# GitHub holds that. An alpha is published only when both jobs here are green on its own commit
+# (docs/ALPHA_PLAN.md). "Cancelled" with no step run is a Mac that never came, or a run that a
+# newer one replaced; neither is green.
+#
+# GitHub's standard runners are free for this public repository, and this workflow uses nothing
+# else (§80). It has no secrets and only reads the repository.
+#
+# The last job of ci.yml doesn't ask for these jobs. So the merge-rule gate holds every line here
+# that isn't a comment, and whoever changes one changes it in
+# developer-tools/xtask/src/merge_rule/macs.rs too.
+name: Images on macOS
+
+on:
+  pull_request:
+    # What the merge rule calls documents, and the public index's files: no image is made from them.
+    # A host test holds the list to the merge rule's own words.
+    paths-ignore:
+      - "*.md"
+      - "docs/**/*.md"
+      - assets/badges/requirements-done.svg
+      - developer-tools/public-index/**
+  push:
+    branches: [main]
+    # The same files.
+    paths-ignore:
+      - "*.md"
+      - "docs/**/*.md"
+      - assets/badges/requirements-done.svg
+      - developer-tools/public-index/**
+  # To start it by hand on `main` or on a release's tag: for a commit whose run found no Mac, and
+  # for one that has no run, since it changed documents alone.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-on-macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: the images on a Linux host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - run: cargo --locked xtask reproducible-gate
+      # The other job reads them, so this step fails if there are none.
+      - name: Keep the files the reproducible-build gate read
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproducible-gate-files
+          path: target/xtask/reproducible/files
+          if-no-files-found: error
+          # Kept 7 days (TASKS item 368). A `--failed` rerun of the other job fetches these files
+          # from the run's first attempt. After that, all jobs have to be started again.
+          retention-days: 7
+          overwrite: true
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh
+
+  # This job builds the same files on a macOS host and compares them, file by file, with the files
+  # the Linux job kept. A difference, a file on one side only, or no Linux artifact fails it.
+  #
+  # `macos-26` is one of GitHub's standard runners, free for a public repository (§80); the
+  # labels that end in -large or -xlarge are not. It is an Apple-processor machine, the kind of
+  # host the development Mac is: two kinds of host, not three. The images are unsigned, and
+  # the commit is whatever was pushed, not a release candidate.
+  #
+  # The comparison is a step of this job and not a job of its own: `reproducible-compare`
+  # compares a directory with the checkout's own kept files, and only a job that ran the gate
+  # has those.
+  macos:
+    name: the images on a macOS host, compared with the Linux host's
+    needs: linux
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - run: cargo --locked xtask reproducible-gate
+      - name: Keep the files the reproducible-build gate read
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reproducible-gate-files-macos
+          path: target/xtask/reproducible/files
+          if-no-files-found: warn
+          # Kept 7 days, as the Linux job's files are (TASKS item 368): a failed comparison is
+          # read afterwards from both.
+          retention-days: 7
+          # A re-run of the job replaces the files of the attempt before it (the review of TASKS
+          # item 52, finding 9).
+          overwrite: true
+      # Outside the checkout, which the last step holds unchanged. If the Linux job kept
+      # nothing, this step fails, and so does the job.
+      - name: Fetch the files the Linux job kept
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reproducible-gate-files
+          path: ${{ runner.temp }}/linux-files
+      - name: Compare this host's files with the Linux host's
+        run: cargo --locked xtask reproducible-compare "$RUNNER_TEMP/linux-files"
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh

@@ -72,19 +72,6 @@ pub(super) const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
-        job: "images-on-macos",
-        head: &["runs-on: macos-26"],
-        steps: &[
-            FETCH,
-            RUST,
-            "cargo --locked xtask reproducible-gate",
-            KEEP,
-            "actions/download-artifact (with: {name: reproducible-gate-files, path: ${{ runner.temp }}/linux-files})",
-            "cargo --locked xtask reproducible-compare \"$RUNNER_TEMP/linux-files\"",
-            UNCHANGED,
-        ],
-    },
-    Shape {
         job: "boot-software-cpu",
         head: LINUX,
         steps: &[

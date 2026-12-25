@@ -314,11 +314,11 @@ fn run_timed(far: CpuIndex, bsp: CpuIndex, tsc_hz: u64) -> Option<TimedRun> {
     SOON_SET.store(true, Ordering::Release);
     SOON.wake_one();
     let signalled = rdtsc();
-    away += sched::yield_until_away(
+    away = away.saturating_add(sched::yield_until_away(
         || FINISHED.load(Ordering::Acquire) == before + 2,
         tsc_hz,
         sched::OTHERS_PATIENCE,
-    );
+    ));
     let now = rdtsc();
     let elapsed = now.wrapping_sub(start);
     let waited_ms = now.wrapping_sub(signalled) / (tsc_hz / 1000).max(1);

@@ -287,7 +287,14 @@ cp test-disk.img run/test-disk.img && cp "$code" run/@OWN_CODE@ && cp "$variable
     chmod u+w run/test-disk.img run/firmware-variables.fd &&
     { printf '%s\n' "$from" >run/@VARIABLES_FROM@ && printf '' >run/machine; } 2>/dev/null ||
     stop "The files that the machine writes to could not be copied into run/." "Is the disk full?"
-[ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@
+# Beside the record of an earlier start none is started: that one's result could be told as this one's (TASKS item 454).
+# So the record has to be gone, whatever mv says, and what it says is in English, which is plain ASCII.
+mv() { LC_ALL=C command mv "$@" && [ ! -f "$2" ]; }
+[ ! -f @LOG@ ] || mv -f @LOG@ @LOG_BEFORE@ ||
+    stop "The last start's record, @LOG@, could not be renamed to" \
+        "@LOG_BEFORE@. Is one of them locked, or open in another program?" \
+        "Please unlock or close it, and start this again. If that does not help," \
+        "unpack the ZIP file into a new folder and start it there."
 
 # The machine. Every file of it is named from this folder.
 if [ $processor = kvm ]; then

@@ -776,10 +776,18 @@ mod tests {
     /// The jobs that run xtask's own tests, as (workflow, job id, the command that runs them).
     /// `check` runs `cargo test --package xtask`, and `coverage` runs the tests `check` runs (the
     /// comment above the job in `ci.yml`). Their tests include this gate's on the real tree
-    /// (`the_real_tree_passes`), which a shallow clone fails.
+    /// (`the_real_tree_passes`), which a shallow clone fails. A job with any other `cargo test` is
+    /// listed too, since [`runs_xtask_s_tests`] takes each one for xtask's.
     const RUN_XTASK_S_TESTS: &[(&str, &str, &str)] = &[
         ("ci.yml", "check", "cargo --locked xtask check"),
         ("ci.yml", "coverage", "cargo --locked xtask coverage"),
+        // These are pseudo-console's tests and not xtask's (TASKS item 416). A line of a workflow does not say so in a
+        // way that this gate could rely on, so the job is listed, and fetches the whole history though it needs none.
+        (
+            "package.yml",
+            "windows",
+            "cargo test --locked --package pseudo-console --test ctrl_c_judging",
+        ),
     ];
 
     /// The ids of a workflow's jobs: the lines `  id:` after `jobs:`.

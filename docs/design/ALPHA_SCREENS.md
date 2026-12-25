@@ -590,6 +590,17 @@ Then report it, with both files. START-HERE.txt says how.
 
 Every file that a start file hands to QEMU comes from the package's folder, a copy of its firmware's code too, since QEMU's words name the files that it is given. QEMU can still name its own program or its own files, and those can lie in a folder with the person's name. So START-HERE.txt says what to look for before a report.
 
+**The last start's record could not be renamed** (TASKS item 454, in the HCI Architect's words). The start ends before QEMU, so it can't take that record for its own. The system's own error stands above these rows, and the status is 1:
+
+````
+The last start's record, intuence-log.txt, could not be renamed to
+intuence-log-before.txt. Is one of them locked, or open in another program?
+Please unlock or close it, and start this again. If that does not help,
+unpack the ZIP file into a new folder and start it there.
+
+Intuence Operating System was not started.
+````
+
 **How wide a row is** (TASKS item 391). No row of a start file's own has more than 79 characters, with the longest value that it can have, so a window of 80 columns breaks none of them. Where this page quotes a sentence inside a paragraph, the start files may print it on two rows. A value without a limit, such as a path or the names of failed checks, has a row of its own or ends one. The test `every_row_of_the_start_files_fits_a_window_of_80_columns` in `developer-tools/xtask/src/package.rs` finds the rows of both files, as the package fills them, by itself.
 
 **The first two rows of a start without a window:** "It is running without a window, and ends when it has finished or has stopped." and "To leave before, press Ctrl+C." On Windows two rows follow them (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
@@ -605,6 +616,7 @@ All three are written on top of PR 396's change to that file.
 - **(A)** That a fault's one row is enough for a report, since the record has the rest.
 - **(A)** That a person whose start was ended after 2 minutes tries again before reporting it.
 - **(A)** That "and nothing else" takes the fear out of typing `kill`.
+- **(A)** That a person who reads "locked" knows where their system unlocks a file. Whoever does not has the new folder.
 
 ### A QEMU with no template for the firmware's variables (TASKS item 389)
 

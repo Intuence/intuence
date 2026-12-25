@@ -47,8 +47,10 @@ use std::{env, thread};
 use alpha_package::contents::{
     self, EMPTY_STORES, FIRMWARE_VARIABLES, FIRMWARE_VARIABLES_FROM, LOG, LOG_BEFORE, RUN_FOLDER,
 };
+#[cfg(unix)]
+use alpha_package::launcher::QEMU_FOLDERS;
 use alpha_package::launcher::{
-    self, FAULT_WIDTH, FIRMWARE_LAYOUT, QEMU_FOLDERS, QUIET_MINUTES, TESTED, X2APIC_SINCE,
+    self, FAULT_WIDTH, FIRMWARE_LAYOUT, QUIET_MINUTES, TESTED, X2APIC_SINCE,
 };
 use alpha_package::machine::MEMORY_MIB;
 use alpha_package::manifest;
@@ -59,6 +61,7 @@ use framekernel::bootproof::{self, Consequence, Proof};
 
 use crate::package::{self, Package};
 use crate::process_tree::{self, Running};
+#[cfg(unix)]
 use crate::second_monitor::SecondMonitor;
 use crate::settings::Settings;
 use crate::{
@@ -952,15 +955,20 @@ fn planted_records() -> Vec<PlantedRecord> {
 /// How the start files' first row on a system that stopped after its checks goes on after its name (TASKS item 428).
 const STOPPED_AFTER: &str = "finished its checks, and then it stopped by itself";
 
+/// The image of `command`, by its file's name: all that is said of a command line in a public log.
+fn image(command: &str) -> &str {
+    let first = match command.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next().unwrap_or(quoted),
+        None => command.split(' ').next().unwrap_or(command),
+    };
+    first.rsplit(['\\', '/']).next().unwrap_or(first)
+}
+
 /// The image of each of `found`'s commands, by its file's name, with how many ran (TASKS item 392, role 16's S1).
 fn images(found: &[(u32, String)]) -> String {
-    let mut counted: Vec<(String, usize)> = Vec::new();
+    let mut counted: Vec<(&str, usize)> = Vec::new();
     for (_, command) in found {
-        let first = match command.strip_prefix('"') {
-            Some(quoted) => quoted.split('"').next().unwrap_or(quoted),
-            None => command.split(' ').next().unwrap_or(command),
-        };
-        let name = first.rsplit(['\\', '/']).next().unwrap_or(first).to_owned();
+        let name = image(command);
         match counted.iter_mut().find(|(one, _)| *one == name) {
             Some((_, many)) => *many += 1,
             None => counted.push((name, 1)),
@@ -1739,6 +1747,23 @@ pub(crate) fn run(settings: &Settings) -> Result {
     tester.run().map_err(|e| format!("package-test: {e}"))
 }
 
+/// `cargo xtask package-ctrl-c`: on Windows, a typed Ctrl+C ends a start of the package, whatever `cmd.exe` asks (TASKS
+/// items 415 and 416). A command of its own, and never a part of `package-test`: it turns Ctrl+C on for its whole
+/// process, which can't be undone.
+pub(crate) fn ctrl_c(settings: &Settings) -> Result {
+    settings.refuse_machine("package-ctrl-c")?;
+    #[cfg(windows)]
+    let done = ctrl_c::run(settings);
+    #[cfg(not(windows))]
+    let done = Err(WINDOWS_ALONE.into());
+    done
+}
+
+/// What `package-ctrl-c` says on any other system, where it starts nothing and fails: a run that tried nothing must
+/// never look like one that passed.
+#[cfg(not(windows))]
+const WINDOWS_ALONE: &str = "package-ctrl-c runs on Windows alone: only cmd.exe asks \"Terminate batch job (Y/N)?\". Here package-test sends the signal itself";
+
 /// The package as a tester has it, and what they do with it.
 struct Tester<'a> {
     folder: PathBuf,
@@ -1832,6 +1857,9 @@ impl Tester<'_> {
         println!(
             "xtask: package-test passed: the package was unpacked and started by its own start file, with QEMU {}; it finished with the kernel's result; no network port was open on this computer; its files are as they were; a second start beside the first was refused; from the package's empty store of the firmware's layout it came twice to the same checks and results, each from a fresh copy, and a firmware code of a length no layout has was refused; without its test disk, its IOMMU and its second processor it asked for a report; with too little memory, with a processor below the baseline and with one without SMAP it ended by itself and said why; in a window, the loader's refusal of that processor stayed on the screen with its closing lines, the firmware did not come back, and closing the window gave the processor's rows; on macOS and Linux, Ctrl+C in a window ended QEMU and gave a finished start's result, and after that refusal \"Stopped.\" and the processor's rows; every line of the record that it says, with the special characters of sh and cmd.exe, was said as text, whole and cut, made no file and ran nothing, and each start ended by itself with its own status, the quiet ending ten times on Windows; no byte that a terminal could act on was said of the record or of a failed QEMU's words, and a QEMU that could not open its firmware's file named no folder of this computer's; on Windows, a QEMU that did not quit when asked was ended by the start file by its own number, with another QEMU beside it left running, and the start file's own lines took a number file as data or refused it; and a changed kernel was refused twice, by the start file and by the loader, which ended the start by itself",
             first.version
+        );
+        println!(
+            "xtask: package-test: not tried here: a typed Ctrl+C on Windows, which has a command of its own, `cargo xtask package-ctrl-c` (TASKS item 416)"
         );
         // Last, and on the job's own page: a check that a start could not measure is never quietly passed
         // (TASKS item 278, the Founder session's amendment B).
@@ -3468,16 +3496,25 @@ impl Tester<'_> {
         changes: &[(String, String)],
         then: impl FnOnce() -> Result,
     ) -> Result {
+        let (good, changed) = self.change_start_file(changes)?;
+        let done = then();
+        let path = self.folder.join(START_FILE);
+        fs::write(&path, &good).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.renumber(&changed, &good)?;
+        done
+    }
+
+    /// Makes `changes` in the start file that this computer runs, each of them in the one place the file has it
+    /// ([`rewritten`]), and the manifest with it. Gives the file as it was and as it is now.
+    fn change_start_file(&self, changes: &[(String, String)]) -> Result<(Vec<u8>, Vec<u8>)> {
         let path = self.folder.join(START_FILE);
         let good = read_file(&path)?;
         let text = String::from_utf8(good.clone()).map_err(|e| e.to_string())?;
         let text = rewritten(&text, changes).map_err(|e| format!("{START_FILE}: {e}"))?;
-        fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
-        self.renumber(&good, text.as_bytes())?;
-        let done = then();
-        fs::write(&path, &good).map_err(|e| format!("{}: {e}", path.display()))?;
-        self.renumber(text.as_bytes(), &good)?;
-        done
+        let changed = text.into_bytes();
+        fs::write(&path, &changed).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.renumber(&good, &changed)?;
+        Ok((good, changed))
     }
 
     /// One start that must end by itself without a result, a few seconds after the record has one of `lines`, with
@@ -4311,6 +4348,10 @@ pub(crate) fn machine_markers(scenario: &mut Scenario) {
         swap_marker(scenario, old, new.into());
     }
 }
+
+/// Its starts run on Windows alone. What it judges by is tested on every system.
+#[cfg(any(windows, test))]
+mod ctrl_c;
 
 #[cfg(test)]
 mod paths;
@@ -5887,6 +5928,19 @@ mod tests {
             only(merged, asked)
         );
         assert!(asked.contains(&"framekernel/**") && asked.contains(&"boot/**"));
+        // TASKS item 416: what types Ctrl+C on Windows, which nothing of the package is built from.
+        for path in [
+            "developer-tools/pseudo-console/**",
+            "developer-tools/xtask/src/package_test/**",
+            // And five files that package-test uses itself, but not what those use in turn.
+            "developer-tools/xtask/src/first_program.rs",
+            "developer-tools/xtask/src/process_tree.rs",
+            "developer-tools/xtask/src/second_monitor.rs",
+            "developer-tools/xtask/src/serial.rs",
+            "developer-tools/xtask/src/turns.rs",
+        ] {
+            assert!(asked.contains(&path), "{path} is not named");
+        }
         for file in asked.iter().filter(|file| !file.contains('*')) {
             assert!(root.join(file).exists(), "{file}");
         }
@@ -5896,6 +5950,16 @@ mod tests {
         {
             assert!(asked.contains(&run), "{run} is run and not named");
         }
+    }
+
+    /// TASKS item 416: where there is no `cmd.exe`, the command fails and says why, so that a run which tried nothing
+    /// never looks like one that passed.
+    #[cfg(not(windows))]
+    #[test]
+    fn package_ctrl_c_is_refused_where_there_is_no_cmd() {
+        let refused = super::ctrl_c(&Settings::default());
+        assert_eq!(refused, Err(WINDOWS_ALONE.to_string()));
+        assert!(WINDOWS_ALONE.starts_with("package-ctrl-c runs on Windows alone"));
     }
 
     #[test]

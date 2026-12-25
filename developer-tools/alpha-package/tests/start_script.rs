@@ -327,11 +327,18 @@ impl Tester {
         }
     }
 
-    /// Whether the program in QEMU's place still runs. One that does is ended here.
-    fn machine_runs(&self) -> bool {
+    /// Whether the program in QEMU's place is still there. A signal also reaches one that is ending, or that has ended
+    /// and was not collected yet, so for a moment this can say yes to a program that no longer runs.
+    fn machine_is_there(&self) -> bool {
         let machine = fs::read_to_string(self.pid()).unwrap_or_default();
-        let runs = !machine.trim().is_empty() && signal("-0", machine.trim());
+        !machine.trim().is_empty() && signal("-0", machine.trim())
+    }
+
+    /// The same, and one that is there is ended here.
+    fn machine_runs(&self) -> bool {
+        let runs = self.machine_is_there();
         if runs {
+            let machine = fs::read_to_string(self.pid()).unwrap_or_default();
             signal("-KILL", machine.trim());
         }
         runs
@@ -581,7 +588,13 @@ impl<'a> Terminal<'a> {
 
     /// How the start in a terminal of [`Terminal::shelled`] ended, which must be soon, and whether its machine still
     /// ran then. Both are looked at while the terminal is open, and only then does the shell in it get its Enter.
-    fn ends_while_open(mut self) -> (Ended, bool) {
+    fn ends_while_open(self) -> (Ended, bool) {
+        self.ends_while_open_after(Duration::ZERO)
+    }
+
+    /// The same, where what the start ran may take `patience` to go once the start has ended. Nothing is ended in that
+    /// time: a program that was really left would otherwise be taken for one that went.
+    fn ends_while_open_after(mut self, patience: Duration) -> (Ended, bool) {
         let ended = |said: String| {
             let (said, status) = said.rsplit_once("\nended: ")?;
             let status = status.strip_suffix('\n')?.parse().ok()?;
@@ -592,6 +605,10 @@ impl<'a> Terminal<'a> {
         };
         for _ in 0..300 {
             if let Some(ended) = ended(self.said()) {
+                let since = Instant::now();
+                while since.elapsed() < patience && self.tester.machine_is_there() {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
                 let left = self.tester.machine_runs();
                 self.types("\n");
                 self.ends();
@@ -602,7 +619,8 @@ impl<'a> Terminal<'a> {
         let left = self.tester.machine_runs();
         let _ = self.script.kill();
         panic!(
-            "it did not end within 30 s, and its machine runs: {left}: {}",
+            "{}: it did not end within 30 s, and its machine runs: {left}: {}",
+            self.tester.shell,
             self.said()
         );
     }
@@ -633,6 +651,20 @@ const HELD: &str = "held";
 /// Stops a start with `options` in the way `how`, once its machine runs, in a terminal that outlives it. Nothing may be
 /// left running, and its file of who runs from the folder must be gone.
 fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
+    stopped_after(tester, options, how, Duration::ZERO)
+}
+
+/// How long a program that a start only asked something may take to go, once that start has ended (TASKS item 455). On
+/// GitHub's Linux it was now and then still there, after Control+Backslash. That it was busy with the dump that this
+/// key asks for is a guess.
+///
+/// It is for no start that began a machine: such a start says that its machine is gone, so it has to be. And it is over
+/// long before the program of [`takes_a_minute`] ends by itself, also where the start took all of the 30 s that it has
+/// to end. So one that is really left is still there then.
+const TO_GO: Duration = Duration::from_secs(10);
+
+/// [`stopped`], where what the start ran may take `patience` to go.
+fn stopped_after(tester: &Tester, options: &[&str], how: &str, patience: Duration) -> Ended {
     let _ = fs::remove_file(tester.pid());
     let mut terminal = Terminal::shelled(tester, options);
     if options.contains(&"--full-screen") {
@@ -647,14 +679,20 @@ fn stopped(tester: &Tester, options: &[&str], how: &str) -> Ended {
         HELD => terminal.holds(),
         keys => terminal.types(keys),
     }
-    let (ended, left) = terminal.ends_while_open();
+    let (ended, left) = terminal.ends_while_open_after(patience);
     assert!(
         !left,
-        "{options:?}, {how:?}: the machine was left running: {}",
+        "{}, {options:?}, {how:?}: the machine was left running {} s after the start's end: {}",
+        tester.shell,
+        patience.as_secs(),
         ended.said
     );
     for name in ["run/process", "run/machine"] {
-        assert!(!tester.folder().join(name).exists(), "{options:?}: {name}");
+        assert!(
+            !tester.folder().join(name).exists(),
+            "{}, {options:?}: {name}",
+            tester.shell
+        );
     }
     no_row_of_the_shell_s(&ended);
     ended
@@ -1292,7 +1330,7 @@ fn a_full_screen_that_is_stopped_before_enter_leaves_everything_as_it_was() {
 /// A start that was stopped at `place`, before its machine ran, in the way `how`: 130 never comes without "Stopped."
 /// (TASKS item 428). It blames nothing that the stop itself cut short.
 fn was_not_started(tester: &Tester, ended: &Ended, place: &str, how: &str) {
-    let what = format!("{place}, {how:?}: {}", ended.said);
+    let what = format!("{}, {place}, {how:?}: {}", tester.shell, ended.said);
     assert_eq!(ended.status, Some(130), "{what}");
     assert!(ended.said.ends_with(NOT_STARTED), "{what}");
     for never in ["damaged", "which version"] {
@@ -1315,7 +1353,7 @@ fn a_start_that_is_stopped_while_its_files_are_checked_says_so() {
         let checks = tester.qemu().with_file_name("shasum");
         write(&checks, takes_a_minute(tester).as_bytes(), 0o755);
         for keys in ["\x03", "\x1c"] {
-            let ended = stopped(tester, &["--headless"], keys);
+            let ended = stopped_after(tester, &["--headless"], keys, TO_GO);
             was_not_started(tester, &ended, "the check of the files", keys);
         }
     });
@@ -1328,7 +1366,7 @@ fn a_start_that_is_stopped_while_qemu_says_its_version_says_so() {
     in_each_shell("stopped-asking", |tester| {
         write(&tester.qemu(), takes_a_minute(tester).as_bytes(), 0o755);
         for keys in ["\x03", "\x1c"] {
-            let ended = stopped(tester, &["--headless"], keys);
+            let ended = stopped_after(tester, &["--headless"], keys, TO_GO);
             was_not_started(tester, &ended, "QEMU's version", keys);
         }
         for name in ["HUP", "TERM"] {
@@ -2875,6 +2913,58 @@ fn a_start_that_cannot_write_its_machine_s_number_starts_none() {
             assert!(!ended.said.contains("QEMU stopped"), "{}", ended.said);
             assert!(tester.given().is_empty(), "QEMU was started");
         }
+    });
+}
+
+/// What a start says beside an earlier start's record that could not be renamed (TASKS item 454).
+const OLD_RECORD_ROWS: &str = "
+The last start's record, intuence-log.txt, could not be renamed to
+intuence-log-before.txt. Is one of them locked, or open in another program?
+Please unlock or close it, and start this again. If that does not help,
+unpack the ZIP file into a new folder and start it there.
+
+The System was not started.
+";
+
+/// TASKS item 454: where the record of an earlier start cannot be renamed, no machine is started, and that start's result
+/// is not told as this one's. The earlier start here has finished. `mv` is a program that fails, and then one that says it
+/// has done its work and has done nothing; each says in which language it was started. Last it is the system's own, and a
+/// folder in the way makes it fail. The program in QEMU's place leaves the record as it is, as QEMU has to leave a locked
+/// one. The start without a window comes first: with nothing to stop it, it tells the old result without anybody's help.
+#[test]
+fn a_record_that_cannot_be_renamed_is_never_told_as_this_start_s() {
+    in_each_shell("old-record", |tester| {
+        tester.starts(&["--headless"]).said_all(&[ITS_RESULT]);
+        let old = tester.file("intuence-log.txt");
+        assert!(!old.is_empty());
+        tester.has_qemu("exec sleep 60", "none\ncocoa");
+        fs::remove_file(tester.root.join("given")).expect("what QEMU was given");
+        let refuses = |does: &str, mv_says: &str| {
+            for options in [&["--headless"][..], &[]] {
+                let ended = tester.starts(options);
+                let start = format!("mv does {does:?}, {options:?}: {}", ended.said);
+                assert!(
+                    !ended.said.contains(ITS_RESULT),
+                    "the old result is told: {start}"
+                );
+                assert_eq!(ended.status, Some(1), "{start}");
+                ended.said_all(&[OLD_RECORD_ROWS, mv_says]);
+                assert!(tester.given().is_empty(), "QEMU was started: {start}");
+                assert_eq!(tester.file("intuence-log.txt"), old, "{start}");
+            }
+        };
+        let mv = tester.qemu().with_file_name("mv");
+        for does in ["exit 1", "exit 0"] {
+            let text = format!("#!/bin/sh\necho \"mv in ${{LC_ALL:-no language}}\" >&2\n{does}\n");
+            write(&mv, text.as_bytes(), 0o755);
+            refuses(does, "mv in C\n");
+        }
+        fs::remove_file(&mv).expect("the program in mv's place");
+        let before = tester.folder().join("intuence-log-before.txt");
+        let in_the_way = before.join("intuence-log.txt");
+        fs::create_dir_all(&in_the_way).expect("a folder in the way");
+        fs::write(in_the_way.join("a file"), "so that it is not empty").expect("a file");
+        refuses("what the system's does", "mv: ");
     });
 }
 

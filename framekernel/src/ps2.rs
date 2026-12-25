@@ -22,6 +22,12 @@
 //! ([`Decoder::unknown`]) and leaves the decoder ready for the next key. A prefix byte where a
 //! key's byte was due ends the broken sequence, which is counted, and starts its own.
 //!
+//! **Pause and a lost byte** (Amendment 2; TASKS item 313). In the middle of Pause, any byte that
+//! can't belong to it does the same: the sequence is counted, and the byte begins the next key. So
+//! if one byte of Pause is lost, the press of the key after it still arrives. Two limits: what is
+//! left of Pause can give a key that nobody pressed, since its bytes after `E1` are Left Control's
+//! and Num Lock's, and Num Lock's release right after `E1 9D` is taken for the end of Pause.
+//!
 //! **What is not here** (not supported, so counted as unknown): F13 to F24, the keypad's `=`, the
 //! Power key, the keys of Brazilian and Japanese keyboards, and the bytes some keyboards send
 //! around the grey keys under Num Lock or Shift, which the documents read name nowhere. The key
@@ -420,6 +426,16 @@ const fn extended_key(code: u8) -> Option<Key> {
 /// Pause's two bytes after `E1`, as a make code.
 const PAUSE_MAKE: [u8; 2] = [0x1D, 0x45];
 
+/// Whether `byte` is the next one of Pause after `E1` and, once that has come, `first`. Both bytes
+/// are a make, or both a break: half of each is not Pause.
+const fn is_next_of_pause(first: Option<u8>, byte: u8) -> bool {
+    let [one, two] = PAUSE_MAKE;
+    match first {
+        None => byte & 0x7F == one,
+        Some(first) => byte == two | (first & 0x80),
+    }
+}
+
 /// Where the decoder is between bytes.
 #[derive(Clone, Copy, Default)]
 enum State {
@@ -459,9 +475,16 @@ impl Decoder {
 
     /// Feeds one scan code byte; returns a key event once one is complete. A prefix byte, and each
     /// byte of a sequence before its last, returns `None`; so does a byte or sequence that names no
-    /// key, which is counted.
+    /// key, which is counted. A byte that breaks Pause off is read as the first of the next key.
     pub fn feed(&mut self, byte: u8) -> Option<Event> {
-        let state = core::mem::take(&mut self.state);
+        let mut state = core::mem::take(&mut self.state);
+        if let State::Pause(first) = state
+            && !is_next_of_pause(first, byte)
+        {
+            // A byte of Pause was lost. This one is the next key's.
+            self.count();
+            state = State::Idle;
+        }
         if byte == 0xE0 || byte == 0xE1 {
             if !matches!(state, State::Idle) {
                 self.count();
@@ -481,11 +504,7 @@ impl Decoder {
                 self.state = State::Pause(Some(byte));
                 return None;
             }
-            State::Pause(Some(first)) => {
-                let both = [first & 0x7F, byte & 0x7F];
-                // Both bytes are a make, or both a break: half of each is not Pause.
-                (both == PAUSE_MAKE && first & 0x80 == byte & 0x80).then_some(Key::Pause)
-            }
+            State::Pause(Some(_)) => Some(Key::Pause),
         };
         if key.is_none() {
             self.count();

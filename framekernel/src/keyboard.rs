@@ -11,9 +11,13 @@
 //!   a key counted in *D* always fits. With 64 places, *D* stops at 63.
 //! - The present loan: its number, never used again in a boot, and its holder's process ID. Never
 //!   a reference to an object or a process (P11).
-//! - Two records of keys down: every key the decoder gave, whichever loan it came under (the
-//!   chord's filter reads Control and Alt here, KB5, and a key already down here is a repeat,
-//!   I5), and the present loan's own (I6), cleared when a loan begins.
+//! - Three records of keys down:
+//!   - every key the decoder gave, whichever loan it came under: a key already down here is a
+//!     repeat (I5). A loss clears it ([`Keyboard::forget_down`]);
+//!   - the present loan's own (I6), cleared when a loan begins;
+//!   - the chord's filter's own, of the Control and Alt keys alone (I4 and KB5 as Amendment 2 has
+//!     them; TASKS item 313). A press enters a key, and only its release takes it out. A loss, a
+//!     loan's start and a loan's end leave it as it is.
 //! - The mark: the one place where the chord puts the process it escaped from, until the
 //!   keyboard's thread moves it onto that process as a flag (I4, P11).
 //!
@@ -62,10 +66,12 @@ pub enum Write {
     Withheld,
     /// Nothing is lent: the key was decoded for the chord, and goes nowhere.
     NotLent,
-    /// The chord's Delete was pressed: the loan it ended, if one was on (I4). The handler wakes
-    /// the keyboard's thread.
+    /// The chord: Delete was pressed while a Control and an Alt were held, or a Delete that wasn't
+    /// yet the chord's was released. The loan it ended, if one was on (I4). The handler wakes the
+    /// keyboard's thread.
     Chord(Option<Loan>),
-    /// A repeat or release of the chord's Delete: to nobody.
+    /// The chord's Delete again: its release, or a repeat that has nothing to end. To nobody, and
+    /// nothing is said of it.
     ChordKey,
 }
 
@@ -106,7 +112,9 @@ pub struct Keyboard<const CAP: usize> {
     held: Keys,
     /// The present loan's keys whose press was dropped, until their release.
     lost: Keys,
-    /// The chord's Delete is down: its repeats and its release go to nobody.
+    /// The chord's filter's own record: the Control and Alt keys that are down (KB5).
+    filter: Keys,
+    /// The note that the chord's Delete is down: its repeats and its release go to nobody.
     chord_delete: bool,
     /// The process the last chord escaped from, until the thread moves it onto the process.
     mark: Option<u64>,
@@ -145,6 +153,7 @@ impl<const CAP: usize> Keyboard<CAP> {
             down: Keys::EMPTY,
             held: Keys::EMPTY,
             lost: Keys::EMPTY,
+            filter: Keys::EMPTY,
             chord_delete: false,
             mark: None,
             notice: None,
@@ -170,27 +179,18 @@ impl<const CAP: usize> Keyboard<CAP> {
             self.down.remove(usage);
         }
 
-        // The chord's filter (I4, KB5), on the record of every key.
-        if usage == DELETE && self.chord_delete {
-            if !pressed {
-                self.chord_delete = false;
+        // The chord's filter (I4, KB5), on its own record.
+        if CONTROLS.contains(&usage) || ALTS.contains(&usage) {
+            if pressed {
+                self.filter.insert(usage);
+            } else {
+                self.filter.remove(usage);
             }
-            return Write::ChordKey;
         }
-        if usage == DELETE && pressed && !repeat && self.chord_held() {
-            self.chord_delete = true;
-            let ended = self.present;
-            if let Some(loan) = ended {
-                // One section: the loan ends, the queue is emptied, and the process is marked.
-                self.close();
-                self.mark = Some(loan.holder);
-            }
-            self.notice = match (self.notice, ended) {
-                // A chord that ended a loan is kept over one that ended none.
-                (Some(Some(holder)), None) => Some(Some(holder)),
-                _ => Some(ended.map(|loan| loan.holder)),
-            };
-            return Write::Chord(ended);
+        if usage == DELETE
+            && let Some(write) = self.filter_delete(pressed)
+        {
+            return write;
         }
 
         if self.present.is_none() {
@@ -229,10 +229,63 @@ impl<const CAP: usize> Keyboard<CAP> {
         Write::Withheld
     }
 
-    /// Either Control and either Alt are down, whichever loan they were pressed under.
+    /// What the filter does with a Delete (I4 and KB5 as Amendment 2 has them; TASKS item 313):
+    /// `None` if it is a key like any other. In this order:
+    ///
+    /// 1. Pressed while a Control and an Alt are held, also if Delete is thought to be down
+    ///    already: the chord, and the note is set. If the note was set before and nothing is lent,
+    ///    this is a repeat, whose line has been written, and nothing is said again.
+    /// 2. Released while both are held, without the note: the chord too. The press had reached the
+    ///    program as an ordinary key. No note is left, since Delete has just come up.
+    /// 3. With the note: to nobody. The release clears it.
+    ///
+    /// So no Delete that carries a Control and an Alt is ever queued. An event's modifiers are the
+    /// present loan's keys, and a press that enters a Control or an Alt there enters it in the
+    /// filter's record as well.
+    ///
+    /// **Accepted by name (KB13).** A Control or an Alt whose release was lost, or that a lost byte
+    /// turned into the other side's, counts as held until that key is released. Until then Delete
+    /// with the other one alone can end a loan. A chord that is held until it repeats ends a loan
+    /// that begins meanwhile. After a lost release of the chord's own Delete, the next Delete alone
+    /// goes to nobody. An end that nobody meant is the safe failure.
+    fn filter_delete(&mut self, pressed: bool) -> Option<Write> {
+        let noted = self.chord_delete;
+        if self.chord_held() && (pressed || !noted) {
+            self.chord_delete = pressed;
+            if noted && self.present.is_none() {
+                return Some(Write::ChordKey);
+            }
+            return Some(Write::Chord(self.escape()));
+        }
+        if noted {
+            self.chord_delete = pressed;
+            return Some(Write::ChordKey);
+        }
+        None
+    }
+
+    /// The chord: ends the present loan, if one is on, marks its holder, and leaves the thread its
+    /// notice. The loan it ended.
+    fn escape(&mut self) -> Option<Loan> {
+        let ended = self.present;
+        if let Some(loan) = ended {
+            // One section: the loan ends, the queue is emptied, and the process is marked.
+            self.close();
+            self.mark = Some(loan.holder);
+        }
+        self.notice = match (self.notice, ended) {
+            // A chord that ended a loan is kept over one that ended none.
+            (Some(Some(holder)), None) => Some(Some(holder)),
+            _ => Some(ended.map(|loan| loan.holder)),
+        };
+        ended
+    }
+
+    /// Either Control and either Alt are in the filter's record, whichever loan they were pressed
+    /// under.
     fn chord_held(&self) -> bool {
-        CONTROLS.iter().any(|&u| self.down.contains(u))
-            && ALTS.iter().any(|&u| self.down.contains(u))
+        CONTROLS.iter().any(|&u| self.filter.contains(u))
+            && ALTS.iter().any(|&u| self.filter.contains(u))
     }
 
     fn queue_event(&mut self, usage: u16, kind: Kind, time: u64) -> Write {
@@ -342,10 +395,11 @@ impl<const CAP: usize> Keyboard<CAP> {
     }
 
     /// The handler's resynchronisation (T1, K3): a byte was lost between keys, so the record of
-    /// every key down is forgotten, and with it the chord filter's Control and Alt. A chord then
-    /// needs Control and Alt pressed again. The present loan's `held` and `lost` stay: a release
-    /// still owed is the program's, and the loan's end clears them. The chord's Delete stays
-    /// marked, so its repeats and release still go to nobody.
+    /// every key down is forgotten. The chord's filter keeps its own (KB5; TASKS item 313): the
+    /// Control and Alt that a person holds still make the chord, and no Delete that carries both
+    /// reaches the holder. The present loan's `held` and `lost` stay: a release still owed is the
+    /// program's, and the loan's end clears them. The note on the chord's Delete stays too, so its
+    /// repeats and its release still go to nobody.
     ///
     /// A key of the present loan that is still down and repeats after this is a press again,
     /// since the record that made it a repeat is gone: its holder sees a second press before the

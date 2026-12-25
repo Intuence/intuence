@@ -422,7 +422,11 @@ fn the_chords_delete_never_enters_the_queue() {
         if let Some(usage) = with {
             press(&mut k, usage);
         }
-        assert_eq!(press(&mut k, DELETE), Write::Queued);
+        assert_eq!(
+            press(&mut k, DELETE),
+            Write::Queued,
+            "Delete with {with:02x?} alone is a key like any other"
+        );
         assert_eq!(release(&mut k, DELETE), Write::Queued);
         if let Some(usage) = with {
             release(&mut k, usage);
@@ -432,8 +436,8 @@ fn the_chords_delete_never_enters_the_queue() {
     assert_eq!(k.take_notice(), None);
 }
 
-/// KB5: the filter's record is every key's, so Control and Alt pressed under an earlier loan, or
-/// with nothing lent, still make the chord.
+/// KB5: the filter's record is its own and no loan's, so Control and Alt pressed under an earlier
+/// loan, or with nothing lent, still make the chord.
 #[test]
 fn the_chord_is_caught_across_a_hand_over() {
     let mut k = Kernel::new();
@@ -584,32 +588,217 @@ fn the_debug_output_names_no_key() {
     assert!(!text.contains("usage") && !text.contains("time"), "{text}");
 }
 
-/// T1 (K3): after the handler forgets the keys down, a chord needs Control and Alt pressed again,
-/// whether or not anything is lent.
+/// Whether an event's modifiers hold a Control and an Alt (I6: bit n for usage `0xE0 + n`).
+fn carries_both(event: &Event) -> bool {
+    event.modifiers & 0b0001_0001 != 0 && event.modifiers & 0b0100_0100 != 0
+}
+
+/// Amendment 2 (TASKS item 313): a byte is lost while a Control and an Alt are held. The next
+/// Delete is the chord all the same, and nothing that carries both reaches the holder.
 #[test]
-fn a_chord_after_a_resync_needs_control_and_alt_again() {
+fn a_loss_while_both_are_held_does_not_hide_the_chord() {
+    for control in CONTROLS {
+        for alt in ALTS {
+            let mut k = Kernel::new();
+            let loan = lent(&mut k, P1);
+            press(&mut k, control);
+            press(&mut k, alt);
+            k.forget_down();
+            assert_eq!(
+                press(&mut k, DELETE),
+                Write::Chord(Some(loan)),
+                "{control:#x} and {alt:#x} held over a loss: the Delete is the chord's"
+            );
+            assert_eq!(k.queued(), 0);
+            assert_eq!(k.mark(), Some(P1));
+            assert_eq!(release(&mut k, DELETE), Write::ChordKey);
+
+            // With nothing lent, the thread is told, and nobody else.
+            let mut k = Kernel::new();
+            press(&mut k, control);
+            press(&mut k, alt);
+            k.forget_down();
+            assert_eq!(press(&mut k, DELETE), Write::Chord(None));
+            assert_eq!(k.take_notice(), Some(None));
+        }
+    }
+}
+
+/// One thing that can happen in [`walk`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Press(u16),
+    Release(u16),
+    /// The decoder lost a byte: the handler's resynchronisation.
+    Loss,
+    /// The thread has moved the mark, and another process is lent the keyboard.
+    Begin,
+    /// The loan ends without the chord.
+    End,
+}
+
+const STEPS: [Step; 9] = [
+    Step::Press(LEFT_CTRL),
+    Step::Press(RIGHT_ALT),
+    Step::Press(DELETE),
+    Step::Release(LEFT_CTRL),
+    Step::Release(RIGHT_ALT),
+    Step::Release(DELETE),
+    Step::Loss,
+    Step::Begin,
+    Step::End,
+];
+
+/// How many steps the longest sequence of [`walk`] has.
+const LONGEST: usize = 7;
+
+/// Goes on from `k` with every step that is possible, and checks the core after each. `down` holds
+/// the keys that are really down, and `holder` is the last process that was lent the keyboard.
+/// `deletes` counts the Deletes that came while a Control and an Alt were really held.
+fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, deletes: &mut usize) {
+    if path.len() == LONGEST {
+        return;
+    }
+    let [control, alt, delete] = down;
+    for step in STEPS {
+        let possible = match step {
+            Step::Press(_) | Step::Loss => true,
+            Step::Release(LEFT_CTRL) => control,
+            Step::Release(RIGHT_ALT) => alt,
+            Step::Release(_) => delete,
+            Step::Begin => k.present().is_none(),
+            Step::End => k.present().is_some(),
+        };
+        if !possible {
+            continue;
+        }
+        path.push(step);
+        let (mut k, mut down, mut holder) = (k.clone(), down, holder);
+        match step {
+            Step::Press(usage) | Step::Release(usage) => {
+                let pressed = matches!(step, Step::Press(_));
+                let write = k.write_key(usage, pressed, 0);
+                down = match usage {
+                    LEFT_CTRL => [pressed, alt, delete],
+                    RIGHT_ALT => [control, pressed, delete],
+                    _ => [control, alt, pressed],
+                };
+                if usage == DELETE && control && alt {
+                    *deletes += 1;
+                    assert!(
+                        matches!(write, Write::Chord(_) | Write::ChordKey),
+                        "a Delete with a Control and an Alt held gave {write:?}: {path:?}"
+                    );
+                    assert!(
+                        !pressed || k.present().is_none(),
+                        "a loan outlived the keys: {path:?}"
+                    );
+                } else {
+                    assert!(
+                        !matches!(write, Write::Chord(_)),
+                        "without both keys held, {usage:#x} gave {write:?}: {path:?}"
+                    );
+                }
+            }
+            Step::Loss => k.forget_down(),
+            Step::Begin => {
+                let _ = k.take_notice();
+                if let Some(marked) = k.mark() {
+                    assert!(k.move_mark(marked, || ()), "{path:?}");
+                }
+                holder += 1;
+                assert!(k.begin_loan(holder, false).is_ok(), "{path:?}");
+            }
+            Step::End => {
+                let loan = k.present().map_or(0, |loan| loan.number);
+                assert!(k.end_loan(loan), "{path:?}");
+            }
+        }
+        if let Some(loan) = k.present() {
+            for event in read_all(&mut k, loan.number) {
+                assert!(
+                    event.usage != DELETE || !carries_both(&event),
+                    "a Delete that carries a Control and an Alt was queued: {path:?}"
+                );
+            }
+        }
+        walk(&k, down, holder, path, deletes);
+        path.pop();
+    }
+}
+
+/// Amendment 2 (TASKS item 313): in every sequence of up to [`LONGEST`] presses, releases, losses,
+/// and loans begun and ended, no Delete that comes while a Control and an Alt are held is queued,
+/// and its press leaves nothing lent. No other key, and no Delete without both, is the chord.
+#[test]
+fn no_sequence_queues_a_delete_while_both_are_held() {
+    let mut deletes = 0;
+    walk(
+        &Keyboard::new(),
+        [false; 3],
+        P1,
+        &mut Vec::new(),
+        &mut deletes,
+    );
+    assert!(deletes > 1000, "only {deletes} Deletes were tried");
+}
+
+/// Amendment 2 (TASKS item 313): the chord held for many repeats is one chord. The thread is told
+/// once, so it writes one line, also if a byte is lost meanwhile.
+#[test]
+fn a_chord_held_for_many_repeats_is_told_once() {
+    for lend in [false, true] {
+        let mut k = Kernel::new();
+        let ended = lend.then(|| lent(&mut k, P1));
+        press(&mut k, RIGHT_CTRL);
+        press(&mut k, LEFT_ALT);
+        assert_eq!(press(&mut k, DELETE), Write::Chord(ended));
+        assert_eq!(k.take_notice(), Some(ended.map(|loan| loan.holder)));
+        for repeat in 1..=500 {
+            if repeat == 250 {
+                k.forget_down();
+            }
+            assert_eq!(
+                press(&mut k, DELETE),
+                Write::ChordKey,
+                "repeat {repeat} of the chord's Delete has nothing to say"
+            );
+            assert_eq!(k.take_notice(), None);
+        }
+        assert_eq!(release(&mut k, DELETE), Write::ChordKey);
+    }
+}
+
+/// Amendment 2 (TASKS item 313): Delete was down before the Control and the Alt, so its release is
+/// what ends the loan. Delete is up then, and the next holder gets its next press and release.
+#[test]
+fn after_an_end_by_a_release_a_plain_delete_reaches_the_next_holder() {
     let mut k = Kernel::new();
-    let loan = lent(&mut k, P1);
-    press(&mut k, LEFT_CTRL);
+    let first = lent(&mut k, P1);
+    assert_eq!(press(&mut k, DELETE), Write::Queued);
     press(&mut k, LEFT_ALT);
-    k.forget_down();
+    press(&mut k, RIGHT_CTRL);
+    assert_eq!(release(&mut k, DELETE), Write::Chord(Some(first)));
+    assert_eq!(k.mark(), Some(P1));
+    release(&mut k, RIGHT_CTRL);
+    release(&mut k, LEFT_ALT);
+    thread(&mut k, &mut HashSet::new());
+
+    let second = lent(&mut k, P2).number;
     assert_eq!(
         press(&mut k, DELETE),
         Write::Queued,
-        "no chord: Control and Alt are forgotten"
+        "a plain Delete is the next holder's"
     );
     assert_eq!(release(&mut k, DELETE), Write::Queued);
-    // Pressed again: each is a press to its holder, and the chord is made.
-    assert_eq!(press(&mut k, LEFT_CTRL), Write::Queued);
-    assert_eq!(press(&mut k, LEFT_ALT), Write::Queued);
-    assert_eq!(press(&mut k, DELETE), Write::Chord(Some(loan)));
-
-    let mut k = Kernel::new();
-    press(&mut k, RIGHT_CTRL);
-    press(&mut k, RIGHT_ALT);
-    k.forget_down();
-    assert_eq!(press(&mut k, DELETE), Write::NotLent);
-    assert_eq!(k.take_notice(), None);
+    let kinds: Vec<_> = read_all(&mut k, second)
+        .iter()
+        .map(|e| (e.usage, e.kind, e.modifiers))
+        .collect();
+    assert_eq!(
+        kinds,
+        [(DELETE, Kind::Pressed, 0), (DELETE, Kind::Released, 0)]
+    );
 }
 
 /// T1 (K3): a release the present loan is owed is still queued after the clear, a dropped press's

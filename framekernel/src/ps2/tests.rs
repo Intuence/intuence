@@ -204,21 +204,54 @@ fn pause_is_one_key_and_none_of_its_bytes_is_another() {
         ]
     );
     assert_eq!(d.unknown(), 0);
-    // A make and a break mixed, or another key's bytes, after `E1` are not Pause, and nothing else.
-    for broken in [
-        [0xE1, 0x1D, 0xC5],
-        [0xE1, 0x9D, 0x45],
-        [0xE1, 0x1D, 0x46],
-        [0xE1, 0x1E, 0x45],
+    // A make and a break mixed, or another key's bytes, after `E1` are not Pause. The first byte
+    // that doesn't belong ends the sequence, which is counted, and is read as a key's of its own.
+    let num_lock = (Key::NumLock.usage(), true);
+    let num_lock_up = (Key::NumLock.usage(), false);
+    let scroll_lock = (Key::ScrollLock.usage(), true);
+    for (broken, want) in [
+        ([0xE1, 0x1D, 0xC5], &[num_lock_up][..]),
+        ([0xE1, 0x9D, 0x45], &[num_lock][..]),
+        ([0xE1, 0x1D, 0x46], &[scroll_lock][..]),
+        ([0xE1, 0x1E, 0x45], &[a, num_lock][..]),
     ] {
         let mut d = Decoder::new();
-        assert_eq!(events(&mut d, &broken), [], "{broken:02x?}");
+        assert_eq!(usages(&events(&mut d, &broken)), want, "{broken:02x?}");
         assert_eq!(d.unknown(), 1, "{broken:02x?}");
         assert_eq!(
             usages(&events(&mut d, &[0x1E])),
             [a],
             "{broken:02x?}: ready again"
         );
+    }
+}
+
+/// Pause's six bytes, which a keyboard sends together when the key goes down.
+const PAUSE: [u8; 6] = [0xE1, 0x1D, 0x45, 0xE1, 0x9D, 0xC5];
+
+/// Amendment 2 (TASKS item 313): one byte of Pause is lost, and the press of whichever key comes
+/// next still arrives. A sequence that was broken off is counted once.
+#[test]
+fn after_a_lost_byte_of_pause_the_next_press_arrives() {
+    for lost in 0..PAUSE.len() {
+        for &(usage, make) in BY_USAGE {
+            let mut d = Decoder::new();
+            for (at, &byte) in PAUSE.iter().enumerate() {
+                if at != lost {
+                    let _ = d.feed(byte);
+                }
+            }
+            let found = usages(&events(&mut d, make));
+            assert_eq!(
+                found.last(),
+                Some(&(usage, true)),
+                "byte {lost} of Pause lost: the press {make:02x?} was swallowed"
+            );
+            assert!(d.at_rest(), "byte {lost}, {make:02x?}");
+            // Without its `E1`, the rest of a half is two whole keys, and nothing is broken off.
+            let prefix = PAUSE.get(lost) == Some(&0xE1);
+            assert_eq!(d.unknown(), u32::from(!prefix), "byte {lost}, {make:02x?}");
+        }
     }
 }
 
@@ -269,9 +302,21 @@ fn every_state_comes_to_rest_within_two_bytes() {
     }
 }
 
-/// Any byte stream from the controller decodes consistently: a byte that gives a key event is
-/// never counted and leaves the decoder at rest, any other byte is counted at most once, an event's
-/// usage is one the page names for a key here, and its direction is its last byte's bit 7 (§72).
+/// Whether `byte` breaks Pause off, from the bytes of the key in hand: written a second time, from
+/// Pause's own six bytes.
+fn breaks_pause_off(in_hand: &[u8], byte: u8) -> bool {
+    match in_hand {
+        [0xE1] => byte != 0x1D && byte != 0x9D,
+        [0xE1, 0x1D] => byte != 0x45,
+        [0xE1, 0x9D] => byte != 0xC5,
+        _ => false,
+    }
+}
+
+/// Any byte stream from the controller decodes consistently: a byte that gives a key event leaves
+/// the decoder at rest and isn't counted itself, any other byte is counted at most once, and a byte
+/// that breaks Pause off counts that sequence too. An event's usage is one the page names for a key
+/// here, and its direction is its last byte's bit 7 (§72).
 #[test]
 fn any_scancode_stream_decodes_consistently() {
     use crate::testing::{Rng, mutate};
@@ -290,14 +335,27 @@ fn any_scancode_stream_decodes_consistently() {
             bytes.push(rng.byte());
         }
         let mut d = Decoder::new();
+        let mut in_hand: Vec<u8> = Vec::new();
         for &b in &bytes {
+            let broken = u32::from(breaks_pause_off(&in_hand, b));
+            if b == 0xE0 || b == 0xE1 {
+                in_hand.clear();
+            }
+            in_hand.push(b);
             let before = d.unknown();
             let event = d.feed(b);
+            if d.at_rest() {
+                in_hand.clear();
+            }
             let counted = d.unknown() - before;
+            assert!(
+                counted >= broken,
+                "case {case}: Pause broken off, not counted"
+            );
             match event {
                 Some(e) => {
                     found += 1;
-                    assert_eq!(counted, 0, "case {case}");
+                    assert_eq!(counted, broken, "case {case}");
                     assert!(d.at_rest(), "case {case}");
                     assert_eq!(e.pressed, b & 0x80 == 0, "case {case}");
                     let u = e.key.usage();
@@ -306,7 +364,7 @@ fn any_scancode_stream_decodes_consistently() {
                         "{u:#x}"
                     );
                 }
-                None => assert!(counted <= 1, "case {case}"),
+                None => assert!(counted <= 1 + broken, "case {case}"),
             }
         }
     }

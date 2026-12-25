@@ -223,7 +223,7 @@ const RING3_UNSAFE_FILES: &[(&str, &str)] = &[
     ),
     (
         "tests/kernel/first-frame/src/mapped.rs",
-        "its two mappings: the frame it draws, in an object of its own, as a slice, and the display's memory, which it writes word by word",
+        "the mappings of the two programs that compile it: first-frame's frame, in an object of its own, as a slice; and the display's memory, which first-frame writes word by word, and which typed-keys writes and reads back",
     ),
     (
         "tests/kernel/first-program/src/faults.rs",

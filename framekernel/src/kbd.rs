@@ -3,22 +3,27 @@
 //!
 //! **Who holds what.**
 //! - [`CORE`] is the keyboard's core and the decoder (`keyboard.rs`, `ps2.rs`), under one lock that
-//!   is only ever taken with interrupts off. The interrupt handler, the read, the lender, the
-//!   display's way back and the thread each take it for one short section. They know a loan by its
-//!   number only.
-//! - [`RECORD`] is the thread's record of the present loan: its number, its holder's process and its
-//!   object (I2, P11). The lender writes it in the same section that begins the loan. The thread
-//!   takes it out when its loan ends; a loan that begins before that round takes the ended loan's
-//!   record out itself, and closes and drops it once its locks are released ([`close_record`]). The
-//!   interrupt handler never takes or drops a reference (ADR-0022 I2, Amendment 1). Lock order:
-//!   [`RECORD`], then [`CORE`].
+//!   is only ever taken with interrupts off. The interrupt handler, the read, both lenders, the
+//!   display's way back, a program's end and the thread each take it for one short section. They
+//!   know a loan by its number, and its holder by its process ID.
+//! - [`RECORD`] is the thread's record of the keyboard's present loan: its number and its object
+//!   (I2, P11). The lender writes it in the same section that begins the loan. The thread takes it
+//!   out when its loan ends; a loan that begins before that round takes the ended loan's record out
+//!   itself, and closes and drops it once its locks are released ([`close_record`]). The interrupt
+//!   handler never takes or drops a reference (ADR-0022 I2, Amendment 1). Lock order: [`RECORD`],
+//!   then [`CORE`].
+//!
+//! **The screen's loan is in the core too** (I4, Amendment 2; TASKS item 427), from the first step
+//! of its lender to its end: whose it is, whether the screen has been given, and what ended it
+//! first. So the chord ends the screen's loan whoever has the keyboard, and the keyboard is lent
+//! only to the process that has the screen. The process's own flag is set in the hold in which that
+//! record goes out ([`end_screen`]).
 //!
 //! **The thread** wakes when a key was queued, a chord was pressed or a loan ended. In one section
-//! it moves the chord's mark onto its process through the record (I4), finds the loan that ended,
-//! and sets the present object's `readable` from the queue's state (I1, I7). After the section it
-//! wakes the object's waiters, raises an ended loan's `readable` once and drops its record, takes
-//! the display back from a process the chord escaped from, and says so on the console. It never
-//! prints a key (KB9).
+//! it finds the loan that ended, and sets the present object's `readable` from the queue's state
+//! (I1, I7). After the section it wakes the object's waiters, raises an ended loan's `readable` once
+//! and drops its record, takes the display back from a process the chord escaped from, and says so
+//! on the console. It never prints a key (KB9).
 //!
 //! **The capability** (I1): until VNBF manifests carry capabilities, a process may be lent the
 //! keyboard only if its creator granted it in its limits (`Limits::keyboard`), which only the boot
@@ -36,7 +41,7 @@ use intuence_frame::sync::ports::Source;
 use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::handles::Need;
 use crate::ipc::{Object, note_cross_cpu_wakes};
-use crate::keyboard::{CAPACITY, Event, Keyboard, Read, Refused, Write};
+use crate::keyboard::{CAPACITY, Cause, Event, Keyboard, NotBegun, Read, Refused, Write};
 use crate::port::Ports;
 use crate::process::Process;
 use crate::ps2::Decoder;
@@ -56,7 +61,6 @@ static CORE: SpinLock<Core> = SpinLock::new(Core {
 /// The thread's record of the present loan.
 struct Present {
     loan: u64,
-    holder: ObjectRef<Process>,
     object: ObjectRef<KeyboardObject>,
 }
 
@@ -211,15 +215,6 @@ fn serve() {
         }
         let core = &mut *CORE.lock();
         let notice = core.keyboard.take_notice();
-        if let Some(marked) = core.keyboard.mark() {
-            // The chord ended this record's loan: the record still holds its holder (I4, P11).
-            let flag = record.as_ref().filter(|r| r.holder.id() == marked);
-            let _ = core.keyboard.move_mark(marked, || {
-                if let Some(r) = flag {
-                    r.holder.set_escaped();
-                }
-            });
-        }
         let present = core.keyboard.present().map(|p| p.number);
         let ended = if record.as_ref().is_some_and(|r| Some(r.loan) != present) {
             record.take()
@@ -245,6 +240,8 @@ fn serve() {
     match notice {
         Some(Some(holder)) => {
             crate::display::escaped(holder);
+            // Something else can have ended the loan first with its record still in: then the process has no
+            // mark, and the line is true because the program itself has ended. No other cause leaves a record.
             say(format_args!(
                 "the secure attention key: process {holder}'s loan ended, and it is lent nothing more in this boot"
             ));
@@ -258,9 +255,28 @@ fn serve() {
     }
 }
 
-/// The secure attention keys whose line the thread has written. The holder is told its loan ended before
-/// that line, so a flow that writes after the holder's end waits for this, and the two lines stay whole.
-pub(crate) static ESCAPES_SAID: AtomicU32 = AtomicU32::new(0);
+/// The secure attention keys whose line the thread has written, one for each notice of the core's.
+pub(crate) static ESCAPES_SAID: AtomicU64 = AtomicU64::new(0);
+
+/// How long [`wait_for_lines`] waits, in seconds.
+const LINES_SECONDS: u64 = 10;
+
+/// Waits until the thread has written the secure attention key's lines that were promised when the
+/// core was asked ([`WhatEnded::lines`]). The holder learns that its loan ended before that line is
+/// written, so whoever writes about a loan's end waits here first, and both lines stay whole. If
+/// the thread has not written them after ten seconds, the caller goes on: a line that is written
+/// into another is better than one that is never written.
+#[allow(
+    dead_code,
+    reason = "only the proofs of the typed boot and of the alpha use it"
+)]
+pub(crate) fn wait_for_lines(lines: u64, tsc_hz: u64) {
+    crate::sched::yield_until(
+        || ESCAPES_SAID.load(Ordering::Acquire) >= lines,
+        tsc_hz,
+        LINES_SECONDS,
+    );
+}
 
 fn say(line: core::fmt::Arguments<'_>) {
     let _ = writeln!(
@@ -276,9 +292,7 @@ pub(crate) enum NotLent {
     NoKeyboard,
     /// The process was not granted it (I1).
     NotGranted,
-    /// The process does not hold the display's open loan (KB2).
-    NoDisplay,
-    /// The core refused: escaped, lent already, or out of loan numbers.
+    /// The core refused: escaped, without the screen (KB2), lent already, or out of loan numbers.
     Refused(Refused),
     /// The kernel has no memory for the object, or the process no room for the handle.
     Failed(Error),
@@ -289,9 +303,11 @@ impl core::fmt::Display for NotLent {
         match self {
             Self::NoKeyboard => f.write_str("not supported: no keyboard is up"),
             Self::NotGranted => f.write_str("refused: the process was not granted the keyboard"),
-            Self::NoDisplay => f.write_str("refused: the process does not hold the display"),
             Self::Refused(Refused::Escaped) => {
                 f.write_str("refused: the secure attention key ended its loan in this boot")
+            }
+            Self::Refused(Refused::NoDisplay) => {
+                f.write_str("refused: the process does not hold the display")
             }
             Self::Refused(Refused::Lent) => f.write_str("refused: it is lent already"),
             Self::Refused(Refused::Exhausted) => f.write_str("refused: no loan number is left"),
@@ -300,35 +316,123 @@ impl core::fmt::Display for NotLent {
     }
 }
 
-/// Whether `process` may be lent the display or the keyboard (I4): the display's lender asks too.
-pub(crate) fn may_lend(process: &Process) -> bool {
+/// The first step of the screen's lender (`handover.rs`): `leave` takes the screen from the console,
+/// and the record of loan `loan` to `process` goes into the core, all in one hold of its lock. Only
+/// `display.rs` calls this, [`give_screen`] and [`end_screen`] (the names gate).
+///
+/// # Errors
+///
+/// [`NotBegun`], with nothing changed.
+pub(crate) fn begin_screen<E>(
+    loan: u64,
+    process: &Process,
+    leave: impl FnOnce() -> Result<(), E>,
+) -> Result<(), NotBegun<E>> {
     without_interrupts(|| {
         CORE.lock()
             .keyboard
-            .may_lend(process.id(), process.escaped())
+            .begin_screen(loan, process.id(), process.escaped(), leave)
+    })
+}
+
+/// The last question of the screen's lender: loan `loan`'s record is there, and nothing has ended
+/// it. Then the screen counts as given.
+pub(crate) fn give_screen(loan: u64) -> bool {
+    without_interrupts(|| CORE.lock().keyboard.give_screen(loan))
+}
+
+/// Whether the secure attention key ended a loan of `process`'s in this boot (I4): the record or the
+/// process's own flag says so, both read in one hold of the lock. For the screen's lender, whose loan
+/// was over early. The flag alone would not do: another processor can have closed the loan, and be on
+/// its way to the hold in which the record goes out and the flag is set.
+pub(crate) fn is_escaped(process: &Process) -> bool {
+    without_interrupts(|| {
+        let core = CORE.lock();
+        core.keyboard.is_escaped(process.id(), process.escaped())
+    })
+}
+
+/// Loan `loan` of the screen is over (KB1, I4), before its way back begins. In one hold of the
+/// core's lock its record goes out, the keyboard's loan ends, and its `holder` is flagged if the
+/// secure attention key ended the loan first. `gave_back`: the program closed its handle itself.
+pub(crate) fn end_screen(loan: u64, holder: Option<&Process>, gave_back: bool) {
+    let keys = without_interrupts(|| {
+        CORE.lock().keyboard.end_screen(loan, gave_back, || {
+            if let Some(process) = holder {
+                process.set_escaped();
+            }
+        })
+    });
+    if keys {
+        poke();
+    }
+}
+
+/// The core was told of a program's end ([`tell_of_end`]). `Process::close_out` asks for one, so
+/// that no place where a process's last thread is counted out can leave it out.
+#[must_use = "`Process::close_out` takes it"]
+pub(crate) struct ToldOfEnd(());
+
+/// The last thread of the process `id` has just been counted out (I4). Called in the same section
+/// with interrupts off, so that nothing on this processor comes between the two. If the process has
+/// the screen and nothing ended that loan before, its end did. Only `process.rs` calls it (the names
+/// gate).
+pub(crate) fn tell_of_end(id: u64) -> ToldOfEnd {
+    without_interrupts(|| CORE.lock().keyboard.program_ended(id));
+    ToldOfEnd(())
+}
+
+/// What the core says of a process's loan of the screen ([`what_ended`]).
+#[allow(
+    dead_code,
+    reason = "only the proofs of the typed boot and of the alpha use it"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WhatEnded {
+    /// What ended it first; [`Cause::Running`] while nothing has. Once it says anything else it
+    /// never changes. `None` if the core knows nothing of a loan of this process's: it had none, or
+    /// another loan has ended since.
+    pub cause: Option<Cause>,
+    /// The secure attention key's lines promised so far in this boot, for [`wait_for_lines`]. The
+    /// key can have come after something else had ended the loan, and it writes its line then too.
+    pub lines: u64,
+}
+
+/// What ended the screen's loan of the process `id`, asked in one hold of the lock. For the boot
+/// proofs that judge a program by its end (the names gate).
+#[allow(
+    dead_code,
+    reason = "only the proofs of the typed boot and of the alpha use it"
+)]
+pub(crate) fn what_ended(id: u64) -> WhatEnded {
+    without_interrupts(|| {
+        let keyboard = &CORE.lock().keyboard;
+        WhatEnded {
+            cause: keyboard.cause_of(id),
+            lines: keyboard.notices(),
+        }
     })
 }
 
 /// Lends the keyboard to `process` (I1, I2): a new loan, its object, and a handle in the process's
 /// table with `read` and `wait` alone. Only a process its creator granted the keyboard, and that
-/// holds the display's open loan, is lent it.
+/// has the screen, is lent it. Everything but the grant is asked in the one section in which the
+/// loan begins, so nothing can end the screen's loan between the question and the answer (KB2).
 ///
 /// # Errors
 ///
 /// [`NotLent`].
 pub(crate) fn lend_keyboard(process: &ObjectRef<Process>) -> Result<Handle, NotLent> {
-    if !UP.load(Ordering::Acquire) {
-        return Err(NotLent::NoKeyboard);
-    }
+    // Its creator said so when it made the process, and it never changes.
     if !process.may_hold_keyboard() {
         return Err(NotLent::NotGranted);
     }
-    if crate::display::open_holder() != Some(process.id()) {
-        return Err(NotLent::NoDisplay);
-    }
-    let (loan, replaced) = without_interrupts(|| {
+    let (loan, object, replaced) = without_interrupts(|| {
         let mut record = RECORD.lock();
         let core = &mut *CORE.lock();
+        if !UP.load(Ordering::Acquire) {
+            return Err(NotLent::NoKeyboard);
+        }
         let loan = core
             .keyboard
             .begin_loan(process.id(), process.escaped())
@@ -344,9 +448,9 @@ pub(crate) fn lend_keyboard(process: &ObjectRef<Process>) -> Result<Handle, NotL
             // present) and that the thread has not yet had a round for: it is closed here (U1).
             Ok(object) => Ok((
                 loan.number,
+                object.clone(),
                 record.replace(Present {
                     loan: loan.number,
-                    holder: process.clone(),
                     object,
                 }),
             )),
@@ -359,20 +463,14 @@ pub(crate) fn lend_keyboard(process: &ObjectRef<Process>) -> Result<Handle, NotL
     if let Some(over) = replaced {
         close_record(over);
     }
-    let object = without_interrupts(|| {
-        RECORD
-            .lock()
-            .as_ref()
-            .filter(|r| r.loan == loan)
-            .map(|r| r.object.clone())
-    });
-    let granted = object
-        .ok_or(Error::Canceled)
-        .and_then(|object| process.grant(Object::Keyboard(object), rights::KEYBOARD));
-    granted.map_err(|e| {
-        end(loan);
-        NotLent::Failed(e)
-    })
+    // If the loan has ended since, the handle says so at its first use, as any handle does whose
+    // loan ends.
+    process
+        .grant(Object::Keyboard(object), rights::KEYBOARD)
+        .map_err(|e| {
+            end(loan);
+            NotLent::Failed(e)
+        })
 }
 
 /// Ends loan `loan`, if it is still the present one, and tells the thread.
@@ -385,20 +483,6 @@ fn end(loan: u64) {
 /// A process closed a handle to loan `loan`'s object (I2).
 pub(crate) fn closed(loan: u64) {
     end(loan);
-}
-
-/// The display's loan has closed (KB1): the keyboard's loan ends in the same section, before the
-/// display's way back begins. Called with interrupts off.
-pub(crate) fn display_closed() {
-    let ended = {
-        let core = &mut *CORE.lock();
-        core.keyboard
-            .present()
-            .is_some_and(|loan| core.keyboard.end_loan(loan.number))
-    };
-    if ended {
-        poke();
-    }
 }
 
 /// `keyboard_read`'s core (I1): up to `out.len()` events of the handle's loan, taken under the
@@ -493,11 +577,12 @@ pub(crate) fn up() -> bool {
 }
 
 /// The keyboard is lent to nobody for the rest of the boot: its proof failed (ADR-0013 R2). A
-/// loan that is open ends.
+/// loan that is open ends. In one hold of the lock, as the lender asks and begins in one, so that no
+/// loan can begin after it.
 pub(crate) fn withhold() {
-    UP.store(false, Ordering::Release);
     let ended = without_interrupts(|| {
         let core = &mut *CORE.lock();
+        UP.store(false, Ordering::Release);
         core.keyboard
             .present()
             .is_some_and(|loan| core.keyboard.end_loan(loan.number))
@@ -507,13 +592,13 @@ pub(crate) fn withhold() {
     }
 }
 
-/// No loan is open or recorded, and the mark names no process: as before the first lend, or after a loan
-/// ended without the secure attention key (the coordinating session's ruling on Q12).
+/// No loan is open or recorded, neither the keyboard's nor the screen's, so no mark names a process: as
+/// before the first lend, or after a loan's end (the coordinating session's ruling on Q12).
 pub(crate) fn quiet() -> bool {
     without_interrupts(|| {
         let record = RECORD.lock();
         let core = CORE.lock();
-        record.is_none() && core.keyboard.present().is_none() && core.keyboard.mark().is_none()
+        record.is_none() && core.keyboard.present().is_none() && core.keyboard.screen().is_none()
     })
 }
 

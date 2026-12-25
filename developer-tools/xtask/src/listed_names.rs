@@ -27,8 +27,9 @@
 //!   the item closed. Only `sched.rs`, which defines `finish`, may name it. The kernel's own
 //!   `thread_exit` system call (`syscall.rs`'s method of that name) is not the framework's, and
 //!   is not matched: only `cpu::thread_exit` as a path or in a `use … cpu::{…}` group is.
-//! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen, and those
-//!   that make an object of a verified image, map one, or enter a page of one.
+//! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen or the
+//!   keyboard, or write into the core's record of the screen's loan, and those that make an object of a
+//!   verified image, map one, or enter a page of one.
 //!
 //! It reads tokens (`lex`), so a name in a comment or a string does not count. It is the
 //! source-level form of two rules whose run-time form is the per-call pin; it shows nothing
@@ -143,6 +144,10 @@ struct Identifier {
 /// The file that serves the first touch of a page of a sealed image.
 const SERVES_TOUCHES: &str = "framekernel/src/sealed.rs";
 
+/// The host tests of the core's record of the screen's loan, and those of the screen's hand-over.
+const SCREEN_TESTS: &str = "framekernel/src/keyboard/screen/tests.rs";
+const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
+
 /// The identifiers that only listed kernel files may use.
 ///
 /// - **The display's two** (ADR-0021 G1, G2, G4; TASKS item 239). A program that has the display sees
@@ -154,6 +159,13 @@ const SERVES_TOUCHES: &str = "framekernel/src/sealed.rs";
 ///   against another list of hashes is that proof's alone. `memory_map` asks the Code Integrity Table
 ///   before it maps one, and the first touch compares a page before it is marked right or entered, so
 ///   each of those is one file's.
+/// - **The keyboard's three** (ADR-0022 I1, I2, I5; TASKS item 289): who is lent every key typed, and
+///   who writes a key into its core.
+/// - **The seven of the screen's record** (ADR-0022 I4, Amendment 2; TASKS item 427). The keyboard's core
+///   keeps whose loan of the screen is on and what ended it first, and a process's flag is set from that
+///   alone. So the record goes in and out where the display is lent and taken back, and nowhere else; a
+///   program's end is told where its last thread is counted out; and nobody asks who came first but the
+///   boot proofs that judge a program by it. The host tests of the core stand on the lists too.
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -258,7 +270,7 @@ const IDENTIFIERS: &[Identifier] = &[
             ),
             (
                 "framekernel/src/keyboard_proof/typed.rs",
-                "the typed build's part lends it to a second copy of the program, and asks that it be refused after the secure attention key",
+                "the typed build's part lends it to the copies of the program that it launches, and asks that it be refused after the secure attention key",
             ),
         ],
     },
@@ -300,9 +312,133 @@ const IDENTIFIERS: &[Identifier] = &[
         files: &[
             ("framekernel/src/keyboard.rs", "defines it"),
             ("framekernel/src/keyboard/tests.rs", "the core's host tests"),
+            (SCREEN_TESTS, "the host tests of the screen's record"),
+            (HANDOVER_TESTS, "the host tests of the screen's hand-over"),
             (
                 "framekernel/src/keystroke.rs",
                 "the step from a byte to a key, which only `kbd::from_controller` takes",
+            ),
+        ],
+    },
+    Identifier {
+        name: "begin_screen",
+        does: "puts the record of a loan of the screen into the keyboard's core as the screen leaves the console (ADR-0022 I4)",
+        files: &[
+            (
+                "framekernel/src/display.rs",
+                "the first step of `lend_display`'s hand-over",
+            ),
+            (
+                "framekernel/src/kbd.rs",
+                "takes the core's lock for that step",
+            ),
+            (
+                "framekernel/src/keyboard.rs",
+                "defines the core's part, and lends both for the core's host tests",
+            ),
+            ("framekernel/src/keyboard/tests.rs", "the core's host tests"),
+            (SCREEN_TESTS, "the host tests of the screen's record"),
+            (HANDOVER_TESTS, "the host tests of the screen's hand-over"),
+        ],
+    },
+    Identifier {
+        name: "give_screen",
+        does: "asks the keyboard's core whether anything has ended a loan of the screen, and counts the screen as given if not (ADR-0022 I4)",
+        files: &[
+            (
+                "framekernel/src/display.rs",
+                "the last question of `lend_display`'s hand-over",
+            ),
+            (
+                "framekernel/src/kbd.rs",
+                "takes the core's lock for that question",
+            ),
+            (
+                "framekernel/src/keyboard.rs",
+                "defines the core's part, and lends both for the core's host tests",
+            ),
+            (SCREEN_TESTS, "the host tests of the screen's record"),
+            (HANDOVER_TESTS, "the host tests of the screen's hand-over"),
+        ],
+    },
+    Identifier {
+        name: "end_screen",
+        does: "takes the record of a loan of the screen out of the keyboard's core, and with it ends the keyboard's loan (ADR-0022 I4, KB1)",
+        files: &[
+            (
+                "framekernel/src/display.rs",
+                "the one place where a loan that was open is over, and a hand-over that never opened one",
+            ),
+            (
+                "framekernel/src/kbd.rs",
+                "takes the core's lock for it, and flags the process in the same hold",
+            ),
+            (
+                "framekernel/src/keyboard.rs",
+                "defines the core's part, and lends both for the core's host tests",
+            ),
+            ("framekernel/src/keyboard/tests.rs", "the core's host tests"),
+            (SCREEN_TESTS, "the host tests of the screen's record"),
+            (HANDOVER_TESTS, "the host tests of the screen's hand-over"),
+        ],
+    },
+    Identifier {
+        name: "set_escaped",
+        does: "says for the rest of the boot that a process is lent neither the screen nor the keyboard (ADR-0022 I4)",
+        files: &[
+            ("framekernel/src/process.rs", "defines it"),
+            (
+                "framekernel/src/kbd.rs",
+                "sets it in the hold of the core's lock in which the record with the mark goes out",
+            ),
+        ],
+    },
+    Identifier {
+        name: "tell_of_end",
+        does: "tells the keyboard's core that a process's last thread was counted out (ADR-0022 I4)",
+        files: &[
+            (
+                "framekernel/src/kbd.rs",
+                "defines it, under the core's lock",
+            ),
+            (
+                "framekernel/src/process.rs",
+                "the two places where a last thread is counted out, each in the same section",
+            ),
+        ],
+    },
+    Identifier {
+        name: "program_ended",
+        does: "says in the keyboard's core that a program's end ended its loan of the screen (ADR-0022 I4)",
+        files: &[
+            ("framekernel/src/keyboard.rs", "the core's part"),
+            (
+                "framekernel/src/keyboard/screen.rs",
+                "defines it, in the record",
+            ),
+            (
+                "framekernel/src/kbd.rs",
+                "`tell_of_end`, which alone calls it",
+            ),
+            (SCREEN_TESTS, "the host tests of the screen's record"),
+            (HANDOVER_TESTS, "the host tests of the screen's hand-over"),
+        ],
+    },
+    Identifier {
+        name: "what_ended",
+        does: "says what ended a process's loan of the screen, and whether that was the secure attention key (ADR-0022 I4)",
+        files: &[
+            (
+                "framekernel/src/kbd.rs",
+                "defines it, under the core's lock",
+            ),
+            (
+                "framekernel/src/frame_proof.rs",
+                "the alpha's picture, which the secure attention key can end without a fault",
+            ),
+            (
+                "framekernel/src/keyboard_proof/typed.rs",
+                "the typed build's steps, which compare the answer with what they did",
             ),
         ],
     },

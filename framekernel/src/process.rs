@@ -78,6 +78,7 @@ use intuence_frame::userspace::{ChangeError, UserFrame, UserSpace};
 
 use crate::cpu::{CpuIndex, without_interrupts};
 use crate::ipc::{self, Object};
+use crate::kbd::ToldOfEnd;
 use crate::port::Ports;
 use crate::sched;
 use crate::wait::{KernelThreads, WaitQueue};
@@ -239,6 +240,25 @@ pub(crate) enum Ending {
     /// what its hash says, or a system call of its was to read one. It becomes the event on the
     /// process's exception channel, as a refused call's does.
     Damaged(Damaged),
+}
+
+/// For what judges a program that lost its screen: `None` if it has not ended.
+impl From<Option<Ending>> for crate::picture::End {
+    fn from(ending: Option<Ending>) -> Self {
+        match ending {
+            Some(Ending::Exited(code)) => Self::Exited(code),
+            Some(Ending::Faulted {
+                vector,
+                error,
+                address,
+            }) => Self::Faulted {
+                vector,
+                error,
+                address,
+            },
+            Some(Ending::Refused { .. } | Ending::Damaged(_)) | None => Self::Other,
+        }
+    }
 }
 
 pub(crate) use crate::pin::CallOrigin;
@@ -850,7 +870,9 @@ impl Process {
         self.escaped.load(Ordering::Acquire)
     }
 
-    /// The keyboard's thread moves the chord's mark onto this process (ADR-0022 I4).
+    /// Sets that flag. Called in the hold of the keyboard core's lock in which the record of its loan of
+    /// the screen goes out with the chord's mark in it (ADR-0022 I4; `kbd::end_screen`). So the mark or
+    /// this flag is there at every moment.
     pub(crate) fn set_escaped(&self) {
         self.escaped.store(true, Ordering::Release);
     }
@@ -1017,10 +1039,12 @@ impl Process {
                 None
             };
             life.ended |= finished.is_some();
-            (finished, life.ended && life.unreaped == 0)
+            let done = life.ended && life.unreaped == 0;
+            drop(life);
+            (finished.map(|ending| (ending, self.tell_of_end())), done)
         });
-        if let Some(ending) = finished {
-            self.close_out(ending);
+        if let Some((ending, told)) = finished {
+            self.close_out(ending, told);
         }
         if done {
             self.released();
@@ -1045,17 +1069,27 @@ impl Process {
                 life.latest = Some(ending);
                 let last = life.running == 0;
                 life.ended |= last;
-                last
+                drop(life);
+                last.then(|| self.tell_of_end())
             });
-            if last {
-                self.close_out(ending);
+            if let Some(told) = last {
+                self.close_out(ending, told);
             }
         });
     }
 
+    /// The last thread has just been counted out, and the section that counted it still holds the
+    /// interrupts off: the keyboard's core learns that this program has ended, so that keys which come
+    /// later are not taken for what ended it (ADR-0022 I4). The count's lock is released first, so the two
+    /// locks are never held together.
+    fn tell_of_end(&self) -> ToldOfEnd {
+        crate::kbd::tell_of_end(self.id)
+    }
+
     /// The last thread has ended: its handles close, and the creator's reference to its
-    /// address space goes, so that the threads' own are all that hold it up.
-    fn close_out(&self, ending: Ending) {
+    /// address space goes, so that the threads' own are all that hold it up. `_told`: the keyboard's core
+    /// knows of the end already ([`tell_of_end`](Self::tell_of_end)), before anything of it can be seen.
+    fn close_out(&self, ending: Ending, _told: ToldOfEnd) {
         // An empty table of limit 0 replaces this one, so nothing can be added afterwards
         // and the old table is dropped outside its lock.
         let table = without_interrupts(|| {

@@ -235,6 +235,13 @@ const EXIT_FOLLOWED: &[&str] = &["a wake-up counted an exit or a new thread as a
 const NOT_RESTORED: &[&str] =
     &["a switch restored other than what the thread's last switch-out saved"];
 
+/// The model of the screen's hand-over, and what it reports (`models.rs`; TASKS item 427): a loan that
+/// the secure attention key did not end, and an end by that key that the lender put down to somebody
+/// else.
+const HANDOVER_MODEL: &str = "handover_the_key_ends_the_loan_whenever_it_comes";
+const HANDOVER_STAYED_OPEN: &[&str] = &["the key came and the screen's loan stayed open"];
+const HANDOVER_MISNAMED: &[&str] = &["an end by the key was answered as somebody else's"];
+
 /// The models of a change to a space whose shootdowns may stall (`models.rs`).
 const ROUND_STALLS: &str =
     "a_change_whose_round_stalls_is_still_made_and_frees_only_what_a_flush_covered";
@@ -256,6 +263,11 @@ struct Control {
 const SPIN_LOCK: &str = "framekernel/frame/sync/src/lib.rs";
 const WAIT: &str = "framekernel/frame/sync/src/wait.rs";
 const RUN_QUEUE: &str = "framekernel/src/runqueue.rs";
+/// The order of the screen's hand-over, and the record of its loan (TASKS item 427).
+const HANDOVER: &str = "framekernel/src/handover.rs";
+const SCREEN: &str = "framekernel/src/keyboard/screen.rs";
+/// What the models' crate compiles of the Framekernel library by `#[path]`.
+const FROM_THE_LIBRARY: [&str; 3] = [RUN_QUEUE, HANDOVER, SCREEN];
 const MODELS: &str = "framekernel/frame/sync/src/models.rs";
 /// The models of moving a context between tables (TASKS item 95), the module `models::moves`,
 /// in a file of its own beside `MODELS`. Its models are named `moves::<function>`.
@@ -2583,6 +2595,64 @@ const CONTROLS: &[Control] = &[
             BALANCE_STALE_HINT,
         )],
     },
+    Control {
+        // TASKS item 427: a key that comes between the question and the opening ends nothing, since
+        // the lender has had its answer and the keyboard's thread finds no open loan.
+        name: "handover_the_last_question_before_the_loan_opens",
+        file: HANDOVER,
+        from: "    steps.open();
+    if steps.withheld() {
+        steps.take_back(Early::Withheld);
+        return Err(answer(steps, Stopped::Withheld));
+    }
+    if !steps.give() {
+",
+        to: "    let given = steps.give();
+    steps.open();
+    if steps.withheld() {
+        steps.take_back(Early::Withheld);
+        return Err(answer(steps, Stopped::Withheld));
+    }
+    if !given {
+",
+        models: &[(HANDOVER_MODEL, HANDOVER_STAYED_OPEN)],
+    },
+    Control {
+        // The first draft of TASKS item 427: the keyboard's thread has closed the loan, and has not
+        // yet taken the record out, which sets the flag.
+        name: "handover_the_lender_asks_for_the_flag_alone",
+        file: MODELS,
+        from: "        core.screen.mark() == Some(SCREEN_HOLDER) || self.0.flag.load(Relaxed)
+",
+        to: "        drop(core);
+        self.0.flag.load(Relaxed)
+",
+        models: &[(HANDOVER_MODEL, HANDOVER_MISNAMED)],
+    },
+    Control {
+        // The two answers in two holds of the lock: the record goes out between them.
+        name: "handover_the_flag_is_read_before_the_record",
+        file: MODELS,
+        from: "        let core = self.0.core.lock();
+        core.screen.mark() == Some(SCREEN_HOLDER) || self.0.flag.load(Relaxed)
+",
+        to: "        let flagged = self.0.flag.load(Relaxed);
+        let core = self.0.core.lock();
+        core.screen.mark() == Some(SCREEN_HOLDER) || flagged
+",
+        models: &[(HANDOVER_MODEL, HANDOVER_MISNAMED)],
+    },
+    Control {
+        // The other half of the same rule: between the two, neither the record nor the flag says it.
+        name: "handover_the_flag_is_set_once_the_record_is_out",
+        file: MODELS,
+        from: "        let over = core.screen.end(SCREEN_LOAN, false);
+",
+        to: "        let over = core.screen.end(SCREEN_LOAN, false);
+        drop(core);
+",
+        models: &[(HANDOVER_MODEL, HANDOVER_MISNAMED)],
+    },
 ];
 
 /// The scratch copy's workspace: just the crate under test. The tables `scratch_manifest` adds
@@ -2937,7 +3007,9 @@ fn populate(root: &Path, scratch: &Path, profile: &str) -> Result {
         scratch_manifest(root, profile)?.as_bytes(),
     )?;
     write(Path::new("Cargo.lock"), MODEL_LOCK.as_bytes())?;
-    copy(Path::new(RUN_QUEUE))?;
+    for file in FROM_THE_LIBRARY {
+        copy(Path::new(file))?;
+    }
     let crate_dir = root.join("framekernel/frame/sync");
     let mut files: Vec<PathBuf> = Vec::new();
     collect_files(&crate_dir, &|_| false, &|_| true, &mut files)

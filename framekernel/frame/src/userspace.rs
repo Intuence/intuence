@@ -47,9 +47,7 @@
 
 use alloc::vec::Vec;
 use core::ops::Range;
-#[cfg(intuence_panic_boot)]
-use core::sync::atomic::AtomicBool;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use intuence_abi::Error;
 use intuence_paging::{
@@ -1022,8 +1020,26 @@ pub struct UserSpace {
     /// 3). Changed only under `editor`.
     confirmation: Confirmation,
     /// Where the display's memory was last mapped in this space, or 0 ([`Self::map_display`]). It may
-    /// have been unmapped since. Read and changed only under `editor`.
+    /// have been unmapped since. Changed only under `editor`.
     display_at: AtomicU64,
+    /// How many pages of the display the kernel has taken out of this space since that mapping was made
+    /// ([`Self::take_display`]). Changed only under `editor`.
+    display_taken: AtomicU64,
+    /// A map of the display was refused since it was no longer lent to this space's process
+    /// ([`ChangeError::Withheld`]). Set only under `editor`, and never cleared.
+    display_refused: AtomicBool,
+}
+
+/// What became of the display in one space ([`UserSpace::display`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DisplayPast {
+    /// Where it was last mapped, or 0 if it never was.
+    pub at: u64,
+    /// The pages of that mapping that the kernel has taken out. One that the process unmapped itself is not
+    /// counted.
+    pub taken: u64,
+    /// The process asked to map it when it was no longer lent to it.
+    pub refused: bool,
 }
 
 impl core::fmt::Debug for UserSpace {
@@ -1068,6 +1084,8 @@ impl UserSpace {
             state: SpinLock::new(state),
             confirmation: Confirmation::new(),
             display_at: AtomicU64::new(0),
+            display_taken: AtomicU64::new(0),
+            display_refused: AtomicBool::new(false),
         })
     }
 
@@ -1319,10 +1337,12 @@ impl UserSpace {
         let count = usize::try_from(memory.pages()).map_err(|_| ChangeError::Limit)?;
         let _turn = self.edit_to_map();
         if !held() {
+            self.display_refused.store(true, Ordering::Relaxed);
             return Err(ChangeError::Withheld);
         }
         self.with_state(|s| s.prepare_run(base, end, count))?;
         self.display_at.store(base, Ordering::Relaxed);
+        self.display_taken.store(0, Ordering::Relaxed);
         let mut done = 0;
         while done < memory.pages() {
             let round = (memory.pages() - done).min(CHUNK as u64);
@@ -1480,10 +1500,23 @@ impl UserSpace {
         // It was mapped there by `map_display`, so it is a range this space can have.
         let base = self.display_at.load(Ordering::Relaxed);
         let phys = memory.phys().raw();
-        if self.with_state(|s| s.retire_display(base, phys, pages))? != 0 {
+        let taken = self.with_state(|s| s.retire_display(base, phys, pages))?;
+        if taken != 0 {
             self.confirmation.owe();
+            self.display_taken.fetch_add(taken, Ordering::Relaxed);
         }
         Some(())
+    }
+
+    /// What became of the display in this space: for a boot proof that judges how a program ended. It is
+    /// whole once the display's way back is over ([`take_display`](Self::take_display) answered
+    /// [`Taken::Gone`]) and the caller has seen that.
+    pub fn display(&self) -> DisplayPast {
+        DisplayPast {
+            at: self.display_at.load(Ordering::Relaxed),
+            taken: self.display_taken.load(Ordering::Relaxed),
+            refused: self.display_refused.load(Ordering::Relaxed),
+        }
     }
 
     /// With this space's turn to change: makes good an earlier change some processor did not answer,

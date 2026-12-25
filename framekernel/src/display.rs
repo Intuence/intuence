@@ -10,6 +10,11 @@
 //! may be mapped. Each loan has a number of its own, never used again in a boot, so a handle or a
 //! mapping left from an earlier loan stands for nothing, however late it is used.
 //!
+//! **The keyboard's core knows each loan** from the moment the screen leaves the console until it is
+//! over (ADR-0022 I4, Amendment 2; TASKS item 427), so that the secure attention key ends it whoever has
+//! the keyboard. Its record goes in and out under that core's lock (`kbd.rs`). The order of the
+//! hand-over's steps, and what follows if one fails, is `handover.rs`'s.
+//!
 //! **Taken back without the holder's help** ([`take_back`]): the loan is closed, so no map of it can
 //! succeed from then on (`UserSpace::map_display` asks in the space's own turn); its mapping is taken
 //! out of the holder's space, with the shootdown every unmap has; the console starts the screen again
@@ -54,7 +59,9 @@ use intuence_syscalls::system_kernel::types::DISPLAY_RIGHTS;
 
 use crate::console::{Console, LENDING, Queued};
 use crate::cpu::without_interrupts;
+use crate::handover::{self, Early, Stopped};
 use crate::ipc::Object;
+use crate::keyboard::NotBegun;
 use crate::lending::{Refused, Returning, State};
 use crate::memory_object::{self, MemoryObject};
 use crate::process::Process;
@@ -162,9 +169,31 @@ pub(crate) enum NotLent {
     Drawing,
     /// The process has no room for the handle, or the kernel no memory for the object.
     Failed(Error),
-    /// The secure attention key ended the process's loan in this boot, or its mark has not yet
-    /// moved (ADR-0022 I4).
-    Escaped,
+    /// The loan was over before the process had the screen, and it was not the secure attention key that
+    /// ended it.
+    TakenBack,
+    /// The secure attention key ended this loan, or an earlier one of the process's in this boot
+    /// (ADR-0022 I4).
+    Escaped {
+        /// A step of the hand-over failed by itself too ([`Stopped::Escaped`]).
+        step_failed: bool,
+    },
+}
+
+impl From<Stopped<Refused, Error>> for NotLent {
+    fn from(stopped: Stopped<Refused, Error>) -> Self {
+        match stopped {
+            Stopped::NotBegun(NotBegun::Escaped) => Self::Escaped { step_failed: false },
+            Stopped::NotBegun(NotBegun::Out) => Self::Refused(Refused::Out),
+            Stopped::NotBegun(NotBegun::Console(why)) => Self::Refused(why),
+            Stopped::StillDrawing => Self::Drawing,
+            // This processor is being stopped, or the display's boot proof has failed: it is the console's.
+            Stopped::Seized | Stopped::Withheld => Self::Refused(Refused::Kept),
+            Stopped::TakenBack => Self::TakenBack,
+            Stopped::Failed(why) => Self::Failed(why),
+            Stopped::Escaped { step_failed } => Self::Escaped { step_failed },
+        }
+    }
 }
 
 impl fmt::Display for NotLent {
@@ -180,7 +209,15 @@ impl fmt::Display for NotLent {
             Self::Refused(Refused::NoScreen) => f.write_str("refused: the console gave it up"),
             Self::Drawing => f.write_str("refused: the console was still drawing"),
             Self::Failed(e) => write!(f, "failed: {e:?}"),
-            Self::Escaped => f.write_str("refused: the secure attention key ended its loan"),
+            Self::TakenBack => {
+                f.write_str("refused: its loan was over before the process had the screen")
+            }
+            Self::Escaped { step_failed: false } => {
+                f.write_str("refused: the secure attention key ended its loan")
+            }
+            Self::Escaped { step_failed: true } => f.write_str(
+                "refused: the secure attention key ended its loan, and a step of lending the screen failed by itself",
+            ),
         }
     }
 }
@@ -189,6 +226,10 @@ impl fmt::Display for NotLent {
 /// processor. A section is tens of microseconds, so only a processor that stopped inside one is
 /// ever this late.
 const PATIENCE_SECONDS: u64 = 1;
+
+/// How long a boot proof waits for the console to have the screen again, in seconds, once whoever had it is
+/// done with it. Then it counts as not given back.
+pub(crate) const BACK_SECONDS: u64 = 10;
 
 /// The console has found that it can use the loader's framebuffer, and the kernel takes what of it can
 /// be lent. Called once, by the boot processor.
@@ -206,19 +247,17 @@ pub(crate) fn memory() -> Result<&'static DisplayMemory, NotLent> {
 }
 
 /// Lends the display to `process`: a handle in its table, with the `map` right alone (ADR-0021 G1
-/// (c)). In this order, so that the holder reads nothing anyone left behind (G1 (a)) and nobody else
-/// draws: the screen leaves the console; the console's last section ends; every byte is cleared; the
-/// loan opens; the handle is made. `out` is the caller's console, which says how it may wait.
+/// (c)). In the order of `handover.rs`, so that the holder reads nothing anyone left behind (G1 (a)),
+/// nobody else draws, and the secure attention key ends the loan whenever it comes (ADR-0022 I4): the
+/// screen leaves the console; the console's last section ends; every byte is cleared; the loan opens; the
+/// core is asked whether anything has ended it; the handle is made. `out` is the caller's console, which
+/// says how it may wait.
 ///
 /// # Errors
 ///
 /// [`NotLent`].
 pub(crate) fn lend_display(process: &ObjectRef<Process>, out: &Console) -> Result<Handle, NotLent> {
     let memory = memory()?;
-    // Neither lender lends a process the secure attention key escaped from (ADR-0022 I4).
-    if !crate::kbd::may_lend(process) {
-        return Err(NotLent::Escaped);
-    }
     retry();
     // A process that has ended has none.
     let space = process
@@ -228,57 +267,118 @@ pub(crate) fn lend_display(process: &ObjectRef<Process>, out: &Console) -> Resul
     // Before anything changes: what can fail for want of memory.
     let object = ObjectRef::try_new(MemoryObject::display(memory, loan))
         .map_err(|_| NotLent::Failed(Error::NoMemory))?;
-    LENDING.lend().map_err(NotLent::Refused)?;
-    if !out.leave_screen(crate::time::tsc_hz().saturating_mul(PATIENCE_SECONDS)) {
-        LENDING.give_up();
-        return Err(NotLent::Drawing);
-    }
-    // The fence rule (ADR-0021 Amendment 1): the whole clear reaches the screen before the holder
-    // is given the mapping, so it reads nothing anyone left behind. One fence for the clear, not
-    // one a piece (W3), when the closure returns, on the processor whose write-combining buffers
-    // hold it: the drawing borrows the pin, so the lender stays on its processor from the clear's
-    // first word to the fence, though it may be switched out between pieces.
-    let mut here = crate::sched::pin();
-    memory.drawing_while(&mut here, |drawing| {
-        for first in (0..memory.words()).step_by(PIECE) {
-            drawing.clear(first, PIECE);
-            out.pause();
-        }
-    });
-    drop(here);
-    if !LENDING.lent() {
-        // A report that ends the kernel took the screen: this processor is being stopped.
-        return Err(NotLent::Refused(Refused::Kept));
-    }
-    let holder = Holder {
+    let mut steps = HandOver {
+        memory,
         loan,
-        process: process.clone(),
+        process,
         space,
+        object,
+        out,
     };
-    without_interrupts(|| *HOLDER.lock() = Some(holder));
-    OPEN.store(loan.0, Ordering::SeqCst);
-    if WITHHELD.load(Ordering::SeqCst) {
-        // Since this hand-over began, when there was no loan yet to take back.
-        if let Some(back) = take_back(loan, "was to have it, and it is lent to nobody now") {
+    handover::hand_over(&mut steps).map_err(NotLent::from)
+}
+
+/// One hand-over: the kernel's steps of [`handover::hand_over`].
+struct HandOver<'a> {
+    memory: &'static DisplayMemory,
+    loan: Loan,
+    process: &'a ObjectRef<Process>,
+    space: ObjectRef<UserSpace>,
+    object: ObjectRef<MemoryObject>,
+    out: &'a Console,
+}
+
+impl handover::Steps for HandOver<'_> {
+    type Handle = Handle;
+    type Refused = Refused;
+    type Failed = Error;
+
+    fn begin(&mut self) -> Result<(), NotBegun<Refused>> {
+        crate::kbd::begin_screen(self.loan.0, self.process, || LENDING.lend())
+    }
+
+    fn stop_drawing(&mut self) -> bool {
+        self.out
+            .leave_screen(crate::time::tsc_hz().saturating_mul(PATIENCE_SECONDS))
+    }
+
+    /// The fence rule (ADR-0021 Amendment 1): the whole clear reaches the screen before the holder is
+    /// given the mapping, so it reads nothing anyone left behind. One fence for the clear, not one a piece
+    /// (W3), when the closure returns, on the processor whose write-combining buffers hold it: the drawing
+    /// borrows the pin, so the lender stays on its processor from the clear's first word to the fence,
+    /// though it may be switched out between pieces.
+    fn clear(&mut self) {
+        let (memory, out) = (self.memory, self.out);
+        let mut here = crate::sched::pin();
+        memory.drawing_while(&mut here, |drawing| {
+            for first in (0..memory.words()).step_by(PIECE) {
+                drawing.clear(first, PIECE);
+                out.pause();
+            }
+        });
+    }
+
+    fn say_lent(&mut self) -> bool {
+        LENDING.lent()
+    }
+
+    fn write_holder(&mut self) {
+        let holder = Holder {
+            loan: self.loan,
+            process: self.process.clone(),
+            space: self.space.clone(),
+        };
+        without_interrupts(|| *HOLDER.lock() = Some(holder));
+    }
+
+    fn open(&mut self) {
+        OPEN.store(self.loan.0, Ordering::SeqCst);
+    }
+
+    fn withheld(&mut self) -> bool {
+        WITHHELD.load(Ordering::SeqCst)
+    }
+
+    fn give(&mut self) -> bool {
+        crate::kbd::give_screen(self.loan.0)
+    }
+
+    /// A process that has ended, or is ending, takes no handle: its table was closed. If it takes this one,
+    /// its table was open after the loan was, so its end finds the loan ([`ended`]).
+    fn grant(&mut self) -> Result<Handle, Error> {
+        self.process
+            .grant(Object::Memory(self.object.clone()), DISPLAY_RIGHTS.bits())
+    }
+
+    fn end_record(&mut self) {
+        crate::kbd::end_screen(self.loan.0, Some(self.process), false);
+    }
+
+    fn console_goes_on(&mut self) {
+        LENDING.give_up();
+    }
+
+    fn take_back(&mut self, why: Early) {
+        let did = match why {
+            Early::Withheld => "was to have it, and it is lent to nobody now",
+            Early::Over => "was to have it, and its loan was over first",
+            Early::NoHandle => "could not be given the handle",
+        };
+        if let Some(back) = take_back(self.loan, did) {
             back.show();
         }
-        return Err(NotLent::Refused(Refused::Kept));
     }
-    // A process that has ended, or is ending, takes no handle: its table was closed. If it takes
-    // this one, its table was open after the loan was, so its end finds the loan ([`ended`]).
-    process
-        .grant(Object::Memory(object), DISPLAY_RIGHTS.bits())
-        .map_err(|e| {
-            if let Some(back) = take_back(loan, "could not be given the handle") {
-                back.show();
-            }
-            NotLent::Failed(e)
-        })
+
+    fn escaped(&mut self) -> bool {
+        crate::kbd::is_escaped(self.process)
+    }
 }
 
 /// The process closed a handle to `object`: if that was its display handle, the screen goes back.
+/// `ipc::handle_close` alone calls this, for the handle a program closes itself: neither a program's end
+/// nor a launch that failed does. So the core may take it for the program's own doing.
 pub(crate) fn closed(loan: Loan) {
-    if let Some(back) = take_back(loan, "closed its handle") {
+    if let Some(back) = bring_back(loan, "closed its handle", true) {
         back.show();
     }
 }
@@ -307,16 +407,9 @@ pub(crate) fn recall() -> bool {
         .is_some()
 }
 
-/// The process that holds the display's open loan, if one is open: the only process the keyboard
-/// may be lent to (ADR-0022 KB2).
-pub(crate) fn open_holder() -> Option<u64> {
-    held()
-        .filter(|&(loan, _)| loan.is_open())
-        .map(|(_, holder)| holder)
-}
-
-/// The secure attention key ended process `id`'s keyboard loan (ADR-0022 I4): the display goes
-/// back too, if that process holds it.
+/// The secure attention key ended a loan of process `id`'s (ADR-0022 I4): the display goes back, if that
+/// process holds it. One that a lender is still handing over is held by nobody yet, and that lender
+/// finds what the key did.
 pub(crate) fn escaped(id: u64) {
     if let Some(back) = held()
         .filter(|&(_, holder)| holder == id)
@@ -335,16 +428,27 @@ fn held() -> Option<(Loan, u64)> {
 /// screen, or the kernel has said what that waits for and goes on with it where it reaps ([`retry`]).
 /// `None` if it is not out on this loan, or another caller took it back.
 fn take_back(loan: Loan, did: &'static str) -> Option<Shown> {
+    bring_back(loan, did, false)
+}
+
+/// As [`take_back`]. `gave_back`: the holder closed its handle itself, which the core keeps as what ended
+/// the loan, if nothing came before it.
+fn bring_back(loan: Loan, did: &'static str, gave_back: bool) -> Option<Shown> {
     let process = without_interrupts(|| {
         if !loan.close() {
             return None;
         }
-        // The keys follow the display, in this same section, before its way back (ADR-0022 KB1).
-        crate::kbd::display_closed();
         // Only this caller comes here for this loan, and no other is made before the console has the
-        // screen. The step is refused only once a report that ends the kernel has the screen.
+        // screen.
+        let holder = HOLDER.lock().take();
+        // In this same section, before the way back: the loan's record goes out of the keyboard's core, the
+        // keys follow the display (ADR-0022 KB1), and a process that the secure attention key escaped from
+        // gets its flag (I4). The record goes out also without a holder's entry, but then nobody gets the
+        // flag. That can't happen: the entry is written before the loan opens, and only an open one is closed.
+        crate::kbd::end_screen(loan.0, holder.as_ref().map(|h| &*h.process), gave_back);
+        // This step is refused only once a report that ends the kernel has the screen.
         let _ = LENDING.take_back();
-        let holder = HOLDER.lock().take()?;
+        let holder = holder?;
         let process = holder.process.id();
         *BACK.lock() = Some(Back {
             holder,

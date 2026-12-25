@@ -610,6 +610,14 @@ mod tests {
         }
         let names: std::collections::BTreeSet<_> = Proof::ALL.iter().map(|p| p.name()).collect();
         assert_eq!(names.len(), Proof::ALL.len(), "two proofs share a name");
+        // ADR-0022 I4 (TASKS item 427): the two checks that lend the screen without the keyboard come before the
+        // keyboard starts, so no secure attention key can end one of their loans.
+        for lends in [Proof::Display, Proof::FirstFrame] {
+            assert!(
+                (lends as usize) < Proof::I8042 as usize,
+                "{lends:?} lends the screen once the keyboard is up"
+            );
+        }
     }
 
     #[test]

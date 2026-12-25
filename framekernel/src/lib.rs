@@ -57,6 +57,7 @@
 //! - [`glob`]: glob pattern matching (`*`, `?`, `[...]`, escapes) for names and paths;
 //! - [`gpt`]: GUID Partition Table validation (both copies, CRC-32) and partitions;
 //! - [`handles`]: per-process handle tables with rights (ADR-0005 P1–P2);
+//! - [`handover`]: the order of the steps in which the screen is handed to a program (ADR-0022 I4);
 //! - [`hashmap`]: a string-keyed open-addressing hash map (FNV-1a) for name tables;
 //! - [`heap`]: kernel heap bookkeeping (slabs and frame runs), addresses only;
 //! - [`hpet`]: the ACPI HPET table and main-counter arithmetic;
@@ -90,6 +91,7 @@
 //!   shared with the loader);
 //! - [`pci`]: the MCFG, ECAM addressing, configuration headers, enumeration and BAR
 //!   sizing over an abstract configuration space;
+//! - [`picture`]: what the picture came to that the alpha shows after its checks (ADR-0022 I4);
 //! - [`ps2`]: PS/2 set-1 scancode decoding into keyboard-page usages (the US layout is
 //!   `intuence-keys`, above the kernel; ADR-0022 I3);
 //! - [`quota`]: count quotas a process's creator sets (ADR-0005 P11);
@@ -160,6 +162,7 @@ pub mod font;
 pub mod glob;
 pub mod gpt;
 pub mod handles;
+pub mod handover;
 pub mod hashmap;
 pub mod hpet;
 pub mod initramfs;
@@ -175,6 +178,7 @@ pub mod mapping;
 pub mod net;
 pub mod numa;
 pub mod nvme;
+pub mod picture;
 pub mod pin;
 pub mod program;
 pub use intuence_frame::{

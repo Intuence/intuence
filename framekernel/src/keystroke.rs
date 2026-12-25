@@ -6,10 +6,14 @@
 //! **The resynchronisation (T1).** A prefix byte, `E0` or `E1`, that arrives while the decoder
 //! holds part of a key means a byte between keys was lost. It may have been a break, so the record
 //! of every key down is forgotten before the byte is fed ([`Keyboard::forget_down`]): a key whose
-//! break was lost does not stay down, and Control or Alt left down that way cannot make the
-//! secure attention key's chord with a later Delete. Not a trigger: a byte that names no key, such
-//! as the bytes some keyboards send around the grey keys under Num Lock (`E0 2A`), since those
-//! come between the presses of the chord itself.
+//! break was lost does not stay down. Not a trigger: a byte that names no key, such as the bytes
+//! some keyboards send around the grey keys under Num Lock (`E0 2A`), and a byte that breaks Pause
+//! off without being a prefix: if one byte was lost there, it was Pause's own.
+//!
+//! **The secure attention key after a loss** (Amendment 2; TASKS item 313). The chord's filter has
+//! a record of its own, which no loss touches. So after any one lost byte the next Control, Alt and
+//! Delete end the loan. The other side of that is accepted by name (KB13): a Control or an Alt
+//! whose break was lost still counts there, and Delete with the other one alone can end a loan.
 //!
 //! **Limits, not built.** The controller's error bits (T2) need a published description of its
 //! status register, and none was found that the project may use: the second port stays disabled,

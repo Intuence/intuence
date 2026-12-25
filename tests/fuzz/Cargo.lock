@@ -199,6 +199,9 @@ version = "0.0.0"
 [[package]]
 name = "intuence-typography"
 version = "0.0.0"
+dependencies = [
+ "intuence-font",
+]
 
 [[package]]
 name = "intuence-version"

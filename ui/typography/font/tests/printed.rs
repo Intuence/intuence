@@ -45,6 +45,9 @@ fn what_tells_a_letter_prints_its_name_alone() {
     for spot in &room[..4] {
         prints_as(spot, "Spot");
     }
+    // Whether one is empty can be asked, though it is not printed.
+    assert!(room[..4].iter().all(|spot| *spot != Spot::EMPTY));
+    assert!(room[4..].iter().all(|spot| *spot == Spot::EMPTY));
 }
 
 /// What a font is says nothing of a text. A flaw says at most that some letter has it, and not

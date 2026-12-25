@@ -81,6 +81,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
             return None;
         }
         words.fill(0);
+        lines.fill(L::default());
         Some(Self {
             named_by,
             help,
@@ -173,6 +174,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         self.size = size;
         self.line_height = engine.line_height(size);
         self.rows = self.inside.height.fits(self.line_height);
+        self.forget_lines(0, self.count);
         self.count = 0;
         self.lay_out(engine, 0);
         self.redraw();
@@ -189,6 +191,14 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         match self.drawn {
             Drawn::Nothing => true,
             Drawn::Lines { changed, .. } => changed != usize::MAX,
+        }
+    }
+
+    /// Wipes the records of the lines from `first` up to `end`. How long the lines of a text were
+    /// can tell what was in it, so nothing of a line that is gone stays in the memory.
+    fn forget_lines(&mut self, first: usize, end: usize) {
+        if let Some(gone) = self.lines.get_mut(first..end) {
+            gone.fill(L::default());
         }
     }
 
@@ -224,6 +234,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
             },
         );
         self.count = next;
+        self.forget_lines(next, old_count);
         let position = self.cursor();
         self.caret = engine.find(
             Text::typed_in_lines(words_of(self.words, self.length)),
@@ -410,9 +421,51 @@ mod tests {
                 let text = Text::typed_in_lines(&plain);
                 engine.lay_out(text, 0, size, length, &mut |line| whole.push(line));
                 assert_eq!(field.lines[..field.count], whole);
+                // No record of a line that is gone stays behind.
+                assert!(holds_no_more(&field));
             }
             assert!((1_000..49_000).contains(&refused), "{refused}");
         }
+    }
+
+    fn holds_no_more(field: &Field<'_, Line>) -> bool {
+        let rest = &field.lines[field.count..];
+        rest.iter().all(|line| *line == Line::default())
+    }
+
+    /// In a longer box the same words have fewer lines. And whoever gives the memory may have used
+    /// it before.
+    #[test]
+    fn a_new_box_and_a_new_field_leave_no_old_line() {
+        let mut engine = Toy::new(Script::Plain);
+        let mut used = Vec::new();
+        let text = Text::typed_in_lines("tan\nsun\ntan sun");
+        let (size, narrow) = (Length::units(16), Length::units(16 + 40));
+        engine.lay_out(text, 0, size, narrow, &mut |line| used.push(line));
+        let last = used.last().expect("a line").clone();
+        assert!(last != Line::default());
+        let (mut words, mut lines) = ([0xFF; 12], vec![last; 13]);
+        let memory = FieldMemory {
+            words: &mut words,
+            lines: &mut lines,
+        };
+        let mut field = Field::new(0, None, memory, Toy::MOST_BYTES).unwrap();
+        assert!(holds_no_more(&field));
+        let mut counts = Vec::new();
+        for length in [narrow, Length::units(16 + 200)] {
+            let place = Place {
+                length,
+                height: Length::units(16 + 24 * 3),
+                ..Place::default()
+            };
+            assert!(field.arrange(&mut engine, place, size));
+            if field.words().is_empty() {
+                field.replace(&mut engine, 0, 0, "tan sun tan").unwrap();
+            }
+            counts.push(field.count);
+            assert!(holds_no_more(&field));
+        }
+        assert_eq!(counts, [3, 1]);
     }
 
     #[test]

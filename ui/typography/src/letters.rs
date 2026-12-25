@@ -103,6 +103,16 @@ impl Past {
     }
 }
 
+/// One letter: its bytes `start..end`, and what the layout asks of its characters.
+#[derive(Clone, Copy)]
+pub(crate) struct Letter {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) first: Placed,
+    /// How many characters it has.
+    pub(crate) count: usize,
+}
+
 /// The letters of a text, each as its range of bytes. See [`letters`].
 #[derive(Clone)]
 pub struct Letters<'a> {
@@ -133,27 +143,37 @@ impl<'a> Letters<'a> {
         let placed = self.characters.next()?;
         Some((placed, letter_value(placed.character)))
     }
-}
 
-impl Iterator for Letters<'_> {
-    type Item = Range<usize>;
-
-    fn next(&mut self) -> Option<Range<usize>> {
+    pub(crate) fn next_letter(&mut self) -> Option<Letter> {
         let (first, value) = match self.held.take() {
             Some(held) => held,
             None => self.read()?,
         };
         self.past.take(value);
-        let mut end = first.end;
+        let mut letter = Letter {
+            start: first.start,
+            end: first.end,
+            first,
+            count: 1,
+        };
         while let Some((placed, value)) = self.read() {
             if !self.past.joins(value) {
                 self.held = Some((placed, value));
                 break;
             }
             self.past.take(value);
-            end = placed.end;
+            letter.end = placed.end;
+            letter.count = letter.count.saturating_add(1);
         }
-        Some(first.start..end)
+        Some(letter)
+    }
+}
+
+impl Iterator for Letters<'_> {
+    type Item = Range<usize>;
+
+    fn next(&mut self) -> Option<Range<usize>> {
+        self.next_letter().map(|letter| letter.start..letter.end)
     }
 }
 

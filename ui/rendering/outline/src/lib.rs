@@ -122,7 +122,7 @@ pub struct Point {
 prints_its_name_alone!(Point);
 
 /// Room for one place where the outline crosses one of the lines. See [`room`].
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub struct Crossing {
     x: i32,

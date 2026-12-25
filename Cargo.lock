@@ -236,6 +236,10 @@ dependencies = [
 [[package]]
 name = "intuence-typography"
 version = "0.0.0"
+dependencies = [
+ "intuence-font",
+ "made-fonts",
+]
 
 [[package]]
 name = "intuence-version"

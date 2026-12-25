@@ -1,6 +1,6 @@
 [package]
 name = "intuence-typography"
-description = "Intuence UI's text engine: letters as a reader sees them, and where a line may break (no_std, no alloc, safe; ADR-0024)"
+description = "Intuence UI's text engine: letters as a reader sees them, where a line may break, and the layout (no_std, no alloc, safe; ADR-0024)"
 edition.workspace = true
 # Unicode's data stands in the written tables (`src/tables/`), under Unicode's own licence.
 license = "(MIT OR Apache-2.0) AND Unicode-3.0"
@@ -13,6 +13,10 @@ publish.workspace = true
 count-work = []
 
 [dependencies]
+intuence-font = { path = "font" }
+
+[dev-dependencies]
+made-fonts = { path = "../../tests/made-fonts" }
 
 [lints]
 workspace = true

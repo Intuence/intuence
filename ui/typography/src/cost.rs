@@ -21,7 +21,8 @@ pub fn characters_read() -> usize {
     CHARACTERS.load(Ordering::Relaxed)
 }
 
-/// How often the calls have looked a character up in one of the two tables.
+/// How often the calls have looked a character up in the table for letters or the one for lines.
+/// The list of hidden characters isn't counted: it is asked once for each character that is read.
 #[must_use]
 pub fn look_ups() -> usize {
     LOOK_UPS.load(Ordering::Relaxed)

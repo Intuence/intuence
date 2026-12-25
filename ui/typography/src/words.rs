@@ -2,6 +2,7 @@
 //! (ADR-0024 T3 (d)).
 
 use core::fmt;
+use core::ops::Range;
 
 use crate::tables::is_hidden;
 
@@ -84,15 +85,24 @@ impl<'t> Words<'t> {
     pub(crate) const fn kind(self) -> Kind {
         self.kind
     }
+
+    /// The part of the text at `range`, of the same kind. The caller cuts at the edges of letters
+    /// alone, so each character is the same one in the part.
+    pub(crate) fn part(self, range: Range<usize>) -> Self {
+        Self {
+            bytes: self.bytes.get(range).unwrap_or(&[]),
+            kind: self.kind,
+        }
+    }
 }
 
 impl Kind {
-    /// The character that the rules get in place of `character`: U+FFFD if a sign stands there, as
-    /// for bytes that are not UTF-8.
+    /// Whether a sign stands for `character`. The rules get U+FFFD in its place then, as for bytes
+    /// that are not UTF-8.
     ///
     /// Whether it is hidden is asked first, of every character. So a line feed costs what any other
     /// character does (T9).
-    pub(crate) fn shown(self, character: char) -> char {
+    pub(crate) fn has_a_sign(self, character: char) -> bool {
         let hidden = is_hidden(character);
         let keeps_its_power = match self {
             Self::OneLine => false,
@@ -100,11 +110,7 @@ impl Kind {
             #[cfg(test)]
             Self::NoSigns => true,
         };
-        if hidden && !keeps_its_power {
-            char::REPLACEMENT_CHARACTER
-        } else {
-            character
-        }
+        hidden && !keeps_its_power
     }
 }
 

@@ -6,9 +6,9 @@
 - **Architecture decision:** ADR-0024 T1, T4 step 9, and T9 with its note of 2026-12-23.
 - **Source dependencies:** none.
 - **Toolchain requirements:** Rust 1.100.1, edition 2024; the host and `x86_64-unknown-none`; `no_std` outside its tests.
-- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 9; drafts 7 and 9 didn't change this crate. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests and controls, draft 6's difference, and every difference from draft 7 to draft 9. Both sessions also read the later change of what is printed, with its tests and its list of types. No person has reviewed it.
+- **Code review:** the Chief Security Architect session's, one AI review, by reading: draft 1's `src` files whole, their tests in part, and then each difference up to draft 9; drafts 7 and 9 didn't change this crate. The coordinating session's, another AI review by reading: draft 1's difference, drafts 3 to 5 with their tests and controls, draft 6's difference, and every difference from draft 7 to draft 9. Both sessions also read the later change of what is printed, with its tests and its list of types. The change for comparing two places and for the longest line: the Chief Security Architect session read the whole of it, with the two entries, and ran none of it; the coordinating session read it whole, with the entries, the script of its turn and what changed in the tools. No person has reviewed it.
 - **Licensing status:** MIT OR Apache-2.0, new code.
-- **Test evidence:** 20 host tests, four of them in `tests/printed.rs`, with 64 controls, two Kani proofs, and the fuzz target `outline`.
+- **Test evidence:** 20 host tests, four of them in `tests/printed.rs`, with 65 controls, two Kani proofs, and the fuzz target `outline`.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none. No renderer's code was opened.
 
@@ -26,7 +26,7 @@ What the crate asks for outside itself is looked at as `intuence-font`'s entry o
 
 **What is printed of a letter.** `intuence-font`'s entry of TASKS item 442 says why eleven public types of the two crates now print their name alone, and who found and asked for what. Four of them are here: `Point`, `Crossing`, `Filler` and `Scale`. `Stop`, the fifth public type, prints as before. It says that some letter has this fault, and not which one. The four tests in `tests/printed.rs` are of the same kind as the reader's: what prints its name alone, what is still printed, that a new public type fails until somebody has judged it, and that `Stop` has no room for a number (1 byte). The mask itself is a plain row of the caller's bytes, and prints as one.
 
-**Room for a crossing, with nothing in it yet.** `Crossing::EMPTY` is all zeros, so that a program's static of crossings takes no room in its file. `intuence-font`'s entry of TASKS item 442 says how that was looked at, and what the look doesn't show. A static of empty crossings had no byte in this library's own object file either.
+**Room for a crossing, with nothing in it yet.** `Crossing::EMPTY` is all zeros, so that a program's static of crossings takes no room in its file. `intuence-font`'s entry of TASKS item 442 says how that was looked at, and what the look doesn't show. A static of empty crossings had no byte in this library's own object file either. Two values of `Crossing` can also be compared, so that a test outside the crate can see whether a place is empty. The same entry says what for.
 
 **What ran** for draft 9, in the turn that `intuence-font`'s entry of TASKS item 442 names:
 - **The tests:** all 16 passed, and each passed alone on the unchanged copy.
@@ -40,3 +40,9 @@ What the crate asks for outside itself is looked at as `intuence-font`'s entry o
 - **The controls:** each of the 64 was caught by the test named for it, with the words named for it. 7 are new: 4 put a derived `Debug` back, one hides why a drawing stopped, one adds a public type, and one puts a number into `Stop`.
 - **For `x86_64-unknown-none`:** the library was built and its object file read, as above.
 - **Not in this turn:** the proofs and the fuzz target. Their runs above are from before this change.
+
+**What ran for the change that lets two places be compared,** in the turn of 17:05 UTC that the same entry names:
+- **The tests:** all 20 passed. Each also passed alone on the unchanged copy.
+- **The controls:** each of the 65 was caught by the test named for it, with the words named for it. One is new: a line's last crossing that counts as empty.
+- **For `x86_64-unknown-none`:** the library was built and its object file read, as above. The second build also asks whether a crossing is empty, and the look found no other name.
+- **Not in this turn:** the proofs and the fuzz target.

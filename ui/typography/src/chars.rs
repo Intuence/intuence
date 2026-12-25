@@ -12,6 +12,10 @@ pub(crate) struct Placed {
     pub(crate) start: usize,
     pub(crate) end: usize,
     pub(crate) character: char,
+    /// The text has a hidden character here, and a sign is shown. The rules don't ask: to them it
+    /// is the same U+FFFD that a text can hold itself, and that stands for bytes that are not
+    /// UTF-8. Those two are shown as any other character is.
+    pub(crate) sign: bool,
 }
 
 /// Its name alone: somebody may have typed the character (ADR-0024, its threats). So whatever holds
@@ -87,6 +91,8 @@ impl Characters<'_> {
             }
         };
         let taken = good.len().saturating_add(self.bad);
+        #[cfg(test)]
+        reads::looked_at(taken);
         self.rest = self.rest.get(taken..).unwrap_or(&[]);
         self.good = good.chars();
         Some(())
@@ -100,10 +106,16 @@ impl Characters<'_> {
         let start = self.place;
         // A text's length fits, so its places do.
         self.place = start.saturating_add(length);
+        let sign = self.kind.has_a_sign(character);
         Placed {
             start,
             end: self.place,
-            character: self.kind.shown(character),
+            character: if sign {
+                char::REPLACEMENT_CHARACTER
+            } else {
+                character
+            },
+            sign,
         }
     }
 }
@@ -128,16 +140,31 @@ impl Iterator for Characters<'_> {
 /// Counts the characters that are read, for the tests of what a text costs. A rule that looked back
 /// over the text would read them again, and it would show here. The count of the look-ups in the
 /// tables would not show it.
+///
+/// It counts the bytes that were looked at as well. A call that began again and again inside a text
+/// would read few characters each time, but look at all the bytes after them.
 #[cfg(test)]
 pub(crate) mod reads {
     use std::cell::Cell;
 
     thread_local! {
         static READS: Cell<usize> = const { Cell::new(0) };
+        static BYTES: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(super) fn one() {
         READS.set(READS.get() + 1);
+    }
+
+    pub(super) fn looked_at(bytes: usize) {
+        BYTES.set(BYTES.get() + bytes);
+    }
+
+    /// The characters that `work` reads, and the bytes that it looks at.
+    pub(crate) fn during(work: impl FnOnce()) -> (usize, usize) {
+        let before = (READS.get(), BYTES.get());
+        work();
+        (READS.get() - before.0, BYTES.get() - before.1)
     }
 
     /// Texts that tempt a rule to look back: a name, how the text begins, and the piece that comes

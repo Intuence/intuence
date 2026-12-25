@@ -1,8 +1,8 @@
-//! The text engine of Intuence UI (CLAUDE.md §51; ADR-0024). Two of its steps so far (T4): letters
-//! as a reader sees them, and the places where a line may or must end. Both treat hidden characters
-//! with care (T3 (d)).
+//! The text engine of Intuence UI (CLAUDE.md §51; ADR-0024). Three of its steps so far (T4):
+//! letters as a reader sees them, the places where a line may or must end, and the layout, which
+//! says where each letter stands ([`Layout`]). All three treat hidden characters with care (T3 (d)).
 //!
-//! It implements two algorithms of the Unicode® Standard, version 18.0.0, on that version's data:
+//! The first two are algorithms of the Unicode® Standard, version 18.0.0, on that version's data:
 //!
 //! - **Letters:** the extended grapheme clusters of UAX #29, revision 49, with no change.
 //! - **Line breaks:** UAX #14, revision 57. One thing differs, and conformance asks that it be
@@ -22,9 +22,10 @@
 //! and one inside a letter, or inside a character's bytes, belongs to that letter. Every place that
 //! a call gives back is the edge of a letter.
 //!
-//! **What a text can cost is fixed by its length** (T9). A call takes at most [`MAX_BYTES`], and
-//! none reads a character more than twice. What it keeps in mind has a fixed size. No clock decides
-//! anything.
+//! **What a text can cost is fixed by its length** (T9). A call takes at most [`MAX_BYTES`]. Those
+//! on letters and line breaks read no character more than twice, and those of the layout none more
+//! than six times. What a call keeps in mind has a fixed size, but for the layout's places, for
+//! which the program gives the memory ([`Room`]). No clock decides anything.
 //!
 //! **No rule looks back over the text.** Many rules ask about the text before a place: accents,
 //! joined emoji, pairs of flags, spaces after a bracket. Each such question has a field in one of
@@ -32,15 +33,15 @@
 //! say which field answers which rule. A new rule gets a field there as well. If it walked back
 //! instead, 1,000 accents on one letter would cost 500,000 steps, and not 1,000.
 //!
-//! **Not here yet:** the layout, which draws the signs, and the joiners that Hindi and Telugu use
-//! inside words. Until the first font for either language comes, each joiner is a sign.
+//! **Not here yet:** drawing, and the joiners that Hindi and Telugu use inside words. Until the
+//! first font for either language comes, each joiner is a sign.
 //!
 //! **Nothing of a text can be printed for debugging** (ADR-0024, its threats), since somebody may
 //! have typed it. A type that could tell what is in one prints its name and no more.
 //!
-//! A plain library: no SDK interface, no `alloc`, no `unsafe`, no dependency, no global state, and
-//! nothing here depends on the kernel. (Its feature `count-work` adds two counters for a fuzz
-//! target. A release refuses it.)
+//! A plain library: no SDK interface, no `alloc`, no `unsafe`, no global state, and nothing here
+//! depends on the kernel. Its one dependency is the font reader, `intuence-font`. (Its feature
+//! `count-work` adds two counters for a fuzz target. A release refuses it.)
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -67,6 +68,7 @@ compile_error!(
 mod chars;
 #[cfg(feature = "count-work")]
 mod cost;
+mod layout;
 mod letters;
 mod lines;
 #[cfg(test)]
@@ -82,6 +84,7 @@ mod words;
 
 #[cfg(feature = "count-work")]
 pub use cost::{characters_read, look_ups};
+pub use layout::{CursorPlace, Layout, Line, NotLaidOut, Piece, Room, Shape, Side};
 pub use letters::{Letters, backspace, letter_start, letters, next_edge, previous_edge};
 pub use lines::{LineEnd, LinePlaces, line_places};
 pub use tables::{is_accent, is_space};

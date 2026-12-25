@@ -2,8 +2,8 @@
 //! characters that nobody sees. The three files below this one are written by
 //! `developer-tools/text-tables` from Unicode's files, and never by hand.
 //!
-//! One bit in each of the two tables says something that no rule asks, and that drawing will: which
-//! characters are accents, and which are spaces (ADR-0024 T9). A font has no say in either.
+//! One bit in each of the two tables says something that no rule asks, and that the layout does:
+//! which characters are accents, and which are spaces (ADR-0024 T9). A font has no say in either.
 
 pub(crate) mod hidden;
 pub(crate) mod letters;

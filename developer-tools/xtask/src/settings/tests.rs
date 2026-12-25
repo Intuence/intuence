@@ -533,6 +533,7 @@ fn the_commands_that_set_their_machines_refuse_the_person_s() {
             "boot-stack-overflow",
             "boot-panic",
             "boot-late-ap",
+            "boot-silent-cpu",
         ]
     );
     for command in ["boot-test", "boot-console", "run"] {

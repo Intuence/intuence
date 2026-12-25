@@ -56,6 +56,15 @@ extern "sysv64" fn toucher(_: u64) -> ! {
     })
 }
 
+/// How many of the proof's threads have finished, and how many reads they have made since the pages
+/// were taken out, whatever came of them.
+#[cfg(intuence_silent_cpu)]
+pub(crate) fn probed() -> (u64, u64) {
+    let finished = PROBED.load(Ordering::Acquire);
+    let reads = FAULTED.load(Ordering::Relaxed) + STALE.load(Ordering::Relaxed);
+    (finished, reads)
+}
+
 /// Why a boot proof gave up taking a page off every processor.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GivenUp {
@@ -112,6 +121,10 @@ pub(crate) fn until_answered<P, T>(
             again,
             waited_ms: waited() / (tsc_hz / 1000).max(1),
         };
+        // Only in the silent processor's build: that processor has still not answered, so one more
+        // request must stall too.
+        #[cfg(intuence_silent_cpu)]
+        crate::silent_cpu::ask_further(|| unmap(page));
         return Err(given_up);
     }
 }
@@ -257,6 +270,9 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
         tsc_hz,
         2000,
     );
+    // Only in the silent processor's build: the last processor takes no interrupt until the verdict.
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::hold(com1, cpus, bsp, tsc_hz, crate::silent_cpu::SHOOTDOWN);
     let unmapped = unmap(&mut pages, tsc_hz);
     let kept = end(pages, aps, tsc_hz);
     let (single, batch, again) = match unmapped {

@@ -3799,6 +3799,8 @@ pub(crate) fn prove(
     );
     crate::bootproof::begins(com1, &[Proof::Tlb]);
     proofs.record(Proof::Tlb, crate::tlb::prove(com1, cpus, bsp, tsc_hz));
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::after_shootdown(com1, tsc_hz);
     crate::wait::prove(com1, cpus, bsp, tsc_hz, proofs);
     crate::bootproof::begins(com1, &[Proof::Ipc]);
     proofs.record(Proof::Ipc, crate::ipc_proof::prove(com1, cpus, bsp, tsc_hz));
@@ -3808,10 +3810,14 @@ pub(crate) fn prove(
         crate::ipc_proof::prove_objects(com1, cpus, bsp, tsc_hz),
     );
     crate::bootproof::begins(com1, &[Proof::KernelHalf]);
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::hold(com1, cpus, bsp, tsc_hz, crate::silent_cpu::KERNEL_HALF);
     proofs.record(
         Proof::KernelHalf,
         crate::aspace::prove_kernel_half(com1, tsc_hz),
     );
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::after_kernel_half(com1, tsc_hz);
     crate::bootproof::begins(com1, &[Proof::AddressSpaces]);
     proofs.record(
         Proof::AddressSpaces,

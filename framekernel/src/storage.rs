@@ -763,7 +763,7 @@ pub(crate) fn failure_note() -> impl core::fmt::Display {
 fn command(q: Q, make: impl Fn(u16) -> Command) -> Result<Completion, Fault> {
     let start = crate::time::monotonic_nanos();
     // Another command's turn may last as long as the longest deadline.
-    let turn = start + nvme::FLUSH_DEADLINE_MS * 1_000_000;
+    let turn = start.saturating_add(nvme::FLUSH_DEADLINE_MS * 1_000_000);
     let (cid, ms) = loop {
         let submitted = crate::cpu::without_interrupts(|| match DRIVER.lock().as_mut() {
             Some(d) => d.nvme.submit(q, &make),
@@ -1438,7 +1438,7 @@ extern "sysv64" fn io_thread(_: u64) -> ! {
             }
         };
         let done = core::cell::Cell::new(None);
-        let deadline = begun + ms * 1_000_000;
+        let deadline = begun.saturating_add(ms * 1_000_000);
         let Some(wait) = IO_WAIT.this(me) else {
             record(&mut |r| r.end("a read", Err(Fault::NoQueue), 0));
             break;
@@ -2118,7 +2118,7 @@ fn cpu_command(
         return false;
     };
     let done = core::cell::Cell::new(None);
-    let deadline = start + ms * 1_000_000;
+    let deadline = start.saturating_add(ms * 1_000_000);
     let waited = wait.wait_until_deadline(
         || {
             let r = slot

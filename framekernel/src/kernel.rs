@@ -1118,13 +1118,13 @@ fn prove_timers(com1: &mut console::Console) -> bool {
         let mut q = TimerQueue::new();
         let base = time::monotonic_nanos();
         for (i, &id) in ids.iter().enumerate() {
-            q.arm(id, base + (i as u64 + 1) * step);
+            q.arm(id, base.saturating_add((i as u64 + 1) * step));
         }
-        q.arm(99, base + 2 * step);
+        q.arm(99, base.saturating_add(2 * step));
         q.cancel(99); // this one must never fire
         order.clear();
         let mut firings: [Firing; 3] = core::array::from_fn(|i| Firing {
-            deadline: base + (i as u64 + 1) * step,
+            deadline: base.saturating_add((i as u64 + 1) * step),
             previous_poll: base,
             fired_at: None,
         });

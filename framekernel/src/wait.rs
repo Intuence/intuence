@@ -263,7 +263,8 @@ extern "sysv64" fn timed_waiter(which: u64) -> ! {
     } else {
         (&SOON, &SOON_SET, LONG_MS)
     };
-    let result = queue.wait_until_deadline(|| flag.load(Ordering::Acquire), start + ms * 1_000_000);
+    let deadline = start.saturating_add(ms * 1_000_000);
+    let result = queue.wait_until_deadline(|| flag.load(Ordering::Acquire), deadline);
     let waited = (crate::time::monotonic_nanos() - start) / 1_000_000;
     let ticks = sched::queue_ticks(me).wrapping_sub(ticks_at_start);
     drop(pin);

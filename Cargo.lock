@@ -255,6 +255,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pseudo-console"
+version = "0.0.0"
+
+[[package]]
 name = "text-tables"
 version = "0.0.0"
 dependencies = [
@@ -356,6 +360,7 @@ dependencies = [
  "intuence-crypto",
  "intuence-test-reserved-memory",
  "intuence-version",
+ "pseudo-console",
  "vidl",
  "vnbf-format",
  "vnbf-merkle",

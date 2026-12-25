@@ -251,6 +251,8 @@ commands:
               its files as they were and open no network port here; a second start beside it,
               a changed kernel and a signal must end as they should (TASKS item 253). With
               INTUENCE_QEMU_ACCEL=kvm, once on this computer's processor and once on QEMU's
+  package-ctrl-c  on Windows, type Ctrl+C into seven starts of the package, answer what cmd.exe
+              asks, and check how each one ends (TASKS items 415 and 416). Elsewhere it fails
   run         boot under QEMU with the serial console on this terminal (Ctrl-A X quits)
   reproducible-gate only the gate on reproducible builds: the loader, each way it is built,
               and the kernel are built twice from nothing in two target directories; the
@@ -6703,6 +6705,7 @@ fn main() -> ExitCode {
         ["boot-loader-wait"] => in_turn_with_settings("boot-loader-wait", real_computer::boot),
         ["package"] => in_turn("package", package::run),
         ["package-test"] => in_turn_with_settings("package-test", package_test::run),
+        ["package-ctrl-c"] => in_turn_with_settings("package-ctrl-c", package_test::ctrl_c),
         ["run"] => in_turn_with_settings("run", run),
         ["loom"] => in_turn("loom", loom::run),
         ["fuzz", rest @ ..] => in_turn("fuzz", || fuzz::run(rest)),

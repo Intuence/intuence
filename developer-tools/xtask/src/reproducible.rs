@@ -552,6 +552,14 @@ fn check_pair(
             first.name
         ));
     }
+    // TASKS item 421: nor the silent processor's boot's, whose lines all say "silent processor boot"
+    // (`silent_cpu::build` requires the text in its image).
+    if crate::bench::holds(&first.bytes, crate::silent_cpu::MARKER) {
+        return Err(format!(
+            "{} holds the text \"silent processor boot\": the silent processor's code reached an image a normal build makes (TASKS item 421, F2)",
+            first.name
+        ));
+    }
     // TASKS item 240: nor the alpha's, whose lines all say "alpha: the picture" (`alpha::build`
     // requires the text in its image).
     if crate::bench::holds(&first.bytes, crate::alpha::MARKER) {

@@ -74,6 +74,7 @@ mod settings;
 mod settle;
 mod signer_overflow;
 mod signer_profiles;
+mod silent_cpu;
 mod specifications;
 mod stack_depth;
 // The kernel's stack overflowed on purpose (TASKS item 163).
@@ -127,7 +128,8 @@ commands:
               one after another, then boot-x2apic, boot-bridge, boot-other-network,
               boot-other-card, boot-little-memory, boot-disk, boot-legacy-free,
               boot-random, boot-identity, boot-console, boot-large, boot-rented,
-              boot-bench, boot-stack-overflow, boot-panic, boot-late-ap and boot-alpha
+              boot-bench, boot-stack-overflow, boot-panic, boot-late-ap, boot-silent-cpu
+              and boot-alpha
   boot-bridge boot-test with the NIC behind a PCIe root port (both IOMMUs): bus mastering is
               cleared on the bridge too and opened again above the device its driver attached
   boot-other-network  boot-test on QEMU's user network moved to 192.0.2.0/24 (TASKS item
@@ -177,6 +179,12 @@ commands:
               processors, of which four give no answer at their start-up, take no INIT and go on
               later (TASKS item 250): each must stop by itself, one finds no start-up slot left,
               and the other four must run to the verdict with every other proof passed; part of
+              boot-matrix
+  boot-silent-cpu  Clippy over the kernel built for it, that build, and one boot of two
+              processors, of which one takes no interrupt while two proofs take pages off
+              every processor (TASKS item 421): each must give up in time, fail in its own
+              words and keep what that processor may still reach, and the kernel must refuse
+              the boot for these two alone; under the software processor only; part of
               boot-matrix
   boot-typed-keys  Clippy over the kernel built for it, that build, and boot-test's kernel boot
               on it, in which xtask types through QEMU's second monitor (TASKS item 289, K3): the
@@ -6688,6 +6696,7 @@ fn main() -> ExitCode {
         }
         ["boot-panic"] => in_turn_with_settings("boot-panic", panic_boot::boot),
         ["boot-late-ap"] => in_turn_with_settings("boot-late-ap", late_ap::boot),
+        ["boot-silent-cpu"] => in_turn_with_settings("boot-silent-cpu", silent_cpu::boot),
         ["boot-typed-keys"] => in_turn_with_settings("boot-typed-keys", typed_keys::boot),
         ["boot-alpha"] => in_turn_with_settings("boot-alpha", alpha::boot),
         ["boot-loader-hold"] => in_turn_with_settings("boot-loader-hold", alpha::hold),
@@ -6751,12 +6760,12 @@ fn entry_settings(command: &str, settings: Settings) -> Result<Settings> {
     Ok(settings)
 }
 
-/// `boot-matrix` and its twenty scenario commands: each sets every machine's topology, bridge,
+/// `boot-matrix` and its twenty-one scenario commands: each sets every machine's topology, bridge,
 /// reserved memory, ACPI tables, RAM and table shapes itself (the coordinating session's ruling R5
 /// of 2026-11-19; TASKS item 83). The list is of names, so a new scenario command of
 /// `boot-matrix`'s belongs here, by hand; the host test
-/// `each_kind_of_command_takes_or_refuses_the_person_s_machine_at_entry` holds these twenty-one.
-const SETS_ITS_MACHINES: [&str; 21] = [
+/// `each_kind_of_command_takes_or_refuses_the_person_s_machine_at_entry` holds these twenty-two.
+const SETS_ITS_MACHINES: [&str; 22] = [
     "boot-matrix",
     "boot-x2apic",
     "boot-bridge",
@@ -6784,6 +6793,8 @@ const SETS_ITS_MACHINES: [&str; 21] = [
     "boot-panic",
     // TASKS item 250: its one plain machine.
     "boot-late-ap",
+    // TASKS item 421: its one plain machine.
+    "boot-silent-cpu",
 ];
 
 /// One machine `boot-matrix` or one of its scenario commands boots `boot-test` on: the line said
@@ -6884,6 +6895,8 @@ fn boot_matrix(base: &Settings) -> Result {
     panic_boot::boot(base)?;
     // TASKS item 250: processors that go on after the boot processor gave up on them.
     late_ap::boot(base)?;
+    // TASKS item 421: a processor that takes no interrupt while two proofs run.
+    silent_cpu::boot(base)?;
     // TASKS item 240: the developer alpha's kernel, with its picture after the verdict.
     alpha::boot(base)?;
     // ADR-0008 D7 as decision item 294 has it: the large sparse machine of 67 processors, and
@@ -6912,13 +6925,18 @@ fn boot_matrix(base: &Settings) -> Result {
         );
     }
     println!(
-        "xtask: boot-matrix passed (Intel VT-d and AMD-Vi, each with {} processors, the sparse machine, the bridge machine, the machine on another network, the reserved-memory machines, the legacy-free machine, the ACPI machine, the two machines without the random-number instructions, the two CPU identities, the console machines, the {} machines with and without rental B's board's shapes, the two stack-overflow boots, the panic boots, the late processors' boot{})",
+        "xtask: boot-matrix passed (Intel VT-d and AMD-Vi, each with {} processors, the sparse machine, the bridge machine, the machine on another network, the reserved-memory machines, the legacy-free machine, the ACPI machine, the two machines without the random-number instructions, the two CPU identities, the console machines, the {} machines with and without rental B's board's shapes, the two stack-overflow boots, the panic boots, the late processors' boot{}{})",
         if any_count {
             "1, 2, 3, 4 and 65"
         } else {
             "1, 2 and 4"
         },
         base.large_memory().qemu(),
+        if base.accel == Accel::Kvm {
+            ""
+        } else {
+            ", the silent processor's boot"
+        },
         if any_count {
             ", the 67-processor sparse machine, the discovery machine, the SMT machine, the two-package machine"
         } else {

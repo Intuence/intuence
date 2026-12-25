@@ -2710,7 +2710,7 @@ fn measure_switch(bsp: CpuIndex) -> Option<u64> {
     for _ in 0..BENCH_ROUNDS {
         yield_now();
     }
-    let cycles = rdtsc().wrapping_sub(start);
+    let cycles = rdtsc().saturating_sub(start);
     BENCH_STOP.store(true, Ordering::Relaxed);
     while FINISHED.load(Ordering::Acquire) < before + 2 {
         yield_now();
@@ -2764,7 +2764,7 @@ pub(crate) fn yield_until_away_for(done: impl Fn() -> bool, tsc_hz: u64, duratio
     let limit = (tsc_hz / 1_000_000).max(1) * RUNNING_STEP_MICROS;
     let start = rdtsc();
     let mut last = start;
-    let mut away = 0;
+    let mut away = 0u64;
     while !done() && rdtsc().wrapping_sub(start) < duration {
         yield_now();
         cpu::interrupt_window();
@@ -2773,7 +2773,7 @@ pub(crate) fn yield_until_away_for(done: impl Fn() -> bool, tsc_hz: u64, duratio
         let step = now.wrapping_sub(last);
         last = now;
         if step >= limit {
-            away += step;
+            away = away.saturating_add(step);
         }
     }
     away
@@ -3107,7 +3107,7 @@ fn prove_lifecycle(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         let _ = writeln!(
             com1,
             "intuence-kernel: scheduler: {cycles} TSC cycles ({} ns) per context switch, yield ping-pong of 3 contexts",
-            cycles * 1_000_000_000 / tsc_hz.max(1)
+            cycles.saturating_mul(1_000_000_000) / tsc_hz.max(1)
         );
     }
     // A bench thread counts itself finished before it exits (`finish`), so `measure_switch` can
@@ -3799,6 +3799,8 @@ pub(crate) fn prove(
     );
     crate::bootproof::begins(com1, &[Proof::Tlb]);
     proofs.record(Proof::Tlb, crate::tlb::prove(com1, cpus, bsp, tsc_hz));
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::after_shootdown(com1, tsc_hz);
     crate::wait::prove(com1, cpus, bsp, tsc_hz, proofs);
     crate::bootproof::begins(com1, &[Proof::Ipc]);
     proofs.record(Proof::Ipc, crate::ipc_proof::prove(com1, cpus, bsp, tsc_hz));
@@ -3808,7 +3810,14 @@ pub(crate) fn prove(
         crate::ipc_proof::prove_objects(com1, cpus, bsp, tsc_hz),
     );
     crate::bootproof::begins(com1, &[Proof::KernelHalf]);
-    proofs.record(Proof::KernelHalf, crate::aspace::prove_kernel_half(com1));
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::hold(com1, cpus, bsp, tsc_hz, crate::silent_cpu::KERNEL_HALF);
+    proofs.record(
+        Proof::KernelHalf,
+        crate::aspace::prove_kernel_half(com1, tsc_hz),
+    );
+    #[cfg(intuence_silent_cpu)]
+    crate::silent_cpu::after_kernel_half(com1, tsc_hz);
     crate::bootproof::begins(com1, &[Proof::AddressSpaces]);
     proofs.record(
         Proof::AddressSpaces,

@@ -883,22 +883,22 @@ fn finish(line: Queued, flow: Flow, between: &mut dyn FnMut(Sink, u32)) {
     } = line;
     let polls_given = UART_GIVEN_UP_AFTER.load(Ordering::Relaxed);
     if uart.is_some() || loader.is_some() {
-        let mut section = 0;
+        let mut section = 0u32;
         while with_sinks(flow, |sinks| {
             sinks.pump_uart() && !sinks.reached(uart, loader)
         }) {
             pause(flow);
-            section += 1;
+            section = section.saturating_add(1);
             between(Sink::Uart, section);
         }
     }
     if let Some(end) = screen {
-        let mut section = 0;
+        let mut section = 0u32;
         while with_sinks(flow, |sinks| {
             sinks.paint_section() && sinks.backlog.painted() < end.max(sinks.stop_notice)
         }) {
             pause(flow);
-            section += 1;
+            section = section.saturating_add(1);
             between(Sink::Screen, section);
         }
         // For the report in [`prove_uart_sections`]: this writer found that the UART had
@@ -2120,7 +2120,7 @@ pub(crate) fn prove_uart_sections(
     let _ = writeln!(
         com1,
         "intuence-kernel: console: a line took {} sections on the UART, none over {worst_bytes} bytes (the limit is {TX_FIFO_BYTES}); an interrupt waiting at its start was taken after section {}, and its handler's line waited its turn: {handler_waited}; a whole line ({written} of {whole_line} bytes) was on the UART before its writer went on: {on_the_uart}; a report left nothing queued behind it: {report_out}{}",
-        sections + 1,
+        sections.saturating_add(1),
         taken_after.unwrap_or(0),
         if ok { "" } else { ": console failed" }
     );
@@ -2199,7 +2199,7 @@ pub(crate) fn prove_sections(flow: intuence_frame::trap::Pinned<'_>, com1: &mut 
     let _ = writeln!(
         com1,
         "intuence-kernel: console: a line took {} sections on the screen, none over {worst_pixels} pixels (the limit is {SECTION_PIXELS}); an interrupt made pending after its first section was taken after section {}, and its handler's line waited its turn: {handler_left_work}{}",
-        sections + 1,
+        sections.saturating_add(1),
         taken_after.unwrap_or(0),
         if ok { "" } else { ": console failed" }
     );

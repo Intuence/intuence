@@ -1007,7 +1007,8 @@ fn costs(tsc_hz: u64) -> Option<[u64; 3]> {
     let t2 = cpu::rdtsc();
     memory_object::unmap(&k, &k, at, PAGES * PAGE).ok()?;
     let t3 = cpu::rdtsc();
-    Some([t1 - t0, t2 - t1, t3 - t2].map(|ticks| ticks / per_micro))
+    let took = [(t0, t1), (t1, t2), (t2, t3)].map(|(from, to)| to.saturating_sub(from));
+    Some(took.map(|ticks| ticks / per_micro))
 }
 
 // ------------------------------------------------------------------ a shared object's unmap
@@ -1081,7 +1082,7 @@ fn shared_unmap(cpu: CpuIndex, tsc_hz: u64) -> Option<SharedUnmap> {
     let per_micro = (tsc_hz / 1_000_000).max(1);
     let t0 = cpu::rdtsc();
     let unmapped = memory_object::unmap(&owner, &reader, READ_AT, PAGE);
-    let micros = (cpu::rdtsc() - t0) / per_micro;
+    let micros = cpu::rdtsc().saturating_sub(t0) / per_micro;
     drop(space);
     let faulted = unmapped.is_ok()
         && await_end(&reader, tsc_hz, 5)

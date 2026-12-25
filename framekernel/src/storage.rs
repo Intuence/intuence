@@ -194,7 +194,7 @@ impl Nvme {
             self.ready.disable_ms
         };
         let start = crate::time::monotonic_nanos();
-        let deadline = start + ms * 1_000_000;
+        let deadline = start.saturating_add(ms * 1_000_000);
         // A long wait is announced only once a first look found RDY not yet there, and its end
         // is told with how long it took (the independent review's F9).
         let mut announced: Option<u64> = None;
@@ -203,7 +203,7 @@ impl Nvme {
             let fatal = csts & nvme::CSTS_FATAL != 0 && ready;
             let came = fatal || (csts & nvme::CSTS_READY != 0) == ready;
             let now = crate::time::monotonic_nanos();
-            if came || now > deadline {
+            if came || crate::clock::reached(now, deadline) {
                 if announced.is_some() {
                     let _ = writeln!(
                         com1,
@@ -266,11 +266,11 @@ impl Nvme {
     /// shared, use [`command`].
     fn run(&mut self, q: Q, make: impl FnOnce(u16) -> Command) -> Result<Completion, Fault> {
         let (cid, ms) = self.submit(q, make)?;
-        let deadline = crate::time::monotonic_nanos() + ms * 1_000_000;
+        let deadline = crate::time::monotonic_nanos().saturating_add(ms * 1_000_000);
         loop {
             // The clock first: whatever completed by this moment is found below, however
             // long this flow was away from the processor.
-            let late = crate::time::monotonic_nanos() > deadline;
+            let late = crate::clock::reached(crate::time::monotonic_nanos(), deadline);
             if let Some(done) = self.poll(q, cid) {
                 return done;
             }
@@ -763,7 +763,7 @@ pub(crate) fn failure_note() -> impl core::fmt::Display {
 fn command(q: Q, make: impl Fn(u16) -> Command) -> Result<Completion, Fault> {
     let start = crate::time::monotonic_nanos();
     // Another command's turn may last as long as the longest deadline.
-    let turn = start + nvme::FLUSH_DEADLINE_MS * 1_000_000;
+    let turn = start.saturating_add(nvme::FLUSH_DEADLINE_MS * 1_000_000);
     let (cid, ms) = loop {
         let submitted = crate::cpu::without_interrupts(|| match DRIVER.lock().as_mut() {
             Some(d) => d.nvme.submit(q, &make),
@@ -775,10 +775,10 @@ fn command(q: Q, make: impl Fn(u16) -> Command) -> Result<Completion, Fault> {
             Err(fault) => return Err(fault),
         }
     };
-    let deadline = crate::time::monotonic_nanos() + ms * 1_000_000;
+    let deadline = crate::time::monotonic_nanos().saturating_add(ms * 1_000_000);
     let result = loop {
         // The clock first, as in `Nvme::run`.
-        let late = crate::time::monotonic_nanos() > deadline;
+        let late = crate::clock::reached(crate::time::monotonic_nanos(), deadline);
         let done = crate::cpu::without_interrupts(|| {
             let mut g = DRIVER.lock();
             let Some(d) = g.as_mut() else {
@@ -1438,7 +1438,7 @@ extern "sysv64" fn io_thread(_: u64) -> ! {
             }
         };
         let done = core::cell::Cell::new(None);
-        let deadline = begun + ms * 1_000_000;
+        let deadline = begun.saturating_add(ms * 1_000_000);
         let Some(wait) = IO_WAIT.this(me) else {
             record(&mut |r| r.end("a read", Err(Fault::NoQueue), 0));
             break;
@@ -2118,7 +2118,7 @@ fn cpu_command(
         return false;
     };
     let done = core::cell::Cell::new(None);
-    let deadline = start + ms * 1_000_000;
+    let deadline = start.saturating_add(ms * 1_000_000);
     let waited = wait.wait_until_deadline(
         || {
             let r = slot

@@ -4,16 +4,18 @@
 //! stacks. Beside it are the tables that other processors start on ([`make_start_up_space`]).
 //!
 //! Every change that removes access is followed by a TLB shootdown (`tlb`) once the lock is
-//! released, so no processor keeps the old translation; changes that only add access need
-//! none. Kernel-half mappings are global; the start-up slots' pages are not.
+//! released, and what was mapped is used again only after one has completed on every processor;
+//! a device mapping that failed needs none, since its addresses are never given out again
+//! (`window`). Changes that only add access need none. Kernel-half mappings are global; the
+//! start-up slots' pages are not.
 //! Nothing here splits a page of the direct map after boot.
 
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use intuence_paging::layout::{self, DIRECT_MAP_WINDOW, DIRECT_MAP_WINDOW_SIZE};
 use intuence_paging::{
-    Access, AddressSpace, Attributes, LARGE_PAGE, LeafCensus, LeafSizes, MapError, PAGE, TablePool,
+    Access, AddressSpace, Attributes, LeafCensus, LeafSizes, MapError, PAGE, TablePool,
     Translation, kernel_half_is_complete, same_kernel_half,
 };
 
@@ -22,17 +24,18 @@ use intuence_paging::{
 const MMIO_BASE: u64 =
     intuence_paging::layout::FRAMEBUFFER_WINDOW + intuence_paging::layout::FRAMEBUFFER_WINDOW_SIZE;
 const MMIO_END: u64 = 0xFFFF_F000_0000_0000;
-/// The next free address in the MMIO window.
-static MMIO_NEXT: AtomicU64 = AtomicU64::new(MMIO_BASE);
 
 use intuence_boot_info::{MemoryRegion, RegionKind, overlaps_ram};
 use intuence_sync::SpinLock;
+use intuence_sync::leaving::Leaving;
+use intuence_sync::shootdown::Stalled;
 
 use crate::addr::PhysAddr;
 use crate::memory::OwnedFrame;
 use crate::mmio::MmioRegion;
 use crate::once::SetOnce;
 use crate::reserved::Lending;
+use crate::window::Window;
 
 /// Physical ranges of device registers that have been handed out, at most one owner each. A
 /// claim outside `map_mmio` is the framework's own (the IOMMU's registers, ECAM, and the
@@ -77,6 +80,8 @@ struct KernelSpace {
     memory_map: &'static [MemoryRegion],
     /// Device registers handed out so far.
     claims: Claims,
+    /// The addresses they are mapped at.
+    window: Window,
     /// The tables that other processors start on, once [`make_start_up_space`] has made them.
     start_up: Option<AddressSpace>,
 }
@@ -179,6 +184,7 @@ pub unsafe fn install(
             tables,
             memory_map,
             claims,
+            window: Window::new(MMIO_BASE, MMIO_END),
             start_up: None,
         });
     })
@@ -258,33 +264,63 @@ pub unsafe fn map_user(virt: u64, phys: u64, access: Access) -> Result<(), MapEr
     Ok(())
 }
 
-/// Removes the leaf at `virt`; once this returns, no processor's TLB holds it.
+/// Why an unmap did not end with its page gone from every processor. After either, whoever holds
+/// the page's memory keeps it: some processor may still reach it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnmapError {
+    /// The tables refused. Nothing was asked of the other processors.
+    Map(MapError),
+    /// The leaf has left the tables, and a processor did not answer the request to drop its
+    /// translation.
+    Stalled(Stalled),
+}
+
+impl From<MapError> for UnmapError {
+    fn from(e: MapError) -> Self {
+        Self::Map(e)
+    }
+}
+
+/// Removes the leaf at `virt`; once this returns `Ok`, no processor's TLB holds it. After any
+/// error a processor may still reach what was mapped, so the caller keeps that memory.
 ///
 /// # Safety
 ///
 /// `virt` must be a page nothing relies on being mapped: the kernel's code, its data, a live
 /// stack or any Rust object must not lie there.
-pub unsafe fn unmap(virt: u64) -> Result<u64, MapError> {
-    let phys = crate::cpu::without_interrupts(|| {
-        let mut guard = KERNEL_SPACE.lock();
-        let k = guard.as_mut().ok_or(MapError::OutOfMemory)?;
-        k.space.unmap(&mut k.tables, virt)
-    })?;
-    crate::tlb::shootdown(virt);
+pub unsafe fn unmap(virt: u64) -> Result<u64, UnmapError> {
+    // SAFETY: the caller's contract.
+    let phys = unsafe { take_out(virt) }?;
+    crate::tlb::shootdown_kernel_pages(virt, 1).map_err(UnmapError::Stalled)?;
     Ok(phys)
 }
 
+/// Takes the leaf at `virt` out of the kernel's tables and returns the physical address it held.
+/// Its translation may still be cached: the caller shoots it down before that memory is used
+/// again.
+///
+/// # Safety
+///
+/// As for [`unmap`].
+unsafe fn take_out(virt: u64) -> Result<u64, MapError> {
+    crate::cpu::without_interrupts(|| {
+        let mut guard = KERNEL_SPACE.lock();
+        let k = guard.as_mut().ok_or(MapError::OutOfMemory)?;
+        k.space.unmap(&mut k.tables, virt)
+    })
+}
+
 /// Turns pages of the kernel's image into guard pages: unmapped, so any access faults, on every
-/// processor once this returns, with one full TLB flush. A 2 MiB leaf covering one is split
+/// processor once this returns `Ok`, with one full TLB flush. A 2 MiB leaf covering one is split
 /// first. Only the boot processor's interrupt stacks have guards in the image (`cpu`), since
 /// they exist before anything else; every other guard is the unmapped space below a stack in
 /// the stack region (`stack`). A page outside the image window is refused, with nothing
 /// changed: nothing splits a page of the direct map after boot (ADR-0004 Amendment 1, A2).
-pub(crate) fn make_guards(pages: &[u64]) -> Result<(), MapError> {
+pub(crate) fn make_guards(pages: &[u64]) -> Result<(), UnmapError> {
     // The image window is the top of the address space: it ends where the addresses do.
     use intuence_paging::layout::KERNEL_WINDOW;
     if let Some(&outside) = pages.iter().find(|&&page| page < KERNEL_WINDOW) {
-        return Err(MapError::NotMapped(outside));
+        return Err(MapError::NotMapped(outside).into());
     }
     crate::cpu::without_interrupts(|| {
         let mut guard = KERNEL_SPACE.lock();
@@ -295,7 +331,7 @@ pub(crate) fn make_guards(pages: &[u64]) -> Result<(), MapError> {
         }
         Ok::<(), MapError>(())
     })?;
-    crate::tlb::shootdown_all();
+    crate::tlb::shootdown_all().map_err(UnmapError::Stalled)?;
     Ok(())
 }
 
@@ -417,12 +453,16 @@ pub(crate) const PROBE_PAGE: u64 = MMIO_END;
 /// [`PROBE_PAGE`]'s index among PML4 entries 256–511.
 pub(crate) const PROBE_SLOT: usize = 480 - 256;
 
-/// Whether a [`KernelProbe`] exists (one at a time: there is one probe page).
+/// Whether the probe page is in use: a [`KernelProbe`] has mapped it, and no request that dropped
+/// its translation from every processor has completed since (one at a time: there is one probe
+/// page).
 static PROBE_TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// A kernel page in a top-level slot of its own, for the proof that a mapping made after an
-/// address space was created is visible from that space. Unmapped (on every processor) and
-/// freed when dropped.
+/// address space was created is visible from that space. [`KernelProbe::unmap`] takes it out of the
+/// tables and off every processor, and frees it; a drop does the same if that was never called,
+/// asking once. If no request for it completes, its frame is kept for good, and no other probe is
+/// ever made.
 ///
 /// Unlike the rest of the kernel half it is **not global**: the proof reads it through one space
 /// and then through another, and a global translation cached by the first read would survive
@@ -430,7 +470,19 @@ static PROBE_TAKEN: AtomicBool = AtomicBool::new(false);
 /// seen on an AMD EPYC under KVM; QEMU's software CPU flushes everything on a CR3 load).
 #[derive(Debug)]
 pub struct KernelProbe {
-    frame: Option<OwnedFrame>,
+    state: Probed,
+}
+
+/// Where a [`KernelProbe`]'s page stands.
+#[derive(Debug)]
+enum Probed {
+    /// In the tables.
+    Mapped(OwnedFrame),
+    /// Out of the tables; a processor may still hold a translation of it.
+    Leaving(Leaving<OwnedFrame>),
+    /// Out of the tables and, by a request that completed, of every processor's TLB; its frame is
+    /// free, and the probe page is another probe's to take.
+    Gone,
 }
 
 impl KernelProbe {
@@ -463,7 +515,9 @@ impl KernelProbe {
         if mapped.is_none() {
             PROBE_TAKEN.store(false, Ordering::Release);
         }
-        mapped.map(|frame| Self { frame: Some(frame) })
+        mapped.map(|frame| Self {
+            state: Probed::Mapped(frame),
+        })
     }
 
     /// The address of the mapped page.
@@ -485,18 +539,61 @@ impl KernelProbe {
         let lacking = crate::userspace::UserSpace::without_probe_slot()?;
         Some(lacking.probe_read(self.addr()))
     }
+
+    /// Takes the page out of the tables and off every processor, and frees it. If a processor did
+    /// not answer, the page has left the tables and its frame is kept; a further call takes
+    /// nothing out and sends a fresh request. If the tables refused, it is as it was. Once the page
+    /// has gone, a further call does nothing.
+    pub fn unmap(&mut self) -> Result<(), UnmapError> {
+        let mut leaving = match core::mem::replace(&mut self.state, Probed::Gone) {
+            Probed::Mapped(frame) => {
+                // SAFETY: `PROBE_PAGE` is this probe's own page: nothing but `probe_read` was
+                // given its address, and that recovers from a fault, so nothing relies on it being
+                // mapped.
+                if let Err(refused) = unsafe { take_out(PROBE_PAGE) } {
+                    self.state = Probed::Mapped(frame);
+                    return Err(refused.into());
+                }
+                Leaving::new(frame)
+            }
+            Probed::Leaving(leaving) => leaving,
+            Probed::Gone => return Ok(()),
+        };
+        let outcome = leaving.ask(
+            || crate::tlb::shootdown_kernel_pages(PROBE_PAGE, 1),
+            |frame| {
+                // No processor still reaches the frame, nor holds a translation of the page.
+                let _ = crate::memory::free_frame(frame);
+                PROBE_TAKEN.store(false, Ordering::Release);
+            },
+        );
+        match outcome {
+            Ok(_) => Ok(()),
+            Err(stall) => {
+                self.state = Probed::Leaving(leaving);
+                Err(UnmapError::Stalled(stall))
+            }
+        }
+    }
+
+    /// Whether unmapping it is worth asking for now: no request for it has stalled, or the
+    /// processor that did not answer has served something since. Never a proof that no processor
+    /// reaches the page: only [`Self::unmap`] succeeding is.
+    pub fn worth_asking(&self) -> bool {
+        match &self.state {
+            Probed::Leaving(leaving) => leaving.worth_asking(crate::tlb::answered),
+            Probed::Mapped(_) | Probed::Gone => true,
+        }
+    }
 }
 
 impl Drop for KernelProbe {
     fn drop(&mut self) {
-        // SAFETY: `PROBE_PAGE` is this probe's own page: nothing but `probe_read` was given
-        // its address, and that recovers from a fault, so nothing relies on it being mapped.
-        let unmapped = unsafe { unmap(PROBE_PAGE) }.is_ok();
-        if unmapped && let Some(frame) = self.frame.take() {
-            // `unmap` has returned, so no processor still reaches the frame.
-            let _ = crate::memory::free_frame(frame);
+        if let Probed::Mapped(_) = self.state {
+            // Asked once. If it does not succeed, the frame and the probe page stay taken: a frame
+            // that is not given back is kept, and so is what `Leaving` holds.
+            let _ = self.unmap();
         }
-        PROBE_TAKEN.store(false, Ordering::Release);
     }
 }
 
@@ -525,8 +622,9 @@ impl From<MapError> for MmioError {
 /// So is a range that overlaps one already handed out: registers have one owner, so the
 /// IOMMU's and ECAM's registers, claimed at boot before any driver binds, cannot be reached by a
 /// driver asking for them (a device's BAR is the driver's input and can lie); nor can the
-/// framebuffer's pages, which `install` claims before anything. On any failure no
-/// leaf remains and the window does not advance, so the next mapping starts clean.
+/// framebuffer's pages, which `install` claims before anything. If the tables refuse
+/// the mapping no leaf of it remains, and its addresses are never given out again ([`Window::map`]
+/// says what that costs, and why no flush is needed).
 pub fn map_mmio(phys: PhysAddr, len: u64) -> Result<MmioRegion, MmioError> {
     if len == 0 || len > isize::MAX as u64 {
         return Err(MapError::Overflow.into());
@@ -538,7 +636,6 @@ pub fn map_mmio(phys: PhysAddr, len: u64) -> Result<MmioRegion, MmioError> {
         .and_then(|e| e.checked_next_multiple_of(PAGE))
         .ok_or(MapError::Overflow)?;
     let bytes = end - first;
-    let mut removed = false;
     let mapped = crate::cpu::without_interrupts(|| -> Result<u64, MmioError> {
         let mut guard = KERNEL_SPACE.lock();
         let k = guard.as_mut().ok_or(MapError::OutOfMemory)?;
@@ -548,23 +645,7 @@ pub fn map_mmio(phys: PhysAddr, len: u64) -> Result<MmioRegion, MmioError> {
         if k.claims.overlaps(first, end) {
             return Err(MmioError::Claimed);
         }
-        let start = MMIO_NEXT
-            .load(Ordering::Relaxed)
-            .checked_next_multiple_of(LARGE_PAGE)
-            .and_then(|v| v.checked_add(first % LARGE_PAGE))
-            .ok_or(MapError::Overflow)?;
-        let stop = start.checked_add(bytes).ok_or(MapError::Overflow)?;
-        if stop > MMIO_END {
-            return Err(MapError::OutOfMemory.into());
-        }
-        if let Err(e) = k
-            .space
-            .map_range(&mut k.tables, start, first, bytes, Attributes::mmio())
-        {
-            removed = true;
-            return Err(e.into());
-        }
-        MMIO_NEXT.store(stop, Ordering::Relaxed);
+        let start = k.window.map(&mut k.space, &mut k.tables, first, bytes)?;
         if !k.claims.add(first, end) {
             // The claim table is full: refuse the mapping rather than lose track of it.
             // (A leaf stays behind in the window; no one can reach it, and nothing else
@@ -573,11 +654,6 @@ pub fn map_mmio(phys: PhysAddr, len: u64) -> Result<MmioRegion, MmioError> {
         }
         Ok(start)
     });
-    // `map_range` took back what it had installed, and the next mapping will reuse these
-    // addresses: no processor may keep a translation of the failed attempt.
-    if removed {
-        crate::tlb::shootdown_all();
-    }
     let virt = mapped? + (raw - first);
     // SAFETY: `[virt, virt + len)` was just mapped uncached, read/write and never executable,
     // to the device registers at `phys` (the memory map says they are not RAM), and the
@@ -840,9 +916,10 @@ pub(crate) struct StartUpSpace {
 /// slot mapped, and the kernel's own tables never have a page in the lower half (ADR-0004 H1). A
 /// processor leaves them as its first act in the kernel ([`leave_start_up_space`]).
 ///
-/// The code pages are complete when this is called, and nothing can write them afterwards: each goes
-/// read-only in the direct map, on every processor, before it is executable anywhere (decision item 120).
-/// Safe: a mapping creates no access for safe code, and the pages are the slots' alone.
+/// The code pages are complete when this is called, and nothing can write them once it returns `Ok`:
+/// each goes read-only in the direct map, on every processor, before it is executable anywhere
+/// (decision item 120). If a processor does not answer, the tables are not made, so none is
+/// executable. Safe: a mapping creates no access for safe code, and the pages are the slots' alone.
 pub(crate) fn make_start_up_space(code_pages: &[u64]) -> Result<StartUpSpace, &'static str> {
     let half = kernel_half().ok_or("the kernel half is not complete")?;
     crate::cpu::without_interrupts(|| {
@@ -856,7 +933,8 @@ pub(crate) fn make_start_up_space(code_pages: &[u64]) -> Result<StartUpSpace, &'
         }
         Ok::<(), &'static str>(())
     })?;
-    crate::tlb::shootdown_all();
+    crate::tlb::shootdown_all()
+        .map_err(|_| "a processor did not answer the flush of the start-up slots' code pages")?;
     crate::cpu::without_interrupts(|| {
         let mut guard = KERNEL_SPACE.lock();
         let k = guard.as_mut().ok_or("no kernel address space")?;

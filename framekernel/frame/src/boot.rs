@@ -9,9 +9,14 @@
 use core::mem::{align_of, size_of};
 
 use intuence_boot_info::{BootInfo, BootInfoError, KernelSegment, MemoryRegion, RegionKind};
+use intuence_paging::layout::{
+    DIRECT_MAP_ALIGN, DIRECT_MAP_WINDOW, DIRECT_MAP_WINDOW_END, KERNEL_ALIGN, KERNEL_WINDOW,
+};
 
 /// Size of the pages [`MemoryRegion::pages`] counts.
 pub const PAGE_SIZE: u64 = 4096;
+/// Where physical memory ends at the latest: a page table's entry holds 52 bits of an address.
+const PHYSICAL_END: u64 = 1 << 52;
 /// 4 KiB pages per MiB.
 const PAGES_PER_MIB: u64 = (1 << 20) / PAGE_SIZE;
 
@@ -34,8 +39,17 @@ pub enum InvalidBootInfo {
     RegionOrder(usize),
     /// `kernel_segments` is null or misaligned, or the array would wrap the address space.
     SegmentArray,
-    /// `kernel_base` is not 4 KiB aligned, or `kernel_base + kernel_span` overflows.
+    /// `kernel_base` is not 4 KiB aligned, or `kernel_base + kernel_span` passes the end of
+    /// physical memory (2^52).
     KernelImage,
+    /// `direct_map_base` or `kernel_virtual_base` is outside its window (ADR-0004, H2) or off the
+    /// step the loader places it by (H3), or `kernel_virtual_base + kernel_span` does not fit in
+    /// 64 bits.
+    Bases,
+    /// `stack_base` or `stack_size` is not whole pages, the stack is empty, there is no page for
+    /// its guard above page 0, or it ends past the end of physical memory (2^52); or no region is
+    /// just the stack and its guard page ([`check_stack_region`]).
+    Stack,
 }
 
 impl From<BootInfoError> for InvalidBootInfo {
@@ -70,17 +84,77 @@ pub struct RegionArray {
 /// `isize::MAX` bytes that does not wrap the address space: the layout requirements of
 /// `core::slice::from_raw_parts`. Whether that memory is readable is the loader's promise,
 /// which no check can establish.
+///
+/// The bases of the direct map and of the kernel's image, and the boot stack, are then where the
+/// loader can have put them.
 pub fn validate(info: &BootInfo) -> Result<RegionArray, InvalidBootInfo> {
     info.check()?;
-    let image_end = info.kernel_base.checked_add(info.kernel_span);
-    if !info.kernel_base.is_multiple_of(PAGE_SIZE) || image_end.is_none() {
+    if !info.kernel_base.is_multiple_of(PAGE_SIZE)
+        || !is_physical(info.kernel_base, info.kernel_span)
+    {
         return Err(InvalidBootInfo::KernelImage);
+    }
+    if !bases_are_placed(info) {
+        return Err(InvalidBootInfo::Bases);
+    }
+    if !stack_is_placed(info) {
+        return Err(InvalidBootInfo::Stack);
     }
     // `check` bounds `region_count` by MAX_REGIONS, so the conversions and products in
     // `locate` cannot fail on a 64-bit target; they are checked anyway.
     let (addr, len) = locate::<MemoryRegion>(info.regions, info.region_count)
         .ok_or(InvalidBootInfo::RegionArray)?;
     Ok(RegionArray { addr, len })
+}
+
+/// Whether the `bytes` from `base` end inside physical memory.
+fn is_physical(base: u64, bytes: u64) -> bool {
+    base.checked_add(bytes)
+        .is_some_and(|end| end <= PHYSICAL_END)
+}
+
+/// Whether the two virtual bases are where the loader places them
+/// (`intuence_paging::layout::place`): each in its window and on its step, with the kernel's image
+/// below the end of the address space.
+fn bases_are_placed(info: &BootInfo) -> bool {
+    let (direct, kernel) = (info.direct_map_base, info.kernel_virtual_base);
+    (DIRECT_MAP_WINDOW..DIRECT_MAP_WINDOW_END).contains(&direct)
+        && direct.is_multiple_of(DIRECT_MAP_ALIGN)
+        && kernel >= KERNEL_WINDOW
+        && kernel.is_multiple_of(KERNEL_ALIGN)
+        && kernel.checked_add(info.kernel_span).is_some()
+}
+
+/// Whether the boot stack is whole pages of physical memory, at least one, with a page below it
+/// for its guard that is not page 0.
+fn stack_is_placed(info: &BootInfo) -> bool {
+    info.stack_base.is_multiple_of(PAGE_SIZE)
+        && info.stack_base >= 2 * PAGE_SIZE
+        && info.stack_size.is_multiple_of(PAGE_SIZE)
+        && info.stack_size != 0
+        && is_physical(info.stack_base, info.stack_size)
+}
+
+/// Checks that one region of kind [`RegionKind::KernelStack`] is just the boot stack of a header
+/// that [`validate`] accepted and the guard page below it. The page tables leave the first page of
+/// a stack's region out only if it is the guard (`intuence_paging::layout`), so with a region that
+/// begins elsewhere the guard could be mapped.
+pub fn check_stack_region(
+    regions: &[MemoryRegion],
+    info: &BootInfo,
+) -> Result<(), InvalidBootInfo> {
+    let guard = info.stack_base.checked_sub(PAGE_SIZE);
+    let pages = (info.stack_size / PAGE_SIZE).checked_add(1);
+    let named = regions.iter().any(|r| {
+        RegionKind::from_raw(r.kind) == Some(RegionKind::KernelStack)
+            && Some(r.base) == guard
+            && Some(r.pages) == pages
+    });
+    if named {
+        Ok(())
+    } else {
+        Err(InvalidBootInfo::Stack)
+    }
 }
 
 /// Where the kernel segment array lives, once [`segment_array`] has accepted it.
@@ -172,6 +246,7 @@ fn region_end(region: &MemoryRegion) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::Rng;
     use intuence_boot_info::{MAGIC, MAX_REGIONS, VERSION};
 
     fn header() -> BootInfo {
@@ -226,19 +301,61 @@ mod tests {
         }
     }
 
+    /// An edge value half of the time. Otherwise one of `valid`, moved by at most two of `step`,
+    /// and one byte further in a quarter of the cases.
+    fn edge_or_near(rng: &mut Rng, valid: [u64; 2], step: u64) -> u64 {
+        if rng.below(2) == 0 {
+            return rng.edge_u64();
+        }
+        valid[rng.below(2)]
+            .wrapping_sub(2 * step)
+            .wrapping_add(rng.below(5) as u64 * step)
+            .wrapping_add(u64::from(rng.below(4) == 0))
+    }
+
+    /// What `validate` promises of the image, the bases and the stack, in numbers of the test's
+    /// own: a fault in the checks must not be in here as well.
+    fn is_placed(info: &BootInfo) -> bool {
+        const TWO_TO_THE_52: u128 = 1 << 52;
+        const TWO_TO_THE_64: u128 = 1 << 64;
+        let sum = |a: u64, b: u64| u128::from(a) + u128::from(b);
+        info.kernel_base.is_multiple_of(4096)
+            && sum(info.kernel_base, info.kernel_span) <= TWO_TO_THE_52
+            && (0xFFFF_8000_0000_0000..0xFFFF_C000_0000_0000).contains(&info.direct_map_base)
+            && info.direct_map_base.is_multiple_of(0x4000_0000)
+            && info.kernel_virtual_base >= 0xFFFF_FFFF_8000_0000
+            && info.kernel_virtual_base.is_multiple_of(0x20_0000)
+            && sum(info.kernel_virtual_base, info.kernel_span) < TWO_TO_THE_64
+            && info.stack_base >= 8192
+            && info.stack_base.is_multiple_of(4096)
+            && info.stack_size > 0
+            && info.stack_size.is_multiple_of(4096)
+            && sum(info.stack_base, info.stack_size) <= TWO_TO_THE_52
+    }
+
+    /// The two bases and the stack.
+    fn places(info: &BootInfo) -> [u64; 4] {
+        [
+            info.direct_map_base,
+            info.kernel_virtual_base,
+            info.stack_base,
+            info.stack_size,
+        ]
+    }
+
     /// Whatever the loader hands over, validation is total and what it accepts really
     /// has the layout it promises (CLAUDE.md §72: the boot info is one word from the loader
     /// and its region list comes straight from the firmware's memory map).
     #[test]
     fn hostile_boot_info_is_total_and_keeps_its_promises() {
-        use crate::testing::Rng;
+        use InvalidBootInfo as E;
         let mut rng = Rng::new(0x424F_4F54);
-        let (mut accepted, mut summed) = (0u32, 0u32);
+        let (mut accepted, mut moved, mut summed) = (0u32, 0u32, 0u32);
         for case in 0..crate::testing::cases(30_000) {
             let mut info = header();
             // A few header words edited each round, the rest left valid.
             for _ in 0..1 + rng.below(4) {
-                match rng.below(9) {
+                match rng.below(14) {
                     0 => info.regions = rng.edge_u64(),
                     1 => info.region_count = rng.edge_u64(),
                     2 => info.kernel_base = rng.edge_u64(),
@@ -247,12 +364,34 @@ mod tests {
                     5 => info.kernel_segment_count = rng.edge_u64(),
                     6 => info.size = rng.edge_u32(),
                     7 => info.magic = rng.edge_u64(),
+                    8 => {
+                        let valid = [0xFFFF_8000_0000_0000, 0xFFFF_BFFF_C000_0000];
+                        info.direct_map_base = edge_or_near(&mut rng, valid, 0x4000_0000);
+                    }
+                    9 => {
+                        let valid = [0xFFFF_FFFF_8000_0000, 0xFFFF_FFFF_FFE0_0000];
+                        info.kernel_virtual_base = edge_or_near(&mut rng, valid, 0x20_0000);
+                    }
+                    10 => {
+                        let valid = [8192, (1 << 52) - 0x1_0000];
+                        info.stack_base = edge_or_near(&mut rng, valid, 4096);
+                    }
+                    11 => {
+                        let valid = [8192, (1 << 52) - 0x40_0000];
+                        info.stack_size = edge_or_near(&mut rng, valid, 4096);
+                    }
                     _ => {}
                 }
             }
             let _ = check_address(rng.edge_u64() as usize);
-            if let Ok(a) = validate(&info) {
+            let validated = validate(&info);
+            if matches!(validated, Err(E::KernelImage | E::Bases | E::Stack)) {
+                assert!(!is_placed(&info), "case {case}: {info:x?}");
+            }
+            if let Ok(a) = validated {
                 accepted += 1;
+                assert!(is_placed(&info), "case {case}: {info:x?}");
+                moved += u32::from(places(&info) != places(&header()));
                 assert!(a.addr != 0, "case {case}: {a:?}");
                 assert!(
                     a.addr.is_multiple_of(align_of::<MemoryRegion>()),
@@ -261,11 +400,6 @@ mod tests {
                 let bytes = a.len * size_of::<MemoryRegion>();
                 assert!(bytes <= isize::MAX.unsigned_abs(), "case {case}");
                 assert!(a.addr.checked_add(bytes).is_some(), "case {case}");
-                assert!(info.kernel_base.is_multiple_of(PAGE_SIZE), "case {case}");
-                assert!(
-                    info.kernel_base.checked_add(info.kernel_span).is_some(),
-                    "case {case}"
-                );
                 if let Ok(s) = segment_array(&info) {
                     assert!(s.addr != 0, "case {case}: {s:?}");
                     assert!(
@@ -311,8 +445,8 @@ mod tests {
             let _ = check_kernel_segments(&segments, &info);
         }
         assert!(
-            accepted > 1000 && summed > 500,
-            "{accepted} accepted, {summed} summed"
+            accepted > 1000 && moved > 200 && summed > 500,
+            "{accepted} accepted, {moved} of them with other places, {summed} summed"
         );
     }
 
@@ -376,6 +510,122 @@ mod tests {
             info.kernel_span = span;
             assert_eq!(validate(&info), Err(InvalidBootInfo::KernelImage));
         }
+    }
+
+    /// The end of physical memory.
+    const END: u64 = 1 << 52;
+
+    /// What [`validate`] says of the sample header with this direct map.
+    fn with_direct_map(direct_map_base: u64) -> Result<(), InvalidBootInfo> {
+        validate(&BootInfo {
+            direct_map_base,
+            ..header()
+        })
+        .map(|_| ())
+    }
+
+    /// The same with the kernel's image at this address, of this span.
+    fn with_image(kernel_virtual_base: u64, kernel_span: u64) -> Result<(), InvalidBootInfo> {
+        validate(&BootInfo {
+            kernel_virtual_base,
+            kernel_span,
+            ..header()
+        })
+        .map(|_| ())
+    }
+
+    /// The same with this boot stack.
+    fn with_stack(stack_base: u64, stack_size: u64) -> Result<(), InvalidBootInfo> {
+        validate(&BootInfo {
+            stack_base,
+            stack_size,
+            ..header()
+        })
+        .map(|_| ())
+    }
+
+    /// Each value that is refused breaks one condition and no other.
+    #[test]
+    fn validate_keeps_the_direct_map_s_base_in_its_window_and_on_1_gib() {
+        assert_eq!(with_direct_map(0xFFFF_8000_0000_0000), Ok(()), "the start");
+        assert_eq!(with_direct_map(0xFFFF_BFFF_C000_0000), Ok(()), "the last");
+        for (what, base) in [
+            ("below the window", 0xFFFF_7FFF_C000_0000),
+            ("at the window's end", 0xFFFF_C000_0000_0000),
+            ("off 1 GiB", 0xFFFF_8000_0020_0000),
+        ] {
+            assert_eq!(with_direct_map(base), Err(InvalidBootInfo::Bases), "{what}");
+        }
+    }
+
+    /// As above, for the kernel's image.
+    #[test]
+    fn validate_keeps_the_image_s_base_in_its_window_and_on_2_mib() {
+        let last = 0xFFFF_FFFF_FFE0_0000;
+        assert_eq!(with_image(0xFFFF_FFFF_8000_0000, 0x3000), Ok(()), "start");
+        assert_eq!(with_image(last, 0x1F_F000), Ok(()), "a page below 2^64");
+        for (what, at, span) in [
+            ("below the window", 0xFFFF_FFFF_7FE0_0000, 0x3000),
+            ("off 2 MiB", 0xFFFF_FFFF_8000_1000, 0x3000),
+            ("ends at 2^64", last, 0x20_0000),
+        ] {
+            assert_eq!(with_image(at, span), Err(InvalidBootInfo::Bases), "{what}");
+        }
+    }
+
+    #[test]
+    fn validate_keeps_the_image_inside_physical_memory() {
+        let mut info = header();
+        info.kernel_base = END - 0x3000;
+        assert!(validate(&info).is_ok(), "ends at 2^52");
+        info.kernel_base = END - 0x2000;
+        assert_eq!(validate(&info), Err(InvalidBootInfo::KernelImage), "past");
+    }
+
+    /// As above, for the boot stack.
+    #[test]
+    fn validate_keeps_the_boot_stack_whole_with_room_for_its_guard() {
+        assert_eq!(with_stack(8192, 0x1_0000), Ok(()), "its guard is page 1");
+        assert_eq!(with_stack(0x40_0000, 4096), Ok(()), "one page");
+        assert_eq!(with_stack(END - 0x1_0000, 0x1_0000), Ok(()), "ends at 2^52");
+        for (what, at, size) in [
+            ("off a page's edge", 0x40_0800, 0x1_0000),
+            ("at page 0", 0, 0x1_0000),
+            ("its guard at page 0", 4096, 0x1_0000),
+            ("empty", 0x40_0000, 0),
+            ("not whole pages", 0x40_0000, 0x1_0800),
+            ("past 2^52", END - 0xF000, 0x1_0000),
+            ("past 2^64", u64::MAX - 0xFFF, 0x1_0000),
+        ] {
+            assert_eq!(with_stack(at, size), Err(InvalidBootInfo::Stack), "{what}");
+        }
+    }
+
+    #[test]
+    fn the_stack_s_region_is_the_stack_and_its_guard_page_and_nothing_else() {
+        let info = header();
+        let (guard, pages) = (0x3F_F000, 0x11);
+        let stack = region(guard, pages, RegionKind::KernelStack);
+        let before = region(0x1000, 1, RegionKind::Usable);
+        assert_eq!(check_stack_region(&[before, stack], &info), Ok(()));
+        for (what, base, pages, kind) in [
+            ("a page up", guard + 4096, pages, RegionKind::KernelStack),
+            ("a page down", guard - 4096, pages, RegionKind::KernelStack),
+            ("a page short", guard, pages - 1, RegionKind::KernelStack),
+            ("a page long", guard, pages + 1, RegionKind::KernelStack),
+            ("another kind", guard, pages, RegionKind::LoaderReclaimable),
+        ] {
+            assert_eq!(
+                check_stack_region(&[before, region(base, pages, kind)], &info),
+                Err(InvalidBootInfo::Stack),
+                "{what}"
+            );
+        }
+        assert_eq!(
+            check_stack_region(&[], &info),
+            Err(InvalidBootInfo::Stack),
+            "no region"
+        );
     }
 
     #[test]

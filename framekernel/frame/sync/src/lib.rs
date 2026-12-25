@@ -41,6 +41,7 @@ pub mod balance;
 pub mod contexts;
 pub mod exits;
 pub mod floor;
+pub mod leaving;
 pub mod ports;
 pub mod refcount;
 pub mod shootdown;

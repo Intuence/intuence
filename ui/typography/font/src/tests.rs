@@ -1699,6 +1699,38 @@ fn f5_each_letter_keeps_half_of_its_width() {
     assert_eq!(own, [1, 600, 0]);
 }
 
+/// The widest line: each drawing as wide as the format can say, and 32 rules that each move the line
+/// on by as much as one rule can. No font can do more, by reading the code. Then 1,928 drawings are
+/// longer than an `i32` can say, so whoever adds up a line has to check each sum.
+#[test]
+fn f5_a_line_of_1_928_can_be_too_long_for_32_bits() {
+    // Each rule changes the distance after both drawings of a pair, and the second one begins no
+    // other pair. So in a line of an even length each rule changes every distance once.
+    let table = made::with(
+        made::words([1, 0, 0x0004, 0x0004, 1, 0]),
+        [
+            (2, made::covers(&[A])),
+            (10, made::words([1, A, 0x7FFF, 0x7FFF])),
+        ],
+    );
+    let rule = made::rule(2, 0, &[table]);
+    let numbers: Vec<u16> = (0..32).collect();
+    let far = ruled(&[(*b"kern", &numbers[..])], &vec![rule; 32]);
+    let file = far.set16(b"hmtx", 4 * usize::from(A), u16::MAX).write();
+    let font = Font::open(&file).unwrap();
+    assert_eq!(font.placing().used, 32);
+
+    let distances = set_widths(&font, &"A".repeat(1_928));
+    let all: BTreeSet<_> = distances.iter().copied().collect();
+    assert_eq!(all, BTreeSet::from([65_535 + 32 * 32_767]));
+    let sum = |count: usize| {
+        let mut some = distances[..count].iter();
+        some.try_fold(0_i32, |sum, &one| sum.checked_add(one))
+    };
+    assert_eq!(sum(1_927), Some(2_146_830_233));
+    assert_eq!(sum(1_928), None);
+}
+
 #[test]
 fn f5_rules_of_other_forms_are_counted_and_others_features_are_not_used() {
     let near = || made::rule(2, 0, &[made::pairs_by_list(&[(A, &[(V, -80)])])]);

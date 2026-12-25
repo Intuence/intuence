@@ -114,7 +114,7 @@ pub struct Extent {
 prints_its_name_alone!(Extent);
 
 /// Room for one point of an outline.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub struct Spot {
     at: Point,

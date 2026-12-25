@@ -39,6 +39,11 @@ fn what_tells_a_letter_prints_its_name_alone() {
     for place in &places {
         prints_as(place, "Crossing");
     }
+    // Whether one is empty can be asked, though it is not printed. The square is two pixels high, so
+    // its two upright edges cross 32 lines each.
+    let (used, unused) = places.split_at(room(4) + 2 * 32);
+    assert!(used[room(4)..].iter().all(|one| *one != Crossing::EMPTY));
+    assert!(unused.iter().all(|one| *one == Crossing::EMPTY));
 }
 
 /// Why a drawing stopped says that some letter has this fault, and not which letter. So it is still

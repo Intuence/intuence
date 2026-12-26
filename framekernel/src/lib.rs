@@ -87,6 +87,8 @@
 //! - [`topology`]: CPU topology (thread/core/module/tile/die/package, and core types) from
 //!   CPUID leaves 1Fh, 0Bh and 80000026h;
 //! - [`nvme`]: NVMe controller registers, queue entries and indexes, Identify data;
+//! - [`preemption_window`]: what the preemption proof's window shows of its processors' turns
+//!   (TASKS item 402);
 //! - [`program`]: the programs the kernel carries in its image, as the build laid them out, and
 //!   the launch path's arithmetic on them (task S4-1);
 //! - [`paging`]: 4-level page tables with structural W^X (the `intuence-paging` crate,
@@ -183,6 +185,8 @@ pub mod numa;
 pub mod nvme;
 pub mod picture;
 pub mod pin;
+// TASKS item 402: what the preemption proof's window shows of its processors' turns, host-tested.
+pub mod preemption_window;
 pub mod program;
 pub use intuence_frame::{
     acpi, amdvi, apic, apstart, bitmap, boot, capacity, clock, cpumap, descriptors, dmar, domains,

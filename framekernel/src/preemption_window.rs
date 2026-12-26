@@ -14,10 +14,16 @@
 //! since the scheduler charges a context by ticks and never by time.
 //!
 //! **The lines judge nothing:** every bound and every verdict stays the proof's.
+//!
+//! And how the window ends where the boot processor's timer dies while it waits (TASKS item 404): the boot flow
+//! polls by its own clock ([`Looks`]), a worker there gives up after its own time ([`OwnTime`]), and the line says
+//! since when no tick has come.
 #![forbid(unsafe_code)]
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
+
+use crate::runqueue::{ReadBack, TickWatch};
 
 /// The turns a context had, each counted when it ended, and the time it ran, in its processor's TSC ticks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -350,12 +356,142 @@ impl fmt::Display for HoldersLine<'_> {
     }
 }
 
+/// When the boot flow looks at the processors' watches while it waits for the window's end (TASKS item 404): at
+/// once, and then once in `every` TSC ticks of its own clock at most. It polls, and each look takes every
+/// processor's queue lock: without this it would hold those locks nearly all the time, and so disturb the very
+/// ticks that it counts.
+#[derive(Clone, Copy, Debug)]
+pub struct Looks {
+    every: u64,
+    last: Option<u64>,
+}
+
+impl Looks {
+    /// None made yet.
+    #[must_use]
+    pub const fn once_in(every: u64) -> Self {
+        Self { every, last: None }
+    }
+
+    /// Whether the boot flow looks at `now`, its own TSC. If so, that look is counted.
+    pub fn due(&mut self, now: u64) -> bool {
+        let due = self
+            .last
+            .is_none_or(|last| now.wrapping_sub(last) >= self.every);
+        if due {
+            self.last = Some(now);
+        }
+        due
+    }
+}
+
+/// The time a worker has seen itself run (TASKS items 402 and 404): the steps between its readings of the TSC that
+/// are shorter than a bound. In a longer one it was preempted, or its processor was away, and it counts nothing.
+///
+/// Each worker has one of its own, from its first reading on. Every run of the window has new workers, so a time
+/// never adds up over two runs.
+#[derive(Clone, Copy, Debug)]
+pub struct OwnTime {
+    last: u64,
+    ran: u64,
+}
+
+impl OwnTime {
+    /// Nothing seen yet, at the worker's first reading `now`.
+    #[must_use]
+    pub const fn from(now: u64) -> Self {
+        Self { last: now, ran: 0 }
+    }
+
+    /// The worker's next reading, `now`: the step since the last one, if it is shorter than `bound`.
+    pub fn step(&mut self, now: u64, bound: u64) -> Option<u64> {
+        let step = now.wrapping_sub(self.last);
+        self.last = now;
+        if step >= bound {
+            return None;
+        }
+        self.ran = self.ran.saturating_add(step);
+        Some(step)
+    }
+
+    /// Whether the worker has seen itself run for `life` or longer.
+    #[must_use]
+    pub const fn outlived(&self, life: u64) -> bool {
+        self.ran >= life
+    }
+}
+
+/// Whether the boot processor's timer has died while the window waited (TASKS item 404; ADR-0013 R4's note): by
+/// `end`, where the wait ended, the processor is short of the `wanted` ticks, and none came in the last second.
+/// Then no later proof on that processor can count on its tick. A slow host whose ticks still come, however late,
+/// is no such case.
+#[must_use]
+pub const fn timer_died(watch: &TickWatch, wanted: u64, end: u64, tsc_hz: u64) -> bool {
+    watch.ticks < wanted && silent_for(watch, end) >= tsc_hz
+}
+
+/// Whether the boot processor has no tick left to count on where the window ended: its timer died
+/// ([`timer_died`]), or it read back otherwise than it was set, and nobody can then say whether it goes on
+/// ticking, or how fast. What a later proof says by a tick of the wrong rate can't be trusted, and a count far too
+/// long makes such a proof last as long as it likes.
+#[must_use]
+pub const fn tick_lost(watch: &TickWatch, wanted: u64, end: u64, tsc_hz: u64) -> bool {
+    matches!(watch.read_back, ReadBack::Otherwise(..)) || timer_died(watch, wanted, end, tsc_hz)
+}
+
+/// How long before `end` the watch's last tick came, or where it had none, how long before it the watch began. In
+/// TSC ticks: `end` is the boot flow's reading and the tick's time is its processor's own, as in
+/// `RunQueue::note_tick` for a run that is not the first.
+#[must_use]
+pub const fn silent_for(watch: &TickWatch, end: u64) -> u64 {
+    end.saturating_sub(watch.last)
+}
+
+/// How the line of a window's run begins: how long the window lasted, which run it was, and what of the runs'
+/// budget is spent.
+#[derive(Clone, Copy, Debug)]
+pub struct RunHead {
+    pub elapsed_ms: u64,
+    pub attempt: u32,
+    pub spent_seconds: u64,
+    pub budget_seconds: u64,
+}
+
+impl fmt::Display for RunHead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "window of {} ms, run {}, {} s of {} spent: ",
+            self.elapsed_ms, self.attempt, self.spent_seconds, self.budget_seconds
+        )
+    }
+}
+
+/// What that line says of a processor that is short of its ticks: how many came, and since when none has. The
+/// second is what tells a dead timer from a slow one.
+#[derive(Clone, Copy, Debug)]
+pub struct ShortOfTicks {
+    pub cpu: usize,
+    pub ticks: u64,
+    pub wanted: u64,
+    /// [`silent_for`], in milliseconds.
+    pub silent_ms: u64,
+}
+
+impl fmt::Display for ShortOfTicks {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "CPU {} took {} of {} ticks, none in the last {} ms",
+            self.cpu, self.ticks, self.wanted, self.silent_ms
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runqueue::{
-        Account, DEFAULT_WEIGHT, FULL_CAPACITY, Leave, ReadBack, RunQueue, Times,
-    };
+    use crate::runqueue::{Account, DEFAULT_WEIGHT, FULL_CAPACITY, Leave, RunQueue, Times};
     use alloc::string::{String, ToString};
     use alloc::vec::Vec;
 
@@ -781,6 +917,135 @@ mod tests {
         // A gap or a slot past its bits is kept as the largest there is, and never as another tick's.
         holders.keep(0, usize::MAX, u64::MAX);
         assert_eq!(holders.first(1).next(), Some((SLOT_MASK, GAP_MAX)));
+    }
+
+    #[test]
+    fn the_boot_flow_looks_once_a_period_however_often_it_polls() {
+        // A round of 1 us, for ten periods: the first look at once, then one a period.
+        let mut looks = Looks::once_in(PERIOD);
+        let from = u64::MAX - 3 * PERIOD;
+        let at: Vec<u64> = (0..10 * PERIOD / 1000)
+            .map(|round| round * 1000)
+            .filter(|&at| looks.due(from.wrapping_add(at)))
+            .collect();
+        assert_eq!(at, (0..10).map(|n| n * PERIOD).collect::<Vec<_>>());
+        // Back after the two workers' turns, it looks in its first round.
+        let back = from.wrapping_add(12 * PERIOD);
+        assert!(looks.due(back) && !looks.due(back + PERIOD - 1) && looks.due(back + PERIOD));
+    }
+
+    #[test]
+    fn a_worker_gives_up_after_its_own_time_and_not_after_the_clock_s() {
+        // The kernel's figures: steps below 3 ms count, and 12 s are a worker's life.
+        const BOUND: u64 = 3 * MS;
+        const LIFE: u64 = 12 * HZ;
+        let mut own = OwnTime::from(7);
+        let mut now = 7;
+        let mut run = |own: &mut OwnTime, step: u64| {
+            now += step;
+            own.step(now, BOUND)
+        };
+        // 1 ms a round for half its life: every round counts.
+        for _ in 0..6000 {
+            assert_eq!(run(&mut own, MS), Some(MS));
+        }
+        // The machine stands still for 20 s, longer than a life: one long step, which counts nothing.
+        assert_eq!(run(&mut own, 20 * HZ), None);
+        // A step as long as the bound counts nothing either, and one just below it does.
+        assert_eq!(run(&mut own, BOUND), None);
+        assert_eq!(run(&mut own, BOUND - 1), Some(BOUND - 1));
+        for _ in 0..5996 {
+            assert_eq!(run(&mut own, MS), Some(MS));
+        }
+        // 11,999 ms less one tick so far: it goes on until the last tick of its life is there.
+        assert!(!own.outlived(LIFE));
+        assert_eq!(run(&mut own, MS), Some(MS));
+        assert!(!own.outlived(LIFE));
+        assert_eq!(run(&mut own, 1), Some(1));
+        assert!(own.outlived(LIFE));
+        // The next run's worker begins anew, whatever the time is.
+        assert!(!OwnTime::from(now).outlived(1));
+    }
+
+    #[test]
+    fn a_timer_is_dead_only_if_it_is_short_and_silent_for_a_second() {
+        let end = 30 * HZ;
+        let watch = |ticks: u64, silent: u64| TickWatch {
+            ticks,
+            last: end - silent,
+            ..TickWatch::armed(end - 10 * HZ, PERIOD)
+        };
+        let died = |ticks, silent| timer_died(&watch(ticks, silent), 50, end, HZ);
+        assert!(died(3, 9970 * MS) && died(49, HZ));
+        // To the tick: a second less one is a slow host's, and so is a gap of any length once the ticks are there.
+        assert!(!died(49, HZ - 1));
+        assert!(!died(50, 9 * HZ) && !died(51, 9 * HZ));
+        // No tick at all: silent since the watch was armed.
+        let none = TickWatch::armed(end - 10 * HZ, PERIOD);
+        assert_eq!(silent_for(&none, end), 10 * HZ);
+        assert!(timer_died(&none, 50, end, HZ));
+        // A tick every 300 ms (plan 4's D5): 33 of them in the window, and one within the last second.
+        assert!(!died(33, 100 * MS));
+        // A tick that its processor's own counter puts after the end is none in the past.
+        assert_eq!(silent_for(&watch(1, 0), end - 5), 0);
+    }
+
+    #[test]
+    fn a_timer_set_otherwise_is_not_counted_on_even_while_it_ticks() {
+        let end = 30 * HZ;
+        // All its ticks came, and the last one just now.
+        let watch = |read_back| TickWatch {
+            ticks: 50,
+            last: end,
+            read_back,
+            ..TickWatch::armed(end - HZ, PERIOD)
+        };
+        let lost = |read_back| tick_lost(&watch(read_back), 50, end, HZ);
+        assert!(lost(ReadBack::Otherwise(
+            "initial count",
+            3_125_000,
+            625_000
+        )));
+        assert!(lost(ReadBack::Otherwise(
+            "LVT entry",
+            0x40,
+            (1 << 17) | 0x40
+        )));
+        assert!(!lost(ReadBack::AsTimed));
+        // Its registers could not be read: the check fails for it, but ticks that come are ticks.
+        assert!(!lost(ReadBack::Unread));
+        // A dead one is lost however it read back.
+        let dead = TickWatch {
+            read_back: ReadBack::AsTimed,
+            ..TickWatch::armed(end - 10 * HZ, PERIOD)
+        };
+        assert!(tick_lost(&dead, 50, end, HZ));
+    }
+
+    #[test]
+    fn the_short_line_names_the_cause_within_the_console_s_line() {
+        let line = |elapsed_ms, attempt, spent_seconds, cpu, ticks, silent_ms| {
+            let head = RunHead {
+                elapsed_ms,
+                attempt,
+                spent_seconds,
+                budget_seconds: crate::runqueue::WINDOW_RUNS_SECONDS,
+            };
+            let short = ShortOfTicks {
+                cpu,
+                ticks,
+                wanted: 50,
+                silent_ms,
+            };
+            std::format!("intuence-kernel: scheduler: {head}{short}: scheduler failed\n")
+        };
+        assert_eq!(
+            line(10_000, 1, 10, 0, 3, 9970),
+            "intuence-kernel: scheduler: window of 10000 ms, run 1, 10 s of 120 spent: CPU 0 took 3 of 50 ticks, none in the last 9970 ms: scheduler failed\n"
+        );
+        // The largest of each: a host that stood still for hours, the last run, the largest machine tested.
+        let longest = line(9_999_999, 32, 9999, 767, 49, 9_999_999);
+        assert!(longest.len() <= 160, "{}: {longest}", longest.len());
     }
 
     #[test]

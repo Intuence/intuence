@@ -12409,12 +12409,14 @@ mod pit_routed_tests {
                 "{sign}"
             );
         }
-        // Not a sign: the waits' own line, a window whose budget ran out, a calibration's window, a timer in time.
+        // Not a sign: the waits' own line, a window whose budget ran out, one whose processor is short of its ticks, a
+        // calibration's window, a timer in time.
         for line in [
             wait,
             verdict,
             "intuence-kernel: scheduler: window of 523 ms, run 8, 31 s of 30 spent: CPU 0's 15th switch at 612 ms, longest gap 40 ms: stalled in every run, its budget spent: scheduler failed",
             "intuence-kernel: scheduler: window of 523 ms, run 1, 0 s of 30 spent: CPU 0's 15th switch at 612 ms, longest gap 40 ms: stalled, not run again: scheduler failed",
+            "intuence-kernel: scheduler: window of 10000 ms, run 1, 10 s of 120 spent: CPU 0 took 3 of 50 ticks, none in the last 9970 ms: scheduler failed",
             "intuence-kernel: calibration: disturbed 10 ms window: start 3 us, end 2, reading 1 (limit 50); least 1, 1, 1; 632 short, 78 long in 900 ms",
             "intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 501 ms (initial count 62500, period 1000000 ppm)",
         ] {

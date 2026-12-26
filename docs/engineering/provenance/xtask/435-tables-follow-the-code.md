@@ -1,0 +1,21 @@
+# TASKS item 435: the tables of the kernel's stops follow the code
+
+- **Files:** `developer-tools/xtask/src/kernel_stops_sites.tsv`; `kernel_stops.tsv` and `kernel_stops_digests.tsv` beside it came
+  out of the tool as they were
+- **Authoring agent or contributor:** lane A (Claude Opus 5.6), 2026-12-26, with `cargo xtask kernel-stops` (TASKS item 413)
+- **Applicable specifications:** none
+- **Architecture decision:** none; TASKS items 350 and 413 for the tables and the tool, TASKS item 435 for the code
+- **Source dependencies:** unchanged
+- **Toolchain requirements:** unchanged
+- **Code review:** the coordinating session, an AI session, read the table's changes, 2026-12-26. No person has reviewed it
+- **Licensing status:** unchanged
+- **Test evidence:** both kernels were held against these tables on 2026-12-26; the whole `cargo xtask check` on the commit that
+  lands, named in its pull request
+- **Known external firmware/data dependencies:** none
+- **Open-source references consulted (§3):** none
+
+## Narrative
+
+`cargo xtask check` holds both kernels that it builds against these three tables. They change in the same commit as the code.
+
+What the gate holds is in the head of `developer-tools/xtask/src/kernel_stops.rs`.

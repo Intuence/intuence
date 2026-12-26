@@ -4054,6 +4054,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       | P1 | a check outside the list says that it was not measured | `package-test` refuses the start and names it | faults2-1 |
       | C1 | one line too many in the after boots | the check of left-over lines fails | leftover-controls-1 |
 
+      - **A7 no longer holds, since 2026-12-26** (TASKS item 435; owner item 632): such a run is measured again if it was slow all along. That item's B1 to B3 take A7's place.
       - **A4 was "not shown" in faults-1,** and stays so in the list: our expectation was wrong. Run 4 passed on run 3, and `boot-test` failed on that line, as it must; but it ends the boot there, and we had also expected the proof's own line after it. In faults2-1, under `package-test`, which goes on, all 3 starts that must finish passed on run 3 with both lines.
       - **What A4 and A4U copy.** Their last runs have the shapes of the two jobs' last runs. A4U's first three runs are plainly late, as the jobs' were. A4's were good runs with one long stall, so that no line before run 4 would end the boot under `boot-test`.
       - **With no fault chosen,** the planted commit passed `package-test`, and no start used the rule (faults2-1).
@@ -4830,11 +4831,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Done when** two controls, each leaving out one of the two requests alone, are both caught, on machines of 2 and of 3 processors.
 435. **A first run of the timer's check that comes up short is measured again, where a hypervisor is under it (low; CLAUDE.md §68 and §72; ADR-0013; TASKS items 278, 394 and 411; owner item 576). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner item 440); lane A, plan first, for Alpha 2, after TASKS item 404.**
     - **Found on 2026-12-23** on one of GitHub's macOS computers, in "Test the package" 51296941342, attempt 1, job 158461956434, on pull request 574, which changes no code of the timer. The kernel refused the fourth start at the timer's first run: "49 ticks in 2000114 us, not 50 in 500000 (median gap 33839 us, longest 86490 us, period 999903 ppm, run 1 of 4): APIC timer is wrong". The same package had passed this check in three starts on that computer minutes before.
+    - **Again on 2026-12-26,** in job 160718717107 ("macOS, with Homebrew's QEMU", run 51981473646), on pull request 664, which changes no file of the timer's check. Three starts passed, and the fourth was refused at the timer's first run: "43 ticks in 2000450 us, not 50 in 500000 (median gap 26118 us, longest 390751 us, period 1000499 ppm, run 1 of 4): APIC timer is wrong".
     - **The kernel did what it should.** ADR-0013 says that nothing is waived before any good run, so a first run that comes up short ends the boot at once, although three more runs are allowed. The rate was right, and the run was one interrupt short after 2 s. The Founder session reads that as the host's slowness, and nothing in the log proves it.
     - **Why it isn't TASKS item 411 or 394:** item 411 is about checks that go unmeasured. Item 394's rule doesn't cover a run of this shape. It is the third refusal of this kind on GitHub's macOS computers.
     - **The question for the plan:** under a hypervisor, may a first run that is short, with its rate decided and in bounds and at least 25 interrupts, be measured again and not refused? It would never count as good itself, so a boot would still need one good run to pass.
     - **Limits:** no bound gets wider, and no test looser. If the plan changes what owner item 576 settled, the Founder session takes it to the owner first.
-    - **Approved by the owner on 2026-12-24** (owner item 632): lane A's plan 1 (`t435-plan-1.md`, `d4210fee…`), whole, with both shapes of its section 2, the short run and the undecided one. **Not built.** ADR-0013's dated note comes with the code, since it says how the kernel behaves.
+    - **Approved by the owner on 2026-12-24** (owner item 632): lane A's plan 1 (`t435-plan-1.md`, `d4210fee…`), whole, with both shapes of its section 2, the short run and the undecided one. Built on 2026-12-26, as below. ADR-0013's dated note comes with the code, since it says how the kernel behaves.
       - **What changes:** under a hypervisor, a run before the last of the four that is short, or leaves its rate undecided, is measured again and no longer refused at once. It never counts as good itself, so a boot still needs one good run.
       - **The Founder session's four conditions** (owner items 440 and 615):
         1. The host test over every sequence of runs includes the timer's registers. A good run and then a short one with other registers stays refused at once.
@@ -4842,6 +4844,33 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         3. A refusal for other registers names the setting, in TASKS item 394's words.
         4. The requirement rows, the guide and the known limits that say when this check ends a start change in the same pull request.
       - **Order:** after TASKS item 404, and before Alpha 2's file is built.
+    - **As built** (lane A, 2026-12-26).
+      - **The rule:** under a hypervisor and before any good run, one of the first three runs is measured again if it misses one thing alone and was slow all along. The one thing is its count, with at least 25 of the 50 interrupts in the 2 s and the rate right, or its rate, with all 50 there and no pair of reads that decided it. "Slow all along" is a median gap over 150 % of the period.
+      - **It never counts as good.** The kernel keeps such a run's number and its registers and nothing of how it went, so no later run can pass on it. The fourth run is never spared.
+      - **Every run after it has to hold its registers,** one that would pass as well. If they differ, the start is refused, and a line names the setting.
+      - **Refused at once, as before:** a run with fewer than 25 interrupts, with a rate out of bounds, with interrupts that came too early, or with interrupts that came at their pace and then stopped; and without a hypervisor every run that comes short.
+      - **The line is TASKS item 394's, word for word:** "late under a hypervisor, measured again". What stands before it in the same start tells the two rules apart: after a good run it is that item's rule, and where there was none yet it is this one.
+      - **Which starts it lets go on:** those on a tester's computer, and in `cargo xtask package-test`. `boot-test` and `boot-matrix` still refuse each start with those words, so a green start there never used the rule.
+      - **`package-test` prints the timer's lines of each start that can reach the proof,** before that start is judged. They judge nothing. A log now shows how many starts used the rule, and the pull request says it for each job.
+      - **Tested on the host:** four new tests in `apic.rs`. One goes through every sequence of runs with two settings of the registers, by the same function as the proof's loop. Six planted faults, one at a time, were each caught by the test that was named for it: the three of condition 2, the rule asked although there is a good run, the registers not compared after a spared run, and a least count of 44 in place of 25. Both of GitHub's refused runs are cases of the tests, with their own figures; the stamps between them are the author's.
+      - **Shown by planted starts in QEMU 11.2.0,** on its software processor, on the development Mac, on 2026-12-26 (main log `00dedc21…`). The plant changes what a run is made to have shown, and the item's own code judges it:
+
+        | | The runs | `boot-test` | `package-test` |
+        |---|---|---|---|
+        | none | no control chosen | | passes, and no start used the rule |
+        | B1 | run 1 with 49 interrupts and the first job's figures, the next ones ordinary | refused by the words | passes, and all five whole starts used the rule |
+        | B2 | all four runs short | | refused at run 4 |
+        | B3 | run 1 with 24 interrupts | refused at run 1 | |
+        | B4 | run 1 short, the hypervisor's bit read as 0 | refused at run 1 | |
+        | B5 | run 1 short, with a rate out of bounds | refused at run 1 | |
+        | B6 | run 1 short, and another initial count from run 2 on | | refused at run 2, which would have passed, and a line names the setting |
+        | B7 | run 1 with 30 interrupts at their pace, and then none | refused at run 1 | |
+        | B8 | run 1 with all 50, late and with its rate undecided | refused by the words | passes, and all five whole starts used the rule |
+        | B10 | run 1 good, with one long stall; run 2 short, with another initial count | refused at run 2, and a line names the setting | |
+        | B11 | run 1 good, with one long stall; run 2 short; run 3 ordinary | | passes, and all five whole starts used TASKS item 394's rule, none this one |
+
+      - **Why some ran under `boot-test` and some under `package-test`:** `boot-test` ends a start at the words themselves, so what comes after them shows only under `package-test`. B9 of the plan is B1's second half.
+      - **What none of it shows:** that the rule helps on a slow computer. Each run's figures were planted, and no slow computer has used the rule. The two refused starts would have been measured again, and nobody knows how their next runs would have come out. That their computers were slow is a reading, and no line proves it.
 436. **Kani's longest job becomes two that run side by side (CLAUDE.md §72 and §73; TASKS items 143, 229 and 253). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); lane B, a short plan first, right after the records change of 2026-12-23.**
     - **Why.** "Kani's proofs and controls (intuence-frame-frames)" decides how long every change waits. In run 51175825635 (pull request 566) it ended at 116 minutes and everything else by about 56. In run 51075086433 it ended at 111, and the boots on QEMU's software processor at 63. The coverage job took 65 minutes in pull request 574's run. So two halves should bring a change's tests from about 115 minutes to about 65. That is an estimate from these runs.
     - **Why it can be split.** Job 158058040191 has 49 separate runs of `cargo kani`, 113 minutes in all, and the longest is 10.8 minutes.

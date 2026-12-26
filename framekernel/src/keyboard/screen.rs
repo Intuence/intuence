@@ -10,7 +10,12 @@
 //! while its record does, and names the same process. No order of events can part the two.
 //!
 //! **The cause outlives the record:** the last loan that is over is kept, with its number, its holder's process
-//! ID and its cause, until the next one ends.
+//! ID, its cause and the time of its end, until the next one ends.
+//!
+//! **When it ended** (ADR-0013 Amendment 7, F1; TASKS item 429). The keyboard's check compares every key that a
+//! program got with this time. It is the time of the secure attention key's Delete, if that asked for the loan's
+//! end, and otherwise the clock where the record goes out. The first of the two stays. It is not where the
+//! keyboard's loan ends: if a fault ended that too late, the check would then not see it.
 
 /// What ended a loan of the screen: the first thing that did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,9 +44,9 @@ pub struct Out {
     pub given: bool,
     /// What ended it, while it is still on its way back.
     pub cause: Cause,
-    /// The secure attention key has asked for its end. It has nothing more to end here, whatever ended the loan
-    /// first, so its repeats say nothing again (I4).
-    asked: bool,
+    /// When the secure attention key asked for its end, in microseconds: the time of the first Delete that did.
+    /// It has nothing more to end here, whatever ended the loan first, so its repeats say nothing again (I4).
+    asked: Option<u64>,
 }
 
 /// The last loan of the screen that is over.
@@ -53,6 +58,9 @@ pub struct Over {
     pub holder: u64,
     /// What ended it first.
     pub cause: Cause,
+    /// When it ended, in microseconds of the monotonic clock: when the secure attention key asked for that, or
+    /// else when its record went out. No key that came later belongs to its holder.
+    pub at: u64,
 }
 
 /// Why the screen's loan does not begin.
@@ -104,7 +112,7 @@ impl Screen {
 
     /// Whether there is a loan whose end the secure attention key has not asked for yet.
     pub(super) fn has_one_to_end(&self) -> bool {
-        self.out.is_some_and(|out| !out.asked)
+        self.out.is_some_and(|out| out.asked.is_none())
     }
 
     /// As [`Keyboard::begin_screen`](super::Keyboard::begin_screen), once the process may have it.
@@ -123,7 +131,7 @@ impl Screen {
             holder,
             given: false,
             cause: Cause::Running,
-            asked: false,
+            asked: None,
         });
         Ok(())
     }
@@ -140,11 +148,11 @@ impl Screen {
         }
     }
 
-    /// The secure attention key: the process whose loan it ends now, if there is one that it has not ended
-    /// before. It marks that process only if nothing else came first.
-    pub(super) fn keys_came(&mut self) -> Option<u64> {
-        let out = self.out.as_mut().filter(|out| !out.asked)?;
-        out.asked = true;
+    /// The secure attention key, whose Delete came at `time` microseconds: the process whose loan it ends now, if
+    /// there is one that it has not ended before. It marks that process only if nothing else came first.
+    pub(super) fn keys_came(&mut self, time: u64) -> Option<u64> {
+        let out = self.out.as_mut().filter(|out| out.asked.is_none())?;
+        out.asked = Some(time);
         if out.cause == Cause::Running {
             out.cause = Cause::KeysCame;
         }
@@ -162,10 +170,10 @@ impl Screen {
         }
     }
 
-    /// Takes the record of `loan` out, and keeps what ended it. If nothing came first, that is now the program,
-    /// which gave the screen back (`gave_back`), or else the kernel. `None`, with nothing changed, if there is no
-    /// record of that loan.
-    pub(super) fn end(&mut self, loan: u64, gave_back: bool) -> Option<Over> {
+    /// Takes the record of `loan` out at `now` microseconds, and keeps what ended it. If nothing came first, that
+    /// is now the program, which gave the screen back (`gave_back`), or else the kernel. `None`, with nothing
+    /// changed, if there is no record of that loan.
+    pub(super) fn end(&mut self, loan: u64, gave_back: bool, now: u64) -> Option<Over> {
         let out = self.out.take_if(|out| out.loan == loan)?;
         let over = Over {
             loan: out.loan,
@@ -175,6 +183,7 @@ impl Screen {
                 Cause::Running => Cause::KernelTookIt,
                 first => first,
             },
+            at: out.asked.unwrap_or(now),
         };
         self.over = Some(over);
         Some(over)

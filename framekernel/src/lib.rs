@@ -67,6 +67,8 @@
 //! - [`json`]: a depth-limited JSON parser (config, manifests, SDK data);
 //! - [`keyboard`]: the keyboard's queue, loans, records of keys down and the secure attention
 //!   key's mark, which the interrupt and `keyboard_read` share (ADR-0022);
+//! - [`keyboard_rules`]: what the keyboard's boot check goes by when keys are pressed while it
+//!   runs (ADR-0013 Amendment 7);
 //! - [`keystroke`]: the keyboard interrupt's one step, a byte through the decoder into the
 //!   keyboard's core, with the resynchronisation after a lost byte (ADR-0022 I5);
 //! - [`klog`]: a bounded kernel log ring (level + inline message, drop-oldest);
@@ -170,6 +172,7 @@ pub mod intuencefs;
 pub mod ioapic;
 pub mod json;
 pub mod keyboard;
+pub mod keyboard_rules;
 pub mod keystroke;
 pub mod klog;
 pub mod lending;

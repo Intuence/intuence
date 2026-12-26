@@ -3,6 +3,7 @@
 
 use super::*;
 extern crate std;
+use crate::keyboard_rules::{Broken, broken};
 use std::collections::HashSet;
 use std::vec::Vec;
 
@@ -72,7 +73,7 @@ fn thread(k: &mut Kernel, flagged: &mut HashSet<u64>) {
     if let Some(Some(holder)) = k.take_notice()
         && let Some(out) = k.screen().filter(|out| out.holder == holder)
     {
-        let _ = k.end_screen(out.loan, false, || {
+        let _ = k.end_screen(out.loan, false, 0, || {
             flagged.insert(holder);
         });
     }
@@ -315,6 +316,182 @@ fn a_loans_end_empties_the_queue_and_its_handle_reads_loan_ended() {
     assert!(k == before);
 }
 
+/// The three ways in which a loan of the keyboard ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    /// The program closes its handle to the keyboard, and keeps the screen.
+    Closed,
+    /// The secure attention key, before the thread's round.
+    Chord,
+    /// The screen's loan ends, and the keyboard's with it.
+    Screen,
+}
+
+const ENDS: [End; 3] = [End::Closed, End::Chord, End::Screen];
+
+/// Ends P1's `loan` of the keyboard, whose screen is loan 1.
+fn end_by(k: &mut Kernel, loan: Loan, end: End) {
+    match end {
+        End::Closed => assert!(k.end_loan(loan.number)),
+        End::Chord => assert_eq!(chord(k), Write::Chord(Some(loan))),
+        End::Screen => assert!(k.end_screen(1, false, 0, || ())),
+    }
+}
+
+/// Every end of a loan empties the queue, so the next loan begins and no key is counted (I2 as Amendment 2 has
+/// it; TASKS item 429).
+#[test]
+fn every_end_of_a_loan_empties_the_queue_for_the_next_one() {
+    for end in ENDS {
+        let mut k = Kernel::new();
+        let first = lent(&mut k, P1);
+        press(&mut k, A);
+        release(&mut k, A);
+        assert_eq!(k.queued(), 2, "{end:?}");
+        end_by(&mut k, first, end);
+        assert_eq!(k.queued(), 0, "{end:?}");
+        thread(&mut k, &mut HashSet::new());
+        let second = lent(&mut k, P2);
+        assert_eq!(k.keys_left_waiting(), 0, "{end:?}");
+        assert!(read_all(&mut k, second.number).is_empty(), "{end:?}");
+    }
+}
+
+/// A key that an end left in the queue keeps the keyboard from everybody (I2 as Amendment 2 has it; TASKS item
+/// 429). Correct code leaves none, so the test lays it there. Two processes ask one after the other, and both are
+/// refused for that reason. No loan number is used up, the count is of keys and not of refusals, and nobody
+/// reads the key. While the secure attention key's mark is there, that is the answer, and nothing is counted.
+#[test]
+fn a_key_that_an_end_left_keeps_the_keyboard_from_everybody() {
+    for end in ENDS {
+        let mut k = Kernel::new();
+        let mut flagged = HashSet::new();
+        let first = lent(&mut k, P1);
+        end_by(&mut k, first, end);
+        k.leave_a_key();
+        if end == End::Chord {
+            for holder in [P1, P2] {
+                let marked = holder == P1;
+                let want = if marked {
+                    Refused::Escaped
+                } else {
+                    Refused::NoDisplay
+                };
+                assert_eq!(k.begin_loan(holder, false), Err(want), "the mark is there");
+            }
+            assert_eq!(k.keys_left_waiting(), 0, "no loan was to begin");
+            thread(&mut k, &mut flagged);
+        } else if end == End::Closed {
+            assert!(!k.end_screen(1, false, 0, || ()), "no keyboard's loan");
+        }
+        for (screen, holder) in [(2, P2), (3, P3)] {
+            assert_eq!(begin_screen(&mut k, screen, holder, &flagged), Ok(()));
+            assert!(k.give_screen(screen));
+            let answer = k.begin_loan(holder, false);
+            assert_eq!(answer, Err(Refused::KeyWaiting), "{end:?}, {holder}");
+            assert_eq!(k.present(), None, "{end:?}, {holder}");
+            assert_eq!(k.keys_left_waiting(), 1, "{end:?}, {holder}");
+            assert_eq!(k.queued(), 1, "{end:?}, {holder}: the key is still there");
+            let next = first.number + 1;
+            assert!(!k.readable(next), "{end:?}, {holder}: a number was used up");
+            for loan in [first.number, next] {
+                let none = Event {
+                    time: 0,
+                    usage: 0,
+                    kind: Kind::Released,
+                    modifiers: 0,
+                    dropped_before: false,
+                };
+                let read = k.read(loan, &mut [none; 4]);
+                assert_eq!(read, Read::LoanEnded, "{end:?}, {holder}, loan {loan}");
+            }
+            assert_eq!(k.queued(), 1, "{end:?}, {holder}: nobody read the key");
+            let _ = k.end_screen(screen, false, 0, || ());
+        }
+        let own = k.begin_loan(P1, flagged.contains(&P1));
+        let want = if end == End::Chord {
+            Refused::Escaped
+        } else {
+            Refused::NoDisplay
+        };
+        assert_eq!(own, Err(want), "{end:?}: the first process");
+    }
+}
+
+/// A lend that is refused for another reason counts nothing: while the keyboard is lent, the queue rightly holds
+/// that holder's keys (TASKS item 429).
+#[test]
+fn a_lend_that_is_refused_while_lent_counts_no_key() {
+    let mut k = Kernel::new();
+    let loan = lent(&mut k, P1);
+    press(&mut k, A);
+    assert_eq!(k.begin_loan(P1, false), Err(Refused::Lent));
+    assert_eq!(k.begin_loan(P2, false), Err(Refused::NoDisplay));
+    assert_eq!(k.keys_left_waiting(), 0);
+    assert_eq!(read_all(&mut k, loan.number).len(), 1, "it is P1's still");
+}
+
+/// A key belongs to the loan in which it is queued, whenever it was pressed (ADR-0013 Amendment 7, F1; TASKS item
+/// 429). The handler reads its clock before it has the lock. Here a loan ends and the next begins between the two,
+/// so the key's time is before the beginning of the loan it goes to. It is that holder's, and it breaks no rule.
+#[test]
+fn a_key_whose_time_is_before_the_loan_is_the_new_holders() {
+    let mut k = Kernel::new();
+    let _ = lent(&mut k, P1);
+    let handlers_clock = 5;
+    assert!(k.end_screen(1, false, 7, || ()));
+    let second = lent(&mut k, P2);
+    assert_eq!(k.write_key(A, true, handlers_clock), Write::Queued);
+    assert_eq!(k.keys_left_waiting(), 0);
+    let got = given(&mut k, second.number);
+    assert_eq!(got.len(), 1);
+    assert!(k.end_screen(2, false, 9, || ()));
+    assert_eq!(broken(P2, &got, k.last_over()), None);
+}
+
+/// A loan ends at the first of two times: when the secure attention key asked for it, and when its record goes out
+/// (ADR-0013 Amendment 7, F1; TASKS item 429). A second press of the key changes nothing, and neither does the
+/// record's way out after it. So a key that a program got in between is late, and one of the last microsecond is
+/// not.
+#[test]
+fn a_loan_ends_when_the_keys_came_or_when_its_record_goes_out() {
+    for by_the_keys in [true, false] {
+        let mut k = Kernel::new();
+        let loan = lent(&mut k, P1);
+        k.write_key(LEFT_CTRL, true, 1);
+        k.write_key(LEFT_ALT, true, 2);
+        let mut got = given(&mut k, loan.number);
+        if by_the_keys {
+            assert_eq!(k.write_key(DELETE, true, 5), Write::Chord(Some(loan)));
+            assert_eq!(k.write_key(DELETE, false, 6), Write::ChordKey);
+            assert_eq!(k.write_key(DELETE, true, 7), Write::Chord(None));
+        }
+        k.end_screen(1, false, 9, || ());
+        let end = k.last_over();
+        let at = end.map(|end| (end.holder, end.at));
+        let last = if by_the_keys { 5 } else { 9 };
+        assert_eq!(at, Some((P1, last)));
+        assert_eq!(broken(P1, &got, end), None);
+        for (time, want) in [(last, None), (last + 1, Some(Broken::AfterItsEnd))] {
+            let late = Event {
+                time,
+                usage: A,
+                kind: Kind::Pressed,
+                modifiers: 0b101,
+                dropped_before: false,
+            };
+            got.push(late.to_bytes());
+            assert_eq!(broken(P1, &got, end), want, "a key at {time}");
+            got.pop();
+        }
+    }
+}
+
+/// The keys queued for `loan`, as its program reads them.
+fn given<const CAP: usize>(k: &mut Keyboard<CAP>, loan: u64) -> Vec<[u8; EVENT_BYTES]> {
+    read_all(k, loan).into_iter().map(Event::to_bytes).collect()
+}
+
 #[test]
 fn readable_is_raised_while_an_event_is_queued_and_after_the_end_and_not_otherwise() {
     let mut k = Kernel::new();
@@ -384,6 +561,8 @@ fn a_key_held_across_a_loans_start_goes_to_nobody() {
     let read = read_all(&mut k, second);
     assert_eq!(read.len(), 1);
     assert_eq!(read.first().map(|e| e.kind), Some(Kind::Pressed));
+    // Nor did either loan begin with a key of anybody's waiting (TASKS item 429).
+    assert_eq!(k.keys_left_waiting(), 0);
 }
 
 #[test]
@@ -546,7 +725,7 @@ fn a_program_that_closes_its_screen_after_the_chord_is_flagged_there() {
     assert_eq!(chord(&mut k), Write::Chord(Some(first)));
     // P1 closes its handle, as `display::closed` tells the core.
     assert!(
-        !k.end_screen(1, true, || {
+        !k.end_screen(1, true, 0, || {
             flagged.insert(P1);
         }),
         "the chord had ended the keyboard's loan"
@@ -682,13 +861,45 @@ const STEPS: [Step; 9] = [
 /// How many steps the longest sequence of [`walk`] has.
 const LONGEST: usize = 7;
 
-/// Goes on from `k` with every step that is possible, and checks the core after each. `down` holds
-/// the keys that are really down, and `holder` is the last process that was lent both.
-/// `deletes` counts the Deletes that came while a Control and an Alt were really held.
-fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, deletes: &mut usize) {
+/// How far a sequence of [`walk`] has come, beside the core.
+#[derive(Clone)]
+struct Way {
+    /// The keys that are really down: the Control, the Alt and the Delete.
+    down: [bool; 3],
+    /// The last process that was lent both.
+    holder: u64,
+    /// Every key that it was given.
+    got: Vec<[u8; EVENT_BYTES]>,
+}
+
+/// What [`walk`] counts over all its sequences.
+#[derive(Default)]
+struct Walked {
+    /// Deletes that came while a Control and an Alt were really held.
+    deletes: usize,
+    /// Keys of a program whose loan is over, each of which was the program's own to get.
+    judged: usize,
+}
+
+/// The screen comes back at `now`, if it was out. Then every key that its holder was given is judged by the rules of
+/// the keyboard's boot check (`keyboard_rules.rs`; TASKS item 429): correct code breaks none of them.
+fn comes_back(k: &mut Keyboard<8>, way: &Way, now: u64, path: &[Step], walked: &mut Walked) {
+    let Some(out) = k.screen() else { return };
+    let _ = k.end_screen(out.loan, false, now, || ());
+    let rule = broken(way.holder, &way.got, k.last_over());
+    assert_eq!(rule, None, "of {:?}: {path:?}", way.got);
+    walked.judged += way.got.len();
+}
+
+/// Goes on from `k` with every step that is possible, and checks the core after each. The time of
+/// each step is its place in the sequence.
+fn walk(k: &Keyboard<8>, way: &Way, path: &mut Vec<Step>, walked: &mut Walked) {
+    let now = path.len() as u64;
     if path.len() == LONGEST {
+        comes_back(&mut k.clone(), way, now, path, walked);
         return;
     }
+    let down = way.down;
     let [control, alt, delete] = down;
     for step in STEPS {
         let possible = match step {
@@ -703,18 +914,18 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
             continue;
         }
         path.push(step);
-        let (mut k, mut down, mut holder) = (k.clone(), down, holder);
+        let (mut k, mut way) = (k.clone(), way.clone());
         match step {
             Step::Press(usage) | Step::Release(usage) => {
                 let pressed = matches!(step, Step::Press(_));
-                let write = k.write_key(usage, pressed, 0);
-                down = match usage {
+                let write = k.write_key(usage, pressed, now);
+                way.down = match usage {
                     LEFT_CTRL => [pressed, alt, delete],
                     RIGHT_ALT => [control, pressed, delete],
                     _ => [control, alt, pressed],
                 };
                 if usage == DELETE && control && alt {
-                    *deletes += 1;
+                    walked.deletes += 1;
                     assert!(
                         matches!(write, Write::Chord(_) | Write::ChordKey),
                         "a Delete with a Control and an Alt held gave {write:?}: {path:?}"
@@ -732,8 +943,11 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
             Step::Loss => k.forget_down(),
             Step::Begin => {
                 let _ = k.take_notice();
-                holder += 1;
-                k.lend_both(holder);
+                comes_back(&mut k, &way, now, path, walked);
+                way.holder += 1;
+                way.got.clear();
+                k.lend_both(way.holder);
+                assert_eq!(k.keys_left_waiting(), 0, "{path:?}");
             }
             Step::End => {
                 let loan = k.present().map_or(0, |loan| loan.number);
@@ -746,9 +960,10 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
                     event.usage != DELETE || !carries_both(&event),
                     "a Delete that carries a Control and an Alt was queued: {path:?}"
                 );
+                way.got.push(event.to_bytes());
             }
         }
-        walk(&k, down, holder, path, deletes);
+        walk(&k, &way, path, walked);
         path.pop();
     }
 }
@@ -756,18 +971,20 @@ fn walk(k: &Keyboard<8>, down: [bool; 3], holder: u64, path: &mut Vec<Step>, del
 /// Amendment 2 (TASKS item 313): in every sequence of up to [`LONGEST`] presses, releases, losses,
 /// and loans begun and ended, no Delete that comes while a Control and an Alt are held is queued,
 /// and its press leaves nothing lent: neither the keyboard nor, once the program has closed that, the
-/// screen (TASKS item 427). No other key, and no Delete without both, is the chord.
+/// screen (TASKS item 427). No other key, and no Delete without both, is the chord. And every key that a
+/// program was given is its own by the rules of the keyboard's boot check (TASKS item 429).
 #[test]
 fn no_sequence_queues_a_delete_while_both_are_held() {
-    let mut deletes = 0;
-    walk(
-        &Keyboard::new(),
-        [false; 3],
-        P1,
-        &mut Vec::new(),
-        &mut deletes,
-    );
+    let mut walked = Walked::default();
+    let start = Way {
+        down: [false; 3],
+        holder: P1,
+        got: Vec::new(),
+    };
+    walk(&Keyboard::new(), &start, &mut Vec::new(), &mut walked);
+    let Walked { deletes, judged } = walked;
     assert!(deletes > 1000, "only {deletes} Deletes were tried");
+    assert!(judged > 1000, "only {judged} keys were judged");
 }
 
 /// Amendment 2 (TASKS item 313): the chord held for many repeats is one chord. The thread is told

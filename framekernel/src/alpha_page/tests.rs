@@ -105,6 +105,15 @@ fn unchecked(mut tally: Tally) -> Tally {
     tally
 }
 
+/// `tally` with the keyboard's check not checked, as a boot records it in whose every try of that check somebody pressed
+/// a key, where it did not fail (TASKS item 429).
+fn keys_kept_coming(mut tally: Tally) -> Tally {
+    if tally.passed(Proof::Keyboard) {
+        tally.record_unchecked(Proof::Keyboard);
+    }
+    tally
+}
+
 /// A boot whose every check passed, but for `failed`.
 fn all_but(failed: &[Proof]) -> Tally {
     let mut tally = Tally::new();
@@ -684,7 +693,7 @@ fn results(tally: Tally, found: Found, known: Known) -> [String; 2] {
     // The checks that could not be measured, named as the last page names them (TASKS item 278).
     let unmeasured: Vec<&str> = tally.unmeasured_ones().map(Proof::name).collect();
     let named = lines
-        .next()
+        .next_if(|line| line.starts_with(RECORDED_UNMEASURED))
         .map(|line| line.strip_prefix(RECORDED_UNMEASURED).unwrap());
     assert_eq!(named.unwrap_or(""), unmeasured.join(", "), "{record}");
     assert_eq!(named.is_some(), !unmeasured.is_empty());
@@ -694,14 +703,42 @@ fn results(tally: Tally, found: Found, known: Known) -> [String; 2] {
         !unmeasured.is_empty(),
         "{page}"
     );
-    // And those that could not check what they are for, in a row of their own (TASKS item 288).
-    let unchecked: Vec<&str> = tally.unchecked_ones().map(Proof::name).collect();
-    let row = format!("  NOT CHECKED: {}", unchecked.join(", "));
+    // And those that could not check what they are for, in a row of their own (TASKS item 288): the keyboard's with its
+    // reason, which no other row says. The record has a line for each, with the reason (TASKS item 429).
+    let unchecked: Vec<Proof> = tally.unchecked_ones().collect();
+    let in_the_row: Vec<&str> = unchecked
+        .iter()
+        .map(|&proof| match proof {
+            Proof::Keyboard => "keyboard (keys kept coming)",
+            other => other.name(),
+        })
+        .collect();
+    let row = format!("  NOT CHECKED: {}", in_the_row.join(", "));
     assert_eq!(
         page.lines().any(|line| line == row),
         !unchecked.is_empty(),
         "{page}"
     );
+    for proof in unchecked {
+        let said = match proof {
+            Proof::Keyboard => "keyboard (keys kept coming)",
+            Proof::NetworkCard => "network card (not QEMU's own network)",
+            other => panic!("{other:?} can't come to it"),
+        };
+        let line = lines
+            .next()
+            .and_then(|line| line.strip_prefix(RECORDED_UNCHECKED));
+        assert_eq!(line, Some(said), "{record}");
+    }
+    // What to do stands on the page and in the record exactly where the result asks for a new start.
+    let again = shown.ends_with(AGAIN);
+    let rows: String = AGAIN_TEXT
+        .lines()
+        .map(|row| format!("    {row}\n"))
+        .collect();
+    assert_eq!(page.contains(&rows), again, "{page}");
+    let line = lines.next_if(|&line| line == RECORDED_AGAIN);
+    assert_eq!(line.is_some(), again, "{record}");
     assert_eq!(lines.next(), None, "{record}");
     results
 }
@@ -847,32 +884,31 @@ fn the_record_names_the_parts_that_did_not_work() {
     );
 }
 
-/// Every result ends in one of the three ways that the start files and the boot tests know: with the words that ask for a
-/// report, or with one of the two that say something good. No other has them anywhere.
+/// Every result ends in one of the four ways that the start files and the boot tests know: with the words that ask for a
+/// report, with those that ask for a new start (TASKS item 429), or with one of the two that say something good. No other
+/// has them anywhere.
 #[test]
 fn a_result_asks_for_a_report_in_one_way() {
+    let speculation = all_but(&[Proof::SpeculationControls]);
+    let kept_coming = keys_kept_coming(speculation);
     for (tally, found, known, asks) in [
-        (all_but(&[]), WORKED, KVM, false),
-        (
-            all_but(&[Proof::SpeculationControls]),
-            WORKED,
-            SOFTWARE,
-            false,
-        ),
-        (
-            all_but(&[Proof::SpeculationControls]),
-            WORKED,
-            KVM_ELSEWHERE,
-            true,
-        ),
-        (Tally::new(), WORKED, SOFTWARE, true),
-        (all_but(Proof::ALL), WORKED, KVM, true),
-        (all_but(&[]), not_whole()[0], KVM, true),
+        (all_but(&[]), WORKED, KVM, None),
+        (speculation, WORKED, SOFTWARE, None),
+        (speculation, WORKED, KVM_ELSEWHERE, Some(REPORT)),
+        (Tally::new(), WORKED, SOFTWARE, Some(REPORT)),
+        (all_but(Proof::ALL), WORKED, KVM, Some(REPORT)),
+        (all_but(&[]), not_whole()[0], KVM, Some(REPORT)),
+        (kept_coming, WORKED, SOFTWARE, Some(AGAIN)),
+        (kept_coming, WORKED, KVM_ELSEWHERE, Some(REPORT)),
+        (kept_coming, not_whole()[0], SOFTWARE, Some(REPORT)),
+        (unchecked(speculation), WORKED, SOFTWARE, Some(REPORT)),
     ] {
         for result in results(tally, found, known) {
-            assert_eq!(result.ends_with(REPORT), asks, "{result}");
-            assert_eq!(result.contains("report"), asks, "{result}");
-            assert_eq!(is_good(&result), !asks, "{result}");
+            for (end, word) in [(REPORT, "report"), (AGAIN, "again")] {
+                assert_eq!(result.ends_with(end), asks == Some(end), "{result}");
+                assert_eq!(result.contains(word), asks == Some(end), "{result}");
+            }
+            assert_eq!(is_good(&result), asks.is_none(), "{result}");
             // No beginning of it says anything good, which is what is left of one that was cut.
             for end in 0..result.len() {
                 assert!(
@@ -881,6 +917,18 @@ fn a_result_asks_for_a_report_in_one_way() {
                 );
             }
         }
+    }
+    // Only the keyboard's check asks for a new start where it alone was not checked. Every other asks for a report, also
+    // one that can't come to it today.
+    for &proof in Proof::ALL.iter().filter(|&&proof| proof != Proof::Keyboard) {
+        let mut tally = all_but(&[]);
+        tally.record_unchecked(proof);
+        let mut said = String::new();
+        result(&mut said, tally, WORKED, SOFTWARE).unwrap();
+        assert!(
+            said.ends_with(REPORT) && !said.ends_with(AGAIN),
+            "{proof:?} alone was not checked: {said}"
+        );
     }
 }
 
@@ -1207,6 +1255,19 @@ fn every_page_of_every_boot_fits() {
             // 24 of 25 since TASKS item 278's row under the legend, and still with TASKS item 269's row for a Mac's full
             // screen, for which the empty row above the record's line went.
             assert_eq!(page.rows(), 24);
+            // The 25th while the keyboard's check waits for a person's keys: one row more, and no other change (TASKS
+            // item 429).
+            let mut waiting = page.clone();
+            waiting.write_str(LET_GO).unwrap();
+            assert!(!waiting.lost());
+            assert_eq!(waiting.rows(), ROWS);
+            assert_eq!(
+                text(&waiting),
+                format!(
+                    "{}  Please let go of all keys for a moment. The start goes on by itself.\n",
+                    text(&page)
+                )
+            );
         }
     }
     // The longest list of failed checks beside six results that did not fail, each of which takes one row whatever it
@@ -1253,13 +1314,21 @@ fn every_page_of_every_boot_fits() {
             .map(|&tally| unmeasured(tally))
             .collect();
         tallies.extend(unmeasured);
-        // And all of them on a network that is not QEMU's own, where the network card's check passed (TASKS item 288).
+        // And all of them after keys kept coming, where the keyboard's check passed (TASKS item 429).
+        let kept_coming: Vec<Tally> = tallies
+            .iter()
+            .filter(|tally| tally.passed(Proof::Keyboard))
+            .map(|&tally| keys_kept_coming(tally))
+            .collect();
+        // And on a network that is not QEMU's own, where the network card's check passed (TASKS item 288).
         let unchecked: Vec<Tally> = tallies
             .iter()
             .filter(|tally| tally.passed(Proof::NetworkCard))
             .map(|&tally| unchecked(tally))
             .collect();
+        tallies.extend(kept_coming);
         tallies.extend(unchecked);
+        tallies.push(keys_kept_coming(self::unchecked(all_but(&[]))));
         for tally in tallies {
             for known in every {
                 let page = last_on(tally, found, known);
@@ -1267,7 +1336,13 @@ fn every_page_of_every_boot_fits() {
                 assert!(page.rows() <= 24, "{}", text(&page));
                 let [shown, recorded] = results(tally, found, known);
                 assert_eq!(shown, recorded);
-                assert_ne!(is_good(&shown), shown.ends_with(REPORT), "{shown}");
+                let ends = [
+                    is_good(&shown),
+                    shown.ends_with(REPORT),
+                    shown.ends_with(AGAIN),
+                ];
+                let one = ends.iter().filter(|&&end| end).count();
+                assert_eq!(one, 1, "{shown}");
             }
         }
     }
@@ -1401,8 +1476,9 @@ fn a_check_not_measured_is_neither_a_dot_nor_an_x_and_asks_for_a_report() {
 
 /// A check that could not check what it is for (TASKS item 288, in the HCI Architect's words): a ? on the first page,
 /// counted apart and never as passed, named in a row of its own with no text under it, never marked as expected, and
-/// the result asks for a report on every machine. Only the network card's check can come to it, on a network that is
-/// not QEMU's own, and then the package's whole machine was not there, so every mark goes.
+/// the result asks for a report on every machine. The network card's check comes to it on a network that is
+/// not QEMU's own, and then the package's whole machine was not there, so every mark goes. The keyboard's has a rule of
+/// its own ([`keys_that_kept_coming_ask_for_a_new_start_alone`]).
 #[test]
 fn a_check_not_checked_is_never_passed_and_asks_for_a_report() {
     let total = Proof::ALL.len();
@@ -1549,6 +1625,182 @@ fn a_check_not_checked_is_never_passed_and_asks_for_a_report() {
         }
     }
     assert!(text(&first_on(before, SOFTWARE)).contains("One X is expected in this row."));
+}
+
+/// Keys kept coming through all the tries of the keyboard's check (TASKS item 429, in the HCI Architect's words). If
+/// nothing else is wrong, the result asks for a new start and not for a report, the marks of what is expected stay, and
+/// what to do stands on the page and in the record.
+#[test]
+fn keys_that_kept_coming_ask_for_a_new_start_alone() {
+    let total = Proof::ALL.len();
+    let passed = |n: usize| format!("{} of {total} checks passed. ", total - n);
+    let both = [Proof::SpeculationControls, Proof::IoApicRemapped];
+    for (failed, known, result) in [
+        (
+            &[][..],
+            Known::NOTHING,
+            format!("{}1 not checked. Please start it again.", passed(1)),
+        ),
+        (
+            &[],
+            KVM,
+            format!("{}1 not checked. Please start it again.", passed(1)),
+        ),
+        (
+            &both[..1],
+            SOFTWARE,
+            format!(
+                "{}1 FAILED (expected here), 1 not checked. Please start it again.",
+                passed(2)
+            ),
+        ),
+        (
+            &both,
+            KVM,
+            format!(
+                "{}2 FAILED (expected here), 1 not checked. Please start it again.",
+                passed(3)
+            ),
+        ),
+    ] {
+        let tally = keys_kept_coming(all_but(failed));
+        for found in [WORKED, TAKEN_BACK] {
+            let [shown, recorded] = results(tally, found, known);
+            assert_eq!([&shown, &recorded], [&result, &result]);
+            assert!(!is_good(&shown), "{shown}");
+            let page = text(&last_on(tally, found, known));
+            for rows in [
+                "\n  NOT CHECKED: keyboard (keys kept coming)\n    If you pressed keys, that is no fault. Please start it again, and\n    press no key until the picture comes.\n",
+                "\n  It calls this result \"degraded\", because not every check passed.\n",
+            ] {
+                assert!(page.contains(rows), "{rows:?}: {page}");
+            }
+            assert!(!page.contains("report"), "{page}");
+            let marked = page.matches(" (expected here)\n").count();
+            assert_eq!(marked, failed.len(), "{page}");
+            let mut record = String::new();
+            write_recorded(&mut record, tally, found, known).unwrap();
+            assert!(
+                record.ends_with(
+                    "\nintuence-kernel: alpha: not checked: keyboard (keys kept coming)\nintuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the picture comes\n"
+                ),
+                "{record}"
+            );
+        }
+        // The first page has a ? for it, and its notes go, as for the network card's (owner item 513).
+        let first = first_on(tally, known);
+        let of_row = |row: &String| row[MARKS..].split(' ').next().unwrap().to_string();
+        let marks: String = progress(&first).iter().map(of_row).collect();
+        assert_eq!(marks.matches(UNMEASURED_MARK).count(), 1, "{marks}");
+        assert_eq!(marks.matches('X').count(), failed.len(), "{marks}");
+        assert!(!text(&first).contains("expected"), "{}", text(&first));
+    }
+}
+
+/// Two checks can come to "not checked", and each has its reason beside its name (TASKS items 288 and 429). A third one
+/// would stand in the record and on the start file's page without a reason, until it has one here.
+#[test]
+fn the_two_checks_that_can_go_unchecked_have_their_reasons() {
+    let reasons: Vec<_> = Proof::ALL
+        .iter()
+        .filter_map(|&proof| why_unchecked(proof).map(|why| (proof, why)))
+        .collect();
+    assert_eq!(
+        reasons,
+        [
+            (Proof::Keyboard, "keys kept coming"),
+            (Proof::NetworkCard, "not QEMU's own network"),
+        ]
+    );
+}
+
+/// Beside anything else that asks for a report, keys that kept coming do what the network card's check does: the result
+/// asks for the report, every mark goes, and nothing asks for a new start.
+#[test]
+fn keys_that_kept_coming_beside_a_fault_ask_for_the_report() {
+    let speculation = keys_kept_coming(all_but(&[Proof::SpeculationControls]));
+    let mut short = Tally::new();
+    let last_one = Proof::ALL[Proof::ALL.len() - 1];
+    for &proof in Proof::ALL.iter().filter(|&&proof| proof != last_one) {
+        short.record(proof, true);
+    }
+    let two = keys_kept_coming(all_but(&[Proof::SpeculationControls, Proof::Tlb]));
+    let network = unchecked(speculation);
+    let cases = [
+        (two, WORKED, SOFTWARE),
+        (unmeasured(speculation), WORKED, SOFTWARE),
+        (network, WORKED, SOFTWARE),
+        (keys_kept_coming(short), WORKED, SOFTWARE),
+        (speculation, WORKED, KVM_ELSEWHERE),
+    ];
+    let parts = not_whole()
+        .into_iter()
+        .map(|found| (speculation, found, SOFTWARE));
+    for (tally, found, known) in cases.into_iter().chain(parts) {
+        assert!(tally.unchecked(Proof::Keyboard));
+        let [shown, recorded] = results(tally, found, known);
+        assert_eq!(shown, recorded);
+        assert!(shown.ends_with(". Please report it."), "{shown}");
+        let page = text(&last_on(tally, found, known));
+        assert!(!page.contains("expected"), "{page}");
+        assert!(!page.contains("again"), "{page}");
+        assert!(
+            page.contains("\n  NOT CHECKED: keyboard (keys kept coming)"),
+            "{page}"
+        );
+        let mut record = String::new();
+        write_recorded(&mut record, tally, found, known).unwrap();
+        assert!(
+            record.contains("\nintuence-kernel: alpha: not checked: keyboard (keys kept coming)\n"),
+            "{record}"
+        );
+        assert!(!record.contains("again"), "{record}");
+    }
+    // Both of them: one row, and a line of the record for each.
+    let page = text(&last_on(network, WORKED, SOFTWARE));
+    assert!(
+        page.contains("\n  NOT CHECKED: keyboard (keys kept coming), network card\n"),
+        "{page}"
+    );
+    let mut record = String::new();
+    write_recorded(&mut record, network, WORKED, SOFTWARE).unwrap();
+    assert!(
+        record.ends_with(
+            "\nintuence-kernel: alpha: not checked: keyboard (keys kept coming)\nintuence-kernel: alpha: not checked: network card (not QEMU's own network)\n"
+        ),
+        "{record}"
+    );
+}
+
+/// What gives way on the last page after keys kept coming: the empty row and the texts of the expected failures, and
+/// never the two rows that say what to do.
+#[test]
+fn what_to_do_after_keys_kept_coming_never_gives_way() {
+    let both = [Proof::SpeculationControls, Proof::IoApicRemapped];
+    for (failed, known, rows, left) in [(&both[..1], SOFTWARE, 26, 22), (&both, KVM, 28, 23)] {
+        let tally = keys_kept_coming(all_but(failed));
+        let (whole, drawn, give) = as_drawn(tally, WORKED, known, LAST_ROWS);
+        assert_eq!(whole.rows(), rows, "{}", text(&whole));
+        assert_eq!(drawn.rows(), left, "{}", text(&drawn));
+        assert_eq!(
+            give,
+            GiveWay {
+                gap: true,
+                unmeasured_text: true,
+                expected_texts: true,
+                ..GiveWay::NOTHING
+            }
+        );
+        // However few rows there are.
+        let (_, least, _) = as_drawn(tally, WORKED, known, 1);
+        for page in [&drawn, &least] {
+            let page = text(page);
+            assert!(
+                page.contains("\n    If you pressed keys, that is no fault. Please start it again, and\n    press no key until the picture comes.\n"),
+                "{page}"
+            );
+        }
+    }
 }
 
 /// A last page as it would be with nothing given way, and as [`write_last`] draws it: with what gave way.

@@ -41,7 +41,7 @@ use intuence_frame::sync::ports::Source;
 use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::handles::Need;
 use crate::ipc::{Object, note_cross_cpu_wakes};
-use crate::keyboard::{CAPACITY, Cause, Event, Keyboard, NotBegun, Read, Refused, Write};
+use crate::keyboard::{CAPACITY, Cause, Event, Keyboard, NotBegun, Over, Read, Refused, Write};
 use crate::port::Ports;
 use crate::process::Process;
 use crate::ps2::Decoder;
@@ -266,10 +266,6 @@ const LINES_SECONDS: u64 = 10;
 /// written, so whoever writes about a loan's end waits here first, and both lines stay whole. If
 /// the thread has not written them after ten seconds, the caller goes on: a line that is written
 /// into another is better than one that is never written.
-#[allow(
-    dead_code,
-    reason = "only the proofs of the typed boot and of the alpha use it"
-)]
 pub(crate) fn wait_for_lines(lines: u64, tsc_hz: u64) {
     crate::sched::yield_until(
         || ESCAPES_SAID.load(Ordering::Acquire) >= lines,
@@ -277,6 +273,18 @@ pub(crate) fn wait_for_lines(lines: u64, tsc_hz: u64) {
         LINES_SECONDS,
     );
 }
+
+/// The secure attention key's lines promised so far in this boot, for [`wait_for_lines`]: for a caller that
+/// is not asking what ended a loan ([`what_ended`]).
+pub(crate) fn lines_promised() -> u64 {
+    without_interrupts(|| CORE.lock().keyboard.notices())
+}
+
+/// What the record says if a key was queued while the keyboard was lent to nobody: where a loan was to
+/// begin ([`lend_keyboard`]), and at the keyboard's check's last question ([`nothing_is_left`]). It names
+/// no key, no number and no program.
+pub(crate) const KEY_WAITING: &str =
+    "a key was still waiting while nobody had the keyboard: keyboard failed";
 
 fn say(line: core::fmt::Arguments<'_>) {
     let _ = writeln!(
@@ -292,7 +300,8 @@ pub(crate) enum NotLent {
     NoKeyboard,
     /// The process was not granted it (I1).
     NotGranted,
-    /// The core refused: escaped, without the screen (KB2), lent already, or out of loan numbers.
+    /// The core refused: escaped, without the screen (KB2), lent already, a key still queued from
+    /// before, or out of loan numbers.
     Refused(Refused),
     /// The kernel has no memory for the object, or the process no room for the handle.
     Failed(Error),
@@ -310,6 +319,9 @@ impl core::fmt::Display for NotLent {
                 f.write_str("refused: the process does not hold the display")
             }
             Self::Refused(Refused::Lent) => f.write_str("refused: it is lent already"),
+            Self::Refused(Refused::KeyWaiting) => {
+                f.write_str("refused: a key was still waiting while nobody had it")
+            }
             Self::Refused(Refused::Exhausted) => f.write_str("refused: no loan number is left"),
             Self::Failed(e) => write!(f, "failed: {e:?}"),
         }
@@ -355,9 +367,15 @@ pub(crate) fn is_escaped(process: &Process) -> bool {
 /// Loan `loan` of the screen is over (KB1, I4), before its way back begins. In one hold of the
 /// core's lock its record goes out, the keyboard's loan ends, and its `holder` is flagged if the
 /// secure attention key ended the loan first. `gave_back`: the program closed its handle itself.
+///
+/// The clock is read in that hold too, for the loan's end ([`last_end`]). The handler reads a key's time
+/// before it takes the lock, and the clock never gives less than it gave before. So no key that was
+/// queued for this loan has a later time.
 pub(crate) fn end_screen(loan: u64, holder: Option<&Process>, gave_back: bool) {
     let keys = without_interrupts(|| {
-        CORE.lock().keyboard.end_screen(loan, gave_back, || {
+        let core = &mut *CORE.lock();
+        let now = crate::time::monotonic_nanos() / 1_000;
+        core.keyboard.end_screen(loan, gave_back, now, || {
             if let Some(process) = holder {
                 process.set_escaped();
             }
@@ -383,10 +401,6 @@ pub(crate) fn tell_of_end(id: u64) -> ToldOfEnd {
 }
 
 /// What the core says of a process's loan of the screen ([`what_ended`]).
-#[allow(
-    dead_code,
-    reason = "only the proofs of the typed boot and of the alpha use it"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WhatEnded {
     /// What ended it first; [`Cause::Running`] while nothing has. Once it says anything else it
@@ -400,10 +414,6 @@ pub(crate) struct WhatEnded {
 
 /// What ended the screen's loan of the process `id`, asked in one hold of the lock. For the boot
 /// proofs that judge a program by its end (the names gate).
-#[allow(
-    dead_code,
-    reason = "only the proofs of the typed boot and of the alpha use it"
-)]
 pub(crate) fn what_ended(id: u64) -> WhatEnded {
     without_interrupts(|| {
         let keyboard = &CORE.lock().keyboard;
@@ -414,10 +424,43 @@ pub(crate) fn what_ended(id: u64) -> WhatEnded {
     })
 }
 
+/// The last loan of the screen that is over, with the time of its end. For the keyboard's check alone
+/// (the names gate), which holds every key that a program got against it (ADR-0013 Amendment 7, F1).
+/// It asks once the program's loan is over and before the next one begins.
+pub(crate) fn last_end() -> Option<Over> {
+    without_interrupts(|| CORE.lock().keyboard.last_over())
+}
+
+/// How many keys were still queued when a loan of the keyboard was to begin: 0 unless the kernel has
+/// failed ([`Refused::KeyWaiting`]). For the keyboard's check alone (the names gate).
+pub(crate) fn keys_left_waiting() -> usize {
+    without_interrupts(|| CORE.lock().keyboard.keys_left_waiting())
+}
+
+/// Whether the keyboard is lent to nobody and no key is queued, both asked in one hold of the lock (I2;
+/// TASKS item 429): the last question of the keyboard's check, so that no program after it can be lent a
+/// queue with somebody else's key in it.
+pub(crate) fn nothing_is_left() -> bool {
+    without_interrupts(|| {
+        let keyboard = &CORE.lock().keyboard;
+        keyboard.present().is_none() && keyboard.queued() == 0
+    })
+}
+
+/// Whether a key counts as down: its press came, and its release has not. The keyboard's check waits for
+/// the release between two tries.
+pub(crate) fn a_key_is_down() -> bool {
+    without_interrupts(|| CORE.lock().keyboard.a_key_is_down())
+}
+
 /// Lends the keyboard to `process` (I1, I2): a new loan, its object, and a handle in the process's
 /// table with `read` and `wait` alone. Only a process its creator granted the keyboard, and that
 /// has the screen, is lent it. Everything but the grant is asked in the one section in which the
 /// loan begins, so nothing can end the screen's loan between the question and the answer (KB2).
+///
+/// If a key was still queued though nobody had the keyboard, the kernel has failed. The keyboard is not
+/// lent, and the line that says so ([`KEY_WAITING`]) is written here for every lender, once both locks
+/// are released: the interrupt handler takes the core's, and a line on the serial port is slow.
 ///
 /// # Errors
 ///
@@ -458,6 +501,11 @@ pub(crate) fn lend_keyboard(process: &ObjectRef<Process>) -> Result<Handle, NotL
                 let _ = core.keyboard.end_loan(loan.number);
                 Err(NotLent::Failed(Error::NoMemory))
             }
+        }
+    })
+    .inspect_err(|why| {
+        if *why == NotLent::Refused(Refused::KeyWaiting) {
+            say(format_args!("{KEY_WAITING}"));
         }
     })?;
     if let Some(over) = replaced {
@@ -576,9 +624,9 @@ pub(crate) fn up() -> bool {
     UP.load(Ordering::Acquire)
 }
 
-/// The keyboard is lent to nobody for the rest of the boot: its proof failed (ADR-0013 R2). A
-/// loan that is open ends. In one hold of the lock, as the lender asks and begins in one, so that no
-/// loan can begin after it.
+/// The keyboard is lent to nobody for the rest of the boot: its proof failed, or could not check what
+/// it is for (ADR-0013 R2 and Amendment 7). A loan that is open ends. In one hold of the lock, as the
+/// lender asks and begins in one, so that no loan can begin after it.
 pub(crate) fn withhold() {
     let ended = without_interrupts(|| {
         let core = &mut *CORE.lock();

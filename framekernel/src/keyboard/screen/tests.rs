@@ -14,6 +14,9 @@ const P2: u64 = 102;
 const CONTROL: u16 = 0xE0;
 const ALT: u16 = 0xE2;
 const DELETE: u16 = 0x4C;
+/// The time of every Delete here, and what the clock says where a record goes out.
+const KEY_CAME: u64 = 5;
+const RECORD_OUT: u64 = 9;
 
 /// The core, and as much of the kernel around it as a loan of the screen has.
 struct World {
@@ -55,7 +58,8 @@ impl World {
     /// Somebody takes the screen back, unless somebody has: `display::bring_back`'s one section.
     fn take_back(&mut self, gave_back: bool) {
         if let Some(loan) = self.open.take() {
-            let _ = self.k.end_screen(loan, gave_back, || self.flagged = true);
+            let flag = || self.flagged = true;
+            let _ = self.k.end_screen(loan, gave_back, RECORD_OUT, flag);
         }
     }
 
@@ -63,7 +67,7 @@ impl World {
     fn press(&mut self) -> Write {
         let _ = self.k.write_key(CONTROL, true, 0);
         let _ = self.k.write_key(ALT, true, 0);
-        self.k.write_key(DELETE, true, 0)
+        self.k.write_key(DELETE, true, KEY_CAME)
     }
 
     fn release(&mut self) {
@@ -260,7 +264,7 @@ fn one_order_of_an_end(order: &[Step], with_keyboard: bool) {
                 assert!(matches!(w.press(), Write::Chord(_)), "{order:?}");
             }
             Step::Repeat => {
-                let write = w.k.write_key(DELETE, true, 0);
+                let write = w.k.write_key(DELETE, true, KEY_CAME + 1);
                 assert_eq!(write, Write::ChordKey, "the key's repeat: {order:?}");
             }
             Step::Ask => w.ask(),
@@ -380,6 +384,7 @@ fn both_lenders_answers_while_a_loan_ends_and_after_it() {
             loan: 1,
             holder: P1,
             cause,
+            at: if by_key { KEY_CAME } else { RECORD_OUT },
         };
         assert_eq!(w.k.last_over(), Some(over), "the last end");
         if by_key {
@@ -438,7 +443,7 @@ fn a_record_is_changed_only_by_its_own_loan() {
     assert!(!left.get(), "the console was not asked");
     assert!(!w.k.give_screen(2), "loan 2 has no record to give");
     assert!(
-        !w.k.end_screen(2, true, || panic!("nobody is flagged")),
+        !w.k.end_screen(2, true, RECORD_OUT, || panic!("nobody is flagged")),
         "no loan of the keyboard ended"
     );
     assert_eq!(w.k.screen(), out, "loan 2 has no record to end");

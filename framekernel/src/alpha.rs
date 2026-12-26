@@ -5,7 +5,8 @@
 //! same code, but into [`LOG`] and not on the screen. So each of its checks runs as it does in every build, and
 //! the log on the serial port is the same. The pages (`crate::alpha_page`) are drawn on the screen itself by
 //! the boot flow alone, a cell at a time and only the cells that changed: as a check ends
-//! ([`recorded`], from `Tally::record`), and once the boot has ended ([`finished`]).
+//! ([`recorded`], from `Tally::record`), while the keyboard's check waits for a person to let go of the keys
+//! ([`first_page`]; TASKS item 429), and once the boot has ended ([`finished`]).
 //!
 //! **The log is there from its first line.** [`LOG`] is in the kernel's image, not allocated, so the console
 //! draws into it as soon as it has a screen, and none of the kernel's lines is ever seen under a page.
@@ -31,6 +32,7 @@
 //! other build does.
 #![forbid(unsafe_code)]
 
+use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 use intuence_frame::cpu::{self, CpuIndex};
@@ -173,10 +175,20 @@ pub(crate) fn filter(other: bool, stopped: [Stopped; 2]) {
 /// A check has ended, and `tally` holds what it came to: its dot is on the first page. Until all processors have
 /// started, the boot processor stands for them: it has recorded its controls before the first check ends.
 pub(crate) fn recorded(tally: Tally) {
+    first_page(tally, false);
+}
+
+/// Draws the first page as it is with `tally`, and with the row that asks for all keys to be let go
+/// ([`alpha_page::LET_GO`]) if `let_go`. The keyboard's check calls it too while it waits for the keys between two of
+/// its tries, since the program that it had lent the screen left it black (TASKS item 429).
+pub(crate) fn first_page(tally: Tally, let_go: bool) {
     let boot = || Controls::of(speculation::recorded(CpuIndex::BOOT.get()));
     let controls = CONTROLS.get().copied().unwrap_or_else(boot);
     let mut page = Page::new();
     let _ = alpha_page::write_first(&mut page, tally, known(Some(controls)));
+    if let_go {
+        let _ = page.write_str(alpha_page::LET_GO);
+    }
     draw(&page);
 }
 

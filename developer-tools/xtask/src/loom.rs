@@ -236,11 +236,12 @@ const NOT_RESTORED: &[&str] =
     &["a switch restored other than what the thread's last switch-out saved"];
 
 /// The model of the screen's hand-over, and what it reports (`models.rs`; TASKS item 427): a loan that
-/// the secure attention key did not end, and an end by that key that the lender put down to somebody
-/// else.
+/// the secure attention key did not end, an end by that key that the lender put down to somebody else,
+/// and one that is noted at another time than the key's (TASKS item 429).
 const HANDOVER_MODEL: &str = "handover_the_key_ends_the_loan_whenever_it_comes";
 const HANDOVER_STAYED_OPEN: &[&str] = &["the key came and the screen's loan stayed open"];
 const HANDOVER_MISNAMED: &[&str] = &["an end by the key was answered as somebody else's"];
+const HANDOVER_MISTIMED: &[&str] = &["an end by the key has another time than the key's"];
 
 /// The models of a change to a space whose shootdowns may stall (`models.rs`).
 const ROUND_STALLS: &str =
@@ -2646,12 +2647,23 @@ const CONTROLS: &[Control] = &[
         // The other half of the same rule: between the two, neither the record nor the flag says it.
         name: "handover_the_flag_is_set_once_the_record_is_out",
         file: MODELS,
-        from: "        let over = core.screen.end(SCREEN_LOAN, false);
+        from: "        let over = core.screen.end(SCREEN_LOAN, false, RECORD_OUT);
 ",
-        to: "        let over = core.screen.end(SCREEN_LOAN, false);
+        to: "        let over = core.screen.end(SCREEN_LOAN, false, RECORD_OUT);
         drop(core);
 ",
         models: &[(HANDOVER_MODEL, HANDOVER_MISNAMED)],
+    },
+    Control {
+        // TASKS item 429: the end's time is the clock's where the record goes out, which is later than the
+        // key, so the keyboard's check would take a key in between for the holder's.
+        name: "handover_the_end_is_timed_where_the_record_goes_out",
+        file: SCREEN,
+        from: "            at: out.asked.unwrap_or(now),
+",
+        to: "            at: now,
+",
+        models: &[(HANDOVER_MODEL, HANDOVER_MISTIMED)],
     },
 ];
 

@@ -324,7 +324,7 @@ impl<'a> World<'a> {
 
     /// `kbd::end_screen`.
     fn end_the_record(&mut self, loan: u64, process: Option<u64>, gave_back: bool) {
-        let keys = self.k.end_screen(loan, gave_back, || {
+        let keys = self.k.end_screen(loan, gave_back, 0, || {
             assert_eq!(process, Some(P1), "nobody else is escaped from");
             self.flagged = true;
         });

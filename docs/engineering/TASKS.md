@@ -4624,6 +4624,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The record says how many tries it took,** and never which keys. ADR-0013's Amendment 7 has the rule.
     - **Done when** a typed boot sends a key at each of the two places and the check passes on a later try, one sends a key in every try and ends as "not checked", today's code fails both as the control, and one part of each side is planted.
     - **ADR-0013's Amendment 7 is accepted** (the Founder session, 2026-12-23, owner items 440 and 615), with five rules for each key that reaches a program.
+    - **Built on 2026-12-26.**
+      - **The rule** stands in two small functions of one file, without anything of the machine in it: what a try comes to, and whether each key that a program got was its own to get.
+      - **The check** has three new tries for all its parts together. Between two tries it waits until the keys are up, 10 seconds at most. The first part that keys keep from being checked ends it.
+      - **A loan of the keyboard doesn't begin while a key is still queued.** A loan's end empties the queue, so such a key means that the kernel has failed. The check's last question is whether anything is left.
+      - **The core keeps when the last loan of the screen ended.** Every key that the check's programs got is held against it.
+      - **The check's program** hands on every key that it reads, and waits when its channel is full.
+      - **The alpha's pages, its record and both start files** ask for a new start, or for a report where there is no window, in the HCI Architect's words (`docs/design/ALPHA_SCREENS.md`). START-HERE.txt and the testers' guide follow with the typing program (TASKS item 444).
+      - **`boot-typed-keys` starts twice:** once with a key at each place, and once with a key in every try. Every other boot has to end the check with 0 bytes from the controller and no new try. `boot-test` runs both too, so it has one scenario more than TASKS item 458 counted. "Not checked" fails every boot but the second, whose verdict must name the keyboard so and nothing else.
+    - No person has reviewed it.
 430. **A check that had nothing to test does not count as passed (medium; CLAUDE.md §1, "Report verified completion", and §72; ADR-0013 Amendment 6; owner items 440 and 615; TASKS items 253, 258 and 425). Numbered by the coordinating session on 2026-12-23 at the Founder session's word; lane B, two pull requests, the second after Alpha 2's keyboard and program.**
     - **Why:** Alpha 1's result says "86 of 87 checks passed", and four of these had tested nothing. Two are for a keyboard that the package's machine doesn't have, one is for a signed program that Alpha 1 doesn't carry, and on QEMU's software processor one is for a processor's guard. Each says so on its own line of the record, and nobody reads 87 lines. The testers' guide says it for Alpha 1.
     - **What lane B found by reading:** 21 of the 87 checks can be wholly empty on some machine, and no boot test of the project would notice one, since each asks for "of N proofs passed" and never for how many.

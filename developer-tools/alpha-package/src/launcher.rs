@@ -233,6 +233,19 @@ pub struct Texts {
     pub unmeasured: String,
     /// What is said under them, a row each.
     pub unmeasured_text: Vec<String>,
+    /// How each line of the record begins that names a check which could not check what it is for, with its reason
+    /// (TASKS item 429). Two checks can come to that, the network card's and the keyboard's: `start.cmd` reads the first
+    /// such line and the last.
+    pub unchecked: String,
+    /// What follows that for the keyboard's check, in whose every try keys came, whole.
+    pub keys_came: String,
+    /// How a result ends that asks for a new start: keys came, and nothing else is wrong.
+    pub again: String,
+    /// How one ends that asks for a report. A start without a window says this in place of [`Texts::again`], since
+    /// nobody can have pressed a key there.
+    pub report: String,
+    /// What is said under the keyboard's check where the result asks for a new start, a row each.
+    pub again_text: Vec<String>,
     /// The lines after which neither the system nor its loader goes on (TASKS item 338).
     pub stops: Stops,
 }
@@ -263,17 +276,15 @@ fn fill(template: &str, texts: &Texts) -> String {
     let flags = PROCESSOR_NEEDS.map(|(_, linux)| linux).join(" ");
     let limits: String = texts.limits.iter().map(|limit| item(limit)).collect();
     let processor = |which| shell(&machine::processor(which), "        ");
-    // The rows under the checks that could not be measured, behind the margin of a row under a check's name.
-    let unmeasured_rows: String = texts
-        .unmeasured_text
-        .iter()
-        .map(|row| format!("    {row}\n"))
-        .collect();
-    let unmeasured_say = unmeasured_rows
-        .lines()
-        .map(quoted)
-        .collect::<Vec<_>>()
-        .join(" ");
+    // The rows under the checks that could not be measured, and under the keyboard's where keys came, behind the margin of
+    // a row under a check's name.
+    let rows_under = |rows: &[String]| -> String {
+        let row = |row: &String| format!("    {row}\n");
+        rows.iter().map(row).collect()
+    };
+    let unmeasured_rows = rows_under(&texts.unmeasured_text);
+    let again_rows = rows_under(&texts.again_text);
+    let say = |rows: &str| words(&rows.lines().collect::<Vec<_>>());
     // The loader's lines that say it found no kernel it can use.
     let loader_says = |rest: &str| format!("{}{rest}", texts.stops.loader_prefix);
     let files = [NO_KERNEL_FILE, BAD_KERNEL_FILE].map(loader_says);
@@ -308,9 +319,16 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@TOO_LITTLE_FREE@", texts.too_little_free.clone()),
         ("@GIVEN_MIB@", machine::MEMORY_MIB.to_string()),
         ("@UNMEASURED@", texts.unmeasured.clone()),
-        ("@UNMEASURED_SAY@", unmeasured_say),
+        ("@UNMEASURED_SAY@", say(&unmeasured_rows)),
         ("@CMD_UNMEASURED@", batch_echo(&unmeasured_rows)),
         ("@UNMEASURED_LENGTH@", texts.unmeasured.len().to_string()),
+        ("@UNCHECKED@", texts.unchecked.clone()),
+        ("@UNCHECKED_LENGTH@", texts.unchecked.len().to_string()),
+        ("@KEYS_CAME@", texts.keys_came.clone()),
+        ("@AGAIN@", texts.again.clone()),
+        ("@REPORT@", texts.report.clone()),
+        ("@AGAIN_SAY@", say(&again_rows)),
+        ("@CMD_AGAIN@", batch_echo(&again_rows)),
         ("@STOP_LINES@", grep_words(&texts.stops.all())),
         ("@CMD_STOP_LINES@", findstr_words(&texts.stops.all())),
         ("@UNUSABLE@", words(texts.stops.unusable)),
@@ -653,6 +671,11 @@ mod tests {
             too_little_free: " MiB free as the checks began, and they need ".into(),
             unmeasured: "kernel: not measured: ".into(),
             unmeasured_text: vec!["It was not measured.".into(), "Try it's 100% again.".into()],
+            unchecked: "kernel: not checked: ".into(),
+            keys_came: "the keys (they came)".into(),
+            again: "Start again.".into(),
+            report: "Report it.".into(),
+            again_text: vec!["If it's you, start again,".into(), "and press none.".into()],
             stops: EXAMPLE_STOPS,
         }
     }
@@ -1063,6 +1086,76 @@ goto stopped
         let mut rest = script.as_str();
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
+        }
+    }
+
+    /// TASKS item 429, `start.cmd`'s side: each check that could not check what it is for has a row, after the checks not
+    /// measured. Under the keyboard's stands what to do, and that depends on two things: whether the result asks for a
+    /// new start, and whether the start has a window. Without one, the result's own row asks for a report too.
+    fn the_checks_not_checked_have_their_rows(script: &str) -> Result<(), String> {
+        let mut rest = script;
+        for piece in [
+            "\necho The System started, checked itself and finished. Its result:\nset \"again=\"\nif defined result goto its_own\n",
+            "\ncall :printable said 8191\nrem The system does not know",
+            "\nif \"!result:*Start again.=!\"==\"\" set \"again=yes\"\nif defined again if \"%window%\"==\"no\" set \"said=!said:Start again.=Report it.!\"\necho(  !said!\n",
+            "\n:measured\nif not defined unchecked goto checked\nif \"!other!\"==\"!unchecked!\" set \"other=\"\ncall :not_checked unchecked\ncall :not_checked other\n:checked\n",
+            "\nif not defined result goto told\n",
+            "\n:not_checked\nif not defined %1 exit /b\nset \"said=!%1:~21!\"\ncall :printable said 8191\necho(  Not checked: !said!\nif not \"!said!\"==\"the keys (they came)\" exit /b\nif \"%window%\"==\"no\" goto no_person\nif not defined again exit /b\necho(    If it's you, start again,\necho(    and press none.\nexit /b\n:no_person\necho     This start has no window, so nobody can have pressed a key.\necho     That is a fault. Please keep intuence-log.txt and report it.\necho     START-HERE.txt says how.\nexit /b\n",
+        ] {
+            once(script, piece)?;
+            rest = rest
+                .split_once(piece)
+                .ok_or_else(|| format!("{piece:?} is not in its place"))?
+                .1;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_names_each_check_that_was_not_checked() {
+        holds_and_catches(
+            the_checks_not_checked_have_their_rows,
+            &[
+                (
+                    "a start without a window that asks for a new start",
+                    planted(
+                        "if defined again if \"%window%\"==\"no\" set \"said=",
+                        "if defined again if \"%window%\"==\"yes\" set \"said=",
+                    ),
+                ),
+                (
+                    "the second check left out",
+                    planted("call :not_checked other\n", ""),
+                ),
+                (
+                    "what to do under every check",
+                    planted("if not \"!said!\"==\"the keys (they came)\" exit /b\n", ""),
+                ),
+                (
+                    "a new start asked for beside a result that asks for a report",
+                    planted("if not defined again exit /b\n", ""),
+                ),
+                (
+                    "keys that nobody can have pressed, taken for a person's",
+                    planted("if \"%window%\"==\"no\" goto no_person\n", ""),
+                ),
+            ],
+        );
+    }
+
+    /// The same in `start.sh`, whose own tests run it (`tests/start_script.rs`): here only that it says each such line
+    /// through its filter and from before the checks' last line, as it does the result.
+    #[test]
+    fn start_sh_names_each_check_that_was_not_checked() {
+        let script = text("start.sh");
+        for piece in [
+            "    each_before() {\n        plain intuence-log.txt | LC_ALL=C awk -v begins=\"$1\" -v last='kernel: the end' '\n            index($0, last) { exit }\n",
+            "    said_before() { each_before \"$1\" | LC_ALL=C sed -n 1p; }\n",
+            "        *'Start again.') shown=\"${shown%Start again.}Report it.\" ;;\n",
+            "    each_before 'kernel: not checked: ' | while IFS= read -r unchecked; do\n        say \"  Not checked: $unchecked\"\n        [ \"$unchecked\" = 'the keys (they came)' ] || continue\n",
+            "        *'Start again.') say '    If it'\\''s you, start again,' '    and press none.' ;;\n",
+        ] {
+            assert_eq!(script.matches(piece).count(), 1, "{piece}");
         }
     }
 
@@ -2552,13 +2645,19 @@ goto stopped
             ("verdict", &texts.verdict),
             ("parts", &texts.parts),
             ("unmeasured", &texts.unmeasured),
+            ("unchecked", &texts.unchecked),
         ]
         .map(|(name, begins)| {
             format!(
                 "\nset \"{name}=\"\nfor /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"{begins}\" intuence-log.txt^\"') do if not defined {name} if %%a lss %until% set \"{name}=%%b\""
             )
         });
-        for piece in [until.to_owned()].into_iter().chain(parts) {
+        // The last of the lines that name a check not checked, where the first is not the only one (TASKS item 429).
+        let other = format!(
+            "\nset \"other=\"\nfor /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"{}\" intuence-log.txt^\"') do if %%a lss %until% set \"other=%%b\"",
+            texts.unchecked
+        );
+        for piece in [until.to_owned()].into_iter().chain(parts).chain([other]) {
             once(script, &piece)?;
             rest = rest
                 .split_once(piece.as_str())
@@ -2590,6 +2689,10 @@ goto stopped
                         "if not defined parts if %%a lss %until% set",
                         "if not defined parts set",
                     ),
+                ),
+                (
+                    "a check not checked from after the last line",
+                    planted("do if %%a lss %until% set \"other=", "do set \"other="),
                 ),
                 (
                     "the last line's words at their last place",

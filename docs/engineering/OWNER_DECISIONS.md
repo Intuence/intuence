@@ -4090,6 +4090,7 @@ The Founder session did not merge it. It told you the domain forwards every path
 - **Performance cost** (ADR-0018 V3): none. It changes no code.
 - **Checked against:** `CLAUDE.md` §1; items 440, 441 and 547. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see them typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`; TASKS item 344.
+- **Replaced on 2026-12-26** by item 641: the website moves to intuence.systems before Alpha 2.
 
 ### The hook also refuses `coverage.rs` and `coverage/` (item 554): your words, 2026-12-16
 
@@ -4979,3 +4980,24 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It is a decision on how the project tests.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions" and "Require evidence for accuracy"), §75 and §80; items 275, 440 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the question and the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 457; the list of items without rows in `docs/requirements/README.md`. *(Since the second change of TASKS item 457 the rows S60-03 and S60-11 name it, and it's off that list.)*
+
+### The website moves to intuence.systems before Alpha 2 (item 641): your answer, 2026-12-26
+
+| # | Question | Answer |
+|---|---|---|
+| 641, answered | Shall I prepare the website's move to intuence.systems, to be done before Alpha 2 comes out: yes, before Alpha 2, or keep forwarding? | **"Yes, before Alpha 2"** |
+
+- **It replaces item 553** ("Keep forwarding", 2026-12-14).
+- **What you were told first:** pull request 422, the draft of 2026-12-13 for this move, stays unmerged. Under forwarding its pages would show without style and pictures, and the website has been redesigned since. The Founder session recommended to do the move before Alpha 2 comes out, since more people will visit then.
+- **What your answer covers:**
+  - a fresh change on today's `main`, in place of pull request 422;
+  - the two forwarding records at the registrar are replaced by GitHub's. The mail records stay as they are;
+  - the domain is set on GitHub, and its certificate is waited for; which of the two steps comes first goes by GitHub's own guidance;
+  - then the change is published, and the site is looked at in a browser.
+- **What you accepted with it:** for a short time around the switch the site may be unreachable, or look plain.
+- **What goes first:** the keyboard work.
+- **How it goes:** the change itself is TASKS item 344. The switch at the domain and on GitHub is made on your answer above, on a day that you're told beforehand.
+- **Until then** intuence.systems goes on forwarding, as item 553 says.
+- **Performance cost** (ADR-0018 V3): none, by construction. It changes where the website is served.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440, 547, 553 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the question and the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 344; the list of items without rows in `docs/requirements/README.md`.

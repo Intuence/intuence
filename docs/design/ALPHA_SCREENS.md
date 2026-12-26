@@ -20,7 +20,7 @@ The leaf chooses words and nothing else. The verdict, the counts and the record 
 
 ## Page 1: the limits, with the progress under them
 
-Drawn before the first check, and left there until the last has ended. So it can be read in peace, and a person whose start hangs still sees how to leave. Here in case (a), while it runs:
+Drawn before the first check, and left there until one second after the last has ended (TASKS item 426), so that its last marks can be seen. So it can be read in peace, and a person whose start hangs still sees how to leave. Here in case (a), while it runs:
 
 ```text
   Intuence Operating System, Alpha 1                  A development snapshot

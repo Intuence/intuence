@@ -305,7 +305,7 @@ intuence-log.txt, says it had too little memory: 79 MiB free as its checks
 began, where they need 104 MiB.
 ```
 
-  A system that stops before it knows what it had for its checks can only say what it could use at most. Both start files know that line too, `intuence-kernel: too little memory: 50 MiB at most, and the checks need 104 MiB`. The system itself writes it from the second part of TASKS item 424 on, and until then no record has it:
+  A system that stops before it knows what it had for its checks can only say what it could use at most. Both start files know that line too, `intuence-kernel: too little memory: 50 MiB at most, and the checks need 104 MiB`. The system writes it since the second part of TASKS item 424, where it stops before it has measured its memory and could never have enough of it:
 
 ```
 It ended before Intuence Operating System had finished. Its record,

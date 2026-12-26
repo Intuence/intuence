@@ -8,8 +8,8 @@
   Founder session decided under owner items 440 and 615
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it. Chief Architects, an AI session: read the draft before
-  its first run, 2026-12-24
+- **Code review:** no person has reviewed it. The coordinating session, an AI session: read the
+  draft before its first run, 2026-12-24
 - **Licensing status:** unchanged
 - **Test evidence:** a run on a Mac, 2026-12-24, 16:08Z to 16:32Z. All 23 host tests passed, and so
   did Clippy, with warnings as errors. The tool found its three written tables as it would write

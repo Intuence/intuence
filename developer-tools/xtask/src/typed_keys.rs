@@ -84,6 +84,10 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         "the one place the flag is given",
     ),
     ("developer-tools/xtask/src/typed_keys.rs", "this command"),
+    (
+        "developer-tools/xtask/src/kernel_stops_keys.rs",
+        "the condition on which the keyboard proof isn't among the files that a person's keys go through",
+    ),
 ];
 
 /// The function that gives the flag, which only [`CONFIG_FILES`] may name (F1): a build that called it would

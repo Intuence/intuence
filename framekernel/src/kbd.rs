@@ -41,7 +41,9 @@ use intuence_frame::sync::ports::Source;
 use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::handles::Need;
 use crate::ipc::{Object, note_cross_cpu_wakes};
-use crate::keyboard::{CAPACITY, Cause, Event, Keyboard, NotBegun, Over, Read, Refused, Write};
+use crate::keyboard::{
+    CAPACITY, Cause, EVENT_BYTES, Event, Keyboard, Kind, NotBegun, Over, Read, Refused, Write,
+};
 use crate::port::Ports;
 use crate::process::Process;
 use crate::ps2::Decoder;
@@ -533,8 +535,39 @@ pub(crate) fn closed(loan: u64) {
     end(loan);
 }
 
-/// `keyboard_read`'s core (I1): up to `out.len()` events of the handle's loan, taken under the
-/// lock, with the object's `readable` lowered if nothing is left. The caller copies them out after.
+/// `keyboard_read`'s core (I1): up to `capacity` events of the handle's loan, as the bytes that a
+/// program reads. The answer is how many events there are, and their bytes, which lie in the
+/// caller's `bytes`. The events are taken under the keyboard's lock into this frame's buffer, and
+/// become bytes here once the lock is released, so that no event leaves the keyboard's files
+/// (ADR-0021 Amendment 2, P6). The caller copies the bytes out after: a copy can fault (KB10, S11).
+///
+/// The system call alone calls it (the names gate).
+pub(crate) fn read_key_bytes<'b>(
+    caller: &Process,
+    handle: Handle,
+    need: Need,
+    capacity: usize,
+    bytes: &'b mut [u8; EVENT_BYTES * CAPACITY],
+) -> Result<(usize, &'b [u8]), Error> {
+    let mut taken = [Event {
+        time: 0,
+        usage: 0,
+        kind: Kind::Released,
+        modifiers: 0,
+        dropped_before: false,
+    }; CAPACITY];
+    let room = taken.get_mut(..capacity).ok_or(Error::InvalidArgs)?;
+    let n = read(caller, handle, need, room)?;
+    let filled = bytes.get_mut(..EVENT_BYTES * n).ok_or(Error::Fault)?;
+    let (chunks, _) = filled.as_chunks_mut::<EVENT_BYTES>();
+    for (chunk, event) in chunks.iter_mut().zip(&taken) {
+        *chunk = event.to_bytes();
+    }
+    Ok((n, filled))
+}
+
+/// Up to `out.len()` events of the handle's loan, taken under the lock, with the object's `readable`
+/// lowered if nothing is left.
 ///
 /// A read only ever lowers `readable` (U1). Every raise is the thread's or the next loan's: each
 /// change that can raise it (an event queued, a loan's end) wakes the thread, whose round raises it
@@ -542,12 +575,7 @@ pub(crate) fn closed(loan: u64) {
 /// itself ([`close_record`]). A read that raised it would wake nobody, and the round would then
 /// find it raised already and wake nobody either: a waiter would sleep with events queued, or with
 /// its loan ended. So the system call wakes no one, and sends no processor an interrupt.
-pub(crate) fn read(
-    caller: &Process,
-    handle: Handle,
-    need: Need,
-    out: &mut [Event],
-) -> Result<usize, Error> {
+fn read(caller: &Process, handle: Handle, need: Need, out: &mut [Event]) -> Result<usize, Error> {
     let object = object_of(caller, handle, need)?;
     let read = without_interrupts(|| {
         let core = &mut *CORE.lock();

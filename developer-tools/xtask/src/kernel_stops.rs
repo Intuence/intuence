@@ -33,6 +33,8 @@
 //!   (`read`; TASKS item 413). A function named like a proof that is not on the list fails, and so
 //!   does one with a stop that was read and no digest here: nothing else would say that its body
 //!   changed since.
+//! - **The keyboard's files** (`kernel_stops_keys.rs`; TASKS item 420): no stop there has a message
+//!   that can carry a value, whatever its line here says.
 //!
 //! The reaching definitions behind an `exact` site are not recomputed: they were read once, and
 //! its holder's digest, with its callers' where the reading went through them, holds them.
@@ -121,6 +123,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use super::{Call, Image, Insn, Shape, ends_block, u16_at, u32_at, u64_at};
+use crate::listed_names::keys;
 
 #[path = "kernel_stops_propose.rs"]
 pub(super) mod propose;
@@ -2411,6 +2414,9 @@ pub(super) fn judge(
             "{} {}:{} `{}` in {}",
             key.kind, key.file, key.column, key.text, key.holder
         );
+        if let Some(why) = keys::stop_refused(&key.kind, &key.file, &key.text, &key.holder) {
+            walk.fail(format!("{place}: {why}"));
+        }
         let Some(row) = listed.get(key) else {
             walk.fail(format!("a stop on no line: {place} ({n} call(s))"));
             continue;

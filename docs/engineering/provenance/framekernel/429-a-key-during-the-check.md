@@ -46,6 +46,17 @@ while nothing is lent. So a key that is there is the kernel's own fault. The cor
 leaves the queue as it is, so every later lend is refused too. The check's last question, after everything that it launched is gone, is
 whether anything is lent or queued.
 
+**What an old key would do without that,** in a scratch copy with three faults together: the end of the check's last loan left a key
+behind, the check's last question was left out, and the lender didn't refuse. The next program was lent the keyboard and read that
+key, and the check's lines didn't say so:
+
+```
+intuence-kernel: keyboard: every launched process and all they held are gone: heap 58416 bytes (was 58416), 127897 free frames (was 127897); 1 bytes from the controller, tried again 0 times
+intuence-kernel: keyboard: planted: the next program was lent the keyboard: true; the keys that it read: 1
+```
+
+With the refusal in place, that program isn't lent the keyboard. With the last question in place, the check itself fails.
+
 **No line of a disturbed try says that the keyboard failed.** What no key can cause is written at once. The rest is written only once
 the try is judged.
 
@@ -75,6 +86,10 @@ that a program got a key which isn't its own.
 
 **Two of the planted boots had to run again** because the Mac was busy: each had ended at the check of CPU accounting, before the
 keyboard's check began, and for one of the two it isn't known what kept the Mac busy. When they ran again, both came out as written.
+
+**The first whole `cargo xtask check` was red,** on 2026-12-26, in ten tests of `alpha-qa`, since they hold the start file's rows and
+the pieces of the kernel's result as they were, and this item changed both. The change in those tests has an entry of its own,
+`docs/engineering/provenance/alpha-qa/429-the-words-after-a-key.md`.
 
 **What the check can't see:** a key that was typed within a loan and read after it, a late key whose time was read just before the end,
 and a key that is typed while the kernel sets the controller up, which is read before the check begins.

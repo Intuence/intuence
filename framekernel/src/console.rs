@@ -1810,23 +1810,27 @@ impl Drop for Console {
 /// One exception report, from the trap entry's hook: it gets out even if this processor
 /// faulted inside the console. Every value that may be an address is printed as the framework
 /// tells it: an offset from the base of the sliding window it is in, never a base, in every mode
-/// (ADR-0004 Amendment 2, A6.2).
+/// (ADR-0004 Amendment 2, A6.2). Once a person may have typed into a program, no general register
+/// is printed, and RIP and RSP only where they are the kernel's (`crate::typed_text`).
 pub(crate) fn report_exception(r: &intuence_frame::trap::ExceptionReport<'_>) {
     use crate::descriptors::exception_name;
-    use crate::phys::told;
+    use crate::typed_text;
     use core::fmt::Write as _;
     // Every exception that comes here but a breakpoint is one the kernel cannot recover from: this is
     // its last report.
     if r.vector != 3 {
         crate::last_report::begin();
     }
+    let marked = typed_text::marked();
+    let register = |value| typed_text::register(crate::phys::told(value), marked);
+    let address = |value| typed_text::address(crate::phys::told(value), marked);
     let mut com1 = Console::urgent();
     let _ = writeln!(
         com1,
         "intuence-kernel: exception {} ({}) at rip {}, error code {:#x}",
         r.vector,
         exception_name(r.vector),
-        told(r.rip),
+        address(r.rip),
         r.error_code
     );
     if r.vector == 3 {
@@ -1836,13 +1840,13 @@ pub(crate) fn report_exception(r: &intuence_frame::trap::ExceptionReport<'_>) {
     let _ = writeln!(
         com1,
         "intuence-kernel: rsp {} rflags {:#x} cs {:#x} rax {} rbx {} rcx {} rdx {}",
-        told(r.rsp),
+        address(r.rsp),
         r.rflags,
         r.cs,
-        told(r.rax),
-        told(r.rbx),
-        told(r.rcx),
-        told(r.rdx)
+        register(r.rax),
+        register(r.rbx),
+        register(r.rcx),
+        register(r.rdx)
     );
     if let Some(report) = r.machine_check {
         let _ = writeln!(com1, "intuence-kernel: machine check: {report}");

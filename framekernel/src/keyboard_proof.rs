@@ -21,12 +21,13 @@
 //! are in `keyboard_rules.rs`. This file says of each thing on which side it stands ([`Try::must`],
 //! [`Try::unless_a_key`]).
 //!
-//! No boot of the project's own types anything here but one, and its log must say 0 bytes and no new try. **The
-//! typed build** (`--cfg intuence_typed_keys`, which `cargo xtask boot-typed-keys` gives) types with QEMU's
-//! `sendkey`: at some of these cases, as a person would who doesn't know of them, and then a fixed sequence, a key
-//! held across a new loan and the secure attention key, in steps of its own (`typed.rs`). That is all the flag
-//! changes: the interrupt, the decoder, the queue and the read are the same code in both builds, and the flag
-//! appears in no other module (the names gate).
+//! No boot of the project's own types anything here but the typed build's, and every other's log must say 0 bytes and
+//! no new try. **The typed build** (`--cfg intuence_typed_keys`, which `cargo xtask boot-typed-keys` gives) is typed
+//! into with QEMU's `sendkey`: at some of these cases, as a person would who doesn't know of them, and then a fixed
+//! sequence, a key held across a new loan and the secure attention key, in steps of its own (`typed.rs`). Before every
+//! case a key chooses the boot, and in three of them the kernel then stops as planted (TASKS item 420). For two of those
+//! this build alone sets the mark of `typed_text.rs`. That is all the flag changes: the interrupt, the decoder, the queue
+//! and the read are the same code in both builds. xtask's `typed_keys.rs` lists the files that may name it.
 //!
 //! A machine with no i8042, or whose IRQ 1 cannot be routed, says so, and has nothing to prove; so does one
 //! whose display cannot be lent, since the keys follow the display (KB2), and a boot without randomness, which
@@ -71,6 +72,15 @@ mod typed {
 
     pub(super) fn limits(_: &[&[u8]]) -> &'static ProgramLimits {
         &RUN
+    }
+
+    pub(super) const fn before_the_cases(
+        _: &mut Console,
+        _: &Process,
+        _: CpuIndex,
+        _: u64,
+    ) -> bool {
+        true
     }
 
     pub(super) const fn before_the_first_read(_: u32, _: u64) {}
@@ -812,8 +822,8 @@ fn before_round(run: &mut Try<'_>) -> Judged {
     })
 }
 
-/// Runs the cases one after the other, each until it is judged, and in the typed build then its own steps: what they
-/// came to, and the new tries that it took.
+/// Runs the cases one after the other, each until it is judged, and in the typed build its own steps, one before them and
+/// the others behind them: what they came to, and the new tries that it took.
 ///
 /// A case that could not be checked ends the check, with every try used up: the ones after it would be disturbed as
 /// well, and the keyboard is lent to nobody after that. A case that failed does not end it, so the record shows all
@@ -826,6 +836,10 @@ fn cases(
     tally: Tally,
 ) -> (Came, u32) {
     const CASES: [fn(&mut Try<'_>) -> Judged; 3] = [refused, lent, before_round];
+    // The typed build may have set the mark of `crate::typed_text` by then: no case after that.
+    if !typed::before_the_cases(com1, launcher, cpu, tsc_hz) {
+        return (Came::Failed, 0);
+    }
     let (mut came, mut left) = (Came::Passed, NEW_TRIES);
     for case in CASES {
         loop {

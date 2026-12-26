@@ -1427,6 +1427,28 @@ pub fn breakpoint() {
     }
 }
 
+/// Stops the kernel for good, with `registers` in RAX, RBX, RCX and RDX: an undefined instruction in ring 0, whose
+/// report `cargo xtask boot-typed-keys` searches for them (TASKS item 420). Only that build has it.
+#[cfg(intuence_typed_keys)]
+pub fn stop_with(registers: [u64; 4]) -> ! {
+    let [rax, rbx, rcx, rdx] = registers;
+    // SAFETY: `ud2` raises #UD at CPL 0, on which `dispatch` never resumes: it reports, or halts at once if no hook is
+    // there, so nothing after this runs. No option says that memory or the stack stays as it is: the exception's frame goes
+    // on this stack, and the report reads what the kernel wrote before. RBX cannot be named as an operand, so it is
+    // loaded here, and nobody reads it after.
+    unsafe {
+        asm!(
+            "mov rbx, {rbx}",
+            "ud2",
+            rbx = in(reg) rbx,
+            in("rax") rax,
+            in("rcx") rcx,
+            in("rdx") rdx,
+            options(noreturn),
+        );
+    }
+}
+
 /// Called by [`exception_common`] with the saved frame.
 ///
 /// Everything above the framework is reached through [`crate::trap::hooks`] and

@@ -28,8 +28,9 @@
 //!   `thread_exit` system call (`syscall.rs`'s method of that name) is not the framework's, and
 //!   is not matched: only `cpu::thread_exit` as a path or in a `use … cpu::{…}` group is.
 //! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen or the
-//!   keyboard, or write into the core's record of the screen's loan, and those that make an object of a
-//!   verified image, map one, or enter a page of one.
+//!   keyboard, or write into the core's record of the screen's loan, those that make an object of a
+//!   verified image, map one, or enter a page of one, and the one that sets the mark that a person may
+//!   have typed into a program.
 //!
 //! It reads tokens (`lex`), so a name in a comment or a string does not count. It is the
 //! source-level form of two rules whose run-time form is the per-call pin; it shows nothing
@@ -169,6 +170,9 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 /// - **The two that the keyboard's proof asks for alone** (ADR-0013 Amendment 7; ADR-0022 I2; TASKS item 429):
 ///   when the last loan of the screen ended, and how many keys an end had left behind. Both say something of
 ///   when somebody typed, or that they did.
+/// - **The mark's one** (ADR-0021 Amendment 2, P6; TASKS item 420): from it on, a stop's report leaves out what
+///   can be a person's text. It is set where a program is about to be lent the screen and the keyboard for a
+///   person to type into, and nowhere else. Nothing clears it.
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -481,6 +485,24 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof.rs",
                 "the keyboard proof, which fails if it is not 0",
+            ),
+        ],
+    },
+    Identifier {
+        name: "typed_text_from_here",
+        does: "says for the rest of the boot that a person may have typed into a program (ADR-0021 Amendment 2, P6)",
+        files: &[
+            (
+                "framekernel/src/typed_text.rs",
+                "defines it, in the typed build and for its host tests alone",
+            ),
+            (
+                "framekernel/src/typed_text/tests.rs",
+                "the mark's host tests",
+            ),
+            (
+                "framekernel/src/keyboard_proof/typed.rs",
+                "the typed build's two planted stops with the mark set, just before the loans",
             ),
         ],
     },

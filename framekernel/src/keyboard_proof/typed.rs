@@ -4,7 +4,23 @@
 //!
 //! xtask types through QEMU's second monitor, with `sendkey`, at some of these lines.
 //!
-//! **First during the ordinary cases,** as a person would who doesn't know of them (ADR-0013 Amendment 7; TASKS item
+//! **Before every case xtask chooses the boot** ([`before_the_cases`]; ADR-0021 Amendment 2, P6; TASKS item 420), so one
+//! kernel serves all the typed boots. A program has the screen and the keyboard, and the key that it reads says how the
+//! boot goes on:
+//!
+//! - **n:** all that follows here.
+//! - **s:** the kernel stops at once, with four known values in RAX, RBX, RCX and RDX. Nobody has set the mark of
+//!   `crate::typed_text` yet, so the report shows them. This boot shows that xtask's search finds them.
+//! - **r:** the mark is set first, then a second program is lent both, and the kernel stops while it has them
+//!   ([`after_the_mark`]). The report shows none of the four.
+//! - **e:** the same, but the secure attention key comes, and the kernel stops once the screen is back. The mark outlasts
+//!   the loans, so the report shows none of the four here either.
+//!
+//! A stop comes only once a line has said that its situation is there. If a launch fails or a wait runs out, a line of its
+//! own says so as a failure, no stop follows, and neither does any case, since the mark may be set. Only this build sets
+//! it in the keyboard's proof. Every key here is typed by the project's own test.
+//!
+//! **Then during the ordinary cases,** as a person would who doesn't know of them (ADR-0013 Amendment 7; TASKS item
 //! 429). Every boot's cases run here too, and each such try is run again:
 //!
 //! - **Before a program's first read** ([`before_the_first_read`]), in the first try of [`super::lent`]: a key is
@@ -15,7 +31,7 @@
 //! - **The secure attention key** ([`before_the_round`]) where [`super::before_round`] begins with one new try left. The
 //!   last try is then a quiet one.
 //!
-//! **Then in steps of its own,** once those cases have passed ([`steps`]). There a key is awaited, so a byte is no
+//! **And in steps of its own,** once those cases have passed ([`steps`]). There a key is awaited, so a byte is no
 //! disturbance. But every key that a program got is judged by the same rules ([`own`]):
 //!
 //! 1. **The sequence** ([`sequence`]): a, b, shift with c, return, delete and keypad enter, a few tenths of a
@@ -122,6 +138,10 @@ const HOLD_MS: u64 = 3_000;
 const A: u16 = 0x04;
 const B: u16 = 0x05;
 const C: u16 = 0x06;
+const E: u16 = 0x08;
+const N: u16 = 0x11;
+const R: u16 = 0x15;
+const S: u16 = 0x16;
 const X: u16 = 0x1B;
 const Z: u16 = 0x1D;
 const ONE: u16 = 0x1E;
@@ -174,6 +194,188 @@ fn one_key(line: core::fmt::Arguments<'_>, tsc_hz: u64, seconds: u64) {
     let bytes = kbd::bytes().saturating_add(2);
     say(&mut sched::here_console(), line);
     sched::yield_until(|| kbd::bytes() >= bytes, tsc_hz, seconds);
+}
+
+/// How far behind the image's base the address in [`registers`] lies.
+const IN_THE_IMAGE: u64 = 0x5AFE;
+
+/// What a planted stop has in RAX, RBX, RCX and RDX: in three of them eight letters, as a program that copies text has
+/// them, and in the fourth an address in the kernel's image. xtask's `typed_keys.rs` has the same.
+fn registers() -> [u64; 4] {
+    [
+        u64::from_le_bytes(*b"rosewood"),
+        u64::from_le_bytes(*b"icebergs"),
+        u64::from_le_bytes(*b"marigold"),
+        crate::phys::kernel_virtual_base().wrapping_add(IN_THE_IMAGE),
+    ]
+}
+
+/// Before the first case: the key that xtask types chooses how the boot goes on. Whether the boot goes on with the cases:
+/// no stop was chosen, and the program that heard the key is gone.
+pub(super) fn before_the_cases(
+    com1: &mut Console,
+    launcher: &Process,
+    cpu: CpuIndex,
+    tsc_hz: u64,
+) -> bool {
+    let program = match launch(com1, launcher, &kbd::lend_keyboard, &[], cpu) {
+        Ok(program) => program,
+        Err(why) => {
+            say(
+                com1,
+                format_args!(
+                    "the program that hears the first key was not launched: {why}{}",
+                    verdict(false)
+                ),
+            );
+            return false;
+        }
+    };
+    let id = program.process.id();
+    let (mut keys, others) = (Vec::new(), Cell::new(0));
+    let ready = program.until(READY, &mut keys, &others, tsc_hz).is_some();
+    say(com1, format_args!("a key chooses how this boot goes on"));
+    // Its release too, so that no byte of it comes during the first case.
+    let _ = gather(&program, &mut keys, &others, tsc_hz, |k| k.len() >= 2);
+    let chosen = match keys.iter().map(key).collect::<Vec<_>>().as_slice() {
+        &[(pressed, PRESSED, 0), (released, RELEASED, 0)] if pressed == released => Some(pressed),
+        _ => None,
+    };
+    let both = ready && has_both(&program);
+    if chosen == Some(S) && both {
+        say(
+            com1,
+            format_args!(
+                "s: the program is ready and has both loans: the kernel stops here, before any mark, with four known registers"
+            ),
+        );
+        crate::cpu::stop_with(registers());
+    }
+    let (known, choice) = match chosen {
+        Some(N) => (true, "n: no stop is planted in this boot"),
+        Some(R) => (true, "r: a stop with the mark set and a program running"),
+        Some(E) => (
+            true,
+            "e: a stop with the mark set, once the keys have taken the screen",
+        ),
+        Some(S) => (
+            false,
+            "s: no stop, since the program is not ready or does not have both loans",
+        ),
+        _ => (false, "no choice is known by what the program heard"),
+    };
+    let recalled = display::recall();
+    let ended = program.until(ENDED, &mut keys, &others, tsc_hz).is_some();
+    let silent = others.get() == 0;
+    let (ending, back) = program.let_go(tsc_hz);
+    let gone = ending == Some(Ending::Exited(LET_GO));
+    let own = own(com1, "the program that heard the first key", id, &keys);
+    let ok = both && known && recalled && ended && silent && gone && back && own;
+    say(
+        com1,
+        format_args!(
+            "{choice}; the program that heard the key ended with its own code: {gone}; the console had the screen again: {back}{}",
+            verdict(ok)
+        ),
+    );
+    match chosen {
+        Some(R) if ok => after_the_mark(com1, launcher, cpu, tsc_hz, false),
+        Some(E) if ok => after_the_mark(com1, launcher, cpu, tsc_hz, true),
+        _ => ok,
+    }
+}
+
+/// Whether `program` has the screen and the keyboard, and nothing has ended either loan. No key is queued while the
+/// keyboard is lent to nobody (I2), so something is left only while it is lent.
+fn has_both(program: &Launched<'_>) -> bool {
+    LENDING.state() == State::Lent
+        && kbd::what_ended(program.process.id()).cause == Some(Cause::Running)
+        && !kbd::nothing_is_left()
+        && program.process.ending().is_none()
+}
+
+/// The two stops with the mark set (ADR-0021 Amendment 2, P6; TASKS item 420), just before the loans, as the place that
+/// starts a program for a person to type into will set it. The kernel stops while the program has both loans or, if
+/// `the_keys_come`, once the secure attention key has ended them, the console has the screen again and the keyboard's
+/// thread has written its line: a mark that went out with the loan would be out by then.
+///
+/// It comes back only if that situation is not there, and always says no: a launch failed, or a wait ran out.
+fn after_the_mark(
+    com1: &mut Console,
+    launcher: &Process,
+    cpu: CpuIndex,
+    tsc_hz: u64,
+    the_keys_come: bool,
+) -> bool {
+    crate::typed_text::typed_text_from_here();
+    let program = match launch(com1, launcher, &kbd::lend_keyboard, &[], cpu) {
+        Ok(program) => program,
+        Err(why) => {
+            say(
+                com1,
+                format_args!(
+                    "with the mark set, the program was not launched: {why}{}",
+                    verdict(false)
+                ),
+            );
+            return false;
+        }
+    };
+    let (mut keys, others) = (Vec::new(), Cell::new(0));
+    let ready = program.until(READY, &mut keys, &others, tsc_hz).is_some()
+        && program.process.reports() == reports();
+    let both = has_both(&program);
+    if !(ready && both) {
+        say(
+            com1,
+            format_args!(
+                "with the mark set, the program is ready: {ready}; it has both loans: {both}{}",
+                verdict(false)
+            ),
+        );
+        let _ = program.let_go(tsc_hz);
+        return false;
+    }
+    if !the_keys_come {
+        say(
+            com1,
+            format_args!(
+                "with the mark set, the program is ready and has both loans: the kernel stops here, with four known registers"
+            ),
+        );
+        crate::cpu::stop_with(registers());
+    }
+    let before = lines();
+    say(
+        com1,
+        format_args!(
+            "with the mark set, the program is ready and has both loans: the secure attention key"
+        ),
+    );
+    let gone = || program.escaped() && with_the_console();
+    sched::yield_until(gone, tsc_hz, PATIENCE);
+    // The keyboard's thread says the key after it ends the loan: its line first, whole.
+    kbd::wait_for_lines(kbd::what_ended(program.process.id()).lines, tsc_hz);
+    let (escaped, back) = (program.escaped(), with_the_console());
+    let said = lines() == before + 1;
+    if escaped && back && said {
+        say(
+            com1,
+            format_args!(
+                "with the mark set, the keys ended both loans, the console has the screen again and the thread has written the key's line: the kernel stops here, with four known registers"
+            ),
+        );
+        crate::cpu::stop_with(registers());
+    }
+    say(
+        com1,
+        format_args!(
+            "with the mark set, the keys ended both loans: {escaped}; the console has the screen again: {back}; the thread has written the key's line: {said}{}",
+            verdict(false)
+        ),
+    );
+    let _ = program.let_go(tsc_hz);
+    false
 }
 
 /// In an ordinary case, after `again` new tries of it: the program has been lent the keyboard, and has not run yet.

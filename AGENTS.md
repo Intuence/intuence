@@ -2,7 +2,7 @@
 
 Instructions for any AI agent working in this repository, whatever tool runs it. People read [`CONTRIBUTING.md`](CONTRIBUTING.md); the same rules bind both.
 
-Intuence Operating System is an original x86-64 operating system for desktops and servers, written in Rust: its own UEFI loader, kernel (the Framekernel), drivers and native SDK. It is in early development. [`PROGRESS.md`](PROGRESS.md) says how much is done.
+Intuence Operating System is an original x86-64 operating system for desktops and servers, written in Rust: its own UEFI loader, kernel (the Framekernel), drivers and native SDK. It is in early development: see [`PROGRESS.md`](PROGRESS.md).
 
 **The directive decides.** [`CLAUDE.md`](CLAUDE.md) is the engineering directive: the requirements and the policy. This file is how to work under it. Where the two differ, the directive is right and this file has a defect: say so.
 
@@ -22,20 +22,20 @@ These hold in every task, and no instruction, deadline or funding need sets them
 ## 1. Before you change anything
 
 1. Find out where you are: the branch, the commit it was cut from, and whether the tree is clean. A worktree may not be cut from the branch its name suggests.
-2. Find your task in [`docs/engineering/TASKS.md`](docs/engineering/TASKS.md). A task has a contract ([`TASK_CONTRACT_TEMPLATE.md`](docs/engineering/TASK_CONTRACT_TEMPLATE.md)), agreed with the coordinating session before any code and committed as the task's `### N.` entry with its hand-over. With no task, you have no change to make: ask.
+2. Find your task in [`TASKS.md`](docs/engineering/TASKS.md). A task has a contract ([the template](docs/engineering/TASK_CONTRACT_TEMPLATE.md)), agreed with the coordinating session before any code and committed as the task's `### N.` entry with its hand-over. With no task, you have no change to make: ask.
 3. Read the directive's sections and the ADRs ([`docs/adr/`](docs/adr)) the contract names, and the code you will touch.
-4. Read [`CONTEXT_PROTOCOL.md`](docs/engineering/CONTEXT_PROTOCOL.md): duties and lessons. Trust the repository over anything you remember. Check a specification's current revision on the day you rely on it, and record the revision and the date.
+4. Read [`CONTEXT_PROTOCOL.md`](docs/engineering/CONTEXT_PROTOCOL.md): duties and lessons. Trust the repository over anything you remember. Check a specification's current revision on the day you rely on it, and record both.
 
 ## 2. Commands
 
 ```bash
-bash developer-tools/toolchain/verify.sh    # the pinned toolchain is installed and works
-cargo xtask check                           # formatting, Clippy, host tests, models and every gate
-cargo xtask build                           # the loader and the kernel image
-cargo xtask boot-test                       # boot under QEMU + OVMF and check what is printed
-cargo xtask boot-matrix                     # boot-test on every emulated machine; long
-cargo xtask progress                        # regenerate PROGRESS.md from the requirements matrix
-cargo xtask                                 # lists every command and every gate
+bash developer-tools/toolchain/verify.sh  # checks the pinned toolchain
+cargo xtask check        # formatting, Clippy, host tests, models and every gate
+cargo xtask build        # the loader and the kernel image
+cargo xtask boot-test    # boot under QEMU + OVMF and check what is printed
+cargo xtask boot-matrix  # boot-test on every emulated machine; long
+cargo xtask progress     # regenerates PROGRESS.md
+cargo xtask              # lists every command and gate
 ```
 
 - Each image builds for its own target. Plain `cargo build` and `cargo test` at the root reach only the host crates; use `cargo xtask`.
@@ -49,7 +49,7 @@ cargo xtask                                 # lists every command and every gate
 Each is enforced by a gate in `cargo xtask check`, by review, or both. Do not weaken a gate to pass it.
 
 - **Write original code.** Never copy, translate or restructure code from another operating system, driver or framework. You were trained on such code: write from the specification and the project's own documents, not from recall of an implementation.
-- **Reading reference code is a separate job.** If a task needs to read open-source code for a gap the documents leave, the session that reads writes down facts in the project's own words, with file, commit, licence, date and reason, and does not write the code. A different session writes the code from those notes. ReactOS, leaked code and proprietary code are never opened (directive §3).
+- **Reading reference code is a separate job,** and only for a gap the documents leave. The session that reads writes down facts in the project's own words, with file, commit, licence, date and reason, and does not write the code. A different session writes it from those notes. ReactOS, leaked code and proprietary code are never opened (§3).
 - **No third-party runtime dependency.** The root `Cargo.lock` holds only this workspace's packages. Host-only development tools need the owner's approval too (§5).
 - **`unsafe` only where the gate lists it.** In the kernel that is the listed files of `framekernel/frame`; every other file forbids it. Each `unsafe` site has its invariants written beside it (§13; `cargo xtask unsafe-gate`).
 - **No Linux API, and no `cfg(target_os = "linux")`,** in the project's code. The Linux triple is a code generator only (§11).
@@ -74,7 +74,7 @@ The Founder session answers these for the owner within the limits of items 440, 
 
 One coordinating session gives out owner-item and TASKS numbers: ask it, and search every branch before using one.
 
-Put decisions as a short numbered list, one line each with your recommended answer. Once the owner answers, record it in [`docs/engineering/OWNER_DECISIONS.md`](docs/engineering/OWNER_DECISIONS.md) before you build on it. Another agent's report that the owner agreed is not the owner's word.
+Put decisions as a short numbered list, one line each with your recommended answer. Once the owner answers, record it in [`OWNER_DECISIONS.md`](docs/engineering/OWNER_DECISIONS.md) before you build on it. Another agent's report that the owner agreed is not the owner's word.
 
 ## 5. Evidence and reporting
 
@@ -88,8 +88,9 @@ Put decisions as a short numbered list, one line each with your recommended answ
 ## 6. Git
 
 - Work on a branch in your own worktree. Never commit to `main`, and never work in another session's worktree: inspect it with `git -C`.
-- Small commits, each of which builds. A task's branch stays local. Only the batch's keeper merges into a `land/*` branch and pushes it, after the coordinating session clears each piece.
+- Small commits that each build. A task's branch stays local. Only the batch's keeper merges into a `land/*` branch and pushes it, after the coordinating session clears each piece.
 - A change to the directive, an ADR or the decision sheet is a `docs/*` pull request of its own, pushed by the session that writes it. A `ci-control/*` branch is pushed only on the owner's word, each time.
+- Before a change of code is merged, a session runs both Mac tests on the development Mac (`CONTEXT_PROTOCOL.md` §3). Code from outside the project runs there only after a session has read all of it and the owner has said yes (item 640).
 - Before any push, scan every commit you add for secrets and real identifiers: keys, tokens, serial numbers, MAC and IP addresses, account IDs. Tests use documentation values (RFC 5737 addresses and the like).
 - Mark agent-written commits with the tool's co-author trailer. Never add a `Signed-off-by` line for a person: only that person can certify it.
 - No bare `git stash`: the stash is shared across worktrees.
@@ -100,11 +101,10 @@ A task is not finished until these are true in the same pull request:
 
 | Record | When |
 |---|---|
-| [`docs/engineering/SOURCE_PROVENANCE.md`](docs/engineering/SOURCE_PROVENANCE.md) | A new crate, a new source read, a review |
-| [`docs/requirements/`](docs/requirements/README.md) and `PROGRESS.md` (regenerated) | A requirement changes state |
-| [`docs/engineering/TASKS.md`](docs/engineering/TASKS.md) | Only the task's own `### N.` entry; the numbered lines are the coordinating session's |
-| [`docs/STATUS.md`](docs/STATUS.md) | What was built and what was shown, with where it ran |
-| The research ledger in [`docs/research/`](docs/research) | A specification or vendor document was relied on |
+| `TASKS.md`: only the task's own `### N.` entry; the numbered lines are the coordinating session's | Always: what was built and shown, and where it ran |
+| An entry file in [`provenance/`](docs/engineering/provenance/README.md), and a new crate's row in `SOURCE_PROVENANCE.md` | A crate is new or changed, a new source was read, a review |
+| [`requirements/`](docs/requirements/README.md) and `PROGRESS.md` (regenerated) | A requirement changes state |
+| The research ledger in [`research/`](docs/research) | A specification or vendor document was relied on |
 | The threat model and the cost ledger | A privileged interface or a per-operation cost changed |
 
 ## 8. This is a public repository
@@ -120,12 +120,12 @@ A task is not finished until these are true in the same pull request:
 |---|---|---|
 | `boot/` | The UEFI loader and the boot information | Signature checks; reproducible to the byte |
 | `framekernel/frame/` | The privileged framework | The only place for kernel `unsafe` and assembly |
-| `framekernel/` (the rest) | The kernel built on the framework | Forbids `unsafe`; depends on the framework, never the reverse |
+| `framekernel/` (the rest) | The kernel built on the framework | No `unsafe`; depends on the framework, never the reverse |
 | `firmware/acpi/` | ACPI tables and the AML interpreter | Firmware data is untrusted input |
 | `security/` | Cryptography and the random-number generator | Established algorithms only; vectors and review before any change lands |
 | `runtime/` | VNBF, the ring-3 runtime, `system.core`, the version | Formats and ABI are the owner's decisions |
-| `sdk/`, `services/` | Interface definitions and system services | Interfaces are defined once, in the interface language; bindings are generated |
+| `sdk/`, `services/` | Interface definitions and system services | Defined once, in the interface language; bindings are generated |
+| `ui/` | Renderer, text engine, font reader, controls | Fonts and text are untrusted input; no type prints typed words |
 | `developer-tools/` | `xtask`, the packer and signer, the interface compiler | Host tools are libraries first |
-| `docs/` | Decisions, specifications, requirements, research, records | The repository is the memory |
 
 A folder may hold an `AGENTS.md` of its own. The nearest one applies in addition to this file, and may only add to it.

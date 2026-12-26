@@ -356,6 +356,8 @@ impl Fixed for Handle {
 }
 
 /// A handle as a transport received it: its value and what the kernel reports about it (§7.4).
+/// Whoever fills it from `received_handle` keeps the whole number of both, the part without a name
+/// as well. An unknown type never becomes 0 or a type with a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecvHandle {
     /// The handle.

@@ -339,8 +339,8 @@ impl rt::Fixed for StartRole {
 
 /// How one pixel of the display lies in memory: four bytes, named from the lowest address
 /// (ADR-0021 G3). The display ignores the fourth. 0 is never a format, so a zeroed buffer names
-/// none. A new format is a new minor of system.kernel: a program treats a value it does not know as
-/// a display that is not supported.
+/// none. A new format is a new minor of system.kernel: a program treats a value it does not know, 0
+/// among them, as a display that is not supported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 #[non_exhaustive]
@@ -399,7 +399,7 @@ impl rt::Fixed for PixelFormat {
 }
 
 /// What made a port packet (ADR-0005 C9; Amendment 7, F1). 0 is never a kind, so a zeroed
-/// buffer is not a packet.
+/// buffer is not a packet. The program has to refuse it: the client hands it over as unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 #[non_exhaustive]
@@ -1415,8 +1415,8 @@ impl DisplayInfo {
 pub struct PortPacket {
     /// What the binder gave object_wait_async, unchanged.
     pub key: u64,
-    /// What made the packet. A new kind is a new minor of system.kernel: a client decodes this
-    /// field strictly and refuses a kind its minor does not know.
+    /// What made the packet. A new kind is a new minor of system.kernel. A client that doesn't know
+    /// it hands it over as unknown, and never takes it for one that it knows.
     pub kind: PacketKind,
     /// The mask the binding asked.
     pub trigger: Signals,

@@ -11,6 +11,7 @@ use crate::ast::{
     ValuesDecl, VersionDecl,
 };
 use crate::diag::{Code, Diagnostic};
+use crate::direction;
 use crate::layout::{self, is_fixed};
 use crate::model::{
     Bits, Capability, Compilation, Const, ConstKind, Enum, Field, HandleType, Int, Interface,
@@ -2138,6 +2139,22 @@ fn build_library(
         interfaces,
     };
     check_generated_names(&library, file)?;
+    // The kernel's structs and those of programs read an unknown value differently (§4.2).
+    if let Some(mixed) = direction::mixed(&library, &comp.libraries) {
+        let pos = struct_decls
+            .iter()
+            .find(|decl| mixed.library == library.name && decl.name.text == mixed.name)
+            .map_or(ast.name.pos, |decl| decl.name.pos);
+        return fail(
+            file,
+            pos,
+            Code::MixedDirection,
+            format!(
+                "{}.{}, in {}; make two structs of it",
+                mixed.library, mixed.name, mixed.user
+            ),
+        );
+    }
     if let Some(slot) = symbols.get_mut(index) {
         *slot = Some(local);
     }

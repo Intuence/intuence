@@ -2,6 +2,9 @@
 //! pins the worked example of docs/spec/VIDL.md byte for byte. Compiled and run by
 //! tests/generated.rs against the generated crate.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use vidl_generated::vidl_rt as rt;
 use vidl_generated::intuence_fixture_echo as e;
 use vidl_generated::intuence_fixture_echo::echo::client::EchoClient;
@@ -113,6 +116,11 @@ impl s::EchoServer for Service {
         self.noted.push(r.text.to_string());
     }
 
+    fn swap(&mut self, _c: &(), r: s::SwapRequest) -> Result<s::SwapResponseArgs, s::SwapError> {
+        self.calls.push("swap");
+        Ok(s::SwapResponseArgs { c: r.a.value, d: r.b.value })
+    }
+
     fn ping(&mut self, _c: &(), _r: s::PingRequest) -> Result<s::PingResponseArgs, s::PingError> {
         self.calls.push("ping");
         Ok(s::PingResponseArgs { value: 77 })
@@ -122,7 +130,9 @@ impl s::EchoServer for Service {
 struct Loopback {
     service: Service,
     connection: rt::Connection,
-    discarded: Vec<u64>,
+    /// The type and the rights of the first handle of the next replies, instead of a channel's.
+    first_in_reply: Option<(u32, u32)>,
+    discarded: Rc<RefCell<Vec<u64>>>,
 }
 
 fn received(handles: &[u64]) -> Vec<rt::RecvHandle> {
@@ -161,6 +171,9 @@ impl rt::Transport for Loopback {
                 for (slot, h) in out.iter_mut().zip(received(&reply_handles[..handles])) {
                     *slot = h;
                 }
+                if let (Some((object, rights)), true) = (self.first_in_reply, handles > 0) {
+                    out[0] = rt::RecvHandle { object, rights, ..out[0] };
+                }
                 Ok((bytes, handles))
             }
             other => {
@@ -189,7 +202,7 @@ impl rt::Transport for Loopback {
     }
 
     fn discard(&mut self, handles: &[rt::RecvHandle]) {
-        self.discarded.extend(handles.iter().map(|h| h.value.to_abi()));
+        self.discarded.borrow_mut().extend(handles.iter().map(|h| h.value.to_abi()));
     }
 }
 
@@ -197,7 +210,8 @@ fn loopback(admin: bool) -> Loopback {
     Loopback {
         service: Service { admin, ..Service::default() },
         connection: rt::Connection::new(),
-        discarded: Vec::new(),
+        first_in_reply: None,
+        discarded: Rc::default(),
     }
 }
 
@@ -491,6 +505,69 @@ fn connected(admin: bool) -> Loopback {
 
 fn status_of(reply: &[u8]) -> i64 {
     rt::read_error_status(&reply[16..24]).unwrap()
+}
+
+/// A handle in a message whose type or right has no name (`docs/spec/VIDL.md` §4.2 and §6). A
+/// message stays closed: a slot that names a type refuses any other with `handle_type`, and every
+/// handle that came with the message is closed. A slot for any type takes it, as a number. A right
+/// without a name is one more that the slot does not need.
+fn a_handle_without_a_name_in_a_message() {
+    const NEW_TYPE: u32 = 99;
+    const NEW_RIGHT: u32 = 1 << 20;
+    use vidl_generated::system_kernel::{ObjectType, Rights};
+    assert_eq!(ObjectType::from_raw(NEW_TYPE), None);
+    assert_eq!(Rights::ALL.bits() & NEW_RIGHT, 0);
+    let read = Rights::READ.bits();
+    let handles = |object: [u32; 2], rights: u32| {
+        let mut both = received(&[21, 22]);
+        for (handle, object) in both.iter_mut().zip(object) {
+            *handle = rt::RecvHandle { object, rights, ..*handle };
+        }
+        both
+    };
+    let args = || s::SwapRequestArgs { a: rt::Handle::from_abi(21), b: rt::Handle::from_abi(22) };
+    let mut body = [0u8; 8];
+    let mut slots = [0u64; 2];
+    let size = args().encode(&mut body, &mut rt::HandleSink::new(&mut slots), 2).unwrap();
+    let message = request(12, 3, &body[..size]);
+    let decoded = |handles: &[rt::RecvHandle]| {
+        s::SwapRequest::decode(&body[..size], &mut rt::HandleList::new(handles), 2)
+            .map(|r| (r.a.object, r.b.object))
+    };
+
+    // Refused by the server: the service never sees it, and both handles are left to be closed.
+    let mut reply = vec![0u8; 256];
+    for (which, handles, reason) in [
+        ("an unknown type", handles([NEW_TYPE, CHANNEL], read), rt::WireError::HandleType),
+        ("an unknown right alone", handles([CHANNEL, CHANNEL], NEW_RIGHT), rt::WireError::HandleRights),
+    ] {
+        assert_eq!(decoded(&handles), Err(reason), "{which}");
+        let mut transport = connected(false);
+        let outcome = dispatch_once(&mut transport, &message, &handles, &mut reply);
+        assert_eq!(outcome, rt::Dispatched::Reply { bytes: 24, handles: 0, taken: false }, "{which}");
+        assert_eq!(status_of(&reply), Error::InvalidArgs.raw(), "{which}");
+        assert!(transport.service.calls.is_empty(), "{which}");
+    }
+    // Taken: a slot for any type, and a right that nobody asked for beside the one that is needed.
+    let taken = handles([CHANNEL, NEW_TYPE], read | NEW_RIGHT);
+    assert_eq!(decoded(&taken), Ok((CHANNEL, NEW_TYPE)));
+
+    // Refused by the client: the reply's handles, the good one too, are all closed.
+    for (first, expected, closed) in [
+        (None, Ok((21, 22)), vec![]),
+        (Some((NEW_TYPE, ALL_RIGHTS)), Err(rt::WireError::HandleType), vec![21, 22]),
+        (Some((CHANNEL, NEW_RIGHT)), Err(rt::WireError::HandleRights), vec![21, 22]),
+        (Some((CHANNEL, read | NEW_RIGHT)), Ok((21, 22)), vec![]),
+    ] {
+        buffers!(b, h, r);
+        let mut s0 = scratch(&mut b, &mut h, &mut r);
+        let transport = Loopback { first_in_reply: first, ..loopback(false) };
+        let discarded = transport.discarded.clone();
+        let mut client = EchoClient::new(transport, &mut s0).unwrap();
+        let got = client.swap(&mut s0, args()).map(|r| (r.c.value.to_abi(), r.d.value.to_abi()));
+        assert_eq!(got, expected.map_err(rt::CallError::Protocol), "{first:?}");
+        assert_eq!(*discarded.borrow(), closed, "{first:?}");
+    }
 }
 
 fn the_server_refuses_before_any_service_runs() {
@@ -860,6 +937,7 @@ fn main() {
     round_trips();
     an_older_client_uses_the_older_layout();
     errors_are_reported_separately();
+    a_handle_without_a_name_in_a_message();
     the_server_refuses_before_any_service_runs();
     a_later_first_parameter_is_absent_at_the_older_minor();
     the_hello_is_checked();

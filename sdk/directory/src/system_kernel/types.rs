@@ -254,6 +254,13 @@ impl rt::Fixed for ObjectType {
     }
 }
 
+impl rt::NamedValue for ObjectType {
+    type Raw = u32;
+    fn named(raw: Self::Raw, minor: u16) -> Option<Self> {
+        Self::from_raw(raw).filter(|value| minor >= value.since_minor())
+    }
+}
+
 /// What a handle in a start record is for (ADR-0005 C5). 4 was SERVICE: it is retired and never
 /// reused, because a process finds services through its directory (ADR-0011 N9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,10 +344,17 @@ impl rt::Fixed for StartRole {
     }
 }
 
+impl rt::NamedValue for StartRole {
+    type Raw = u32;
+    fn named(raw: Self::Raw, minor: u16) -> Option<Self> {
+        Self::from_raw(raw).filter(|value| minor >= value.since_minor())
+    }
+}
+
 /// How one pixel of the display lies in memory: four bytes, named from the lowest address
 /// (ADR-0021 G3). The display ignores the fourth. 0 is never a format, so a zeroed buffer names
-/// none. A new format is a new minor of system.kernel: a program treats a value it does not know as
-/// a display that is not supported.
+/// none. A new format is a new minor of system.kernel: a program treats a value it does not know, 0
+/// among them, as a display that is not supported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 #[non_exhaustive]
@@ -398,8 +412,15 @@ impl rt::Fixed for PixelFormat {
     }
 }
 
+impl rt::NamedValue for PixelFormat {
+    type Raw = u32;
+    fn named(raw: Self::Raw, minor: u16) -> Option<Self> {
+        Self::from_raw(raw).filter(|value| minor >= value.since_minor())
+    }
+}
+
 /// What made a port packet (ADR-0005 C9; Amendment 7, F1). 0 is never a kind, so a zeroed
-/// buffer is not a packet.
+/// buffer is not a packet. The program has to refuse it: the client hands it over as unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 #[non_exhaustive]
@@ -455,6 +476,13 @@ impl rt::Fixed for PacketKind {
     }
     fn write(self, out: &mut [u8]) -> Result<(), rt::WireError> {
         rt::Fixed::write(self.raw(), out)
+    }
+}
+
+impl rt::NamedValue for PacketKind {
+    type Raw = u32;
+    fn named(raw: Self::Raw, minor: u16) -> Option<Self> {
+        Self::from_raw(raw).filter(|value| minor >= value.since_minor())
     }
 }
 
@@ -533,6 +561,17 @@ impl rt::Fixed for Rights {
     }
 }
 
+impl rt::NamedBits for Rights {
+    type Raw = u32;
+    fn split(raw: Self::Raw, minor: u16) -> (Self, Self::Raw) {
+        let known = Self::known(minor);
+        (Self(raw & known), raw & !known)
+    }
+    fn join(self, unknown: Self::Raw) -> Self::Raw {
+        self.0 | unknown
+    }
+}
+
 /// Object signals (ADR-0005 P9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
@@ -597,6 +636,17 @@ impl rt::Fixed for Signals {
     }
     fn write(self, out: &mut [u8]) -> Result<(), rt::WireError> {
         rt::Fixed::write(self.0, out)
+    }
+}
+
+impl rt::NamedBits for Signals {
+    type Raw = u32;
+    fn split(raw: Self::Raw, minor: u16) -> (Self, Self::Raw) {
+        let known = Self::known(minor);
+        (Self(raw & known), raw & !known)
+    }
+    fn join(self, unknown: Self::Raw) -> Self::Raw {
+        self.0 | unknown
     }
 }
 
@@ -668,6 +718,17 @@ impl rt::Fixed for MapAccess {
     }
 }
 
+impl rt::NamedBits for MapAccess {
+    type Raw = u32;
+    fn split(raw: Self::Raw, minor: u16) -> (Self, Self::Raw) {
+        let known = Self::known(minor);
+        (Self(raw & known), raw & !known)
+    }
+    fn join(self, unknown: Self::Raw) -> Self::Raw {
+        self.0 | unknown
+    }
+}
+
 /// How a mapping is placed (ADR-0005 P7, C7, D2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
@@ -726,6 +787,17 @@ impl rt::Fixed for MapFlags {
     }
     fn write(self, out: &mut [u8]) -> Result<(), rt::WireError> {
         rt::Fixed::write(self.0, out)
+    }
+}
+
+impl rt::NamedBits for MapFlags {
+    type Raw = u32;
+    fn split(raw: Self::Raw, minor: u16) -> (Self, Self::Raw) {
+        let known = Self::known(minor);
+        (Self(raw & known), raw & !known)
+    }
+    fn join(self, unknown: Self::Raw) -> Self::Raw {
+        self.0 | unknown
     }
 }
 
@@ -825,9 +897,9 @@ pub struct ReceivedHandle {
     /// Its value in the caller's table.
     pub handle: u64,
     /// The type of the object it names.
-    pub object_type: ObjectType,
+    pub object_type: rt::Reported<ObjectType>,
     /// Its rights in the caller's table.
-    pub rights: Rights,
+    pub rights: rt::ReportedBits<Rights>,
 }
 
 impl ReceivedHandle {
@@ -843,16 +915,16 @@ impl rt::Fixed for ReceivedHandle {
     const SIZE: usize = 16;
     const FILLER: Self = Self {
         handle: <u64 as rt::Fixed>::FILLER,
-        object_type: <ObjectType as rt::Fixed>::FILLER,
-        rights: <Rights as rt::Fixed>::FILLER,
+        object_type: <rt::Reported<ObjectType> as rt::Fixed>::FILLER,
+        rights: <rt::ReportedBits<Rights> as rt::Fixed>::FILLER,
     };
     fn read(vidl_bytes: &[u8], vidl_minor: u16) -> Result<Self, rt::WireError> {
         if vidl_bytes.len() != Self::SIZE {
             return Err(rt::WireError::Size);
         }
         let handle: u64 = rt::field(vidl_bytes, 0, vidl_minor)?;
-        let object_type: ObjectType = rt::field(vidl_bytes, 8, vidl_minor)?;
-        let rights: Rights = rt::field(vidl_bytes, 12, vidl_minor)?;
+        let object_type: rt::Reported<ObjectType> = rt::field(vidl_bytes, 8, vidl_minor)?;
+        let rights: rt::ReportedBits<Rights> = rt::field(vidl_bytes, 12, vidl_minor)?;
         Ok(Self { handle, object_type, rights })
     }
     fn write(self, out: &mut [u8]) -> Result<(), rt::WireError> {
@@ -1109,11 +1181,11 @@ pub struct StartEntry {
     /// Its value in the process's table.
     pub handle: u64,
     /// The type of the object it names.
-    pub object_type: ObjectType,
+    pub object_type: rt::Reported<ObjectType>,
     /// Its rights.
-    pub rights: Rights,
+    pub rights: rt::ReportedBits<Rights>,
     /// What it is for.
-    pub role: StartRole,
+    pub role: rt::Reported<StartRole>,
 }
 
 impl StartEntry {
@@ -1131,18 +1203,18 @@ impl rt::Fixed for StartEntry {
     const SIZE: usize = 24;
     const FILLER: Self = Self {
         handle: <u64 as rt::Fixed>::FILLER,
-        object_type: <ObjectType as rt::Fixed>::FILLER,
-        rights: <Rights as rt::Fixed>::FILLER,
-        role: <StartRole as rt::Fixed>::FILLER,
+        object_type: <rt::Reported<ObjectType> as rt::Fixed>::FILLER,
+        rights: <rt::ReportedBits<Rights> as rt::Fixed>::FILLER,
+        role: <rt::Reported<StartRole> as rt::Fixed>::FILLER,
     };
     fn read(vidl_bytes: &[u8], vidl_minor: u16) -> Result<Self, rt::WireError> {
         if vidl_bytes.len() != Self::SIZE {
             return Err(rt::WireError::Size);
         }
         let handle: u64 = rt::field(vidl_bytes, 0, vidl_minor)?;
-        let object_type: ObjectType = rt::field(vidl_bytes, 8, vidl_minor)?;
-        let rights: Rights = rt::field(vidl_bytes, 12, vidl_minor)?;
-        let role: StartRole = rt::field(vidl_bytes, 16, vidl_minor)?;
+        let object_type: rt::Reported<ObjectType> = rt::field(vidl_bytes, 8, vidl_minor)?;
+        let rights: rt::ReportedBits<Rights> = rt::field(vidl_bytes, 12, vidl_minor)?;
+        let role: rt::Reported<StartRole> = rt::field(vidl_bytes, 16, vidl_minor)?;
         rt::check_zero(vidl_bytes, 20, 4)?;
         Ok(Self { handle, object_type, rights, role })
     }
@@ -1326,7 +1398,7 @@ pub struct DisplayInfo {
     /// Bytes from the start of one line to the start of the next.
     pub stride: Option<u32>,
     /// How a pixel lies in memory.
-    pub format: Option<PixelFormat>,
+    pub format: Option<rt::Reported<PixelFormat>>,
     /// Bytes to map: the whole object, a multiple of page_size.
     pub length: Option<u64>,
 }
@@ -1375,7 +1447,7 @@ impl DisplayInfo {
         let width = if vidl_size >= 32 { Some(rt::field::<u32>(vidl_bytes, 4, vidl_minor)?) } else { None };
         let height = if vidl_size >= 32 { Some(rt::field::<u32>(vidl_bytes, 8, vidl_minor)?) } else { None };
         let stride = if vidl_size >= 32 { Some(rt::field::<u32>(vidl_bytes, 12, vidl_minor)?) } else { None };
-        let format = if vidl_size >= 32 { Some(rt::field::<PixelFormat>(vidl_bytes, 16, vidl_minor)?) } else { None };
+        let format = if vidl_size >= 32 { Some(rt::field::<rt::Reported<PixelFormat>>(vidl_bytes, 16, vidl_minor)?) } else { None };
         rt::check_zero(vidl_bytes, 20, 4)?;
         let length = if vidl_size >= 32 { Some(rt::field::<u64>(vidl_bytes, 24, vidl_minor)?) } else { None };
         Ok(Self { width, height, stride, format, length })
@@ -1415,14 +1487,14 @@ impl DisplayInfo {
 pub struct PortPacket {
     /// What the binder gave object_wait_async, unchanged.
     pub key: u64,
-    /// What made the packet. A new kind is a new minor of system.kernel: a client decodes this
-    /// field strictly and refuses a kind its minor does not know.
-    pub kind: PacketKind,
+    /// What made the packet. A new kind is a new minor of system.kernel. A client that doesn't know
+    /// it hands it over as unknown, and never takes it for one that it knows.
+    pub kind: rt::Reported<PacketKind>,
     /// The mask the binding asked.
-    pub trigger: Signals,
+    pub trigger: rt::ReportedBits<Signals>,
     /// All of the object's signals when the packet was queued; for a canceled packet, when the
     /// binding was cancelled. A packet stays queued if a signal falls afterwards.
-    pub observed: Signals,
+    pub observed: rt::ReportedBits<Signals>,
     /// Zero.
     pub reserved: u32,
     /// Zero in this version.
@@ -1448,9 +1520,9 @@ impl rt::Fixed for PortPacket {
     const SIZE: usize = 32;
     const FILLER: Self = Self {
         key: <u64 as rt::Fixed>::FILLER,
-        kind: <PacketKind as rt::Fixed>::FILLER,
-        trigger: <Signals as rt::Fixed>::FILLER,
-        observed: <Signals as rt::Fixed>::FILLER,
+        kind: <rt::Reported<PacketKind> as rt::Fixed>::FILLER,
+        trigger: <rt::ReportedBits<Signals> as rt::Fixed>::FILLER,
+        observed: <rt::ReportedBits<Signals> as rt::Fixed>::FILLER,
         reserved: <u32 as rt::Fixed>::FILLER,
         data: <u64 as rt::Fixed>::FILLER,
     };
@@ -1459,9 +1531,9 @@ impl rt::Fixed for PortPacket {
             return Err(rt::WireError::Size);
         }
         let key: u64 = rt::field(vidl_bytes, 0, vidl_minor)?;
-        let kind: PacketKind = rt::field(vidl_bytes, 8, vidl_minor)?;
-        let trigger: Signals = rt::field(vidl_bytes, 12, vidl_minor)?;
-        let observed: Signals = rt::field(vidl_bytes, 16, vidl_minor)?;
+        let kind: rt::Reported<PacketKind> = rt::field(vidl_bytes, 8, vidl_minor)?;
+        let trigger: rt::ReportedBits<Signals> = rt::field(vidl_bytes, 12, vidl_minor)?;
+        let observed: rt::ReportedBits<Signals> = rt::field(vidl_bytes, 16, vidl_minor)?;
         let reserved: u32 = rt::field(vidl_bytes, 20, vidl_minor)?;
         let data: u64 = rt::field(vidl_bytes, 24, vidl_minor)?;
         Ok(Self { key, kind, trigger, observed, reserved, data })

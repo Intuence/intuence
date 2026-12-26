@@ -263,7 +263,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 580 | none | Accepted with "Accept all 18" (decision 3): the project's signing keys. Design record before M9; it changes a passage of ADR-0002 and M9-8 in `docs/ROADMAP.md`. |
 | 581 | none | Accepted with "Accept all 18" (decision 4): memory beyond the first small version. Its first step comes right after Alpha 1, and its design record before M6. |
 | 582 | none | Accepted with "Accept all 18" (decision 5): how programs and services deal with each other. Before ADR-0005's step S4-4. |
-| 583 | none | Accepted with "Accept all 18" (decision 6): what is settled before the first public SDK. It changes the interface name in ADR-0011's L10. The rule on unknown values comes before Alpha 2's program. |
+| 583 | none | Accepted with "Accept all 18" (decision 6): what is settled before the first public SDK. It changes the interface name in ADR-0011's L10. The rule on unknown values was built on 2026-12-26 (TASKS item 462). |
 | 584 | none | Accepted with "Accept all 18" (decision 7): the file format's open ends. Before the first public release. |
 | 585 | none | Accepted with "Accept all 18" (decision 8): the filesystem people's files will live on, with encryption. Research first, then two design records accepted together. §40's rows follow with revision 7.14. |
 | 586 | none | Accepted with "Accept all 18" (decision 9): the network stack gets a design record before any new network code, with IPv6 from the start. §18's row follows with revision 7.14. |

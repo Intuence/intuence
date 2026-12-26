@@ -108,6 +108,7 @@ codes! {
     TooManyRegisters = "a method needs more than six registers",
     MessageTooLarge = "a method's largest message exceeds max_message_bytes",
     TooManyHandles = "a method's messages can exceed max_message_handles",
+    MixedDirection = "a struct with an enum or bits field is written by the kernel and by programs",
     // Attributes (§4.4).
     UnknownAttribute = "no such attribute",
     MisplacedAttribute = "this attribute is not allowed here",

@@ -41,6 +41,7 @@ pub mod ast;
 pub mod codegen;
 pub mod corpus;
 pub mod diag;
+pub mod direction;
 pub mod fingerprint;
 pub mod layout;
 pub mod lex;

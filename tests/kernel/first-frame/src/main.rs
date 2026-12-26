@@ -27,7 +27,7 @@ mod mapped;
 use intuence_abi::start::role;
 use intuence_kernel_client::system_kernel::kernel::client;
 use intuence_kernel_client::system_kernel::types::{DisplayInfo, PixelFormat, Signals};
-use intuence_kernel_client::vidl_rt::Handle;
+use intuence_kernel_client::vidl_rt::{Handle, Reported};
 use intuence_rendering::{Surface, first_frame};
 use intuence_rt::Start;
 
@@ -109,8 +109,8 @@ fn known(info: &DisplayInfo) -> Option<Known> {
     let (width, height) = (info.width?, info.height?);
     let (stride, length) = (info.stride?, info.length?);
     let swapped = match info.format? {
-        PixelFormat::Bgrx => false,
-        PixelFormat::Rgbx => true,
+        Reported::Known(PixelFormat::Bgrx) => false,
+        Reported::Known(PixelFormat::Rgbx) => true,
         _ => return None,
     };
     let whole_words = stride.is_multiple_of(PIXEL) && stride / PIXEL >= width;

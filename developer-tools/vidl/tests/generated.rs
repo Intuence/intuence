@@ -3,14 +3,14 @@
 //! compilers, the corpus is run against the generated decoders, and faults planted in the
 //! generated code show that the corpus would have caught each of them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::{Mutex, OnceLock};
 
-use vidl::model::{Compilation, ConstKind};
-use vidl::{Input, codegen, compile, corpus, fingerprint};
+use vidl::model::{Compilation, ConstKind, Library, Type};
+use vidl::{Input, codegen, compile, corpus, direction, fingerprint};
 
 const KERNEL: &str = include_str!("../../../sdk/interfaces/system.kernel.iface");
 const DIRECTORY: &str = include_str!("../../../sdk/interfaces/system.directory.iface");
@@ -299,13 +299,145 @@ fn unsafe_appears_only_in_the_named_shims() {
     assert!(checked > 10, "{checked} files");
 }
 
+/// The structs that the kernel writes and that hold an enum or a bits (§4.2), by library. In these
+/// alone the kernel's own types differ from a program's. A new one fails the tests below until it
+/// stands here.
+const WRITTEN_BY_THE_KERNEL: [(&str, &[&str]); 2] = [
+    (
+        "system.kernel",
+        &[
+            "display_info",
+            "port_packet",
+            "received_handle",
+            "start_entry",
+        ],
+    ),
+    ("intuence.fixture.calls", &["reported_record"]),
+];
+
+/// The structs of `library` whose fields hand over a value without a name, by the generator's own
+/// rule, sorted.
+fn reported_structs(library: &Library) -> Vec<&str> {
+    let mut names: Vec<&str> = library
+        .structs
+        .iter()
+        .filter(|s| direction::reported_struct(library, s))
+        .map(|s| s.name.as_str())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+/// `text`, a `types.rs`, with each type of a value that the kernel wrote put back to the closed
+/// type that it holds, and the Rust names of the structs in which it stood.
+fn closed(text: &str) -> (String, BTreeSet<String>) {
+    let (mut out, mut item, mut found) = (String::new(), String::new(), BTreeSet::new());
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("pub struct ") || line.starts_with("impl ") {
+            let head = line.trim_end().trim_end_matches(" {");
+            item = head.rsplit(' ').next().expect("a name").to_string();
+        }
+        let mut rest = line;
+        while let Some(at) = rest.find("rt::Reported") {
+            out.push_str(&rest[..at]);
+            let tail = &rest[at..];
+            let (open, close) = (tail.find('<').expect("<"), tail.find('>').expect(">"));
+            assert!(
+                ["rt::Reported", "rt::ReportedBits"].contains(&&tail[..open]),
+                "{line}"
+            );
+            out.push_str(&tail[open + 1..close]);
+            rest = &tail[close + 1..];
+            found.insert(item.clone());
+        }
+        out.push_str(rest);
+    }
+    (out, found)
+}
+
+/// The names that only a program's side has (§4.2, §11): the types of a value without a name, and
+/// what they need of each enum and bits.
+const FOR_PROGRAMS_ALONE: [&str; 4] = ["NamedValue", "NamedBits", "Reported", "ReportedBits"];
+
+/// How each item begins that a program's `vidl_rt.rs` has and the kernel's doesn't, in their order.
+const RUNTIME_FOR_PROGRAMS: [&str; 8] = [
+    "pub trait NamedValue: Fixed {",
+    "pub trait NamedBits: Fixed {",
+    "pub enum Reported<T: NamedValue> {",
+    "impl<T: NamedValue> Reported<T> {",
+    "impl<T: NamedValue> Fixed for Reported<T> {",
+    "pub struct ReportedBits<B: NamedBits> {",
+    "impl<B: NamedBits> ReportedBits<B> {",
+    "impl<B: NamedBits> Fixed for ReportedBits<B> {",
+];
+
+/// How each item of `text` begins: the lines at the margin that aren't a comment, an attribute or
+/// an end.
+fn items(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter(|line| !line.is_empty() && !line.starts_with([' ', '/', '#', '}']))
+        .collect()
+}
+
+/// `text`, a `types.rs`, without the blocks that `Reported` and `ReportedBits` need of its types,
+/// and how many there were.
+fn without_named(text: &str) -> (String, usize) {
+    let (mut out, mut found, mut inside, mut blank) = (String::new(), 0, false, false);
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("impl rt::NamedValue for ")
+            || line.starts_with("impl rt::NamedBits for ")
+        {
+            (inside, found) = (true, found + 1);
+        }
+        if inside {
+            (inside, blank) = (line != "}\n", true);
+        } else if blank {
+            assert_eq!(line, "\n", "a block is followed by an empty line");
+            blank = false;
+        } else {
+            out.push_str(line);
+        }
+    }
+    (out, found)
+}
+
+/// `received_handle` as `ReceivedHandle`.
+fn rust_name(name: &str) -> String {
+    name.split('_')
+        .map(|word| {
+            let (first, rest) = word.split_at(1);
+            first.to_uppercase() + rest
+        })
+        .collect()
+}
+
+/// Which structs those are, worked out by the generator's rule and compared with the written list.
+#[test]
+fn the_structs_that_the_kernel_writes_are_the_listed_ones() {
+    let comp = compilation();
+    for library in &comp.libraries {
+        let listed = WRITTEN_BY_THE_KERNEL
+            .iter()
+            .find(|(name, _)| *name == library.name)
+            .map_or(&[][..], |(_, structs)| structs);
+        assert_eq!(reported_structs(library), listed, "{}", library.name);
+    }
+    for (name, _) in WRITTEN_BY_THE_KERNEL {
+        assert!(comp.libraries.iter().any(|l| l.name == name), "{name}");
+    }
+}
+
 /// The server side alone (§11), for the crate the kernel links: the same code as the full output,
-/// less the client and the two shims, and it builds with no `unsafe` under a forbidding root.
+/// less the client and the two shims, and it builds with no `unsafe` under a forbidding root. Two
+/// things differ besides, both by name: in the structs that the kernel writes each side has the
+/// types of its part, and the types of a value without a name are a program's alone (§4.2). Every
+/// other line is held.
 #[test]
 fn the_server_side_is_the_same_code_without_the_client_or_the_shims() {
     let comp = compilation();
     let everything = all_files(&comp);
     let server = codegen::generate_server(&comp);
+    let mut compared = 0;
     let interfaces: usize = comp.libraries.iter().map(|l| l.interfaces.len()).sum();
     assert_eq!(server.len(), 2 + 2 * comp.libraries.len() + 2 * interfaces);
     for file in &server {
@@ -328,14 +460,37 @@ fn the_server_side_is_the_same_code_without_the_client_or_the_shims() {
         // Only what lists the modules differs from the full output.
         let is_interface_mod = name == "mod.rs" && file.path.matches('/').count() == 2;
         if file.path != "lib.rs" && !is_interface_mod {
-            assert_eq!(
-                everything.get(&format!("rust/{}", file.path)),
-                Some(&file.text),
-                "{}",
-                file.path
-            );
+            let full = everything
+                .get(&format!("rust/{}", file.path))
+                .unwrap_or_else(|| panic!("{} is not in the full output", file.path));
+            if name == "types.rs" {
+                let library = comp
+                    .libraries
+                    .iter()
+                    .find(|l| file.path == format!("{}/types.rs", l.name.replace('.', "_")))
+                    .unwrap_or_else(|| panic!("{}: of no library", file.path));
+                let (full, named) = without_named(full);
+                // The status isn't among them: a call's own result carries it (§8).
+                let enums = library.enums.iter().filter(|e| e.name != "status").count();
+                assert_eq!(named, enums + library.bits.len(), "{}", file.path);
+                let (full, differ) = closed(&full);
+                assert_eq!(full, file.text, "{}", file.path);
+                let ours: BTreeSet<String> = reported_structs(library)
+                    .into_iter()
+                    .map(rust_name)
+                    .collect();
+                assert_eq!(differ, ours, "{}: what differs", file.path);
+                compared += 1;
+            } else if file.path == "vidl_rt.rs" {
+                let more = full.strip_prefix(file.text.as_str());
+                let more = more.expect("a program's runtime begins with the kernel's");
+                assert_eq!(items(more), RUNTIME_FOR_PROGRAMS, "{}", file.path);
+            } else {
+                assert_eq!(full, &file.text, "{}", file.path);
+            }
         }
     }
+    assert_eq!(compared, comp.libraries.len(), "every library's types");
     let root = server
         .iter()
         .find(|file| file.path == "lib.rs")
@@ -371,6 +526,138 @@ fn the_server_side_is_the_same_code_without_the_client_or_the_shims() {
     .arg(dir.join("lib.rs"))
     .current_dir(&dir);
     run_ok(cmd, "the server side alone");
+}
+
+/// The kernel writes only values that have a name, so its crate has no type for the others (§11): in
+/// none of its files, comments included, does one of their names stand. A program's side has each.
+#[test]
+fn the_kernels_side_has_no_type_for_a_value_without_a_name() {
+    let names = |text: &str| -> BTreeSet<&'static str> {
+        text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .filter_map(|word| FOR_PROGRAMS_ALONE.into_iter().find(|name| *name == word))
+            .collect()
+    };
+    let comp = compilation();
+    for file in codegen::generate_server(&comp) {
+        assert_eq!(names(&file.text), BTreeSet::new(), "{}", file.path);
+    }
+    let everything = all_files(&comp);
+    let runtime = &everything["rust/vidl_rt.rs"];
+    assert_eq!(names(runtime), BTreeSet::from(FOR_PROGRAMS_ALONE));
+    let types = &everything["rust/system_kernel/types.rs"];
+    assert_eq!(names(types), BTreeSet::from(FOR_PROGRAMS_ALONE));
+}
+
+/// Runs `programs/two_sides.rs` against the kernel's own crate and `files`, what a program links.
+fn two_sides(name: &str, files: &BTreeMap<String, String>) -> Output {
+    let dir = scratch(name);
+    write_tree(&dir, files);
+    let program_side = host_rlib(&dir, &["-A", "warnings"]);
+    for file in codegen::generate_server(&compilation()) {
+        let path = dir.join("server").join(&file.path);
+        fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        fs::write(path, &file.text).expect("write");
+    }
+    let kernel_side = dir.join("libvidl_server.rlib");
+    let mut cmd = Command::new(rustc());
+    cmd.args(["--edition", "2024", "--crate-type", "rlib"])
+        .args(["--crate-name", "vidl_server", "-D", "warnings", "-o"])
+        .arg(&kernel_side)
+        .arg(dir.join("server/lib.rs"))
+        .current_dir(&dir);
+    run_ok(cmd, "compile the kernel's own crate");
+    let program = dir.join("two_sides");
+    let mut cmd = Command::new(rustc());
+    cmd.args(["--edition", "2024", "--crate-type", "bin"])
+        .args(["--crate-name", "two_sides", "-D", "warnings"])
+        .arg("--extern")
+        .arg(format!("vidl_generated={}", program_side.display()))
+        .arg("--extern")
+        .arg(format!("vidl_server={}", kernel_side.display()))
+        .arg("-o")
+        .arg(&program)
+        .arg(program_path("two_sides.rs"))
+        .current_dir(&dir);
+    run_ok(cmd, "compile two_sides");
+    Command::new(&program).output().expect("run two_sides")
+}
+
+/// What the kernel's types write for each named value and each named set of rights, a program's
+/// types read as known, with the same value, size and places (§4.2, §11). The lines that the
+/// program prints are held against the definition, so a field, a value or a set that it leaves out
+/// shows.
+#[test]
+fn what_the_kernels_types_write_a_programs_types_read_as_known() {
+    let comp = compilation();
+    let kernel = comp
+        .libraries
+        .iter()
+        .find(|library| library.name == "system.kernel")
+        .expect("system.kernel");
+    let sets = kernel.consts.iter().filter(|set| {
+        let kind = &set.kind;
+        matches!(kind, ConstKind::Bits(bits) if bits.name == "rights")
+    });
+    let sets = sets.map(|set| format!("set {} {}", set.name, set.value));
+    let mut expected: BTreeSet<String> = sets.collect();
+    assert!(!expected.is_empty(), "no named set of rights");
+    for name in reported_structs(kernel) {
+        let s = kernel
+            .structs
+            .iter()
+            .find(|s| s.name == name)
+            .expect("a struct");
+        expected.insert(format!("size {name} {}", s.size));
+        for field in &s.fields {
+            let at = format!("{name}.{}", field.name);
+            expected.insert(format!("place {at} {}", field.offset));
+            match &field.ty {
+                Type::Enum(e) => expected.insert(format!("values {at} {}", e.members.len())),
+                Type::Bits(b) => expected.insert(format!("values {at} {}", b.members.len())),
+                Type::Int(_) => true,
+                other => panic!("{at}: two_sides.rs tries no {other:?}"),
+            };
+        }
+    }
+    let out = two_sides("two-sides", &all_files(&comp));
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    let printed: BTreeSet<String> = stdout.lines().map(str::to_string).collect();
+    assert_eq!(printed, expected);
+}
+
+/// The negative controls of the test above: a program's side that knows no value, and one that
+/// reads a field at another place, each fail it.
+#[test]
+fn a_program_that_reads_the_kernels_values_otherwise_is_caught() {
+    for (name, path, find, put, says) in [
+        (
+            "two-sides-unknown",
+            "rust/vidl_rt.rs",
+            "T::named(raw, minor).map_or(Self::Unknown(raw), Self::Known)",
+            "{ let _ = minor; Self::Unknown(raw) }",
+            "has a name",
+        ),
+        (
+            "two-sides-moved",
+            "rust/system_kernel/types.rs",
+            "let trigger: rt::ReportedBits<Signals> = rt::field(vidl_bytes, 12, vidl_minor)?;",
+            "let trigger: rt::ReportedBits<Signals> = rt::field(vidl_bytes, 16, vidl_minor)?;",
+            "port_packet.trigger",
+        ),
+    ] {
+        let mut files = all_files(&compilation());
+        let text = files.get_mut(path).expect("a generated file");
+        assert_eq!(text.matches(find).count(), 1, "{name}: the line to break");
+        *text = text.replacen(find, put, 1);
+        let out = two_sides(name, &files);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{name}: not caught");
+        assert!(stderr.contains(says), "{name}: failed elsewhere: {stderr}");
+    }
 }
 
 /// One channel library's crate (§11), for its services and their clients: its types, servers and

@@ -453,15 +453,17 @@ impl TickWatch {
         }
     }
 
-    /// Notes a tick at TSC `now`, if armed.
-    pub fn note(&mut self, now: u64) {
+    /// Notes a tick at TSC `now`, if armed: which of the watch's ticks it is, from 0, and the gap
+    /// before it.
+    pub fn note(&mut self, now: u64) -> Option<(u64, u64)> {
         if !self.armed {
-            return;
+            return None;
         }
-        let gap = now.saturating_sub(self.last);
+        let (nth, gap) = (self.ticks, now.saturating_sub(self.last));
         self.last = now;
         self.ticks += 1;
         self.longest = self.longest.max(gap);
+        Some((nth, gap))
     }
 
     /// Notes, at TSC `now` just after a scheduling step, that the queue has made `switches`
@@ -541,7 +543,7 @@ pub fn judge_window(watch: &TickWatch, wanted: u64, bound: u64) -> WindowVerdict
 pub const WINDOW_RUNS_SECONDS: u64 = 120;
 /// The most runs within that budget, which bounds the lines printed.
 pub const WINDOW_RUNS_MOST: u32 = 32;
-/// The pause before each further run, every processor idle, so that an episode can pass.
+/// The pause before each further run, every other processor idle, so that an episode can pass.
 pub const WINDOW_PAUSE_SECONDS: u64 = 2;
 
 /// Whether the preemption proof runs its window again after run `runs` (from 1), whose verdict
@@ -1305,12 +1307,15 @@ impl<R: Copy> RunQueue<R> {
     /// ticked (`ticks_from` not 0), as every later run's is, keeps the time it was armed: the
     /// boot flow's reading in `run_window`, on the boot processor's counter, against this
     /// processor's ticks, which TASKS item 206 takes up (N10; TASKS item 203's review, R4).
+    ///
+    /// Returns which of the watch's ticks it is, from 0, and the gap before it, in which the
+    /// running context had its turn ([`TickWatch::note`]; TASKS item 402).
     pub fn note_tick(
         &mut self,
         now: u64,
         read_back: impl FnOnce() -> ReadBack,
         started: impl FnOnce() -> u64,
-    ) {
+    ) -> Option<(u64, u64)> {
         if self.watch.first_tick() {
             if self.watch.ticks_from == 0 {
                 let started = started();
@@ -1322,7 +1327,7 @@ impl<R: Copy> RunQueue<R> {
             self.watch.first = now;
             self.watch.note_read_back(read_back());
         }
-        self.watch.note(now);
+        self.watch.note(now)
     }
 
     /// What the watch has seen; it goes on until armed again or [`RunQueue::disarm_watch`].
@@ -2460,7 +2465,7 @@ mod tests {
         );
         // A watch that is not armed notes nothing, and reads nothing.
         let mut idle = TickWatch::new();
-        idle.note(5);
+        assert_eq!(idle.note(5), None);
         idle.note_read_back(ReadBack::AsTimed);
         assert_eq!((idle.ticks, idle.read_back), (0, ReadBack::Unread));
     }
@@ -2552,7 +2557,11 @@ mod tests {
         // a place later in the period than the arming does not show a gap of two periods.
         let mut q = RunQueue::new();
         q.arm_watch(100, P);
-        q.note_tick(100 + 19 * P / 10, || ReadBack::AsTimed, || 100 + 9 * P / 10);
+        // The tick's gap is the watch's own (TASKS item 402): from the timer's start, not the arming.
+        assert_eq!(
+            q.note_tick(100 + 19 * P / 10, || ReadBack::AsTimed, || 100 + 9 * P / 10),
+            Some((0, P))
+        );
         let w = q.watch();
         assert_eq!(
             (w.start, w.last, w.longest),

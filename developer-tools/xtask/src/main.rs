@@ -2138,7 +2138,7 @@ fn no_i8042_markers(scenario: &mut Scenario) {
 
 /// The keyboard proof's first marker in a boot that types nothing ([`keyboard_markers`]).
 const KEYBOARD_FIRST: &str = "intuence-kernel: keyboard: IRQ 1 (GSI 1) ";
-/// Its last.
+/// Its last line, whose end [`typed_keys::NOTHING_TYPED`] requires.
 const KEYBOARD_LAST: &str =
     "intuence-kernel: keyboard: every launched process and all they held are gone: heap ";
 
@@ -2147,7 +2147,7 @@ const KEYBOARD_LAST: &str =
 /// program's loan, which ends when the display is taken back, after one wait; and two reads before the
 /// keyboard thread's round, which lose no wake-up (TASKS item 289's U1, (b)).
 fn keyboard_markers() -> Vec<String> {
-    vec![
+    let mut markers = vec![
         KEYBOARD_FIRST.into(),
         " to vector 0x45 on the boot processor; its thread started; the controller's configuration read back 0x".into(),
         " (interrupt and translation on)".into(),
@@ -2155,7 +2155,9 @@ fn keyboard_markers() -> Vec<String> {
         KEYBOARD_LENT.into(),
         KEYBOARD_BEFORE.into(),
         KEYBOARD_LAST.into(),
-    ]
+    ];
+    markers.extend(typed_keys::NOTHING_TYPED.iter().map(|&m| m.to_owned()));
+    markers
 }
 
 /// The program's line in a boot that types nothing: one wait, through `wait_one`, which the loan's end ended.
@@ -2165,14 +2167,15 @@ const KEYBOARD_LENT: &str = "intuence-kernel: keyboard: typed_keys was lent the 
 /// where the keyboard is up, after the program's line and the typed lines.
 const KEYBOARD_BEFORE: &str = "intuence-kernel: keyboard: a holder whose read answered loan_ended before the keyboard thread's round was woken through its port by that round: true; one whose read did so before the next loan began, both before any round, was woken through its port by that beginning: true; the next holder's read answered loan_ended once its display was taken back: true; all three ended with their own code: true; the console had the screen again: true";
 
-/// Replaces the keyboard proof's markers, from [`KEYBOARD_FIRST`] to [`KEYBOARD_LAST`], with `lines`, or records
-/// that they were not found, which fails the boot.
+/// Replaces the keyboard proof's markers, from [`KEYBOARD_FIRST`] to the last of [`keyboard_markers`], with `lines`,
+/// or records that they were not found, which fails the boot.
 fn swap_keyboard(scenario: &mut Scenario, lines: &[&str]) {
+    let last = keyboard_markers().pop();
     let start = scenario.markers.iter().position(|m| m == KEYBOARD_FIRST);
     let end = start.and_then(|s| {
         scenario.markers[s..]
             .iter()
-            .position(|m| m == KEYBOARD_LAST)
+            .position(|m| Some(m) == last.as_ref())
             .map(|n| s + n)
     });
     match (start, end) {
@@ -2199,7 +2202,7 @@ const NETWORK_LAST: &str = "intuence-kernel: virtio-net initramfs: ";
 /// card's proof prints R2's line in place of all its lines after the bring-up: the reply was not QEMU's plan, only
 /// DISCOVERs went out and no REQUEST, and the card stopped with its status read back 0 and both of its MSI-X entries
 /// masked and its bus mastering left on. The verdict names the network card, and it alone, as not checked
-/// ([`other_network_verdict`]); what else it may name is the failure list's to judge, as on every machine. The markers
+/// ([`unchecked_verdict`]); what else it may name is the failure list's to judge, as on every machine. The markers
 /// come from the kernel's own line (`qemunet::Stop`), and only the counts before the DISCOVERs' are left out: the
 /// interrupts, the wake-ups and the frames queued, which a retransmission more or a later interrupt changes. A device
 /// fault, noted among them, makes the line end "failed", which the markers refuse.
@@ -2242,6 +2245,18 @@ fn other_network_markers(scenario: &mut Scenario) {
             .markers
             .push("xtask: the network card's markers are missing".into()),
     }
+    let_unchecked(scenario, "network card", check_other_network);
+}
+
+/// Makes `scenario` the boot that must end with `proof` not checked, the one proof whose conditions it takes away
+/// (ADR-0013 Amendments 5 and 7): the verdict's list of such proofs follows its count, and `check` judges the log in
+/// place of [`check_kernel_boot`], by [`check_unchecked_boot`]. The words fail every other boot, on this machine too:
+/// what lets them pass is this scenario, and neither a setting nor the words.
+pub(crate) fn let_unchecked(
+    scenario: &mut Scenario,
+    proof: &str,
+    check: fn(&Completed, &Settings) -> Result,
+) {
     match scenario
         .markers
         .iter()
@@ -2251,45 +2266,60 @@ fn other_network_markers(scenario: &mut Scenario) {
         Some(i) => {
             scenario
                 .markers
-                .insert(i + 1, OTHER_NETWORK_UNCHECKED.into());
+                .insert(i + 1, format!("; {NOT_CHECKED}: {proof}"));
         }
         None => scenario
             .markers
             .push("xtask: the boot verdict's count marker is missing".into()),
     }
     scenario.failures.retain(|f| *f != NOT_CHECKED);
-    scenario.check = Some(check_other_network);
+    scenario.check = Some(check);
 }
 
-/// The verdict's list of checks not checked on `boot-other-network`'s machine: the network card's alone.
-const OTHER_NETWORK_UNCHECKED: &str = "; not checked: network card";
-
-/// [`check_kernel_boot`], and [`other_network_verdict`].
+/// `boot-other-network`'s log.
 fn check_other_network(done: &Completed, settings: &Settings) -> Result {
-    check_kernel_boot(done, settings)?;
-    other_network_verdict(&done.serial)
+    check_unchecked_boot(
+        done,
+        settings,
+        "network card",
+        "on QEMU's network at 192.0.2.0/24",
+    )
 }
 
-/// The verdict in `serial` names the network card as not checked, and no other check, and does not name it as failed or
-/// not measured: what `boot-other-network`'s machine must show (TASKS item 288, R5 (a)). Whatever else it names is the
+/// [`check_kernel_boot`] for a boot that must end with `proof` not checked ([`let_unchecked`]): all it asks but that
+/// every proof was checked, and in place of that [`unchecked_verdict`].
+pub(crate) fn check_unchecked_boot(
+    done: &Completed,
+    settings: &Settings,
+    proof: &str,
+    place: &str,
+) -> Result {
+    check_kernel_lines(done, settings)?;
+    first_program::check_listed(&done.serial, &done.serial)?;
+    check_screen(done)?;
+    unchecked_verdict(&done.serial, proof, place)
+}
+
+/// The verdict in `serial` names `proof` as not checked, and no other, and does not name it as failed or not measured:
+/// what `boot-other-network`'s machine must show (TASKS item 288, R5 (a)), and a boot with a key in every one of the
+/// keyboard proof's tries (TASKS item 429). `place` says which, for the refusal. Whatever else the verdict names is the
 /// failure list's to judge, as on every machine: under QEMU's software processor, "speculation controls" failed.
-fn other_network_verdict(serial: &str) -> Result {
+fn unchecked_verdict(serial: &str, proof: &str, place: &str) -> Result {
     let verdict = serial
         .lines()
         .find(|line| line.starts_with(BOOT_VERDICT))
-        .ok_or("no verdict on QEMU's network at 192.0.2.0/24")?;
+        .ok_or_else(|| format!("no verdict {place}"))?;
     let list = |words: &str| {
         verdict
             .split_once(format!("; {words}: ").as_str())
             .map(|(_, rest)| rest.split("; ").next().unwrap_or(rest))
     };
     let failed = verdict_failed_beyond(serial, &[])?;
-    let measured =
-        list(NOT_MEASURED).is_none_or(|names| !names.split(", ").any(|n| n == "network card"));
-    if list(NOT_CHECKED) != Some("network card") || failed.contains(&"network card") || !measured {
+    let measured = list(NOT_MEASURED).is_none_or(|names| !names.split(", ").any(|n| n == proof));
+    if list(NOT_CHECKED) != Some(proof) || failed.contains(&proof) || !measured {
         return Err(format!(
-            "the verdict on QEMU's network at 192.0.2.0/24 must name the network card, and it alone, as {NOT_CHECKED} \
-             ({OTHER_NETWORK_UNCHECKED:?}), and not as failed or {NOT_MEASURED}: {verdict:?}"
+            "the verdict {place} must name \"{proof}\", and it alone, as {NOT_CHECKED}, and not as failed or \
+             {NOT_MEASURED}: {verdict:?}"
         ));
     }
     Ok(())
@@ -4109,17 +4139,14 @@ fn check_kernel_boot(done: &Completed, settings: &Settings) -> Result {
 
 /// [`check_kernel_boot`] without the screen.
 fn check_kernel_log(done: &Completed, settings: &Settings) -> Result {
-    network_checked(&done.serial, settings)?;
+    every_proof_checked(&done.serial)?;
     check_kernel_lines(done, settings)?;
     first_program::check_listed(&done.serial, &done.serial)
 }
 
-/// TASKS item 288 (owner item 496, N1): the network was checked, on every machine but the one that moves QEMU's network
-/// elsewhere (`boot-other-network`), whose markers require the words instead.
-fn network_checked(serial: &str, settings: &Settings) -> Result {
-    if settings.other_network {
-        return Ok(());
-    }
+/// TASKS item 288 (owner item 496, N1): no proof says that it could not check what it is for. The scenarios that take
+/// one proof's conditions away are judged by [`check_unchecked_boot`] instead.
+fn every_proof_checked(serial: &str) -> Result {
     match serial.lines().find(|line| line.contains(NOT_CHECKED)) {
         Some(line) => Err(not_checked(line)),
         None => Ok(()),
@@ -5456,7 +5483,7 @@ fn not_checked(judged: &str) -> String {
         .find(|line| line.contains(NOT_CHECKED))
         .unwrap_or("");
     format!(
-        "a proof could not check what it is for. The kernel says so of a network that is not QEMU's own, and our boots must check theirs (TASKS item 288): {line:?}"
+        "a proof could not check what it is for, and our boots must check it: their network is QEMU's own (TASKS item 288), and no key comes that a proof doesn't wait for (TASKS item 429): {line:?}"
     )
 }
 
@@ -5491,9 +5518,10 @@ const TIMER_WRONG: &str = ": APIC timer is wrong";
 /// record has such a sign too.
 const NOT_MEASURED: &str = framekernel::bootproof::NOT_MEASURED;
 
-/// The words of a proof that could not check what it is for (TASKS item 288; ADR-0013 Amendment 5, owner item 496):
-/// only the network card's, when a DHCP reply shows a network that is not QEMU's own. Every boot of ours has QEMU's
-/// own network but `boot-other-network`'s, so these words fail every other one, `package-test`'s included (N1).
+/// The words of a proof that could not check what it is for: the network card's, when a DHCP reply shows a network
+/// that is not QEMU's own (TASKS item 288; ADR-0013 Amendment 5, owner item 496), and the keyboard's, when a byte came
+/// in every one of its tries (TASKS item 429; Amendment 7). Only a scenario that brings that about lets them pass
+/// ([`let_unchecked`]). They fail every other boot of ours, `package-test`'s included (N1).
 const NOT_CHECKED: &str = framekernel::bootproof::NOT_CHECKED;
 
 /// How the APIC timer's proof begins and ends the line of a run it measures again, disturbed (`timer::init`).
@@ -10426,7 +10454,10 @@ fn boot_test_scenarios(
         scenarios.extend(first_program::scenarios(&krn, &signed)?);
         // TASKS item 289, K3 (ruling Q4): the keyboard's typed boot, on its own kernel, built only when chosen.
         if typed_keys::chosen(&settings.only) {
-            scenarios.push((typed_keys::scenario(settings), typed_keys::build()?));
+            let kernel = typed_keys::build()?;
+            for typed in typed_keys::scenarios(settings) {
+                scenarios.push((typed, kernel.clone()));
+            }
         }
     }
     Ok(scenarios)
@@ -12482,9 +12513,7 @@ mod pit_routed_tests {
     /// after; on every machine but `boot-other-network`'s, whose markers require it.
     #[test]
     fn every_boot_of_ours_fails_where_the_network_was_not_checked() {
-        use super::{
-            Accel, NOT_CHECKED, Settings, boot_failures, network_checked, qemu_boot_failures,
-        };
+        use super::{Accel, NOT_CHECKED, boot_failures, every_proof_checked, qemu_boot_failures};
         let card = not_qemus_line(2, 2);
         assert!(card.ends_with(": virtio-net not checked"), "{card}");
         let verdict = "intuence-kernel: boot verdict: degraded: 85 of 86 proofs passed; not checked: network card";
@@ -12507,21 +12536,13 @@ mod pit_routed_tests {
             );
         }
         assert!(qemu_boot_failures().contains(&NOT_CHECKED));
-        let elsewhere = Settings {
-            other_network: true,
-            ..Settings::default()
-        };
         for line in [card.as_str(), verdict] {
             let log = format!("before\n{line}\nafter\n");
-            let e = network_checked(&log, &Settings::default()).unwrap_err();
+            let e = every_proof_checked(&log).unwrap_err();
             assert!(e.contains("TASKS item 288") && e.contains(line), "{e}");
-            assert_eq!(network_checked(&log, &elsewhere), Ok(()));
         }
         assert_eq!(
-            network_checked(
-                "intuence-kernel: boot verdict: 86 of 86 proofs passed\n",
-                &Settings::default()
-            ),
+            every_proof_checked("intuence-kernel: boot verdict: 86 of 86 proofs passed\n"),
             Ok(())
         );
     }
@@ -12531,7 +12552,7 @@ mod pit_routed_tests {
     /// verdict that names it alone ([`super::check_other_network`]).
     #[test]
     fn every_scenario_of_ours_holds_a_network_not_checked_as_a_failure() {
-        use super::{Accel, NOT_CHECKED, OTHER_NETWORK_UNCHECKED, Settings};
+        use super::{Accel, NOT_CHECKED, Settings};
         let card = not_qemus_line(2, 2);
         let kvm = Settings {
             accel: Accel::Kvm,
@@ -12555,7 +12576,7 @@ mod pit_routed_tests {
                         scenario
                             .markers
                             .iter()
-                            .any(|m| m == OTHER_NETWORK_UNCHECKED),
+                            .any(|m| m == "; not checked: network card"),
                         "{}",
                         scenario.label
                     );
@@ -12892,33 +12913,98 @@ mod pit_routed_tests {
         )));
     }
 
-    /// TASKS item 288, R5 (a): `boot-other-network`'s verdict names the network card as not checked, and no other
-    /// check; what else it names is the failure list's, so the verdict under QEMU's software processor, with
-    /// "speculation controls" failed, passes here. A card failed, or not measured, or another check not checked, fails.
+    /// TASKS items 288 (R5 (a)) and 429: the verdict of a boot that takes one proof's conditions away names that proof
+    /// as not checked, and no other; what else it names is the failure list's, so the verdict under QEMU's software
+    /// processor, with "speculation controls" failed, passes here. That proof failed, or not measured, or another one
+    /// not checked beside it or in its place, fails.
     #[test]
-    fn the_other_network_s_verdict_names_the_card_alone_as_not_checked() {
-        use super::other_network_verdict;
-        let log =
-            |verdict: &str| format!("before\nintuence-kernel: boot verdict: {verdict}\nafter\n");
-        for good in [
-            "degraded: 85 of 86 proofs passed; not checked: network card",
-            "degraded: 84 of 86 proofs passed; not checked: network card; failed: speculation controls",
-            "degraded: 83 of 86 proofs passed; not measured: wait timing; not checked: network card; failed: speculation controls",
-        ] {
-            assert_eq!(other_network_verdict(&log(good)), Ok(()), "{good}");
+    fn an_unchecked_boot_s_verdict_names_its_proof_alone_as_not_checked() {
+        use super::unchecked_verdict;
+        use framekernel::bootproof::Proof;
+        for (name, other) in [("network card", "keyboard"), ("keyboard", "network card")] {
+            assert!(
+                Proof::ALL.iter().any(|proof| proof.name() == name),
+                "{name}"
+            );
+            let judged = |verdict: &str| {
+                let log = format!("before\nintuence-kernel: boot verdict: {verdict}\nafter\n");
+                unchecked_verdict(&log, name, "in this place")
+            };
+            for good in [
+                format!("degraded: 85 of 86 proofs passed; not checked: {name}"),
+                format!(
+                    "degraded: 84 of 86 proofs passed; not checked: {name}; failed: speculation controls"
+                ),
+                format!(
+                    "degraded: 83 of 86 proofs passed; not measured: wait timing; not checked: {name}; failed: speculation controls"
+                ),
+            ] {
+                assert_eq!(judged(&good), Ok(()), "{good}");
+            }
+            for bad in [
+                "86 of 86 proofs passed".into(),
+                format!("degraded: 85 of 86 proofs passed; failed: {name}"),
+                format!("degraded: 84 of 86 proofs passed; not checked: {name}; failed: {name}"),
+                format!("degraded: 85 of 86 proofs passed; not measured: {name}"),
+                format!("degraded: 84 of 86 proofs passed; not checked: {name}, {other}"),
+                format!("degraded: 84 of 86 proofs passed; not checked: {other}, {name}"),
+                format!("degraded: 85 of 86 proofs passed; not checked: {other}"),
+            ] {
+                let e = judged(&bad).unwrap_err();
+                assert!(e.contains("in this place") && e.contains(&bad), "{e}");
+            }
+            assert!(unchecked_verdict("no verdict\n", name, "in this place").is_err());
         }
-        for bad in [
-            "86 of 86 proofs passed",
-            "degraded: 85 of 86 proofs passed; failed: network card",
-            "degraded: 84 of 86 proofs passed; not checked: network card; failed: network card",
-            "degraded: 85 of 86 proofs passed; not measured: network card",
-            "degraded: 84 of 86 proofs passed; not checked: network card, wait timing",
-            "degraded: 85 of 86 proofs passed; not checked: wait timing",
-        ] {
-            let e = other_network_verdict(&log(bad)).unwrap_err();
-            assert!(e.contains("192.0.2.0/24") && e.contains(bad), "{e}");
+    }
+
+    /// A machine without an 8042 keeps none of the keyboard proof's markers, its last line's end included. The plain
+    /// machine has them all, in order (TASKS item 429).
+    #[test]
+    fn a_machine_without_an_8042_keeps_none_of_the_keyboard_s_markers() {
+        let base = super::Settings::default();
+        let plain = super::boot_scenario(&base);
+        let proof = super::keyboard_markers();
+        assert!(plain.markers.windows(proof.len()).any(|some| some == proof));
+        let mut runs = super::legacy_free_runs(&base);
+        runs.retain(|run| run.settings.machine_lacks("i8042"));
+        assert!(!runs.is_empty());
+        for run in runs {
+            let without = super::boot_scenario(&run.settings).markers;
+            assert!(proof.iter().all(|m| !without.contains(m)), "{without:?}");
+            assert!(
+                without
+                    .iter()
+                    .any(|m| m.contains("keyboard: not supported"))
+            );
         }
-        assert!(other_network_verdict("no verdict\n").is_err());
+    }
+
+    /// The words are let through in the one scenario that asks for it, with the verdict's list right after its count
+    /// and that scenario's own check. The same machine's scenario beside it still fails on them.
+    #[test]
+    fn only_the_scenario_that_takes_a_proof_s_conditions_away_lets_it_go_unchecked() {
+        use super::{Completed, NOT_CHECKED, Result, Settings};
+        fn check(_: &Completed, _: &Settings) -> Result {
+            Err("this scenario's own check".into())
+        }
+        let mut scenario = super::boot_scenario(&Settings::default());
+        super::let_unchecked(&mut scenario, "keyboard", check);
+        let count = scenario
+            .markers
+            .iter()
+            .position(|m| m.ends_with(" proofs passed"))
+            .unwrap();
+        assert_eq!(scenario.markers[count + 1], "; not checked: keyboard");
+        assert!(!scenario.failures.contains(&NOT_CHECKED));
+        let plain = super::boot_scenario(&Settings::default());
+        assert!(plain.failures.contains(&NOT_CHECKED));
+        assert!(!plain.markers.iter().any(|m| m.contains(NOT_CHECKED)));
+        assert_eq!(scenario.markers.len(), plain.markers.len() + 1);
+        assert_eq!(scenario.failures.len(), plain.failures.len() - 1);
+        // Without the count there is no place for the list, and that fails the boot.
+        scenario.markers.retain(|m| !m.ends_with(" proofs passed"));
+        super::let_unchecked(&mut scenario, "keyboard", check);
+        assert!(scenario.markers.last().unwrap().starts_with("xtask: "));
     }
 
     /// The review's R135-3: the count is read from a whole line, and the screen gives rows, so a

@@ -22,7 +22,7 @@ pub(crate) const ON_EVERY_MACHINE: &[&str] = &[
     "substituted kernel",
 ];
 
-/// Those it boots only when it is run by itself, besides [`typed_keys::LABEL`].
+/// Those it boots only when it is run by itself, besides [`typed_keys::LABELS`].
 pub(crate) const BY_ITSELF: &[&str] = &[
     "no program file",
     "program file too large",
@@ -42,19 +42,19 @@ pub(crate) fn chosen(label: &str, only: &str) -> bool {
 
 /// Every scenario of a whole `boot-test`.
 pub(crate) fn all() -> Vec<&'static str> {
-    [ON_EVERY_MACHINE, BY_ITSELF, &[typed_keys::LABEL]].concat()
+    [ON_EVERY_MACHINE, BY_ITSELF, typed_keys::LABELS].concat()
 }
 
 /// Refuses `made`, the scenarios that `boot-test` made, if they aren't the ones that this file names: both
 /// lists whole, before the filter chooses. `by_itself` says that `boot-matrix` didn't ask for them. The typed
-/// one is made only when the filter `only` chooses it.
+/// ones share a kernel, and all of them are made when the filter `only` chooses one of them.
 pub(crate) fn check(made: &[&str], by_itself: bool, only: &str) -> Result {
     let mut not_made = if by_itself {
         all()
     } else {
         ON_EVERY_MACHINE.to_vec()
     };
-    not_made.retain(|&label| label != typed_keys::LABEL || typed_keys::chosen(only));
+    not_made.retain(|label| !typed_keys::LABELS.contains(label) || typed_keys::chosen(only));
     // A scenario made twice is named once, so its second stays among those that aren't named.
     let mut not_named = Vec::new();
     for &label in made {
@@ -85,11 +85,12 @@ mod tests {
         assert_eq!(check(ON_EVERY_MACHINE, false, ""), Ok(()));
         assert_eq!(check(&all(), true, ""), Ok(()));
         let mut untyped = all();
-        untyped.pop();
+        untyped.retain(|label| !typed_keys::LABELS.contains(label));
+        let typed = format!("{:?}", typed_keys::LABELS);
         assert_eq!(check(&untyped, true, "program"), Ok(()));
         let with = |label: &'static str| [&untyped[..], &[label]].concat();
         for (made, only, not_named, not_made) in [
-            (untyped.clone(), "", "[]", "[\"typed keys\"]"),
+            (untyped.clone(), "", "[]", typed.as_str()),
             (untyped[1..].to_vec(), "program", "[]", "[\"kernel boot\"]"),
             (with("a new boot"), "program", "[\"a new boot\"]", "[]"),
             (with("wrong key"), "program", "[\"wrong key\"]", "[]"),

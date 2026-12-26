@@ -61,6 +61,13 @@ pub(crate) const CONFIG_FILES: &[(&str, &str)] = &[
 /// The scenario's label, which `INTUENCE_BOOT_TEST_ONLY` chooses by.
 pub(crate) const LABEL: &str = "typed keys";
 
+/// The label of each of [`scenarios`], in their order.
+pub(crate) const LABELS: &[&str] = &[LABEL];
+
+/// What the kernel's last line of the keyboard's proof ends with in a boot that types nothing. `keyboard_markers`
+/// in the crate's root requires it in every such boot, and [`scenario`] leaves it out.
+pub(crate) const NOTHING_TYPED: &[&str] = &[];
+
 /// How long x is held, in milliseconds: the kernel's `HOLD_MS`, copied (ruling Q15: not lengthened without a
 /// ruling). The next loan must begin within it.
 const HOLD: u64 = 3_000;
@@ -136,22 +143,32 @@ pub(crate) fn build() -> Result<Vec<u8>> {
     )
 }
 
-/// Whether `boot-test`'s filter `only` chooses the typed boot: its kernel is built only then.
+/// Whether `boot-test`'s filter `only` chooses one of the typed boots: their kernel is built only then.
 pub(crate) fn chosen(only: &str) -> bool {
-    boot_scenarios::chosen(LABEL, only)
+    LABELS
+        .iter()
+        .any(|label| boot_scenarios::chosen(label, only))
 }
 
-/// `cargo xtask boot-typed-keys`: the build and the boot, on the machine `base` describes.
+/// `cargo xtask boot-typed-keys`: the build and its boots, on the machine `base` describes.
 pub(crate) fn boot(base: &Settings) -> Result {
     let started = Instant::now();
     let kernel = build()?;
-    crate::run_scenario(&scenario(base), &kernel, base, None)
-        .map_err(|e| format!("boot-typed-keys: {e}"))?;
+    for typed in scenarios(base) {
+        crate::run_scenario(&typed, &kernel, base, None)
+            .map_err(|e| format!("boot-typed-keys: {e}"))?;
+    }
     println!(
         "xtask: boot-typed-keys passed in {} s",
         started.elapsed().as_secs()
     );
     Ok(())
+}
+
+/// Every boot of the typed build, on the machine `settings` describes: `boot-test` and `boot-typed-keys` make all
+/// of them, and [`LABELS`] names them to the list of `boot_scenarios.rs` and to the merge rule's test.
+pub(crate) fn scenarios(settings: &Settings) -> Vec<Scenario> {
+    vec![scenario(settings)]
 }
 
 /// The boot: `boot-test`'s kernel boot on the machine `settings` describes, its screen judged as that boot's,
@@ -244,6 +261,22 @@ mod tests {
         assert!(chosen("typed"));
         assert!(chosen("kernel boot,typed keys"));
         assert!(!chosen("kernel boot"));
+        for label in LABELS {
+            assert!(chosen(label), "{label}");
+        }
+    }
+
+    /// The labels are the scenarios' own, one each, whatever the machine.
+    #[test]
+    fn every_typed_boot_is_named() {
+        for iommu in [crate::Iommu::Intel, crate::Iommu::Amd] {
+            let made = scenarios(&Settings {
+                iommu,
+                ..Settings::default()
+            });
+            let labels: Vec<&str> = made.iter().map(|typed| typed.label).collect();
+            assert_eq!(labels, LABELS);
+        }
     }
 
     /// Whether the boot types is the machine's description, not the kernel's answer: on a machine that routes

@@ -52,7 +52,7 @@ fn of_a_job(job: &Job<'_>) -> Vec<&'static str> {
             Some("cargo --locked xtask boot-matrix") => ON_EVERY_MACHINE.to_vec(),
             Some("cargo --locked xtask boot-test") => all(),
             Some("cargo --locked xtask boot-typed-keys") => {
-                booted.push(typed_keys::LABEL);
+                booted.extend(typed_keys::LABELS);
                 continue;
             }
             _ => continue,
@@ -76,7 +76,7 @@ fn a_job_boots_every_scenario_of_boot_test() {
     assert_eq!(left_out(&ci()), listed);
 }
 
-/// The step taken out, or written so that it may show nothing, leaves the typed boot out, by name.
+/// The step taken out, or written so that it may show nothing, leaves the typed boots out, by name.
 #[test]
 fn a_boot_that_no_job_boots_is_named() {
     let text = ci();
@@ -87,7 +87,7 @@ fn a_boot_that_no_job_boots_is_named() {
         format!("{TYPED}        continue-on-error: true\n"),
     ] {
         let edited = replaced(&text, TYPED, &with);
-        assert_eq!(left_out(&edited), [typed_keys::LABEL], "{with:?}");
+        assert_eq!(left_out(&edited), typed_keys::LABELS, "{with:?}");
     }
 }
 
@@ -108,7 +108,8 @@ fn the_filter_is_read_where_it_stands() {
     let accel = "      INTUENCE_QEMU_ACCEL: kvm\n";
     let whole = format!("{accel}      INTUENCE_BOOT_TEST_ONLY: program\n");
     let edited = replaced(&replaced(&text, accel, &whole), TYPED, "");
-    assert_eq!(left_out(&edited), [typed_keys::LABEL]);
+    assert_eq!(left_out(&edited), typed_keys::LABELS);
     let edited = edited.replace("xtask boot-matrix\n", "xtask boot-matrices\n");
-    assert_eq!(left_out(&edited).len(), ON_EVERY_MACHINE.len() + 1);
+    let neither = ON_EVERY_MACHINE.len() + typed_keys::LABELS.len();
+    assert_eq!(left_out(&edited).len(), neither);
 }

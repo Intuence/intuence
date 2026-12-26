@@ -12,8 +12,9 @@
 - **Code review:** No person has reviewed this change. The library's difference between the two versions was read whole by the
   coordinating session, an AI session. No person has read it. The Founder session, an AI session too, accepted that reading
 - **Licensing status:** unchanged. The library is `Apache-2.0 OR MIT` in both versions, with the same two licence files
-- **Test evidence:** nothing has run on this change yet, since it was made with an editor alone. What ran, and what caught each
-  planted fault below, is written here after the runs
+- **Test evidence:** on one Mac (Apple M1 Max), 2026-12-26: all of xtask's tests, the four planted faults below, and `cargo xtask
+  check` on the last commit of this change, with all 97 Loom models and 152 negative controls. Each model tried as many orders
+  as in an earlier `check` with 0.2.17
 - **Known external firmware/data dependencies:** none
 - **Open-source references consulted (§3):** none for writing code. The coordinating session read `pin-project-lite` 0.2.17
   and 0.2.19, and where `tracing` 0.1.44 and Loom use it, on 2026-12-26, to review a dependency. The session that wrote this
@@ -24,9 +25,10 @@
 **Why.** crates.io withdrew 0.2.17 on 2026-12-02 for a fault that 0.2.19 mends. `deny.toml` had an entry for it whose last day is
 2026-12-30, and `cargo xtask deny --advisories` refuses that entry from the day after.
 
-**The reader and the writer are two sessions.** The Founder session fetched the file, on the owner's yes to this one file. The
-coordinating session read it as text before anything compiled it, and wrote half a page on it. Lane C2 made the change from
-that half page and didn't open the library.
+**The reader and the writer are two sessions.** The Founder session fetched the file, on the owner's yes to this one file: once by
+itself for the reading, and once with cargo for the tests. Both are the same byte for byte. The coordinating session read it as
+text before anything compiled it, and wrote half a page on it. Lane C2 made the change from that half page and didn't open the
+library.
 
 **What the reading found.**
 
@@ -38,7 +40,8 @@ that half page and didn't open the library.
   `project_replace`, so it writes nothing that the new version refuses and gets no new `unsafe`.
 - The library still has no build script and no procedural macro, and it brings no new dependency.
 
-The reading doesn't show that the version compiles in Loom's tree, or that the models give the same results. The runs show that.
+The reading alone doesn't show that the version compiles in Loom's tree, or that the models give the same results. `cargo xtask
+check` shows both.
 
 **The test never asks what day it is.** Before, `an_ignored_entry_ends_on_its_day` read the policy's own entry, so it couldn't
 stay once the entry was gone.
@@ -49,14 +52,14 @@ stay once the entry was gone.
 - **The day itself** is held by the job that runs `cargo xtask deny --advisories` and reads the clock. `check` doesn't hold it,
   so an old commit's tests don't turn red by themselves.
 
-**Planted faults, forecast before any run.**
+**Planted faults, forecast before any run.** All four were caught.
 
-| Fault | Forecast |
-|---|---|
-| The old entry back in `deny.toml`, without its last day | `an_ignored_entry_ends_on_its_day` fails at its first claim, on the real policy |
-| The comparison of days in `ignored_too_long` always passes | The same test fails at 2026-12-31, on its own text |
-| The old checksum with the new version in Loom's lock | Cargo refuses the lock before it compiles anything, since crates.io's index has another checksum for 0.2.19 |
-| The new lock with the old approved checksum (the coordinating session's) | `cargo xtask check` refuses the lock |
+| Fault | Forecast | What came |
+|---|---|---|
+| The old entry back in `deny.toml`, without its last day | `an_ignored_entry_ends_on_its_day` fails at its first claim, on the real policy | That test, and no other |
+| The comparison of days in `ignored_too_long` always passes | The same test fails at 2026-12-31, on its own text | That test, and no other |
+| The old checksum with the new version in Loom's lock | `cargo xtask loom` refuses the lock against the approved list, before it starts cargo | It did. Three of xtask's tests refuse it too; one had been expected |
+| The new lock with the old approved line, which is lane C2's commit alone | The same comparison refuses it, in xtask's tests and in `cargo xtask loom` | It did, in the same three tests |
 
 **What stays as it was.** `src/supply_chain/cargo-deny-0.21.0.jsonl` and the test that reads it still name 0.2.17: they hold
 what cargo-deny printed on 2026-12-03.

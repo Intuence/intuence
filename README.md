@@ -172,6 +172,7 @@ In `docs/`, the pages people look for most:
 - **Ask a question or share an idea** in the [discussions](https://github.com/Intuence/intuence/discussions).
 - **Contribute:** [`CONTRIBUTING.md`](CONTRIBUTING.md) says what a change needs. It must be original, and every commit carries a sign-off. The [code of conduct](CODE_OF_CONDUCT.md) applies to everyone.
 - **Report a security problem privately,** never in a public issue: [`SECURITY.md`](SECURITY.md) says how.
+- **Write an email** about anything else: <hello@intuence.systems>.
 
 ## Licence
 

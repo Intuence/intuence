@@ -11,6 +11,8 @@ Intuence Operating System is in early development. No release is out yet, so non
 
 The direct address is <https://github.com/Intuence/intuence/security/advisories/new>. Only you and the repository's maintainers can read the report.
 
+If you cannot use GitHub, write to <security@intuence.systems>. Email is less private than GitHub's form, so send only what the report needs.
+
 **Do not put the details of a vulnerability in a public issue, pull request or discussion.**
 
 ## What to put in a report

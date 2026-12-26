@@ -317,6 +317,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 638 | none | "Wait for Alpha 2", the owner's answer in the Founder session on 2026-12-25: no post on Hacker News or Reddit before Alpha 2 is published, and then the owner is asked again. How the project speaks outside, which no row carries. |
 | 639 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-25 to a preview of the README's slideshow with Alpha 1's screens. It carries out item 611. `README.md`; `docs/ALPHA_PLAN.md`. |
 | 641 | none | "Yes, before Alpha 2", the owner's answer in the Founder session on 2026-12-26: the website moves to intuence.systems before Alpha 2 comes out. It replaces item 553. Where the public site is served, which no row carries; TASKS item 344. |
+| 642 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-26: `pin-project-lite` 0.2.19, this one file alone, for Loom's lock. A test tool's dependency, which no row carries; TASKS item 254. |
 
 ## Scope changes
 

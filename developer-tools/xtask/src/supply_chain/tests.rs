@@ -473,22 +473,40 @@ fn the_summary_page_is_a_table() {
     assert!(page.contains("| **failed** | two | a \\| b c |\n"));
 }
 
-/// An ignored entry holds on its last day and not on the next (TASKS item 254), and one without a
-/// last day never holds. The policy's own entry is the one read.
+/// A policy with one ignored entry, word for word the one that `deny.toml` held until TASKS item
+/// 254 took it out.
+const ONE_IGNORED: &str = r#"[advisories]
+ignore = [
+    { crate = "pin-project-lite@0.2.17", reason = "TASKS item 254: yanked for a fault in what its macro accepts (project_replace with PinnedDrop), which none of Loom's crates writes; until 2026-12-30" },
+]
+"#;
+
+/// Of the real policy this asks one thing (TASKS item 254): each entry in its list names its last
+/// day. An empty list passes. No day is earlier than the one given here, so only an entry without a
+/// day is named. Whether a day has passed is held by the job that runs `xtask deny --advisories`,
+/// which reads the clock. `check` doesn't hold it, so no commit's tests turn red by the calendar.
+///
+/// What a day means is asked of [`ONE_IGNORED`]: an entry holds on its last day and not on the
+/// next, and one without a last day never holds.
 #[test]
 fn an_ignored_entry_ends_on_its_day() {
     let policy = fs::read_to_string(repo_root().join(POLICY)).unwrap();
     assert_eq!(
-        ignored_too_long(&policy, "2026-12-30"),
+        ignored_too_long(&policy, "0000-00-00"),
         Vec::<String>::new()
     );
-    let late = ignored_too_long(&policy, "2026-12-31");
+
+    assert_eq!(
+        ignored_too_long(ONE_IGNORED, "2026-12-30"),
+        Vec::<String>::new()
+    );
+    let late = ignored_too_long(ONE_IGNORED, "2026-12-31");
     assert_eq!(late.len(), 1);
     assert!(late[0].contains("was 2026-12-30") && late[0].contains("pin-project-lite@0.2.17"));
-    assert_eq!(ignored_too_long(&policy, "2027-01-01").len(), 1);
-    let undated = edited(&policy, "; until 2026-12-30", "");
+    assert_eq!(ignored_too_long(ONE_IGNORED, "2027-01-01").len(), 1);
+    let undated = edited(ONE_IGNORED, "; until 2026-12-30", "");
     assert!(ignored_too_long(&undated, "2026-12-03")[0].starts_with("no `until"));
-    let vague = edited(&policy, "until 2026-12-30", "until 2026, or so");
+    let vague = edited(ONE_IGNORED, "until 2026-12-30", "until 2026, or so");
     assert!(ignored_too_long(&vague, "2026-12-03")[0].starts_with("no `until"));
     assert_eq!(
         ignored_too_long("ignore = []\n", "2026-12-03"),

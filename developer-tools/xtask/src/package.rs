@@ -193,6 +193,20 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
             .lines()
             .map(String::from)
             .collect(),
+        unchecked: framekernel::alpha_page::RECORDED_UNCHECKED.into(),
+        // As the record has it after that: the check's name, and its reason behind it.
+        keys_came: format!(
+            "{} ({})",
+            framekernel::bootproof::Proof::Keyboard.name(),
+            framekernel::alpha_page::why_unchecked(framekernel::bootproof::Proof::Keyboard)
+                .unwrap_or_default()
+        ),
+        again: framekernel::alpha_page::AGAIN.into(),
+        report: framekernel::alpha_page::REPORT.into(),
+        again_text: framekernel::alpha_page::AGAIN_TEXT
+            .lines()
+            .map(String::from)
+            .collect(),
         stops: STOPS,
     }
 }
@@ -684,6 +698,38 @@ mod tests {
         }
     }
 
+    /// TASKS item 429: the words by which both start files know that keys came in every try of the keyboard's check, those
+    /// that a result ends with there, and the rows under it are the kernel's, as the package fills them. The reason stands
+    /// behind the check's name as the kernel writes it into the record.
+    #[test]
+    fn the_words_on_keys_that_came_are_the_kernel_s() {
+        use framekernel::alpha_page::{AGAIN, AGAIN_TEXT, RECORDED_UNCHECKED, REPORT};
+        let texts = texts();
+        assert_eq!(texts.keys_came, "keyboard (keys kept coming)");
+        let files = alpha_package::launcher::write(&texts);
+        for name in ["start.sh", "start.cmd"] {
+            let file = files.iter().find(|file| file.name == name).expect(name);
+            let text = String::from_utf8(file.bytes.clone()).expect("UTF-8");
+            let text = text.replace("\r\n", "\n");
+            for words in [RECORDED_UNCHECKED, texts.keys_came.as_str(), AGAIN, REPORT] {
+                assert!(text.contains(words), "{name} does not have {words:?}");
+            }
+            let rows = if name == "start.sh" {
+                rows_of_sh(&text)
+            } else {
+                rows_of_cmd(&text)
+            };
+            for line in AGAIN_TEXT.lines() {
+                let row = format!("    {line}");
+                assert!(rows.contains(&row), "{name} has no row {row:?}");
+            }
+        }
+        let page = source("framekernel/src/alpha_page.rs");
+        for piece in ["\"{RECORDED_UNCHECKED}{}\"", "\" ({why})\""] {
+            assert!(page.contains(piece), "alpha_page.rs does not have {piece}");
+        }
+    }
+
     /// The words of each refusal in `loader`, the source of the loader's `main.rs`: what each call of its one function `fail`
     /// writes, up to the end of its literal, with the places of what it fills in.
     fn refusals(loader: &str) -> Vec<&str> {
@@ -1099,9 +1145,10 @@ mod tests {
     ];
 
     /// The rows with a value that has no limit, "N" for the system's name: a path, the person's own option, a group's
-    /// name, the lines of the program that checks the files, what a processor lacks, the checks that failed, and the
-    /// record's result. Each such value is a row of its own or ends one.
-    const OPEN_ROWS: [&str; 22] = [
+    /// name, the lines of the program that checks the files, what a processor lacks, the checks that failed, one that
+    /// could not check what it is for, with its reason, and the record's result. Each such value is a row of its own or
+    /// ends one.
+    const OPEN_ROWS: [&str; 24] = [
         "It does not know the option \"$option\".",
         "$(printf '%s\\n' \"$checked\" | grep -v ': OK$')",
         "  %~2",
@@ -1116,7 +1163,7 @@ mod tests {
         "N needs:!lacks!.",
         "$1.",
         "!checks!.",
-        "  ${result:-$verdict}",
+        "  $shown",
         "  !said!",
         "  FAILED: $failed",
         "  FAILED: !failed!",
@@ -1124,6 +1171,8 @@ mod tests {
         "  Did not work, or was not tested: !parts!",
         "  NOT MEASURED: $unmeasured",
         "  NOT MEASURED: !unmeasured!",
+        "  Not checked: $unchecked",
+        "  Not checked: !said!",
     ];
 
     /// What a person or another test looks for in both files' rows, each whole on one row.
@@ -1398,7 +1447,8 @@ mod tests {
 
     /// TASKS item 392, R7: what `start.cmd` says or compares inside a block under delayed expansion has no `!`, which
     /// that expansion would read as the end of a name: the system's name, the record's file, the result's two good
-    /// endings, the late timer's line, and the rows under the checks not measured. The stop lines are held to it above.
+    /// endings, the late timer's line, the rows under the checks not measured, and the words and rows of a start in which
+    /// keys kept coming (TASKS item 429). The stop lines are held to it above.
     /// Its control: a planted row with one is found.
     #[test]
     fn what_start_cmd_says_under_delayed_expansion_has_no_exclamation_mark() {
@@ -1414,8 +1464,12 @@ mod tests {
             texts.expected.as_str(),
             texts.passed.as_str(),
             texts.late.as_str(),
+            texts.keys_came.as_str(),
+            texts.again.as_str(),
+            texts.report.as_str(),
         ];
         said.extend(texts.unmeasured_text.iter().map(String::as_str));
+        said.extend(texts.again_text.iter().map(String::as_str));
         assert_eq!(stray(&said), None);
         said.push("It was not measured!");
         assert_eq!(stray(&said).as_deref(), Some("It was not measured!"));

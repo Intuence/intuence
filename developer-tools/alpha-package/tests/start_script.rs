@@ -29,6 +29,12 @@ const PARTS: &str = "kernel: did not work: ";
 const VERDICT: &str = "kernel: verdict: ";
 const LATE: &str = "came late (";
 const UNMEASURED: &str = "kernel: not measured: ";
+const UNCHECKED: &str = "kernel: not checked: ";
+/// What follows that for the keyboard's check, in whose every try keys came (TASKS item 429).
+const KEYS_CAME: &str = "keyboard (keys kept coming)";
+/// How the result ends then, where nothing else is wrong, and how one ends that asks for a report.
+const AGAIN: &str = "Please start it again.";
+const REPORT: &str = "Please report it.";
 /// The end of the system's line that refuses its timer, as the package has it.
 const TIMER_WRONG: &str = ": APIC timer is wrong";
 /// Two lines in which the system refused its timer, each from a real record: QA's start, held back from QEMU's first
@@ -163,6 +169,17 @@ const UNMEASURED_ROWS: [&str; 2] = [
     "It could not be measured.",
     "It's 100% not passed: $(no) & <none>.",
 ];
+/// The rows under the keyboard's check where the result asks for a new start, with the same (TASKS item 429).
+const AGAIN_ROWS: [&str; 2] = [
+    "If you pressed keys, that's no fault. Please start it again, and",
+    "press 0% of them: $(no) & <none>.",
+];
+/// The rows under it of a start without a window, whatever the result asks for.
+const NO_PERSON_ROWS: &str = "\
+\x20   This start has no window, so nobody can have pressed a key.
+    That is a fault. Please keep intuence-log.txt and report it.
+    START-HERE.txt says how.
+";
 
 /// What the program in QEMU's place does when it is told to start a machine.
 const FINISHES: &str = "printf 'a: first\\r\\nkernel: verdict: degraded: 8 of 9 proofs passed; failed: speculation controls\\r\\nkernel: RESULT: 8 of 9 checks passed. 1 FAILED, as expected here.\\r\\nkernel: the end\\r\\n' >intuence-log.txt; exec sleep 60";
@@ -797,6 +814,11 @@ fn parts() -> Parts {
             too_little_free: TOO_LITTLE_FREE.into(),
             unmeasured: UNMEASURED.into(),
             unmeasured_text: UNMEASURED_ROWS.map(String::from).to_vec(),
+            unchecked: UNCHECKED.into(),
+            keys_came: KEYS_CAME.into(),
+            again: AGAIN.into(),
+            report: REPORT.into(),
+            again_text: AGAIN_ROWS.map(String::from).to_vec(),
             stops: STOPS,
         },
         boot: vec![file("EFI/BOOT/BOOTX64.EFI", b"loader")],
@@ -2225,6 +2247,79 @@ fn the_checks_not_measured_are_named_under_the_result() {
     });
 }
 
+/// TASKS item 429: each check that could not check what it is for has a row of its own with its reason, in the record's
+/// order. Under the keyboard's, because keys kept coming, stands what to do. With a window that is to start again, only
+/// where the result asks for it. Without one nobody can have pressed a key: the result's row asks for a report then,
+/// and so do the rows under the check, also where the result did so by itself. No such start gives 0, and no late timer
+/// is called a busy or slow computer under one.
+#[test]
+fn the_checks_not_checked_are_named_with_what_to_do() {
+    let network = "network card (not QEMU's own network)";
+    let again_rows: String = AGAIN_ROWS
+        .iter()
+        .map(|row| format!("    {row}\n"))
+        .collect();
+    let row = |check: &str| format!("  Not checked: {check}\n");
+    let keyboard = row(KEYS_CAME);
+    let no_person = format!("{keyboard}{NO_PERSON_ROWS}");
+    let another = "keyboard (another reason)";
+    let cases = [
+        // The checks not checked, how the result ends, and the rows with a window and without one.
+        (
+            vec![KEYS_CAME],
+            AGAIN,
+            format!("{keyboard}{again_rows}"),
+            no_person.clone(),
+        ),
+        (vec![KEYS_CAME], REPORT, keyboard.clone(), no_person.clone()),
+        (vec![network], REPORT, row(network), row(network)),
+        (
+            vec![KEYS_CAME, network],
+            REPORT,
+            format!("{keyboard}{}", row(network)),
+            format!("{no_person}{}", row(network)),
+        ),
+        (
+            vec![network, KEYS_CAME],
+            REPORT,
+            format!("{}{keyboard}", row(network)),
+            format!("{}{no_person}", row(network)),
+        ),
+        // Another reason than keys: no row under it.
+        (vec![another], REPORT, row(another), row(another)),
+    ];
+    in_each_shell("unchecked", |tester| {
+        for (checks, ends, with_a_window, without_one) in &cases {
+            let count = checks.len();
+            let said =
+                format!("80 of 84 checks passed. 1 FAILED (expected here), {count} not checked.");
+            // The record's text stands in a shell's single quotation marks.
+            let lines: String = checks
+                .iter()
+                .map(|check| format!("{UNCHECKED}{}\\r\\n", check.replace('\'', r"'\''")))
+                .collect();
+            let finishes = format!(
+                "printf 'kernel: 50 came late (1 s)\\r\\n{VERDICT}degraded: 80 of 84 proofs passed; not checked: x; failed: speculation controls\\r\\n{RESULT}{said} {ends}\\r\\n{PARTS}disk\\r\\n{UNMEASURED}wait timing\\r\\n{lines}{LAST_LINE}\\r\\n' >intuence-log.txt"
+            );
+            tester.has_qemu(&finishes, "gtk");
+            for (options, ends, rows) in [
+                (&[][..], *ends, with_a_window),
+                (&["--headless"][..], REPORT, without_one),
+            ] {
+                let ended = tester.starts(options);
+                assert_eq!(ended.status, Some(1), "{}", ended.said);
+                let unmeasured: String = UNMEASURED_ROWS
+                    .iter()
+                    .map(|row| format!("    {row}\n"))
+                    .collect();
+                ended.said_all(&[&format!(
+                    " finished. Its result:\n  {said} {ends}\n  FAILED: speculation controls\n  Did not work, or was not tested: disk\n  NOT MEASURED: wait timing\n{unmeasured}{rows}The full record is in "
+                )]);
+            }
+        }
+    });
+}
+
 /// A start that finished as expected, whose record has the kernel's words for a late timer, ends with one line
 /// about it, after the result. No other start does.
 #[test]
@@ -2558,6 +2653,7 @@ fn what_stands_after_the_checks_last_line_is_none_of_the_result() {
         "kernel: RESULT: 83 of 84 checks passed. 1 FAILED. Please report it.",
         "kernel: did not work: disk",
         "kernel: not measured: wait timing",
+        "kernel: not checked: keyboard (keys kept coming)",
     ];
     let cases = [
         (
@@ -3907,7 +4003,7 @@ fn said_only_printable_ascii(tester: &Tester, what: &str) {
 #[test]
 fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
     let result = format!(
-        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{LAST_LINE}\r\n"
+        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{UNCHECKED}@\r\n{LAST_LINE}\r\n"
     );
     let too_little = format!("{TOO_LITTLE}@\r\n");
     // The record, and the rows that say the part of it with the bytes.
@@ -3961,7 +4057,7 @@ fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
         (
             "result",
             &result,
-            "\n  8 of 9 checks @\n  FAILED: @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n",
+            "\n  8 of 9 checks @\n  FAILED: @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n    It could not be measured.\n    It's 100% not passed: $(no) & <none>.\n  Not checked: @\n",
         ),
     ];
     in_each_shell_at_once("bytes", |tester| {

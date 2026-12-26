@@ -193,10 +193,11 @@ const _: () = assert!(Proof::ALL.len() <= u128::BITS as usize);
 pub const NOT_MEASURED: &str = "not measured";
 
 /// The words that say a proof ran and could not check what it is for (TASKS item 288; ADR-0013 Amendment 5, owner
-/// item 496): the boot verdict's list of such proofs and the network card's line have them. Only the network card's
-/// proof can come to it, when a DHCP reply showed that the network is not QEMU's own. It is never a pass, and never
-/// a failure. `cargo xtask` fails every boot of its default scenario on these words; only the boot that puts the card
-/// on another network expects them.
+/// item 496): the boot verdict's list of such proofs and the proof's own line have them. Two proofs can come to it: the
+/// network card's, when a DHCP reply showed that the network is not QEMU's own, and the keyboard's, when somebody
+/// pressed keys in every one of its tries (TASKS item 429; ADR-0013 Amendment 7). It is never a pass, and never
+/// a failure. `cargo xtask` fails every boot of its default scenario on these words; only the boots that put the card
+/// on another network, or that type during the keyboard's proof, expect them.
 pub const NOT_CHECKED: &str = "not checked";
 
 /// How the line begins that a run of checks writes before it starts (TASKS item 264). The names of the checks that the

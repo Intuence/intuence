@@ -318,6 +318,12 @@ for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PART
 rem The checks that could not be measured, which are not counted as passed (TASKS item 278).
 set "unmeasured="
 for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNMEASURED@" @LOG@^"') do if not defined unmeasured if %%a lss %until% set "unmeasured=%%b"
+rem The checks that could not check what they are for, a line each with its reason (TASKS item 429). Two checks can come to
+rem that, the network card's and the keyboard's, so the first such line and the last are all there are.
+set "unchecked="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNCHECKED@" @LOG@^"') do if not defined unchecked if %%a lss %until% set "unchecked=%%b"
+set "other="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@UNCHECKED@" @LOG@^"') do if %%a lss %until% set "other=%%b"
 rem The record's text, read above with delayed expansion off, is touched from here to :told only under it, so that
 rem it is never read again as a command, and is said in the printable characters alone (TASKS items 385 and 392).
 setlocal EnableDelayedExpansion
@@ -325,6 +331,7 @@ if defined verdict set "verdict=!verdict:~@VERDICT_LENGTH@!"
 if defined verdict set "verdict=!verdict: proofs = checks !"
 echo(
 echo @NAME@ started, checked itself and finished. Its result:
+set "again="
 if defined result goto its_own
 set "said=!verdict!"
 call :printable said 8191
@@ -333,6 +340,10 @@ goto judged
 :its_own
 set "said=!result:~@RESULT_LENGTH@!"
 call :printable said 8191
+rem The system does not know whether this start has a window. Without one nobody can have pressed a key, so where it asks
+rem for a new start because keys came, the row asks for a report (TASKS item 429).
+if "!result:*@AGAIN@=!"=="" set "again=yes"
+if defined again if "%window%"=="no" set "said=!said:@AGAIN@=@REPORT@!"
 echo(  !said!
 set "failed="
 if defined verdict set "failed=!verdict:*; failed: =!"
@@ -349,10 +360,15 @@ call :printable unmeasured 8191
 echo(  NOT MEASURED: !unmeasured!
 @CMD_UNMEASURED@
 :measured
+if not defined unchecked goto checked
+if "!other!"=="!unchecked!" set "other="
+call :not_checked unchecked
+call :not_checked other
+:checked
 rem Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
-rem other leaves it 1, so one that asks for a report, one that is not whole, none at all, and one that a later system
-rem brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only
-rem under those two. What ends as below has nothing left once all up to there is taken away.
+rem other leaves it 1, so one that asks for a report or for a new start, one that is not whole, none at all, and one that
+rem a later system brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it
+rem is said only under those two. What ends as below has nothing left once all up to there is taken away.
 if not defined result goto told
 if "!result:*@EXPECTED@=!"=="" goto late
 if not "!result:~@RESULT_LENGTH@!"=="@PASSED@" goto told
@@ -732,6 +748,25 @@ if not "!had:~4!"=="" exit /b
 if not "!need:~4!"=="" exit /b
 set "figures=!had!%~2!need! MiB"
 for /f "delims=" %%l in ("!figures!") do if "!figures!!rest:*%%l=!"=="!rest!" set "form=%1"
+exit /b
+
+rem A check that could not check what it is for, by the record's line in the variable %1, with its reason (TASKS item 429).
+rem If that is the keyboard's, because keys kept coming, what to do stands under it: to start again, where the result asks
+rem for that, and to report it where the start has no window. It runs in its caller's block, under delayed expansion.
+:not_checked
+if not defined %1 exit /b
+set "said=!%1:~@UNCHECKED_LENGTH@!"
+call :printable said 8191
+echo(  Not checked: !said!
+if not "!said!"=="@KEYS_CAME@" exit /b
+if "%window%"=="no" goto no_person
+if not defined again exit /b
+@CMD_AGAIN@
+exit /b
+:no_person
+echo     This start has no window, so nobody can have pressed a key.
+echo     That is a fault. Please keep @LOG@ and report it.
+echo     START-HERE.txt says how.
 exit /b
 
 rem What the record says of a stop, on one row two spaces in, without the first word of its line, in the printable

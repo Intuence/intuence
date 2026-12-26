@@ -526,6 +526,8 @@ mod tests {
     const ALL_PASSED: &str = "all 87 checks passed.";
     const EXPECTED: &str = "86 of 87 checks passed. 1 FAILED, as expected here.";
     const REPORT: &str = "86 of 87 checks passed. 1 FAILED. Please report it.";
+    /// After keys that kept coming while the keyboard was checked (TASKS item 429).
+    const AGAIN: &str = "86 of 87 checks passed. 1 not checked. Please start it again.";
 
     const ALL_87: &str = "boot verdict: 87 of 87 proofs passed";
     const ONE_FAILED: &str =
@@ -569,13 +571,10 @@ mod tests {
         let first = [
             "",
             "@NAME@ started, checked itself and finished. Its result:",
-            "  ${result:-$verdict}",
+            "  $shown",
         ];
         let last = "The full record is in @LOG@, in this folder.";
-        start_sh::rows(
-            &[&first[..], more, &[last]].concat(),
-            &[("${result:-$verdict}", words)],
-        )
+        start_sh::rows(&[&first[..], more, &[last]].concat(), &[("$shown", words)])
     }
 
     /// What it says where a full screen, or a window, was left before the result.
@@ -762,6 +761,17 @@ mod tests {
                     "boot verdict: degraded: 86 of 87 proofs passed; not checked: network card",
                     "86 of 87 checks passed. 1 not checked. Please report it.",
                     &[],
+                ),
+                Case::Other,
+                (1, 0),
+            ),
+            whole(
+                "keys that kept coming, in a window",
+                WINDOW,
+                (
+                    "boot verdict: degraded: 86 of 87 proofs passed; not checked: keyboard",
+                    AGAIN,
+                    &["alpha: not checked: keyboard (keys kept coming)"],
                 ),
                 Case::Other,
                 (1, 0),
@@ -1112,6 +1122,7 @@ mod tests {
                 "an expected failure beside one that nobody expected",
                 "a check not measured",
                 "a check that could not check what it is for",
+                "keys that kept coming, in a window",
                 "a part not tested, and every check passed",
                 "checks that did not run",
                 "a sentence that is cut short",
@@ -1359,6 +1370,7 @@ mod tests {
         for other in [
             "",
             REPORT,
+            AGAIN,
             "all checks passed.",
             "all  checks passed.",
             "all 87 checks passed",
@@ -1424,10 +1436,30 @@ mod tests {
                 ", ",
                 "{comma}{} did not run",
                 ", as expected here.",
+                // Before a request for a new start, and before one for a report.
+                ". ",
                 ". ",
             ],
             "what the kernel can write as a result"
         );
+        // The two ends that ask for something come from macros, so the pieces don't say which is
+        // which. Their words are held here, and this tool takes neither for good.
+        for (name, words) in [
+            ("report", "Please report it."),
+            ("again", "Please start it again."),
+        ] {
+            let says = format!(
+                "\nmacro_rules! {name} {{\n    () => {{\n        \"{words}\"\n    }};\n}}\n"
+            );
+            assert_eq!(kernel.matches(&says).count(), 1, "the words of {name}!");
+            for result in [
+                format!("86 of 87 checks passed. 1 not checked. {words}"),
+                format!("86 of 87 checks passed. 1 FAILED, as expected here. {words}"),
+                format!("all 87 checks passed. {words}"),
+            ] {
+                assert!(!asks_for_nothing(&result), "{result}");
+            }
+        }
         // What the kernel takes for good.
         assert!(kernel.contains("\npub const EXPECTED: &str = \"as expected here.\";\n"));
         assert_eq!(
@@ -1473,6 +1505,23 @@ mod tests {
             let result = result.expect("a last page has its result");
             assert_eq!(asks_for_nothing(result), good, "{result}");
         }
+    }
+
+    /// The row under "Its result:" is `$shown`, so its text doesn't say where its words come from
+    /// (TASKS item 429). This holds that they are the record's result, or else the verdict's count.
+    #[test]
+    fn start_sh_shows_the_records_result_or_else_the_verdict() {
+        let source = file("developer-tools/alpha-package/src/start.sh");
+        let taken = |line: &str| {
+            let is_it = |row: &&str| row.trim() == line;
+            source.lines().filter(is_it).count()
+        };
+        assert_eq!(taken("shown=${result:-$verdict}"), 1);
+        assert_eq!(taken("result=$(said_before '@RESULT@')"), 1);
+        assert_eq!(
+            taken("verdict=$(said_before '@VERDICT@' | sed 's/ proofs / checks /')"),
+            1
+        );
     }
 
     #[test]

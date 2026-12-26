@@ -4928,6 +4928,9 @@ fn balance_a_stale_idle_hint_is_not_taken_for_an_idle_processor() {
 /// The loan that is handed over in the hand-over's model, and the process it is for.
 const SCREEN_LOAN: u64 = 1;
 const SCREEN_HOLDER: u64 = 7;
+/// The time of the key there, and what the clock says where the record goes out.
+const KEY_CAME: u64 = 5;
+const RECORD_OUT: u64 = 9;
 
 /// What the keyboard core's lock guards there: the record of the screen's loan, and whether the
 /// keyboard's thread has a notice to take.
@@ -4959,7 +4962,7 @@ impl Lent {
         }
         // `Keyboard::end_screen`: the record goes out, and the flag is set, in one hold of the lock.
         let mut core = self.core.lock();
-        let over = core.screen.end(SCREEN_LOAN, false);
+        let over = core.screen.end(SCREEN_LOAN, false, RECORD_OUT);
         if over.is_some_and(|over| over.cause == Cause::KeysCame) {
             self.flag.store(true, Relaxed);
         }
@@ -5025,8 +5028,9 @@ impl Steps for Lender<'_> {
 /// The secure attention key comes while a lender opens a loan of the screen and asks its last
 /// question, and the keyboard's thread then takes the screen back. The loan opens outside the core's
 /// lock and the question is asked inside, so this is where one processor could miss what another
-/// did. Whenever the key comes, the loan ends and the process is flagged; and if the lender finds
-/// the loan over, it says that the key ended it, also while the thread is still at it.
+/// did. Whenever the key comes, the loan ends, at the key's own time, and the process is flagged; and
+/// if the lender finds the loan over, it says that the key ended it, also while the thread is still at
+/// it.
 #[test]
 fn handover_the_key_ends_the_loan_whenever_it_comes() {
     check(
@@ -5051,7 +5055,7 @@ fn handover_the_key_ends_the_loan_whenever_it_comes() {
                 let (lent, work) = (Arc::clone(&lent), Arc::clone(&work));
                 thread::spawn(move || {
                     let mut core = lent.core.lock();
-                    assert_eq!(core.screen.keys_came(), Some(SCREEN_HOLDER));
+                    assert_eq!(core.screen.keys_came(KEY_CAME), Some(SCREEN_HOLDER));
                     core.notice = true;
                     drop(core);
                     work.notify();
@@ -5086,13 +5090,20 @@ fn handover_the_key_ends_the_loan_whenever_it_comes() {
             );
             let core = lent.core.lock();
             assert_eq!(core.screen.out(), None, "a record was left in");
-            let over = Over {
+            let noted = core.screen.over().expect("no end was noted");
+            let by_the_key = Over {
                 loan: SCREEN_LOAN,
                 holder: SCREEN_HOLDER,
                 cause: Cause::KeysCame,
+                at: noted.at,
             };
-            assert_eq!(core.screen.over(), Some(over));
+            assert_eq!(noted, by_the_key);
             assert!(lent.flag.load(Relaxed), "the process was not flagged");
+            // Last and by itself, now that the end is the key's: a wrong time alone gives these words.
+            assert_eq!(
+                noted.at, KEY_CAME,
+                "an end by the key has another time than the key's"
+            );
         },
     );
 }

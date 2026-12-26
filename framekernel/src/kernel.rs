@@ -18,6 +18,7 @@ use intuence_frame::once::SetOnce;
 
 use crate::console::Console;
 use crate::cpu::halt;
+use crate::keyboard_rules::Came;
 use crate::report;
 use crate::serial::Uart16550;
 use crate::{
@@ -538,17 +539,22 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         let here = cpu::this_cpu(flow.here());
         let apic =
             timer::X2Apic::here(here).map_or(u32::MAX, |l| l.read(timer::ApicRead::Id) as u32);
-        proofs.record(
-            Proof::Keyboard,
-            crate::keyboard_proof::prove(
-                &mut com1,
-                online.cpus(),
-                here.index(),
-                apic,
-                tsc_hz,
-                random,
-            ),
+        let keyboard = crate::keyboard_proof::prove(
+            &mut com1,
+            online.cpus(),
+            here.index(),
+            apic,
+            tsc_hz,
+            random,
+            proofs,
         );
+        // Keys that kept coming through all its tries: neither passed nor failed (TASKS item 429;
+        // ADR-0013 Amendment 7).
+        if keyboard == Came::NotChecked {
+            proofs.record_unchecked(Proof::Keyboard);
+        } else {
+            proofs.record(Proof::Keyboard, keyboard == Came::Passed);
+        }
         // M5 groundwork: PCI Express enumeration through the ACPI MCFG.
         bootproof::begins(&mut com1, &[Proof::Pcie]);
         if let Some(q) = quiesced.as_mut()

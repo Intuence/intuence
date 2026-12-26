@@ -4,7 +4,7 @@ TASKS item 259, part 1, for item 255. 2026-12-03, by an AI session, against batc
 
 **These are the pages of the next package** (owner item 472), as the Founder session accepted them and as they are built. Those of the first package are in this file's history, up to `24071ccd`. The five files in `framekernel/src/alpha_page/` are the five blocks marked `text` below, word for word, and `cargo xtask limits-gate` holds them to it.
 
-**Size:** 80 columns by 25 rows of printable ASCII. The text uses rows 1 to 24; the console's cursor bar needs row 25. It is drawn from the top left corner, at the largest whole-number scale that fits: on QEMU's usual 1280 by 800 pixels that is exactly 80 by 25, in letters twice today's size. One below 640 by 400 pixels shows today's screen instead. **So does one larger than 1280 by 800,** whole: the kernel draws the hidden log at the largest screen that shows the pages, and no larger (`LARGEST` in `framekernel/src/alpha.rs`). The start file's firmware always gives 1280 by 800, and full screen does not change that size, so no start that the texts describe meets it. *(A published limit, decided by the Founder session on 2026-12-11 under owner item 440. Until then this page said that a larger screen stays empty around the pages. Why the result asks for a report there is TASKS item 264's.)*
+**Size:** 80 columns by 25 rows of printable ASCII. The text uses rows 1 to 24. Row 25 is empty but for one row of page 1, which comes only while the keyboard's check waits for a key to be let go (TASKS item 429, below). It is drawn from the top left corner, at the largest whole-number scale that fits: on QEMU's usual 1280 by 800 pixels that is exactly 80 by 25, in letters twice today's size. One below 640 by 400 pixels shows today's screen instead. **So does one larger than 1280 by 800,** whole: the kernel draws the hidden log at the largest screen that shows the pages, and no larger (`LARGEST` in `framekernel/src/alpha.rs`). The start file's firmware always gives 1280 by 800, and full screen does not change that size, so no start that the texts describe meets it. *(A published limit, decided by the Founder session on 2026-12-11 under owner item 440. Until then this page said that a larger screen stays empty around the pages. Why the result asks for a report there is TASKS item 264's.)*
 
 ## Three cases, and what the kernel must know for each
 
@@ -62,6 +62,7 @@ Drawn before the first check, and left there until the last has ended. So it can
 - **In case (c)** there is no note. If page 1 had one and something else fails as well, the last page is that of case (c).
 - **The note promises one X and no more.** It goes once another check of its row has failed, once the check that it means has passed, and once any check has ended not checked. So it never stands beside an X that it does not mean, and never promises what the last page will not say.
 - **The second limit says "only in QEMU"** (TASKS item 376, 2026-12-17), in place of "only in a virtual machine", so that page 1 agrees with START-HERE.txt and the guide since TASKS item 334. Its second sentence stays: it has never fully started outside QEMU.
+- **While the keyboard's check waits for the keys,** page 1 is there, and after 3 seconds it has one row more ("Keys that kept coming", below).
 
 ## The last page: the result, which stays until the window is closed
 
@@ -156,7 +157,7 @@ The page is the same but for these rows, here with "speculation controls" as the
 
 Before, one switch decided both the mark "(expected here)" on the rows and ", as expected here." in the result, and anything else that was wrong turned it off. Take a slow Mac: "speculation controls" fails, as it always does on QEMU's software processor, and "wait timing" is not measured. The first page had said "One X is expected in this row", but the last page said nothing of it and asked for a report.
 
-- **The rule.** A failed check keeps "(expected here)", on its row and in the result, whenever this machine expects it. Another failure, or a check not measured, no longer takes the mark away. Four things still take every mark away, as in case (c): the package's whole machine was not there, a part did not work, a check did not run, or a fact was never collected. Every result in which anything else is wrong still ends "Please report it."
+- **The rule.** A failed check keeps "(expected here)", on its row and in the result, whenever this machine expects it. Another failure, or a check not measured, no longer takes the mark away. Four things still take every mark away, as in case (c): the package's whole machine was not there, a part did not work, a check did not run, or a fact was never collected. Every result in which anything else is wrong still ends "Please report it.", but for one: keys kept coming while the keyboard was checked (TASKS item 429, below).
 - **The result.** Only a part in brackets is added after the count. Every other word stays as it is. With 85 checks:
 
 | What failed | The result |
@@ -176,7 +177,7 @@ Before, one switch decided both the mark "(expected here)" on the rows and ", as
 - **No new result ends with `expected here.`** The start files and `is_good` take a result that ends with `as expected here.` as one that needs no report. `was expected here.` ends with the same letters.
 - **The four new results are longer than their row:** up to 103 columns with `  RESULT: ` before them. So each goes on in the next row, and the page must still fit in its 24 rows.
 - **Not changed:** "did not run", and the words for a failed picture or a part that was not tested, stand without "expected", as above. So does AMD's family 1AH or 19H with no hypervisor: nothing is expected there, and the result asks for a report, since the project wants to hear of a start on a real computer.
-- **Where "expected here" may stand** (owner item 500): only as "(expected here)" or "(N of them expected here)", in the result or on a failure's row, and only in a result that ends "Please report it." The calming-words test (`nobody_who_is_asked_to_report_hears_that_nothing_is_wrong`) takes out those two forms there and nowhere else, so the word anywhere else on a page that asks for a report still fails it.
+- **Where "expected here" may stand** (owner item 500): only as "(expected here)" or "(N of them expected here)", in the result or on a failure's row, and only in a result that ends "Please report it." or, since TASKS item 429, "Please start it again." The calming-words test (`nobody_who_is_asked_to_report_hears_that_nothing_is_wrong`) takes out those two forms there and nowhere else, so the word anywhere else on a page that asks for a report still fails it.
 
 ### A network that is not QEMU's own, and pages that fit their 24 rows (TASKS items 288, 269 and 282)
 
@@ -207,6 +208,78 @@ TASKS item 288 holds the network card's check to QEMU's own network. On any othe
 **When the last page would pass 24 rows,** it gives way as TASKS item 269's section below says (owner item 497). The likeliest page that does not fit, on QEMU's software processor, has "speculation controls" expected and "wait timing" not measured. With TASKS item 282's result in two rows it has 26 rows, after step 1 it has 25, and after step 2 it has 23. So the person still reads why "speculation controls" was expected. The row NOT CHECKED never gives way: it is one row, and it names what the result counts.
 
 **(A)** That a person who meets a full page misses nothing they need: what gave way is in the terminal or the record. **(A)** That "not checked" and "not measured" read as two different things that both ask for a report. **(A)** That a person who sees the note go as the ? appears waits for the result, and does not take the X for a new fault.
+
+### Keys that kept coming while the keyboard was checked (TASKS item 429)
+
+*The HCI Architect's words, version 4, which the Founder session accepted under owner items 440 and 615 on 2026-12-23. Lane B built them. No usability test has been run with them.*
+
+The keyboard's check lends the keyboard to programs of its own, one after another, and some of them must hear no key. A person sits in front of the window and may press one. A key excuses only what a key can cause (ADR-0013 Amendment 7): the part of the check in which it came is then tried again, with 3 new tries for the whole check. If keys came in the last try too, the check is not checked, like the network card's on another network, but with another request: to start again, and not to report.
+
+**While the check waits for the keys to be let go,** 10 seconds at most before each new try, page 1 is on the screen, because lending the screen had cleared it. For the first 3 seconds it says nothing new, since after a single key the wait is over in about a second. After that it has one row more, right under the six rows of dots. That is its 25th row, and it goes when the wait ends:
+
+```
+  Please let go of all keys for a moment. The start goes on by itself.
+```
+
+**The result.** "Please start it again." is the keyboard's alone, and no other result ends so. With 85 checks:
+
+| What else happened | The result |
+|---|---|
+| Nothing | `84 of 85 checks passed. 1 not checked. Please start it again.` |
+| Only checks failed that this machine expects | `83 of 85 checks passed. 1 FAILED (expected here), 1 not checked. Please start it again.` Under KVM: `82 of 85 checks passed. 2 FAILED (expected here), 1 not checked. Please start it again.` |
+| Anything that asks for a report | As for the network card: `… 1 FAILED, 1 not checked. Please report it.` |
+
+- **One rule for all of it:** if the keyboard's check is the only thing that keeps the result from being a good one, the marks "(expected here)" stay, and the last sentence is "Please start it again." In every other case it does what the network card's check does.
+- **The last page** has the reason beside the check's name, since no row above says why, and what to do under it:
+
+```
+  NOT CHECKED: keyboard (keys kept coming)
+    If you pressed keys, that is no fault. Please start it again, and
+    press no key until the picture comes.
+```
+
+- **"If",** because the kernel cannot know who sent the keys. A keyboard can send some by itself, and that would be a fault.
+- **With "Please report it." the first of these rows stands alone,** so no page asks for both.
+- **The row on the record** is the one of a good result: `It calls this result "degraded", because not every check passed.` The other one names the way to report.
+- **Page 1** has a `?` for the check, and its notes go, as for the network card's.
+
+**The record.** For each new try, and at the end if none was quiet:
+
+```
+intuence-kernel: keyboard: keys came during this check, so it is tried again (1 of 3)
+intuence-kernel: keyboard: not checked, because keys came in the last try too
+```
+
+Under the result's own lines, one line for each check that was not checked, the network card's too, and one for the person, which comes only with "Please start it again.":
+
+```
+intuence-kernel: alpha: not checked: keyboard (keys kept coming)
+intuence-kernel: alpha: not checked: network card (not QEMU's own network)
+intuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the picture comes
+```
+
+No line names a key.
+
+**The start files, with a window,** after the rows on failures and on checks not measured. The two rows under it come only where the result ends "Please start it again.". The network card's row has nothing under it:
+
+```
+  Not checked: keyboard (keys kept coming)
+    If you pressed keys, that is no fault. Please start it again, and
+    press no key until the picture comes.
+```
+
+**The start files, without a window.** They alone know that there is none, and nobody can have pressed a key there. So they say "Please report it." in place of "Please start it again." at the end of the result, and these rows under every such line, also where the result asks for a report anyway:
+
+```
+  Not checked: keyboard (keys kept coming)
+    This start has no window, so nobody can have pressed a key.
+    That is a fault. Please keep intuence-log.txt and report it.
+    START-HERE.txt says how.
+```
+
+**The status** is 1 with a window and without one.
+
+**(A)** That a black window makes people press keys, and that page 1 and its extra row stop them. **(A)** That 3 seconds are not too long to wait for that row. **(A)** That somebody who leaned on the keyboard, or left something on it, understands "keys kept coming". **(A)** That people tell the two endings apart, "Please report it." and "Please start it again."
 
 ### What a start was doing, too little memory, and a screen above 1280 by 800 (TASKS item 264)
 
@@ -675,7 +748,7 @@ By the AI sessions that built the pages. The words are the ones above: the kerne
 
 - **The checks are 84:** the counts come from the table, as above.
 - **Which screens:** at least 640 by 400 pixels and at most 1280 by 800, since the hidden log has a place in memory for every pixel of it. Any other shows today's screen. QEMU's own size, which every boot test has, is 1280 by 800.
-- **No cursor bar.** Row 25 is empty.
+- **No cursor bar.** Row 25 is empty, but while the keyboard's check waits for a key to be let go (TASKS item 429).
 - **When a row appears:** all six names and the notes stand there before the first mark. A mark comes when its check ends.
 - **The kernel's own lines are never seen,** not even for a moment: from its first line the log is drawn into memory. The loader's lines stay on the screen until the kernel draws page 1 over them.
 - **A check that draws on the screen** (question 2): the console's checks draw into the hidden log. After a program had the display, the page is drawn whole again with the next check that ends.
@@ -785,13 +858,14 @@ Both pages said only "close this window", where a Mac hides the window's buttons
 4. The text under a failure that is not expected.
 5. The names, which fold into "And N more FAILED".
 
-These never give way: the result, the six rows of what worked, the marks, the row about the record, the row that says how to report, the rows on leaving, and "NEVER use this version for real data."
+These never give way: the result, the six rows of what worked, the marks, the row NOT CHECKED with what to do under it, the row about the record, the row that says how to report, the rows on leaving, and "NEVER use this version for real data."
 
 - **A page that fits stays exactly as it is.** A test draws each variant as it would be with nothing given way and as the kernel draws it, and finds the two the same wherever the first fits.
 - **With TASKS item 269 alone, step 1 was enough** for every one of the 1,639,440 variants that the tests then drew: 7,128 had 25 rows and lost only the empty row above the record's line.
 - **Counted again with TASKS items 282 and 288** (2026-12-07): 3,247,992 variants, those of before and each again with the network card's check not checked where it passed. 3,221,713 fit as they are, 21,501 give way at step 1, 4,770 at step 2 and 8 at step 3. None reaches step 4 or 5, which only tests that give a page fewer rows reach.
 - **Step 2** is reached by a result in two rows beside a failure and a check not measured, as on the likeliest page above. The person still reads the failure's text; the terminal has the rows under NOT MEASURED.
 - **Step 3's eight** are one page: KVM whose processors offer every control, or a wrong mix of them, with the filter's check failed as expected beside "speculation controls" not expected. Its result takes two rows: `2 FAILED (1 of them expected here). Please report it.` The filter's two rows of text give way, and its mark stays. The text under "speculation controls", which is to be reported, stays.
+- **After keys kept coming** (TASKS item 429), step 3 is reached beside each failure that the machine expects: on QEMU's software processor 26 rows become 22, and under KVM with both failures 28 become 23. The marks and what to do stay.
 
 ### What lane B had to know or measure, and the answers
 

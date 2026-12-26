@@ -252,8 +252,13 @@ fn part(proof: Proof) -> usize {
 const FULL_SCREEN: &str =
     "  In a Mac's full screen: press Command+Tab, then Control+C in the terminal.";
 
+/// The first page's last row while the keyboard's check waits for the keys to be let go, once it has waited for a few
+/// seconds (TASKS item 429, in the HCI Architect's words). It is written behind [`write_first`], whose text leaves that
+/// row empty, and it goes when the wait ends.
+pub const LET_GO: &str = "  Please let go of all keys for a moment. The start goes on by itself.";
+
 /// The mark of `proof`, which ran: a dot if it passed, [`UNMEASURED_MARK`] if it could not be measured (TASKS item
-/// 278) or could not check what it is for (TASKS item 288), and an X if it failed.
+/// 278) or could not check what it is for (TASKS items 288 and 429), and an X if it failed.
 fn mark(tally: Tally, proof: Proof) -> &'static str {
     if tally.passed(proof) {
         "."
@@ -449,8 +454,8 @@ const FAILURES: usize = 6;
 
 /// What gives way on a last page that would pass [`LAST_ROWS`], first to last, and only as far as the page needs
 /// (TASKS item 269; owner item 497; the HCI Architect's words in `docs/design/ALPHA_SCREENS.md`). The result, the six
-/// rows of what worked, the marks, the record's row, the row on reporting, the rows on leaving and "NEVER" never give
-/// way.
+/// rows of what worked, the marks, what to do after keys kept coming ([`AGAIN_TEXT`]), the record's row, the row on
+/// reporting, the rows on leaving and "NEVER" never give way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct GiveWay {
     /// 1. The empty row between the failure list and the record's row.
@@ -611,9 +616,23 @@ fn failure_row(out: &mut impl Write, proof: Proof, by: Option<Host>) -> fmt::Res
     Ok(())
 }
 
+/// Why `proof` could not check what it is for, for the two checks that can come to that: a DHCP reply showed that the
+/// network was not QEMU's own (TASKS item 288), or keys came in every try of the keyboard's check (TASKS item 429).
+/// The start files know the keyboard's line of the record by these words too.
+#[must_use]
+pub const fn why_unchecked(proof: Proof) -> Option<&'static str> {
+    match proof {
+        Proof::NetworkCard => Some("not QEMU's own network"),
+        Proof::Keyboard => Some("keys kept coming"),
+        _ => None,
+    }
+}
+
 /// The failed checks, in boot order with the speculation controls last, then those that could not be measured
-/// (TASKS item 278) in a row of their own, and those that could not check what they are for (TASKS item 288) in
-/// another, with no text under it: the row of what worked says why. In [`FAILURES`] rows at most. Two failed checks have a text
+/// (TASKS item 278) in a row of their own, and those that could not check what they are for in another. The row Network
+/// says why that was so for the network card's (TASKS item 288). The keyboard's has no row above, so its reason stands
+/// beside its name, and what to do stands under it where the result asks for a new start ([`AGAIN_TEXT`]; TASKS item
+/// 429). In [`FAILURES`] rows at most, beside those two. Two failed checks have a text
 /// ([`explanation`]), and so does a check not measured ([`UNMEASURED_TEXT`]); each is left out when more than two
 /// checks failed or could not be measured, and where `give` says it gives way.
 fn failures(
@@ -668,10 +687,18 @@ fn failures(
     let mut before = "  NOT CHECKED: ";
     for proof in tally.unchecked_ones() {
         write!(page, "{before}{}", proof.name())?;
+        if proof == Proof::Keyboard
+            && let Some(why) = why_unchecked(proof)
+        {
+            write!(page, " ({why})")?;
+        }
         before = ", ";
     }
     if before != "  NOT CHECKED: " {
         page.write_str("\n")?;
+    }
+    if starts_again(tally, found, known) {
+        write_rows(page, "    ", "    ", AGAIN_TEXT)?;
     }
     Ok(())
 }
@@ -692,6 +719,21 @@ pub const RECORDED_PARTS: &str = "intuence-kernel: alpha: did not work, or was n
 /// only if there is one ([`write_recorded`]).
 pub const RECORDED_UNMEASURED: &str = "intuence-kernel: alpha: not measured: ";
 
+/// How the record's line begins that names a check that could not check what it is for, and says why
+/// ([`why_unchecked`]): a line for each ([`write_recorded`]; TASKS item 429). The start files print them.
+pub const RECORDED_UNCHECKED: &str = "intuence-kernel: alpha: not checked: ";
+
+/// The record's line for a person who may have pressed a key, where the result ends with [`AGAIN`] (TASKS item 429, in
+/// the HCI Architect's words). It begins with "if" because the kernel does not know who sent the keys, nor whether this
+/// start has a window.
+pub const RECORDED_AGAIN: &str = "intuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the picture comes";
+
+/// What the last page and the start files say under the keyboard's check where the result ends with [`AGAIN`] (TASKS
+/// item 429, in the HCI Architect's words).
+pub const AGAIN_TEXT: &str = "\
+If you pressed keys, that is no fault. Please start it again, and
+press no key until the picture comes.";
+
 /// What the last page and the start files say under the checks that could not be measured (TASKS item 278). Only
 /// what is true (the Founder session's amendment A, owner item 478): why it was not measured, that it is not
 /// counted as passed, and what may measure it.
@@ -710,11 +752,22 @@ macro_rules! report {
 /// How a result ends that the person is asked to report.
 pub const REPORT: &str = report!();
 
+/// [`AGAIN`] for the text that ends with it, as [`REPORT`] has it.
+macro_rules! again {
+    () => {
+        "Please start it again."
+    };
+}
+
+/// How a result ends after keys kept coming while the keyboard was checked, where nothing else is wrong
+/// ([`starts_again`]). No other result ends so.
+pub const AGAIN: &str = again!();
+
 /// How a result ends whose every failure is expected on the machine that this is.
 pub const EXPECTED: &str = "as expected here.";
 
-/// Whether `result` is one of the two that ask for no report: "all 84 checks passed.", and one that ends with
-/// [`EXPECTED`]. A cut one is neither, not even one that is cut behind "83 of 84 checks passed."
+/// Whether `result` is one of the two that ask for nothing, no report and no new start: "all 84 checks passed.", and one
+/// that ends with [`EXPECTED`]. A cut one is neither, not even one that is cut behind "83 of 84 checks passed."
 #[must_use]
 pub fn is_good(result: &str) -> bool {
     let all = result.strip_prefix("all ");
@@ -722,8 +775,9 @@ pub fn is_good(result: &str) -> bool {
 }
 
 /// The last page's result as a line of the record: the same sentence, by the same function, for a person who has no
-/// window to read it in, or none any more. Under it each failure's row ([`RECORDED_FAILED`]) and the parts that did not
-/// work ([`RECORDED_PARTS`]). The start files print the result and the parts.
+/// window to read it in, or none any more. Under it each failure's row ([`RECORDED_FAILED`]), the parts that did not
+/// work ([`RECORDED_PARTS`]), and the checks not measured and not checked. The start files print the result, the parts
+/// and the checks not checked.
 ///
 /// # Errors
 ///
@@ -772,6 +826,16 @@ pub fn write_recorded(
     if before != RECORDED_UNMEASURED {
         out.write_str("\n")?;
     }
+    for proof in tally.unchecked_ones() {
+        write!(out, "{RECORDED_UNCHECKED}{}", proof.name())?;
+        if let Some(why) = why_unchecked(proof) {
+            write!(out, " ({why})")?;
+        }
+        out.write_str("\n")?;
+    }
+    if starts_again(tally, found, known) {
+        writeln!(out, "{RECORDED_AGAIN}")?;
+    }
     Ok(())
 }
 
@@ -802,13 +866,27 @@ fn not_worked(tally: Tally, found: Found) -> impl Iterator<Item = &'static str> 
 /// The machine by which a failure may be called expected here, unless something takes every mark away (TASKS items 253
 /// and 282): a part that did not work, among them those of the package's whole machine, or a check that did not run.
 /// A fact that was never collected leaves `known` expecting nothing. Another failure, or a check that could not be
-/// measured, takes no mark away. A check that could not check what it is for does: only the network card's can, on a
-/// network that is not QEMU's own, and then the package's whole machine was not there (TASKS item 288).
+/// measured, takes no mark away. A check that could not check what it is for does: the network card's comes to that on a
+/// network that is not QEMU's own, and then the package's whole machine was not there (TASKS item 288). The keyboard's
+/// does not, where it is all that is wrong ([`starts_again`]; TASKS item 429).
 fn marked_by(tally: Tally, found: Found, known: Known) -> Option<Host> {
     let whole = not_worked(tally, found).next().is_none()
         && tally.unchecked_ones().next().is_none()
         && Proof::ALL.iter().all(|&proof| tally.ran(proof));
-    whole.then_some(known.host)
+    (whole || starts_again(tally, found, known)).then_some(known.host)
+}
+
+/// Whether the keyboard's check, in whose every try keys came, is all that keeps the result from being a good one
+/// (TASKS item 429, the HCI Architect's rule). Then the person is asked to start the system again, and not to report
+/// it. Beside anything else, that check asks for a report, as the network card's does.
+fn starts_again(tally: Tally, found: Found, known: Known) -> bool {
+    let mut unchecked = tally.unchecked_ones();
+    unchecked.next() == Some(Proof::Keyboard)
+        && unchecked.next().is_none()
+        && tally.unmeasured_ones().next().is_none()
+        && not_worked(tally, found).next().is_none()
+        && Proof::ALL.iter().all(|&proof| tally.ran(proof))
+        && tally.failures().all(|proof| known.expects(proof))
 }
 
 /// The machine by which `proof`, which failed, is expected here, if it is (TASKS item 282).
@@ -830,7 +908,8 @@ fn expected_by(tally: Tally, found: Found, known: Known) -> Option<Host> {
 /// that did not work where every check passed.
 ///
 /// A check that could not be measured is counted apart, never as passed, and asks for a report (TASKS item 278). So is
-/// one that could not check what it is for, after those, and before those that did not run (TASKS item 288).
+/// one that could not check what it is for, after those, and before those that did not run (TASKS item 288). If that is
+/// the keyboard's, and nothing else is wrong, the result asks for a new start instead (TASKS item 429).
 fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt::Result {
     let total = Proof::ALL.len();
     let ran = Proof::ALL.iter().filter(|&&p| tally.ran(p)).count();
@@ -881,6 +960,8 @@ fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt
     }
     out.write_str(if good {
         ", as expected here."
+    } else if starts_again(tally, found, known) {
+        concat!(". ", again!())
     } else {
         concat!(". ", report!())
     })
@@ -1019,7 +1100,7 @@ fn write_last_as(
         page,
         "  The full record is in {LOG_FILE}, in the folder you unpacked."
     )?;
-    if expected_by.is_some() {
+    if expected_by.is_some() || starts_again(tally, found, known) {
         page.write_str("  It calls this result \"degraded\", because not every check passed.\n")?;
     } else if Proof::ALL.iter().any(|&proof| !tally.passed(proof)) {
         page.write_str(

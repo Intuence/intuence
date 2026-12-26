@@ -55,7 +55,8 @@ use alpha_package::launcher::{
 use alpha_package::machine::MEMORY_MIB;
 use alpha_package::manifest;
 use framekernel::alpha_page::{
-    self, Disk, Found, Others, RECORDED_PARTS, RECORDED_UNMEASURED, UNMEASURED_TEXT,
+    self, Disk, Found, Others, RECORDED_PARTS, RECORDED_UNCHECKED, RECORDED_UNMEASURED,
+    UNMEASURED_TEXT,
 };
 use framekernel::bootproof::{self, Consequence, Proof};
 
@@ -547,6 +548,7 @@ fn fault_cut(line: &str) -> String {
 /// r3, §3). Then the system's line on too little memory in each form and in neither, the loader's lines on it, a record of
 /// the firmware's alone, and one with nothing in it (TASKS item 424). Last, a stop after the checks had finished, a second
 /// result after their last line, each way round, and two refusals of the loader's with its closing line (TASKS item 428).
+/// And a result that asks for a new start, with the keyboard's check and another one not checked (TASKS item 429).
 /// Each row is the start file's own on this computer: `start.cmd`'s on Windows, whose `:strip_end` keeps what
 /// comes before the first backquote, and `start.sh`'s elsewhere; each said in printable characters ([`as_said`]) on the
 /// code page this computer has ([`code_page`]).
@@ -686,6 +688,8 @@ fn planted_records() -> Vec<PlantedRecord> {
             "\n{name} started, checked itself and finished. Its result:\n  {result}\nThe full record is in {LOG}, in this folder.\n"
         )
     };
+    // Another check that could not check what it is for. As in the record, its reason stands beside its name.
+    let other = "network card (another network)";
     let not_placed = format!("cannot place the kernel: {s}");
     let closed = |record: PlantedRecord| PlantedRecord {
         quiet: 2 * REPEAT_BOUND.as_secs(),
@@ -705,12 +709,13 @@ fn planted_records() -> Vec<PlantedRecord> {
     vec![
         planted(
             "1",
-            "result, failures, parts and checks not measured",
+            "result, failures, parts, checks not measured and check not checked",
             &[
                 format!("{}{s}", texts.result),
                 format!("{}1 of 2 proofs passed; failed: {s}", texts.verdict),
                 format!("{}{s}", texts.parts),
                 format!("{}{s}", texts.unmeasured),
+                format!("{}{s}", texts.unchecked),
                 texts.last_line.clone(),
             ],
             vec![
@@ -718,6 +723,7 @@ fn planted_records() -> Vec<PlantedRecord> {
                 format!("\n  FAILED: {}\n", shown(s)),
                 format!("\n  Did not work, or was not tested: {}\n", shown(s)),
                 format!("\n  NOT MEASURED: {}\n", shown(s)),
+                format!("\n  Not checked: {}\n", shown(s)),
             ],
             1,
         ),
@@ -949,6 +955,31 @@ fn planted_records() -> Vec<PlantedRecord> {
                 fault_cut(&shown(&format!("{}{SPECIAL}", stops.loader_prefix)))
             ),
         ),
+        // Keys kept coming, and the start has no window: it asks for a report where the system asks for a new start
+        // (TASKS item 429). The keyboard's rows stand under its own line, and not under the other check's.
+        PlantedRecord {
+            what: "a record whose result asks for a new start, with two checks not checked".into(),
+            ..planted(
+                "29",
+                "",
+                &[
+                    format!(
+                        "{}7 of 9 checks passed. 2 not checked. {}",
+                        texts.result, texts.again
+                    ),
+                    format!("{}{}", texts.unchecked, texts.keys_came),
+                    format!("{}{other}", texts.unchecked),
+                    texts.last_line.clone(),
+                ],
+                vec![format!(
+                    "\n  7 of 9 checks passed. 2 not checked. {}\n{}{}The full record is in ",
+                    texts.report,
+                    not_checked(&texts.keys_came),
+                    not_checked(other)
+                )],
+                1,
+            )
+        },
     ]
 }
 
@@ -1227,7 +1258,7 @@ fn carries_a_time(line: &str) -> bool {
 }
 
 /// The lines of the record `log` that say what its checks came to: the kernel's verdict, and the alpha page's result,
-/// its failures, the parts that did not work and the checks not measured, in their order.
+/// its failures, the parts that did not work and the checks not measured and not checked, in their order.
 fn verdict_lines(log: &str) -> Vec<&str> {
     let verdict = package::texts().verdict;
     let begins = [
@@ -1235,6 +1266,7 @@ fn verdict_lines(log: &str) -> Vec<&str> {
         alpha_page::RECORDED_FAILED,
         RECORDED_PARTS,
         RECORDED_UNMEASURED,
+        RECORDED_UNCHECKED,
         verdict.as_str(),
     ];
     log.lines()
@@ -1247,7 +1279,7 @@ const DIFFERENCES_SHOWN: usize = 40;
 
 /// What one start's checks came to, as the lines of its record that say it have it ([`verdict_lines`]): the kernel's
 /// verdict, and the alpha's failure rows and parts, which [`came_to`] has checked against the alpha's result and its
-/// checks not measured (TASKS item 389).
+/// checks not measured and not checked (TASKS item 389).
 #[derive(Debug)]
 struct CameTo<'a> {
     /// The checks the verdict counts: those that ran, and those that did not.
@@ -1283,6 +1315,14 @@ fn check_named(item: &str, failed: bool) -> Option<&'static str> {
     None
 }
 
+/// The check that `row` of the record names as not checked, with its reason in brackets ([`RECORDED_UNCHECKED`]).
+fn unchecked_named(row: &str) -> Option<&'static str> {
+    Proof::ALL.iter().find_map(|&proof| {
+        let why = alpha_page::why_unchecked(proof)?;
+        (row == format!("{} ({why})", proof.name())).then_some(proof.name())
+    })
+}
+
 /// The words before each of a verdict's lists, in the order [`came_to`] keeps them: the checks not measured, those not
 /// checked, and those that failed.
 const KINDS: [&str; 3] = [bootproof::NOT_MEASURED, bootproof::NOT_CHECKED, "failed"];
@@ -1304,7 +1344,17 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
     let verdict = package::texts().verdict;
     let (mut kernel, mut result, mut unmeasured_row) = (None, None, None);
     let mut alpha_rows = Vec::new();
+    let mut unchecked_rows = BTreeSet::new();
     for line in verdict_lines(log) {
+        // A line for each check that could not check what it is for, with its reason (TASKS item 429).
+        if let Some(row) = line.strip_prefix(RECORDED_UNCHECKED) {
+            let name = unchecked_named(row)
+                .ok_or_else(|| format!("no such check with this reason: {line}"))?;
+            if !unchecked_rows.insert(name) {
+                return Err(format!("the record has this line twice: {line}"));
+            }
+            continue;
+        }
         let once = if line.starts_with(verdict.as_str()) {
             &mut kernel
         } else if line.starts_with(alpha_page::RECORDED) {
@@ -1381,10 +1431,16 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
     } else {
         format!("{passed} of {total} checks passed. ")
     };
-    let says_unmeasured = format!(" {} {}", unmeasured.len(), bootproof::NOT_MEASURED);
+    let counts = |checks: &BTreeSet<&str>, words: &str| {
+        if checks.is_empty() {
+            !result.contains(words)
+        } else {
+            result.contains(&format!(" {} {words}", checks.len()))
+        }
+    };
     if !result.starts_with(&counted)
-        || result.contains(bootproof::NOT_MEASURED) == unmeasured.is_empty()
-        || (!unmeasured.is_empty() && !result.contains(&says_unmeasured))
+        || !counts(&unmeasured, bootproof::NOT_MEASURED)
+        || !counts(&unchecked, bootproof::NOT_CHECKED)
     {
         return Err(format!(
             "the alpha's result does not count what the kernel's verdict does: {result}, against {kernel}"
@@ -1400,9 +1456,9 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
         .iter()
         .filter(|row| row.starts_with(alpha_page::RECORDED_FAILED))
         .count();
-    if row_names != unmeasured || failure_rows != failed.len() {
+    if row_names != unmeasured || unchecked_rows != unchecked || failure_rows != failed.len() {
         return Err(format!(
-            "the alpha's rows do not name what the kernel's verdict does: {alpha_rows:?} and {unmeasured_row:?}, against {kernel}"
+            "the alpha's rows do not name what the kernel's verdict does: {alpha_rows:?}, {unmeasured_row:?} and not checked {unchecked_rows:?}, against {kernel}"
         ));
     }
     Ok(CameTo {
@@ -4124,15 +4180,21 @@ fn tells(words: &str, log: &str, accel: Accel, found: Found) -> Result {
 /// of the [`CALMING`] words, where the result is no good one (the Founder session, 2026-12-04). Owner item 500's two
 /// marks, "(expected here)" and "(N of them expected here)", are not heard on the result's own line or the line of its
 /// failures where the result ends "Please report it." (TASKS items 282 and 298). A mark anywhere else, or in any other
-/// form, is heard.
+/// form, is heard. Under the keyboard's line one row says "That is a fault" ([`NO_PERSON`]): it is not heard there, and
+/// is heard anywhere else (TASKS item 429).
 fn heard<'a>(words: &'a str, result: &str) -> Vec<&'a str> {
     if alpha_page::is_good(result) {
         return Vec::new();
     }
+    let result = without_a_window(result);
     let reports = result.ends_with(alpha_page::REPORT);
     let its_line = format!("  {result}");
-    words
+    let (before, after) = words
+        .split_once(&not_checked(&package::texts().keys_came))
+        .unwrap_or((words, ""));
+    before
         .lines()
+        .chain(after.lines())
         .filter(|&line| {
             let marked = reports && (line == its_line || line.starts_with("  FAILED: "));
             if marked {
@@ -4209,12 +4271,41 @@ fn has_no_stop(log: &str) -> Result {
         })
 }
 
+/// What the start file says under the keyboard's check where keys kept coming, in a start without a window (TASKS item
+/// 429, in the HCI Architect's words): nobody can have pressed one there. Every start of `package-test`'s is such a one.
+const NO_PERSON: &str = "\
+\x20   This start has no window, so nobody can have pressed a key.
+    That is a fault. Please keep intuence-log.txt and report it.
+    START-HERE.txt says how.
+";
+
+/// The start file's rows, without a window, for a check that could not check what it is for: `unchecked` is its name
+/// with the reason, as the record has it after [`RECORDED_UNCHECKED`].
+fn not_checked(unchecked: &str) -> String {
+    let under = if unchecked == package::texts().keys_came {
+        NO_PERSON
+    } else {
+        ""
+    };
+    format!("  Not checked: {unchecked}\n{under}")
+}
+
+/// `result` as a start file says it without a window: one that asks for a new start, because keys came, asks for a
+/// report there (TASKS item 429). Every other stays as it is.
+fn without_a_window(result: &str) -> String {
+    result.strip_suffix(alpha_page::AGAIN).map_or_else(
+        || result.to_string(),
+        |rest| format!("{rest}{}", alpha_page::REPORT),
+    )
+}
+
 /// What the start file must say at the end of a start whose record is `log`: the kernel's own result, the checks that
-/// failed and the parts that did not work. A late timer is no fault by itself, and so it must be told of where the
-/// result is a good one, and must not be under any other.
+/// failed, the parts that did not work, and the checks not measured and not checked. A late timer is no fault by itself,
+/// and so it must be told of where the result is a good one, and must not be under any other.
 fn told(log: &str) -> Result<String> {
     let result = alpha::recorded(log)?;
-    let mut told = format!(" started, checked itself and finished. Its result:\n  {result}\n");
+    let shown = without_a_window(result);
+    let mut told = format!(" started, checked itself and finished. Its result:\n  {shown}\n");
     let verdict = line(log, BOOT_VERDICT).ok_or("the log has no verdict")?;
     if let Some((_, names)) = verdict.split_once("; failed: ") {
         told += &format!("  FAILED: {names}\n");
@@ -4229,6 +4320,12 @@ fn told(log: &str) -> Result<String> {
         for row in UNMEASURED_TEXT.lines() {
             told += &format!("    {row}\n");
         }
+    }
+    for unchecked in log
+        .lines()
+        .filter_map(|line| line.strip_prefix(RECORDED_UNCHECKED))
+    {
+        told += &not_checked(unchecked);
     }
     if log.contains(LATE_TIMER) && alpha_page::is_good(result) {
         told += SLOW;
@@ -4387,7 +4484,8 @@ mod tests {
                 assert!(!start.contains(&LATE_TIMER));
                 // Nor are the words of a check not measured, which `unmeasured` judges (TASKS item 278).
                 assert!(!start.contains(&NOT_MEASURED));
-                // A network not checked stays a failure here too (TASKS item 288, owner item 496's N1).
+                // A check not checked stays a failure here too: a network that is not QEMU's own (TASKS item 288, owner
+                // item 496's N1), and keys that nobody sent (TASKS item 429, ADR-0013 Amendment 7's N1).
                 assert!(start.contains(&crate::NOT_CHECKED));
                 start.retain(|f| !first_program::WITH_A_PROGRAM.contains(f));
                 start.push(LATE_TIMER);
@@ -4630,6 +4728,11 @@ mod tests {
             too_little_free: "f".into(),
             unmeasured: "u".into(),
             unmeasured_text: vec!["w".into()],
+            unchecked: "c".into(),
+            keys_came: "k".into(),
+            again: "g".into(),
+            report: "h".into(),
+            again_text: vec!["i".into()],
             stops: crate::package::STOPS,
         };
         let files = alpha_package::launcher::write(&texts);
@@ -4639,7 +4742,16 @@ mod tests {
             "say \"QEMU: $version. N was tested with ",
             "say \"Processor: this computer's own, through KVM.\"",
             "say \"Processor: QEMU's software processor,\" ",
-            "say \"\" \"N started, checked itself and finished. Its result:\" \"  ${result:-$verdict}\"",
+            "say \"\" \"N started, checked itself and finished. Its result:\" \"  $shown\"",
+            // Without a window it asks for a report where the system asks for a new start (TASKS item 429).
+            "    if [ $window = no ]; then\n        case $shown in\n        *'g') shown=\"${shown%g}h\" ;;\n",
+            "        say \"  Not checked: $unchecked\"\n        [ \"$unchecked\" = 'k' ] || continue\n",
+            &format!(
+                "            say \"{}\"\n",
+                NO_PERSON
+                    .trim_end()
+                    .replace('\n', "\" \\\n                \"")
+            ),
             // Ctrl+C: "Stopped." first, through the rows of a start that had not finished (TASKS item 338).
             "unfinished \"Stopped.\"",
             "if [ \"$1\" = \"It ended before N had finished.\" ]; then say \"\"; else say \"\" \"$1\"; fi",
@@ -4928,6 +5040,88 @@ mod tests {
             "{said}"
         );
         assert_eq!(unmeasured_line(&[]), None);
+    }
+
+    /// The record of the whole machine under the software processor in which `failed` failed and `unchecked` could not
+    /// check what they are for (TASKS item 429), with its result.
+    fn with_unchecked(failed: &[Proof], unchecked: &[Proof]) -> (String, String) {
+        let mut tally = tally_where(failed, &[]);
+        for &proof in unchecked {
+            tally.record_unchecked(proof);
+        }
+        let log = record_from(tally);
+        let result = alpha::recorded(&log).unwrap().to_string();
+        (log, result)
+    }
+
+    /// TASKS item 429: a check not checked is named under the result with its reason. Under the keyboard's stand the rows
+    /// of a start without a window, and the result asks for a report there also where the kernel asks for a new start.
+    /// One of those rows says "That is a fault", which is heard nowhere else, nor a second time.
+    #[test]
+    fn a_check_not_checked_is_told_of_with_its_reason() {
+        let speculation = Proof::SpeculationControls;
+        let keyboard = "  Not checked: keyboard (keys kept coming)\n    This start has no window, so nobody can have pressed a key.\n    That is a fault. Please keep intuence-log.txt and report it.\n    START-HERE.txt says how.\n";
+        let network = "  Not checked: network card (not QEMU's own network)\n";
+        let both = format!("{keyboard}{network}");
+        for (failed, unchecked, ends, rows) in [
+            (vec![], vec![Proof::Keyboard], alpha_page::AGAIN, keyboard),
+            (
+                vec![speculation],
+                vec![Proof::Keyboard],
+                alpha_page::AGAIN,
+                keyboard,
+            ),
+            (
+                vec![speculation, Proof::Vfs],
+                vec![Proof::Keyboard],
+                alpha_page::REPORT,
+                keyboard,
+            ),
+            (
+                vec![speculation],
+                vec![Proof::NetworkCard],
+                alpha_page::REPORT,
+                network,
+            ),
+            (
+                vec![speculation],
+                vec![Proof::Keyboard, Proof::NetworkCard],
+                alpha_page::REPORT,
+                both.as_str(),
+            ),
+        ] {
+            let (log, result) = with_unchecked(&failed, &unchecked);
+            assert!(result.ends_with(ends), "{result}");
+            let words = told(&log).unwrap();
+            assert!(
+                words.ends_with(&format!("{rows}The full record is in ")),
+                "{words}"
+            );
+            let shown = without_a_window(&result);
+            assert!(shown.ends_with(alpha_page::REPORT), "{shown}");
+            assert!(
+                words.contains(&format!(" Its result:\n  {shown}\n")),
+                "{words}"
+            );
+            assert!(!words.contains(alpha_page::AGAIN), "{words}");
+            assert_eq!(tells(&words, &log, Accel::Tcg, alpha::WORKED), Ok(()));
+            // The controls: the kernel's own ending is not what such a start says, nor is it without the rows; and the
+            // row on the fault is heard by itself.
+            for wrong in [
+                words.replace(alpha_page::REPORT, alpha_page::AGAIN),
+                words.replace(rows, ""),
+            ] {
+                let refused = tells(&wrong, &log, Accel::Tcg, alpha::WORKED).unwrap_err();
+                assert!(refused.contains("did not say"), "{refused}");
+            }
+            let alone = "    That is a fault. Please keep intuence-log.txt and report it.";
+            for more in [format!("{alone}\n{words}"), format!("{words}\n{alone}\n")] {
+                assert_eq!(heard(&more, &result), [alone], "{more}");
+            }
+            let twice = format!("{words}\n{keyboard}");
+            let again = usize::from(unchecked.contains(&Proof::Keyboard));
+            assert_eq!(heard(&twice, &result).len(), again, "{twice}");
+        }
     }
 
     /// TASKS item 394: on a host that its record shows was slow, a tester's start may leave three checks not measured,
@@ -5259,8 +5453,11 @@ mod tests {
     /// files can print, one sentence says so (the other line with such a word prints nothing: it asks for the end of a
     /// good result), and they say that one behind the result alone, where it is one of the two good ones (`a_late_timer_is_told_of_behind_the_result` in `alpha-package`). The last page says "expected" in prose only
     /// where its result is one, and elsewhere only as a failed check's mark where the result asks for a report (owner
-    /// item 500). The refused timer's lines (TASKS item 269) and three rows of TASKS item 428 are the only others, each
-    /// one whole line matched exactly (owner item 499). Of the timer's, each file has its condition, and the row that
+    /// item 500). The refused timer's lines (TASKS item 269), three rows of TASKS item 428 and two of TASKS item 429 are
+    /// the only others, each one whole line matched exactly (owner item 499). Item 429's stand under the keyboard's check
+    /// where keys kept coming: "that is no fault" where the result asks for a new start, and "That is a fault" in a start
+    /// without a window (`start_sh_names_each_check_that_was_not_checked` and its fellow for `start.cmd` in
+    /// `alpha-package`). Of the timer's, each file has its condition, and the row that
     /// quotes the kernel. Of item 428's, a start without a result says that nothing is wrong to who closed its window or
     /// left it, at one place, which only a record without a reason comes to
     /// (`a_window_that_is_gone_says_the_record_s_reason_and_never_that_nothing_is_wrong` in `alpha-package`); and a system
@@ -5285,7 +5482,15 @@ mod tests {
             // A window that is gone, whose record gives no reason, and a system that stopped after its checks.
             "echo If you closed it to leave, nothing is wrong.".into(),
             "echo That is a fault, even if every check passed.".into(),
+            // Keys kept coming: with a window, where the result asks for a new start, and without one.
+            format!("echo(    {}", texts.again_text[0]),
+            format!("echo     That is a fault. Please keep {LOG} and report it."),
         ];
+        let again_rows: Vec<String> = texts
+            .again_text
+            .iter()
+            .map(|row| format!("'    {row}'"))
+            .collect();
         for (name, remark, asks, refused) in [
             (
                 "start.sh",
@@ -5301,6 +5506,9 @@ mod tests {
                     "\"If you only wanted to leave, nothing is wrong.\"".into(),
                     "\"If you closed it to leave, nothing is wrong.\"".into(),
                     "\"That is a fault, even if every check passed.\" \\".into(),
+                    // Keys kept coming: with a window, where the result asks for a new start, and without one.
+                    format!("*'{}') say {} ;;", texts.again, again_rows.join(" ")),
+                    format!("\"    That is a fault. Please keep {LOG} and report it.\" \\"),
                 ],
             ),
             ("start.cmd", "rem ", cmd_asks.clone(), cmd_refused.clone()),
@@ -5386,7 +5594,7 @@ mod tests {
             boots.push(vec![proof, Proof::SpeculationControls]);
         }
         // Each of them again on a network that is not QEMU's own, where the network card's check did not fail (TASKS
-        // item 288).
+        // item 288), and again where keys kept coming through the keyboard's check, if that did not fail (TASKS item 429).
         let mut tallies = Vec::new();
         for failed in boots {
             let mut tally = Tally::new();
@@ -5394,12 +5602,20 @@ mod tests {
                 tally.record(proof, !failed.contains(&proof));
             }
             tallies.push(tally);
-            if tally.passed(Proof::NetworkCard) {
-                tally.record_unchecked(Proof::NetworkCard);
-                tallies.push(tally);
+            for proof in [Proof::NetworkCard, Proof::Keyboard] {
+                if tally.passed(proof) {
+                    let mut tally = tally;
+                    tally.record_unchecked(proof);
+                    tallies.push(tally);
+                }
             }
         }
-        let (mut asked, mut calm) = (0, 0);
+        // What a person who may have pressed keys is told, where the result asks for a new start, and only there.
+        let new_start: String = alpha_page::AGAIN_TEXT
+            .lines()
+            .map(|row| format!("    {row}\n"))
+            .collect();
+        let (mut asked, mut again, mut calm) = (0, 0, 0);
         for tally in tallies {
             for accel in [Accel::Tcg, Accel::Kvm] {
                 let known = alpha::known(accel, tally);
@@ -5415,6 +5631,12 @@ mod tests {
                     let result = result_of(&page);
                     if alpha_page::is_good(&result) {
                         calm += 1;
+                    } else if result.ends_with(alpha_page::AGAIN) {
+                        again += 1;
+                        assert!(tally.unchecked(Proof::Keyboard), "{page}");
+                        let rest = page.replacen(&new_start, "", 1);
+                        assert_ne!(rest, page);
+                        assert_eq!(calming(&unmarked(&rest)), [""; 0], "{page}");
                     } else {
                         asked += 1;
                         // Owner item 500: "expected here" only as a failure's mark (TASKS item 282).
@@ -5425,10 +5647,11 @@ mod tests {
             }
         }
         // On each of the two machines: no failure, and "speculation controls" alone (twice in the list). Under KVM
-        // the filter's check too, alone and beside it. None of them on a network that is not QEMU's own: of the boots'
-        // tallies, all but the two in which the network card's check failed have that one too.
-        let tallies = 2 * (1 + 2 * Proof::ALL.len()) - 2;
-        assert_eq!((asked, calm), (2 * parts.len() * tallies - 8, 8));
+        // the filter's check too, alone and beside it. None of them on a network that is not QEMU's own; and where keys
+        // kept coming, each of the same eight asks for a new start. Of the boots' tallies, all but the two in which the
+        // network card's check failed have that one too, and all but the two in which the keyboard's did have the other.
+        let tallies = 3 * (1 + 2 * Proof::ALL.len()) - 4;
+        assert_eq!((asked, again, calm), (2 * parts.len() * tallies - 16, 8, 8));
     }
 
     /// The rows of `page` that hold its result: the row "  RESULT: …", and those that go on behind the same margin.
@@ -5458,12 +5681,13 @@ mod tests {
     }
 
     /// `page` without the marks that owner item 500 allows (TASKS item 282): "(expected here)" and "(N of them expected
-    /// here)", in the rows of a result that ends "Please report it." and on a failed check's row. A mark anywhere else,
-    /// or in any other form, stays, and is heard.
+    /// here)", in the rows of a result that ends "Please report it." or "Please start it again." (TASKS item 429) and on
+    /// a failed check's row. A mark anywhere else, or in any other form, stays, and is heard.
     fn unmarked(page: &str) -> String {
         let rows: Vec<&str> = page.lines().collect();
         let at = result_rows(&rows);
-        let reports = result_of(page).ends_with(alpha_page::REPORT);
+        let result = result_of(page);
+        let reports = result.ends_with(alpha_page::REPORT) || result.ends_with(alpha_page::AGAIN);
         let rows: Vec<String> = rows
             .iter()
             .enumerate()
@@ -5534,8 +5758,9 @@ mod tests {
     /// in the other leaves the two alike, and is given back with the start that lost it, both ways round. Nothing else
     /// that differs does: (i) a check FAILED in one and passed in the other, (ii) one not measured in one and FAILED in
     /// the other, (iii) two sets of failed checks that differ by one, (iv) verdicts that count different totals, (v) a
-    /// record whose verdict does not parse, which is never alike, and (vi) the same failed checks named in another order,
-    /// with nothing tolerated, where the rule before it was narrowed holds whole.
+    /// record whose verdict does not parse, which is never alike, (vi) the same failed checks named in another order,
+    /// with nothing tolerated, where the rule before it was narrowed holds whole, and (vii) a check not checked in one
+    /// and passed in the other.
     #[test]
     fn two_starts_are_alike_but_for_a_check_not_measured_in_one() {
         let total = Proof::ALL.len();
@@ -5609,6 +5834,14 @@ mod tests {
         let differs = alike(("a", &both), ("b", &reversed));
         let words = "nothing was tolerated, and their lines differ";
         assert_eq!(differs, Err(words.to_string()));
+        // (vii): the keyboard not checked in one alone is a difference, both ways round, and in both it is none (TASKS
+        // item 429).
+        let (keys, _) = with_unchecked(&[speculation], &[Proof::Keyboard]);
+        for (one, two) in [(&template, &keys), (&keys, &template)] {
+            let differs = alike(("a", one), ("b", two)).unwrap_err();
+            assert!(differs.contains(" did not check "), "{differs}");
+        }
+        assert_eq!(alike(("a", &keys), ("b", &keys)), Ok(vec![]));
     }
 
     /// Every check of this kernel's, failed alone and then not measured alone, comes through [`came_to`] from records
@@ -5635,6 +5868,31 @@ mod tests {
                 };
                 assert_eq!((came.failed, came.unmeasured), (failed, lost), "{record}");
                 assert_eq!((came.total, came.not_run), (total, 0), "{record}");
+            }
+        }
+        // The two that can be not checked, alone and both, each with a line of its own (TASKS item 429). A record that
+        // lacks one of the lines, has it twice, gives another reason or counts otherwise is refused.
+        let two = [Proof::Keyboard, Proof::NetworkCard];
+        for unchecked in [&two[..1], &two[1..], &two[..]] {
+            let (record, _) = with_unchecked(&[], unchecked);
+            let came = came_to(&record).expect(&record);
+            let named: BTreeSet<&str> = unchecked.iter().map(|proof| proof.name()).collect();
+            assert_eq!(came.unchecked, named, "{record}");
+            assert!(came.failed.is_empty() && came.unmeasured.is_empty());
+            let row = record
+                .lines()
+                .find(|line| line.starts_with(RECORDED_UNCHECKED))
+                .unwrap();
+            let line = format!("{row}\n");
+            let count = format!(" {} not checked. ", unchecked.len());
+            for broken in [
+                record.replace(&line, ""),
+                record.replace(&line, &format!("{line}{line}")),
+                record.replace(&line, &line.replace(" (", " (for another reason, ")),
+                record.replace(&count, " 3 not checked. "),
+            ] {
+                assert_ne!(broken, record);
+                assert!(came_to(&broken).is_err(), "{broken}");
             }
         }
     }
@@ -5858,6 +6116,11 @@ mod tests {
             too_little_free: framekernel::bootproof::TOO_LITTLE_FREE.into(),
             unmeasured: "u".into(),
             unmeasured_text: vec!["w".into()],
+            unchecked: "c".into(),
+            keys_came: "k".into(),
+            again: "g".into(),
+            report: "h".into(),
+            again_text: vec!["i".into()],
             stops: crate::package::STOPS,
         };
         for name in ["start.sh", "start.cmd"] {

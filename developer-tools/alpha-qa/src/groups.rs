@@ -3431,9 +3431,9 @@ mod tests {
             &[
                 "",
                 "@NAME@ started, checked itself and finished. Its result:",
-                "  ${result:-$verdict}",
+                "  $shown",
             ],
-            &[("${result:-$verdict}", result)],
+            &[("$shown", result)],
         );
         let start = |before: &str, qemu_left| Seen {
             record: Record::parse(lines.join("\r\n").as_bytes()),

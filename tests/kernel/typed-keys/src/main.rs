@@ -7,14 +7,17 @@
 //!
 //! 1. reports, with `debug_report`, each entry of its start record;
 //! 2. looks for the keyboard and its launcher, and ends with [`NO_KEYBOARD`] or [`NO_RECORD`] without them;
-//! 3. reads the keyboard once, which must be told to wait, tries to copy the handle and to send it to its
-//!    launcher, which must both be refused, and reports the three statuses;
-//! 4. says [`READY`] on BOOTSTRAP;
+//! 3. reads the keyboard once, which is told to wait unless somebody has pressed a key, tries to copy the handle
+//!    and to send it to its launcher, which must both be refused, and reports the three statuses;
+//! 4. hands on what that read took, and says [`READY`] on BOOTSTRAP;
 //! 5. waits for the keyboard's `readable`, by turns with `wait_one` and through a port, and after each wait
-//!    reads every event there is, sending each to its launcher as `keyboard_read` wrote it, until a read
-//!    answers `loan_ended`;
+//!    reads every event there is, handing each on, until a read answers `loan_ended`;
 //! 6. says [`ENDED`] with how often it waited each way, waits until its launcher closes its end, and ends
 //!    with [`LET_GO`].
+//!
+//! **It hands on every key that it reads,** in each way of running, to its launcher, as `keyboard_read` wrote it
+//! ([`hand_on`]), and never leaves one out: the proof judges each (ADR-0013 Amendment 7; TASKS item 429). While its
+//! launcher's queue is full, it waits for room.
 //!
 //! Given the argument [`UNREAD`], it stops after step 4: it reads nothing more, so what is typed stays
 //! queued until its loan ends, waits until its launcher closes its end, and ends with [`LET_GO`].
@@ -22,10 +25,10 @@
 //! Given [`BEFORE_KEY`] or [`BEFORE_END`], it shows that a read made before the keyboard's thread has had
 //! its round loses no wake-up (TASKS item 289's U1), while its launcher holds the thread's rounds off. It
 //! arms a binding for `readable` on a port and says [`READY`]; once its launcher writes to it, it reads
-//! once, room for one event, and says [`TOOK`] with 1 if the read took one event ([`BEFORE_KEY`]) or
+//! once, room for one event, hands that on, and says [`TOOK`] with 1 if the read took one event ([`BEFORE_KEY`]) or
 //! answered `loan_ended` ([`BEFORE_END`]), and 0 if not. It then says [`WOKEN`] with 1 if the binding
-//! fired within [`WAKE_NS`], and 0 if not. With a key, it reads what is left. It waits until its launcher
-//! closes its end, and ends with [`LET_GO`].
+//! fired within [`WAKE_NS`], and 0 if not. With a key, it reads what is left and hands it on. It waits until its
+//! launcher closes its end, and ends with [`LET_GO`].
 //!
 //! Given [`ALONE`], it maps the display and draws on it, closes its keyboard handle and keeps the display's, and
 //! draws something else in the same place. It says [`DREW`] with 1 if it read that back, and [`READY`] with 1 if
@@ -46,7 +49,7 @@ mod mapped;
 
 use intuence_abi::start::role;
 use intuence_kernel_client::system_kernel::kernel::client;
-use intuence_kernel_client::system_kernel::kernel::server::KeyboardReadError;
+use intuence_kernel_client::system_kernel::kernel::server::{ChannelWriteError, KeyboardReadError};
 use intuence_kernel_client::system_kernel::types::{KeyEvent, Rights, Signals};
 use intuence_kernel_client::vidl_rt::{CallError, Handle};
 use intuence_rt::Start;
@@ -72,6 +75,9 @@ const TOOK: u32 = 0x544F_4F4B;
 const WOKEN: u32 = 0x574F_4B45;
 /// How long it waits for the binding to fire: five seconds, in nanoseconds.
 const WAKE_NS: u64 = 5_000_000_000;
+/// How long it waits for room in its launcher's queue, for one event: thirty seconds, in nanoseconds. That is as long
+/// as its launcher waits for anything that it says.
+const ROOM_NS: u64 = 30_000_000_000;
 
 /// Its tag for "it drew without its keyboard", with 1 if it read back what it had drawn.
 const DREW: u32 = 0x4452_4557;
@@ -192,6 +198,26 @@ fn bytes(event: &KeyEvent) -> [u8; 16] {
     out
 }
 
+/// Hands one event on to its launcher, as `keyboard_read` wrote it. If the launcher's queue is full, it waits until
+/// there is room, or until the launcher closes its end, which the next write then says.
+fn hand_on(launcher: Handle, event: &KeyEvent) -> Result<(), Step> {
+    let mut deadline = None;
+    loop {
+        match client::channel_write(launcher, &bytes(event), &[]) {
+            Ok(()) => return Ok(()),
+            Err(CallError::Method(ChannelWriteError::ShouldWait)) => {}
+            Err(_) => return Err(Step::Say),
+        }
+        let by = match deadline {
+            Some(by) => by,
+            None => now()?.saturating_add(ROOM_NS),
+        };
+        deadline = Some(by);
+        let room = Signals::WRITABLE.union(Signals::PEER_CLOSED);
+        client::wait_one(launcher, room, by).map_err(|_| Step::Wait)?;
+    }
+}
+
 /// The program's part once it has its handles.
 fn lent(keyboard: Handle, launcher: Handle, unread: bool) -> Result<(), Step> {
     let none = KeyEvent {
@@ -205,7 +231,9 @@ fn lent(keyboard: Handle, launcher: Handle, unread: bool) -> Result<(), Step> {
     };
     let mut events = [none; AT_ONCE];
     use intuence_kernel_client::vidl_rt::MethodError as _;
-    report(status(client::keyboard_read(keyboard, &mut events), |e| e.status()) as u64);
+    let first = client::keyboard_read(keyboard, &mut events);
+    let took = first.as_ref().map_or(0, |read| read.events);
+    report(status(first, |e| e.status()) as u64);
     report(
         status(client::handle_duplicate(keyboard, Rights::READ), |e| {
             e.status()
@@ -216,6 +244,9 @@ fn lent(keyboard: Handle, launcher: Handle, unread: bool) -> Result<(), Step> {
             e.status()
         }) as u64,
     );
+    for event in events.iter().take(took) {
+        hand_on(launcher, event)?;
+    }
     say(launcher, READY, 0)?;
     if unread {
         client::wait_one(launcher, Signals::PEER_CLOSED, NEVER).map_err(|_| Step::Wait)?;
@@ -238,8 +269,7 @@ fn lent(keyboard: Handle, launcher: Handle, unread: bool) -> Result<(), Step> {
             match client::keyboard_read(keyboard, &mut events) {
                 Ok(read) => {
                     for event in events.iter().take(read.events) {
-                        client::channel_write(launcher, &bytes(event), &[])
-                            .map_err(|_| Step::Say)?;
+                        hand_on(launcher, event)?;
                     }
                 }
                 Err(CallError::Method(KeyboardReadError::ShouldWait)) => break,
@@ -309,7 +339,12 @@ fn before(keyboard: Handle, launcher: Handle, key: bool) -> Result<(), Step> {
     // loan ended.
     client::wait_one(launcher, Signals::READABLE, NEVER).map_err(|_| Step::Wait)?;
     let took = match client::keyboard_read(keyboard, &mut one) {
-        Ok(read) => key && read.events == 1,
+        Ok(read) => {
+            for event in one.iter().take(read.events) {
+                hand_on(launcher, event)?;
+            }
+            key && read.events == 1
+        }
         Err(CallError::Method(KeyboardReadError::LoanEnded)) => !key,
         Err(_) => false,
     };
@@ -317,7 +352,11 @@ fn before(keyboard: Handle, launcher: Handle, key: bool) -> Result<(), Step> {
     let woke = client::port_wait(port, now()?.saturating_add(WAKE_NS)).is_ok();
     say(launcher, WOKEN, u32::from(woke))?;
     if key {
-        while client::keyboard_read(keyboard, &mut one).is_ok() {}
+        while let Ok(read) = client::keyboard_read(keyboard, &mut one) {
+            for event in one.iter().take(read.events) {
+                hand_on(launcher, event)?;
+            }
+        }
     }
     client::wait_one(launcher, Signals::PEER_CLOSED, NEVER).map_err(|_| Step::Wait)?;
     Ok(())

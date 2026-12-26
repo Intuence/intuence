@@ -1,4 +1,4 @@
-//! The keyboard's core (ADR-0022 I2, I4, I6 and I7; TASKS items 289, K2, and 427): the queue, the
+//! The keyboard's core (ADR-0022 I2, I4, I6 and I7; TASKS items 289, K2, 427 and 429): the queue, the
 //! loan, the records of keys down and the record of the screen's loan, with the secure attention
 //! key's mark in it. Pure: no interrupt, no object, no lock and no allocation. K3 keeps one
 //! [`Keyboard`] in one `SpinLock`, taken only with interrupts off, and calls it from the keyboard's
@@ -23,6 +23,11 @@
 //!   it is, whether the screen has been given, and what ended it first. If that was the chord, it
 //!   is the mark. The keyboard is lent only to the process whose record this is, and its loan ends
 //!   where the record goes out, both in one hold of the lock.
+//!
+//! **A key never crosses into another loan** (I2 as Amendment 2 has it; TASKS item 429). Nothing is
+//! queued while nothing is lent, and both ends of a loan empty the queue. So a key that is there when
+//! a loan is to begin is the kernel's own fault: no loan begins, and the number of such keys is kept
+//! for the keyboard's check ([`Keyboard::begin_loan`], [`Keyboard::keys_left_waiting`]).
 //!
 //! **What is not here.** The objects and their `readable` signal, the thread, the interrupt, the
 //! system call and the process's flag are K3's. [`Keyboard::readable`] says what the signal must
@@ -105,6 +110,9 @@ pub enum Refused {
     NoDisplay,
     /// The keyboard is lent.
     Lent,
+    /// A key is still queued, though nothing is lent. The kernel has failed (I2), and the keyboard is
+    /// lent to nobody for the rest of this boot, since nothing takes that key out.
+    KeyWaiting,
     /// No loan number is left.
     Exhausted,
 }
@@ -138,6 +146,8 @@ pub struct Keyboard<const CAP: usize> {
     flag_next: bool,
     /// Events dropped in this boot (saturating).
     dropped: u64,
+    /// Keys that were queued when a loan was to begin and nothing was lent: 0 unless the kernel failed.
+    keys_left_waiting: usize,
 }
 
 impl<const CAP: usize> core::fmt::Debug for Keyboard<CAP> {
@@ -174,6 +184,7 @@ impl<const CAP: usize> Keyboard<CAP> {
             notices: 0,
             flag_next: false,
             dropped: 0,
+            keys_left_waiting: 0,
         }
     }
 
@@ -203,7 +214,7 @@ impl<const CAP: usize> Keyboard<CAP> {
             }
         }
         if usage == DELETE
-            && let Some(write) = self.filter_delete(pressed)
+            && let Some(write) = self.filter_delete(pressed, time)
         {
             return write;
         }
@@ -264,14 +275,14 @@ impl<const CAP: usize> Keyboard<CAP> {
     /// with the other one alone can end a loan. A chord that is held until it repeats ends a loan
     /// that begins meanwhile. After a lost release of the chord's own Delete, the next Delete alone
     /// goes to nobody. An end that nobody meant is the safe failure.
-    fn filter_delete(&mut self, pressed: bool) -> Option<Write> {
+    fn filter_delete(&mut self, pressed: bool, time: u64) -> Option<Write> {
         let noted = self.chord_delete;
         if self.chord_held() && (pressed || !noted) {
             self.chord_delete = pressed;
             if noted && self.present.is_none() && !self.screen.has_one_to_end() {
                 return Some(Write::ChordKey);
             }
-            return Some(Write::Chord(self.escape()));
+            return Some(Write::Chord(self.escape(time)));
         }
         if noted {
             self.chord_delete = pressed;
@@ -280,19 +291,22 @@ impl<const CAP: usize> Keyboard<CAP> {
         None
     }
 
-    /// The chord, all of it in the handler's one hold of the lock: ends the present loan and empties
-    /// its queue, if one is on; marks the process that has the screen, or is on its way to it,
-    /// unless something else ended that loan first; and leaves the thread its notice, on which it
-    /// starts the screen's way back. The keyboard's loan that it ended.
+    /// The chord, whose Delete came at `time`, all of it in the handler's one hold of the lock: ends the
+    /// present loan and empties its queue, if one is on; marks the process that has the screen, or is
+    /// on its way to it, unless something else ended that loan first; and leaves the thread its
+    /// notice, on which it starts the screen's way back. The keyboard's loan that it ended.
     ///
     /// Without a record of the screen's loan it marks nobody. It still ends the keyboard's loan,
     /// though none is on without that record.
-    fn escape(&mut self) -> Option<Loan> {
+    fn escape(&mut self, time: u64) -> Option<Loan> {
         let ended = self.present;
         if ended.is_some() {
             self.close();
         }
-        let holder = self.screen.keys_came().or(ended.map(|loan| loan.holder));
+        let holder = self
+            .screen
+            .keys_came(time)
+            .or(ended.map(|loan| loan.holder));
         if self.notice.is_none() {
             // Not at each press: a chord that comes before the thread has asked adds no line.
             self.notices = self.notices.wrapping_add(1);
@@ -409,10 +423,17 @@ impl<const CAP: usize> Keyboard<CAP> {
     /// The end of loan `loan` of the screen, for whatever reason, in one hold of the lock (I2, I4,
     /// KB1): its record goes out, the keyboard's loan ends, and if the chord ended the screen's loan
     /// first, `flag` sets the process's own flag. `gave_back`: the program closed its handle to the
-    /// screen. True if the keyboard's loan ended with it, so that the thread has work. If there is
-    /// no record of that loan, nothing changes.
-    pub fn end_screen(&mut self, loan: u64, gave_back: bool, flag: impl FnOnce()) -> bool {
-        let Some(over) = self.screen.end(loan, gave_back) else {
+    /// screen. `now` is the monotonic clock in microseconds, read in this same hold: the loan's end is
+    /// kept with it, or with the chord's own time ([`Over::at`]). True if the keyboard's loan ended
+    /// with it, so that the thread has work. If there is no record of that loan, nothing changes.
+    pub fn end_screen(
+        &mut self,
+        loan: u64,
+        gave_back: bool,
+        now: u64,
+        flag: impl FnOnce(),
+    ) -> bool {
+        let Some(over) = self.screen.end(loan, gave_back, now) else {
             return false;
         };
         if over.cause == Cause::KeysCame {
@@ -453,6 +474,16 @@ impl<const CAP: usize> Keyboard<CAP> {
     /// the lock: the record is there, is this process's, says that the screen was given, and
     /// nothing has ended that loan. A program that has ended, or that gave the screen back, does
     /// not have it; only one that the chord escaped from is answered as that.
+    ///
+    /// **Not while a key is still queued** (I2; TASKS item 429). The end of a loan empties the queue, so
+    /// such a key means that the kernel has failed. The refusal uses up no loan number and leaves the
+    /// queue as it is, so every later try is refused too: the keyboard is lent to nobody for the rest
+    /// of the boot. It is asked after the three before it: while the keyboard is lent, the queue may
+    /// rightly hold that holder's keys.
+    ///
+    /// **Accepted by name:** the key that is left stays in the kernel's memory until the machine is off,
+    /// since this refusal does not wipe it as a loan's end does. No program can read that memory, and
+    /// nothing prints it.
     pub fn begin_loan(&mut self, holder: u64, escaped: bool) -> Result<Loan, Refused> {
         if self.is_escaped(holder, escaped) {
             return Err(Refused::Escaped);
@@ -462,6 +493,10 @@ impl<const CAP: usize> Keyboard<CAP> {
         }
         if self.present.is_some() {
             return Err(Refused::Lent);
+        }
+        if !self.queue.is_empty() {
+            self.keys_left_waiting = self.queue.len();
+            return Err(Refused::KeyWaiting);
         }
         let number = self.last_loan.checked_add(1).ok_or(Refused::Exhausted)?;
         self.last_loan = number;
@@ -534,6 +569,18 @@ impl<const CAP: usize> Keyboard<CAP> {
         self.queue.len()
     }
 
+    /// The keys that were queued when a loan was to begin and nothing was lent, which then didn't
+    /// ([`Refused::KeyWaiting`]): how many, never which. 0 unless the kernel has failed in this boot.
+    pub const fn keys_left_waiting(&self) -> usize {
+        self.keys_left_waiting
+    }
+
+    /// Whether the decoder has given a key's press and not yet its release, whichever loan it came
+    /// under. A key whose release was lost counts as down.
+    pub fn a_key_is_down(&self) -> bool {
+        self.down != Keys::EMPTY
+    }
+
     /// The present loan's *D*: keys whose press is queued or read and whose release is not yet
     /// queued.
     #[cfg(test)]
@@ -547,12 +594,25 @@ impl<const CAP: usize> Keyboard<CAP> {
         self.queue.newest()
     }
 
+    /// Lays a key into the queue as no code of the kernel's does, for the host tests: what a loan's
+    /// end would leave there if it did not empty the queue.
+    #[cfg(test)]
+    pub(crate) fn leave_a_key(&mut self) {
+        assert!(self.queue.push(Event {
+            time: 1,
+            usage: 0x04,
+            kind: Kind::Pressed,
+            modifiers: 0,
+            dropped_before: false,
+        }));
+    }
+
     /// Lends `holder` the screen and then the keyboard, for the host tests, each step answered as
     /// it is when nothing comes between. A loan of the screen that is still there goes back first.
     #[cfg(test)]
     pub(crate) fn lend_both(&mut self, holder: u64) -> Loan {
         if let Some(out) = self.screen() {
-            let _ = self.end_screen(out.loan, false, || ());
+            let _ = self.end_screen(out.loan, false, 0, || ());
         }
         let loan = self.last_over().map_or(1, |over| over.loan + 1);
         assert_eq!(

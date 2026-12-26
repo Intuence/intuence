@@ -4646,6 +4646,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The record says how many tries it took,** and never which keys. ADR-0013's Amendment 7 has the rule.
     - **Done when** a typed boot sends a key at each of the two places and the check passes on a later try, one sends a key in every try and ends as "not checked", today's code fails both as the control, and one part of each side is planted.
     - **ADR-0013's Amendment 7 is accepted** (the Founder session, 2026-12-23, owner items 440 and 615), with five rules for each key that reaches a program.
+    - **Built on 2026-12-26.**
+      - **The rule** stands in two small functions of one file, without anything of the machine in it: what a try comes to, and whether each key that a program got was its own to get.
+      - **The check** has three new tries for all its parts together. Between two tries it waits until the keys are up, 10 seconds at most. The first part that keys keep from being checked ends it.
+      - **A loan of the keyboard doesn't begin while a key is still queued.** A loan's end empties the queue, so such a key means that the kernel has failed. The check's last question is whether anything is left.
+      - **The core keeps when the last loan of the screen ended.** Every key that the check's programs got is held against it.
+      - **The check's program** hands on every key that it reads, and waits when its channel is full.
+      - **The alpha's pages, its record and both start files** ask for a new start, or for a report where there is no window, in the HCI Architect's words (`docs/design/ALPHA_SCREENS.md`). START-HERE.txt and the testers' guide follow with the typing program (TASKS item 444).
+      - **`boot-typed-keys` starts twice:** once with a key at each place, and once with a key in every try. Every other boot has to end the check with 0 bytes from the controller and no new try. `boot-test` runs both too, so it has one scenario more than TASKS item 458 counted. "Not checked" fails every boot but the second, whose verdict must name the keyboard so and nothing else.
+    - No person has reviewed it.
 430. **A check that had nothing to test does not count as passed (medium; CLAUDE.md §1, "Report verified completion", and §72; ADR-0013 Amendment 6; owner items 440 and 615; TASKS items 253, 258 and 425). Numbered by the coordinating session on 2026-12-23 at the Founder session's word; lane B, two pull requests, the second after Alpha 2's keyboard and program.**
     - **Why:** Alpha 1's result says "86 of 87 checks passed", and four of these had tested nothing. Two are for a keyboard that the package's machine doesn't have, one is for a signed program that Alpha 1 doesn't carry, and on QEMU's software processor one is for a processor's guard. Each says so on its own line of the record, and nobody reads 87 lines. The testers' guide says it for Alpha 1.
     - **What lane B found by reading:** 21 of the 87 checks can be wholly empty on some machine, and no boot test of the project would notice one, since each asks for "of N proofs passed" and never for how many.
@@ -5022,6 +5031,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Controls.** With the step taken out of `ci.yml` the test is red and names `typed keys`. With one name taken out of the list, `boot-test` refuses before its first boot.
     - **Not held:** that a boot passes, which is the boot's own; and the scenarios of the other boot commands, such as `boot-panic`. `boot-matrix` says in its own output which machines CI leaves out.
     - **Done when** a run of `main` with the step is green, and that job's log says "typed keys: passed". Until then no record says that GitHub has shown the typed boot.
+459. **The network card's check fails about once in 65,536 starts, because the message that it damages is not always damaged (low; CLAUDE.md §72; owner items 440 and 615; TASKS items 288 and 291). Numbered by the coordinating session on 2026-12-25 at the Founder session's word; lane B, due before Alpha 2's file is built.**
+    - **Why:** the check damages the checksum of its first DHCP DISCOVER, so that the server throws it away and the kernel has to send it again. It turned over the checksum's low byte. If the true checksum is 0x00FF, that leaves 0, and in UDP 0 means "no checksum" (RFC 768). The server then accepts the message, "0 retransmitted" stands in the check's line, and the check fails, since it asks for exactly 1.
+    - **It gives a wrong "failed", never a wrong "passed".** It can happen in about 1 start in 65,536, by the DISCOVER's random transaction ID. The TFTP request is damaged in the same way, and none of the 16,384 ports that it can come from gives that checksum. The published Alpha 1 has the fault too.
+    - **Most likely seen once,** in a start of the package on GitHub's Windows computer on 2026-12-25, in run 51859123801, job 160329712555. Its log doesn't hold the start's transaction ID, so it is not proven that this start had that value.
+    - **What changes:** one function in `net.rs` damages the datagram, and both places use it. It does what was done before for every true checksum but 0x00FF, for which it writes all ones. The check goes on asking for exactly 1 message sent again.
+    - **Done when** a host test takes a whole datagram for each of the 65,535 checksums that the kernel can write, and each is accepted undamaged and refused damaged; and the old line, planted, fails that test at 0x00FF.
+    - **Built on 2026-12-26.** No person has reviewed it.
 
 ## Waiting on the owner
 

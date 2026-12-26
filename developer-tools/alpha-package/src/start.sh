@@ -860,21 +860,28 @@ if finished; then
         advice "Please keep that file and report it. START-HERE.txt says how."
         exit 1
     fi
-    # What follows "$1" in the first line of the record that begins with it, before the checks' last line. What stands
+    # What follows "$1" in each line of the record that begins with it, before the checks' last line. What stands
     # after that line can be a program's in the machine, and is none of the result (TASKS item 428).
-    said_before() {
+    each_before() {
         plain @LOG@ | LC_ALL=C awk -v begins="$1" -v last='@LAST_LINE@' '
             index($0, last) { exit }
-            index($0, begins) == 1 {
-                print substr($0, length(begins) + 1)
-                exit
-            }'
+            index($0, begins) == 1 { print substr($0, length(begins) + 1) }'
     }
+    # The same of the first such line alone.
+    said_before() { each_before "$1" | LC_ALL=C sed -n 1p; }
     # The result is the last page's own sentence, which says whether a failure is expected. That is the system's
     # to say and not this file's: it knows more of the machine than the names of the checks.
     result=$(said_before '@RESULT@')
     verdict=$(said_before '@VERDICT@' | sed 's/ proofs / checks /')
-    say "" "@NAME@ started, checked itself and finished. Its result:" "  ${result:-$verdict}"
+    shown=${result:-$verdict}
+    # The system does not know whether this start has a window. Without one nobody can have pressed a key, so where it
+    # asks for a new start because keys came, the row asks for a report (TASKS item 429).
+    if [ $window = no ]; then
+        case $shown in
+        *'@AGAIN@') shown="${shown%@AGAIN@}@REPORT@" ;;
+        esac
+    fi
+    say "" "@NAME@ started, checked itself and finished. Its result:" "  $shown"
     failed=${verdict#*; failed: }
     [ -z "$result" ] || [ "$failed" = "$verdict" ] || say "  FAILED: $failed"
     parts=$(said_before '@PARTS@')
@@ -882,10 +889,25 @@ if finished; then
     # The checks that could not be measured, which are not counted as passed (TASKS item 278).
     unmeasured=$(said_before '@UNMEASURED@')
     [ -z "$unmeasured" ] || say "  NOT MEASURED: $unmeasured" @UNMEASURED_SAY@
+    # The checks that could not check what they are for, a row each with its reason (TASKS item 429). If that is the
+    # keyboard's, because keys kept coming, what to do stands under it: to start again, where the result asks for that.
+    each_before '@UNCHECKED@' | while IFS= read -r unchecked; do
+        say "  Not checked: $unchecked"
+        [ "$unchecked" = '@KEYS_CAME@' ] || continue
+        if [ $window = no ]; then
+            say "    This start has no window, so nobody can have pressed a key." \
+                "    That is a fault. Please keep @LOG@ and report it." \
+                "    START-HERE.txt says how."
+            continue
+        fi
+        case $result in
+        *'@AGAIN@') say @AGAIN_SAY@ ;;
+        esac
+    done
     # Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
-    # other gives 1, so one that asks for a report, one that is not whole, none at all, and one that a later system brings
-    # (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it is said only under
-    # those two.
+    # other gives 1, so one that asks for a report or for a new start, one that is not whole, none at all, and one that a
+    # later system brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it
+    # is said only under those two.
     outcome=1
     case $result in
     '@PASSED@' | *'@EXPECTED@')

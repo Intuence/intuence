@@ -166,6 +166,9 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 ///   alone. So the record goes in and out where the display is lent and taken back, and nowhere else; a
 ///   program's end is told where its last thread is counted out; and nobody asks who came first but the
 ///   boot proofs that judge a program by it. The host tests of the core stand on the lists too.
+/// - **The two that the keyboard's proof asks for alone** (ADR-0013 Amendment 7; ADR-0022 I2; TASKS item 429):
+///   when the last loan of the screen ended, and how many keys an end had left behind. Both say something of
+///   when somebody typed, or that they did.
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -357,6 +360,7 @@ const IDENTIFIERS: &[Identifier] = &[
                 "framekernel/src/keyboard.rs",
                 "defines the core's part, and lends both for the core's host tests",
             ),
+            ("framekernel/src/keyboard/tests.rs", "the core's host tests"),
             (SCREEN_TESTS, "the host tests of the screen's record"),
             (HANDOVER_TESTS, "the host tests of the screen's hand-over"),
         ],
@@ -437,8 +441,46 @@ const IDENTIFIERS: &[Identifier] = &[
                 "the alpha's picture, which the secure attention key can end without a fault",
             ),
             (
+                "framekernel/src/keyboard_proof.rs",
+                "the keyboard proof, whose cases the secure attention key can end without a fault",
+            ),
+            (
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's steps, which compare the answer with what they did",
+            ),
+        ],
+    },
+    Identifier {
+        name: "last_end",
+        does: "says when the last loan of the screen ended, and whose it was (ADR-0013 Amendment 7, F1)",
+        files: &[
+            (
+                "framekernel/src/kbd.rs",
+                "defines it, under the core's lock",
+            ),
+            (
+                "framekernel/src/keyboard_proof.rs",
+                "the keyboard proof, which holds every key that its programs got against that end",
+            ),
+            (
+                "framekernel/src/keyboard_proof/typed.rs",
+                "the typed build's steps, which do the same",
+            ),
+        ],
+    },
+    Identifier {
+        name: "keys_left_waiting",
+        does: "says how many keys were queued when a loan of the keyboard was to begin, which is 0 unless the kernel failed (ADR-0022 I2)",
+        files: &[
+            ("framekernel/src/kbd.rs", "asks the core under its lock"),
+            (
+                "framekernel/src/keyboard.rs",
+                "defines it, and counts them where it refuses the loan",
+            ),
+            ("framekernel/src/keyboard/tests.rs", "the core's host tests"),
+            (
+                "framekernel/src/keyboard_proof.rs",
+                "the keyboard proof, which fails if it is not 0",
             ),
         ],
     },

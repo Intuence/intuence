@@ -172,6 +172,11 @@ fn files() -> Vec<Entry> {
             too_little_free: " MiB free as the checks began, and they need ".into(),
             unmeasured: "not measured: ".into(),
             unmeasured_text: vec!["It was not measured.".into()],
+            unchecked: "not checked: ".into(),
+            keys_came: "the keys (they came)".into(),
+            again: "Start again.".into(),
+            report: "Report it.".into(),
+            again_text: vec!["If it's you, start again.".into()],
             stops: alpha_package::launcher::Stops {
                 refused: "kernel: refused",
                 baseline: ": baseline failed",

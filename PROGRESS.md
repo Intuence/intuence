@@ -9,9 +9,9 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | State | Requirements | Share |
 |---|--:|--:|
 | Done | 57 | 3.2% |
-| Built | 414 | 23.5% |
+| Built | 415 | 23.6% |
 | In progress | 298 | 16.9% |
-| Not started | 994 | 56.4% |
+| Not started | 993 | 56.3% |
 | **Total** | **1,763** | **100.0%** |
 
 ## What the states mean
@@ -28,10 +28,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | Environment | Requirements |
 |---|--:|
 | The development host | 256 |
-| An emulator (QEMU) | 189 |
+| An emulator (QEMU) | 190 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,034 |
+| No evidence yet | 1,033 |
 
 ## By milestone
 
@@ -42,7 +42,7 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
 | M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
-| M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 46.0% | 29.7% | 23.4% |
+| M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 46.9% | 29.7% | 22.5% |
 | M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.0% | 12.1% |
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
@@ -311,7 +311,7 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR-0010: An early console that does not need a 16550 at 0x3F8 | 10 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
 | ADR-0011: The native SDK is the only way to the operating system | 39 | 0 (0.0%) | 25.6% | 18.0% | 56.4% |
 | ADR-0012: The monotonic clock never goes backwards, whatever the processors' TSCs say | 6 | 0 (0.0%) | 83.3% | 16.7% | 0.0% |
-| ADR-0013: What a failed boot proof means on a real machine | 13 | 0 (0.0%) | 84.6% | 0.0% | 15.4% |
+| ADR-0013: What a failed boot proof means on a real machine | 13 | 0 (0.0%) | 92.3% | 0.0% | 7.7% |
 | ADR-0014: Intuence Server is an edition of the same release, with the same native desktop | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | ADR-0015: Every device standard, completely, through the SDK | 9 | 1 (11.1%) | 0.0% | 0.0% | 88.9% |
 | ADR-0016: The kernel's random-number generator | 14 | 0 (0.0%) | 92.9% | 7.1% | 0.0% |
@@ -1742,7 +1742,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
 | M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
-| M3. SMP and scheduler | 111 | 1 | 51 | 33 | 26 |
+| M3. SMP and scheduler | 111 | 1 | 52 | 33 | 25 |
 | M4. Processes and IPC | 141 | 2 | 98 | 24 | 17 |
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 20 | 42 | 81 |

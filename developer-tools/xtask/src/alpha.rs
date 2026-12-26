@@ -80,6 +80,10 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         "the last page, and the ends before it",
     ),
     ("framekernel/src/frame_proof.rs", "the picture's launch"),
+    (
+        "framekernel/src/keyboard_proof.rs",
+        "the first page, while the keyboard's check waits until the keys are up",
+    ),
     ("framekernel/src/bootproof.rs", "a check's dot"),
     (
         "framekernel/src/console.rs",
@@ -512,7 +516,8 @@ pub(crate) fn result(serial: &str, accel: Accel, found: Found) -> Result<String>
 }
 
 /// The lines that the kernel writes after the verdict in `serial`, on the machine that [`result`] says: the result, each
-/// failure's row (TASKS item 264), the parts that did not work and the checks not measured.
+/// failure's row (TASKS item 264), the parts that did not work, the checks not measured, and a row for each check not
+/// checked (TASKS item 429).
 pub(crate) fn record(serial: &str, accel: Accel, found: Found) -> Result<String> {
     let tally = tally(serial)?;
     let mut lines = String::new();
@@ -1154,6 +1159,76 @@ mod tests {
         let with_parts = log(&[&one]) + alpha_page::RECORDED_PARTS + "disk\n";
         assert!(same_result(&with_parts, &page).is_err());
         assert!(same_result(&log(&[&one]), &page[..1]).is_err());
+    }
+
+    /// TASKS item 429: the result of a record is read from its verdict here as the kernel has it. Where the keyboard alone
+    /// was not checked, beside what is expected of the machine, it asks for a new start. With anything else beside it, and
+    /// for the network card, it asks for a report. No such result is a good one.
+    #[test]
+    fn a_keyboard_not_checked_alone_asks_for_a_new_start() {
+        use alpha_page::{AGAIN, RECORDED_AGAIN, RECORDED_UNCHECKED, REPORT};
+        let total = Proof::ALL.len();
+        let expected = "failed: speculation controls";
+        for (count, lists, ends, unchecked, again) in [
+            (
+                2,
+                format!("not checked: keyboard; {expected}"),
+                AGAIN,
+                1,
+                true,
+            ),
+            (
+                2,
+                format!("not checked: network card; {expected}"),
+                REPORT,
+                1,
+                false,
+            ),
+            (
+                3,
+                format!("not checked: network card, keyboard; {expected}"),
+                REPORT,
+                2,
+                false,
+            ),
+            (
+                3,
+                format!("not measured: wait timing; not checked: keyboard; {expected}"),
+                REPORT,
+                1,
+                false,
+            ),
+            (
+                3,
+                format!("not checked: keyboard; {expected}, wait timing"),
+                REPORT,
+                1,
+                false,
+            ),
+        ] {
+            let verdict = format!(
+                "{BOOT_VERDICT}degraded: {} of {total} proofs passed; {lists}\n",
+                total - count
+            );
+            let lines = record(&verdict, Accel::Tcg, WORKED).expect(&lists);
+            let result = recorded(&lines).expect(&lists);
+            assert!(result.ends_with(ends), "{lists}: {result}");
+            assert!(!alpha_page::is_good(result), "{lists}: {result}");
+            let rows = lines.matches(RECORDED_UNCHECKED).count();
+            assert_eq!(rows, unchecked, "{lists}: {lines}");
+            assert_eq!(lines.contains(RECORDED_AGAIN), again, "{lists}: {lines}");
+        }
+        // Where another of the machine's parts did not work, that is to be reported.
+        let verdict = format!(
+            "{BOOT_VERDICT}degraded: {} of {total} proofs passed; not checked: keyboard; {expected}\n",
+            total - 2
+        );
+        let found = Found {
+            picture: Picture::Failed,
+            ..WORKED
+        };
+        let result = result(&verdict, Accel::Tcg, found).expect("a result");
+        assert!(result.ends_with(REPORT), "{result}");
     }
 
     #[test]

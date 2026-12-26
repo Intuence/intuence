@@ -9316,7 +9316,9 @@ const APPROVED_SOURCE: &str = "registry+https://github.com/rust-lang/crates.io-i
 /// `name version sha256-of-the-crate`, and no others may be anywhere else: the root `Cargo.lock`
 /// holds none. All of them are `loom` and what it brings, used only by the host-only models
 /// (`loom.rs`): approved by the owner with these versions, licences and sizes on 2026-11-08
-/// (`SOURCE_PROVENANCE.md`, CLAUDE.md §5, §60). Changing this list is a new approval.
+/// (`SOURCE_PROVENANCE.md`, CLAUDE.md §5, §60), but for `pin-project-lite`, whose version 0.2.19
+/// was approved on 2026-12-26 (owner item 642; TASKS item 254). Changing this list is a new
+/// approval.
 const APPROVED_THIRD_PARTY: &[&str] = &[
     "aho-corasick 1.1.5 c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
     "cc 1.10.0 86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0",
@@ -9331,7 +9333,7 @@ const APPROVED_THIRD_PARTY: &[&str] = &[
     "memchr 2.8.3 cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
     "nu-ansi-term 0.50.3 7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5",
     "once_cell 1.21.4 9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50",
-    "pin-project-lite 0.2.17 a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
+    "pin-project-lite 0.2.19 f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe",
     "regex-automata 0.4.18 ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2",
     "regex-syntax 0.8.11 d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4",
     "rustversion 1.0.23 cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f",

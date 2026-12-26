@@ -75,7 +75,7 @@ criteria = "safe-to-run"
 notes = "TASKS item 214: no imported audit covers it; not audited by Intuence Operating System"
 
 [[exemptions.pin-project-lite]]
-version = "0.2.17"
+version = "0.2.19"
 criteria = "safe-to-run"
 notes = "TASKS item 214: no imported audit covers it; not audited by Intuence Operating System"
 

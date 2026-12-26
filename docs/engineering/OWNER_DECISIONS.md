@@ -5001,3 +5001,17 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It changes where the website is served.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440, 547, 553 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the question and the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 344; the list of items without rows in `docs/requirements/README.md`.
+
+### One small library file for a test tool (item 642): your answer, 2026-12-26
+
+| # | Question | Answer |
+|---|---|---|
+| 642, answered | May a session download pin-project-lite version 0.2.19 (about 30 KB) from crates.io, the public site for Rust libraries, to this Mac? | **"Yes, download it"** |
+
+- **What it is for:** TASKS item 254. Loom, the tool that tries the order of threads in the project's tests, depends on this library. Its version 0.2.17 was withdrawn on 2026-12-02 for a fault that 0.2.19 mends.
+- **What you were told first:** only one of our test tools uses it; it's never part of the system or the package; an automatic check fails from 2026-12-31 on; and a session reads everything that changed before it's used.
+- **What your answer covers:** this one file, in this one version, on this Mac. No other library, no newer version, and nothing that it would bring along.
+- **What was done:** the Founder session fetched the same file twice on 2026-12-26: once by itself, for the reading, and once with cargo, which the tests need it from. Both have the SHA-256 of crates.io's index, `f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe`, and nothing else came with them. The coordinating session read the whole difference to 0.2.17 before anything compiled it, and the Founder session accepted the reading.
+- **Performance cost** (ADR-0018 V3): none, by construction. No image holds it.
+- **Checked against:** `CLAUDE.md` 7.13 §4, §5 and §60; items 440 and 615. The question and the answer are quoted as the Founder session gave them. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 254; the list of items without rows in `docs/requirements/README.md`.

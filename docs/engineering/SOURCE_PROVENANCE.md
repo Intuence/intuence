@@ -2169,7 +2169,7 @@ The console sent a line to the 16550 byte by byte, polling the transmit-holding 
   | memchr | 2.8.3 | downloaded, not compiled | 96.8 | Unlicense OR MIT | 2026-07-08 |
   | nu-ansi-term | 0.50.3 | compiled | 28.9 | MIT | 2025-10-10 |
   | once_cell | 1.21.4 | compiled | 34.2 | MIT OR Apache-2.0 | 2026-03-12 |
-  | pin-project-lite | 0.2.17 | compiled | 30.3 | Apache-2.0 OR MIT | 2026-02-27 |
+  | pin-project-lite | 0.2.19 | compiled | 33.1 | Apache-2.0 OR MIT | 2026-12-02 |
   | regex-automata | 0.4.18 | compiled | 614.0 | MIT OR Apache-2.0 | 2026-08-04 |
   | regex-syntax | 0.8.11 | compiled | 350.6 | MIT OR Apache-2.0 | 2026-06-09 |
   | rustversion | 1.0.23 | compiled | 20.5 | MIT OR Apache-2.0 | 2026-07-07 |
@@ -2193,6 +2193,7 @@ The console sent a line to the 16550 byte by byte, polling the transmit-holding 
   - `generator` contains hand-written context-switching assembly and runs only inside these tests.
   - Nothing here reaches a shipping crate. `cargo xtask check` now enforces it: every shipping crate's normal and build dependencies (`cargo tree --target all`) must be first-party, and every third-party package in `Cargo.lock` must be on `APPROVED_THIRD_PARTY` at its exact version.
   - **A side effect to weigh:** because `Cargo.lock` now lists third-party crates, any `cargo` command in this workspace on a machine with an empty registry cache fetches crates.io *index metadata* for them (1.6 MB in a test with an empty `CARGO_HOME`). It fetches no `.crate` file unless a build uses `--cfg loom` (the same test: 0 `.crate` files, for both a host test build of `intuence-sync` and a kernel-target build).
+  - **2026-12-26, one row changed** (TASKS item 254, owner item 642): the row of `pin-project-lite` is for 0.2.19. The text before the table and the totals after it are those of 2026-11-08, when it was 0.2.17 (30.3 KiB, published 2026-02-27).
 
 | Model | Scenario (the real code) | Default search (`check`) | Deep search (`INTUENCE_LOOM_DEEP=1`) |
 |---|---|---|---|

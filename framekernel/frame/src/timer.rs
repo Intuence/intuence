@@ -20,7 +20,9 @@
 //!    and whose interrupts came late is measured again too, and the last one passes
 //!    ([`apic::hosted_verdict`]; TASKS item 266). There, on a host the boot has seen to be slow, such a
 //!    run is kept, and stands for a later one that comes short or whose count decides nothing
-//!    ([`apic::good_run_stands`]; TASKS item 394);
+//!    ([`apic::good_run_stands`]; TASKS item 394). Before there is such a run, one that comes short or
+//!    whose count decides nothing is measured again too, if it was slow all along
+//!    ([`apic::slow_all_along`]; TASKS item 435);
 //! 5. mask the timer again: nothing schedules on it yet (M3).
 
 use core::fmt::Write;
@@ -29,10 +31,10 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::acpi;
 use crate::apic::{
-    self, AfterRun, Calibration, CalibrationWindow, ChangedLine, EarlierLine, GoodRun,
-    IA32_APIC_BASE, LateLine, LaterRun, Measured, SPURIOUS_VECTOR, SlowHost, StartedAgainLine,
-    TIMER_VECTOR, Then, TickRun, TickVerdict, TimerMode, WindowLength, X2APIC_ID, X2APIC_LVT_TIMER,
-    X2APIC_SVR, X2APIC_TIMER_CURRENT, X2APIC_TIMER_DIVIDE, X2APIC_TIMER_INITIAL, X2APIC_VERSION,
+    self, AfterRun, Calibration, CalibrationWindow, ChangedLine, EarlierLine, IA32_APIC_BASE,
+    LateLine, LaterRun, Measured, ProofRuns, SPURIOUS_VECTOR, SlowHost, StartedAgainLine,
+    TIMER_VECTOR, Then, TickRun, TimerMode, WindowLength, X2APIC_ID, X2APIC_LVT_TIMER, X2APIC_SVR,
+    X2APIC_TIMER_CURRENT, X2APIC_TIMER_DIVIDE, X2APIC_TIMER_INITIAL, X2APIC_VERSION,
 };
 use crate::clock;
 
@@ -50,8 +52,8 @@ pub const HZ: u64 = 100;
 const PROOF_TICKS: u64 = 50;
 /// Runs the periodic proof may make: another only after a run that said nothing about the rate
 /// ([`apic::TickVerdict::Stalled`]), or whose interrupts a hypervisor may have given late
-/// ([`apic::TickVerdict::Late`]), each against the same bounds. Each run is at most
-/// [`PROOF_SECONDS`], so a boot pays for more only while disturbed (TASKS item 66).
+/// ([`apic::TickVerdict::Late`]) or not all of them ([`apic::AfterRun::AgainWaived`]), each against the same
+/// bounds. Each run is at most [`PROOF_SECONDS`], so a boot pays for more only while disturbed (TASKS item 66).
 const PROOF_ATTEMPTS: u32 = 4;
 /// The most a run of the proof may take.
 const PROOF_SECONDS: u64 = 2;
@@ -775,7 +777,8 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
     // is right and whose interrupts came late is measured again too, and the last one passes, in
     // words of its own (`apic::hosted_verdict`, `apic::after_run`; TASKS item 266). The most recent such
     // run is kept, and can stand for a later one that says nothing (`apic::good_run_stands`; TASKS item
-    // 394).
+    // 394). Before there is one, a run that says nothing and was slow all along is measured again there too
+    // (`apic::slow_all_along`; TASKS item 435). `apic::ProofRuns` puts these rules together.
     let period = tsc_hz / HZ;
     let micros = |ticks: u64| ticks.saturating_mul(1_000_000) / tsc_hz.max(1);
     let expected = PROOF_TICKS * 1_000_000 / HZ;
@@ -809,14 +812,13 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
     let leaf1 = cpu::cpuid(1);
     let hosted = Signature::new(cpu::cpuid(0), leaf1[0], leaf1[2]).hosted;
     let mut attempts = 0;
-    let mut good: Option<GoodRun> = None;
+    let mut runs = ProofRuns::new(PROOF_ATTEMPTS, PROOF_TICKS as usize, period, limit);
     let (later, after, seen_period, timed, lasted) = loop {
         attempts += 1;
         let timed = take_ticks(&lapic, fence, count, tsc_hz, limit, &mut stamps);
         let seen = stamps.get(..timed.taken).unwrap_or(&[]);
         let run = apic::judge_ticks(timed.start, seen, PROOF_TICKS as usize, period);
         let rate = apic::judge_period(timed.sample, period);
-        let verdict = apic::hosted_verdict(&run, rate, hosted, limit);
         // The sign of a slow host is read here, before this run is judged. Before the proof began nothing
         // could have set it. It is asked beside the good run and not in its place, since a stalled run sets
         // it too (TASKS item 394).
@@ -831,12 +833,13 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
             rate,
             registers: timed.registers,
         };
-        let stands = apic::good_run_stands(host, good.as_ref(), &later, PROOF_TICKS as usize);
-        let after = apic::after_run(&run, verdict, attempts == PROOF_ATTEMPTS, stands);
         let seen_period = PeriodSeen {
             ppm: timed.sample.map(|sample| sample.ppm_of(period)),
             tries: timed.tries,
         };
+        // What a later run may need of this one is kept there too: a good run, or the registers of one that is
+        // measured again before any good one.
+        let after = runs.judge(host, &later, attempts, seen_period.ppm);
         // What the count reads showed, on every run and before its verdict's line: it judges
         // nothing, and says why a run's period was or was not decided (TASKS item 78).
         let _ = writeln!(com1, "{}", timed.figures.line(attempts, tsc_hz));
@@ -864,23 +867,14 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
             };
             break (later, after, seen_period, timed, lasted);
         }
-        // The good run a later one may need, with the registers it ran with: the most recent, whether or
-        // not a stall explains why it was late.
-        if verdict == TickVerdict::Late {
-            good = Some(GoodRun {
-                run,
-                number: attempts,
-                ppm: seen_period.ppm.unwrap_or(0),
-                registers: timed.registers,
-            });
-        }
         // In words that our own boot tests fail on: without a hypervisor, and before TASKS item 266,
         // this run ends the boot.
         if after == AfterRun::AgainLate {
             let _ = writeln!(com1, "{}", late_line(run, attempts, false, seen_period.ppm));
             continue;
         }
-        // In those words too: without the good run before it, this one ends the boot (TASKS item 394).
+        // In those words too. Without a hypervisor this run ends the boot; under one a good run before it stands for
+        // it (TASKS item 394), or there is none yet and it was slow all along (TASKS item 435).
         if after == AfterRun::AgainWaived {
             let _ = writeln!(
                 com1,
@@ -902,7 +896,7 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
     };
     let (run, taken) = (later.run, timed.taken);
     // The good run the proof passes on, if it does not pass on the last.
-    let passed_on = good.filter(|_| after == AfterRun::PassEarlier);
+    let passed_on = runs.good().filter(|_| after == AfterRun::PassEarlier);
     // One interrupt more before that, in a wait as long as a run's limit, so that a timer that died in the
     // last run is refused here (TASKS item 394). Without it such a boot would go on to the preemption proof's
     // window, whose wait on this processor needs an interrupt to end, and stop there without a word (TASKS
@@ -935,12 +929,12 @@ pub fn init(flow: crate::trap::Pinned<'_>, com1: &mut dyn Write, rsdp: u64) -> O
         came?;
     }
     if after == AfterRun::Refuse || (after == AfterRun::PassEarlier && passed_on.is_none()) {
-        // Each setting that a later run found otherwise is named first (TASKS item 394).
-        if let Some(good) = good {
-            for (setting, was, is) in good.changed(timed.registers).into_iter().flatten() {
+        // Each setting that a later run found otherwise is named first (TASKS items 394 and 435).
+        if let Some(earlier) = runs.held_to() {
+            for (setting, was, is) in earlier.changed(timed.registers).into_iter().flatten() {
                 let line = ChangedLine {
                     setting,
-                    good: (was, good.number),
+                    earlier: (was, earlier.number),
                     later: (is, attempts),
                 };
                 let _ = writeln!(com1, "{line}");

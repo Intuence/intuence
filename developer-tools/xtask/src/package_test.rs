@@ -117,11 +117,14 @@ const NETWORK: [&str; 5] = [
     "intuence-kernel: virtio-net initramfs: ",
 ];
 
+/// How the lines begin that the timer's proof writes: what each of its runs read, and what came of that run.
+const TIMER_LINE: &str = "intuence-kernel: APIC timer: ";
+
 /// How the lines begin that the start with one processor shows of its preemption window, whether it passed or not
 /// (TASKS item 402): how late the timer's ticks came, what the two workers counted, and the window's ticks and the
 /// turns by the scheduler's account. A slow computer's good start left none of them in a job's log before.
 const WINDOW_FIGURES: [&str; 3] = [
-    "intuence-kernel: APIC timer: ",
+    TIMER_LINE,
     "intuence-kernel: scheduler: CPU 0: workers ",
     "intuence-kernel: scheduler: CPU 0's window: ",
 ];
@@ -1290,6 +1293,25 @@ fn window_figures(log: &str) -> Vec<&str> {
         .collect()
 }
 
+/// What is printed of the timer's proof before a start is judged: how many lines the proof wrote in the record `log`, and
+/// each of them. Whether a run was measured again, and by which rule, shows in these lines alone, and of the good starts
+/// only the one with one processor left them in a job's log before. Nothing is judged by them (TASKS item 435).
+fn timer_said(log: &str) -> String {
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|line| line.starts_with(TIMER_LINE))
+        .collect();
+    let mut said = format!(
+        "xtask: package-test: its record has {} line(s) of the timer's proof",
+        lines.len()
+    );
+    for line in lines {
+        said.push_str("\n  | ");
+        said.push_str(line);
+    }
+    said
+}
+
 /// How many lines of one record's that differ from the other's are printed, at most, for each.
 const DIFFERENCES_SHOWN: usize = 40;
 
@@ -2111,6 +2133,7 @@ impl Tester<'_> {
     /// A start that has ended by itself, judged whole.
     fn whole(&self, start: &Start, status: ExitStatus) -> Result<Finished> {
         let (words, log) = (start.words(), start.log());
+        println!("{}", timer_said(&log));
         ended_as_its_result(status, &log)?;
         has_no_stop(&log)?;
         let (chosen, verdict) = self
@@ -2262,9 +2285,11 @@ impl Tester<'_> {
         write(&changed)?;
         self.renumber(&whole, &changed)?;
 
+        println!("xtask: package-test: starting the package: without {MISSING}");
         let mut start = self.start(&[])?;
         let judged = start.ends().and_then(|status| {
             let (words, log) = (start.words(), start.log());
+            println!("{}", timer_said(&log));
             ended_as_its_result(status, &log)?;
             has_no_stop(&log)?;
             let accel = chosen(&words)
@@ -3607,7 +3632,9 @@ impl Tester<'_> {
         println!("xtask: package-test: starting the package: {what}");
         let mut start = self.start(options)?;
         let ended = start.ends().and_then(|status| {
-            let words = start.words();
+            let (words, log) = (start.words(), start.log());
+            // A start that stops for want of memory as its checks begin has the timer's proof behind it.
+            println!("{}", timer_said(&log));
             if status.code() != Some(1) {
                 return Err(format!(
                     "it ended with {status}, and not as a start that stopped early"
@@ -3616,7 +3643,6 @@ impl Tester<'_> {
             if words.contains("Its result:") {
                 return Err("a start that stopped early counted as one that finished".into());
             }
-            let log = start.log();
             if !lines.iter().any(|line| log.contains(line)) {
                 return Err(format!("its record has none of {lines:?}"));
             }
@@ -4559,6 +4585,43 @@ mod tests {
         log.push(window(1));
         assert_eq!(window_figures(&log.join("\r\n")), shown);
         assert!(window_figures("intuence-kernel: scheduler: window of 517 ms, run 1").is_empty());
+    }
+
+    /// Each line of the timer's proof, whole and in its order, whatever stands between them; and a record without one says
+    /// that it has none (TASKS item 435).
+    #[test]
+    fn a_start_shows_every_line_of_its_timer_s_proof() {
+        let shown = [
+            "intuence-kernel: APIC timer: run 1: brackets from 0 ns, steps to 154 us; spoilt: 1 gap",
+            "intuence-kernel: APIC timer: run 1 of 4 took 49 of 50 interrupts in 2000 ms (period 999903 ppm), late under a hypervisor, measured again",
+            "intuence-kernel: APIC timer: run 2: brackets from 0 ns, steps to 21 us; spoilt: 0 gap",
+            "intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 502 ms (initial count 625293)",
+        ];
+        let others = [
+            "BdsDxe: starting Boot0001",
+            "intuence-kernel: begins: APIC timer",
+            "intuence-kernel: APIC timer calibrated against the PIT: 62516 kHz (divide by 16), TSC 1000 MHz",
+            " intuence-kernel: APIC timer: not at a line's beginning",
+        ];
+        let mut log = others.to_vec();
+        for (at, line) in shown.into_iter().enumerate() {
+            log.insert(2 * at + 1, line);
+        }
+        let head = "xtask: package-test: its record has";
+        for end in ["\n", "\r\n"] {
+            assert_eq!(
+                timer_said(&log.join(end)),
+                format!(
+                    "{head} 4 line(s) of the timer's proof\n  | {}",
+                    shown.join("\n  | ")
+                )
+            );
+            assert_eq!(
+                timer_said(&others.join(end)),
+                format!("{head} 0 line(s) of the timer's proof")
+            );
+        }
+        assert_eq!(timer_said(""), timer_said(&others.join("\n")));
     }
 
     #[test]

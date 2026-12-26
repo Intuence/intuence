@@ -128,6 +128,12 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - With only 64 MiB of memory, a start on QEMU 11.2.0 stops early, and its message doesn't say that memory was the reason. The start file gives 512 MiB, and says so if somebody has changed that (item 424).
 - Without a window, Ctrl and `\` ends the start file and leaves QEMU running unseen. That was seen on a Mac, and Linux should do the same (item 424).
 
+**Mended since, for Alpha 2** (on `main` since 23 and 24 December 2026; Alpha 1's file stays as it is):
+
+- The start files' lines fit 79 columns, and none breaks in the middle of a word (item 391).
+- Ctrl and `\` no longer leaves QEMU running unseen (item 424).
+- If somebody has changed the start file's memory and the start ends without a result, the start file says that number (item 424). The kernel's own words for too little memory are still being built.
+
 ## Alpha 2: you type, and a program shows it
 
 **Being built.** You type in English, and a program shows your words. **That program is a signed file of its own.** In Alphas 0 and 1, the program that draws the picture is part of the kernel's file.
@@ -136,7 +142,8 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 
 - **Built already:** the kernel hands typed keys to the one program that has the right to the keyboard ([ADR-0022](adr/ADR-0022-typed-input.md)). The boot loader can check a signed program's file, and the kernel checks each of its pages (items 244 and 245). Nothing starts such a program yet.
 - **To build, so that a program starts from its file:** the calls that make and start a program, the service that loads one, and the first signed program (items 246 to 248). A bad signature, a changed page and a program that is not on the list must each be refused.
-- **To build, so that it shows text:** Unicode's rules for letters and line breaks, then a font and the code that draws it. The font, Noto Sans, and the Unicode data are chosen, with their licences ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Unicode's rules for words come with Alpha 3.
+- **Built already, for the text:** Unicode's rules for letters and line breaks, the layout that says where each letter stands, a reader for font files, and a first label and text field (items 441, 442 and 445). They are libraries, tested on the development computer and at GitHub, and no program uses them yet.
+- **To build, so that it shows text:** the font itself and the code that draws its letters into a program's picture, then the program that you type into (items 442, 445 and 444). The font, Noto Sans, and the Unicode data are chosen, with their licences ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Unicode's rules for words come with Alpha 3.
 - **When it runs:** after the checks. It has the screen to itself, and it names the key that ends it. Then the result page comes back. It never asks for a password or any other secret.
 - **Still owed:** a fuzz test of the keyboard's decoder (item 307), and the guide's words on how to send Control, Alt and Delete into QEMU's window.
 

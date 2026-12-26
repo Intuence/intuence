@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Intuence/intuence/actions/workflows/ci.yml"><img src="https://github.com/Intuence/intuence/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push" alt="Test x86-64"></a>
-  <a href="https://octocounts.com/github/vighnesha-os/intuence/tree/main"><img src="https://api.octocounts.com/badge/vighnesha-os/intuence/branch/main" alt="OctoCounts: lines of code on main"></a>
+  <a href="https://octocounts.com/github/Intuence/intuence/tree/main"><img src="https://api.octocounts.com/badge/Intuence/intuence/branch/main" alt="OctoCounts: lines of code on main"></a>
   <a href="PROGRESS.md"><img src="assets/badges/requirements-done.svg" alt="Requirements done: the share and count are on the progress page"></a>
 </p>
 
@@ -41,6 +41,7 @@ In a virtual machine (QEMU):
 - It starts through its own boot loader into its own kernel, on more than one processor.
 - It runs small test programs and keeps them apart. A program that breaks a memory rule is ended, and the rest go on.
 - Its programs send each other messages, and one draws a picture on the screen.
+- It reads the keyboard, and hands each key to the one program that has the right to it. Only test programs use that so far, and none shows what you type.
 - It writes to a small test disk and reads it back.
 - It fetches one small file over QEMU's own private network.
 - At each start it checks itself and shows the result.
@@ -116,7 +117,7 @@ It sets out to solve three problems, on desktops and on servers alike. **Each is
 ### 3. Running it never needs a terminal or a web page
 
 - **How:** every setting is in the native desktop. On a server, so is every administrative action. Each is a typed call, tied to the person who asked, with no shell script behind it.
-- **Today:** the desktop has only groundwork so far, such as a software renderer. Work on server administration has not begun.
+- **Today:** the desktop has only groundwork so far: a software renderer, a reader for font files, and the first parts of a text engine, a label and a text field. No program uses the text parts yet. Work on server administration has not begun.
 - **The test:** every setting and management task is done in the native desktop alone, on both editions (M9-6 and M13-7).
 
 ## Build it yourself
@@ -134,7 +135,7 @@ cargo xtask boot-matrix                              # the same on every emulate
 
 `cargo xtask` alone lists every command. Use it in place of plain `cargo build`, which reaches only the parts that build for your own computer.
 
-The project is developed on a Mac with Apple Silicon, and GitHub's machines build and start it on Linux. They also check that a Mac builds the same loader and kernel, byte for byte.
+The project is developed on a Mac with Apple Silicon. GitHub's machines build it and start it on Linux, and they start the testers' package on Linux, on Windows and on a Mac. They also check that a Mac builds the same loader and kernel, byte for byte. GitHub often has no Mac free, so the two Mac tests also run on the development Mac before a change of code is merged.
 
 ## How it is made
 
@@ -154,14 +155,14 @@ The project is developed on a Mac with Apple Silicon, and GitHub's machines buil
 | [`runtime/`](runtime) | The native file format (VNBF) and what programs run on |
 | [`sdk/`](sdk) | The SDK's interfaces, its first library and [two example programs](sdk/examples) |
 | [`services/`](services) | The first system service |
-| [`ui/`](ui) | The software renderer |
+| [`ui/`](ui) | The software renderer, the font reader, and the first parts of the text engine and of the controls |
 | [`developer-tools/`](developer-tools) | The build tool (`xtask`), the packer, the signer and the interface compiler |
 | [`tests/`](tests) | Test programs, fuzz tests and proofs |
 | [`docs/`](docs) | Everything written down |
 
 In `docs/`, the pages people look for most:
 
-- [`STATUS.md`](docs/STATUS.md) is the detailed log of what each task built, and [`TASKS.md`](docs/engineering/TASKS.md) is the task list.
+- [`TASKS.md`](docs/engineering/TASKS.md) is the task list, and says what each task built and how it was tested. [`STATUS.md`](docs/STATUS.md) is an older log, up to 5 December 2026.
 - [`spec/`](docs/spec) holds the project's own specifications, such as [VNBF](docs/spec/VNBF.md) and [VIDL](docs/spec/VIDL.md), its interface language.
 - [`requirements/`](docs/requirements/README.md) lists every requirement with its state and its evidence.
 - [`research/`](docs/research) says what was read before each part was designed.

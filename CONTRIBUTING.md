@@ -12,7 +12,7 @@ Intuence Operating System is written from scratch (`CLAUDE.md` §3). So is every
 - **Do not copy, translate or restructure code** from Linux, Windows, ReactOS, the BSDs, macOS or any other operating system, driver or GUI framework. Code is not original because it was renamed, rearranged or rewritten in Rust.
 - **Reading other open-source code as a reference** is allowed only as §3 says:
   - for a named reason, such as a device quirk the documents leave out;
-  - recorded in [`docs/engineering/SOURCE_PROVENANCE.md`](docs/engineering/SOURCE_PROVENANCE.md): each file, its project, its tag or commit, its licence, the date, the reason, and the gap it filled;
+  - recorded in the change's provenance entry (section 3): each file, its project, its tag or commit, its licence, the date, the reason, and the gap it filled;
   - with what was learned written first as facts, in the project's own words and structure, and the code written from that.
   
   ReactOS is excluded. Leaked or proprietary code is never opened.
@@ -49,15 +49,17 @@ Whatever tools you used to write it, you are the one who signs: the declaration 
   - no Linux API and no `cfg(target_os = "linux")` in the project's code;
   - untrusted input parsed with checked arithmetic and explicit bounds;
   - no placeholder, no pretended success and no fake hardware support: a feature that is not implemented and proven reports "not supported".
-- **Bring the records with the change:** a provenance entry for a new crate or a new source (§6), the requirement rows it moves in [`docs/requirements/`](docs/requirements/README.md), and the progress page, regenerated with `cargo xtask progress`.
+- **Bring the records with the change:**
+  - its provenance (§6): an entry file for each crate it changes, in the form that [`docs/engineering/provenance/`](docs/engineering/provenance/README.md) gives, and for a new crate a row in [`SOURCE_PROVENANCE.md`](docs/engineering/SOURCE_PROVENANCE.md) as well;
+  - the requirement rows it moves in [`docs/requirements/`](docs/requirements/README.md), and the progress page, regenerated with `cargo xtask progress`.
 - **Keep commits small and real.** Each one builds. Do not add code to make a change look larger (§7).
 
 ## 4. Review and merging
 
-- Every change is reviewed. Unsafe code, privilege boundaries, cryptography and shared kernel interfaces need a review independent of their author (§1).
+- Every change is reviewed. Unsafe code, privilege boundaries, cryptography and shared kernel interfaces need a review independent of their author (§1). Most reviews are made by AI sessions today, and the record of a change says who reviewed it.
 - [`CODEOWNERS`](CODEOWNERS) names the owners of the kernel and of the SDK's interfaces, and GitHub asks them for a review when a pull request touches those paths.
-- CI must pass.
-- Merging to `main` takes the owner's approval (§1).
+- CI must pass. Two tests also run on the project's own Mac before a change of code is merged. Code from outside the project runs there only after a session has read all of it and the owner has agreed.
+- Merging to `main` takes the owner's approval (§1). The owner has given that decision, within limits, to an AI session called the Founder session ([owner items 440, 441 and 615](docs/engineering/OWNER_DECISIONS.md)). A merge that it decides is recorded as its own, never as the owner's.
 
 ## 5. Security problems
 

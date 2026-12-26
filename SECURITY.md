@@ -17,7 +17,7 @@ If you cannot use GitHub, write to <security@intuence.systems>. Email is less pr
 
 ## What to put in a report
 
-- The component, and the commit you looked at.
+- The component, and the commit you looked at. In an alpha's package, that is the long number after "commit" in the second line of `MANIFEST.txt`.
 - What an attacker can do, and what they need first: for example, an unprivileged program, a device on the bus, or a file the system parses.
 - How to reproduce it: the build commands, the `cargo xtask` command or QEMU options you used, and what was printed.
 - Where you saw it: QEMU, a virtual machine, or a physical machine, with its processor and firmware.

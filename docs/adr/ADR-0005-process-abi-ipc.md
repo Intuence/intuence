@@ -223,6 +223,8 @@ No status is added and no call declares a new one, so `user-abi` stays 0.5. **Bu
 | F18 | 186 | **What can be bound:** any object `wait_one` can wait on, which is channel ends, processes, threads and events. | C9; P9 |
 | F19 | 187 | **What S3-6 leaves out.** Packets a program queues itself, and edge-triggered or repeating bindings, are not in this task; each would be a new call later. The `Timer` object of P3 is not built by S3-6 either. **It stays owed under P3, unchanged**, and is tracked as TASKS item 36. Until it exists, a deadline on `port_wait` or `wait_one`, with `clock_read`, covers a timeout. | P3, P9 |
 
+*A dated note at F1 (2026-12-26, TASKS item 462; owner item 583, in the words the Founder session accepted under owner items 440 and 615):* a client hands over a packet whose `kind` it does not know, 0 among them, marked as unknown with its number and with every other field as the kernel wrote it. Until now it decoded the field strictly and failed the call, so a new kind would have broken every program built before it. The packet's 32 bytes do not change, 0 is still never a kind, and a new kind still needs a new minor. The rule holds for everything that the kernel writes, and stands in `docs/spec/VIDL.md` §4.2.
+
 **The interface these add up to**, written against the grammar of `docs/spec/VIDL.md` with the doc comments left out. The tool had not parsed it when it was accepted. A method's error set is frozen for a major version, so each list of errors is part of what was accepted.
 
 ```

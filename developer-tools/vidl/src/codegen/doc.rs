@@ -1,6 +1,7 @@
 //! The reference documentation generator (`docs/spec/VIDL.md` §11, CLAUDE.md §71).
 
 use super::{Generated, Text};
+use crate::direction;
 use crate::layout;
 use crate::model::{Compilation, Library, Method, Param, Transport, Type};
 use crate::sema::registers_of;
@@ -133,6 +134,14 @@ fn write_method(t: &mut Text, lib: &Library, method: &Method) {
     t.blank();
     write_params(t, &method.params, "Parameters");
     write_params(t, &method.returns, "Results");
+    if lib.transport == Transport::Syscall {
+        for result in &method.returns {
+            if direction::holds_names(&result.ty) {
+                t.line(direction::reported_result(&result.name));
+                t.blank();
+            }
+        }
+    }
     if lib.transport == Transport::Channel {
         let newest = lib.version.minor;
         t.line(format!(
@@ -243,6 +252,10 @@ fn gen_library(lib: &Library) -> String {
                 t.line(escape(line));
             }
             t.blank();
+            if direction::reported_struct(lib, s) {
+                t.line(direction::REPORTED_FIELDS);
+                t.blank();
+            }
             t.line("| Offset | Field | Type | Meaning |");
             t.line("|---|---|---|---|");
             if s.sized {

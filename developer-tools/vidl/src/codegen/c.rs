@@ -3,6 +3,7 @@
 //! padding is named so that `{0}` in C writes it (§5.2).
 
 use super::{Generated, Text};
+use crate::direction;
 use crate::layout;
 use crate::model::{Compilation, Int, Library, Method, Param, Struct, Transport, Type};
 use crate::names::{module, shouty};
@@ -58,10 +59,13 @@ fn c_field(name: &str, ty: &Type) -> String {
     format!("{} {name}{dims};", fixed_c(inner))
 }
 
-fn gen_struct(t: &mut Text, s: &Struct) {
+fn gen_struct(t: &mut Text, lib: &Library, s: &Struct) {
     let name = type_name(&s.library, &s.name);
     let tag = format!("{}_{}", module(&s.library), s.name);
     t.c_doc(&s.doc);
+    if direction::reported_struct(lib, s) {
+        t.c_doc(&[direction::REPORTED_FIELDS.to_string()]);
+    }
     t.open(format!("typedef struct {tag} {{"));
     if s.sized {
         t.line("uint32_t size; /* set by the caller */");
@@ -266,7 +270,7 @@ fn gen_library(lib: &Library) -> String {
         t.blank();
     }
     for s in &lib.structs {
-        gen_struct(&mut t, s);
+        gen_struct(&mut t, lib, s);
         t.line(format!(
             "#define {upper}_{}_SIZE UINT32_C({})",
             shouty(&s.name),
@@ -280,6 +284,11 @@ fn gen_library(lib: &Library) -> String {
             Transport::Syscall => {
                 for method in &interface.methods {
                     t.c_doc(&method.doc);
+                    for result in &method.returns {
+                        if direction::holds_names(&result.ty) {
+                            t.c_doc(&[direction::reported_result(&result.name)]);
+                        }
+                    }
                     let params = c_params(method).join(", ");
                     if method.never {
                         t.line(format!(

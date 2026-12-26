@@ -156,6 +156,19 @@ interface echo {
         b: board,
     ) errors() requires none;
 
+    /// Two handles each way, one of a named type and one of any.
+    method swap = 12 (
+        /// A channel.
+        a: handle<channel, read>,
+        /// Anything.
+        b: handle<any>,
+    ) -> (
+        /// A channel.
+        c: handle<channel, read>,
+        /// Anything.
+        d: handle<any>,
+    ) errors() requires none;
+
     /// A method added in minor 1.
     @since(1.1)
     method ping = 9 () -> (

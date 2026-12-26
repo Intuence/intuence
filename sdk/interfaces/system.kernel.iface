@@ -367,8 +367,8 @@ sized struct map_request {
 
 /// How one pixel of the display lies in memory: four bytes, named from the lowest address
 /// (ADR-0021 G3). The display ignores the fourth. 0 is never a format, so a zeroed buffer names
-/// none. A new format is a new minor of system.kernel: a program treats a value it does not know as
-/// a display that is not supported.
+/// none. A new format is a new minor of system.kernel: a program treats a value it does not know, 0
+/// among them, as a display that is not supported.
 @since(0.8)
 enum pixel_format: u32 {
     /// Blue, green, red, ignored: 0xXXRRGGBB, read as one little-endian word.
@@ -396,7 +396,7 @@ sized struct display_info {
 }
 
 /// What made a port packet (ADR-0005 C9; Amendment 7, F1). 0 is never a kind, so a zeroed
-/// buffer is not a packet.
+/// buffer is not a packet. The program has to refuse it: the client hands it over as unknown.
 @since(0.6)
 enum packet_kind: u32 {
     /// The object's signals met the binding's mask.
@@ -413,8 +413,8 @@ enum packet_kind: u32 {
 struct port_packet {
     /// What the binder gave object_wait_async, unchanged.
     key: u64;
-    /// What made the packet. A new kind is a new minor of system.kernel: a client decodes this
-    /// field strictly and refuses a kind its minor does not know.
+    /// What made the packet. A new kind is a new minor of system.kernel. A client that doesn't know
+    /// it hands it over as unknown, and never takes it for one that it knows.
     kind: packet_kind;
     /// The mask the binding asked.
     trigger: signals;

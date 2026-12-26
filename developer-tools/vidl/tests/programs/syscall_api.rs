@@ -29,6 +29,8 @@ struct Log {
     records_in: Option<(u64, Vec<u8>, Vec<u8>)>,
     /// What the next `records_out` writes: the records' bytes, `n` and the array's bytes.
     next_records: Option<(Vec<u8>, u32, Vec<u8>)>,
+    /// What the next `results` writes for its boolean, its enumeration and its flags.
+    next_results: Option<(u8, i32, u16)>,
     /// What the next port_wait writes: a packet's 32 bytes.
     next_packet: Option<[u8; 32]>,
     /// What the next clock_read writes.
@@ -288,15 +290,24 @@ pub extern "C" fn intuence_fixture_calls_unimplemented() -> i64 {
     unreachable!()
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn intuence_fixture_calls_results(
-    _r_bool: *mut u8,
-    _r_kind: *mut i32,
-    _r_mode: *mut u16,
-    _r_handle: *mut u64,
-    _r_opt: *mut u64,
-    _r_num: *mut u64,
+pub unsafe extern "C" fn intuence_fixture_calls_results(
+    r_bool: *mut u8,
+    r_kind: *mut i32,
+    r_mode: *mut u16,
+    r_handle: *mut u64,
+    r_opt: *mut u64,
+    r_num: *mut u64,
 ) -> i64 {
-    unreachable!()
+    let (a_bool, a_kind, a_mode) = with(|m| m.next_results).expect("the test gives the results");
+    unsafe {
+        r_bool.write(a_bool);
+        r_kind.write(a_kind);
+        r_mode.write(a_mode);
+        r_handle.write(7);
+        r_opt.write(0);
+        r_num.write(99);
+    }
+    0
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn intuence_fixture_calls_records_in(
@@ -340,6 +351,12 @@ pub unsafe extern "C" fn intuence_fixture_calls_records_out(
 
 fn handle(raw: u64) -> rt::Handle {
     rt::Handle::from_abi(raw)
+}
+
+/// Bits that all have names, as the kernel reports them.
+fn named<B: rt::NamedBits>(bits: B) -> rt::ReportedBits<B> {
+    let zero = <B::Raw as rt::Fixed>::FILLER;
+    rt::ReportedBits::of(bits.join(zero), u16::MAX)
 }
 
 fn client_paths() {
@@ -391,23 +408,38 @@ fn client_paths() {
         handles[0],
         k::ReceivedHandle {
             handle: 0xABCD_0000_0000_0009,
-            object_type: k::ObjectType::Channel,
-            rights: k::CHANNEL_RIGHTS
+            object_type: rt::Reported::Known(k::ObjectType::Channel),
+            rights: named(k::CHANNEL_RIGHTS)
         }
     );
-    // A record the definition cannot hold is a protocol error, not a handle.
-    with(|m| m.next_read = Some((b"x".to_vec(), vec![(9, 99, rights_of_a_channel)])));
-    assert_eq!(
-        kc::channel_read(handle(3), &mut bytes, &mut handles),
-        Err(rt::CallError::Protocol(rt::WireError::Enum)),
-        "an object type that does not exist"
-    );
-    with(|m| m.next_read = Some((b"x".to_vec(), vec![(9, channel, 1 << 20)])));
-    assert_eq!(
-        kc::channel_read(handle(3), &mut bytes, &mut handles),
-        Err(rt::CallError::Protocol(rt::WireError::Bits)),
-        "a right that does not exist"
-    );
+    // A handle of a type that this definition doesn't name, between two that it can use: all three
+    // arrive with their values, so that the program can close the one and keep the others (§4.2).
+    let one_more = 1 << 20;
+    assert_eq!(k::Rights::ALL.bits() & one_more, 0, "a right that has no name");
+    with(|m| {
+        m.next_read = Some((
+            b"xy".to_vec(),
+            vec![
+                (9, channel, rights_of_a_channel),
+                (0x0000_0001_0000_000A, 99, one_more),
+                (11, channel, k::Rights::READ.bits() | one_more),
+            ],
+        ))
+    });
+    let mut three = [filler; 3];
+    let out = kc::channel_read(handle(3), &mut bytes, &mut three).expect("a new type is no error");
+    assert_eq!((out.bytes, out.handles), (2, 3));
+    assert_eq!(three.map(|h| h.handle), [9, 0x0000_0001_0000_000A, 11]);
+    let of_a_channel = rt::Reported::Known(k::ObjectType::Channel);
+    assert_eq!(three.map(|h| h.object_type), [of_a_channel, rt::Reported::Unknown(99), of_a_channel]);
+    // A right without a name stands apart, and answers no question for one that is needed.
+    assert_eq!(three[0].rights, named(k::CHANNEL_RIGHTS));
+    assert_eq!((three[1].rights.known(), three[1].rights.unknown()), (k::Rights::NONE, one_more));
+    assert_eq!((three[2].rights.known(), three[2].rights.unknown()), (k::Rights::READ, one_more));
+    for right in [k::Rights::READ, k::Rights::WRITE, k::Rights::TRANSFER] {
+        assert!(!three[1].rights.known().contains(right), "{right:?} is not there");
+    }
+    assert!(!three[2].rights.known().contains(k::Rights::READ.union(k::Rights::WRITE)));
 
     // channel_read: too small writes the sizes (@also_on).
     with(|m| m.next_read = Some((vec![1; 20], vec![(1, channel, 1), (2, channel, 1), (3, channel, 1)])));
@@ -440,28 +472,31 @@ fn client_paths() {
 
     // wait_one: signals on success and, by @also_on, on a timeout.
     with(|m| m.next_wait = (0, k::Signals::READABLE.bits()));
-    assert_eq!(kc::wait_one(handle(3), k::Signals::READABLE, 123), Ok(k::Signals::READABLE));
+    assert_eq!(kc::wait_one(handle(3), k::Signals::READABLE, 123), Ok(named(k::Signals::READABLE)));
     with(|m| m.next_wait = (k::Error::TimedOut.raw(), k::Signals::PEER_CLOSED.bits()));
     assert_eq!(
         kc::wait_one(handle(3), k::Signals::READABLE, 0),
         Err(rt::CallError::Method(kc::WaitOneFailure {
             error: ks::WaitOneError::TimedOut,
-            observed: Some(k::Signals::PEER_CLOSED),
+            observed: Some(named(k::Signals::PEER_CLOSED)),
         }))
     );
-    // A result with an undeclared bit is a protocol error, not a value.
-    with(|m| m.next_wait = (0, 0xFFFF_FFFF));
-    assert_eq!(
-        kc::wait_one(handle(3), k::Signals::READABLE, 0),
-        Err(rt::CallError::Protocol(rt::WireError::Bits))
-    );
+    // A signal without a name stands beside the known ones, on success and with an error (§4.2).
+    let nameless = !k::Signals::ALL.bits();
+    with(|m| m.next_wait = (0, k::Signals::READABLE.bits() | nameless));
+    let observed = kc::wait_one(handle(3), k::Signals::READABLE, 0).expect("a new signal is no error");
+    assert_eq!((observed.known(), observed.unknown()), (k::Signals::READABLE, nameless));
+    with(|m| m.next_wait = (0, nameless));
+    let observed = kc::wait_one(handle(3), k::Signals::READABLE, 0).expect("a new signal alone");
+    assert_eq!((observed.known(), observed.unknown()), (k::Signals::NONE, nameless));
     with(|m| m.next_wait = (k::Error::Canceled.raw(), 0xFFFF_FFFF));
     let failure = kc::wait_one(handle(3), k::Signals::READABLE, 0).expect_err("canceled");
-    assert_eq!(
-        failure,
-        rt::CallError::Method(kc::WaitOneFailure { error: ks::WaitOneError::Canceled, observed: None }),
-        "an undecodable @also_on value is reported as absent"
-    );
+    let rt::CallError::Method(kc::WaitOneFailure { error: ks::WaitOneError::Canceled, observed: Some(all) }) =
+        failure
+    else {
+        panic!("{failure:?}");
+    };
+    assert_eq!((all.known(), all.unknown()), (k::Signals::ALL, nameless));
     // event_create, object_signal (ADR-0005 Amendment 7, F5, F17): a handle back; a status.
     with(|m| m.status = 0);
     assert_eq!(kc::event_create(), Ok(handle(21)));
@@ -483,21 +518,31 @@ fn client_paths() {
         kc::port_wait(handle(22), 99),
         Ok(k::PortPacket {
             key: 0x0123_4567_89AB_CDEF,
-            kind: k::PacketKind::Canceled,
-            trigger: k::Signals::SIGNALED,
-            observed: k::Signals::TERMINATED,
+            kind: rt::Reported::Known(k::PacketKind::Canceled),
+            trigger: named(k::Signals::SIGNALED),
+            observed: named(k::Signals::TERMINATED),
             reserved: 0,
             data: 0,
         })
     );
-    // A kind this minor does not know, or 0, is a protocol error at the client, not a value: a
-    // new kind is a new minor of system.kernel.
-    for kind in [0u32, 3] {
+    // A kind that this definition doesn't name, 0 among them: the packet arrives whole, as the
+    // kernel wrote it. A new kind may use `reserved` and `data`, so they are not zero here, and
+    // that is no reason to refuse it. It is never taken for a kind that has a name (§4.2).
+    packet[20..24].copy_from_slice(&0x5EED_0001u32.to_le_bytes());
+    packet[24..32].copy_from_slice(&0xDA7A_0000_0000_0002u64.to_le_bytes());
+    for kind in [0u32, 3, u32::MAX] {
         packet[8..12].copy_from_slice(&kind.to_le_bytes());
         with(|m| m.next_packet = Some(packet));
         assert_eq!(
             kc::port_wait(handle(22), 0),
-            Err(rt::CallError::Protocol(rt::WireError::Enum)),
+            Ok(k::PortPacket {
+                key: 0x0123_4567_89AB_CDEF,
+                kind: rt::Reported::Unknown(kind),
+                trigger: named(k::Signals::SIGNALED),
+                observed: named(k::Signals::TERMINATED),
+                reserved: 0x5EED_0001,
+                data: 0xDA7A_0000_0000_0002,
+            }),
             "kind {kind}"
         );
     }
@@ -527,19 +572,19 @@ fn client_paths() {
             width: Some(1366),
             height: Some(768),
             stride: Some(5504),
-            format: Some(k::PixelFormat::Rgbx),
+            format: Some(rt::Reported::Known(k::PixelFormat::Rgbx)),
             length: Some(0x40_9000),
         })
     );
-    // No format, and one this minor does not know: the client refuses it rather than guess.
+    // No format, and one that this definition doesn't name: the program gets its number and the
+    // display's size, and says that this display isn't supported.
     for format in [0u32, 3] {
         display[12..16].copy_from_slice(&format.to_le_bytes());
         with(|m| m.next_display = Some(display));
-        assert_eq!(
-            kc::display_info(handle(23)),
-            Err(rt::CallError::Protocol(rt::WireError::Enum)),
-            "format {format}"
-        );
+        let info = kc::display_info(handle(23)).expect("a new format is no error");
+        assert_eq!(info.format, Some(rt::Reported::Unknown(format)));
+        assert_eq!((info.width, info.height, info.stride), (Some(1366), Some(768), Some(5504)));
+        assert_eq!(info.length, Some(0x40_9000));
     }
     with(|m| m.status = k::Error::WrongType.raw());
     assert_eq!(
@@ -684,8 +729,8 @@ impl cs::Calls for Calls {
     }
     fn records_out(
         &self,
-        output: rt::UserBuffer<f::Record>,
-        pair_out: rt::UserRef<[f::Record; 2]>,
+        output: rt::UserBuffer<f::ReportedRecord>,
+        pair_out: rt::UserRef<[f::ReportedRecord; 2]>,
         sizes: rt::UserRef<f::Options>,
     ) -> Result<(), cs::RecordsOutError> {
         self.push(format!(
@@ -723,7 +768,7 @@ fn status(outcome: cs::Outcome) -> i64 {
 /// field by field, each record checked, never more than the bound or the caller's slice.
 fn records() {
     use vidl_generated::intuence_fixture_calls::calls::client as fc;
-    let filler = <f::Record as rt::Fixed>::FILLER;
+    let filler = <f::ReportedRecord as rt::Fixed>::FILLER;
     reset();
     let first = f::Record { a: 0x0102_0304, m: f::Mode::READ_ONLY.union(f::Mode::FAST), k: f::Kind::Minus };
     let second = f::Record { a: 7, m: f::Mode::LATER, k: f::Kind::One };
@@ -743,7 +788,9 @@ fn records() {
     );
     assert!(with(|m| m.calls.is_empty()), "refused before the call");
 
-    // Out: decoded into the caller's slice.
+    // Out: decoded into the caller's slice. The kernel writes the same twelve bytes, and the client
+    // reads them into the struct whose fields may hold a value without a name (§4.2).
+    let reported = |r: f::Record| f::ReportedRecord { a: r.a, m: named(r.m), k: rt::Reported::Known(r.k) };
     let mut raw = Vec::new();
     for record in [first, second, first] {
         let mut encoded = [0u8; 12];
@@ -756,9 +803,13 @@ fn records() {
     let mut out = [filler; 4];
     let got = fc::records_out(&mut out).expect("records_out");
     assert_eq!(got.output, 3);
-    assert_eq!(&out[..3], &[first, second, first]);
-    assert_eq!(got.pair_out, [second, second]);
+    assert_eq!(&out[..3], &[first, second, first].map(reported));
+    assert_eq!(got.pair_out, [second, second].map(reported));
     assert_eq!(got.sizes.n, 3);
+    // Written back, a reported record is the same bytes.
+    let mut again = [0u8; 12];
+    rt::Fixed::write(out[1], &mut again).expect("encode");
+    assert_eq!(again, raw[12..24]);
     // The capacity passed is the caller's slice, and never more than the bound.
     let mut short = [filler; 2];
     with(|m| m.next_records = Some((raw[..24].to_vec(), 2, pair_raw.to_vec())));
@@ -769,19 +820,61 @@ fn records() {
     let log = with(|m| m.calls.clone());
     assert!(log.contains(&"records_out 2".to_string()), "{log:?}");
     assert!(log.contains(&"records_out 4".to_string()), "the bound, not 6: {log:?}");
-    // A record that is not valid is a protocol error, not a value.
+    // Padding that is not zero is damage, and stays a protocol error.
     let mut padded = raw.clone();
     padded[6] = 1;
     with(|m| m.next_records = Some((padded, 3, pair_raw.to_vec())));
     assert_eq!(fc::records_out(&mut out), Err(rt::CallError::Protocol(rt::WireError::Padding)));
+    // A value without a name is none: the record arrives with it, and so do the ones beside it.
     let mut unknown = raw.clone();
-    unknown[8] = 9;
-    with(|m| m.next_records = Some((unknown, 3, pair_raw.to_vec())));
-    assert_eq!(fc::records_out(&mut out), Err(rt::CallError::Protocol(rt::WireError::Enum)));
-    let mut bad_pair = pair_raw;
-    bad_pair[17] = 0x80; // bit 15 of the second record's flags: not declared
-    with(|m| m.next_records = Some((raw.clone(), 3, bad_pair.to_vec())));
-    assert_eq!(fc::records_out(&mut out), Err(rt::CallError::Protocol(rt::WireError::Bits)));
+    unknown[8..12].copy_from_slice(&9i32.to_le_bytes());
+    let mut new_flag = pair_raw;
+    new_flag[17] |= 0x80; // bit 15 of the second record's flags: not declared
+    with(|m| m.next_records = Some((unknown.clone(), 3, new_flag.to_vec())));
+    let got = fc::records_out(&mut out).expect("a new value is no error");
+    assert_eq!(out[0], f::ReportedRecord { k: rt::Reported::Unknown(9), ..reported(first) });
+    assert_eq!(&out[1..3], &[second, first].map(reported));
+    assert_eq!(got.pair_out[0], reported(second));
+    let flags = got.pair_out[1].m;
+    assert_eq!((flags.known(), flags.unknown()), (f::Mode::LATER, 0x8000));
+    // With its number: written back, it is what the kernel wrote.
+    rt::Fixed::write(out[0], &mut again).expect("encode");
+    assert_eq!(again, unknown[..12]);
+    // The struct that a program writes refuses both, as it did.
+    use rt::Fixed;
+    assert_eq!(f::Record::read(&unknown[..12], u16::MAX), Err(rt::WireError::Enum));
+    assert_eq!(f::Record::read(&new_flag[12..], u16::MAX), Err(rt::WireError::Bits));
+    // A name that a later minor gave is unknown to a reader of the earlier one, and its bit too.
+    let mut later = raw[12..24].to_vec();
+    later[8..12].copy_from_slice(&f::Kind::Later.raw().to_le_bytes());
+    let earlier = f::ReportedRecord::read(&later, 0).expect("no error");
+    assert_eq!(earlier.k, rt::Reported::Unknown(f::Kind::Later.raw()));
+    assert_eq!((earlier.m.known(), earlier.m.unknown()), (f::Mode::NONE, f::Mode::LATER.bits()));
+    let newest = f::ReportedRecord::read(&later, 1).expect("no error");
+    assert_eq!((newest.k, newest.m), (rt::Reported::Known(f::Kind::Later), named(f::Mode::LATER)));
+}
+
+/// Each scalar result (§4.2): an enum and a bits may hold what the definition doesn't name, and
+/// a `bool` may not.
+fn scalar_results() {
+    use vidl_generated::intuence_fixture_calls::calls::client as fc;
+    reset();
+    let results = |r_bool: u8, r_kind: i32, r_mode: u16| {
+        with(|m| m.next_results = Some((r_bool, r_kind, r_mode)));
+        fc::results()
+    };
+    let got = results(1, -5, 0x11).expect("results");
+    assert!(got.r_bool);
+    assert_eq!(got.r_kind, rt::Reported::Known(f::Kind::Minus));
+    assert_eq!(got.r_mode, named(f::Mode::READ_ONLY.union(f::Mode::FAST)));
+    assert_eq!((got.r_handle, got.r_opt, got.r_num), (handle(7), None, 99));
+    for kind in [0, 9, -1, i32::MIN] {
+        let got = results(0, kind, 0x8001).expect("a new value is no error");
+        assert_eq!(got.r_kind, rt::Reported::Unknown(kind));
+        assert_eq!((got.r_mode.known(), got.r_mode.unknown()), (f::Mode::READ_ONLY, 0x8000));
+        assert_eq!((got.r_handle, got.r_opt, got.r_num), (handle(7), None, 99), "beside it");
+    }
+    assert_eq!(results(2, 1, 0), Err(rt::CallError::Protocol(rt::WireError::Bool)));
 }
 
 fn decoded_values() {
@@ -792,6 +885,10 @@ fn decoded_values() {
     assert_eq!(run(1, [200, minus_two, 7, minus_two, 1, 1]), 0);
     assert_eq!(run(1, [200, 40_000, 7, 0, 1, 1]), k::Error::InvalidArgs.raw(), "i16 out of range");
     assert_eq!(run(1, [200, minus_two, 7, 0, 1, (-5i64) as u64]), 0, "a negative enum value");
+    // What a program passes stays closed (§4.2): an enum value without a name is refused, 0 too.
+    for kind in [0u64, 3, 9, (-1i64) as u64] {
+        assert_eq!(run(1, [200, minus_two, 7, 0, 1, kind]), k::Error::InvalidArgs.raw(), "kind {kind:#x}");
+    }
     assert_eq!(run(2, [0x11, 5, 9, 0, 0, 0]), 0);
     assert_eq!(run(2, [0, 5, 9, 0, 0, 0]), k::Error::InvalidArgs.raw(), "@nonzero bits");
     assert_eq!(run(2, [0x11, 5, 0, 0, 0, 0]), k::Error::InvalidArgs.raw(), "@nonzero u64");
@@ -926,6 +1023,7 @@ fn strings_are_checked_after_the_copy() {
 fn main() {
     client_paths();
     records();
+    scalar_results();
     strings_are_checked_after_the_copy();
     decoded_values();
     sized_structs();

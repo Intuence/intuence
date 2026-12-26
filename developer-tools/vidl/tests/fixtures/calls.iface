@@ -23,6 +23,8 @@ enum kind: i32 {
     one = 1;
     /// A negative value.
     minus = -5;
+    /// Added in minor 1.
+    @since(2.1) later = 40;
 }
 
 /// A growable structure.
@@ -44,9 +46,20 @@ struct pair {
 }
 
 /// A frozen structure of an integer, flags and an enumeration, with padding: an element of a
-/// system-call vector or array (ADR-0005 C3).
+/// system-call vector or array (ADR-0005 C3). A program writes it.
 @since(2.1)
 struct record {
+    /// A number.
+    a: u32;
+    /// Flags.
+    m: mode;
+    /// An enumeration.
+    k: kind;
+}
+
+/// The same fields, as the kernel writes them (docs/spec/VIDL.md §4.2).
+@since(2.1)
+struct reported_record {
     /// A number.
     a: u32;
     /// Flags.
@@ -158,9 +171,9 @@ interface calls {
     @since(2.1)
     method records_out = 11 () -> (
         /// Filled, with its count in `sizes.n`.
-        @count(sizes.n) output: vector<record, 4>,
+        @count(sizes.n) output: vector<reported_record, 4>,
         /// Exactly two.
-        pair_out: array<record, 2>,
+        pair_out: array<reported_record, 2>,
         /// The sizes.
         sizes: options,
     ) errors(invalid_args, fault) requires none;

@@ -356,6 +356,8 @@ impl Fixed for Handle {
 }
 
 /// A handle as a transport received it: its value and what the kernel reports about it (§7.4).
+/// Whoever fills it from `received_handle` keeps the whole number of both, the part without a name
+/// as well. An unknown type never becomes 0 or a type with a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecvHandle {
     /// The handle.
@@ -1249,5 +1251,101 @@ impl HandleArg {
     /// The object type the kernel must find, or 0 for any.
     pub const fn need_object(self) -> u32 {
         self.need_object
+    }
+}
+
+/// An enum of a definition, as [`Reported`] reads it. Only generated code implements it.
+#[doc(hidden)]
+pub trait NamedValue: Fixed {
+    /// The integer that it crosses as.
+    type Raw: Fixed + fmt::Debug + PartialEq + Eq;
+    /// The member with this number, if `minor` has one.
+    fn named(raw: Self::Raw, minor: u16) -> Option<Self>;
+}
+
+/// The bits of a definition, as [`ReportedBits`] reads them. Only generated code implements it.
+#[doc(hidden)]
+pub trait NamedBits: Fixed {
+    /// The integer that they cross as.
+    type Raw: Fixed + fmt::Debug + PartialEq + Eq;
+    /// The bits that `minor` names, and the rest.
+    fn split(raw: Self::Raw, minor: u16) -> (Self, Self::Raw);
+    /// Both parts in one number.
+    fn join(self, unknown: Self::Raw) -> Self::Raw;
+}
+
+/// What the kernel wrote where the definition has an enum (§4.2). A later system may write a value
+/// that this definition doesn't name. It is handed over with its number and is never an error, so
+/// what stands beside it isn't lost. Treat it as "not supported": close a handle that can't be
+/// used, and go on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reported<T: NamedValue> {
+    /// A value that the definition names.
+    Known(T),
+    /// The number of one that it doesn't name. 0 is such a number too.
+    Unknown(T::Raw),
+}
+
+impl<T: NamedValue> Reported<T> {
+    /// The generated code's way to make one, with the members of `minor`.
+    #[doc(hidden)]
+    pub fn of(raw: T::Raw, minor: u16) -> Self {
+        T::named(raw, minor).map_or(Self::Unknown(raw), Self::Known)
+    }
+}
+
+impl<T: NamedValue> Fixed for Reported<T> {
+    const SIZE: usize = <T::Raw as Fixed>::SIZE;
+    const FILLER: Self = Self::Unknown(<T::Raw as Fixed>::FILLER);
+    fn read(bytes: &[u8], minor: u16) -> Result<Self, WireError> {
+        <T::Raw as Fixed>::read(bytes, minor).map(|raw| Self::of(raw, minor))
+    }
+    fn write(self, out: &mut [u8]) -> Result<(), WireError> {
+        match self {
+            Self::Known(value) => value.write(out),
+            Self::Unknown(raw) => raw.write(out),
+        }
+    }
+}
+
+/// What the kernel wrote where the definition has a bits (§4.2): the bits that the definition
+/// names, and the rest. A bit without a name is never one that a program needs, so a check for a
+/// right or a signal looks at [`Self::known`] alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportedBits<B: NamedBits> {
+    known: B,
+    unknown: B::Raw,
+}
+
+impl<B: NamedBits> ReportedBits<B> {
+    /// The generated code's way to make one, with the bits of `minor`.
+    #[doc(hidden)]
+    pub fn of(raw: B::Raw, minor: u16) -> Self {
+        let (known, unknown) = B::split(raw, minor);
+        Self { known, unknown }
+    }
+
+    /// The bits that the definition names.
+    pub const fn known(self) -> B {
+        self.known
+    }
+
+    /// The bits that it doesn't name, each at its place; 0 if there are none.
+    pub const fn unknown(self) -> B::Raw {
+        self.unknown
+    }
+}
+
+impl<B: NamedBits> Fixed for ReportedBits<B> {
+    const SIZE: usize = <B::Raw as Fixed>::SIZE;
+    const FILLER: Self = Self {
+        known: B::FILLER,
+        unknown: <B::Raw as Fixed>::FILLER,
+    };
+    fn read(bytes: &[u8], minor: u16) -> Result<Self, WireError> {
+        <B::Raw as Fixed>::read(bytes, minor).map(|raw| Self::of(raw, minor))
+    }
+    fn write(self, out: &mut [u8]) -> Result<(), WireError> {
+        self.known.join(self.unknown).write(out)
     }
 }

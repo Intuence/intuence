@@ -102,6 +102,28 @@ fn one(method: &str) -> String {
     format!("/// i\ninterface i {{\n/// m\n{method}\n}}")
 }
 
+/// `t`, a struct with an enum field, and `outer`, which holds it; one method that takes `param`,
+/// and one that gives `result`.
+fn two_ways(param: &str, result: &str) -> String {
+    format!(
+        "/// e\nenum e: u32 {{ a = 1; }}\n/// b\nbits b: u32 {{ a = 0; }}\n/// t\nstruct t {{ x: e; }}\n/// o\nstruct outer {{ t: t; }}\n/// i\ninterface i {{\n/// m\nmethod m = 1 (a: {param}) errors(invalid_args, fault) requires none;\n/// n\nmethod n = 2 () -> (r: {result}) errors(invalid_args, fault) requires none;\n}}"
+    )
+}
+
+/// A `syscall` library with the struct `t`, which only the kernel writes, and a `channel` library
+/// whose one method has `t` in a message.
+fn message_with_the_kernels(signature: &str) -> Vec<(&'static str, String)> {
+    let mut sources = sys("/// e\nenum e: u32 { a = 1; }\n/// t\nstruct t { x: e; }");
+    sources.push((
+        "message",
+        format!(
+            "/// lib\nlibrary test.chan;\ntransport channel;\nversion 1.2;\nuse test.kernel;\nuse test.sys;\n{}\n",
+            one(&format!("method m = 1 {signature} errors() requires none;"))
+        ),
+    ));
+    sources
+}
+
 /// `count` structs, each holding the previous: `s0 { a: u8 }`, `s1 { a: s0 }`, …
 fn chain_of_structs(count: usize) -> String {
     let mut text = String::from("/// s\nstruct s0 { a: u8; }\n");
@@ -377,6 +399,21 @@ fn cases() -> Vec<(Code, Case)> {
         (MessageTooLarge, Case::Sources(chan(&one("method m = 1 () -> (a: vector<u8, 65536>) errors() requires none;")))),
         (TooManyHandles, Case::Sources(chan(&one("method m = 1 (a: vector<handle<any>, 65>) errors() requires none;")))),
         (TooManyHandles, Case::Sources(chan(&one("method m = 1 (a: vector<handle<any>, 64>, b: handle<any>) errors() requires none;")))),
+        // A struct with an enum or bits field has one writer (§4.2): not a parameter and a result,
+        // whatever holds it, an enum as well as a bits.
+        (MixedDirection, Case::Sources(sys(&two_ways("t", "t")))),
+        (MixedDirection, Case::Sources(sys(&two_ways("array<t, 2>", "t")))),
+        (MixedDirection, Case::Sources(sys(&two_ways("t", "array<t, 2>")))),
+        (MixedDirection, Case::Sources(sys(&two_ways("outer", "t")))),
+        (MixedDirection, Case::Sources(sys(&two_ways("t", "outer")))),
+        (MixedDirection, Case::Sources(sys(&two_ways("t", "t").replace("x: e;", "x: b;")))),
+        (MixedDirection, Case::Sources(sys(&two_ways("t", "t").replace("x: e;", "x: array<e, 2>;")))),
+        // The kernel writes `outer`, which no method names, and a program writes what is in it.
+        (MixedDirection, Case::Sources(sys(&two_ways("t", "u32")))),
+        // The kernel's struct in a channel message, as a parameter and as a result.
+        (MixedDirection, Case::Sources(message_with_the_kernels("(a: sys.t)"))),
+        (MixedDirection, Case::Sources(message_with_the_kernels("() -> (a: sys.t)"))),
+        (MixedDirection, Case::Sources(message_with_the_kernels("(a: vector<sys.t, 2>)"))),
         (UnknownAttribute, Case::Sources(sys("/// e\nenum e: u8 { @nope a = 1; }"))),
         (MisplacedAttribute, Case::Sources(sys("/// s\nstruct s { @since(1.1) a: u32; }"))),
         (MisplacedAttribute, Case::Sources(sys(&one("method m = 1 (@since(1.1) a: u64) errors() requires none;")))),
@@ -406,6 +443,35 @@ fn cases() -> Vec<(Code, Case)> {
         (AlsoOnNotDeclared, Case::Sources(sys(&one("method m = 1 () -> (@also_on(limit) b: u64) errors(fault) requires none;")))),
         (NonzeroType, Case::Sources(sys(&one("method m = 1 (@nonzero a: bool) errors(invalid_args) requires none;")))),
     ]
+}
+
+/// What [`Code::MixedDirection`] leaves alone: a struct that only the kernel or only programs
+/// write, one without an enum or bits field, and a channel's own, which programs write in both
+/// directions.
+#[test]
+fn a_struct_with_one_writer_is_accepted() {
+    let without_names = two_ways("t", "t").replace("x: e;", "x: u32;");
+    let the_kernels = message_with_the_kernels("(a: u32)");
+    let both_ways = "/// e\nenum e: u32 { a = 1; }\n/// t\nstruct t { x: e; }\n/// i\ninterface i {\n/// m\nmethod m = 1 (a: t) -> (r: t) errors() requires none;\n}";
+    for (what, sources) in [
+        ("the kernel's alone", sys(&two_ways("u32", "outer"))),
+        (
+            "the kernel's, in two results",
+            sys(&two_ways("u32", "array<t, 2>")),
+        ),
+        ("no enum and no bits", sys(&without_names)),
+        ("a used library's, in no message", the_kernels),
+        ("a channel's own", chan(both_ways)),
+    ] {
+        assert_eq!(compile_all(&sources, None), Ok(()), "{what}");
+    }
+    // A program's alone: `outer`, which holds it, would otherwise be the kernel's.
+    let programs = two_ways("outer", "u32");
+    assert_eq!(
+        compile_all(&sys(&programs), None),
+        Ok(()),
+        "a program's alone"
+    );
 }
 
 #[test]

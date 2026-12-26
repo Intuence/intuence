@@ -4,6 +4,7 @@
 //! `system.core`'s entry points and a tree of their own (ADR-0011 Amendment 2, L4 to L6).
 
 use super::{Generated, Text};
+use crate::direction;
 use crate::layout::{self, InlineKind};
 use crate::model::{
     Bits, Compilation, Enum, Interface, Library, Method, Param, Struct, Transport, Type, Version,
@@ -47,11 +48,21 @@ impl Side {
             Self::Server | Self::Library => "",
         }
     }
+
+    /// Whether the crate is for programs, which read what the kernel wrote (§4.2). The kernel's own
+    /// crate has no type for a value without a name, since the kernel writes none.
+    const fn reads_the_kernel(self) -> bool {
+        match self {
+            Self::Everything | Self::Library => true,
+            Self::Server => false,
+        }
+    }
 }
 
 struct Gen<'a> {
     comp: &'a Compilation,
     lib: &'a Library,
+    side: Side,
 }
 
 impl Gen<'_> {
@@ -77,6 +88,28 @@ impl Gen<'_> {
             Type::Struct(s) => self.path(depth, &s.library, &pascal(&s.name)),
             Type::Array(elem, count) => format!("[{}; {count}]", self.fixed(depth, elem)),
             Type::Vector(..) | Type::String(_) | Type::Handle(_) => "()".to_string(),
+        }
+    }
+
+    /// The type of a value that the kernel wrote (§4.2): as [`Self::fixed`] has it, but an enum or
+    /// a bits says whether the definition names what is there.
+    fn reported(&self, depth: usize, ty: &Type) -> String {
+        match ty {
+            Type::Enum(_) => format!("rt::Reported<{}>", self.fixed(depth, ty)),
+            Type::Bits(_) => format!("rt::ReportedBits<{}>", self.fixed(depth, ty)),
+            Type::Array(elem, count) => format!("[{}; {count}]", self.reported(depth, elem)),
+            other => self.fixed(depth, other),
+        }
+    }
+
+    /// The type of a field of `s`, a struct of this library, in its `types` module. In the kernel's
+    /// own crate every field keeps its closed type: the kernel writes only values that have a name,
+    /// and reads none of these structs.
+    fn field_ty(&self, s: &Struct, ty: &Type) -> String {
+        if self.side.reads_the_kernel() && direction::kernel_writes(self.lib, &s.name) {
+            self.reported(2, ty)
+        } else {
+            self.fixed(2, ty)
         }
     }
 
@@ -280,6 +313,18 @@ fn gen_enum(t: &mut Text, e: &Enum, is_status: bool) {
     t.blank();
 }
 
+/// What `Reported` needs of an enum. The kernel's side has none of it (`docs/spec/VIDL.md` §11).
+fn gen_named_value(t: &mut Text, e: &Enum) {
+    let (name, repr) = (enum_name(e), e.repr.rust());
+    t.open(format!("impl rt::NamedValue for {name} {{"));
+    t.line(format!("type Raw = {repr};"));
+    t.open("fn named(raw: Self::Raw, minor: u16) -> Option<Self> {");
+    t.line("Self::from_raw(raw).filter(|value| minor >= value.since_minor())");
+    t.shut("}");
+    t.shut("}");
+    t.blank();
+}
+
 fn gen_bits(t: &mut Text, b: &Bits) {
     let name = pascal(&b.name);
     let repr = b.repr.rust();
@@ -369,6 +414,22 @@ fn gen_bits(t: &mut Text, b: &Bits) {
     t.blank();
 }
 
+/// What `ReportedBits` needs of a bits. The kernel's side has none of it (`docs/spec/VIDL.md` §11).
+fn gen_named_bits(t: &mut Text, b: &Bits) {
+    let (name, repr) = (pascal(&b.name), b.repr.rust());
+    t.open(format!("impl rt::NamedBits for {name} {{"));
+    t.line(format!("type Raw = {repr};"));
+    t.open("fn split(raw: Self::Raw, minor: u16) -> (Self, Self::Raw) {");
+    t.line("let known = Self::known(minor);");
+    t.line("(Self(raw & known), raw & !known)");
+    t.shut("}");
+    t.open("fn join(self, unknown: Self::Raw) -> Self::Raw {");
+    t.line("self.0 | unknown");
+    t.shut("}");
+    t.shut("}");
+    t.blank();
+}
+
 enum Step<'s> {
     Field(&'s crate::model::Field),
     Pad(u32, u32),
@@ -396,7 +457,7 @@ fn gen_fixed_struct(g: &Gen<'_>, t: &mut Text, s: &Struct) {
     t.open(format!("pub struct {name} {{"));
     for field in &s.fields {
         field_doc(t, &field.doc);
-        t.line(format!("pub {}: {},", field.name, g.fixed(2, &field.ty)));
+        t.line(format!("pub {}: {},", field.name, g.field_ty(s, &field.ty)));
     }
     t.shut("}");
     t.blank();
@@ -418,7 +479,7 @@ fn gen_fixed_struct(g: &Gen<'_>, t: &mut Text, s: &Struct) {
         t.line(format!(
             "{}: <{} as rt::Fixed>::FILLER,",
             field.name,
-            g.fixed(2, &field.ty)
+            g.field_ty(s, &field.ty)
         ));
     }
     t.shut("};");
@@ -432,7 +493,7 @@ fn gen_fixed_struct(g: &Gen<'_>, t: &mut Text, s: &Struct) {
             Step::Field(f) => t.line(format!(
                 "let {name}: {ty} = rt::field(vidl_bytes, {at}, {minor})?;",
                 name = f.name,
-                ty = g.fixed(2, &f.ty),
+                ty = g.field_ty(s, &f.ty),
                 at = f.offset,
                 minor = Gen::minor_arg(&f.ty, &s.library, "vidl_minor"),
             )),
@@ -466,7 +527,7 @@ fn gen_sized_struct(g: &Gen<'_>, t: &mut Text, s: &Struct, lib_version: Version)
     t.open(format!("pub struct {name} {{"));
     for field in &s.fields {
         field_doc(t, &field.doc);
-        let ty = g.fixed(2, &field.ty);
+        let ty = g.field_ty(s, &field.ty);
         let ty = if is_later(field.since) {
             format!("Option<{ty}>")
         } else {
@@ -537,7 +598,7 @@ fn gen_sized_struct(g: &Gen<'_>, t: &mut Text, s: &Struct, lib_version: Version)
                 }
             }
             Step::Field(field) => {
-                let ty = g.fixed(2, &field.ty);
+                let ty = g.field_ty(s, &field.ty);
                 let minor = Gen::minor_arg(&field.ty, &s.library, "vidl_minor");
                 if is_later(field.since) {
                     let group_size = s.size_at(field.since.minor);
@@ -618,10 +679,17 @@ fn gen_types(g: &Gen<'_>) -> String {
         gen_const(g, &mut t, c);
     }
     for e in &lib.enums {
-        gen_enum(&mut t, e, e.name == "status");
+        let is_status = e.name == "status";
+        gen_enum(&mut t, e, is_status);
+        if g.side.reads_the_kernel() && !is_status {
+            gen_named_value(&mut t, e);
+        }
     }
     for b in &lib.bits {
         gen_bits(&mut t, b);
+        if g.side.reads_the_kernel() {
+            gen_named_bits(&mut t, b);
+        }
     }
     for s in &lib.structs {
         if s.sized {
@@ -1238,7 +1306,7 @@ fn client_result_ty(g: &Gen<'_>, p: &Param) -> String {
             Type::Handle(_) => format!("[rt::Handle; {count}]"),
             other => format!("[{}; {count}]", g.fixed(3, other)),
         },
-        other => g.fixed(3, other),
+        other => g.reported(3, other),
     }
 }
 
@@ -1917,17 +1985,22 @@ fn sys_client_result_value(g: &Gen<'_>, returned: &[&Param], r: &Param, checked:
         Type::Bool => finish(format!(
             "rt::decode_bool({local}).ok_or(rt::WireError::Bool)"
         )),
-        Type::Enum(e) => {
-            let path = g.path(3, &e.library, &enum_name(e));
-            finish(format!(
-                "{path}::from_raw({local}).ok_or(rt::WireError::Enum)"
-            ))
-        }
-        Type::Bits(b) => {
-            let path = g.path(3, &b.library, &pascal(&b.name));
-            finish(format!(
-                "{path}::from_bits({local}).ok_or(rt::WireError::Bits)"
-            ))
+        // What the kernel wrote is handed over even if the definition doesn't name it (§4.2).
+        Type::Enum(_) | Type::Bits(_) => {
+            let wrapper = if matches!(r.ty, Type::Enum(_)) {
+                "Reported"
+            } else {
+                "ReportedBits"
+            };
+            let value = format!(
+                "rt::{wrapper}::<{}>::of({local}, u16::MAX)",
+                g.fixed(3, &r.ty)
+            );
+            if checked {
+                value
+            } else {
+                format!("Ok::<_, rt::WireError>({value})")
+            }
         }
         Type::Int(_) => {
             if checked {
@@ -3065,7 +3138,7 @@ fn gen_channel_client_method(g: &Gen<'_>, t: &mut Text, method: &Method) {
 
 fn gen_library(comp: &Compilation, lib: &Library, side: Side, files: &mut Vec<Generated>) {
     let m = module(&lib.name);
-    let g = Gen { comp, lib };
+    let g = Gen { comp, lib, side };
     let top = side.top();
     let mut root = Text::default();
     root.line(format!(
@@ -3148,7 +3221,11 @@ fn gen_corpus_check(comp: &Compilation) -> String {
         if lib.transport != Transport::Syscall {
             continue;
         }
-        let g = Gen { comp, lib };
+        let g = Gen {
+            comp,
+            lib,
+            side: Side::Everything,
+        };
         let m = module(&lib.name);
         for interface in &lib.interfaces {
             let path = format!("vidl_generated::{m}::{}::server", interface.name);
@@ -3408,9 +3485,14 @@ fn gen_crate(
     selected: Option<&str>,
 ) -> Vec<Generated> {
     let top = side.top();
+    let mut runtime = format!("{HEADER}{}", include_str!("vidl_rt.rs.in"));
+    if side.reads_the_kernel() {
+        runtime.push('\n');
+        runtime.push_str(include_str!("vidl_rt_reported.rs.in"));
+    }
     let mut files = vec![Generated {
         path: format!("{top}vidl_rt.rs"),
-        text: format!("{HEADER}{}", include_str!("vidl_rt.rs.in")),
+        text: runtime,
     }];
     let mut root = Text::default();
     root.line("//! Generated from the VIDL definitions. `docs/spec/VIDL.md`.");
@@ -3445,7 +3527,7 @@ fn gen_crate(
 /// A used library in a library crate: its types, and none of its interfaces.
 fn gen_types_only(comp: &Compilation, lib: &Library, side: Side, files: &mut Vec<Generated>) {
     let m = module(&lib.name);
-    let g = Gen { comp, lib };
+    let g = Gen { comp, lib, side };
     let top = side.top();
     let mut root = Text::default();
     root.line(format!(

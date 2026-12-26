@@ -195,7 +195,7 @@ If the first window says under the result that your computer was probably busy o
 
 **On a slow computer, or on one that is itself a virtual machine,** three things can come from the computer and not from a fault in the system:
 
-- **"APIC timer is wrong"** in the first window: the system found its timer far too slow each time it measured it, or got no answer from it, and stopped rather than trust it.
+- **"APIC timer is wrong"** in the first window: the system measured its timer, and what it found was too far off to trust: too slow, too fast, no answer, or settings that had changed. So it stopped.
 - **`FAILED: scheduler weights`** on the last page: the system measured how fairly it shares out the processor just after the computer had paused.
 - **`NOT MEASURED:`** on the last page, with a check's name such as "scheduler weights", "wait timing" or "CPU accounting": the computer had too much else to do at the time to measure that check. That is no failure.
 

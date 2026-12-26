@@ -8,8 +8,8 @@
 - **Architecture decision:** ADR-0024 T5 to T10
 - **Source dependencies:** `intuence-keys` and `intuence-rendering`
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it. Chief Architects, an AI session: read every file of the change before its first
-  run, and each later difference before the run that tested it, 2026-12-23
+- **Code review:** no person has reviewed it. The coordinating session, an AI session: read every file of the change before its
+  first run, and each later difference before the run that tested it, 2026-12-23
 - **Licensing status:** MIT OR Apache-2.0
 - **Test evidence:** one turn on a Mac, 2026-12-23, 21:12Z to 21:21Z. 35 host tests passed, and so did the 3 examples in
   the documentation, 2 of which must not compile. All 41 planted faults were caught, each by the tests named for it

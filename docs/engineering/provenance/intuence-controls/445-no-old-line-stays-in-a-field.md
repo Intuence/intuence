@@ -7,8 +7,8 @@
 - **Architecture decision:** ADR-0024, its threats, and T9
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it. Chief Architects, an AI session: read the draft before
-  its first run, 2026-12-24
+- **Code review:** no person has reviewed it. The coordinating session, an AI session: read the
+  draft before its first run, 2026-12-24
 - **Licensing status:** unchanged
 - **Test evidence:** a run on a Mac, 2026-12-24, 16:08Z to 16:32Z. All 38 host tests passed, and so
   did the 5 examples in the documentation, and Clippy on the host and for `x86_64-unknown-none`, with

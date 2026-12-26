@@ -6,8 +6,8 @@
 - **Architecture decision:** ADR-0024 T11
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it. Chief Architects, an AI session: read every file of the change before its first
-  run, and each later difference before the run that tested it, 2026-12-23
+- **Code review:** no person has reviewed it. The coordinating session, an AI session: read every file of the change before its
+  first run, and each later difference before the run that tested it, 2026-12-23
 - **Licensing status:** unchanged
 - **Test evidence:** one turn on a Mac, 2026-12-23, 21:12Z to 21:21Z: the decoder's 12 tests passed
 - **Known external firmware/data dependencies:** none

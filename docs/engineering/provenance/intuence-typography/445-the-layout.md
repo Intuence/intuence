@@ -11,8 +11,8 @@
 - **Architecture decision:** ADR-0024 T4, T5, T8 and T9
 - **Source dependencies:** `intuence-font`. For the tests, `made-fonts` as well
 - **Toolchain requirements:** unchanged
-- **Code review:** no person has reviewed it. Chief Architects, an AI session: read the whole draft
-  before its first run, and each change after that, 2026-12-24. The Founder session, also an AI
+- **Code review:** no person has reviewed it. The coordinating session, an AI session: read the
+  whole draft before its first run, and each change after that, 2026-12-24. The Founder session, also an AI
   session: read the code, all tests and the ends of the first two runs' logs, decided the plan's new
   words for the test that failed, and asked for the test that came last
 - **Licensing status:** unchanged
@@ -34,8 +34,8 @@
 ## Narrative
 
 The layout was written from ADR-0024 and from a plan of this session, which the Chief Security
-Architect, Chief Architects and the Founder session read before any code was written. All of them are
-AI sessions. No other system's text engine was opened, neither its source nor its documents.
+Architect, the coordinating session and the Founder session read before any code was written. All of
+them are AI sessions. No other system's text engine was opened, neither its source nor its documents.
 
 **Two forms of the same rules.** `src/layout/tests/slow.rs` was written from the plan's tables, after
 the code beside it and by the same session. It keeps everything in lists and asks the stand-in's

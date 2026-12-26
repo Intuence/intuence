@@ -432,6 +432,19 @@ impl<'a> Udp<'a> {
         buf[6..8].copy_from_slice(&c.to_be_bytes());
         Some(total)
     }
+
+    /// Damages the checksum of the datagram in `buf`, as [`Udp::write`] built it, so that its receiver throws it
+    /// away: a loss that a proof injects. The low byte is turned over. Where that would leave zero, which RFC 768
+    /// reads as "no checksum", all ones are written, as [`Udp::write`] does for a computed zero (TASKS item 459).
+    pub fn damage(buf: &mut [u8]) {
+        if let Some([.., high, low]) = buf.first_chunk_mut::<UDP_HEADER>() {
+            let damaged = match u16::from_be_bytes([*high, *low]) ^ 0x00FF {
+                0 => 0xFFFF,
+                damaged => damaged,
+            };
+            [*high, *low] = damaged.to_be_bytes();
+        }
+    }
 }
 
 /// The UDP checksum over the IPv4 pseudo-header and the datagram.
@@ -916,6 +929,42 @@ mod tests {
         let mut longlen = buf;
         longlen[4..6].copy_from_slice(&0xFFFFu16.to_be_bytes());
         assert_eq!(Udp::parse(&longlen[..n], a, b), None);
+    }
+
+    /// TASKS item 459: a datagram that a proof damages is thrown away by its receiver, whatever its true checksum was.
+    /// So for each of the 65,535 values that [`Udp::write`] gives, a whole datagram is accepted before the damage and
+    /// refused after it. Only the checksum's low byte is turned over, but for 0x00FF, which that would make 0.
+    #[test]
+    fn a_damaged_datagram_is_refused_whatever_its_checksum_was() {
+        let (src, dst) = (Ipv4([0; 4]), Ipv4([255; 4]));
+        let mut given = vec![false; 0x1_0000];
+        for word in 0..=u16::MAX {
+            let mut whole = [0u8; UDP_HEADER + 2];
+            let n = Udp::write(src, dst, 68, 67, &word.to_be_bytes(), &mut whole);
+            assert_eq!(n, Some(whole.len()));
+            let checksum = u16::from_be_bytes([whole[6], whole[7]]);
+            given[usize::from(checksum)] = true;
+            let parsed = Udp::parse(&whole, src, dst);
+            assert!(parsed.is_some(), "{checksum:#06X}: refused undamaged");
+            let mut damaged = whole;
+            Udp::damage(&mut damaged);
+            let parsed = Udp::parse(&damaged, src, dst);
+            assert_eq!(parsed, None, "{checksum:#06X}: accepted damaged");
+            let left = if checksum == 0x00FF {
+                0xFFFF
+            } else {
+                checksum ^ 0x00FF
+            };
+            whole[6..8].copy_from_slice(&left.to_be_bytes());
+            assert_eq!(damaged, whole, "{checksum:#06X}: damaged otherwise");
+        }
+        // Every value but 0, which RFC 768 keeps for "no checksum", so `Udp::write` never gives it.
+        assert!(!given[0]);
+        assert_eq!(given.iter().filter(|&&once| once).count(), 65_535);
+        // Less than a header has no checksum to damage.
+        let mut short = [7u8; UDP_HEADER - 1];
+        Udp::damage(&mut short);
+        assert_eq!(short, [7; UDP_HEADER - 1]);
     }
 
     #[test]

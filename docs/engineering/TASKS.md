@@ -4977,6 +4977,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Controls.** With the step taken out of `ci.yml` the test is red and names `typed keys`. With one name taken out of the list, `boot-test` refuses before its first boot.
     - **Not held:** that a boot passes, which is the boot's own; and the scenarios of the other boot commands, such as `boot-panic`. `boot-matrix` says in its own output which machines CI leaves out.
     - **Done when** a run of `main` with the step is green, and that job's log says "typed keys: passed". Until then no record says that GitHub has shown the typed boot.
+459. **The network card's check fails about once in 65,536 starts, because the message that it damages is not always damaged (low; CLAUDE.md §72; owner items 440 and 615; TASKS items 288 and 291). Numbered by the coordinating session on 2026-12-25 at the Founder session's word; lane B, due before Alpha 2's file is built.**
+    - **Why:** the check damages the checksum of its first DHCP DISCOVER, so that the server throws it away and the kernel has to send it again. It turned over the checksum's low byte. If the true checksum is 0x00FF, that leaves 0, and in UDP 0 means "no checksum" (RFC 768). The server then accepts the message, "0 retransmitted" stands in the check's line, and the check fails, since it asks for exactly 1.
+    - **It gives a wrong "failed", never a wrong "passed".** It can happen in about 1 start in 65,536, by the DISCOVER's random transaction ID. The TFTP request is damaged in the same way, and none of the 16,384 ports that it can come from gives that checksum. The published Alpha 1 has the fault too.
+    - **Most likely seen once,** in a start of the package on GitHub's Windows computer on 2026-12-25, in run 51859123801, job 160329712555. Its log doesn't hold the start's transaction ID, so it is not proven that this start had that value.
+    - **What changes:** one function in `net.rs` damages the datagram, and both places use it. It does what was done before for every true checksum but 0x00FF, for which it writes all ones. The check goes on asking for exactly 1 message sent again.
+    - **Done when** a host test takes a whole datagram for each of the 65,535 checksums that the kernel can write, and each is accepted undamaged and refused damaged; and the old line, planted, fails that test at 0x00FF.
+    - **Built on 2026-12-26.** No person has reviewed it.
 
 ## Waiting on the owner
 

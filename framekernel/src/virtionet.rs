@@ -984,7 +984,7 @@ fn transmit_dhcp(our_mac: Mac, dhcp: &[u8], damage: bool, kind: Dhcp) -> bool {
     };
     if damage {
         // A deliberately corrupted UDP checksum: the server must discard the datagram.
-        udp[7] ^= 0xFF;
+        net::Udp::damage(&mut udp);
     }
     let mut ip = [0u8; 680];
     let Some(ipn) =
@@ -1293,7 +1293,7 @@ fn send_udp(
     };
     if damage {
         // A deliberately corrupted UDP checksum: the receiver must discard the datagram.
-        udp[7] ^= 0xFF;
+        net::Udp::damage(&mut udp);
     }
     let mut ip = [0u8; net::IPV4_HEADER + net::UDP_HEADER + 600];
     let Some(ipn) =

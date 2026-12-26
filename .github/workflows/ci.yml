@@ -273,6 +273,8 @@ jobs:
         env:
           INTUENCE_BOOT_TEST_ONLY: program
         run: cargo --locked xtask boot-test
+      # The boot that types the secure attention key into the running kernel (TASKS item 458).
+      - run: cargo --locked xtask boot-typed-keys
       # A failed boot's evidence (TASKS item 165): its serial log, the last screen boot-test read,
       # the QEMU command line and the line it failed on, under target/xtask/failed-boots, one
       # directory a boot. Only when a step failed: a job whose boots all pass uploads nothing. The
@@ -567,7 +569,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.documents != 'true' && needs.changes.outputs.site != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -587,12 +589,13 @@ jobs:
         run: bash .github/ci/install-rust.sh
       # Its own limit, inside the job's, so that a run too long for the runner fails this step,
       # which `continue-on-error` keeps from failing the job, and the steps after it still run.
-      # 80 minutes, and the job's limit 90 (TASKS item 333): the step's is 1.25 times the longest
-      # of ten measured runs, 63 minutes 49 seconds, rounded up to 5 minutes, and the job's is the
-      # step's plus 10.
+      # 95 minutes, and the job's limit 105, for a time (TASKS item 456): the step's is 1.25 times
+      # the longest run seen by 2026-12-25, 72 minutes 36 seconds, rounded up to 5 minutes, and the
+      # job's is the step's plus 10. That is TASKS item 333's rule, which gave 80 and 90 before.
+      # They aren't raised a second time: item 456 makes the step shorter.
       - name: Measure what the host tests cover
         continue-on-error: true
-        timeout-minutes: 80
+        timeout-minutes: 95
         run: cargo --locked xtask coverage
       - name: The figures
         if: ${{ !cancelled() }}

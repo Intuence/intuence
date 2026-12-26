@@ -5,9 +5,10 @@
 //!
 //! - records QEMU's whole command line and its own process number (H2);
 //! - gives QEMU a monitor on a Unix socket in the tool's temporary folder in place of `-monitor
-//!   none`, never a TCP port (H1);
+//!   none`, never a TCP port (H1), and beside it the second control line, on a socket of its own, if
+//!   this start holds a key down (`events`);
 //! - makes the one change its group asks for: a device taken away, another processor, less
-//!   memory, another screen, a disk of the tool's, no window, or a made-up version;
+//!   memory, another screen, a disk of the tool's, no keyboard, no window, or a made-up version;
 //! - never lets QEMU fill the screen: a command line that asks for `full-screen=on` gets
 //!   `-display none`, whatever its settings say, so no start of this tool fills the screen;
 //! - and becomes the real QEMU, keeping its process number, so the number it recorded is QEMU's.
@@ -27,8 +28,8 @@ use crate::{Error, Result, error};
 pub const NAME: &str = "qemu-system-x86_64";
 /// The settings' file, beside the stand-in.
 pub const SETTINGS: &str = "alpha-qa-stand-in.txt";
-/// How many lines its settings have: real, socket, command-line, pid, change and hidden.
-const SETTINGS_LINES: usize = 6;
+/// How many lines its settings have: real, socket, events, command-line, pid, change and hidden.
+const SETTINGS_LINES: usize = 7;
 
 /// The one change a group makes to QEMU's command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub enum Change {
     Screen(u32, u32),
     /// Gives the NVMe drive this file.
     Disk(PathBuf),
+    /// Takes the keyboard's controller away, `i8042=off` (K19).
+    NoKeyboard,
     /// Answers `--version` with this version.
     Version(String),
 }
@@ -61,6 +64,7 @@ impl Change {
             Self::Memory(mib) => format!("memory {mib}"),
             Self::Screen(w, h) => format!("screen {w} {h}"),
             Self::Disk(path) => format!("disk {}", path.display()),
+            Self::NoKeyboard => "no-keyboard".to_owned(),
             Self::Version(v) => format!("version {v}"),
         }
     }
@@ -84,6 +88,7 @@ impl Change {
                 Self::Screen(number(w)?, number(h)?)
             }
             ("disk", path) if !path.is_empty() => Self::Disk(PathBuf::from(path)),
+            ("no-keyboard", "") => Self::NoKeyboard,
             ("version", v) if !v.is_empty() => Self::Version(v.to_owned()),
             _ => return error(format!("stand-in: no change {line:?}")),
         })
@@ -97,6 +102,8 @@ pub struct Settings {
     pub real: PathBuf,
     /// The monitor's socket.
     pub socket: PathBuf,
+    /// The second control line's, for a start that needs one (`events`).
+    pub events: Option<PathBuf>,
     /// Where QEMU's command line is recorded, an argument a line.
     pub command_line: PathBuf,
     /// Where QEMU's process number is recorded.
@@ -113,9 +120,10 @@ impl Settings {
     #[must_use]
     pub fn to_text(&self) -> String {
         format!(
-            "real={}\nsocket={}\ncommand-line={}\npid={}\nchange={}\nhidden={}\n",
+            "real={}\nsocket={}\nevents={}\ncommand-line={}\npid={}\nchange={}\nhidden={}\n",
             self.real.display(),
             self.socket.display(),
+            self.events.as_deref().unwrap_or(Path::new("")).display(),
             self.command_line.display(),
             self.pid.display(),
             self.change.to_line(),
@@ -133,6 +141,10 @@ impl Settings {
         Ok(Self {
             real: PathBuf::from(value("real")?),
             socket: PathBuf::from(value("socket")?),
+            events: match value("events")? {
+                "" => None,
+                path => Some(PathBuf::from(path)),
+            },
             command_line: PathBuf::from(value("command-line")?),
             pid: PathBuf::from(value("pid")?),
             change: Change::from_line(value("change")?)?,
@@ -280,6 +292,22 @@ pub fn rewrite(args: &[String], socket: &Path, change: &Change) -> Result<Vec<St
                 + 1;
             out[at] = with_option(&out[at], "file=", &path.display().to_string());
         }
+        Change::NoKeyboard => {
+            let missing = || Error("stand-in: no -machine".into());
+            let at = value_of(&out, "-machine").ok_or_else(missing)?;
+            let machine = out.get(at).ok_or_else(missing)?;
+            // Without a keyboard to take away, a start would show nothing that an ordinary one does
+            // not. Alpha 1's start file has none.
+            out[at] = match option(machine, "i8042=").as_deref() {
+                None => format!("{machine},i8042=off"),
+                Some("on") => with_option(machine, "i8042=", "off"),
+                Some(other) => {
+                    return error(format!(
+                        "stand-in: the machine has i8042={other} already: no keyboard to take away"
+                    ));
+                }
+            };
+        }
     }
     Ok(out)
 }
@@ -293,10 +321,17 @@ pub fn full_screen(args: &[String]) -> bool {
 }
 
 /// QEMU's command line as the stand-in gives it to the real QEMU: the monitor on its socket, the
-/// change made, and no window if the settings say so or if the start file asked for a full
-/// screen. A full screen never passes.
+/// second control line on its own if the settings name one, the change made, and no window if the
+/// settings say so or if the start file asked for a full screen. A full screen never passes.
 pub fn final_args(args: &[String], settings: &Settings) -> Result<Vec<String>> {
     let mut out = rewrite(args, &settings.socket, &settings.change)?;
+    if let Some(events) = &settings.events {
+        if out.iter().any(|arg| arg == "-qmp") {
+            return error("stand-in: QEMU's command line has a second control line already");
+        }
+        out.push("-qmp".to_owned());
+        out.push(format!("unix:{},server=on,wait=off", events.display()));
+    }
     if settings.hidden || full_screen(&out) {
         out = hidden(out)?;
     }
@@ -448,6 +483,7 @@ mod tests {
         let settings = Settings {
             real: PathBuf::from("/q/qemu"),
             socket: PathBuf::from("/t/m.sock"),
+            events: None,
             command_line: PathBuf::from("/t/c.txt"),
             pid: PathBuf::from("/t/p.txt"),
             change: Change::Nothing,
@@ -460,6 +496,20 @@ mod tests {
         // Without a full screen and not hidden, its window stays as asked.
         let out = final_args(&line(QEMU), &settings).unwrap();
         assert!(out.contains(&"cocoa,show-cursor=on".to_owned()));
+        // Without a socket for it there is no second control line, and with one it's on that socket alone.
+        assert!(!out.contains(&"-qmp".to_owned()));
+        let settings = Settings {
+            events: Some("/t/e.sock".into()),
+            ..settings
+        };
+        let more = final_args(&line(QEMU), &settings).unwrap();
+        assert_eq!(more[..out.len()], out);
+        assert_eq!(
+            more[out.len()..],
+            ["-qmp", "unix:/t/e.sock,server=on,wait=off"]
+        );
+        let twice = line(&format!("{QEMU} -qmp none"));
+        assert!(final_args(&twice, &settings).is_err());
     }
 
     #[test]
@@ -503,23 +553,55 @@ mod tests {
     }
 
     #[test]
+    fn takes_the_keyboard_away_only_where_there_is_one() {
+        let made = |machine: &str| {
+            let given = line(&QEMU.replace("-machine q35", machine));
+            rewrite(&given, Path::new("/t/m.sock"), &Change::NoKeyboard)
+        };
+        // With QEMU's own choice, which is a keyboard, and with one that was asked for.
+        for (machine, without) in [
+            ("-machine q35", "-machine q35,i8042=off"),
+            (
+                "-machine q35,accel=kvm,kernel-irqchip=split",
+                "-machine q35,accel=kvm,kernel-irqchip=split,i8042=off",
+            ),
+            (
+                "-machine q35,i8042=on,accel=kvm",
+                "-machine q35,i8042=off,accel=kvm",
+            ),
+        ] {
+            let out = made(machine).unwrap().join(" ");
+            assert!(out.starts_with(&format!("{without} -cpu max ")), "{out}");
+        }
+        // Alpha 1's start file, and a machine that is not named at all.
+        let refused = made("-machine q35,i8042=off").unwrap_err();
+        assert!(refused.0.contains("no keyboard to take away"), "{refused}");
+        assert!(made("-M q35").unwrap_err().0.contains("no -machine"));
+    }
+
+    #[test]
     fn settings_read_back() {
-        let settings = Settings {
+        let mut settings = Settings {
             real: "/opt/q/bin/qemu-system-x86_64".into(),
             socket: "/t/m.sock".into(),
+            events: None,
             command_line: "/t/command-line.txt".into(),
             pid: "/t/qemu.pid".into(),
             change: Change::Screen(800, 600),
             hidden: true,
         };
-        assert_eq!(Settings::parse(&settings.to_text()).unwrap(), settings);
-        assert_eq!(settings.to_text().lines().count(), SETTINGS_LINES);
+        for events in [None, Some("/t/e.sock".into())] {
+            settings.events = events;
+            assert_eq!(Settings::parse(&settings.to_text()).unwrap(), settings);
+            assert_eq!(settings.to_text().lines().count(), SETTINGS_LINES);
+        }
         for change in [
             Change::Nothing,
             Change::Without("nvme,".into()),
             Change::Cpu("Westmere".into()),
             Change::Memory(64),
             Change::Disk("/t/b.img".into()),
+            Change::NoKeyboard,
             Change::Version("8.2.2".into()),
         ] {
             assert_eq!(Change::from_line(&change.to_line()).unwrap(), change);
@@ -552,6 +634,7 @@ mod tests {
         let settings = Settings {
             real: me.clone(),
             socket: folder.join("m.sock"),
+            events: None,
             command_line: folder.join("c.txt"),
             pid: folder.join("p.txt"),
             change: Change::Nothing,

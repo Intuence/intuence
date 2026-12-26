@@ -347,8 +347,8 @@ fn a_matrix_and_an_environment_are_held() {
             "          INTUENCE_BOOT_TEST_ONLY: program\n",
         ),
         (
-            "        timeout-minutes: 80\n",
-            "        timeout-minutes: 8\n",
+            "        timeout-minutes: 95\n",
+            "        timeout-minutes: 9\n",
         ),
         ("          path: processor\n", "          path: .\n"),
         ("          merge-multiple: true\n", "          run-id: 1\n"),

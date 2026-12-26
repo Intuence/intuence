@@ -110,6 +110,13 @@ pub(crate) fn reads(name: &str) -> bool {
     VARIABLES.contains(&name)
 }
 
+/// Whether `name`, a key of `ci.yml`, is the filter's variable ([`ONLY`]), capitals or not. Like [`reads`], it hands
+/// no name out. The merge rule's test of the boots asks it (TASKS item 458).
+#[cfg(test)]
+pub(crate) fn is_the_filter(name: &str) -> bool {
+    name.eq_ignore_ascii_case(ONLY)
+}
+
 /// The processors' layout QEMU builds ([`crate::machine`] describes each).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Topology {

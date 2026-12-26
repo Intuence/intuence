@@ -1,0 +1,9 @@
+# What QEMU 11.2.0 answered to three keys, for alpha-qa (TASKS item 425): its monitor on a Unix socket, on a Mac,
+# read on 2026-12-24. Each command, and below it the answer up to its prompt. "^[" stands for the escape
+# code, and "^M" for the end of the line. It took all three. No refusal was among the kept answers.
+sendkey a 1
+s^[[K^[[Dse^[[K^[[D^[[Dsen^[[K^[[D^[[D^[[Dsend^[[K^[[D^[[D^[[D^[[Dsendk^[[K^[[D^[[D^[[D^[[D^[[Dsendke^[[K^[[D^[[D^[[D^[[D^[[D^[[Dsendkey^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey ^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey a^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey a ^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey a 1^[[K^M
+sendkey shift-b
+s^[[K^[[Dse^[[K^[[D^[[Dsen^[[K^[[D^[[D^[[Dsend^[[K^[[D^[[D^[[D^[[Dsendk^[[K^[[D^[[D^[[D^[[D^[[Dsendke^[[K^[[D^[[D^[[D^[[D^[[D^[[Dsendkey^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey ^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey s^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey sh^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey shi^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey shif^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey shift^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey shift-^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey shift-b^[[K^M
+sendkey c 3000
+s^[[K^[[Dse^[[K^[[D^[[Dsen^[[K^[[D^[[D^[[Dsend^[[K^[[D^[[D^[[D^[[Dsendk^[[K^[[D^[[D^[[D^[[D^[[Dsendke^[[K^[[D^[[D^[[D^[[D^[[D^[[Dsendkey^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey ^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey c^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey c ^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey c 3^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey c 30^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey c 300^[[K^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[D^[[Dsendkey c 3000^[[K^M

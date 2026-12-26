@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::host_checks::{self, Personal};
+use crate::keys::Sent;
 use crate::leftover;
 use crate::letters::{Letters, Screen};
 use crate::options::{Group, Options, Run, USAGE};
@@ -20,6 +21,8 @@ use crate::start::{self, Answer, Ending, Hold, HoldFrom, Plan, Seen, Unpacked};
 use crate::start_file::Unsure;
 use crate::status::{self, End, Shown, Statuses};
 use crate::system::{self, Reach};
+use crate::typed_search::{Look, Word};
+use crate::typed_start::{self, Gave, KEPT, LINES, Made, One, Page, Stop, Typed, WayOut, Words};
 use crate::{Error, PRODUCT, Result, error};
 
 /// The letters built in: the glyphs the pages use.
@@ -155,6 +158,9 @@ fn list(out: &mut dyn Write) -> Result<()> {
             }
             Group::FullScreen => {
                 "a start that fills a Mac's screen (item 473), with QEMU's window replaced by none"
+            }
+            Group::Typing => {
+                "J9's second Esc, and J10 after the two ways out that the package has itself"
             }
             Group::Faults => {
                 "E6, E7, E11, and the last page's other cases, on a package built with a plant"
@@ -365,6 +371,9 @@ fn describe_plan(plan: &Plan) -> String {
     if let Some(answer) = &plan.answer {
         words += &format!(", in a terminal of its own, answering {answer:?}");
     }
+    if let Some(typed) = &plan.typed {
+        words += &format!(", with {} key(s) for its typing program", typed.keys());
+    }
     words
 }
 
@@ -450,6 +459,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
             Group::Long => long_group(&mut cx)?,
             Group::Timer => timer_group(&mut cx)?,
             Group::FullScreen => full_screen_group(&mut cx)?,
+            Group::Typing => typing_group(&mut cx)?,
             Group::Faults => faults_group(&mut cx)?,
             Group::Compare => compare_group(&mut cx)?,
         }
@@ -1492,6 +1502,159 @@ fn long_group(cx: &mut Context<'_>) -> Result<()> {
                 .unwrap_or_else(|| "it did not change, and the record did not grow".to_owned())
         ),
     )
+}
+
+/// The row of J9 that this tool times.
+const J9: &str = "J9, a second Esc right after the first";
+/// J9's start among J10's rows.
+const J9_START: &str = "J9's three Esc";
+
+/// J9 and J10 (TASKS item 425). First comes a start in which nobody types. If the program can't be reached
+/// there, no other start is made, and every row is not run with the reason.
+fn typing_group(cx: &mut Context<'_>) -> Result<()> {
+    let at = cx.unpacked("typing-nobody")?;
+    let (mut words, there) = Words::of(Look::at(&at.folder));
+    if !there.is_empty() {
+        cx.note(&format!(
+            "not typed, since the package has a part of them: words {there:?} of the list"
+        ))?;
+    }
+    let (nobody, _) = start_and_type(cx, &at, Typed::quiet(LINES), "typing-nobody")?;
+    words.after(record_bytes(&at));
+    if let Some(stop) = &nobody.stop {
+        let why = format!("a start in which nobody types came no further: {stop}");
+        cx.add(J9, Outcome::NotRun, why.clone())?;
+        for way_out in WayOut::ALL {
+            let test = format!("J10, {}", way_out.name());
+            cx.add(&test, Outcome::NotRun, why.clone())?;
+        }
+        return cx.add("J10", Outcome::NotRun, why);
+    }
+
+    let mut rows = Vec::new();
+    for way_out in WayOut::ALL {
+        let (outcome, seen) = if way_out.is_the_packages_own() {
+            let label = format!("typing-{}", way_out.name().replace(' ', "-"));
+            let typed = |word: &Word| Typed::word(LINES, word, way_out);
+            // In one way out the word is made up for the start, as QA's list says.
+            let made_up = way_out == WayOut::Window;
+            let first = word_start(cx, &mut words, &label, way_out, made_up, typed)?;
+            typed_start::j10(first.one, || {
+                let label = format!("{label}-again");
+                Ok(word_start(cx, &mut words, &label, way_out, false, typed)?.one)
+            })?
+        } else {
+            let why = "it needs a file built for it (K4, K5)";
+            (Outcome::NotRun, why.to_owned())
+        };
+        cx.add(&format!("J10, {}", way_out.name()), outcome, seen)?;
+        rows.push((way_out.name(), outcome));
+    }
+
+    let typed = |word: &Word| Typed::second_esc(LINES, word);
+    let mut j9 = |cx: &mut Context<'_>, label: &str| {
+        word_start(cx, &mut words, label, WayOut::Esc, false, typed)
+    };
+    let first = j9(cx, "typing-second-esc")?;
+    let (outcome, seen) = typed_start::second_esc(&first.sent, first.stop.as_ref());
+    cx.add(J9, outcome, seen)?;
+    let (outcome, seen) =
+        typed_start::j10(first.one, || Ok(j9(cx, "typing-second-esc-again")?.one))?;
+    cx.add(&format!("J10, {J9_START}"), outcome, seen)?;
+    rows.push((J9_START, outcome));
+
+    let (outcome, seen) = typed_start::whole(&rows);
+    cx.add("J10", outcome, seen)
+}
+
+/// What the results need of one start in which a word was typed.
+struct WordStart {
+    sent: Vec<Sent>,
+    stop: Option<Stop>,
+    one: std::result::Result<One, String>,
+}
+
+/// Unpacks the package into a new folder, starts it, and types a word there as `typed` says: the next one of
+/// the list, or one that is `made_up`.
+fn word_start(
+    cx: &mut Context<'_>,
+    words: &mut Words,
+    label: &str,
+    way_out: WayOut,
+    made_up: bool,
+    typed: impl FnOnce(&Word) -> Result<Typed>,
+) -> Result<WordStart> {
+    let at = cx.unpacked(label)?;
+    let package = Look::at(&at.folder);
+    let word = if made_up {
+        words.made_up(&mut std::fs::File::open("/dev/urandom")?)?
+    } else {
+        words.of_the_list()?
+    };
+    let (gave, seen) = start_and_type(cx, &at, typed(&word)?, label)?;
+    words.after(record_bytes(&at));
+    let page = match gave.page_with_the_word() {
+        None => None,
+        Some(_) => {
+            let file = page_file(&at, label, 2);
+            Some(if made_up {
+                Page::ToRead(file.file_name().unwrap_or_default().display().to_string())
+            } else {
+                Page::Hash(system::sha256(&file)?)
+            })
+        }
+    };
+    let made = Made {
+        package,
+        options: typed_plan(None).options,
+        way_out,
+    };
+    Ok(WordStart {
+        sent: gave.typist.sent().to_vec(),
+        stop: gave.stop.clone(),
+        one: gave.judged(word, page, KEPT, made, seen.printed),
+    })
+}
+
+/// A start in which this tool types: with QEMU's window kept off the screen, since a start without a window
+/// ends at its last page.
+fn typed_plan(typed: Option<Typed>) -> Plan {
+    Plan {
+        limit: Duration::from_secs(360),
+        typed,
+        ..Plan::off_screen()
+    }
+}
+
+/// Starts the package in `at` and types there. The key log and each page that stood are kept beside the
+/// package's folder. **Both show what was typed,** so nothing of them goes into the results.
+fn start_and_type(
+    cx: &mut Context<'_>,
+    at: &Unpacked,
+    typed: Typed,
+    label: &str,
+) -> Result<(Gave, Seen)> {
+    let mut seen = cx.start(at, &typed_plan(Some(typed)), label)?;
+    let gave = seen
+        .typed
+        .take()
+        .ok_or_else(|| Error("a typed start gave no steps".into()))?;
+    let log = at.top.join(format!("keys-{label}.txt"));
+    gave.typist.write_log(&log, &at.folder)?;
+    for (number, page) in (1..).zip(&gave.pages) {
+        std::fs::write(page_file(at, label, number), page.to_ppm())?;
+    }
+    Ok((gave, seen))
+}
+
+/// Where the page of this number is kept, counted from 1 in the order in which they stood.
+fn page_file(at: &Unpacked, label: &str, number: usize) -> PathBuf {
+    at.top.join(format!("page-{label}-{number}.ppm"))
+}
+
+/// The record in the package's folder, byte for byte, or nothing.
+fn record_bytes(at: &Unpacked) -> Vec<u8> {
+    std::fs::read(at.folder.join("intuence-log.txt")).unwrap_or_default()
 }
 
 fn faults_group(cx: &mut Context<'_>) -> Result<()> {

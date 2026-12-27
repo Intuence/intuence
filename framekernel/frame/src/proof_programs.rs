@@ -20,6 +20,11 @@ pub const SCRIPT: u64 = 0x54_0000;
 /// Where a launched program keeps the RDI its first thread started with: its start record's
 /// address (ADR-0005 P6).
 pub const ENTRY_RDI: u64 = DATA + 0x600;
+/// The bits of RFLAGS that [`flags`] and [`iret`] ask for and report: IF (bit 9) and the I/O
+/// privilege level (bits 12 and 13).
+const FLAGS_ASKED: u32 = 0x3200;
+/// What those bits are for every program, whatever it asks for: IF set and level 0.
+pub const FLAGS_KEPT: u64 = 0x200;
 
 global_asm!(
     r#"
@@ -508,6 +513,82 @@ ipc_step_start:
     jmp .Lstep_exit
 ipc_step_end:
 
+    // Runs INT1 (the byte F1), which raises #DB by itself, with RFLAGS.TF clear (TASKS item 439).
+    .globl ipc_int1_start
+    .globl ipc_int1_end
+ipc_int1_start:
+    .byte 0xF1
+    mov edi, 1
+    mov eax, {DEBUG_REPORT}
+    syscall
+    xor edi, edi
+.Lint1_exit:
+    mov eax, {THREAD_EXIT}
+    syscall
+    jmp .Lint1_exit
+ipc_int1_end:
+
+    // Asks `popfq` for RFLAGS.IF clear and I/O privilege level 3, and reports what both are after
+    // it. Then it runs `cli`, which must fault (TASKS item 439).
+    .globl ipc_flags_start
+    .globl ipc_flags_end
+ipc_flags_start:
+    pushfq
+    pop rax
+    btr eax, 9
+    or eax, 0x3000
+    push rax
+    popfq
+    pushfq
+    pop rdi
+    and edi, {FLAGS_ASKED}
+    mov eax, {DEBUG_REPORT}
+    syscall
+    cli
+    mov edi, 1
+    mov eax, {DEBUG_REPORT}
+    syscall
+    xor edi, edi
+.Lflags_exit:
+    mov eax, {THREAD_EXIT}
+    syscall
+    jmp .Lflags_exit
+ipc_flags_end:
+
+    // Asks `iretq` for the same two, returning to `.Liret_back` on the same stack, reports what
+    // both are after it, and exits (TASKS item 439). An `int3` stands behind the `iretq`, as behind
+    // every other one of the framework's (ADR-0017, Z10).
+    .globl ipc_iret_start
+    .globl ipc_iret_end
+ipc_iret_start:
+    mov rdx, rsp
+    mov ecx, ss
+    push rcx
+    push rdx
+    pushfq
+    pop rax
+    btr eax, 9
+    or eax, 0x3000
+    push rax
+    mov ecx, cs
+    push rcx
+    lea rax, [rip + .Liret_back]
+    push rax
+    iretq
+    int3
+.Liret_back:
+    pushfq
+    pop rdi
+    and edi, {FLAGS_ASKED}
+    mov eax, {DEBUG_REPORT}
+    syscall
+    xor edi, edi
+.Liret_exit:
+    mov eax, {THREAD_EXIT}
+    syscall
+    jmp .Liret_exit
+ipc_iret_end:
+
     // Sets RFLAGS.TF with `popfq` and runs `syscall` next (TASKS item 305). A `popfq` that sets
     // TF traps after the instruction that follows it, so SYSCALL runs with TF set, and the trap
     // it leaves pending may be taken in ring 0 at the system-call entry, which the kernel must
@@ -549,6 +630,7 @@ ipc_entry_step_end:
     NOT_SUPPORTED = const Error::NotSupported.raw(),
     STACK_TOP = const STACK + PAGE,
     SPIN = const 30_000_000u32,
+    FLAGS_ASKED = const FLAGS_ASKED,
 );
 
 // SAFETY: these symbols are defined by the `global_asm!` above, in the kernel's read-only
@@ -575,6 +657,12 @@ unsafe extern "C" {
     static ipc_sidt_end: u8;
     static ipc_step_start: u8;
     static ipc_step_end: u8;
+    static ipc_int1_start: u8;
+    static ipc_int1_end: u8;
+    static ipc_flags_start: u8;
+    static ipc_flags_end: u8;
+    static ipc_iret_start: u8;
+    static ipc_iret_end: u8;
     static ipc_entry_step_start: u8;
     static ipc_entry_step_end: u8;
 }
@@ -640,6 +728,22 @@ pub fn sidt() -> &'static [u8] {
 /// Sets RFLAGS.TF, so that the next instruction traps to #DB.
 pub fn step() -> &'static [u8] {
     between(&raw const ipc_step_start, &raw const ipc_step_end)
+}
+
+/// Runs INT1, which raises #DB by itself.
+pub fn int1() -> &'static [u8] {
+    between(&raw const ipc_int1_start, &raw const ipc_int1_end)
+}
+
+/// Asks `popfq` for interrupts off and I/O privilege level 3, reports both, then runs `cli`,
+/// which must fault.
+pub fn flags() -> &'static [u8] {
+    between(&raw const ipc_flags_start, &raw const ipc_flags_end)
+}
+
+/// Asks `iretq` for the same two, reports both, and exits.
+pub fn iret() -> &'static [u8] {
+    between(&raw const ipc_iret_start, &raw const ipc_iret_end)
 }
 
 /// Sets RFLAGS.TF and runs `syscall` next, then the instruction after the call, which traps to #DB

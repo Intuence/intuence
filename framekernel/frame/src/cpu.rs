@@ -41,7 +41,8 @@ use crate::trap::Switch;
 pub const IST_STACK_SIZE: usize = 16 * 1024;
 /// IST slot used for #DB: a debug exception can be taken with no usable kernel stack (a pending
 /// one is delivered on the first instruction of `syscall_entry`, still on the user's, and
-/// [`dispatch`] resumes it there: [`resume_entry_step`]).
+/// [`dispatch`] resumes it there: [`resume_entry_step`]). One from ring 3 stays on this stack only
+/// until its stub has moved the frame to the thread's own kernel stack ([`debug_stub`]).
 const DEBUG_IST: u8 = 4;
 /// The word of the TSS image where IST4 begins: byte 60 (`descriptors::tss_image` fills
 /// IST1-IST3 from byte 36).
@@ -552,12 +553,18 @@ fn init_cpu_local(tss: u64, index: CpuIndex) {
     init_syscall();
 }
 
+/// CR4.PVI: `cli` and `sti` at CPL 3 change a virtual interrupt flag. With it clear they raise #GP
+/// there, as the kernel leaves the I/O privilege level at 0.
+const CR4_PVI: u64 = 1 << 1;
 /// CR4.MCE: a machine check raises #MC, instead of shutting the processor down.
 const CR4_MCE: u64 = 1 << 6;
 /// CR4.PCE: `rdpmc` at CPL 3.
 const CR4_PCE: u64 = 1 << 8;
 /// CR4.FSGSBASE: `rdgsbase`, `wrgsbase` and their FS forms at CPL 3.
 const CR4_FSGSBASE: u64 = 1 << 16;
+/// The bits of CR4 that [`init_cpu_state`] clears on every processor, and that
+/// [`cpu_state_holds`] finds clear.
+const CR4_CLEARED: u64 = CR4_PVI | CR4_PCE | CR4_FSGSBASE;
 /// CR0.NE: x87 errors raise #MF (with it clear, the processor waits for an external FERR#
 /// nothing wired up to it delivers, and the instruction hangs).
 const CR0_NE: u64 = 1 << 5;
@@ -574,11 +581,12 @@ fn has_sysenter() -> bool {
 /// Puts this processor's control state where the kernel's rules need it, whatever the firmware
 /// or INIT left there: machine checks raise #MC, ring 3 cannot use `rdpmc` or the FS/GS base
 /// instructions (the second is what lets [`init_cpu_local`] trust GS's base) or `sysenter`
-/// (the one way into the kernel is `syscall`), and no debug breakpoint is armed. Together
-/// with `enable_simd`'s CR0.NE, [`record_cpu_state`] checks all of it.
+/// (the one way into the kernel is `syscall`), `cli` and `sti` fault there, and no debug
+/// breakpoint is armed. Together with `enable_simd`'s CR0.NE, [`record_cpu_state`] checks all of
+/// it.
 fn init_cpu_state() {
     // SAFETY: CPL 0, interrupts off (`load_tables`' contract). Setting MCE only makes machine
-    // checks raise #MC, whose gate `init` installed; clearing FSGSBASE and PCE only takes
+    // checks raise #MC, whose gate `init` installed; clearing FSGSBASE, PCE and PVI only takes
     // instructions away from CPL 3.
     unsafe {
         asm!(
@@ -587,7 +595,7 @@ fn init_cpu_state() {
             "and {t}, {clear}",
             "mov cr4, {t}",
             set = in(reg) CR4_MCE,
-            clear = in(reg) !(CR4_FSGSBASE | CR4_PCE),
+            clear = in(reg) !CR4_CLEARED,
             t = out(reg) _,
             options(nostack),
         );
@@ -637,7 +645,7 @@ fn cpu_state_holds() -> bool {
         0
     };
     cr4 & CR4_MCE != 0
-        && cr4 & (CR4_FSGSBASE | CR4_PCE) == 0
+        && cr4 & CR4_CLEARED == 0
         && read_cr0() & CR0_NE != 0
         && read_dr7() & 0xFF == 0
         && sysenter_cs == 0
@@ -827,10 +835,11 @@ const fn ist_of(vector: u64) -> u8 {
     }
 }
 
-/// Checks that an entry from ring 3 at frame `here`, through a vector with no IST stack, landed
-/// in the running context's own stack (TASKS item 77, I2), and counts it. The source is the table
-/// of contexts: the home of its `current` slot, read lock-free with interrupts off, as the trap
-/// entry runs, and written only by this processor's switches. Never this processor's
+/// Checks that an entry from ring 3 at frame `here` landed in the running context's own stack
+/// (TASKS item 77, I2), and counts it: through a vector with no IST stack, whose frame the
+/// processor puts there, or #DB, whose stub does ([`debug_stub`]; TASKS item 439). The source is
+/// the table of contexts: the home of its `current` slot, read lock-free with interrupts off, as
+/// the trap entry runs, and written only by this processor's switches. Never this processor's
 /// kernel-stack record or TSS.RSP0, which [`name_kernel_stack`] wrote from the same table: a
 /// wrong record would land the entry on the wrong stack and pass a check against itself (the
 /// coordinating session's addition (c)). A system call enters here too: `syscall_entry` builds
@@ -1083,6 +1092,18 @@ fn running_on(address: u64) -> bool {
     slot.is_some() && slot == crate::stack::slot_holding(stack_pointer())
 }
 
+/// Whether the running thread stands on its own kernel stack: the stack pointer is in the slot of
+/// its home, which this processor's table of contexts holds (`Contexts::running_home`). `false`
+/// for a boot or idle flow, whose home is in no slot. For the count of the ends of programs'
+/// threads (TASKS item 439). `off` keeps the thread on this processor, so that the table and the
+/// stack pointer are of one moment.
+pub fn on_own_stack(off: crate::trap::InterruptsOff<'_>) -> bool {
+    CONTEXTS
+        .this(this_cpu(off.here()))
+        .and_then(Contexts::running_home)
+        .is_some_and(running_on)
+}
+
 /// What the trap entry resumes after a scheduler upcall: `next`, the frame the scheduler
 /// answered for the interrupted context at `here` (`Contexts::switch`). Unless they are the same,
 /// `next` must be a frame this processor saved, and the context at `here` leaves `here` as its
@@ -1253,12 +1274,20 @@ pub fn interrupt_stack_tops(cpu: CpuIndex) -> Option<[u64; 4]> {
     Some([ist(9), ist(11), ist(13), ist(TSS_IST4_WORD)])
 }
 
-/// The frame of the last user-mode #DB, for the boot proof that it arrives on its own stack.
+/// Where [`debug_stub`] stood when it last found a #DB from ring 3, for the boot proof that one
+/// arrives on its own stack; 0 for none since [`forget_debug_frame`]. The stub writes it
+/// RIP-relative, on whichever processor took the exception.
 static DEBUG_FRAME: AtomicU64 = AtomicU64::new(0);
 
-/// Where the last #DB in user mode saved its frame.
+/// Where the stack pointer was, on arrival, for the last #DB from ring 3: 0 if none came since
+/// [`forget_debug_frame`]. The frame has left that stack by the time Rust code runs for it.
 pub fn last_debug_frame() -> u64 {
     DEBUG_FRAME.load(Ordering::SeqCst)
+}
+
+/// Forgets the last #DB from ring 3, so that [`last_debug_frame`] speaks of a later one alone.
+pub fn forget_debug_frame() {
+    DEBUG_FRAME.store(0, Ordering::SeqCst);
 }
 
 /// Single-step traps taken at `syscall_entry` and resumed there ([`resume_entry_step`]), on every
@@ -1459,6 +1488,7 @@ extern "sysv64" fn dispatch(frame: &mut ExceptionFrame) -> u64 {
     // The frame to resume: this one, unless the scheduler switches to another thread.
     let here = ptr::from_mut(frame).addr() as u64;
     // An entry from ring 3 must have landed on the running context's own stack (TASKS item 77).
+    // #DB's is checked below, where a program's fault is taken: its gate names a stack of its own.
     if frame.cs & 3 == 3 && ist_of(frame.vector) == 0 {
         check_landing(Switch::new().interrupts_off(), here, frame.vector);
     }
@@ -1617,16 +1647,16 @@ extern "sysv64" fn dispatch(frame: &mut ExceptionFrame) -> u64 {
     // be another process's.
     if frame.vector < 32 && !matches!(frame.vector, 8 | 18) && frame.cs & 3 == 3 {
         let address = if frame.vector == 14 { read_cr2() } else { 0 };
-        // #DB is the one vector here with a stack of its own, which takes no interrupts.
-        let on_exception_stack = frame.vector == 1;
-        if on_exception_stack {
-            DEBUG_FRAME.store(here, Ordering::SeqCst);
+        // #DB is the one vector here whose gate names a stack of its own. Its stub has moved the
+        // frame to the thread's own by now (`debug_stub`), so its landing is checked as any
+        // other's, and from here on it is a fault like the rest (TASKS item 439).
+        if frame.vector == 1 {
+            check_landing(Switch::new().interrupts_off(), here, frame.vector);
         }
         let Some(hooks) = hooks else {
             halt();
         };
-        return match (hooks.user_fault)(frame.vector, frame.error_code, address, on_exception_stack)
-        {
+        return match (hooks.user_fault)(frame.vector, frame.error_code, address) {
             crate::trap::UserFault::Resume => here,
             crate::trap::UserFault::ThreadExit => resume(
                 Switch::new().here(),
@@ -3332,7 +3362,8 @@ extern "sysv64" fn probe_recover() {
 }
 
 /// The common entry of every vector: swaps the kernel's GS base in if the processor came
-/// from ring 3 (the CS it pushed, at [rsp + 24]), then joins [`exception_saved`].
+/// from ring 3 (the CS it pushed, at [rsp + 24]), then joins [`exception_saved`]. Only a #DB from
+/// ring 3 does not come here: [`debug_stub`] does the same for it, and moves its frame.
 ///
 /// A program controls its own GS, so nothing here trusts GS until the swap, and `dispatch`
 /// reads no CPU-local data for an NMI: an NMI that lands in the two instructions around
@@ -3488,32 +3519,101 @@ extern "sysv64" fn spurious_stub() {
     );
 }
 
+/// The debug exception's vector: [`debug_stub`]'s place in [`STUBS`].
+const DEBUG_VECTOR: u64 = 1;
+
+/// Entry stub of #DB, whose gate names an interrupt stack of its own ([`DEBUG_IST`]). For one from
+/// ring 3 it moves the processor's frame to the running thread's own kernel stack, which is empty
+/// then, stands there, and joins [`exception_saved`] behind its `swapgs`: so the program's fault is
+/// taken where every other one is, and interrupts can be on for the thread's end (TASKS item 439).
+/// From ring 0 it goes to [`exception_common`], as every other vector's stub does, on the
+/// interrupt stack.
+///
+/// - **What stays on the interrupt stack:** the frame, and one register of the program's that this
+///   borrows, as an eighth word. The seven words are copied as data: no flag the program chose is
+///   loaded.
+/// - **No string move.** The direction flag is still the program's here: `cld` comes in
+///   [`exception_saved`].
+/// - **The order of the last read.** The borrowed register is read back from the interrupt stack
+///   when this already stands on the thread's own. Only after that does nothing read the interrupt
+///   stack again. Nothing can write over it before: interrupts and RFLAGS.TF are off, as the gate
+///   cleared them, no breakpoint is armed ([`init_cpu_state`]), and an NMI or a machine check has a
+///   stack of its own.
+/// - **The alignment.** The processor aligned the interrupt stack and not this one. The record at
+///   `gs:[16]` is the top of the thread's slot in the stack region ([`name_kernel_stack`],
+///   `stack::slot_top`), so a multiple of the slot's size over a 2 MiB-aligned base: 16-byte
+///   aligned. Seven words below it, [`exception_saved`]'s fifteen registers reach a 16-byte
+///   boundary at its `call`, as they do for [`syscall_entry`], which pushes seven words there too.
+/// - **Shadow stacks,** which the kernel does not use yet: with them, this move also has to give
+///   back the token of the interrupt stack's shadow stack (Intel SDM Vol. 3A, order 325384-093US,
+///   §7.14.5).
+///
+/// `lfence` as in [`exception_common`], on the way from ring 3; the way from ring 0 meets that one.
+///
+/// Whoever changes this stub runs the control by hand of TASKS item 439 again.
+#[unsafe(naked)]
+extern "sysv64" fn debug_stub() {
+    naked_asm!(
+        "push 0",
+        "push {vector}",
+        // The vector is at RSP, then the error code, RIP, CS, RFLAGS, RSP and SS.
+        "test byte ptr [rsp + 24], 3",
+        "jz 2f",
+        "swapgs",
+        "lfence",
+        "mov qword ptr [rip + {arrived}], rsp",
+        // The eighth word: each of the seven is one word further up from here on.
+        "push rax",
+        "mov rax, rsp",
+        "mov rsp, gs:[16]",
+        "push qword ptr [rax + 56]",
+        "push qword ptr [rax + 48]",
+        "push qword ptr [rax + 40]",
+        "push qword ptr [rax + 32]",
+        "push qword ptr [rax + 24]",
+        "push qword ptr [rax + 16]",
+        "push qword ptr [rax + 8]",
+        "mov rax, qword ptr [rax]",
+        "jmp {saved}",
+        "2:",
+        "jmp {common}",
+        vector = const DEBUG_VECTOR,
+        arrived = sym DEBUG_FRAME,
+        saved = sym exception_saved,
+        common = sym exception_common,
+    );
+}
+
 /// One entry stub per vector: push a dummy error code where the processor pushes none, push
-/// the vector, and join [`exception_common`].
+/// the vector, and join [`exception_common`]. The one named between the two lists is written out
+/// apart, and has its place in the table there.
 macro_rules! stubs {
-    ($($name:ident $vector:literal),* $(,)?) => {
-        $(
-            #[unsafe(naked)]
-            extern "sysv64" fn $name() {
-                naked_asm!(
-                    ".if {has_error} == 0",
-                    "push 0",
-                    ".endif",
-                    "push {vector}",
-                    "jmp {common}",
-                    has_error = const d::has_error_code($vector) as u8,
-                    vector = const $vector,
-                    common = sym exception_common,
-                );
-            }
-        )*
+    ($($name:ident $vector:literal),*; $apart:ident; $($later:ident $after:literal),* $(,)?) => {
+        $(stubs!(@one $name $vector);)*
+        $(stubs!(@one $later $after);)*
         /// The 32 exception stubs, indexed by vector.
-        static STUBS: [extern "sysv64" fn(); 32] = [$($name),*];
+        static STUBS: [extern "sysv64" fn(); 32] = [$($name,)* $apart, $($later),*];
+    };
+    (@one $name:ident $vector:literal) => {
+        #[unsafe(naked)]
+        extern "sysv64" fn $name() {
+            naked_asm!(
+                ".if {has_error} == 0",
+                "push 0",
+                ".endif",
+                "push {vector}",
+                "jmp {common}",
+                has_error = const d::has_error_code($vector) as u8,
+                vector = const $vector,
+                common = sym exception_common,
+            );
+        }
     };
 }
 
 stubs! {
-    stub_0 0, stub_1 1, stub_2 2, stub_3 3, stub_4 4, stub_5 5, stub_6 6, stub_7 7,
+    stub_0 0; debug_stub;
+    stub_2 2, stub_3 3, stub_4 4, stub_5 5, stub_6 6, stub_7 7,
     stub_8 8, stub_9 9, stub_10 10, stub_11 11, stub_12 12, stub_13 13, stub_14 14, stub_15 15,
     stub_16 16, stub_17 17, stub_18 18, stub_19 19, stub_20 20, stub_21 21, stub_22 22, stub_23 23,
     stub_24 24, stub_25 25, stub_26 26, stub_27 27, stub_28 28, stub_29 29, stub_30 30, stub_31 31,

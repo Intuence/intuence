@@ -5,10 +5,12 @@
 //! It reads every Rust file under `framekernel/`, test code included, with xtask's lexer, and
 //! takes the template strings of every `asm!`, `naked_asm!` and `global_asm!`, whatever its
 //! delimiter, in order. It reads them as the assembler does, as `asmflags` and `mnemonics` do: it
-//! decodes each string's escapes first, splits it at line breaks and `;`, takes each label apart
-//! from the instruction after it, and lowercases the instructions. An argument it cannot read
-//! (`concat!`, a macro's fragment, an escape it does not know) is refused, never put aside (the
-//! review of TASKS item 272, its first finding). It holds:
+//! decodes each string's escapes first, leaves out each line's comment, splits it at line breaks and
+//! `;`, takes each label apart from the instruction after it, and lowercases the instructions. An
+//! argument it cannot read (`concat!`, a macro's fragment, an escape it does not know, a block
+//! comment) is refused, never put aside (the review of TASKS item 272, its first finding). So is a
+//! line that holds one of the gate's words otherwise than as its first, since the rules below go by
+//! the first word of a line ([`hidden_word`]; TASKS item 439). It holds:
 //!
 //! 1. **One return to ring 3.** IRETQ appears in one block only, `cpu.rs`'s trap exit, and that
 //!    block ends with [`EXIT`] exactly: the word's test, the ring's and the vector's before the
@@ -17,6 +19,10 @@
 //!    SYSEXIT, the other IRETs, the far returns, FRED's ERETU and ERETS, the VM entries) and into
 //!    a wait (MONITOR, MWAIT, MONITORX, MWAITX, TPAUSE, UMWAIT): when one is built, this gate
 //!    must hold it too (condition G; the review's second finding).
+//!
+//!    One IRETQ more is allowed, exactly where [`PROGRAM`] says (TASKS item 439). It is no way out
+//!    of the kernel: it stands in a program of the boot proof, whose bytes the image holds as data
+//!    in a section that is not executable, and what runs is the program's own copy, in ring 3.
 //! 2. **A VERW before every HLT,** in one of [`HALTS`]: interrupts off, the word's test, the VERW,
 //!    and an STI, if any, right before its HLT (condition D); or the start-up page's park loop,
 //!    whose VERW runs whatever the word says (condition G).
@@ -28,7 +34,8 @@
 //! 5. **No `preserves_flags`** on a block with a VERW: VERW writes ZF (decision item 110).
 //!
 //! What it cannot see: that the word is decided as the amendment says (`speculation.rs`'s host
-//! tests hold that), or that VERW clears anything (no run can show it).
+//! tests hold that), that VERW clears anything (no run can show it), or an instruction given as
+//! bytes.
 
 use crate::lex::{self, Kind, Token};
 use crate::{Result, collect_files, repo_root};
@@ -95,6 +102,23 @@ const RELOAD: [&str; 6] = [
 ];
 /// What the far return's selector must be bound to, without spaces.
 const RELOAD_CODE: &str = "code=in(reg)u64::from(KERNEL_CODE)";
+/// The file of the boot proof's ring-3 programs.
+const PROGRAMS: &str = "framekernel/frame/src/proof_programs.rs";
+/// The first and the last line of the block that holds those programs. The section's flags are "a"
+/// alone, so nothing in it is executable: the kernel only reads those bytes, to copy them.
+const PROGRAMS_SECTION: [&str; 2] = [
+    ".pushsection .rodata.ipc_programs,\"a\",@progbits",
+    ".popsection",
+];
+/// The only directive that may stand between the two, whatever follows it, and the only other line
+/// that may begin with one. So nothing changes the section, and the only instruction that is given
+/// as a byte there is INT1: the assembler does not take its name.
+const PROGRAMS_DIRECTIVE: &str = ".globl";
+const PROGRAMS_BYTE: &str = ".byte 0xf1";
+/// The labels of the one program that may have an IRETQ, one alone and between the two, with an
+/// INT3 behind it as behind the trap exit's (ADR-0017, Z10). It asks IRETQ for flags that ring 3
+/// may not change, and reports what it got.
+const PROGRAM: [&str; 2] = ["ipc_iret_start:", "ipc_iret_end:"];
 /// Instructions that would be another way out to ring 3, or another way to idle. The guidance's
 /// list of idle instructions names HLT, MWAIT and an I/O C-state; MONITORX and MWAITX (AMD's),
 /// and TPAUSE and UMWAIT (Intel's), wait as well.
@@ -103,6 +127,8 @@ const FORBIDDEN: [&str; 28] = [
     "iretw", "retf", "retfq", "retfw", "lret", "lretq", "lretl", "lretw", "eretu", "erets",
     "monitor", "mwait", "monitorx", "mwaitx", "tpause", "umwait", "vmrun", "vmlaunch", "vmresume",
 ];
+/// The other instructions that the rules go by.
+const WORDS: [&str; 4] = ["iretq", "hlt", "sti", "verw"];
 
 pub(crate) fn gate() -> Result {
     let root = repo_root();
@@ -188,12 +214,31 @@ fn is_label(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$'))
 }
 
-/// A template's text, its escapes decoded, as statements: split at line breaks and `;`, each
-/// label apart from what follows it, spaces made single, and lowercased, as the assembler reads
-/// mnemonics in any case.
+/// A line without its comment, from `//` or `#` on. With a quote in front of either, it may be part
+/// of a string and no comment: the line stays whole then, so that nothing is lost.
+fn without_comment(line: &str) -> &str {
+    let end = [line.find("//"), line.find('#')]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(line.len());
+    let code = &line[..end];
+    if code.contains(['"', '\'']) {
+        line
+    } else {
+        code
+    }
+}
+
+/// A template's text, its escapes decoded, as statements: each line without its comment, split at
+/// `;`, each label apart from what follows it, spaces made single, and lowercased, as the assembler
+/// reads mnemonics in any case.
 fn statements(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for piece in text.split(['\n', ';']) {
+    for piece in text
+        .split(['\n', '\r'])
+        .flat_map(|line| without_comment(line).split(';'))
+    {
         let mut rest = piece.trim();
         while let Some((label, after)) = rest.split_once(':')
             && is_label(label.trim())
@@ -251,6 +296,9 @@ fn blocks(rel: &str, source: &str) -> (Vec<Block>, Vec<String>) {
                         _ => lex::unescape(one.text),
                     };
                     match text {
+                        Some(text) if text.contains("/*") => problems.push(format!(
+                            "{rel}:{line}: a template with a block comment, which the gate cannot read past"
+                        )),
                         Some(text) => lines.extend(statements(&text)),
                         None => problems.push(format!(
                             "{rel}:{line}: a template with an escape the gate cannot read: \"{}\"",
@@ -295,10 +343,20 @@ fn blocks(rel: &str, source: &str) -> (Vec<Block>, Vec<String>) {
 
 /// The mnemonic of an instruction, or `None` for a label or a directive.
 fn mnemonic(line: &str) -> Option<&str> {
-    if line.ends_with(':') || line.starts_with('.') {
-        return None;
-    }
-    line.split_whitespace().next()
+    line.split_whitespace()
+        .next()
+        .filter(|word| !word.ends_with(':') && !word.starts_with('.'))
+}
+
+/// The first of the gate's words, [`WORDS`] and [`FORBIDDEN`], that stands in `line` otherwise than
+/// as its first word. The rules go by that one, so they would not see it: behind a prefix, for
+/// example. A word here is a run of letters, digits and underscores.
+fn hidden_word(line: &str) -> Option<&str> {
+    let ours = |word: &str| WORDS.contains(&word) || FORBIDDEN.contains(&word);
+    let first = line.split_whitespace().next().filter(|word| ours(word));
+    line[first.map_or(0, str::len)..]
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .find(|word| ours(word))
 }
 
 /// Whether the block binds `operand` to `value` (`selector = sym VERW_SELECTOR`).
@@ -316,9 +374,19 @@ fn check(sources: &[(String, String)]) -> Vec<String> {
     for (rel, source) in sources {
         let (found, unread) = blocks(rel, source);
         problems.extend(unread);
+        // `is_program` looks at one block. Its two labels may stand once each in the whole file.
+        let labels_once = PROGRAM.iter().all(|label| {
+            let lines = found.iter().flat_map(|block| &block.lines);
+            lines.filter(|line| line == label).count() == 1
+        });
         for block in found {
             let at = format!("{}:{}", block.rel, block.line);
             for (i, line) in block.lines.iter().enumerate() {
+                if let Some(word) = hidden_word(line) {
+                    problems.push(format!(
+                        "{at}: `{line}`: `{word}` stands otherwise than as its line's first word, where the gate cannot hold it"
+                    ));
+                }
                 if let Some(m) = mnemonic(line)
                     && FORBIDDEN.contains(&m)
                 {
@@ -360,13 +428,15 @@ fn check(sources: &[(String, String)]) -> Vec<String> {
                     "{at}: the block's test must read `tsa = sym TSA_VERW`"
                 ));
             }
-            check_exit(&block, &at, &mut exits, &mut problems);
+            if !(labels_once && is_program(&block)) {
+                check_exit(&block, &at, &mut exits, &mut problems);
+            }
             check_halts(&block, &at, &mut parks, &mut problems);
         }
     }
     if exits != 1 {
         problems.push(format!(
-            "{CPU}: the trap exit must be the one block with IRETQ, ending as ADR-0017 Amendment 3 allows; {exits} such blocks were found"
+            "{CPU}: the trap exit must be the kernel's one block with IRETQ, ending as ADR-0017 Amendment 3 allows; {exits} such blocks were found"
         ));
     }
     if reloads > 1 {
@@ -399,6 +469,45 @@ fn is_reload(block: &Block, i: usize) -> bool {
             .any(|a| a.split_whitespace().collect::<String>() == RELOAD_CODE)
 }
 
+/// Whether `block` holds the boot proof's programs, and its one IRETQ is the one that rule 1 allows
+/// there: the whole block in the section that is not executable, and the IRETQ in its program, with
+/// an INT3 right behind it.
+fn is_program(block: &Block) -> bool {
+    let [first, between @ .., last] = block.lines.as_slice() else {
+        return false;
+    };
+    // Each line is INT1's byte, or begins with a label, the one directive, or an instruction, which
+    // is letters and digits. A template's operand as a label is none of them: a directive could
+    // stand behind it.
+    let in_section = between.iter().all(|line| {
+        let word = line.split_whitespace().next().unwrap_or("");
+        word.strip_suffix(':').is_some_and(is_label)
+            || word == PROGRAMS_DIRECTIVE
+            || line == PROGRAMS_BYTE
+            || word.chars().all(|c| c.is_ascii_alphanumeric())
+    });
+    let only = |wanted: &dyn Fn(&str) -> bool| {
+        let mut found = between.iter().enumerate().filter(|(_, line)| wanted(line));
+        match (found.next(), found.next()) {
+            (Some((i, _)), None) => Some(i),
+            _ => None,
+        }
+    };
+    let (Some(start), Some(iretq), Some(end)) = (
+        only(&|line| line == PROGRAM[0]),
+        only(&|line| mnemonic(line) == Some("iretq")),
+        only(&|line| line == PROGRAM[1]),
+    ) else {
+        return false;
+    };
+    block.rel == PROGRAMS
+        && [first.as_str(), last.as_str()] == PROGRAMS_SECTION
+        && in_section
+        && start < iretq
+        && iretq < end
+        && between[iretq + 1] == "int3"
+}
+
 /// Rule 1, for one block.
 fn check_exit(block: &Block, at: &str, exits: &mut usize, problems: &mut Vec<String>) {
     if !block.lines.iter().any(|l| mnemonic(l) == Some("iretq")) {
@@ -419,7 +528,8 @@ fn check_exit(block: &Block, at: &str, exits: &mut usize, problems: &mut Vec<Str
         .count();
     if block.rel != CPU || !ends || !restored || iretqs != 3 {
         problems.push(format!(
-            "{at}: an IRETQ must be in {CPU}'s trap exit, which must end, after `pop rax`, with exactly {tail:?} (condition E)"
+            "{at}: an IRETQ must be in {CPU}'s trap exit, which must end, after `pop rax`, with exactly {tail:?} (condition E); or the only one in {PROGRAMS}, between {PROGRAM:?}, each there once, with `int3` right behind it, in a block from {:?} to {:?} with no directive between but `{PROGRAMS_DIRECTIVE}` and `{PROGRAMS_BYTE}` (TASKS item 439)",
+            PROGRAMS_SECTION[0], PROGRAMS_SECTION[1]
         ));
     } else {
         *exits += 1;
@@ -534,7 +644,7 @@ global_asm!(
     #[test]
     fn assembly_written_another_way_is_read_as_the_assembler_reads_it() {
         // The review's four forms: an escape that hides a line break, a label before the HLT,
-        // capitals, and another delimiter.
+        // capitals, and another delimiter. The others are named beside them.
         for (other, part) in [
             (
                 r#"fn f() { unsafe { asm!("sti\n hlt") } }"#,
@@ -545,6 +655,11 @@ global_asm!(
                 "a HLT must follow",
             ),
             (r#"fn f() { unsafe { asm!("HLT") } }"#, "a HLT must follow"),
+            // A comment behind an instruction, with a colon at its end.
+            (
+                r#"fn f() { unsafe { asm!("hlt // idle:") } }"#,
+                "a HLT must follow",
+            ),
             (
                 r#"fn f() { unsafe { asm!{"iretq"} } }"#,
                 "an IRETQ must be in",
@@ -553,6 +668,29 @@ global_asm!(
                 r#"fn f() { unsafe { asm!["Sti", "x: Hlt"] } }"#,
                 "a HLT must follow",
             ),
+            // A label or a semicolon before it.
+            (
+                r#"fn f() { unsafe { asm!("again: iretq") } }"#,
+                "an IRETQ must be in",
+            ),
+            (
+                r#"fn f() { unsafe { asm!("nop; iretq") } }"#,
+                "an IRETQ must be in",
+            ),
+            // A comment right behind it, with either sign.
+            (
+                r#"fn f() { unsafe { asm!("iretq//x") } }"#,
+                "an IRETQ must be in",
+            ),
+            (
+                r#"fn f() { unsafe { asm!("iretq#x") } }"#,
+                "an IRETQ must be in",
+            ),
+            // A comment that a carriage return ends, before it.
+            (
+                r#"fn f() { unsafe { asm!("nop // x\r iretq") } }"#,
+                "an IRETQ must be in",
+            ),
         ] {
             fails(EXIT_GOOD, PARK_GOOD, other, part);
         }
@@ -560,6 +698,47 @@ global_asm!(
             statements("1: 2:hlt ; mov rax, qword ptr fs:[0]\n {x:e}: nop"),
             ["1:", "2:", "hlt", "mov rax, qword ptr fs:[0]", "{x:e}: nop"]
         );
+        // A comment goes to the line's end, whatever it holds.
+        assert_eq!(
+            statements("cli # a; hlt\n// iretq\r.ascii \"#\"; nop"),
+            ["cli", ".ascii \"#\"", "nop"]
+        );
+    }
+
+    #[test]
+    fn a_word_of_the_gates_that_is_not_its_lines_first_is_refused() {
+        // Behind a prefix, in small and in capital letters; behind a label that the gate does not
+        // read as one; and with a suffix or a macro's argument at its end.
+        for line in [
+            "data16 iretq",
+            "DATA16 IRETQ",
+            "rex.w sysretq",
+            "rep hlt",
+            "cs sti",
+            "data16 verw ax",
+            "{x}: hlt",
+            "iretq.d32",
+            "sysretq.d32",
+            r"iret\\a",
+        ] {
+            let other = format!("fn f() {{ unsafe {{ asm!(\"{line}\") }} }}");
+            fails(
+                EXIT_GOOD,
+                PARK_GOOD,
+                &other,
+                "stands otherwise than as its line's first word",
+            );
+        }
+        // Not in a comment, and not as a part of another word.
+        for line in [
+            "nop // no iretq, hlt",
+            "nop # no sti",
+            "call hlt_loop",
+            "jmp ipc_iret_start",
+        ] {
+            let other = format!("fn f() {{ unsafe {{ asm!(\"{line}\") }} }}");
+            assert_eq!(run(EXIT_GOOD, PARK_GOOD, &other), Vec::<String>::new());
+        }
     }
 
     #[test]
@@ -618,12 +797,193 @@ global_asm!(
         );
     }
 
+    /// The block of the boot proof's programs, cut short.
+    const PROGRAMS_GOOD: &str = r##"
+global_asm!(
+    r#"
+    .pushsection .rodata.ipc_programs,"a",@progbits
+    .globl ipc_int1_start
+ipc_int1_start:
+    .byte 0xF1
+ipc_int1_end:
+
+    // Asks `iretq` for other flags than a program has.
+ipc_iret_start:
+    lea rax, [rip + .Liret_back]
+    push rax
+    iretq
+    int3
+.Liret_back:
+    syscall
+ipc_iret_end:
+    nop
+    .popsection
+"#,
+    FLAGS_ASKED = const FLAGS_ASKED,
+);
+"##;
+
+    /// What the gate says with `programs` as the file `rel`, beside a good trap exit and park loop.
+    fn with_programs(rel: &str, programs: &str) -> Vec<String> {
+        check(&[
+            (CPU.to_string(), EXIT_GOOD.to_string()),
+            (SMP.to_string(), PARK_GOOD.to_string()),
+            (rel.to_string(), programs.to_string()),
+        ])
+    }
+
+    /// [`PROGRAMS_GOOD`] with `to` in place of `from`, which it must hold once.
+    fn programs_with(from: &str, to: &str) -> String {
+        assert_eq!(PROGRAMS_GOOD.matches(from).count(), 1, "{from:?}");
+        PROGRAMS_GOOD.replacen(from, to, 1)
+    }
+
+    #[test]
+    fn one_program_of_the_boot_proof_may_have_an_iretq() {
+        assert_eq!(with_programs(PROGRAMS, PROGRAMS_GOOD), Vec::<String>::new());
+        let refused = |what: &str, rel: &str, programs: &str| {
+            let problems = with_programs(rel, programs);
+            assert!(
+                !problems.is_empty() && problems.iter().all(|p| p.contains("an IRETQ must be in")),
+                "{what}: {problems:#?}"
+            );
+        };
+        refused("another file", "framekernel/src/other.rs", PROGRAMS_GOOD);
+        refused(
+            "the same block twice",
+            PROGRAMS,
+            &format!("{PROGRAMS_GOOD}{PROGRAMS_GOOD}"),
+        );
+        for label in PROGRAM {
+            refused(
+                "a label once more in the file",
+                PROGRAMS,
+                &format!("{PROGRAMS_GOOD}global_asm!(\"{label}\");"),
+            );
+        }
+        for (what, from, to) in [
+            (
+                "behind the two labels",
+                "    iretq\n    int3\n.Liret_back:\n    syscall\nipc_iret_end:\n",
+                ".Liret_back:\n    syscall\nipc_iret_end:\n    iretq\n    int3\n",
+            ),
+            (
+                "before the two labels",
+                "ipc_iret_start:\n    lea rax, [rip + .Liret_back]\n    push rax\n    iretq\n    int3\n",
+                "    iretq\n    int3\nipc_iret_start:\n    lea rax, [rip + .Liret_back]\n    push rax\n",
+            ),
+            ("no INT3", "    int3\n", ""),
+            (
+                "an INT3, but not right behind it",
+                "    int3\n",
+                "    nop\n    int3\n",
+            ),
+            ("a second one outside", "    nop\n", "    iretq\n"),
+            (
+                "a second one inside",
+                "    iretq\n",
+                "    iretq\n    iretq\n",
+            ),
+            (
+                "a second one before a comment",
+                "    syscall\n",
+                "    iretq // again:\n",
+            ),
+            (
+                "an executable section",
+                "\"a\",@progbits",
+                "\"ax\",@progbits",
+            ),
+            (
+                "no section",
+                "    .pushsection .rodata.ipc_programs,\"a\",@progbits\n",
+                "",
+            ),
+            ("a section left open", "    .popsection\n", ""),
+            (
+                "the kernel's code in between",
+                "    push rax\n",
+                "    push rax\n    .text\n",
+            ),
+            (
+                "another section in between",
+                "    push rax\n",
+                "    push rax\n    .section .text.other,\"ax\",@progbits\n",
+            ),
+            (
+                "the section left in between",
+                "    push rax\n",
+                "    push rax\n    .popsection\n",
+            ),
+            (
+                "a section behind a semicolon",
+                "    push rax\n",
+                "    push rax; .text\n",
+            ),
+            (
+                "a section before a comment",
+                "    push rax\n",
+                "    push rax\n    .text // again:\n",
+            ),
+            (
+                "a section behind an operand as a label",
+                "    push rax\n",
+                "    push rax\n    {x}: .text\n",
+            ),
+            (
+                "an instruction as bytes",
+                "    syscall\n",
+                "    .byte 0x0F, 0x05\n",
+            ),
+            (
+                "bytes behind INT1's",
+                "    .byte 0xF1\n",
+                "    .byte 0xF1, 0x0F, 0x05\n",
+            ),
+            ("no first label", "ipc_iret_start:\n", ""),
+            ("no second label", "ipc_iret_end:\n", ""),
+        ] {
+            refused(what, PROGRAMS, &programs_with(from, to));
+        }
+        // Another way out in the program's place.
+        let problems = with_programs(PROGRAMS, &programs_with("    syscall\n", "    iretd\n"));
+        assert!(
+            problems.len() == 1 && problems[0].contains("another way out to ring 3"),
+            "{problems:#?}"
+        );
+        // Beside a good program, a second IRETQ in `cpu.rs` outside the trap exit.
+        for second in ["iretq", "IRETQ"] {
+            let cpu = format!("{EXIT_GOOD}fn f() {{ unsafe {{ asm!(\"{second}\") }} }}");
+            let problems = check(&[
+                (CPU.to_string(), cpu),
+                (SMP.to_string(), PARK_GOOD.to_string()),
+                (PROGRAMS.to_string(), PROGRAMS_GOOD.to_string()),
+            ]);
+            assert!(
+                problems.len() == 1 && problems[0].contains("an IRETQ must be in"),
+                "{second}: {problems:#?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_kernel_as_it_stands_passes() {
+        if let Err(problems) = gate() {
+            panic!("{problems}");
+        }
+        // The exception is in use: it names the program that the proof has.
+        let text = std::fs::read_to_string(repo_root().join(PROGRAMS)).expect("the programs");
+        let (found, _) = blocks(PROGRAMS, &text);
+        assert_eq!(found.iter().filter(|block| is_program(block)).count(), 1);
+    }
+
     #[test]
     fn a_template_the_gate_cannot_read_is_refused() {
         for other in [
             r#"fn f() { unsafe { asm!(concat!("h", "lt")) } }"#,
             r#"macro_rules! m { ($t:expr) => { unsafe { core::arch::asm!($t) } } }"#,
             r#"fn f() { unsafe { asm!("nop", "\q") } }"#,
+            r#"fn f() { unsafe { asm!("/* idle */ hlt") } }"#,
         ] {
             let problems = run(EXIT_GOOD, PARK_GOOD, other);
             assert!(

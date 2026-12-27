@@ -28,7 +28,7 @@
 
 use alloc::vec::Vec;
 use core::fmt::Write;
-use core::sync::atomic::Ordering;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::paging::{Access, PAGE};
 use intuence_abi::limits::{DEADLINE_INFINITE, MAX_MESSAGE_BYTES};
@@ -47,8 +47,8 @@ use crate::handles::{GENERATION_BITS, Need};
 use crate::ipc::{self, Object};
 use crate::launch::{self, Given};
 use crate::process::{
-    BOOT_PROOF_PRINCIPAL, Ending, Limits, MemoryLimits, ObjectLimits, Placement, Process,
-    ThreadObject,
+    self, BOOT_PROOF_PRINCIPAL, Ending, Ends, Limits, MemoryLimits, ObjectLimits, Placement,
+    Process, ThreadObject,
 };
 use crate::runqueue::QueueError;
 use crate::{memory, sched, syscall, time};
@@ -506,10 +506,19 @@ const LIMITS: Limits = Limits {
     threads: 2,
 };
 
-/// Waits for `process`'s last thread to end.
+/// The processes [`await_end`] saw end since boot: each had at least one thread, whose end the
+/// kernel must have looked at (`process::ends`; TASKS item 439).
+static SEEN_TO_END: AtomicU64 = AtomicU64::new(0);
+
+/// Waits for `process`'s last thread to end. The cases of [`prove`] wait once for each process,
+/// so [`SEEN_TO_END`] counts none of theirs twice.
 fn await_end(process: &Process, tsc_hz: u64, seconds: u64) -> bool {
     sched::yield_until(|| process.ending().is_some(), tsc_hz, seconds);
-    process.ending().is_some()
+    let ended = process.ending().is_some();
+    if ended {
+        SEEN_TO_END.fetch_add(1, Ordering::Relaxed);
+    }
+    ended
 }
 
 /// Waits until `thread`, the thread of `process` started on `cpu`, is blocked in `wait_one`, at
@@ -2370,6 +2379,7 @@ fn abi_and_entry(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     // 2026-11-28, case 1): the frame is judged against the boot processor's own debug stack.
     // Judging it against the debug stack of whichever processor took the #DB would test every
     // processor's IST, a better test and a candidate of its own.
+    cpu::forget_debug_frame();
     let Some(process) = start_program_placed(
         com1,
         bsp,
@@ -2381,20 +2391,9 @@ fn abi_and_entry(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         return false;
     };
     let ended = await_end(&process, tsc_hz, 5);
-    let (low, high) = cpu::bsp_debug_stack();
-    let frame = cpu::last_debug_frame();
-    let on_its_stack = (low..high).contains(&frame);
-    let right = ended
-        && process.reports().is_empty()
-        && on_its_stack
-        && matches!(
-            process.ending(),
-            Some(Ending::Faulted {
-                vector: 1,
-                error: 0,
-                address: 0
-            })
-        );
+    let on_its_stack = arrived_on_debug_stack();
+    let right =
+        ended && process.reports().is_empty() && on_its_stack && ended_by_debug_exception(&process);
     ok &= right;
     let _ = writeln!(
         com1,
@@ -2422,16 +2421,7 @@ fn abi_and_entry(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     };
     let ended = await_end(&process, tsc_hz, 5);
     let steps = cpu::entry_steps().wrapping_sub(steps_before);
-    let went_on = ended
-        && process.reports() == [1]
-        && matches!(
-            process.ending(),
-            Some(Ending::Faulted {
-                vector: 1,
-                error: 0,
-                address: 0
-            })
-        );
+    let went_on = ended && process.reports() == [1] && ended_by_debug_exception(&process);
     let right = went_on && steps <= 1;
     ok &= right;
     let _ = writeln!(
@@ -2440,6 +2430,109 @@ fn abi_and_entry(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         if right { "" } else { ": ipc failed" }
     );
     ok
+}
+
+/// Whether `process` ended by #DB from ring 3.
+fn ended_by_debug_exception(process: &Process) -> bool {
+    matches!(
+        process.ending(),
+        Some(Ending::Faulted {
+            vector: 1,
+            error: 0,
+            address: 0
+        })
+    )
+}
+
+/// Whether the last #DB from ring 3 arrived on the boot processor's own debug stack. A case that
+/// asks this forgets the one before it first (`cpu::forget_debug_frame`), since every #DB there
+/// arrives at the same place.
+fn arrived_on_debug_stack() -> bool {
+    let (low, high) = cpu::bsp_debug_stack();
+    (low..high).contains(&cpu::last_debug_frame())
+}
+
+/// Three programs of TASKS item 439: one ends by INT1, and two ask for other flags than a program
+/// has. The number in a line is the program's in that item.
+fn flags_and_debug(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
+    // INT1 raises #DB by itself, with no flag set. Pinned to the boot processor, as the
+    // single-step case.
+    cpu::forget_debug_frame();
+    let Some(process) = start_program_placed(
+        com1,
+        bsp,
+        "INT1",
+        Image::new(LIMITS, proof_programs::int1()),
+        0,
+        Placement::Pinned,
+    ) else {
+        return false;
+    };
+    let ended = await_end(&process, tsc_hz, 5);
+    let on_its_stack = arrived_on_debug_stack();
+    let right =
+        ended && process.reports().is_empty() && on_its_stack && ended_by_debug_exception(&process);
+    let mut ok = right;
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: ipc: a program that ran INT1 ended by #DB, taken on its own interrupt stack: {on_its_stack}{}",
+        if right { "" } else { ": ipc failed" }
+    );
+
+    // One that asks `popfq` for other flags keeps its own, and its `cli` faults.
+    let Some(process) = start_program(
+        com1,
+        bsp,
+        "flags (3)",
+        Image::new(LIMITS, proof_programs::flags()),
+        0,
+    ) else {
+        return false;
+    };
+    let ended = await_end(&process, tsc_hz, 5);
+    let right = ended
+        && process.reports() == [proof_programs::FLAGS_KEPT]
+        && matches!(
+            process.ending(),
+            Some(Ending::Faulted {
+                vector: 13,
+                error: 0,
+                address: 0
+            })
+        );
+    ok &= right;
+    flags_line(com1, 3, right);
+
+    // One that asks `iretq` for the same keeps its own too, and goes on.
+    let Some(process) = start_program(
+        com1,
+        bsp,
+        "flags (5)",
+        Image::new(LIMITS, proof_programs::iret()),
+        0,
+    ) else {
+        return false;
+    };
+    let ended = await_end(&process, tsc_hz, 5);
+    let right = ended
+        && process.reports() == [proof_programs::FLAGS_KEPT]
+        && process.ending() == Some(Ending::Exited(0));
+    ok &= right;
+    flags_line(com1, 5, right);
+    ok
+}
+
+/// The line of a program that asks for other flags than its own: `number` tells which one.
+fn flags_line(com1: &mut Console, number: u32, right: bool) {
+    let (not, failed) = if right {
+        ("", "")
+    } else {
+        ("not ", ": ipc failed")
+    };
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: ipc: a program's flags were {not}as expected ({number}){failed}"
+    );
 }
 
 /// A page fault during a user copy comes back as a failed copy, not a dead kernel. The
@@ -3500,6 +3593,8 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
     let settled_before = sched::settle(tsc_hz);
     let before = memory::stats();
     let started = time::monotonic_nanos();
+    let ends_before = process::ends();
+    let seen_before = SEEN_TO_END.load(Ordering::Relaxed);
     let mut ok = true;
     ok &= ping_pong(com1, cpus, bsp, tsc_hz);
     ok &= hostile(com1, bsp, tsc_hz);
@@ -3511,6 +3606,7 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
     ok &= transfer_depth(com1, bsp, tsc_hz);
     ok &= big_message(com1, bsp, tsc_hz);
     ok &= abi_and_entry(com1, bsp, tsc_hz);
+    ok &= flags_and_debug(com1, bsp, tsc_hz);
     ok &= copy_fault_recovered(com1);
     // Every process has exited and been dropped here. Once each processor has reaped what
     // its own threads left, the heap and the frame count are back where they started.
@@ -3555,5 +3651,28 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
         }),
         if declared { "" } else { ": ipc failed" }
     );
-    ok && back && unready == 0 && declared
+    let own_ends = ends_on_own_stacks(com1, ends_before, seen_before);
+    ok && back && unready == 0 && declared && own_ends
+}
+
+/// Every end of a program's thread runs on that thread's own kernel stack, and begins with
+/// interrupts on (TASKS item 439): no end since boot began otherwise, and this proof's were looked
+/// at.
+/// `ends_before` and `seen_before` are the counts from before its first case. Every process it saw
+/// end had a last thread, so the kernel looked at as many ends at least.
+fn ends_on_own_stacks(com1: &mut Console, ends_before: Ends, seen_before: u64) -> bool {
+    let ends = process::ends();
+    let looked_at = ends.looked_at.wrapping_sub(ends_before.looked_at);
+    let seen = SEEN_TO_END
+        .load(Ordering::Relaxed)
+        .wrapping_sub(seen_before);
+    let right = ends.interrupts_off == 0 && ends.off_own_stack == 0 && looked_at >= seen;
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: ipc: ends of programs' threads: {looked_at} looked at, for {seen} programs seen to end; since boot {} began with interrupts off, and {} off the thread's own kernel stack{}",
+        ends.interrupts_off,
+        ends.off_own_stack,
+        if right { "" } else { ": ipc failed" }
+    );
+    right
 }

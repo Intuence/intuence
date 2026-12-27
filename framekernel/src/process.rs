@@ -76,7 +76,7 @@ use intuence_frame::sync::SpinLock;
 use intuence_frame::sync::ports::Source;
 use intuence_frame::userspace::{ChangeError, UserFrame, UserSpace};
 
-use crate::cpu::{CpuIndex, without_interrupts};
+use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::ipc::{self, Object};
 use crate::kbd::ToldOfEnd;
 use crate::port::Ports;
@@ -258,6 +258,48 @@ impl From<Option<Ending>> for crate::picture::End {
             },
             Some(Ending::Refused { .. } | Ending::Damaged(_)) | None => Self::Other,
         }
+    }
+}
+
+/// Where the ends of programs' threads began, since boot (TASKS item 439): for the boot proof of
+/// "IPC and handles", which fails unless the last two are 0.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ends {
+    /// Every end that was looked at.
+    pub(crate) looked_at: u64,
+    /// Those that began with interrupts off.
+    pub(crate) interrupts_off: u64,
+    /// Those that began somewhere else than on the thread's own kernel stack.
+    pub(crate) off_own_stack: u64,
+}
+
+/// [`Ends`]' three counts, in its order.
+static ENDS_LOOKED_AT: AtomicU64 = AtomicU64::new(0);
+static ENDS_INTERRUPTS_OFF: AtomicU64 = AtomicU64::new(0);
+static ENDS_OFF_OWN_STACK: AtomicU64 = AtomicU64::new(0);
+
+/// The counts so far.
+pub(crate) fn ends() -> Ends {
+    Ends {
+        looked_at: ENDS_LOOKED_AT.load(Ordering::Relaxed),
+        interrupts_off: ENDS_INTERRUPTS_OFF.load(Ordering::Relaxed),
+        off_own_stack: ENDS_OFF_OWN_STACK.load(Ordering::Relaxed),
+    }
+}
+
+/// Looks at where the calling thread's end begins, and counts it. It only counts: nothing here
+/// stops the kernel. The interrupt flag is read first, since the stack is asked about with
+/// interrupts off, which keeps the thread on one processor for that question; then the flag is as
+/// it was.
+fn count_end() {
+    let interrupts = cpu::interrupts_enabled();
+    let own_stack = cpu::without_interrupts_off(cpu::on_own_stack);
+    ENDS_LOOKED_AT.fetch_add(1, Ordering::Relaxed);
+    if !interrupts {
+        ENDS_INTERRUPTS_OFF.fetch_add(1, Ordering::Relaxed);
+    }
+    if !own_stack {
+        ENDS_OFF_OWN_STACK.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -1060,7 +1102,11 @@ impl Process {
     /// has left the processor as a zombie and been reaped, a `sched::settle` made by a thread that
     /// saw any of those waits, rather than count the stack, FPU area and address space it still
     /// holds (TASKS item 79).
+    ///
+    /// Every end of a program's thread runs on that thread's own kernel stack, and begins with
+    /// interrupts on: both are counted before anything else ([`count_end`]).
     pub(crate) fn thread_ended(&self, thread: &ThreadObject, ending: Ending) {
+        count_end();
         crate::sched::end_with(|| {
             thread.termination.raise();
             let last = without_interrupts(|| {

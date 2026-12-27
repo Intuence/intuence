@@ -142,15 +142,13 @@ fn after_failure(caller: &UserContext, status: i64) -> SyscallOutcome {
 }
 
 /// A fault in user mode: the first touch of a page of a sealed image, after which the program goes on,
-/// or the calling thread's end. Called with interrupts off, on a stack the fault has left to this
-/// thread alone; the exception stacks (`stack_fixed` is true) take no further interrupts.
-pub(crate) fn user_fault(vector: u64, error: u64, address: u64, stack_fixed: bool) -> UserFault {
+/// or the calling thread's end. Called with interrupts off, on the calling thread's own kernel
+/// stack, which the trap entry has checked: so they are enabled here for every vector alike.
+pub(crate) fn user_fault(vector: u64, error: u64, address: u64) -> UserFault {
     let Some(caller) = sched::current_user() else {
         return UserFault::ThreadExit;
     };
-    if !stack_fixed {
-        cpu::enable_interrupts();
-    }
+    cpu::enable_interrupts();
     let mut ending = Ending::Faulted {
         vector,
         error,

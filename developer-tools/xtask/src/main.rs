@@ -8329,14 +8329,19 @@ fn little_memory_scenario(scenario: &mut Scenario) {
     scenario.check = Some(check_little_memory);
 }
 
-/// The failure markers that a machine with too little memory for the checks prints, as QA's test E5 found at 96 MiB:
-/// the two memory lines, the checks whose programs the root cannot pay for, and the refusal that follows them.
+/// The failure markers that a machine with too little memory for the checks prints: the two memory lines (TASKS item
+/// 264, after QA's test E5 at 96 MiB), "memory objects", whose programs the root cannot pay for, the refusal that
+/// follows, and, since TASKS item 246, "programs started by programs". That check may only say that something of it
+/// could not be set up ([`launch_failed_unpaid`]).
 const LITTLE_MEMORY_FAILS: &[&str] = &[
     framekernel::bootproof::SHORT_MEMORY,
     framekernel::bootproof::TOO_LITTLE_MEMORY,
     "intuence-kernel: boot refused",
     ": memory failed",
+    LAUNCH_FAILED,
 ];
+/// How a line of "programs started by programs" ends that says that the check failed.
+const LAUNCH_FAILED: &str = ": launch failed";
 
 /// [`little_memory_scenario`]'s whole log: the console's lines intact, the begin lines in order, the machine's memory,
 /// and the record's two memory lines, the early one with the root's sizing's figures and the last one right after the
@@ -8350,12 +8355,30 @@ fn check_little_memory(done: &Completed, settings: &Settings) -> Result {
     little_memory_said(&done.serial)
 }
 
-/// [`check_little_memory`] but the kernel's lines whole: what the record says of the memory.
+/// Fails on a line that says that "programs started by programs" failed, unless it says that something of it could not
+/// be set up: that is how the check says that the root cannot pay for one of its programs. Any other failing line of
+/// that check is a wrong answer, with little memory too.
+fn launch_failed_unpaid(kernel: &[&str]) -> Result {
+    let unpaid = format!(" could not be set up{LAUNCH_FAILED}");
+    match kernel
+        .iter()
+        .find(|line| line.ends_with(LAUNCH_FAILED) && !line.ends_with(&unpaid))
+    {
+        Some(line) => Err(format!(
+            "the record has {line:?}, and with too little memory that check may only fail with a line that ends {unpaid:?}"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// [`check_little_memory`] but the kernel's lines whole: what the record says of the memory, and of the check whose
+/// programs it may not pay for ([`launch_failed_unpaid`]).
 fn little_memory_said(serial: &str) -> Result {
     let kernel: Vec<&str> = serial
         .lines()
         .filter(|l| l.starts_with("intuence-kernel: "))
         .collect();
+    launch_failed_unpaid(&kernel)?;
     let need = framekernel::quota::Shortfall::need_mib();
     let free_kib = memory_figure(
         serial,
@@ -12905,6 +12928,39 @@ mod pit_routed_tests {
                 "{early} {last} {after:?}"
             );
         }
+    }
+
+    /// TASKS item 246: on a machine with too little memory "programs started by programs" may fail only because
+    /// something of it could not be set up. Both failing lines are the kernel's own, of real starts on 2026-12-27: the
+    /// first on this machine with 112 MiB, the second with a planted fault on one with enough memory.
+    #[test]
+    fn with_little_memory_a_launch_only_fails_as_it_cannot_be_set_up() {
+        use super::{LAUNCH_FAILED, little_memory_said};
+        use framekernel::bootproof::{SHORT_MEMORY, TOO_LITTLE_MEMORY};
+        let need = framekernel::quota::Shortfall::need_mib();
+        let record = |launch: &str| {
+            format!(
+                "{SHORT_MEMORY}79 MiB free as they begin, and they need {need} MiB\n\
+                 intuence-kernel: kernel bound: the root holds 16348 KiB: 81884 KiB of free frames less a reserve of 65536 KiB kept for the kernel's own use; a second sizing is refused and changes nothing: true\n\
+                 {launch}\
+                 intuence-kernel: boot refused: memory objects failed; the kernel stops rather than run without it (ADR-0013)\n\
+                 {TOO_LITTLE_MEMORY}79 MiB free as the checks began, and they need {need} MiB\n"
+            )
+        };
+        let not_set_up = "intuence-kernel: launch: the launcher of a ready child could not be set up: launch failed\n";
+        assert_eq!(little_memory_said(&record("")), Ok(()));
+        assert_eq!(little_memory_said(&record(not_set_up)), Ok(()));
+        let wrong = "intuence-kernel: launch: a process_create leaves nothing of a child whose handle can't be told (fault): false, nor of one that gets no handle (limit): true; and a purse of one child's cost pays for exactly one: false: launch failed";
+        for launch in [
+            format!("{wrong}\n"),
+            format!("{not_set_up}{wrong}\n"),
+            format!("{wrong}\n{not_set_up}"),
+        ] {
+            let said = little_memory_said(&record(&launch)).expect_err(&launch);
+            assert!(said.contains(&format!("{wrong:?}")), "{said}");
+        }
+        // The words are the ones that fail every other boot, so this machine's list takes the right ones out.
+        assert!(super::boot_failures().contains(&LAUNCH_FAILED));
     }
 
     /// TASKS item 261: `boot-other-card`'s two machines, without a card and with Intel's e1000, keep none of the

@@ -41,6 +41,7 @@ use intuence_abi::{Error, Handle, ObjectType, rights};
 use intuence_frame::display::{DisplayMemory, PixelOrder};
 use intuence_frame::objref::ObjectRef;
 
+use crate::bootproof::{Answer, Why};
 use crate::console::{Console, LENDING};
 use crate::cpu::{self, CpuIndex};
 use crate::display::{self, BACK_SECONDS, NotLent};
@@ -556,8 +557,10 @@ fn drawable() -> Result<&'static DisplayMemory, NoScreen> {
 }
 
 /// The proof, with a leak check of its own. Called from the boot flow with every scheduler running and a
-/// random-number generator, after the display's own proof.
-pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> bool {
+/// random-number generator, after the display's own proof. Without a screen that a frame can be drawn on there is
+/// nothing to test (ADR-0013 Amendment 6). That a screen is too large, the kernel has read; why there is none to lend,
+/// it cannot tell.
+pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Answer {
     let display = match drawable() {
         Ok(display) => display,
         Err(why) => {
@@ -565,7 +568,10 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
                 com1,
                 "intuence-kernel: first frame: {why}; there is nothing to prove"
             );
-            return true;
+            return Answer::NothingToTest(match why {
+                NoScreen::Display(_) => Why::DidNotWork,
+                NoScreen::Large(_) => Why::Missing,
+            });
         }
     };
     // Settled first, so that only this proof moves the counts (TASKS item 67).
@@ -597,7 +603,7 @@ pub(crate) fn prove(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz
     if !ok {
         display::withhold();
     }
-    ok
+    ok.into()
 }
 
 // ------------------------------------------------------------------ the alpha's build

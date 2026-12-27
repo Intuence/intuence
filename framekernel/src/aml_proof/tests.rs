@@ -518,6 +518,7 @@ fn a_qemu_shaped_machine_passes() {
     ));
     let (found, out) = m.run();
     assert!(found.passed(), "{out}");
+    assert_eq!(found.answer(), Answer::Passed);
     assert!(
         out.contains("intuence-kernel: aml: DSDT rev 1, ")
             && out.contains("OEM \"BOCHS \", \"BXPC    \": loaded as table 0"),
@@ -759,6 +760,7 @@ fn a_host_that_grants_a_region_fails_the_proof() {
     let (found, out) =
         Machine::new(qemu_dsdt(&[])).run_with(host, Limits::BOOT_PROOF, &mut || Some(0));
     assert!(!found.passed(), "{out}");
+    assert_eq!(found.answer(), Answer::Failed);
     assert_eq!(found.seen.answered, 1, "{out}");
     // The HPET's `_STA` read its register, so its required refusal is missing too; but the
     // recorder's own count comes first, as the design rests on it (B3-5).
@@ -1066,13 +1068,14 @@ fn a_heap_that_did_not_come_back_fails_the_proof() {
 
 // --- B3-2: QEMU's tables only -----------------------------------------------------------------
 
-/// Firmware that is not QEMU's: one line, its IDs escaped, no AML run, and a pass (ADR-0013 R6's
-/// convention for an absent subject). The AML here would fail to load if it ran.
+/// Firmware that is not QEMU's: one line, its IDs escaped, no AML run, and nothing to test
+/// (ADR-0013 Amendment 6). The AML here would fail to load if it ran.
 #[test]
 fn tables_that_are_not_qemus_run_nothing_and_pass() {
     let dsdt = table(b"DSDT", 2, &[vec![0xFF, 0xFF, 0xFF]]);
     let (found, out) = Machine::new(dsdt).run();
     assert!(found.passed() && found.not_run, "{out}");
+    assert_eq!(found.answer(), Answer::NothingToTest(Why::Missing));
     assert_eq!(found.tables, 0);
     assert_eq!(found.seen, Seen::default(), "the host was never asked");
     assert_eq!(

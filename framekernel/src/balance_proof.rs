@@ -161,6 +161,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use intuence_frame::sync::SpinLock;
 
+use crate::bootproof::Answer;
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, rdtsc};
 use crate::sched::{self, ThreadRef, affinity, pull};
@@ -1527,20 +1528,25 @@ fn pair_case(com1: &mut Console, cpus: &[CpuIndex], tsc_hz: u64, case: Pair) -> 
     outcome
 }
 
-/// The proof, after the migration proofs: `true` if every case's conditions held.
-pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
+/// The proof, after the migration proofs: whether every case's conditions held, or that there
+/// was nothing to balance (ADR-0013 Amendment 6).
+pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> Answer {
     let cpus = taking_part(online);
     let withdrawn = sched::pinned::withdrawn();
     if cpus.len() < 2 || withdrawn || !pull::is_set_up() {
-        let pass = cpus.len() < 2;
+        let too_few = cpus.len() < 2;
         let _ = writeln!(
             com1,
             "intuence-kernel: scheduler: load balancing: {} processors take part in moves, moves withdrawn {withdrawn}, balancing set up {}: not run{}",
             cpus.len(),
             pull::is_set_up(),
-            if pass { "" } else { ": scheduler failed" }
+            if too_few { "" } else { ": scheduler failed" }
         );
-        return pass;
+        return if too_few {
+            crate::migration_proof::nothing_to_move(online)
+        } else {
+            Answer::Failed
+        };
     }
     let settled = sched::settle(tsc_hz);
     let counts = || sched::held(crate::memory::stats());
@@ -1599,5 +1605,5 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
         after.since(&before),
         if ok { "" } else { ": scheduler failed" }
     );
-    ok
+    ok.into()
 }

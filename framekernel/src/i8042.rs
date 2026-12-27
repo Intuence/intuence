@@ -28,6 +28,7 @@ use core::fmt::Write;
 use intuence_frame::once::SetOnce;
 use intuence_frame::port::PortRange;
 
+use crate::bootproof::{Answer, Why};
 use crate::console::Console;
 
 const DATA: u16 = 0x60;
@@ -119,18 +120,35 @@ impl Controller {
     }
 }
 
-/// Brings the controller up and proves it answers, unless the FADT at `rsdp` says this
-/// platform has none, which is reported and passes. Returns whether the self-tests passed.
-pub(crate) fn init(com1: &mut Console, rsdp: u64) -> bool {
+/// Brings the controller up and proves it answers, by its self-tests. Where the FADT at `rsdp`
+/// says this platform has none, that is reported and there is nothing to test (ADR-0013
+/// Amendment 6). A FADT that does not say, or that cannot be read, is reported too, and the
+/// controller is tried.
+pub(crate) fn init(com1: &mut Console, rsdp: u64) -> Answer {
     let fadt = crate::firmware::acpi_table(rsdp, b"FACP")
         .ok()
         .and_then(|t| crate::acpi::parse_fadt(t).ok());
-    if fadt.is_some_and(|f| f.i8042 == Some(false)) {
-        let _ = writeln!(
-            com1,
-            "intuence-kernel: i8042: the FADT says this platform has none"
-        );
-        return true;
+    match fadt.map(|f| f.i8042) {
+        Some(Some(false)) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: i8042: the FADT says this platform has none"
+            );
+            return Answer::NothingToTest(Why::Missing);
+        }
+        Some(Some(true)) => {}
+        Some(None) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: i8042: the FADT does not say whether this platform has one, so it is tried"
+            );
+        }
+        None => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: i8042: no FADT could be read, so it is tried"
+            );
+        }
     }
     // The controller's two ports; a first claim, so it cannot have been taken.
     let (Some(data), Some(status_command)) =
@@ -140,7 +158,7 @@ pub(crate) fn init(com1: &mut Console, rsdp: u64) -> bool {
             com1,
             "intuence-kernel: i8042: its ports are not available: i8042 failed"
         );
-        return false;
+        return Answer::Failed;
     };
     let c = Controller {
         data,
@@ -184,7 +202,7 @@ pub(crate) fn init(com1: &mut Console, rsdp: u64) -> bool {
     if ok {
         let _ = CONTROLLER.set(c);
     }
-    ok
+    ok.into()
 }
 
 /// Turns the first port's interrupt on, with translation, once IRQ 1 is routed to this processor

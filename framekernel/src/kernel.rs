@@ -11,19 +11,18 @@
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
-use crate::bootproof::{self, Proof, Tally};
+use crate::bootproof::{self, Answer, Proof, Tally, Why};
 use intuence_boot_info::{BootInfo, SEGMENT_EXECUTE, SEGMENT_WRITE};
 use intuence_frame::early::{Early, Entry, NoFrames};
 use intuence_frame::once::SetOnce;
 
 use crate::console::Console;
 use crate::cpu::halt;
-use crate::keyboard_rules::Came;
 use crate::report;
 use crate::serial::Uart16550;
 use crate::{
-    console, cpu, i8042, iommu, irq, memory, pcie, sched, smp, storage, syscall, time, timer,
-    virtionet,
+    console, cpu, i8042, iommu, irq, keyboard_rules, memory, pcie, sched, smp, storage, syscall,
+    time, timer, virtionet,
 };
 
 /// I/O port base of COM1 on PC-compatible platforms.
@@ -278,6 +277,9 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
     bootproof::begins(&mut com1, &[Proof::ApicTimer]);
     let tsc_hz = timer::init(flow, &mut com1, info.acpi_rsdp);
     record_or_stop(&mut com1, &mut proofs, Proof::ApicTimer, tsc_hz.is_some());
+    // What the I/O APIC's proof comes to, for the one that routes its pin again (ADR-0013
+    // Amendment 6).
+    let mut io_apic = Answer::Failed;
     if let Some(hz) = tsc_hz {
         // The timer runs and every vector that can arrive has a gate: from here on, the
         // boot flow takes interrupts between the sections of the lines it prints.
@@ -300,10 +302,8 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         bootproof::begins(&mut com1, &[Proof::IoApic]);
         let bsp = timer::X2Apic::here(cpu::this_cpu(flow.here()))
             .map_or(u32::MAX, |l| l.read(timer::ApicRead::Id) as u32);
-        proofs.record(
-            Proof::IoApic,
-            irq::prove(&mut com1, info.acpi_rsdp, bsp, hz),
-        );
+        io_apic = irq::prove(&mut com1, info.acpi_rsdp, bsp, hz);
+        proofs.record(Proof::IoApic, io_apic);
     }
 
     // M3, first step: start the application processors the ACPI MADT lists. It needs the
@@ -326,15 +326,21 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         let registers = quiesced
             .as_ref()
             .and_then(|q| pcie::reserved_ranges(&mut com1, q, info.acpi_rsdp));
+        let brought_up = iommu::init(
+            &mut com1,
+            info.acpi_rsdp,
+            pcie::read_config32,
+            regions,
+            registers.as_deref(),
+        );
+        // A firmware that describes no IOMMU leaves nothing to bring up (ADR-0013 Amendment 6).
         proofs.record(
             Proof::Iommu,
-            iommu::init(
-                &mut com1,
-                info.acpi_rsdp,
-                pcie::read_config32,
-                regions,
-                registers.as_deref(),
-            ),
+            if brought_up && iommu::status() == crate::pci::IommuStatus::Absent {
+                Answer::NothingToTest(Why::Missing)
+            } else {
+                brought_up.into()
+            },
         );
         if iommu::translating() {
             let _ = writeln!(
@@ -459,8 +465,8 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         );
         // The AML interpreter over QEMU's DSDT and SSDTs, against a host that refuses every access
         // to hardware (ADR-0019 A3; TASKS item 63, step B3); on any other firmware it runs no AML
-        // and passes. It runs here, on the loader's stack with its guard page, before any thread
-        // exists, so that nothing else allocates while its heap check runs.
+        // and has nothing to test. It runs here, on the loader's stack with its guard page, before
+        // any thread exists, so that nothing else allocates while its heap check runs.
         bootproof::begins(&mut com1, &[Proof::AmlInterpreter]);
         proofs.record(
             Proof::AmlInterpreter,
@@ -543,7 +549,8 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         // IRQ 1 routed to this processor, the keyboard's thread, and a program that is lent the
         // display and the keys and reads them, while this processor still runs threads.
         bootproof::begins(&mut com1, &[Proof::I8042]);
-        proofs.record(Proof::I8042, i8042::init(&mut com1, info.acpi_rsdp));
+        let controller = i8042::init(&mut com1, info.acpi_rsdp);
+        proofs.record(Proof::I8042, controller);
         bootproof::begins(&mut com1, &[Proof::Keyboard]);
         let here = cpu::this_cpu(flow.here());
         let apic =
@@ -559,10 +566,9 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
         );
         // Keys that kept coming through all its tries: neither passed nor failed (TASKS item 429;
         // ADR-0013 Amendment 7).
-        if keyboard == Came::NotChecked {
-            proofs.record_unchecked(Proof::Keyboard);
-        } else {
-            proofs.record(Proof::Keyboard, keyboard == Came::Passed);
+        match keyboard_rules::answer(keyboard, controller) {
+            Some(answer) => proofs.record(Proof::Keyboard, answer),
+            None => proofs.record_unchecked(Proof::Keyboard),
         }
         // M5 groundwork: PCI Express enumeration through the ACPI MCFG.
         bootproof::begins(&mut com1, &[Proof::Pcie]);
@@ -596,29 +602,26 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
             proofs.record(Proof::BusMastersQuiet, pcie::check_quiet(&mut com1, q));
             // M5: the NVMe driver and block I/O, polled and then interrupt-driven.
             bootproof::begins(&mut com1, &[Proof::Nvme]);
-            proofs.record(
-                Proof::Nvme,
-                storage::init(flow, &mut com1, online.cpus(), tsc_hz),
-            );
+            let disk = storage::init(flow, &mut com1, online.cpus(), tsc_hz);
+            proofs.record(Proof::Nvme, disk);
             // M10: bring up the virtio-net NIC; an interrupt-driven receive thread takes the
             // OS onto the network (CLAUDE.md §31, §54). A machine with no card it knows has
-            // nothing to test, which is no failure (ADR-0013 Amendment 4).
+            // nothing to test, which is no failure (ADR-0013 Amendments 4 and 6).
             bootproof::begins(&mut com1, &[Proof::NetworkCard]);
             let network = virtionet::prove(flow, &mut com1, online.cpus(), tsc_hz);
             #[cfg(intuence_alpha)]
             crate::alpha::network(network);
             // A card on another network than QEMU's own is not checked: neither passed nor
             // failed (TASKS item 288; ADR-0013 Amendment 5).
-            if network == virtionet::Network::NotChecked {
-                proofs.record_unchecked(Proof::NetworkCard);
-            } else {
-                proofs.record(Proof::NetworkCard, network.passed());
+            match network.answer() {
+                Some(answer) => proofs.record(Proof::NetworkCard, answer),
+                None => proofs.record_unchecked(Proof::NetworkCard),
             }
             // The IOMMU's own proofs, through the bound NVMe controller: translated DMA, a
             // blocked and recorded DMA, remapped and blocked interrupts.
             bootproof::begins(&mut com1, &[Proof::IommuDevices]);
             let devices =
-                storage::prove_iommu(flow, &mut com1, online.cpus(), tsc_hz, network.card());
+                storage::prove_iommu(flow, &mut com1, online.cpus(), tsc_hz, network.card(), disk);
             proofs.record(Proof::IommuDevices, devices);
             // The last proof through the controller is done: what the guard let the proofs
             // write, and what it refused (TASKS item 171).
@@ -628,7 +631,7 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
             // with the IRTE made not present and given a wrong source ID (CLAUDE.md §24,
             // §32; ADR-0007 I8).
             bootproof::begins(&mut com1, &[Proof::IoApicRemapped]);
-            let remapped = irq::prove_remapped(flow, &mut com1, online.cpus(), tsc_hz);
+            let remapped = irq::prove_remapped(flow, &mut com1, online.cpus(), tsc_hz, io_apic);
             proofs.record(Proof::IoApicRemapped, remapped);
             // Bus mastering is on exactly for what the drivers attached to a domain.
             bootproof::begins(&mut com1, &[Proof::BusMastering]);
@@ -865,18 +868,24 @@ fn prove_nospec(com1: &mut Console) -> bool {
 
 /// ADR-0017 Z3: on every processor, one IBPB for each change of the process it runs in
 /// ring 3 where the processor has the command, and none where it has not; and the scheduler
-/// did note the processes the proofs before this one ran. Prints what one IBPB costs.
+/// did note the processes the proofs before this one ran. Prints what one IBPB costs. Where no
+/// processor has the command, and the rest holds, there was no IBPB to test (ADR-0013 Amendment
+/// 6): it is missing if every processor recorded that it has none.
 fn prove_ibpb(
     flow: intuence_frame::trap::Pinned<'_>,
     com1: &mut Console,
     cpus: &[cpu::CpuIndex],
-) -> bool {
+) -> Answer {
     use intuence_frame::speculation;
     let mut sound = true;
     let (mut changes, mut barriers, mut resumes) = (0u64, 0u64, 0u64);
+    let (mut any_offers, mut all_recorded) = (false, true);
     for c in cpus {
         let count = speculation::count(c.get());
-        let offered = speculation::recorded(c.get()).is_some_and(|(plan, _)| plan.ibpb);
+        let recorded = speculation::recorded(c.get());
+        let offered = recorded.is_some_and(|(plan, _)| plan.ibpb);
+        any_offers |= offered;
+        all_recorded &= recorded.is_some();
         sound &= count.barriers == if offered { count.changes } else { 0 };
         changes += u64::from(count.changes);
         barriers += u64::from(count.barriers);
@@ -905,8 +914,14 @@ fn prove_ibpb(
     };
     if !sound {
         let _ = writeln!(com1, "intuence-kernel: ibpb failed");
+        Answer::Failed
+    } else if any_offers {
+        Answer::Passed
+    } else if all_recorded {
+        Answer::NothingToTest(Why::Missing)
+    } else {
+        Answer::NothingToTest(Why::DidNotWork)
     }
-    sound
 }
 
 /// The hardware's capacity and heat (ADR-0020 S9 sources 1 to 3, S17; TASKS item 106): what each
@@ -1590,19 +1605,30 @@ fn prove_topology(
 }
 
 /// Reports NUMA proximity domains from the ACPI SRAT (CLAUDE.md §24 NUMA topology, §28 NUMA
-/// policies). When the firmware supplies no SRAT (a uniform-memory machine, or QEMU without
-/// `-numa`), that is reported as a single implicit node. Otherwise every online processor
-/// must appear as an enabled CPU affinity and some memory must be present, or the line reads
+/// policies). When the firmware lists no SRAT (a uniform-memory machine, or QEMU without
+/// `-numa`), that is reported as a single implicit node, and there is nothing to test (ADR-0013
+/// Amendment 6). Otherwise the table must be one that can be read, every online processor must
+/// appear in it as an enabled CPU affinity and some memory must be present, or the line reads
 /// `consistent false`.
-fn prove_numa(com1: &mut console::Console, rsdp: u64, ids: &[u32]) -> bool {
+fn prove_numa(com1: &mut console::Console, rsdp: u64, ids: &[u32]) -> Answer {
     use crate::acpi::{self, CpuAffinity, MemoryAffinity};
 
-    let Ok(srat) = crate::firmware::acpi_table(rsdp, b"SRAT") else {
-        let _ = writeln!(
-            com1,
-            "intuence-kernel: numa: no SRAT (1 node assumed); consistent true"
-        );
-        return true;
+    let srat = match iommu::acpi_table_if_listed(rsdp, b"SRAT") {
+        Ok(Some(srat)) => srat,
+        Ok(None) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: numa: no SRAT (1 node assumed); consistent true"
+            );
+            return Answer::NothingToTest(Why::Missing);
+        }
+        Err(why) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: numa: no SRAT could be read ({why}); consistent false: numa failed"
+            );
+            return Answer::Failed;
+        }
     };
 
     // The SRAT lists every processor the platform may have (QEMU: all of `maxcpus`, each
@@ -1618,7 +1644,7 @@ fn prove_numa(com1: &mut console::Console, rsdp: u64, ids: &[u32]) -> bool {
             com1,
             "intuence-kernel: numa: invalid SRAT; consistent false: numa failed"
         );
-        return false;
+        return Answer::Failed;
     };
     let cpus = &cpus[..ncpu];
     let mems = &mems[..nmem];
@@ -1662,27 +1688,38 @@ fn prove_numa(com1: &mut console::Console, rsdp: u64, ids: &[u32]) -> bool {
         consistent,
         if consistent { "" } else { ": numa failed" }
     );
-    consistent
+    consistent.into()
 }
 
 /// Reports inter-node distances from the ACPI SLIT (CLAUDE.md §27 migration cost, §28 NUMA
 /// policies). The diagonal must be the normalized local distance 10 and every off-diagonal
-/// at least 10, or the line reads `consistent false`. A machine with no SLIT (uniform
-/// distance) is reported as such.
-fn prove_slit(com1: &mut console::Console, rsdp: u64) -> bool {
-    let Ok(table) = crate::firmware::acpi_table(rsdp, b"SLIT") else {
-        let _ = writeln!(
-            com1,
-            "intuence-kernel: slit: no SLIT (uniform distance assumed); consistent true"
-        );
-        return true;
+/// at least 10, or the line reads `consistent false`. A machine whose firmware lists no SLIT
+/// (uniform distance) is reported as such, and there is nothing to test (ADR-0013 Amendment 6);
+/// a SLIT that cannot be read is a failure.
+fn prove_slit(com1: &mut console::Console, rsdp: u64) -> Answer {
+    let table = match iommu::acpi_table_if_listed(rsdp, b"SLIT") {
+        Ok(Some(table)) => table,
+        Ok(None) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: slit: no SLIT (uniform distance assumed); consistent true"
+            );
+            return Answer::NothingToTest(Why::Missing);
+        }
+        Err(why) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: slit: no SLIT could be read ({why}); consistent false: slit failed"
+            );
+            return Answer::Failed;
+        }
     };
     let Ok(slit) = crate::acpi::parse_slit(table) else {
         let _ = writeln!(
             com1,
             "intuence-kernel: slit: invalid SLIT; consistent false: slit failed"
         );
-        return false;
+        return Answer::Failed;
     };
 
     let n = slit.localities();
@@ -1718,7 +1755,7 @@ fn prove_slit(com1: &mut console::Console, rsdp: u64) -> bool {
         consistent,
         if consistent { "" } else { ": slit failed" }
     );
-    consistent
+    consistent.into()
 }
 
 /// Builds the scheduling domains (ADR-0020 S8; TASKS item 97) from what each processor recorded

@@ -50,7 +50,9 @@ use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::kbd::{self, NotLent};
 use crate::keyboard::{Cause, Over, Refused};
-use crate::keyboard_rules::{self, ASK_SECONDS, Came, Judged, NEW_TRIES, REST_SECONDS, Seen};
+use crate::keyboard_rules::{
+    self, ASK_SECONDS, Came, Judged, NEW_TRIES, Nothing, REST_SECONDS, Seen,
+};
 use crate::launch::{self, Given, ProgramLimits};
 use crate::lending::State;
 use crate::process::{BOOT_PROOF_PRINCIPAL, Ending, Limits, MemoryLimits, ObjectLimits, Process};
@@ -877,7 +879,7 @@ fn cases(
 /// The proof, with a leak check of its own. Called from the boot flow on the boot processor `bsp`, whose
 /// x2APIC ID is `apic`, with every scheduler running, and after the display's own proofs. `tally` is what the checks
 /// before it came to. Unless it has passed, the keyboard is lent to nobody in this boot (ADR-0013 R2, and Amendment 7's
-/// F4).
+/// F4). `Err` says why there was nothing to test (Amendment 6).
 pub(crate) fn prove(
     com1: &mut Console,
     cpus: &[CpuIndex],
@@ -886,21 +888,25 @@ pub(crate) fn prove(
     tsc_hz: u64,
     random: bool,
     tally: Tally,
-) -> Came {
+) -> Result<Came, Nothing> {
     if !kbd::start(com1, apic) {
         kbd::withhold();
-        return Came::Failed;
+        return Ok(Came::Failed);
     }
     let nothing = |com1: &mut Console, why: fmt::Arguments<'_>| {
         let _ = writeln!(
             com1,
             "intuence-kernel: keyboard: {why}; there is nothing to prove"
         );
-        Came::Passed
+        Err(Nothing::NotWorking)
     };
     // Its start said why: no controller, or IRQ 1 not routed.
     if !kbd::up() {
-        return Came::Passed;
+        return Err(if crate::i8042::present() {
+            Nothing::NotWorking
+        } else {
+            Nothing::NoController
+        });
     }
     if !random {
         return nothing(
@@ -949,8 +955,8 @@ pub(crate) fn prove(
     );
     let came = came.max(Came::of(back));
     if came == Came::Passed {
-        return came;
+        return Ok(came);
     }
     kbd::withhold();
-    came.max(Came::of(typed::lent_to_nobody(com1, tsc_hz)))
+    Ok(came.max(Came::of(typed::lent_to_nobody(com1, tsc_hz))))
 }

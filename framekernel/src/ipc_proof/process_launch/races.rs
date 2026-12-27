@@ -107,7 +107,7 @@ fn child_in(creator: &Process, slot: u64) -> Option<ObjectRef<Process>> {
 }
 
 /// Whether `child` has run: its one call ended it, with the place of its record.
-fn has_run(child: &Process, tsc_hz: u64) -> bool {
+pub(super) fn has_run(child: &Process, tsc_hz: u64) -> bool {
     let raised = || child.termination().raised();
     sched::yield_until(raised, tsc_hz, sched::OTHERS_PATIENCE);
     let at = record_of(child);

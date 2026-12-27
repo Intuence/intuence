@@ -1,7 +1,8 @@
 //! Boot proof of `process_create` and `process_start` (ADR-0005 K1 to K4; TASKS item 246): a ring-3
 //! program, the launcher, makes a child with the two calls and starts it, and the kernel looks at what each
 //! of them left. Here it is the form in which the child runs at once. The one in which the child waits for
-//! the kernel is in [`ready_child`], and what happens when calls meet is in [`races`].
+//! the kernel is in [`ready_child`], what happens when calls meet is in [`races`], and what a start costs
+//! is in [`cost`].
 //!
 //! - **A child that can't be handed over:** through the kernel's own call, since ring 3 can't make the
 //!   write of a result fail at will. A `process_create` whose handle can't be told, and one whose caller
@@ -78,6 +79,7 @@ use crate::start_request::paid_ahead;
 use crate::wait::WaitQueue;
 use crate::{core_image, memory, sched};
 
+mod cost;
 mod races;
 mod ready_child;
 
@@ -837,13 +839,18 @@ fn pinned(ready: &Ready, cpu: CpuIndex) -> Option<()> {
         .map(drop)
 }
 
-/// Writes the entry point of `launcher`'s child, whose `system.core` has its place by now, into the start
-/// that it asks for, and returns it: `system.core`'s stub of `thread_exit`, a program of one call. `space`
-/// is the launcher's.
-fn aim(launcher: &Process, space: &UserSpace) -> Option<u64> {
+/// The entry point of a child whose `system.core` is at `core`: its stub of `thread_exit`, a program of one
+/// call.
+fn only_ends(core: u64) -> Option<u64> {
     let mut exports = core_image::image().exports.iter();
     let stub = exports.find(|export| export.name == "system_kernel_thread_exit")?;
-    let entry = space.read_u64(out(CORE))?.checked_add(stub.offset)?;
+    core.checked_add(stub.offset)
+}
+
+/// Writes the entry point of `launcher`'s child ([`only_ends`]), whose `system.core` has its place by now,
+/// into the start that it asks for, and returns it. `space` is the launcher's.
+fn aim(launcher: &Process, space: &UserSpace) -> Option<u64> {
+    let entry = only_ends(space.read_u64(out(CORE))?)?;
     let entry_at = ASKED_START + start_request::ENTRY_AT as u64;
     write_word(launcher, entry_at, entry).then_some(entry)
 }
@@ -871,7 +878,8 @@ fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> b
     drop(seen);
     let ready = ready_child::parts(com1, bsp, tsc_hz);
     let met = races::parts(com1, cpus, bsp, tsc_hz);
-    handed && started && ready && met
+    let timed = cost::parts(com1, tsc_hz);
+    handed && started && ready && met && timed
 }
 
 fn not_set_up(com1: &mut Console, who: &str) -> bool {

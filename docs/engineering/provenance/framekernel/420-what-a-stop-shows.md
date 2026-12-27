@@ -10,7 +10,8 @@
 - **Architecture decision:** ADR-0021's Amendment 2, P6, and ADR-0004's Amendment 2, A6.2, for the windows and their offsets
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** the coordinating session, an AI session, read the change, 2026-12-26. No person has reviewed it
+- **Code review:** the coordinating session, an AI session, read the change, 2026-12-26. The Chief Security Architect's
+  session read both parts and the kernel source behind them (one AI review), 2026-12-26. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** the crate's host tests, among them those of `typed_text.rs`, and `cargo xtask boot-typed-keys` with five boots, three
   of which stop as planted. The narrative says what each shows
@@ -68,3 +69,14 @@ either kind of number is held by the host tests and by reading. The planted stop
 out a number that is no address of the kernel's is held by the host tests of `typed_text.rs` alone. No machine check was sent, so no
 report with a machine check's text was seen with the mark set. RIP and RSP were the kernel's own in all three stops, so that any other
 number in them isn't shown is held by the host tests as well.
+
+**Planted faults,** on 2026-12-26, in turn `faults-1`, on the development Mac, with the change on `main`'s commit a85b8b04. Each of the
+twelve was planted alone, and each was caught by what was named for it before. Seven of them were caught in boots, in QEMU's software
+processor. Six were caught in host tests and one at the names gate, and two of those six are among the seven. No start was made once
+more. With nothing planted, the host tests and the names gate passed before the first fault, and again after the last one that was
+planted for them. The five boots of `boot-typed-keys` passed after the last fault of all.
+
+- **The report without P6:** both boots that stop with the mark set failed, with "of a planted stop's registers RAX is there as a
+  number, RBX is there as a number, RCX is there as a number, RDX is there as an offset".
+- **The mark cleared at the loan's end:** the boot that stops after the keys that take the screen back failed, with the same words. The
+  boot that stops while the program still has the keyboard passed.

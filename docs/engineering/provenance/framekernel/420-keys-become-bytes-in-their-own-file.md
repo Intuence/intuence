@@ -7,7 +7,8 @@
 - **Architecture decision:** ADR-0021's Amendment 2, P6, and ADR-0022, I1, for what the system call does
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** the coordinating session, an AI session, read the change, 2026-12-26. No person has reviewed it
+- **Code review:** the coordinating session, an AI session, read the change, 2026-12-26. The Chief Security Architect's
+  session read both parts and the kernel source behind them (one AI review), 2026-12-26. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** the crate's host tests, `cargo xtask names-gate`, and `cargo xtask boot-typed-keys`, whose programs read their keys
   by this way

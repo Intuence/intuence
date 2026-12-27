@@ -217,6 +217,8 @@ A stop's report prints registers. They could hold typed letters, up to 32 in fou
 
 **The mark** is set by P1's place just before the loans. It is set once and never cleared in that boot, because after the keys that take the screen back the program may still be running with the typed words. The keyboard's proof does not set it. The report reads it without a lock, because it may run while the keyboard's lock is held.
 
+**Note, 2026-12-27 (TASKS item 420; decided by the Founder session, owner items 440 and 615).** The build for typed keys (`--cfg intuence_typed_keys`) is the exception. There the two planted stops that this amendment's tests name set the mark themselves, in `keyboard_proof/typed.rs`, just before the loans, as P1's place will. The mark stays set, and that boot ends with the stop. In every other build the keyboard's proof does not set it. The two stops have letters in RAX, RBX and RCX, and an address of the kernel's image in RDX, since P6 leaves that out as well. The stops that are planted when P1's place is built (TASKS item 444) must have letters in all four in one of them, and such addresses in all four in the other.
+
 **A panic's message stays free of keys.** A check refuses, in the keyboard's files, any stop whose message carries a value.
 
 **Accepted by name:** RIP can tell which branch the kernel was in, and so at most something about one key.
@@ -260,7 +262,7 @@ A stop's report prints registers. They could hold typed letters, up to 32 in fou
 | The program closes its handle to the screen, runs on, and then faults: one line, `gave the screen back` | A second line for the later fault |
 | The program faults with an address made of typed letters: none of them is in the record, neither as letters nor as numbers | The address written to the record |
 | It ends with an exit code, a refused call's number and a fault's error code made of typed letters: none is in the record | Each of the three written to it |
-| Two planted stops of the kernel, with known letters in all four general registers: one while the program runs, one after the keys that take the screen back. None is shown | The report without P6; the mark cleared at the loan's end |
+| Two planted stops of the kernel, with known letters in all four general registers: one while the program runs, one after the keys that take the screen back. None is shown. Shown so far in the build for typed keys alone, and with other values in the registers: see P6's note of 2026-12-27 | The report without P6; the mark cleared at the loan's end |
 | After the program's end, and after a planted stop, no pixel of its page is left | The screen not cleared |
 | After the end of the loan, a new reader gets none of the old keys | The queue not emptied |
 | A stop in the keyboard's files whose message carries a value is refused by the check | One such message added |

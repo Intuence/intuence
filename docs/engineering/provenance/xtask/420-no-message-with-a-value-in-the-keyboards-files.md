@@ -9,7 +9,8 @@
 - **Architecture decision:** ADR-0021's Amendment 2, P6
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** the coordinating session, an AI session, read the change, 2026-12-26. No person has reviewed it
+- **Code review:** the coordinating session, an AI session, read the change, 2026-12-26. The Chief Security Architect's
+  session read both parts and the kernel source behind them (one AI review), 2026-12-26. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** the check's own host tests, `cargo xtask names-gate`, and `cargo xtask kernel-stops` on both kernels that `check`
   builds
@@ -37,3 +38,9 @@ the text. That the text's order is the run's order there was read on 2026-12-26 
 **What the check doesn't show:** it is about messages. What a report prints besides its message is the rule of the kernel's part,
 `docs/engineering/provenance/framekernel/420-what-a-stop-shows.md`. And it knows the files by a list. A file that begins to handle keys
 has to be put on it.
+
+**Planted faults,** on 2026-12-26, in turn `p-faults-1`, on the development Mac, with the change on `main`'s commit a85b8b04. Each of the
+eight was planted alone, and each was caught by what was named for it before: seven at the names gate, and one by
+`cargo xtask kernel-stops` in both kernels. For the message with a value the gate said: "`panic` has another message than one fixed text,
+and a person's keys go through here". With nothing planted, the names gate and both kernels passed before the first fault and after the
+last.

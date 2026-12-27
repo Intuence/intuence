@@ -6,7 +6,8 @@
 - **Architecture decision:** none; TASKS items 350 and 413 for the tables and the tool, TASKS item 420 for the code
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** the coordinating session, an AI session, read the tables' changes, 2026-12-26. No person has reviewed it
+- **Code review:** the coordinating session, an AI session, read the tables' changes, 2026-12-26. The changed rows and the
+  kernel source behind them were read by the Chief Security Architect's session (one AI review). No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** the whole `cargo xtask check` on the commit that lands, named in its pull request, holds both kernels against these
   tables

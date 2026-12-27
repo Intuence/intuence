@@ -5015,3 +5015,34 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. No image holds it.
 - **Checked against:** `CLAUDE.md` 7.13 §4, §5 and §60; items 440 and 615. The question and the answer are quoted as the Founder session gave them. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 254; the list of items without rows in `docs/requirements/README.md`.
+
+### A report to QEMU (item 643): your answer, 2026-12-26
+
+| # | Question | Answer |
+|---|---|---|
+| 643, answered | Shall the Founder session draft a short report to QEMU about a fault in version 11.2.0, for you to check and to post yourself? | **"Yes, draft it"** |
+
+- **The fault:** two of the files with which QEMU 11.2.0 describes its x86-64 firmware name a file, `edk2-i386-vars.fd`, that this version no longer installs (TASKS item 389).
+- **How it ended: nothing was posted.** QEMU's own list already has the fault, as issue 4883, and a mend is planned for QEMU 12.0. So there was nothing left to report.
+- **What stays:** once QEMU 12.0 is out, a session looks under which name the file comes back. That stands in TASKS item 389.
+- **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440 and 615. The answer is quoted as the Founder session gave it, and the question is put in this session's words. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 389; the list of items without rows in `docs/requirements/README.md`.
+
+### The repository's public pages and `AGENTS.md` (items 644 and 645): your request and your answer, 2026-12-26
+
+| # | Question | Answer |
+|---|---|---|
+| 644, answered | (not a question: your own words) | **"Can you update README, SECURITY, CONTRIBUTING, AGENTS.md ...etc"** |
+| 645, answered | May these changes to AGENTS.md go in: "Yes, change it" or "Leave it as is"? | **"Yes, change it"** |
+
+- **What you were told about `AGENTS.md` first:**
+  - new: both Mac tests run on the development Mac before code is merged, and strangers' code runs there only with your yes (item 640);
+  - changed: each task's results are written in the task list, and no longer in the status page;
+  - changed: the record of where code comes from is one small file for each task;
+  - shorter: the file had grown past its limit of 12 KB (item 412) and fits again. Apart from the second point no rule was removed, and none was made weaker.
+- **What was done:** seven pages in commit `af109f27` and `AGENTS.md` alone in `5faa50c8`. Both landed on 2026-12-26 in pull request 663 (merge `4774024d`), by the Founder session on its own word (items 440, 609 and 615).
+- **What your answer covers:** `AGENTS.md` as it stands in `5faa50c8`. A later change beyond spelling or a link goes to the Founder session first.
+- **Performance cost** (ADR-0018 V3): none, by construction. Only documents changed.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §79; items 412, 440, 615 and 640. The request, the question and the answer are quoted as the Founder session gave them. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

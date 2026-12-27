@@ -196,6 +196,12 @@ fn what_each_stub_must_be_follows_from_its_parameters() {
         of("channel_read"),
         ["mov r10, rcx", "mov eax, 0x7", "syscall", "ret"]
     );
+    // The same with two lists among them, each a pointer and a count.
+    assert_eq!(
+        of("process_start"),
+        ["mov r10, rcx", "mov eax, 0x17", "syscall", "ret"]
+    );
+    assert_eq!(of("process_create"), ["mov eax, 0x16", "syscall", "ret"]);
     // Every stub has its own number, loaded just before its one `syscall`.
     for stub in &stubs {
         let at = stub.instructions.len() - 3;
@@ -206,7 +212,7 @@ fn what_each_stub_must_be_follows_from_its_parameters() {
         assert_eq!(stub.instructions[at + 1], "syscall");
         assert_eq!(stub.symbol, format!("system_kernel_{}", stub.method));
     }
-    assert_eq!(stubs.len(), 22);
+    assert_eq!(stubs.len(), 24);
     assert!(
         stubs
             .iter()
@@ -313,7 +319,7 @@ fn a_second_syscall_for_one_number_is_refused() {
         &stubs,
         "`system_kernel_handle_close` is not its stub",
     );
-    refused(&image, &stubs, "23 `syscall` instructions for 22 methods");
+    refused(&image, &stubs, "25 `syscall` instructions for 24 methods");
 }
 
 #[test]

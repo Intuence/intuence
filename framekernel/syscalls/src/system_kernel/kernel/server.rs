@@ -60,6 +60,10 @@ pub mod number {
     pub const DISPLAY_INFO: u64 = 20;
     /// `keyboard_read`.
     pub const KEYBOARD_READ: u64 = 21;
+    /// `process_create`.
+    pub const PROCESS_CREATE: u64 = 22;
+    /// `process_start`.
+    pub const PROCESS_START: u64 = 23;
 }
 
 /// One entry of the call table.
@@ -76,7 +80,7 @@ pub struct CallInfo {
 }
 
 /// Every call, in number order.
-pub const CALLS: [CallInfo; 22] = [
+pub const CALLS: [CallInfo; 24] = [
     CallInfo { number: 0, name: "thread_exit", registers: 1, reserved: false },
     CallInfo { number: 1, name: "debug_report", registers: 1, reserved: false },
     CallInfo { number: 2, name: "debug_write", registers: 2, reserved: false },
@@ -99,16 +103,18 @@ pub const CALLS: [CallInfo; 22] = [
     CallInfo { number: 19, name: "clock_read", registers: 1, reserved: false },
     CallInfo { number: 20, name: "display_info", registers: 2, reserved: false },
     CallInfo { number: 21, name: "keyboard_read", registers: 4, reserved: false },
+    CallInfo { number: 22, name: "process_create", registers: 3, reserved: false },
+    CallInfo { number: 23, name: "process_start", registers: 6, reserved: false },
 ];
 
 /// The release fingerprint of the definition this was generated from: its description with
 /// the call numbers in it (§13). A `system.core` generated from the same definition carries
 /// the same one, and the kernel is built only against that one (ADR-0011 L7).
 pub const RELEASE_FINGERPRINT: [u8; 32] = [
-    0xe0, 0xb6, 0xf7, 0x6b, 0xc7, 0x20, 0x57, 0x88,
-    0x7d, 0x69, 0xf5, 0xa1, 0x7a, 0xcb, 0x79, 0xfe,
-    0x03, 0x17, 0x48, 0xc3, 0xe5, 0x8d, 0x84, 0xb9,
-    0x44, 0x20, 0x2e, 0x77, 0xe4, 0xc2, 0x89, 0x07,
+    0xd6, 0x5f, 0xc7, 0x6a, 0xe3, 0xda, 0x1d, 0x80,
+    0x0d, 0xa4, 0x4b, 0xae, 0x0e, 0x67, 0x8d, 0x49,
+    0x0d, 0xde, 0xa2, 0x03, 0x1b, 0xd8, 0xf4, 0xbd,
+    0x59, 0xe4, 0x5c, 0x58, 0x2c, 0xbb, 0x3a, 0x39,
 ];
 
 /// Where `system.core` holds each call's one `syscall` instruction: its offset from the
@@ -159,12 +165,16 @@ pub struct Pins {
     pub display_info: u64,
     /// `keyboard_read`.
     pub keyboard_read: u64,
+    /// `process_create`.
+    pub process_create: u64,
+    /// `process_start`.
+    pub process_start: u64,
 }
 
 impl Pins {
     /// Every call's number with the offset of its `syscall` instruction, in number order.
     #[must_use]
-    pub const fn each(&self) -> [(u64, u64); 22] {
+    pub const fn each(&self) -> [(u64, u64); 24] {
         [
             (number::THREAD_EXIT, self.thread_exit),
             (number::DEBUG_REPORT, self.debug_report),
@@ -188,6 +198,8 @@ impl Pins {
             (number::CLOCK_READ, self.clock_read),
             (number::DISPLAY_INFO, self.display_info),
             (number::KEYBOARD_READ, self.keyboard_read),
+            (number::PROCESS_CREATE, self.process_create),
+            (number::PROCESS_START, self.process_start),
         ]
     }
 }
@@ -220,6 +232,8 @@ pub const fn pinned(vidl_pins: &Pins, vidl_number: u64, vidl_offset: u64) -> boo
         number::CLOCK_READ => vidl_offset == vidl_pins.clock_read,
         number::DISPLAY_INFO => vidl_offset == vidl_pins.display_info,
         number::KEYBOARD_READ => vidl_offset == vidl_pins.keyboard_read,
+        number::PROCESS_CREATE => vidl_offset == vidl_pins.process_create,
+        number::PROCESS_START => vidl_offset == vidl_pins.process_start,
         _ => false,
     }
 }
@@ -1161,6 +1175,116 @@ impl rt::MethodError for KeyboardReadError {
     }
 }
 
+/// What `process_create` can fail with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProcessCreateError {
+    /// `ACCESS_DENIED`.
+    AccessDenied,
+    /// `INVALID_ARGS`.
+    InvalidArgs,
+    /// `FAULT`.
+    Fault,
+    /// `LIMIT`.
+    Limit,
+    /// `NO_MEMORY`.
+    NoMemory,
+    /// `NOT_SUPPORTED`.
+    NotSupported,
+}
+
+impl ProcessCreateError {
+    /// The status this error is reported as.
+    pub const fn error(self) -> Error {
+        match self {
+            Self::AccessDenied => Error::AccessDenied,
+            Self::InvalidArgs => Error::InvalidArgs,
+            Self::Fault => Error::Fault,
+            Self::Limit => Error::Limit,
+            Self::NoMemory => Error::NoMemory,
+            Self::NotSupported => Error::NotSupported,
+        }
+    }
+}
+
+impl rt::MethodError for ProcessCreateError {
+    fn from_status(status: i64) -> Option<Self> {
+        match Error::from_raw(status)? {
+            Error::AccessDenied => Some(Self::AccessDenied),
+            Error::InvalidArgs => Some(Self::InvalidArgs),
+            Error::Fault => Some(Self::Fault),
+            Error::Limit => Some(Self::Limit),
+            Error::NoMemory => Some(Self::NoMemory),
+            Error::NotSupported => Some(Self::NotSupported),
+            _ => None,
+        }
+    }
+    fn status(self) -> i64 {
+        self.error().raw()
+    }
+}
+
+/// What `process_start` can fail with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ProcessStartError {
+    /// `BAD_HANDLE`.
+    BadHandle,
+    /// `WRONG_TYPE`.
+    WrongType,
+    /// `ACCESS_DENIED`.
+    AccessDenied,
+    /// `INVALID_ARGS`.
+    InvalidArgs,
+    /// `FAULT`.
+    Fault,
+    /// `SHOULD_WAIT`.
+    ShouldWait,
+    /// `LIMIT`.
+    Limit,
+    /// `NO_MEMORY`.
+    NoMemory,
+    /// `NOT_SUPPORTED`.
+    NotSupported,
+}
+
+impl ProcessStartError {
+    /// The status this error is reported as.
+    pub const fn error(self) -> Error {
+        match self {
+            Self::BadHandle => Error::BadHandle,
+            Self::WrongType => Error::WrongType,
+            Self::AccessDenied => Error::AccessDenied,
+            Self::InvalidArgs => Error::InvalidArgs,
+            Self::Fault => Error::Fault,
+            Self::ShouldWait => Error::ShouldWait,
+            Self::Limit => Error::Limit,
+            Self::NoMemory => Error::NoMemory,
+            Self::NotSupported => Error::NotSupported,
+        }
+    }
+}
+
+impl rt::MethodError for ProcessStartError {
+    fn from_status(status: i64) -> Option<Self> {
+        match Error::from_raw(status)? {
+            Error::BadHandle => Some(Self::BadHandle),
+            Error::WrongType => Some(Self::WrongType),
+            Error::AccessDenied => Some(Self::AccessDenied),
+            Error::InvalidArgs => Some(Self::InvalidArgs),
+            Error::Fault => Some(Self::Fault),
+            Error::ShouldWait => Some(Self::ShouldWait),
+            Error::Limit => Some(Self::Limit),
+            Error::NoMemory => Some(Self::NoMemory),
+            Error::NotSupported => Some(Self::NotSupported),
+            _ => None,
+        }
+    }
+    fn status(self) -> i64 {
+        self.error().raw()
+    }
+}
+
 /// What a call left to do on its way out of the kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -1220,6 +1344,13 @@ pub trait Calls {
     /// limit: past the process's mappings, or its page tables are full, or eight places
     /// drawn at random in a row were all taken. not_supported: the kernel's random-number
     /// generator gave no number to place it at random (ADR-0016).
+    /// Until a process starts, whoever holds a handle to it with write may change its address space.
+    /// From the moment process_start begins on it, this call, memory_unmap and memory_protect are
+    /// access_denied to every other process for a request that is right in itself, through any handle
+    /// and whatever is mapped there (ADR-0005 K4); if that start fails, they may succeed again. A
+    /// process that the kernel made itself is closed that way from the beginning. A process changes its
+    /// own address space at any time, through any handle to itself with write. A process that has ended
+    /// gives invalid_args to all three, whoever asks.
     /// The display is the exception to what a handle needs and to what can be mapped (ADR-0021 G1;
     /// ADR-0005 Amendment 12): map alone gives its one mapping, which is the whole object, readable
     /// and writable, in the caller's own process. invalid_args: a part of it, or without write.
@@ -1233,17 +1364,20 @@ pub trait Calls {
     /// after the call has failed and given back what it held.
     fn memory_map(&self, process: rt::HandleArg, object: rt::HandleArg, request: rt::UserRef<MapRequest>, address: rt::UserRef<u64>) -> Result<(), MemoryMapError>;
     /// Removes one whole mapping (ADR-0005 P7, C7, D3). When it returns, no processor reaches its
-    /// pages through this process. invalid_args: address and length are not exactly one
-    /// mapping. should_wait: the process's budget of shootdowns cannot pay for it now, or
-    /// another call is making or changing the mapping at this moment; either way nothing
+    /// pages through this process. access_denied: the process's handle lacks write, or it is another
+    /// process that has started or is being started (memory_map). invalid_args: address and length are
+    /// not exactly one mapping. should_wait: the caller's budget of shootdowns cannot pay for it now,
+    /// or another call is making or changing the mapping at this moment; either way nothing
     /// changed. timed_out: a processor did not answer the shootdown; the mapping is gone, and
     /// its frames are kept from reuse for good; the display, which has none, goes to nobody until no
     /// processor can reach it. no_memory: only after such a stall, when the kernel heap cannot
     /// replace the bookkeeping it leaked (D5).
     fn memory_unmap(&self, process: rt::HandleArg, address: u64, length: u64) -> Result<(), MemoryUnmapError>;
     /// Reduces what one whole mapping allows (ADR-0005 P7, C7, D3). When it returns, no processor
-    /// uses the old access. access_denied: the new access is not within the old one, or the mapping
-    /// is the display's, which stays as it was made. So execute can be taken away and never given.
+    /// uses the old access. access_denied: the process's handle lacks write, or it is another process
+    /// that has started or is being started (memory_map); or the new access is not within the old one,
+    /// or the mapping is the display's, which stays as it was made. So execute can be taken away and
+    /// never given.
     /// invalid_args, should_wait and timed_out as for memory_unmap.
     fn memory_protect(&self, process: rt::HandleArg, address: u64, length: u64, access: MapAccess) -> Result<(), MemoryProtectError>;
     /// Creates a port, charged to the caller's quota of ports, and returns a handle to it with
@@ -1285,6 +1419,45 @@ pub trait Calls {
     /// invalid_args: the capacity is 0. fault: if the copy faults after events were taken out,
     /// they are lost, to this caller only.
     fn keyboard_read(&self, keyboard: rt::HandleArg, events: rt::UserBuffer<KeyEvent>, sizes: rt::UserRef<KeyboardReadSizes>) -> Result<(), KeyboardReadError>;
+    /// Makes a process that has no thread yet, and returns a handle to it with child_process_rights
+    /// (ADR-0005 K1, K2, K4). Its address space holds system.core alone.
+    /// In this version it has the caller's principal (C1).
+    /// The caller pays at once for the most that the limits let the process hold and for what the
+    /// kernel maps into it.
+    /// It gets that back when nothing of the process is left: it has ended or was never started, no
+    /// handle to it is open, no object that it made still exists, and no message that it sent waits to
+    /// be read. If its last handle closes before it is started, it goes with all that was mapped into
+    /// it.
+    /// access_denied: no process.launch, and nothing that the caller gave is read then. invalid_args:
+    /// limits that process_limits does not allow. limit: the caller cannot pay, or its handle table is
+    /// full. not_supported: the kernel's random-number generator gave no number to place system.core at
+    /// random (ADR-0016).
+    fn process_create(&self, limits: rt::UserRef<ProcessLimits>, process: rt::UserRef<rt::Handle>, core: rt::UserRef<u64>) -> Result<(), ProcessCreateError>;
+    /// Starts a process that process_create made (ADR-0005 K3, K4). The kernel writes its start record
+    /// from the handles given and from those that the kernel adds itself: the process's, its first
+    /// thread's, and what the kernel lends it (start_role). The record has no arguments and no
+    /// environment. Each handle given moves into the process with the rights that it has.
+    /// On ok the process isn't the caller's to change or to start any more: the handle keeps wait
+    /// alone. Its first thread runs now, or when the kernel lets it. After any other result the
+    /// process, its handle and the handles given are as they were.
+    /// While the call runs, the caller's other threads get bad_handle for each handle given, and a wait
+    /// through one of them that ends in that time returns canceled, even if the start then fails. After
+    /// a start that failed, each handle works again by its old value, and a new wait finds its signals.
+    /// access_denied: no process.launch, and nothing that the caller gave is read then; a handle without
+    /// manage, as after a start that returned ok; or a handle given without transfer.
+    /// invalid_args: the process is being started, has started (the caller's own among them) or has
+    /// ended; what start_request or start_grant does not allow; a number of grants that is not the
+    /// number of handles, or a handle given twice; or a memory object mapped in the process that
+    /// something else can still reach, so that the process would not be alone with its memory.
+    /// That is another handle to it, a mapping elsewhere, a message nobody has read, a call that is
+    /// using it at this moment, or a processor that did not answer an unmap. A sealed image is left
+    /// out, since nothing can write it.
+    /// wrong_type: also a handle given that is not what its role needs. should_wait: another call is
+    /// making or changing a mapping in the process at this moment. limit: the process's handle table or
+    /// its page tables have no room, the processor's queue of threads has none, or eight places drawn
+    /// at random in a row for the start record were all taken. not_supported: a thread pointer, or the
+    /// kernel's random-number generator gave no number (ADR-0016).
+    fn process_start(&self, process: rt::HandleArg, request: rt::UserRef<StartRequest>, handles: rt::HandleSlice, grants: rt::UserSlice<StartGrant>) -> Result<(), ProcessStartError>;
 }
 
 /// Decodes and runs one system call: the number and its six arguments.
@@ -1316,6 +1489,8 @@ pub fn dispatch<C: Calls + ?Sized>(vidl_calls: &C, vidl_number: u64, vidl_args: 
         number::CLOCK_READ => match call_clock_read(vidl_calls, vidl_args) { Ok(()) => 0, Err(vidl_e) => vidl_e.error().raw() },
         number::DISPLAY_INFO => match call_display_info(vidl_calls, vidl_args) { Ok(()) => 0, Err(vidl_e) => vidl_e.error().raw() },
         number::KEYBOARD_READ => match call_keyboard_read(vidl_calls, vidl_args) { Ok(()) => 0, Err(vidl_e) => vidl_e.error().raw() },
+        number::PROCESS_CREATE => match call_process_create(vidl_calls, vidl_args) { Ok(()) => 0, Err(vidl_e) => vidl_e.error().raw() },
+        number::PROCESS_START => match call_process_start(vidl_calls, vidl_args) { Ok(()) => 0, Err(vidl_e) => vidl_e.error().raw() },
         _ => Error::NotSupported.raw(),
     };
     Outcome::Status(vidl_status)
@@ -1491,5 +1666,28 @@ fn call_keyboard_read<C: Calls + ?Sized>(vidl_calls: &C, vidl_args: [u64; 6]) ->
     let events = rt::UserBuffer::<KeyEvent>::new(vidl_a1, vidl_a2, 64);
     let sizes = rt::UserRef::new(vidl_a3);
     vidl_calls.keyboard_read(keyboard, events, sizes)
+}
+
+fn call_process_create<C: Calls + ?Sized>(vidl_calls: &C, vidl_args: [u64; 6]) -> Result<(), ProcessCreateError> {
+    let [vidl_a0, vidl_a1, vidl_a2, _, _, _] = vidl_args;
+    if !vidl_calls.holds(Capability::ProcessLaunch) {
+        return Err(ProcessCreateError::AccessDenied);
+    }
+    let limits = rt::UserRef::<ProcessLimits>::new(vidl_a0);
+    let process = rt::UserRef::new(vidl_a1);
+    let core = rt::UserRef::new(vidl_a2);
+    vidl_calls.process_create(limits, process, core)
+}
+
+fn call_process_start<C: Calls + ?Sized>(vidl_calls: &C, vidl_args: [u64; 6]) -> Result<(), ProcessStartError> {
+    let [vidl_a0, vidl_a1, vidl_a2, vidl_a3, vidl_a4, vidl_a5] = vidl_args;
+    if !vidl_calls.holds(Capability::ProcessLaunch) {
+        return Err(ProcessStartError::AccessDenied);
+    }
+    let process = rt::HandleArg::from_reg(vidl_a0, 0x100, 1);
+    let request = rt::UserRef::<StartRequest>::new(vidl_a1);
+    let handles = rt::UserSlice::<rt::Handle>::new(vidl_a2, vidl_a3, 64).map(|slice| rt::HandleSlice { slice, need_rights: 0x20, need_object: 0 }).ok_or(ProcessStartError::InvalidArgs)?;
+    let grants = rt::UserSlice::<StartGrant>::new(vidl_a4, vidl_a5, 64).ok_or(ProcessStartError::InvalidArgs)?;
+    vidl_calls.process_start(process, request, handles, grants)
 }
 

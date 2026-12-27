@@ -167,6 +167,7 @@ fn main() {
     });
     each_set!(
         "channel_rights" CHANNEL_RIGHTS, "process_rights" PROCESS_RIGHTS,
+        "child_process_rights" CHILD_PROCESS_RIGHTS,
         "thread_rights" THREAD_RIGHTS, "memory_object_rights" MEMORY_OBJECT_RIGHTS,
         "display_rights" DISPLAY_RIGHTS, "sealed_image_rights" SEALED_IMAGE_RIGHTS,
         "keyboard_rights" KEYBOARD_RIGHTS, "event_rights" EVENT_RIGHTS,

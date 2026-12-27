@@ -3565,7 +3565,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
             // `system.core` into its one set of frames, before any process exists (task S4-2;
             // ADR-0011 L2).
             "intuence-kernel: system.core: ".into(),
-            " bytes of code, the stubs of 22 calls and nothing else, written once into 1 frames and read back as written, the rest of each page the linker's int3; every process pinned per call maps them read-execute (free frames fell by ".into(),
+            " bytes of code, the stubs of 24 calls and nothing else, written once into 1 frames and read back as written, the rest of each page the linker's int3; every process pinned per call maps them read-execute (free frames fell by ".into(),
             // The kernel's root, sized once before the first process (ADR-0005 G5; task S4-3).
             "intuence-kernel: kernel bound: the root holds ".into(),
             " KiB of free frames less a reserve of ".into(),
@@ -6259,7 +6259,7 @@ fn core_pin_markers() -> Vec<String> {
     vec![
         "intuence-kernel: core: the binding: before its thread starts, each of pin_program's ".into(),
         " import slots holds the address of its export in its own system.core, on a page it cannot write: true; and each of first_program's ".into(),
-        "intuence-kernel: core: a Rust program made every one of system.kernel's 22 calls through system.core: 22 calls of its script, each reported through debug_report, each with the status it must give, then thread_exit: true".into(),
+        "intuence-kernel: core: a Rust program made every one of system.kernel's 24 calls through system.core: 24 calls of its script, each reported through debug_report, each with the status it must give, then thread_exit: true".into(),
         "intuence-kernel: core: the hostile scripts of \"IPC and handles\", made through the stubs, gave call for call the statuses they give directly, and each process exited by itself: ".into(),
         " IPC calls (the one call number no method has is left out: no stub can ask it): true; 60 memory calls: true".into(),
         "intuence-kernel: core: one call through system.core, as it is pinned: ".into(),

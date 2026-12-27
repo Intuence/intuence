@@ -39,6 +39,10 @@ struct Log {
     next_display: Option<[u8; 28]>,
     /// The events the next keyboard_read writes, each as the kernel writes it.
     next_keys: Vec<[u8; 16]>,
+    /// What the last process_create passed: its request's bytes.
+    limits: Option<[u8; 64]>,
+    /// What the last process_start passed: its request's bytes and its grants' bytes.
+    start: Option<([u8; 32], Vec<u8>)>,
 }
 
 static MOCK: Mutex<Option<Log>> = Mutex::new(None);
@@ -241,6 +245,45 @@ pub unsafe extern "C" fn system_kernel_keyboard_read(
         }
         unsafe { (sizes.add(4) as *mut u32).write_unaligned(n as u32) };
         0
+    })
+}
+
+/// Writes a handle and an address on success alone, as the kernel does.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn system_kernel_process_create(limits: *const u8, process: *mut u64, core: *mut u64) -> i64 {
+    with(|m| {
+        m.calls.push("process_create".to_string());
+        let mut bytes = [0u8; 64];
+        unsafe { std::ptr::copy_nonoverlapping(limits, bytes.as_mut_ptr(), bytes.len()) };
+        m.limits = Some(bytes);
+        if m.status == 0 {
+            unsafe {
+                process.write(31);
+                core.write(0x1234_5678_9000);
+            }
+        }
+        m.status
+    })
+}
+
+/// Four bytes a grant, whatever the caller calls them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn system_kernel_process_start(
+    process: u64,
+    request: *const u8,
+    handles: *const u64,
+    handles_count: u64,
+    grants: *const u8,
+    grants_count: u64,
+) -> i64 {
+    let given = unsafe { core::slice::from_raw_parts(handles, handles_count as usize) }.to_vec();
+    let roles = unsafe { core::slice::from_raw_parts(grants, 4 * grants_count as usize) }.to_vec();
+    with(|m| {
+        m.calls.push(format!("process_start {process} {given:?} {grants_count}"));
+        let mut bytes = [0u8; 32];
+        unsafe { std::ptr::copy_nonoverlapping(request, bytes.as_mut_ptr(), bytes.len()) };
+        m.start = Some((bytes, roles));
+        m.status
     })
 }
 
@@ -641,7 +684,88 @@ fn client_paths() {
         kc::keyboard_read(handle(24), &mut events).map(|read| read.events),
         Err(rt::CallError::Method(ks::KeyboardReadError::LoanEnded))
     );
+
+    // process_create (ADR-0005 K2): twelve figures of which no two are alike, each at its own place after
+    // the client's own `size`, and zeros behind the last. A handle and an address come back.
+    let limits = k::ProcessLimits {
+        handles: Some(101),
+        message_bytes: Some(0x1_0000_0066),
+        committed_bytes: Some(0x2_0000_0067),
+        channels: Some(104),
+        events: Some(105),
+        ports: Some(106),
+        bindings: Some(107),
+        bindings_per_port: Some(108),
+        mappings: Some(109),
+        change_burst: Some(110),
+        changes_per_second: Some(111),
+        threads: Some(112),
+    };
+    with(|m| m.status = 0);
+    let made = kc::process_create(&limits).expect("a process");
+    assert_eq!(made.process, handle(31));
+    assert_eq!(made.core, 0x1234_5678_9000);
+    let mut wanted = Vec::new();
+    for figure in [64u32, 101] {
+        wanted.extend(figure.to_le_bytes());
+    }
+    for figure in [0x1_0000_0066_u64, 0x2_0000_0067] {
+        wanted.extend(figure.to_le_bytes());
+    }
+    for figure in [104u32, 105, 106, 107, 108, 109, 110, 111, 112, 0] {
+        wanted.extend(figure.to_le_bytes());
+    }
+    let sent = with(|m| m.limits).expect("called");
+    assert_eq!(sent.as_slice(), wanted.as_slice());
+    with(|m| m.status = k::Error::Limit.raw());
+    assert_eq!(
+        kc::process_create(&limits).map(|made| made.core),
+        Err(rt::CallError::Method(ks::ProcessCreateError::Limit))
+    );
+
+    // process_start (ADR-0005 K3): the process, the request, then the handles and the grants, each list
+    // with its own count, a grant being its role in 4 bytes.
+    let request = k::StartRequest {
+        entry: Some(0x1111_2222_3333),
+        stack: Some(0x4444_5555_6660),
+        thread_pointer: Some(0x7777_8888_9999),
+    };
+    let grant = |role| k::StartGrant { role };
+    with(|m| m.status = 0);
+    assert_eq!(
+        kc::process_start(
+            handle(31),
+            &request,
+            &[handle(41), handle(42)],
+            &[grant(k::StartRole::Bootstrap), grant(k::StartRole::Directory)],
+        ),
+        Ok(())
+    );
+    let mut wanted = Vec::new();
+    // Four bytes of size and four of padding.
+    for word in [32u64, 0x1111_2222_3333, 0x4444_5555_6660, 0x7777_8888_9999] {
+        wanted.extend(word.to_le_bytes());
+    }
+    let (request_sent, roles) = with(|m| m.start.clone()).expect("called");
+    assert_eq!(request_sent.as_slice(), wanted.as_slice());
+    assert_eq!(roles, [1, 0, 0, 0, 5, 0, 0, 0]);
+    with(|m| m.status = k::Error::ShouldWait.raw());
+    assert_eq!(
+        kc::process_start(handle(31), &request, &[], &[]),
+        Err(rt::CallError::Method(ks::ProcessStartError::ShouldWait))
+    );
+    // One grant more than a start takes never reaches the kernel.
+    let calls = with(|m| m.calls.len());
+    assert_eq!(
+        kc::process_start(handle(31), &request, &[], &[grant(k::StartRole::Bootstrap); 65]),
+        Err(rt::CallError::Protocol(rt::WireError::Count))
+    );
+    assert_eq!(with(|m| m.calls.len()), calls);
+
     let log = with(|m| m.calls.clone());
+    assert!(log.contains(&"process_create".to_string()), "{log:?}");
+    assert!(log.contains(&"process_start 31 [41, 42] 2".to_string()), "{log:?}");
+    assert!(log.contains(&"process_start 31 [] 0".to_string()), "{log:?}");
     assert!(log.contains(&"keyboard_read 24 4 8".to_string()), "{log:?}");
     assert!(log.contains(&"handle_duplicate 5 3".to_string()), "{log:?}");
     assert!(log.contains(&"channel_write 3 [97, 98, 99] [4, 5]".to_string()), "{log:?}");

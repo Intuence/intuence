@@ -37,6 +37,8 @@ unsafe extern "C" {
     fn system_kernel_clock_read(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64;
     fn system_kernel_display_info(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64;
     fn system_kernel_keyboard_read(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64;
+    fn system_kernel_process_create(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64;
+    fn system_kernel_process_start(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64;
 }
 
 /// Calls the entry point `$entry` with the six registers `$registers`.
@@ -85,6 +87,8 @@ pub(crate) fn call(number: u64, arguments: [u64; 6]) -> Option<i64> {
         sys::CLOCK_READ => through!(system_kernel_clock_read, arguments),
         sys::DISPLAY_INFO => through!(system_kernel_display_info, arguments),
         sys::KEYBOARD_READ => through!(system_kernel_keyboard_read, arguments),
+        sys::PROCESS_CREATE => through!(system_kernel_process_create, arguments),
+        sys::PROCESS_START => through!(system_kernel_process_start, arguments),
         _ => return None,
     })
 }

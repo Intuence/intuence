@@ -315,12 +315,17 @@ fn every_call_limits() -> Limits {
 }
 
 /// A script that makes every call of `system.kernel` once or more, each with arguments that
-/// must succeed, but for `display_info` and `keyboard_read`: only the display and keyboard proofs'
-/// programs have a handle to either, so here each is asked of a memory object and answers
-/// `wrong_type`. `thread_exit` is the script's end, and `debug_report` carries every status.
+/// must succeed, but for four. Only the display and keyboard proofs' programs have a handle to either,
+/// so here `display_info` and `keyboard_read` are each asked of a memory object and answer `wrong_type`.
+/// `process_create` and `process_start` need `process.launch`, which this program lacks, and answer
+/// `access_denied` though every address they are given is one that the kernel can't read (ADR-0005 K1):
+/// it is refused before any of them is looked at. `thread_exit` is the script's end, and `debug_report`
+/// carries every status.
 fn every_call() -> Vec<Step> {
     let sig = u64::from(signals::SIGNALED);
     let (event, object, port) = (h(3), h(4), h(5));
+    // In the kernel's half: no program's memory is there.
+    let nowhere = Imm(1 << 63);
     alloc::vec![
         create(0),
         step(
@@ -398,6 +403,18 @@ fn every_call() -> Vec<Step> {
             sys::KEYBOARD_READ,
             &[object, Imm(KEYS), Imm(1), Imm(KEY_SIZES)],
             Error::WrongType.raw()
+        ),
+        step(
+            "process_create",
+            sys::PROCESS_CREATE,
+            &[nowhere, nowhere, nowhere],
+            Error::AccessDenied.raw()
+        ),
+        step(
+            "process_start",
+            sys::PROCESS_START,
+            &[h(SELF), nowhere, nowhere, Imm(1), nowhere, Imm(1)],
+            Error::AccessDenied.raw()
         ),
     ]
 }

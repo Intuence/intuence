@@ -14,15 +14,21 @@
 use super::super::vidl_rt as rt;
 
 /// This library's version: `(major, minor)` (§9).
-pub const VERSION: (u16, u16) = (0, 10);
+pub const VERSION: (u16, u16) = (0, 11);
 
 /// The rights of a new channel end: everything that applies to a channel (ADR-0005 P2, P8,
 /// amendment A1).
 pub const CHANNEL_RIGHTS: Rights = match Rights::from_bits(0x73) { Some(value) => value, None => Rights::NONE };
 
 /// The rights of a process's handle to itself (ADR-0005 C6). Changing another process's
-/// address space needs write; manage is for termination and thread control.
+/// address space needs write, and is possible only until that process starts (memory_map); manage
+/// is for starting, termination and thread control.
 pub const PROCESS_RIGHTS: Rights = match Rights::from_bits(0x173) { Some(value) => value, None => Rights::NONE };
+
+/// The rights of the handle process_create returns (ADR-0005 K2): write, to map into the process
+/// before it starts; manage, to start it; and wait, to see it end. The handle can be neither
+/// duplicated nor sent. A process_start that returned ok takes write and manage from it.
+pub const CHILD_PROCESS_RIGHTS: Rights = match Rights::from_bits(0x142) { Some(value) => value, None => Rights::NONE };
 
 /// The rights of a thread's handle to itself (ADR-0005 C6).
 pub const THREAD_RIGHTS: Rights = match Rights::from_bits(0x170) { Some(value) => value, None => Rights::NONE };
@@ -508,7 +514,7 @@ impl Rights {
     pub const WAIT: Self = Self(0x40);
     /// Raise or clear the object's user signals.
     pub const SIGNAL: Self = Self(0x80);
-    /// Control the object (terminate a process, change a thread).
+    /// Control the object (start or terminate a process, change a thread).
     pub const MANAGE: Self = Self(0x100);
     /// No bits.
     pub const NONE: Self = Self(0);
@@ -586,7 +592,8 @@ impl Signals {
     pub const PEER_CLOSED: Self = Self(0x4);
     /// An event's user signal.
     pub const SIGNALED: Self = Self(0x8);
-    /// A process or thread has ended.
+    /// A process or thread has ended. A process whose first thread the kernel never let run has it
+    /// once the kernel gives the process up, so it can come without the program having run.
     pub const TERMINATED: Self = Self(0x10);
     /// No bits.
     pub const NONE: Self = Self(0);
@@ -1231,6 +1238,274 @@ impl rt::Fixed for StartEntry {
     }
 }
 
+/// The most that a process made by process_create may hold of each kind (ADR-0005 K2, G5, G6).
+/// Nothing is filled in for the caller: with 0 for a kind it may hold none of it. The debug calls, the
+/// keyboard and process.launch have no field, since no call can give them. Nor has money for processes
+/// of its own: it gets none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessLimits {
+    /// Entries in its handle table, among them every handle that its start record names.
+    pub handles: Option<u32>,
+    /// Bytes of the kernel's heap held by messages that it has sent and nobody has read.
+    pub message_bytes: Option<u64>,
+    /// Bytes of the memory objects that it created and that still exist.
+    pub committed_bytes: Option<u64>,
+    /// Channels that it created and that still exist.
+    pub channels: Option<u32>,
+    /// Events that it created and that still exist.
+    pub events: Option<u32>,
+    /// Ports that it created and that still exist.
+    pub ports: Option<u32>,
+    /// Bindings that it made and whose packet has not left its port.
+    pub bindings: Option<u32>,
+    /// Bindings armed at once on any one port that it creates.
+    pub bindings_per_port: Option<u32>,
+    /// Mappings in its address space, the ones made before it starts among them.
+    pub mappings: Option<u32>,
+    /// Its budget for memory_unmap and memory_protect: units that it can spend at once. Each
+    /// shootdown that a change needs costs one unit, and one more for each processor that it may
+    /// interrupt (D4). A change that costs more than change_burst is should_wait every time.
+    pub change_burst: Option<u32>,
+    /// Units that this budget regains each second: at most 1,000,000,000, and at least 1 unless
+    /// change_burst is 0.
+    pub changes_per_second: Option<u32>,
+    /// Threads started in it and not yet gone: at least 1.
+    pub threads: Option<u32>,
+}
+
+impl ProcessLimits {
+    /// Bytes of the newest version of this structure.
+    pub const SIZE: u32 = 64;
+    /// Bytes of the oldest version.
+    pub const BASE_SIZE: u32 = 64;
+    /// The size of each version, ascending.
+    pub const SIZES: [u32; 1] = [64];
+    /// Byte offset of `size`.
+    pub const SIZE_AT: usize = 0;
+    /// Byte offset of `handles`.
+    pub const HANDLES_AT: usize = 4;
+    /// Byte offset of `message_bytes`.
+    pub const MESSAGE_BYTES_AT: usize = 8;
+    /// Byte offset of `committed_bytes`.
+    pub const COMMITTED_BYTES_AT: usize = 16;
+    /// Byte offset of `channels`.
+    pub const CHANNELS_AT: usize = 24;
+    /// Byte offset of `events`.
+    pub const EVENTS_AT: usize = 28;
+    /// Byte offset of `ports`.
+    pub const PORTS_AT: usize = 32;
+    /// Byte offset of `bindings`.
+    pub const BINDINGS_AT: usize = 36;
+    /// Byte offset of `bindings_per_port`.
+    pub const BINDINGS_PER_PORT_AT: usize = 40;
+    /// Byte offset of `mappings`.
+    pub const MAPPINGS_AT: usize = 44;
+    /// Byte offset of `change_burst`.
+    pub const CHANGE_BURST_AT: usize = 48;
+    /// Byte offset of `changes_per_second`.
+    pub const CHANGES_PER_SECOND_AT: usize = 52;
+    /// Byte offset of `threads`.
+    pub const THREADS_AT: usize = 56;
+
+    /// Whether the caller's `size` is valid for this structure as a parameter (§5.3).
+    pub fn accepts_param_size(size: u32) -> bool {
+        Self::SIZES.contains(&size)
+    }
+
+    /// Whether the caller's `size` is valid for this structure as a result (§5.3).
+    pub const fn accepts_result_size(size: u32) -> bool {
+        size >= Self::BASE_SIZE
+    }
+
+    /// How many bytes of this structure the server may write, given the caller's `size`.
+    pub const fn writable(size: u32) -> u32 {
+        if size < Self::SIZE { size } else { Self::SIZE }
+    }
+
+    /// Decodes the fields present in `size` bytes; `size` is already checked.
+    pub fn decode(vidl_bytes: &[u8], vidl_size: u32, vidl_minor: u16) -> Result<Self, rt::WireError> {
+        let vidl_len = usize::try_from(vidl_size).map_err(|_| rt::WireError::Size)?;
+        if vidl_bytes.len() < vidl_len || vidl_size < Self::BASE_SIZE {
+            return Err(rt::WireError::Size);
+        }
+        let handles = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 4, vidl_minor)?) } else { None };
+        let message_bytes = if vidl_size >= 64 { Some(rt::field::<u64>(vidl_bytes, 8, vidl_minor)?) } else { None };
+        let committed_bytes = if vidl_size >= 64 { Some(rt::field::<u64>(vidl_bytes, 16, vidl_minor)?) } else { None };
+        let channels = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 24, vidl_minor)?) } else { None };
+        let events = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 28, vidl_minor)?) } else { None };
+        let ports = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 32, vidl_minor)?) } else { None };
+        let bindings = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 36, vidl_minor)?) } else { None };
+        let bindings_per_port = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 40, vidl_minor)?) } else { None };
+        let mappings = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 44, vidl_minor)?) } else { None };
+        let change_burst = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 48, vidl_minor)?) } else { None };
+        let changes_per_second = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 52, vidl_minor)?) } else { None };
+        let threads = if vidl_size >= 64 { Some(rt::field::<u32>(vidl_bytes, 56, vidl_minor)?) } else { None };
+        rt::check_zero(vidl_bytes, 60, 4)?;
+        Ok(Self { handles, message_bytes, committed_bytes, channels, events, ports, bindings, bindings_per_port, mappings, change_burst, changes_per_second, threads })
+    }
+
+    /// Writes the fields that fit in `limit` bytes into `out`, leaving `size` alone.
+    pub fn encode_fields(&self, out: &mut [u8], limit: u32) -> Result<(), rt::WireError> {
+        if out.len() < usize::try_from(Self::SIZE).unwrap_or(usize::MAX) {
+            return Err(rt::WireError::Size);
+        }
+        if u64::from(limit) >= 64 {
+            rt::zero_fill(out, 60, 4)?;
+        }
+        if u64::from(limit) >= 8 && let Some(value) = self.handles {
+            rt::put_field(out, 4, value)?;
+        }
+        if u64::from(limit) >= 16 && let Some(value) = self.message_bytes {
+            rt::put_field(out, 8, value)?;
+        }
+        if u64::from(limit) >= 24 && let Some(value) = self.committed_bytes {
+            rt::put_field(out, 16, value)?;
+        }
+        if u64::from(limit) >= 28 && let Some(value) = self.channels {
+            rt::put_field(out, 24, value)?;
+        }
+        if u64::from(limit) >= 32 && let Some(value) = self.events {
+            rt::put_field(out, 28, value)?;
+        }
+        if u64::from(limit) >= 36 && let Some(value) = self.ports {
+            rt::put_field(out, 32, value)?;
+        }
+        if u64::from(limit) >= 40 && let Some(value) = self.bindings {
+            rt::put_field(out, 36, value)?;
+        }
+        if u64::from(limit) >= 44 && let Some(value) = self.bindings_per_port {
+            rt::put_field(out, 40, value)?;
+        }
+        if u64::from(limit) >= 48 && let Some(value) = self.mappings {
+            rt::put_field(out, 44, value)?;
+        }
+        if u64::from(limit) >= 52 && let Some(value) = self.change_burst {
+            rt::put_field(out, 48, value)?;
+        }
+        if u64::from(limit) >= 56 && let Some(value) = self.changes_per_second {
+            rt::put_field(out, 52, value)?;
+        }
+        if u64::from(limit) >= 60 && let Some(value) = self.threads {
+            rt::put_field(out, 56, value)?;
+        }
+        Ok(())
+    }
+}
+
+/// How process_start starts the first thread (ADR-0005 K3, P6). RDI holds the start record's
+/// address, and every other general-purpose register but RSP is zero. The kernel checks that each
+/// address is in the user half, and not what is mapped there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartRequest {
+    /// Its first instruction: an address in the user half.
+    pub entry: Option<u64>,
+    /// Its stack pointer: an address in the user half, a multiple of 16.
+    pub stack: Option<u64>,
+    /// Its thread pointer: 0 for none. This version sets no other: an address in the user half is
+    /// not_supported, and any other value invalid_args.
+    pub thread_pointer: Option<u64>,
+}
+
+impl StartRequest {
+    /// Bytes of the newest version of this structure.
+    pub const SIZE: u32 = 32;
+    /// Bytes of the oldest version.
+    pub const BASE_SIZE: u32 = 32;
+    /// The size of each version, ascending.
+    pub const SIZES: [u32; 1] = [32];
+    /// Byte offset of `size`.
+    pub const SIZE_AT: usize = 0;
+    /// Byte offset of `entry`.
+    pub const ENTRY_AT: usize = 8;
+    /// Byte offset of `stack`.
+    pub const STACK_AT: usize = 16;
+    /// Byte offset of `thread_pointer`.
+    pub const THREAD_POINTER_AT: usize = 24;
+
+    /// Whether the caller's `size` is valid for this structure as a parameter (§5.3).
+    pub fn accepts_param_size(size: u32) -> bool {
+        Self::SIZES.contains(&size)
+    }
+
+    /// Whether the caller's `size` is valid for this structure as a result (§5.3).
+    pub const fn accepts_result_size(size: u32) -> bool {
+        size >= Self::BASE_SIZE
+    }
+
+    /// How many bytes of this structure the server may write, given the caller's `size`.
+    pub const fn writable(size: u32) -> u32 {
+        if size < Self::SIZE { size } else { Self::SIZE }
+    }
+
+    /// Decodes the fields present in `size` bytes; `size` is already checked.
+    pub fn decode(vidl_bytes: &[u8], vidl_size: u32, vidl_minor: u16) -> Result<Self, rt::WireError> {
+        let vidl_len = usize::try_from(vidl_size).map_err(|_| rt::WireError::Size)?;
+        if vidl_bytes.len() < vidl_len || vidl_size < Self::BASE_SIZE {
+            return Err(rt::WireError::Size);
+        }
+        rt::check_zero(vidl_bytes, 4, 4)?;
+        let entry = if vidl_size >= 32 { Some(rt::field::<u64>(vidl_bytes, 8, vidl_minor)?) } else { None };
+        let stack = if vidl_size >= 32 { Some(rt::field::<u64>(vidl_bytes, 16, vidl_minor)?) } else { None };
+        let thread_pointer = if vidl_size >= 32 { Some(rt::field::<u64>(vidl_bytes, 24, vidl_minor)?) } else { None };
+        Ok(Self { entry, stack, thread_pointer })
+    }
+
+    /// Writes the fields that fit in `limit` bytes into `out`, leaving `size` alone.
+    pub fn encode_fields(&self, out: &mut [u8], limit: u32) -> Result<(), rt::WireError> {
+        if out.len() < usize::try_from(Self::SIZE).unwrap_or(usize::MAX) {
+            return Err(rt::WireError::Size);
+        }
+        if u64::from(limit) >= 8 {
+            rt::zero_fill(out, 4, 4)?;
+        }
+        if u64::from(limit) >= 16 && let Some(value) = self.entry {
+            rt::put_field(out, 8, value)?;
+        }
+        if u64::from(limit) >= 24 && let Some(value) = self.stack {
+            rt::put_field(out, 16, value)?;
+        }
+        if u64::from(limit) >= 32 && let Some(value) = self.thread_pointer {
+            rt::put_field(out, 24, value)?;
+        }
+        Ok(())
+    }
+}
+
+/// What a handle given to process_start is for (ADR-0005 C5). 4 bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartGrant {
+    /// Its role in the start record: in this version bootstrap or directory, each at most once and
+    /// each a channel. The kernel adds the others itself, and refuses them here with invalid_args.
+    pub role: StartRole,
+}
+
+impl StartGrant {
+    /// Byte offset of `role`.
+    pub const ROLE_AT: usize = 0;
+}
+
+impl rt::Fixed for StartGrant {
+    const SIZE: usize = 4;
+    const FILLER: Self = Self {
+        role: <StartRole as rt::Fixed>::FILLER,
+    };
+    fn read(vidl_bytes: &[u8], vidl_minor: u16) -> Result<Self, rt::WireError> {
+        if vidl_bytes.len() != Self::SIZE {
+            return Err(rt::WireError::Size);
+        }
+        let role: StartRole = rt::field(vidl_bytes, 0, vidl_minor)?;
+        Ok(Self { role })
+    }
+    fn write(self, out: &mut [u8]) -> Result<(), rt::WireError> {
+        if out.len() != Self::SIZE {
+            return Err(rt::WireError::Size);
+        }
+        out.fill(0);
+        rt::put_field(out, 0, self.role)?;
+        Ok(())
+    }
+}
+
 /// What memory_object_create makes (ADR-0005 C7). A sized struct, so that a later minor can
 /// add an option without a new call (P4, D1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1560,5 +1835,9 @@ pub enum Capability {
     /// Developer builds only: the calls that report to the boot proofs. The process is created
     /// with this permission or without it; a process without it is refused.
     KernelDebug,
+    /// Making a process and starting it (ADR-0005 K1). The kernel alone gives it, to a launcher that it
+    /// starts itself, and can end it while that launcher runs; both calls return access_denied from then
+    /// on. No call gives it, and a process that process_create made never holds it.
+    ProcessLaunch,
 }
 

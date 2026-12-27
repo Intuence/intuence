@@ -420,6 +420,28 @@ impl server::Calls for UserContext {
         keyboard_read(self, keyboard, events, sizes)
             .map_err(declared(server::KeyboardReadError::InvalidArgs))
     }
+
+    /// Not reached yet: no process holds `process.launch` ([`holds`](Self::holds)), and the decoder asks
+    /// for it first.
+    fn process_create(
+        &self,
+        _: rt::UserRef<vidl::ProcessLimits>,
+        _: rt::UserRef<rt::Handle>,
+        _: rt::UserRef<u64>,
+    ) -> Result<(), server::ProcessCreateError> {
+        Err(server::ProcessCreateError::NotSupported)
+    }
+
+    /// Not reached yet, as [`process_create`](Self::process_create).
+    fn process_start(
+        &self,
+        _: rt::HandleArg,
+        _: rt::UserRef<vidl::StartRequest>,
+        _: rt::HandleSlice,
+        _: rt::UserSlice<vidl::StartGrant>,
+    ) -> Result<(), server::ProcessStartError> {
+        Err(server::ProcessStartError::NotSupported)
+    }
 }
 
 /// A pointer and length, checked against the caller's tables.

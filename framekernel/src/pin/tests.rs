@@ -34,6 +34,8 @@ fn pins() -> Pins {
         clock_read: offset(number::CLOCK_READ),
         display_info: offset(number::DISPLAY_INFO),
         keyboard_read: offset(number::KEYBOARD_READ),
+        process_create: offset(number::PROCESS_CREATE),
+        process_start: offset(number::PROCESS_START),
     }
 }
 
@@ -101,7 +103,7 @@ fn a_number_or_an_offset_with_high_bits_set_is_no_calls() {
     }
     // Numbers no method has, at a real stub's `syscall`.
     let at = returning_from(offset(number::DEBUG_REPORT));
-    for unknown in [22, 23, 1295, 9999, 1 << 31, 1 << 63, u64::MAX] {
+    for unknown in [24, 25, 1295, 9999, 1 << 31, 1 << 63, u64::MAX] {
         assert_eq!(
             judge(PINNED, &pins, unknown, at),
             Verdict::Stop { address: at - 2 },

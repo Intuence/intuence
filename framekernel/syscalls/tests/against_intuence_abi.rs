@@ -111,6 +111,8 @@ fn the_call_numbers_are_the_same() {
         (number::CLOCK_READ, abi::CLOCK_READ),
         (number::DISPLAY_INFO, abi::DISPLAY_INFO),
         (number::KEYBOARD_READ, abi::KEYBOARD_READ),
+        (number::PROCESS_CREATE, abi::PROCESS_CREATE),
+        (number::PROCESS_START, abi::PROCESS_START),
     ];
     assert_eq!(server::CALLS.len(), pairs.len());
     for (ours, theirs) in pairs {
@@ -438,17 +440,82 @@ fn the_keyboard_is_the_same() {
     assert_eq!(<generated::KeyEvent as rt::Fixed>::SIZE, 16);
 }
 
+/// The handle to a process that is being made (ADR-0005 K2): it lets its holder fill the process, start it
+/// and see it end, and it can be neither duplicated nor sent.
+#[test]
+fn the_rights_of_a_child_s_handle_are_the_same_and_pass_nothing_on() {
+    use intuence_abi::rights;
+    let child = generated::CHILD_PROCESS_RIGHTS.bits();
+    assert_eq!(child, rights::CHILD_PROCESS);
+    assert_eq!(child, rights::WRITE | rights::MANAGE | rights::WAIT);
+    assert_eq!(child & rights::DUPLICATE, 0, "it can be duplicated");
+    assert_eq!(child & rights::TRANSFER, 0, "it can be sent");
+}
+
+/// What `process_create` and `process_start` read (ADR-0005 K2 and K3).
+#[test]
+fn the_requests_that_make_and_start_a_process_are_the_same() {
+    use intuence_abi::{process_limits, start_grant, start_request};
+    type Limits = generated::ProcessLimits;
+    type Start = generated::StartRequest;
+    type Grant = generated::StartGrant;
+    assert_eq!(Limits::SIZE, process_limits::SIZE);
+    assert_eq!(Start::SIZE, start_request::SIZE);
+    assert_eq!(<Grant as rt::Fixed>::SIZE, start_grant::SIZE);
+    for (ours, theirs) in [
+        (Limits::SIZE_AT, process_limits::SIZE_AT),
+        (Limits::HANDLES_AT, process_limits::HANDLES_AT),
+        (Limits::MESSAGE_BYTES_AT, process_limits::MESSAGE_BYTES_AT),
+        (
+            Limits::COMMITTED_BYTES_AT,
+            process_limits::COMMITTED_BYTES_AT,
+        ),
+        (Limits::CHANNELS_AT, process_limits::CHANNELS_AT),
+        (Limits::EVENTS_AT, process_limits::EVENTS_AT),
+        (Limits::PORTS_AT, process_limits::PORTS_AT),
+        (Limits::BINDINGS_AT, process_limits::BINDINGS_AT),
+        (
+            Limits::BINDINGS_PER_PORT_AT,
+            process_limits::BINDINGS_PER_PORT_AT,
+        ),
+        (Limits::MAPPINGS_AT, process_limits::MAPPINGS_AT),
+        (Limits::CHANGE_BURST_AT, process_limits::CHANGE_BURST_AT),
+        (
+            Limits::CHANGES_PER_SECOND_AT,
+            process_limits::CHANGES_PER_SECOND_AT,
+        ),
+        (Limits::THREADS_AT, process_limits::THREADS_AT),
+        (Start::SIZE_AT, start_request::SIZE_AT),
+        (Start::ENTRY_AT, start_request::ENTRY_AT),
+        (Start::STACK_AT, start_request::STACK_AT),
+        (Start::THREAD_POINTER_AT, start_request::THREAD_POINTER_AT),
+        (Grant::ROLE_AT, start_grant::ROLE_AT),
+    ] {
+        assert_eq!(ours, theirs);
+    }
+    // Only the sizes of versions the kernel knows are taken (VIDL §5.3).
+    for size in [0, 4, 60, 63, 65, 72, u32::MAX] {
+        assert!(!Limits::accepts_param_size(size), "{size}");
+    }
+    for size in [0, 4, 24, 31, 33, 40, u32::MAX] {
+        assert!(!Start::accepts_param_size(size), "{size}");
+    }
+    assert!(Limits::accepts_param_size(process_limits::SIZE));
+    assert!(Start::accepts_param_size(start_request::SIZE));
+}
+
 /// An implementation of the interface that records that it ran, and the capacities its result buffers
-/// reached it with, each as elements and bytes.
+/// reached it with, each as elements and bytes. It holds every capability but `without`.
 #[derive(Default)]
 struct Recorder {
     ran: Cell<bool>,
     capacities: Cell<[(usize, u64); 2]>,
+    without: Option<generated::Capability>,
 }
 
 impl Calls for Recorder {
-    fn holds(&self, _: generated::Capability) -> bool {
-        true
+    fn holds(&self, capability: generated::Capability) -> bool {
+        self.without != Some(capability)
     }
     fn thread_exit(&self, _: u64) {
         self.ran.set(true);
@@ -620,6 +687,95 @@ impl Calls for Recorder {
             .set([(events.capacity(), events.byte_len()), (0, 0)]);
         Ok(())
     }
+    fn process_create(
+        &self,
+        _: rt::UserRef<generated::ProcessLimits>,
+        _: rt::UserRef<rt::Handle>,
+        _: rt::UserRef<u64>,
+    ) -> Result<(), server::ProcessCreateError> {
+        self.ran.set(true);
+        Ok(())
+    }
+    fn process_start(
+        &self,
+        _: rt::HandleArg,
+        _: rt::UserRef<generated::StartRequest>,
+        handles: rt::HandleSlice,
+        grants: rt::UserSlice<generated::StartGrant>,
+    ) -> Result<(), server::ProcessStartError> {
+        self.ran.set(true);
+        self.capacities.set([
+            (handles.slice.count(), handles.slice.byte_len()),
+            (grants.count(), grants.byte_len()),
+        ]);
+        Ok(())
+    }
+}
+
+/// ADR-0005 K1 and K9 (1): without `process.launch` both calls are refused before anything that the caller
+/// gave is looked at. So whatever stands in the six registers, the answer is the same, and the
+/// implementation never runs.
+#[test]
+fn without_the_right_to_launch_nothing_of_the_two_calls_is_read() {
+    let edges = [0, 1, 64, 65, 1 << 30, 0x0000_2000_0000_0000, u64::MAX];
+    for call in [number::PROCESS_CREATE, number::PROCESS_START] {
+        for at in 0..6 {
+            for edge in edges {
+                for rest in [0, 1, u64::MAX] {
+                    let recorder = Recorder {
+                        without: Some(generated::Capability::ProcessLaunch),
+                        ..Recorder::default()
+                    };
+                    let mut args = [rest; 6];
+                    args[at] = edge;
+                    assert_eq!(
+                        server::dispatch(&recorder, call, args),
+                        server::Outcome::Status(generated::Error::AccessDenied.raw()),
+                        "call {call} with {args:x?}"
+                    );
+                    assert!(!recorder.ran.get(), "call {call} ran with {args:x?}");
+                }
+            }
+        }
+    }
+    // It is this capability and no other: a process without the developer's calls may launch.
+    let recorder = Recorder {
+        without: Some(generated::Capability::KernelDebug),
+        ..Recorder::default()
+    };
+    assert_eq!(
+        server::dispatch(&recorder, number::PROCESS_CREATE, [0x1000; 6]),
+        server::Outcome::Status(0)
+    );
+    assert!(recorder.ran.get());
+}
+
+/// Both lists of a start are bounded by `start_max_handles`. One more in either is refused before the
+/// implementation runs, and 64 of each reach it as they are.
+#[test]
+fn a_start_takes_64_handles_and_64_grants_and_no_more() {
+    let start = |handles, grants| {
+        let recorder = Recorder::default();
+        let args = [1, 0x1000, 0x2000, handles, 0x3000, grants];
+        let outcome = server::dispatch(&recorder, number::PROCESS_START, args);
+        (outcome, recorder.ran.get(), recorder.capacities.get())
+    };
+    let refused = server::Outcome::Status(generated::Error::InvalidArgs.raw());
+    for (handles, grants) in [(65, 64), (64, 65), (u64::MAX, 0), (0, u64::MAX)] {
+        let (outcome, ran, _) = start(handles, grants);
+        assert_eq!(outcome, refused, "{handles} handles, {grants} grants");
+        assert!(!ran, "ran with {handles} handles and {grants} grants");
+    }
+    // A handle is 8 bytes and a grant 4.
+    assert_eq!(
+        start(64, 64),
+        (server::Outcome::Status(0), true, [(64, 512), (64, 256)])
+    );
+    // That the two are the same number is the call's own check, since both have to reach it.
+    assert_eq!(
+        start(2, 1),
+        (server::Outcome::Status(0), true, [(2, 16), (1, 4)])
+    );
 }
 
 /// TASKS item 289's U2: `keyboard_read` (call 21) takes a capacity above `keyboard_read_max` as that

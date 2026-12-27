@@ -51,6 +51,8 @@ static CORE: CoreImage = CoreImage {
         clock_read: 0,
         display_info: 0,
         keyboard_read: 0,
+        process_create: 0,
+        process_start: 0,
     },
     release: RELEASE_FINGERPRINT,
 };

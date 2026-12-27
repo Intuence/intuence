@@ -8,8 +8,10 @@
 
 use intuence_abi::{Error, start::role};
 use intuence_frame::usercopy::{USER_END, USER_START};
+use intuence_syscalls::system_kernel::types as vidl;
 
-use crate::quota::Limits;
+use crate::mapping::Rate;
+use crate::quota::{Limits, MemoryLimits, ObjectLimits};
 
 /// The stack pointer's alignment at a program's entry (ADR-0005 P6).
 const STACK_ALIGNMENT: u64 = 16;
@@ -72,18 +74,84 @@ pub fn roles(handles: usize, roles: &[u32]) -> Result<(), Error> {
 /// Whether a child can be made with `limits`: it may have at least its first thread, and its rate
 /// of changes to its mappings is one the kernel can keep. Whether its creator can pay for them is
 /// the purse's answer.
+///
+/// A budget that is never refilled is no rate the kernel can keep: it takes 0 a second as 1
+/// (`mapping::Budget::new`), and nothing is filled in for a creator (D4, G6). With no burst either, the
+/// child may change nothing, and that is allowed.
 pub const fn limits(limits: &Limits) -> Result<(), Error> {
-    if limits.threads == 0 || limits.memory.changes.per_second > MOST_CHANGES_A_SECOND {
+    let changes = limits.memory.changes;
+    if limits.threads == 0
+        || changes.per_second > MOST_CHANGES_A_SECOND
+        || (changes.per_second == 0 && changes.burst != 0)
+    {
         return Err(Error::InvalidArgs);
     }
     Ok(())
 }
 
+/// The limits that a `process_create` asks for (K2), if a child can be made with them ([`limits`]).
+///
+/// The request and the kernel's limits are both written out field by field, so a new one on either side
+/// doesn't compile until somebody has decided what it means on the other. Three of the kernel's have no
+/// field in the request, since no call can give them: the debug calls, the keyboard, and money for
+/// processes of the child's own.
+pub fn limits_of(asked: &vidl::ProcessLimits) -> Result<Limits, Error> {
+    let vidl::ProcessLimits {
+        handles,
+        message_bytes,
+        committed_bytes,
+        channels,
+        events,
+        ports,
+        bindings,
+        bindings_per_port,
+        mappings,
+        change_burst,
+        changes_per_second,
+        threads,
+    } = *asked;
+    let given = Limits {
+        handles: size(handles)?,
+        channels: size(channels)?,
+        message_bytes: size(message_bytes)?,
+        debug_calls: false,
+        keyboard: false,
+        memory: MemoryLimits {
+            committed: size(committed_bytes)?,
+            mappings: size(mappings)?,
+            changes: Rate {
+                burst: change_burst.ok_or(Error::InvalidArgs)?,
+                per_second: changes_per_second.ok_or(Error::InvalidArgs)?,
+            },
+        },
+        objects: ObjectLimits {
+            events: size(events)?,
+            ports: size(ports)?,
+            bindings: size(bindings)?,
+            bindings_per_port: size(bindings_per_port)?,
+        },
+        threads: size(threads)?,
+        children: 0,
+    };
+    limits(&given)?;
+    Ok(given)
+}
+
+/// One figure of a request, in the kernel's own width. Each fits on this processor, and each is there in
+/// the one version that the request has.
+fn size<T>(asked: Option<T>) -> Result<usize, Error>
+where
+    usize: TryFrom<T>,
+{
+    let asked = asked.ok_or(Error::InvalidArgs)?;
+    usize::try_from(asked).map_err(|_| Error::InvalidArgs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapping::{PAGE, Rate};
-    use crate::quota::{MemoryLimits, ObjectLimits};
+    use crate::mapping::PAGE;
+    use intuence_abi::process_limits as abi;
 
     const GOOD: u64 = 0x0000_1234_5678_9000;
 
@@ -217,17 +285,126 @@ mod tests {
             Ok(()),
             "what it costs is the purse's answer"
         );
-        for (per_second, good) in [
-            (0, true),
-            (MOST_CHANGES_A_SECOND, true),
-            (MOST_CHANGES_A_SECOND + 1, false),
-            (u32::MAX, false),
+        for (burst, per_second, good) in [
+            // A budget to spend once and never again, which the kernel would refill all the same.
+            (u32::MAX, 0, false),
+            (1, 0, false),
+            // No budget at all, and one that is refilled.
+            (0, 0, true),
+            (0, 1, true),
+            (1, 1, true),
+            (u32::MAX, 1, true),
+            (u32::MAX, MOST_CHANGES_A_SECOND, true),
+            (u32::MAX, MOST_CHANGES_A_SECOND + 1, false),
+            (u32::MAX, u32::MAX, false),
+            (0, MOST_CHANGES_A_SECOND + 1, false),
         ] {
-            asked.memory.changes = Rate {
-                burst: u32::MAX,
-                per_second,
-            };
-            assert_eq!(limits(&asked).is_ok(), good, "{per_second}");
+            asked.memory.changes = Rate { burst, per_second };
+            assert_eq!(
+                limits(&asked).is_ok(),
+                good,
+                "{burst} at once, {per_second} a second"
+            );
         }
+    }
+
+    /// A request as a program writes it, at the places that the ABI gives, with twelve figures of which no
+    /// two are alike. The two in bytes don't fit in 32 bits.
+    fn request() -> [u8; abi::SIZE as usize] {
+        let mut bytes = [0; abi::SIZE as usize];
+        for (at, value) in [
+            (abi::SIZE_AT, abi::SIZE),
+            (abi::HANDLES_AT, 101),
+            (abi::CHANNELS_AT, 104),
+            (abi::EVENTS_AT, 105),
+            (abi::PORTS_AT, 106),
+            (abi::BINDINGS_AT, 107),
+            (abi::BINDINGS_PER_PORT_AT, 108),
+            (abi::MAPPINGS_AT, 109),
+            (abi::CHANGE_BURST_AT, 110),
+            (abi::CHANGES_PER_SECOND_AT, 111),
+            (abi::THREADS_AT, 112),
+        ] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        for (at, value) in [
+            (abi::MESSAGE_BYTES_AT, 0x1_0000_0066_u64),
+            (abi::COMMITTED_BYTES_AT, 0x2_0000_0067),
+        ] {
+            bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// What the kernel makes of `bytes`.
+    fn made_of(bytes: &[u8; abi::SIZE as usize]) -> Result<Limits, Error> {
+        let asked = vidl::ProcessLimits::decode(bytes, abi::SIZE, vidl::VERSION.1)
+            .map_err(|_| Error::InvalidArgs)?;
+        limits_of(&asked)
+    }
+
+    /// Each figure reaches the limit that it names and no other, and what a request can't name is not given.
+    #[test]
+    fn each_figure_of_a_request_reaches_its_own_limit() {
+        let wanted = Limits {
+            handles: 101,
+            message_bytes: 0x1_0000_0066,
+            channels: 104,
+            debug_calls: false,
+            keyboard: false,
+            memory: MemoryLimits {
+                committed: 0x2_0000_0067,
+                mappings: 109,
+                changes: Rate {
+                    burst: 110,
+                    per_second: 111,
+                },
+            },
+            objects: ObjectLimits {
+                events: 105,
+                ports: 106,
+                bindings: 107,
+                bindings_per_port: 108,
+            },
+            threads: 112,
+            children: 0,
+        };
+        assert_eq!(made_of(&request()), Ok(wanted));
+    }
+
+    #[test]
+    fn a_request_that_no_child_can_be_made_with_is_refused() {
+        let mut none = request();
+        none[abi::THREADS_AT..abi::THREADS_AT + 4].fill(0);
+        assert_eq!(made_of(&none), Err(Error::InvalidArgs), "no thread");
+        let mut fast = request();
+        let at = abi::CHANGES_PER_SECOND_AT;
+        fast[at..at + 4].copy_from_slice(&(MOST_CHANGES_A_SECOND + 1).to_le_bytes());
+        assert_eq!(made_of(&fast), Err(Error::InvalidArgs), "the rate");
+        let mut once = request();
+        once[at..at + 4].fill(0);
+        assert_eq!(made_of(&once), Err(Error::InvalidArgs), "a burst, no rate");
+        // The four bytes after the last field are zero, each of them.
+        for at in abi::THREADS_AT + 4..abi::SIZE as usize {
+            let mut dirty = request();
+            dirty[at] = 1;
+            assert_eq!(made_of(&dirty), Err(Error::InvalidArgs), "byte {at}");
+        }
+    }
+
+    /// With 0 for every kind but its one thread, a child holds none of them (G6).
+    #[test]
+    fn nothing_is_filled_in_for_a_request() {
+        let mut bytes = [0; abi::SIZE as usize];
+        bytes[abi::SIZE_AT..abi::SIZE_AT + 4].copy_from_slice(&abi::SIZE.to_le_bytes());
+        bytes[abi::THREADS_AT] = 1;
+        let given = made_of(&bytes).unwrap();
+        assert_eq!((given.handles, given.channels, given.threads), (0, 0, 1));
+        assert_eq!(given.message_bytes, 0);
+        assert_eq!(given.objects, ObjectLimits::NONE);
+        assert_eq!((given.memory.committed, given.memory.mappings), (0, 0));
+        assert_eq!(given.memory.changes.burst, 0);
+        assert!(!given.debug_calls && !given.keyboard);
+        assert_eq!(given.children, 0);
     }
 }

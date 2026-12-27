@@ -316,6 +316,9 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 639 | none | "Yes, add it", the owner's answer in the Founder session on 2026-12-25 to a preview of the README's slideshow with Alpha 1's screens. It carries out item 611. `README.md`; `docs/ALPHA_PLAN.md`. |
 | 641 | none | "Yes, before Alpha 2", the owner's answer in the Founder session on 2026-12-26: the website moves to intuence.systems before Alpha 2 comes out. It replaces item 553. Where the public site is served, which no row carries; TASKS item 344. |
 | 642 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-26: `pin-project-lite` 0.2.19, this one file alone, for Loom's lock. A test tool's dependency, which no row carries; TASKS item 254. |
+| 643 | none | "Yes, draft it", the owner's answer in the Founder session on 2026-12-26 on a report to QEMU, which the owner would have posted. Nothing was posted: QEMU's own list has the fault already. No requirement of the system; TASKS item 389. |
+| 644 | none | The owner's request in the Founder session on 2026-12-26 to bring the repository's public pages up to date. Documents alone; pull request 663. |
+| 645 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-26 on `AGENTS.md`. How the sessions work, which no row carries; pull request 663. |
 
 ## Scope changes
 

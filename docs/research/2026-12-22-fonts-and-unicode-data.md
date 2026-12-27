@@ -131,7 +131,7 @@ That is how a widely used MIT/Apache project marks the same kind of table. It is
 - **A-3.** Is the repository's MIT OR Apache-2.0, with Unicode-3.0 files inside it, sound as the project states it? The toolchain precedent suggests it is common practice.
 - **A-4.** The website's Terms make use of the site an agreement, under California law and courts. Every session that reads unicode.org is "using" it.
 
-**A notice already in the repository.** My own search for one was refused by the main-file hook for its breadth (see the method). The Chief Architects ran it on `main` at 7a62af4f, with the closed files left out:
+**A notice already in the repository.** My own search for one was refused by the main-file hook for its breadth (see the method). The coordinating session ran it on `main` at 7a62af4f, with the closed files left out:
 - `developer-tools/alpha-package/notices/unicode-3.0.txt` holds Unicode License v3, with the copyright years 1991–2024.
 - `developer-tools/alpha-package/src/notices.rs` says it is for the Unicode data in Rust's `core`, and was copied from the toolchain's own licence file. So every alpha package carries it.
 - No other record names it.
@@ -529,7 +529,7 @@ A fixed-width Devanagari or Telugu font was not looked for.
 
 **Slips, each with no effect on a finding:**
 1. **A fetch.** At the start, `git fetch --dry-run` was run while checking the branch. It contacts the remote, against the request's "no fetch". It changed no reference: `origin/main` stayed at 7a62af4f.
-2. **The hook refusal.** A repository search over the whole tree, with only the lock files left out, was refused by the TASKS item 354 hook. Nothing ran. It was reported to the Chief Architects, and has not been re-run.
+2. **The hook refusal.** A repository search over the whole tree, with only the lock files left out, was refused by the TASKS item 354 hook. Nothing ran. It was reported to the coordinating session, and has not been re-run.
 3. **Two requests in one command.** One command sent two requests to openfontlicense.org's robots file, because a pipeline was malformed.
 4. **A request after a hidden refusal.** ISO's catalogue page answered 403 to its first request, but my filter hid the answer. A second request, to read its status, was sent before I knew. Reading of ISO stopped then.
 5. **Page text on disk.** The harness saved one oversized output, the OFL FAQ page's text, to the session's tool-results folder. It was deleted after reading, before the reading was finished, so one more narrow request was sent.

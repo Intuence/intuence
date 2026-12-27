@@ -378,7 +378,6 @@ pub(crate) const FIRST_PROGRAM_RUN: crate::launch::ProgramLimits = crate::launch
         channels: 0,
         message_bytes: 64,
         debug_calls: true,
-        keyboard: false,
         memory: crate::process::MemoryLimits::NONE,
         objects: crate::quota::ObjectLimits::NONE,
         threads: 1,

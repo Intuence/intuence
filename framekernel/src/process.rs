@@ -627,9 +627,10 @@ pub(crate) struct Process {
     origin: CallOrigin,
     /// May it use the developer-only calls?
     debug_calls: bool,
-    /// May it be lent the keyboard (ADR-0022 I1): its creator's grant, the stand-in for the
-    /// manifest's capability. A plain field: written before the process is shared, never after.
-    keyboard: bool,
+    /// Its right to be lent the keyboard (ADR-0022 I1), if the kernel has given it: the stand-in for the
+    /// keyboard capability that its manifest would declare, until VNBF manifests carry capabilities
+    /// (TASKS item 289, K3). Empty in every new process, whoever makes it ([`Process::let_keyboard`]).
+    keyboard: SetOnce<()>,
     /// The secure attention key ended its loan in this boot (ADR-0022 I4, P11): the keyboard's
     /// thread sets it when it moves the chord's mark onto this process, and from then on neither
     /// lender lends it anything. Never cleared.
@@ -819,7 +820,7 @@ impl Process {
             changes: SpinLock::new(Budget::new(limits.memory.changes)),
             origin,
             debug_calls: limits.debug_calls,
-            keyboard: limits.keyboard,
+            keyboard: SetOnce::new(),
             escaped: AtomicBool::new(false),
             ceiling: Class::Normal,
             threads: limits.threads,
@@ -882,7 +883,8 @@ impl Process {
     /// call as [`pinned_child_of`](Self::pinned_child_of) says, and acting for the creator's principal.
     ///
     /// The creator's purse pays its figure and the `pages` besides, and `LIMIT` if it can't. Its address
-    /// space is its creator's to fill until it starts (K4 (5)). It has no right to launch and no purse.
+    /// space is its creator's to fill until it starts (K4 (5)). It has no right to launch or to the
+    /// keyboard, and no purse.
     pub(crate) fn created_by(
         creator: &Self,
         limits: Limits,
@@ -1124,9 +1126,15 @@ impl Process {
         self.debug_calls
     }
 
-    /// Whether its creator granted it the keyboard (ADR-0022 I1).
-    pub(crate) const fn may_hold_keyboard(&self) -> bool {
-        self.keyboard
+    /// Gives this process the right to be lent the keyboard (ADR-0022 I1), for good. Whoever lends it calls
+    /// this first, in the same place, and no system call leads here. A second call changes nothing.
+    pub(crate) fn let_keyboard(&self) {
+        let _ = self.keyboard.set(());
+    }
+
+    /// Whether it has that right.
+    pub(crate) fn may_hold_keyboard(&self) -> bool {
+        self.keyboard.get().is_some()
     }
 
     /// Whether the secure attention key ended its loan in this boot (ADR-0022 I4).

@@ -183,6 +183,8 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 /// - **The right to launch** (ADR-0005 K1; TASKS item 246). A process that has it can make and start others.
 ///   No system call gives it, and what a program makes never has it. So the kernel gives it by this one
 ///   name, and only the boot proof's own launcher gets it until the Loader Service exists (TASKS item 247).
+/// - **The right to the keyboard** (ADR-0022 I1; TASKS item 246). It is given where the keyboard is lent and
+///   nowhere else, so no other launch can give it by limits that somebody copied.
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -527,6 +529,17 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's two planted stops with the mark set, just before the loans",
+            ),
+        ],
+    },
+    Identifier {
+        name: "let_keyboard",
+        does: "gives a process the right to be lent the keyboard, which no system call gives (ADR-0022 I1)",
+        files: &[
+            ("framekernel/src/process.rs", "defines it"),
+            (
+                "framekernel/src/keyboard_proof.rs",
+                "the keyboard proof gives it to the programs that it lends the keyboard, right before the loan",
             ),
         ],
     },

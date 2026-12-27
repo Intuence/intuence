@@ -103,7 +103,6 @@ const CHILD: Limits = Limits {
     channels: 0,
     message_bytes: 0,
     debug_calls: false,
-    keyboard: false,
     memory: MemoryLimits {
         mappings: 1,
         ..MemoryLimits::NONE
@@ -665,6 +664,8 @@ struct Seen {
     record: bool,
     /// It has its creator's principal, and no right to launch.
     child: bool,
+    /// It has neither the right to the keyboard nor the developer's calls.
+    bare: bool,
     /// Nothing of it is paid for any more.
     whole: bool,
     /// The launcher ended by itself, and so did the process that ran beside it.
@@ -809,6 +810,7 @@ fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
     let record = place.is_some_and(|at| record_right(&its_space, at));
     let same_principal = child.identity().principal == PRINCIPAL_A;
     let its_own = same_principal && child.launches().is_none();
+    let bare = !child.may_hold_keyboard() && !child.debug_calls();
     drop((child, its_space));
     sched::yield_until(|| purse.left() == purse.size(), tsc_hz, 2);
     let whole = purse.left() == purse.size();
@@ -830,6 +832,7 @@ fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
         ran,
         record,
         child: its_own,
+        bare,
         whole,
         ended: told && runs_told && runs_ended && launcher_ended,
     })
@@ -906,6 +909,7 @@ fn report(com1: &mut Console, seen: &Seen) -> bool {
         ran,
         record,
         child,
+        bare,
         whole,
         ended,
     } = seen;
@@ -943,10 +947,10 @@ fn report(com1: &mut Console, seen: &Seen) -> bool {
         verdict(undone)
     );
 
-    let started = *ran && *record && *child;
+    let started = *ran && *record && *child && *bare;
     let _ = writeln!(
         com1,
-        "intuence-kernel: launch: with room in the queue the child ran, its record at the place that the first of those starts had drawn: {ran}; the record is read-only and names the child, its thread and both channels, each with its own rights: {record}; and it acts for its creator's principal, without the right to launch: {child}{}",
+        "intuence-kernel: launch: with room in the queue the child ran, its record at the place that the first of those starts had drawn: {ran}; the record is read-only and names the child, its thread and both channels, each with its own rights: {record}; and it acts for its creator's principal, without the right to launch: {child}, nor to the keyboard, nor to the developer's calls: {bare}{}",
         verdict(started)
     );
 

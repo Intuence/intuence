@@ -57,7 +57,6 @@ const CREATOR: Limits = Limits {
     channels: 8,
     message_bytes: 4096,
     debug_calls: false,
-    keyboard: false,
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     // It never runs (ADR-0005 G5, G6).

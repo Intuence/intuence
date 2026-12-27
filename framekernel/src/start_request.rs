@@ -100,9 +100,10 @@ pub const fn limits(limits: &Limits) -> Result<(), Error> {
 /// The limits that a `process_create` asks for (K2), if a child can be made with them ([`limits`]).
 ///
 /// The request and the kernel's limits are both written out field by field, so a new one on either side
-/// doesn't compile until somebody has decided what it means on the other. Three of the kernel's have no
-/// field in the request, since no call can give them: the debug calls, the keyboard, and money for
-/// processes of the child's own.
+/// doesn't compile until somebody has decided what it means on the other. Two of the kernel's have no
+/// field in the request, since no call can give them: the debug calls, and money for processes of the
+/// child's own. The rights to launch and to be lent the keyboard are no limits: the kernel gives each by
+/// a name of its own (`Process::let_launch`, `Process::let_keyboard`).
 pub fn limits_of(asked: &vidl::ProcessLimits) -> Result<Limits, Error> {
     let vidl::ProcessLimits {
         handles,
@@ -123,7 +124,6 @@ pub fn limits_of(asked: &vidl::ProcessLimits) -> Result<Limits, Error> {
         channels: size(channels)?,
         message_bytes: size(message_bytes)?,
         debug_calls: false,
-        keyboard: false,
         memory: MemoryLimits {
             committed: size(committed_bytes)?,
             mappings: size(mappings)?,
@@ -396,7 +396,6 @@ mod tests {
             channels: 0,
             message_bytes: 0,
             debug_calls: false,
-            keyboard: false,
             memory: MemoryLimits::NONE,
             objects: ObjectLimits::NONE,
             threads: 1,
@@ -477,7 +476,6 @@ mod tests {
             message_bytes: 0x1_0000_0066,
             channels: 104,
             debug_calls: false,
-            keyboard: false,
             memory: MemoryLimits {
                 committed: 0x2_0000_0067,
                 mappings: 109,
@@ -530,7 +528,7 @@ mod tests {
         assert_eq!(given.objects, ObjectLimits::NONE);
         assert_eq!((given.memory.committed, given.memory.mappings), (0, 0));
         assert_eq!(given.memory.changes.burst, 0);
-        assert!(!given.debug_calls && !given.keyboard);
+        assert!(!given.debug_calls);
         assert_eq!(given.children, 0);
     }
 

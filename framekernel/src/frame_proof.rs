@@ -73,7 +73,6 @@ const LAUNCHER: Limits = Limits {
     channels: 4,
     message_bytes: 64,
     debug_calls: false,
-    keyboard: false,
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     // It never runs (ADR-0005 G5, G6).
@@ -91,7 +90,6 @@ fn run(pages: u64, threads: usize) -> ProgramLimits {
             channels: 0,
             message_bytes: 64,
             debug_calls: true,
-            keyboard: false,
             memory: MemoryLimits {
                 committed: usize::try_from(pages * crate::paging::PAGE).unwrap_or(0),
                 mappings: 2,

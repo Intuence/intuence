@@ -1,4 +1,4 @@
-# TASKS item 430, first half: a table that is missing, and one that can't be read
+# TASKS item 430: a table that is missing, and one that can't be read, first half
 
 - **Files:** `framekernel/frame/src/acpi.rs`: `if_listed`, new, with a host test; `framekernel/frame/src/iommu.rs`: `acpi_table_if_listed`,
   which calls it
@@ -25,4 +25,6 @@ could be read and none names it.
 The new test holds that for the SRAT, the SLIT and the MADT, over tables in memory: a whole table, none, one with a wrong checksum, and an
 entry that points to memory that the kernel may not read, alone and beside each of the others.
 
-How each planted fault was caught is written with the records' commit of this pull request.
+**Two planted faults,** on 2026-12-27, in turn `faults-1`, on the development Mac, with the change on `main`'s commit 50ed3f86. In the
+first, an entry that can't be read counted as "not listed". In the second, a wrong checksum did. Each was planted alone. Each time the new
+test, `a_table_is_absent_only_if_every_entry_was_read_and_none_names_it`, failed, and no other test of the crate did.

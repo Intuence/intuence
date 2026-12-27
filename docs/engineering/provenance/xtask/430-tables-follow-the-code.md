@@ -1,4 +1,4 @@
-# TASKS item 430, first half: the tables of the kernel's stops follow the code
+# TASKS item 430: the tables of the kernel's stops follow the code, first half
 
 - **Files:** `developer-tools/xtask/src/kernel_stops.tsv`, `developer-tools/xtask/src/kernel_stops_sites.tsv` and
   `developer-tools/xtask/src/kernel_stops_digests.tsv`

@@ -42,7 +42,8 @@
 //! Only the kernel creates processes and maps their code, data and stacks, before any of their
 //! threads runs. After that a space changes through the memory calls (`memory_object`): a
 //! process's whole mappings of memory objects are recorded here, and the memory it commits is
-//! charged to its account (P11, C7).
+//! charged to its account (P11, C7). Those records also say who may change the space: its creator
+//! until it starts, if that is a process, and then the process alone (K4 (5)).
 //!
 //! Every process is paid for before it is made (ADR-0005 G5; task S4-3). Its limits are worth a
 //! figure, the most kernel memory and frames they let it make the kernel hold ([`costs`] measures
@@ -81,6 +82,7 @@ use intuence_frame::objref::ObjectRef;
 use intuence_frame::once::SetOnce;
 use intuence_frame::sync::SpinLock;
 use intuence_frame::sync::ports::Source;
+use intuence_frame::sync::stage::Space;
 use intuence_frame::userspace::{ChangeError, UserFrame, UserSpace};
 
 use crate::cpu::{self, CpuIndex, without_interrupts};
@@ -229,14 +231,8 @@ impl Account {
     }
 }
 
-/// Who pays for a process, and has the payment back once its account has gone (G5).
-pub(crate) enum Creator {
-    /// The kernel, out of its root.
-    Kernel,
-    /// A process, out of its purse for children. The payment keeps this account alive, so it
-    /// always has a purse to go back to, whatever has become of the process.
-    Process(ObjectRef<Account>),
-}
+/// Who makes a process, with the kernel's own accounts.
+pub(crate) type Creator = crate::quota::Creator<ObjectRef<Account>>;
 
 impl Payer for Creator {
     fn purse(&self) -> &Purse {
@@ -609,7 +605,8 @@ pub(crate) struct Process {
     pub(crate) handles: SpinLock<HandleTable<Object>>,
     /// What it may hold (P11).
     pub(crate) account: ObjectRef<Account>,
-    /// Its whole mappings of memory objects (C7), each holding its object.
+    /// Its whole mappings of memory objects (C7), each holding its object, and whose its address
+    /// space is (K4 (5)).
     pub(crate) mappings: SpinLock<Mappings<ObjectRef<MemoryObject>>>,
     /// The objects its mappings held once its last thread has ended, kept until its address
     /// space has gone (the last reap), when [`Process::release_unmapped`] drops them before
@@ -656,6 +653,16 @@ pub(crate) struct Process {
     cpu: CpuSums,
 }
 
+/// What a start closes, hands over or gives back: the address space, by the lock on its mapping
+/// records (ADR-0005 K4 (5) and (6); `intuence_frame::sync::stage`).
+impl Space for Process {
+    type Records = Mappings<ObjectRef<MemoryObject>>;
+
+    fn locked<T>(&self, f: impl FnOnce(&mut Self::Records) -> T) -> T {
+        without_interrupts(|| f(&mut self.mappings.lock()))
+    }
+}
+
 impl Process {
     /// A class asked for by one of its threads: refused above its ceiling, so a program cannot
     /// make itself Interactive (ADR-0020 S12, "Threats"). The classes proof's Refuse case.
@@ -685,18 +692,26 @@ impl Process {
 
     /// As [`proof`](Self::proof), paid out of `creator`'s purse for children and not out of the
     /// root, acting for `creator`'s principal: the clause "a child paid by its creator" of the
-    /// kernel-wide bound's proof. `process_create` pays this way (ADR-0005 K2).
-    pub(crate) fn proof_paid_by(creator: &Self, limits: Limits) -> Result<Self, Error> {
+    /// kernel-wide bound's proof. `process_create` pays this way (ADR-0005 K2). Its address space is
+    /// its creator's to fill until it starts (K4 (5)), which no other proof process's is.
+    pub(crate) fn proof_paid_by(
+        creator: &Self,
+        limits: Limits,
+        syscall_origin: (u64, u64),
+    ) -> Result<Self, Error> {
+        let (start, end) = syscall_origin;
         Self::with_origin(
             Creator::Process(creator.account.clone()),
             limits,
-            CallOrigin::Range { start: 0, end: 0 },
+            CallOrigin::Range { start, end },
             creator.principal,
             0,
         )
     }
 
-    /// A new process whose system calls come from `origin`, paid for by `creator`.
+    /// A new process whose system calls come from `origin`, paid for by `creator`, which also decides
+    /// whose its address space is at first ([`crate::quota::Creator::stage`]). That is settled here,
+    /// before anybody can have a handle to the process.
     ///
     /// Paid for first (G5): `LIMIT` if `creator` cannot pay what `limits` are worth and `ahead`
     /// bytes besides, for the pages its launch will map (the coordinating session's ruling (d)),
@@ -713,6 +728,7 @@ impl Process {
             .and_then(|costs| limits.figure(&costs))
             .ok_or(Error::Limit)?;
         let bytes = figure.checked_add(ahead).ok_or(Error::Limit)?;
+        let stage = creator.stage();
         let paid = Payment::out_of(creator, bytes)?;
         // On any failure below, `paid` is dropped where it then is, and the purse is whole again.
         let space = UserSpace::new().ok_or(Error::NoMemory)?;
@@ -737,7 +753,7 @@ impl Process {
             space: SpinLock::new(Some(space)),
             handles: SpinLock::new(HandleTable::new(limits.handles)),
             account,
-            mappings: SpinLock::new(Mappings::new(limits.memory.mappings)),
+            mappings: SpinLock::new(Mappings::new(limits.memory.mappings, stage)),
             unmapped: SpinLock::new(Vec::new()),
             changes: SpinLock::new(Budget::new(limits.memory.changes)),
             origin,

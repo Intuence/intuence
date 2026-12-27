@@ -1649,8 +1649,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "reserve-placement-before-the-limit",
         file: MAPPING,
-        from: "        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n",
-        to: "        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n",
+        from: "        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n",
+        to: "        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n",
         harnesses: &[
             "mapping::proofs::reserve_beside_one",
             "mapping::proofs::reserve_beside_two",
@@ -1700,14 +1700,48 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "room-limit-before-ended",
         file: MAPPING,
-        from: "        if self.closed {\n            Err(Error::InvalidArgs)\n        } else if self.records.len() >= self.limit {\n            Err(Error::Limit)\n",
-        to: "        if self.records.len() >= self.limit {\n            Err(Error::Limit)\n        } else if self.closed {\n            Err(Error::InvalidArgs)\n",
+        from: "        self.may_change(by_itself)?;\n        if self.records.len() >= self.limit {\n            Err(Error::Limit)\n        } else {\n            Ok(())\n        }\n",
+        to: "        if self.records.len() >= self.limit {\n            Err(Error::Limit)\n        } else {\n            self.may_change(by_itself)\n        }\n",
         harnesses: &[
             "mapping::proofs::reserve_beside_none",
             "mapping::proofs::get_room_and_overlaps_read_the_records",
         ],
         expect: &[
             "reserve: no user run, an ended process, the limit, then another mapping",
+            "room: an ended process, then the limit",
+        ],
+    },
+    // Another process changes the memory of one that has started (TASKS item 246, step 4).
+    Control {
+        name: "change-by-anybody",
+        file: MAPPING,
+        from: "        } else if self.stage.may_change(by_itself) {\n",
+        to: "        } else if self.stage.may_change(true) {\n",
+        harnesses: &[
+            "mapping::proofs::reserve_beside_none",
+            "mapping::proofs::begin_takes_exactly_a_whole_idle_mapping",
+            "mapping::proofs::get_room_and_overlaps_read_the_records",
+        ],
+        expect: &[
+            "reserve: not the asker's space, before the limit and any mapping",
+            "begin: not the asker's space, whatever is mapped there",
+            "room: not the asker's space, before the limit",
+        ],
+    },
+    // A process that has ended would say so only to itself (ADR-0005 D5).
+    Control {
+        name: "stage-before-ended",
+        file: MAPPING,
+        from: "        if self.closed {\n            Err(Error::InvalidArgs)\n        } else if self.stage.may_change(by_itself) {\n            Ok(())\n        } else {\n            Err(Error::AccessDenied)\n        }\n",
+        to: "        if !self.stage.may_change(by_itself) {\n            Err(Error::AccessDenied)\n        } else if self.closed {\n            Err(Error::InvalidArgs)\n        } else {\n            Ok(())\n        }\n",
+        harnesses: &[
+            "mapping::proofs::reserve_beside_none",
+            "mapping::proofs::begin_takes_exactly_a_whole_idle_mapping",
+            "mapping::proofs::get_room_and_overlaps_read_the_records",
+        ],
+        expect: &[
+            "reserve: no user run, an ended process, the limit, then another mapping",
+            "begin: exactly a whole mapping, and should_wait while another holds it",
             "room: an ended process, then the limit",
         ],
     },
@@ -2013,8 +2047,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "reserve-limit-before-the-run",
         file: MAPPING,
-        from: "        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n",
-        to: "        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n",
+        from: "        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n",
+        to: "        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n",
         harnesses: &["mapping::proofs::reserve_beside_none"],
         expect: &["reserve: no user run, an ended process, the limit, then another mapping"],
     },

@@ -16,6 +16,11 @@
 //!   address space's own work runs with none of these records' locks held. An unmap or protect
 //!   that names a busy mapping is `should_wait`, with nothing changed: a retry takes the mapping
 //!   or finds it gone (the note on D5, the owner's item 155).
+//! - **Whose they are to change** is asked under the lock that guards them, when a record is reserved
+//!   or taken for a change ([`Mappings::room`], [`Mappings::begin`]; ADR-0005 K4 (5)): while a
+//!   process is being built, whoever holds `write` on it; once it has started, itself alone. The
+//!   records carry the stage for that (`intuence_frame::sync::stage`), so a start closes them all at
+//!   once.
 //! - **The budget** is a generic cell rate: each unit (one shootdown, or one processor it
 //!   interrupts) costs an interval of credit, and at most `burst` units can be spent ahead of
 //!   time. A change is priced before it runs and refused if the budget cannot pay.
@@ -30,6 +35,7 @@ use alloc::vec::Vec;
 
 use intuence_abi::{Error, map_access, map_flags};
 use intuence_frame::nospec;
+use intuence_frame::sync::stage::{Records, Stage};
 use intuence_frame::usercopy::{USER_END, USER_START};
 
 /// Bytes in a page (the definition's `page_size`).
@@ -487,6 +493,18 @@ pub struct Mappings<T> {
     limit: usize,
     /// The process has ended: nothing more is taken.
     closed: bool,
+    /// Whose the address space is (K4 (5)).
+    stage: Stage,
+}
+
+impl<T> Records for Mappings<T> {
+    fn stage(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    fn any_busy(&self) -> bool {
+        self.records.iter().any(|r| r.busy)
+    }
 }
 
 impl<T> Mappings<T> {
@@ -497,12 +515,38 @@ impl<T> Mappings<T> {
         core::mem::align_of::<Record<T>>(),
     );
 
-    /// None yet, and room for `limit`.
-    pub const fn new(limit: usize) -> Self {
+    /// None yet, and room for `limit`, in a space at `stage`: [`Stage::Building`] for a process that
+    /// another one makes, and [`Stage::Own`] for one that the kernel makes itself.
+    pub const fn new(limit: usize, stage: Stage) -> Self {
         Self {
             records: Vec::new(),
             limit,
             closed: false,
+            stage,
+        }
+    }
+
+    /// Whether a change may begin, asked for by the process itself (`by_itself`) or by another one:
+    /// `InvalidArgs` once the process has ended, then `AccessDenied` if the space is not the asker's
+    /// to change (K4 (5)). [`room`](Self::room) and [`begin`](Self::begin) ask it before they look at
+    /// a record, so whoever may not change a space is told nothing about what is mapped there.
+    /// `memory_object::protect` looks at one before `begin`, so it asks this first, under the same
+    /// lock. (A map of the display does too, and only its own process gets that far.)
+    ///
+    /// The end comes first, so that an ended process gives one answer: its records close a moment
+    /// before its address space goes, and without a space the answer is `InvalidArgs`.
+    ///
+    /// What ends a change that has begun does not ask ([`made`](Self::made), [`end`](Self::end),
+    /// [`remove`](Self::remove)): a change that began before a start left a busy record, and that
+    /// refuses the start. Nor does the kernel, which takes the display back at any time
+    /// ([`seize`](Self::seize)).
+    pub const fn may_change(&self, by_itself: bool) -> Result<(), Error> {
+        if self.closed {
+            Err(Error::InvalidArgs)
+        } else if self.stage.may_change(by_itself) {
+            Ok(())
+        } else {
+            Err(Error::AccessDenied)
         }
     }
 
@@ -523,13 +567,13 @@ impl<T> Mappings<T> {
         self.records.iter().any(|r| r.base < end && base < r.end())
     }
 
-    /// Whether one more mapping may be made: `InvalidArgs` once the process has ended, then
-    /// `Limit` at the limit. In D5's order, what is asked comes before the quotas, and the
-    /// quotas before the placement.
-    pub fn room(&self) -> Result<(), Error> {
-        if self.closed {
-            Err(Error::InvalidArgs)
-        } else if self.records.len() >= self.limit {
+    /// Whether one more mapping may be made, asked for by the process itself (`by_itself`) or by
+    /// another one: `InvalidArgs` once the process has ended, then `AccessDenied` if the space is not
+    /// the asker's to change (K4 (5)), then `Limit` at the limit. In D5's order, what is asked comes
+    /// before the quotas, and the quotas before the placement.
+    pub fn room(&self, by_itself: bool) -> Result<(), Error> {
+        self.may_change(by_itself)?;
+        if self.records.len() >= self.limit {
             Err(Error::Limit)
         } else {
             Ok(())
@@ -559,11 +603,12 @@ impl<T> Mappings<T> {
         pages: u64,
         allow: Allow,
         object: T,
+        by_itself: bool,
     ) -> Result<(), (Error, T)> {
         if pages == 0 || user_range_end(base, pages).is_none() {
             return Err((Error::InvalidArgs, object));
         }
-        if let Err(e) = self.room() {
+        if let Err(e) = self.room(by_itself) {
             return Err((e, object));
         }
         if self.overlaps(base, pages) {
@@ -590,10 +635,13 @@ impl<T> Mappings<T> {
     }
 
     /// Takes the whole mapping that is exactly the `pages` pages from `base` for a change: what
-    /// it allows. `InvalidArgs` if there is none. `ShouldWait` if another call is making or
-    /// changing it at this moment: it is not taken and stays as it was, and a retry takes it
-    /// or finds it gone (ADR-0005, the note on D5; the owner's item 155).
-    pub fn begin(&mut self, base: u64, pages: u64) -> Result<Allow, Error> {
+    /// it allows. `InvalidArgs` once the process has ended, then `AccessDenied` if the space is not
+    /// the asker's to change (K4 (5); `by_itself` as in [`room`](Self::room)), then `InvalidArgs` if
+    /// there is none. `ShouldWait` if another call is making or changing it at this moment: it is not
+    /// taken and stays as it was, and a retry takes it or finds it gone (ADR-0005, the note on D5;
+    /// the owner's item 155).
+    pub fn begin(&mut self, base: u64, pages: u64, by_itself: bool) -> Result<Allow, Error> {
+        self.may_change(by_itself)?;
         let r = self
             .records
             .iter_mut()
@@ -667,7 +715,10 @@ impl<T> Mappings<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quota::Creator;
     use intuence_abi::rights;
+    use intuence_frame::sync::SpinLock;
+    use intuence_frame::sync::stage::{self, Space};
 
     const RW: u32 = map_access::READ | map_access::WRITE;
     const ALL_RIGHTS: u32 = rights::MEMORY_OBJECT;
@@ -1166,31 +1217,35 @@ mod tests {
 
     #[test]
     fn mappings_are_whole_bounded_and_never_overlap() {
-        let mut m: Mappings<u32> = Mappings::new(2);
+        let mut m: Mappings<u32> = Mappings::new(2, Stage::Own);
         let a = 0x0000_2000_0000_0000;
-        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1), Ok(()));
+        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1, true), Ok(()));
         // Busy until made: nothing may change it.
-        assert_eq!(m.begin(a, 2), Err(Error::ShouldWait));
+        assert_eq!(m.begin(a, 2, true), Err(Error::ShouldWait));
         m.made(a);
         // Overlaps, at either end and inside.
         for (base, pages) in [(a, 1), (a + PAGE, 1), (a - PAGE, 2), (a - PAGE, 4)] {
             assert_eq!(
-                m.reserve(base, pages, Allow::Read, 9),
+                m.reserve(base, pages, Allow::Read, 9, true),
                 Err((Error::InvalidArgs, 9)),
                 "{base:#x} {pages}"
             );
         }
         // Touching is not overlapping.
-        assert_eq!(m.reserve(a + 2 * PAGE, 1, Allow::Read, 2), Ok(()));
+        assert_eq!(m.reserve(a + 2 * PAGE, 1, Allow::Read, 2, true), Ok(()));
         assert_eq!(
-            m.reserve(a - 4 * PAGE, 1, Allow::Read, 3),
+            m.reserve(a - 4 * PAGE, 1, Allow::Read, 3, true),
             Err((Error::Limit, 3))
         );
         // Only exactly a whole mapping can be changed.
-        assert_eq!(m.begin(a, 1), Err(Error::InvalidArgs));
-        assert_eq!(m.begin(a + PAGE, 1), Err(Error::InvalidArgs));
-        assert_eq!(m.begin(a, 2), Ok(Allow::ReadWrite));
-        assert_eq!(m.begin(a, 2), Err(Error::ShouldWait), "already changing");
+        assert_eq!(m.begin(a, 1, true), Err(Error::InvalidArgs));
+        assert_eq!(m.begin(a + PAGE, 1, true), Err(Error::InvalidArgs));
+        assert_eq!(m.begin(a, 2, true), Ok(Allow::ReadWrite));
+        assert_eq!(
+            m.begin(a, 2, true),
+            Err(Error::ShouldWait),
+            "already changing"
+        );
         m.end(a, Allow::Read);
         assert_eq!(m.get(a), Some((2, Allow::Read, false)));
         assert_eq!(m.remove(a), Some(1));
@@ -1200,7 +1255,7 @@ mod tests {
         assert_eq!(m.close(), [2]);
         assert!(m.is_empty());
         assert_eq!(
-            m.reserve(a, 1, Allow::Read, 4),
+            m.reserve(a, 1, Allow::Read, 4, true),
             Err((Error::InvalidArgs, 4))
         );
     }
@@ -1209,12 +1264,12 @@ mod tests {
     /// record is to remove.
     #[test]
     fn a_seized_mapping_is_the_taker_s_unless_another_call_has_it() {
-        let mut m: Mappings<u32> = Mappings::new(3);
+        let mut m: Mappings<u32> = Mappings::new(3, Stage::Own);
         let a = 0x0000_2000_0000_0000;
         let b = a + 16 * PAGE;
-        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1), Ok(()));
+        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1, true), Ok(()));
         m.made(a);
-        assert_eq!(m.reserve(b, 3, Allow::ReadWrite, 2), Ok(()));
+        assert_eq!(m.reserve(b, 3, Allow::ReadWrite, 2, true), Ok(()));
         assert!(m.any(|&o| o == 2) && !m.any(|&o| o == 9));
         assert_eq!((m.object(a), m.object(b)), (Some(&1), Some(&2)));
         assert_eq!(m.object(a + PAGE), None, "by its first address alone");
@@ -1223,13 +1278,13 @@ mod tests {
         assert_eq!(m.seize(|&o| o == 2), Some((b, false)));
         assert_eq!(m.get(b), Some((3, Allow::ReadWrite, true)), "as it was");
         m.made(b);
-        assert_eq!(m.begin(b, 3), Ok(Allow::ReadWrite));
+        assert_eq!(m.begin(b, 3, true), Ok(Allow::ReadWrite));
         assert_eq!(m.seize(|&o| o == 2), Some((b, false)));
         m.end(b, Allow::ReadWrite);
 
         // Nobody's: the taker has it, and no other call can change it or take it too.
         assert_eq!(m.seize(|&o| o == 2), Some((b, true)));
-        assert_eq!(m.begin(b, 3), Err(Error::ShouldWait));
+        assert_eq!(m.begin(b, 3, true), Err(Error::ShouldWait));
         assert_eq!(m.seize(|&o| o == 2), Some((b, false)));
         assert_eq!(m.remove(b), Some(2));
         assert_eq!(m.seize(|&o| o == 2), None);
@@ -1238,11 +1293,11 @@ mod tests {
 
     #[test]
     fn a_mapping_another_call_is_changing_says_wait() {
-        let mut m: Mappings<u32> = Mappings::new(2);
+        let mut m: Mappings<u32> = Mappings::new(2, Stage::Own);
         let a = 0x0000_2000_0000_0000;
         // Being made: the call that maps it has not told its caller yet.
-        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1), Ok(()));
-        assert_eq!(m.begin(a, 2), Err(Error::ShouldWait), "being made");
+        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1, true), Ok(()));
+        assert_eq!(m.begin(a, 2, true), Err(Error::ShouldWait), "being made");
         assert_eq!(
             m.get(a),
             Some((2, Allow::ReadWrite, true)),
@@ -1250,50 +1305,188 @@ mod tests {
         );
         m.made(a);
         // Being changed.
-        assert_eq!(m.begin(a, 2), Ok(Allow::ReadWrite));
-        assert_eq!(m.begin(a, 2), Err(Error::ShouldWait), "being changed");
-        assert_eq!(m.begin(a, 2), Err(Error::ShouldWait), "and again");
+        assert_eq!(m.begin(a, 2, true), Ok(Allow::ReadWrite));
+        assert_eq!(m.begin(a, 2, true), Err(Error::ShouldWait), "being changed");
+        assert_eq!(m.begin(a, 2, true), Err(Error::ShouldWait), "and again");
         assert_eq!(m.get(a), Some((2, Allow::ReadWrite, true)));
         // What is no one mapping is a bad argument, busy or not.
-        assert_eq!(m.begin(a, 1), Err(Error::InvalidArgs));
-        assert_eq!(m.begin(a + PAGE, 1), Err(Error::InvalidArgs));
-        assert_eq!(m.begin(a + 2 * PAGE, 2), Err(Error::InvalidArgs));
+        assert_eq!(m.begin(a, 1, true), Err(Error::InvalidArgs));
+        assert_eq!(m.begin(a + PAGE, 1, true), Err(Error::InvalidArgs));
+        assert_eq!(m.begin(a + 2 * PAGE, 2, true), Err(Error::InvalidArgs));
         // A retry takes the mapping once the change is over, with what it now allows ...
         m.end(a, Allow::Read);
-        assert_eq!(m.begin(a, 2), Ok(Allow::Read));
+        assert_eq!(m.begin(a, 2, true), Ok(Allow::Read));
         // ... or finds it gone.
-        assert_eq!(m.begin(a, 2), Err(Error::ShouldWait));
+        assert_eq!(m.begin(a, 2, true), Err(Error::ShouldWait));
         assert_eq!(m.remove(a), Some(1));
-        assert_eq!(m.begin(a, 2), Err(Error::InvalidArgs));
+        assert_eq!(m.begin(a, 2, true), Err(Error::InvalidArgs));
     }
 
     #[test]
     fn room_says_why_not_in_d5s_order() {
-        let mut m: Mappings<u32> = Mappings::new(1);
-        assert_eq!(m.room(), Ok(()));
-        assert_eq!(m.reserve(0x0000_2000_0000_0000, 1, Allow::Read, 1), Ok(()));
-        assert_eq!(m.room(), Err(Error::Limit));
+        let mut m: Mappings<u32> = Mappings::new(1, Stage::Own);
+        assert_eq!(m.room(true), Ok(()));
         assert_eq!(
-            m.reserve(0x0000_3000_0000_0000, 1, Allow::Read, 2),
+            m.reserve(0x0000_2000_0000_0000, 1, Allow::Read, 1, true),
+            Ok(())
+        );
+        assert_eq!(m.room(true), Err(Error::Limit));
+        assert_eq!(
+            m.reserve(0x0000_3000_0000_0000, 1, Allow::Read, 2, true),
             Err((Error::Limit, 2)),
             "the quota before the placement"
         );
         let _ = m.close();
         // Ended, with room again: what is asked comes before the quota.
-        assert_eq!(m.room(), Err(Error::InvalidArgs));
-        let mut none: Mappings<u32> = Mappings::new(0);
-        assert_eq!(none.room(), Err(Error::Limit));
+        assert_eq!(m.room(true), Err(Error::InvalidArgs));
+        let mut none: Mappings<u32> = Mappings::new(0, Stage::Own);
+        assert_eq!(none.room(true), Err(Error::Limit));
         let _ = none.close();
-        assert_eq!(none.room(), Err(Error::InvalidArgs));
+        assert_eq!(none.room(true), Err(Error::InvalidArgs));
+    }
+
+    /// K4 (5), at each stage, for another process and for the process itself: the three calls that
+    /// begin a change. A refusal changes nothing and gives the object back.
+    #[test]
+    fn a_change_begins_only_for_whoever_the_space_belongs_to() {
+        let a = 0x0000_2000_0000_0000;
+        let b = a + 4 * PAGE;
+        for (stage, by_itself, may) in [
+            (Stage::Building, false, true),
+            (Stage::Building, true, true),
+            (Stage::Starting, false, false),
+            (Stage::Starting, true, false),
+            (Stage::Ready, false, false),
+            (Stage::Ready, true, false),
+            (Stage::Own, false, false),
+            (Stage::Own, true, true),
+        ] {
+            let mut m: Mappings<u32> = Mappings::new(2, Stage::Building);
+            assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1, false), Ok(()));
+            m.made(a);
+            *m.stage() = stage;
+            let room = m.room(by_itself);
+            let reserved = m.reserve(b, 1, Allow::Read, 2, by_itself);
+            let begun = m.begin(a, 2, by_itself);
+            let asked = (stage, by_itself);
+            if may {
+                assert_eq!(room, Ok(()), "{asked:?}");
+                assert_eq!(reserved, Ok(()), "{asked:?}");
+                assert_eq!(begun, Ok(Allow::ReadWrite), "{asked:?}");
+            } else {
+                assert_eq!(room, Err(Error::AccessDenied), "{asked:?}");
+                assert_eq!(reserved, Err((Error::AccessDenied, 2)), "{asked:?}");
+                assert_eq!(begun, Err(Error::AccessDenied), "{asked:?}");
+                assert_eq!(m.len(), 1, "{asked:?}");
+                assert_eq!(m.get(a), Some((2, Allow::ReadWrite, false)), "{asked:?}");
+            }
+        }
+    }
+
+    /// The order of the refusals: the process has ended, the space is not the asker's, and only then
+    /// what the records hold. No boot shows it for `room`, which is asked by itself only before a
+    /// place that the kernel chooses.
+    #[test]
+    fn the_end_comes_before_the_stage_and_the_stage_before_the_records() {
+        let a = 0x0000_2000_0000_0000;
+        // At its limit, with a mapping that is being made.
+        let mut m: Mappings<u32> = Mappings::new(1, Stage::Own);
+        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1, true), Ok(()));
+        // The process itself is told of each.
+        assert_eq!(m.room(true), Err(Error::Limit));
+        assert_eq!(
+            m.reserve(a, 2, Allow::Read, 9, true),
+            Err((Error::Limit, 9))
+        );
+        assert_eq!(m.begin(a, 2, true), Err(Error::ShouldWait));
+        assert_eq!(m.begin(a, 1, true), Err(Error::InvalidArgs));
+        // Another one of none.
+        assert_eq!(m.room(false), Err(Error::AccessDenied));
+        assert_eq!(
+            m.reserve(a, 2, Allow::Read, 9, false),
+            Err((Error::AccessDenied, 9))
+        );
+        assert_eq!(m.begin(a, 2, false), Err(Error::AccessDenied), "busy");
+        assert_eq!(m.begin(a, 1, false), Err(Error::AccessDenied), "none");
+        // A run that is no user run is wrong for everybody: that is about the request.
+        assert_eq!(
+            m.reserve(a, 0, Allow::Read, 9, false),
+            Err((Error::InvalidArgs, 9))
+        );
+        // Once it has ended, both get the one answer.
+        assert_eq!(m.close(), [1]);
+        for by_itself in [false, true] {
+            assert_eq!(m.room(by_itself), Err(Error::InvalidArgs));
+            assert_eq!(
+                m.reserve(a, 2, Allow::Read, 9, by_itself),
+                Err((Error::InvalidArgs, 9))
+            );
+            assert_eq!(m.begin(a, 2, by_itself), Err(Error::InvalidArgs));
+        }
+    }
+
+    /// A process's space as the kernel has it: its records behind their lock.
+    struct Owner(SpinLock<Mappings<u32>>);
+
+    impl Owner {
+        fn made_by(creator: &Creator<()>) -> Self {
+            Self(SpinLock::new(Mappings::new(1, creator.stage())))
+        }
+    }
+
+    impl Space for Owner {
+        type Records = Mappings<u32>;
+
+        fn locked<T>(&self, f: impl FnOnce(&mut Mappings<u32>) -> T) -> T {
+            f(&mut self.0.lock())
+        }
+    }
+
+    /// K4 (2): a start closes a space that another process has filled. It never closes one that the
+    /// kernel made, which is its process's own from the first moment on.
+    #[test]
+    fn a_start_never_closes_a_space_that_the_kernel_made() {
+        let own = Owner::made_by(&Creator::Kernel);
+        let never = || -> Result<(), ()> { panic!("compared") };
+        assert_eq!(stage::close(&own, never), Err(stage::Refused::Started));
+        assert_eq!(own.0.lock().room(true), Ok(()), "still its own");
+        assert_eq!(own.0.lock().room(false), Err(Error::AccessDenied));
+
+        let building = Owner::made_by(&Creator::Process(()));
+        assert_eq!(building.0.lock().room(false), Ok(()));
+        assert_eq!(stage::close(&building, || Ok::<_, ()>(())), Ok(()));
+        assert_eq!(building.0.lock().room(false), Err(Error::AccessDenied));
+    }
+
+    /// K4 (6): a change that began before a start refuses it, and still ends as it would have.
+    #[test]
+    fn a_change_in_progress_refuses_a_start() {
+        let a = 0x0000_2000_0000_0000;
+        let space = Owner::made_by(&Creator::Process(()));
+        let close = || stage::close(&space, || Ok::<_, ()>(()));
+        let reserved = space.0.lock().reserve(a, 1, Allow::ReadWrite, 1, false);
+        assert_eq!(reserved, Ok(()));
+        assert_eq!(close(), Err(stage::Refused::Busy), "being made");
+        space.0.lock().made(a);
+        let begun = space.0.lock().begin(a, 1, false);
+        assert_eq!(begun, Ok(Allow::ReadWrite));
+        assert_eq!(close(), Err(stage::Refused::Busy), "being changed");
+        space.0.lock().end(a, Allow::Read);
+        assert_eq!(close(), Ok(()));
+        // Closed: nobody begins another, and what was mapped is still there.
+        let begun = space.0.lock().begin(a, 1, false);
+        assert_eq!(begun, Err(Error::AccessDenied));
+        let mapped = space.0.lock().get(a);
+        assert_eq!(mapped, Some((1, Allow::Read, false)));
     }
 
     /// TASKS item 202: a run that is not at least one page, page-aligned, inside the user half
     /// is refused before the quota, with its object back and nothing changed.
     #[test]
     fn reserve_refuses_a_run_that_is_not_a_user_run() {
-        let mut m: Mappings<u32> = Mappings::new(2);
+        let mut m: Mappings<u32> = Mappings::new(2, Stage::Own);
         let a = 0x0000_2000_0000_0000;
-        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1), Ok(()));
+        assert_eq!(m.reserve(a, 2, Allow::ReadWrite, 1, true), Ok(()));
         m.made(a);
         // Each run but the first lies clear of the mapping, so that `overlaps` would take it
         // (the review's R202-1).
@@ -1310,7 +1503,7 @@ mod tests {
             (b, u64::MAX, "more pages than can be counted"),
         ] {
             assert_eq!(
-                m.reserve(base, pages, Allow::Read, 9),
+                m.reserve(base, pages, Allow::Read, 9, true),
                 Err((Error::InvalidArgs, 9)),
                 "{why}"
             );
@@ -1321,7 +1514,7 @@ mod tests {
             Some((2, Allow::ReadWrite, false)),
             "the mapping as it was"
         );
-        assert_eq!(m.reserve(b, 1, Allow::Read, 2), Ok(()));
+        assert_eq!(m.reserve(b, 1, Allow::Read, 2, true), Ok(()));
         // At the limit, each half of the refusal comes before the quota (R202-2).
         for (base, pages, why) in [
             (a + 8 * PAGE, 0, "no pages"),
@@ -1329,13 +1522,13 @@ mod tests {
             (0, 1, "below the user half"),
         ] {
             assert_eq!(
-                m.reserve(base, pages, Allow::Read, 3),
+                m.reserve(base, pages, Allow::Read, 3, true),
                 Err((Error::InvalidArgs, 3)),
                 "what is asked, before the quota: {why}"
             );
         }
         assert_eq!(
-            m.reserve(a + 8 * PAGE, 1, Allow::Read, 4),
+            m.reserve(a + 8 * PAGE, 1, Allow::Read, 4, true),
             Err((Error::Limit, 4))
         );
     }

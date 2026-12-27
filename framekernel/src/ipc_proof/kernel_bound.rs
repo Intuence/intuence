@@ -767,7 +767,7 @@ fn children_paid_by_their_creators(com1: &mut Console, tsc_hz: u64) -> bool {
         let rest = left.checked_sub(paid)?;
         let a = Process::proof(first, (0, 0), BOOT_PROOF_PRINCIPAL)?;
         let by_root = ROOT.left() == rest;
-        let b = Process::proof_paid_by(&a, second).ok()?;
+        let b = Process::proof_paid_by(&a, second, (0, 0)).ok()?;
         let by_a = by_root && ROOT.left() == rest && a.account.children().left() == 0;
         Some((a, b, by_a, (paid, rest), second, children))
     });
@@ -779,15 +779,15 @@ fn children_paid_by_their_creators(com1: &mut Console, tsc_hz: u64) -> bool {
         return false;
     };
     let before = snapshot();
-    let refused = Process::proof_paid_by(&a, second).err() == Some(Error::Limit);
+    let refused = Process::proof_paid_by(&a, second, (0, 0)).err() == Some(Error::Limit);
     let nothing = whole && before.is_some() && before == snapshot();
     // One level down, twice: the first child goes, and its money is in its creator's purse again.
     let purse = || b.account.children().left();
-    let third = Process::proof_paid_by(&b, holder(1)).ok();
+    let third = Process::proof_paid_by(&b, holder(1), (0, 0)).ok();
     let one = third.is_some() && purse() == 0 && ROOT.left() == rest;
     drop(third);
     let returned = purse() == children && ROOT.left() == rest;
-    let third = Process::proof_paid_by(&b, holder(1)).ok();
+    let third = Process::proof_paid_by(&b, holder(1), (0, 0)).ok();
     let down = one && returned && third.is_some() && purse() == 0;
     // The creators go first, the first of them before the second.
     drop(a);

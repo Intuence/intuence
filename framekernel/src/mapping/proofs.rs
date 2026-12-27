@@ -107,6 +107,12 @@
 //!   R4 states, which is not "a page of the run" (`reserve` refuses such runs, TASKS item 202).
 //! - **R5:** `close` gives back every record's object, in order, leaves none, and refuses any
 //!   more.
+//! - **R6, in R1, R2 and R4** (TASKS item 246; ADR-0005 K4 (5)): at every stage of the space, for the
+//!   process itself and for another one, `reserve`, `begin` and `room` refuse a change that is not
+//!   the asker's to make with `access_denied`: after `invalid_args` for an ended process, and before
+//!   anything that the records hold. A refusal changes nothing, and no operation changes the stage.
+//!   Which stage allows whom is `Stage::may_change`'s. The harnesses take it from there, and its own
+//!   host test says what it is.
 //!
 //! So by induction every state the operations reach from `new` keeps the invariant, and each
 //! operation does what R1 to R5 say, while there are at most three records. The harnesses' states
@@ -148,6 +154,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 use intuence_abi::rights::{EXECUTE, MAP, READ, WRITE};
 use intuence_abi::{Error, map_access, map_flags};
+use intuence_frame::sync::stage::Stage;
 use intuence_frame::usercopy::{USER_END, USER_START};
 
 /// `from_bits` for every value: M1, from the definition's `map_access` bits.
@@ -424,6 +431,15 @@ fn any_allow() -> Allow {
         0 => Allow::ReadWrite,
         1 => Allow::ReadExecute,
         _ => Allow::Read,
+    }
+}
+
+fn any_stage() -> Stage {
+    match kani::any::<u8>() {
+        0 => Stage::Building,
+        1 => Stage::Starting,
+        2 => Stage::Ready,
+        _ => Stage::Own,
     }
 }
 
@@ -900,8 +916,8 @@ fn share(a: u64, ap: u64, b: u64, bp: u64) -> bool {
 /// One record, as plain values: base, pages, what it allows, busy, object.
 type Shot = (u64, u64, Allow, bool, u8);
 
-/// The mappings, as plain values: how many records, each record, closed, the limit.
-type Shots = (usize, [Shot; K + 1], bool, usize);
+/// The mappings, as plain values: how many records, each record, closed, the limit, the stage.
+type Shots = (usize, [Shot; K + 1], bool, usize, Stage);
 
 /// The mappings as plain values, to compare before and after.
 fn shot(m: &Mappings<u8>) -> Shots {
@@ -914,7 +930,7 @@ fn shot(m: &Mappings<u8>) -> Shots {
         }
         i += 1;
     }
-    (m.records.len(), out, m.closed, m.limit)
+    (m.records.len(), out, m.closed, m.limit, m.stage)
 }
 
 /// The invariant: within the limit, none once closed, and every record a user run that shares
@@ -966,6 +982,7 @@ fn any_mappings() -> Mappings<u8> {
         records,
         limit,
         closed: kani::any(),
+        stage: any_stage(),
     };
     kani::assume(whole(&m));
     m
@@ -994,6 +1011,7 @@ fn any_mappings_of(n: usize) -> Mappings<u8> {
         records,
         limit,
         closed: kani::any(),
+        stage: any_stage(),
     };
     kani::assume(whole(&m));
     m
@@ -1013,14 +1031,16 @@ fn at(s: &Shots, base: u64) -> Option<usize> {
 }
 
 /// R1 for `n` records before: `reserve`, in D5's order, keeps the mappings whole, for every run
-/// (TASKS item 202). Returns, for the harness's covers, whether the run was over another record
-/// with room for it, the process had ended, the records were at the limit, the run was taken,
-/// and whether it was refused as no user run with no pages at a record's base, or with pages
-/// past the user half.
-fn reserve_beside(n: usize) -> (bool, bool, bool, bool, bool, bool) {
+/// (TASKS item 202), at every stage and for either asker (R6). Returns, for the harness's covers,
+/// whether the run was over another record with room for it, the process had ended, the records were
+/// at the limit, the run was taken, whether it was refused as no user run with no pages at a record's
+/// base, or with pages past the user half, and whether the space was not the asker's to change.
+fn reserve_beside(n: usize) -> (bool, bool, bool, bool, bool, bool, bool) {
     let mut m = any_mappings_of(n);
     let before = shot(&m);
     let (base, pages): (u64, u64) = (kani::any(), kani::any());
+    let by_itself: bool = kani::any();
+    let may = before.4.may_change(by_itself);
     let user = a_user_run(base, pages);
     let allow = any_allow();
     let mut over = false;
@@ -1040,13 +1060,21 @@ fn reserve_beside(n: usize) -> (bool, bool, bool, bool, bool, bool) {
     } else {
         Ok(())
     };
-    let got = m.reserve(base, pages, allow, 9);
+    let got = m.reserve(base, pages, allow, 9, by_itself);
     // First, so that a control shows this assertion can fail: every later one implies it.
     kani::assert(whole(&m), "the mappings stay whole");
-    kani::assert(
-        got.map_err(|(e, _)| e) == want,
-        "reserve: no user run, an ended process, the limit, then another mapping",
-    );
+    let denied = user && !before.2 && !may;
+    if denied {
+        kani::assert(
+            got.map_err(|(e, _)| e) == Err(Error::AccessDenied),
+            "reserve: not the asker's space, before the limit and any mapping",
+        );
+    } else {
+        kani::assert(
+            got.map_err(|(e, _)| e) == want,
+            "reserve: no user run, an ended process, the limit, then another mapping",
+        );
+    }
     let ok = got.is_ok();
     match got {
         Err((_, back)) => {
@@ -1073,12 +1101,13 @@ fn reserve_beside(n: usize) -> (bool, bool, bool, bool, bool, bool) {
         && base >= USER_START
         && base as u128 + pages as u128 * PAGE as u128 > USER_END as u128;
     (
-        user && over && !before.2 && n < before.3,
-        user && before.2,
-        user && !before.2 && n >= before.3,
+        user && over && !before.2 && may && n < before.3,
+        user && before.2 && !may,
+        user && !before.2 && may && n >= before.3,
         ok,
         pages == 0 && at(&before, base).is_some() && !ok,
         past && !ok,
+        denied && n >= before.3,
     )
 }
 
@@ -1088,19 +1117,23 @@ fn reserve_beside(n: usize) -> (bool, bool, bool, bool, bool, bool) {
 #[kani::unwind(5)]
 fn new_mappings_are_empty_open_and_whole() {
     let limit: usize = kani::any();
-    let m: Mappings<u8> = Mappings::new(limit);
+    let stage = any_stage();
+    let m: Mappings<u8> = Mappings::new(limit, stage);
     kani::assert(
         m.records.is_empty() && !m.closed && m.limit == limit,
         "new: no records, open, at its limit",
     );
+    kani::assert(m.stage == stage, "new: at the stage it is given");
     kani::assert(whole(&m), "new mappings are whole");
+    let by_itself: bool = kani::any();
     kani::assert(
-        m.room()
-            == if limit == 0 {
-                Err(Error::Limit)
-            } else {
-                Ok(())
-            },
+        !stage.may_change(by_itself)
+            || m.room(by_itself)
+                == if limit == 0 {
+                    Err(Error::Limit)
+                } else {
+                    Ok(())
+                },
         "new: room for a first record unless the limit is 0",
     );
     kani::cover(limit > 0, "room for a first record");
@@ -1110,8 +1143,9 @@ fn new_mappings_are_empty_open_and_whole() {
 #[kani::proof]
 #[kani::unwind(5)]
 fn reserve_beside_none() {
-    let (_, ended, full, ok, _, past) = reserve_beside(0);
-    kani::cover(ended, "an ended process");
+    let (_, ended, full, ok, _, past, denied) = reserve_beside(0);
+    kani::cover(ended, "an ended process, whose space was not the asker's");
+    kani::cover(denied, "not the asker's space, at a limit of none");
     kani::cover(full, "a limit of none");
     kani::cover(ok, "the first");
     kani::cover(past, "a run past the user half, refused");
@@ -1121,7 +1155,7 @@ fn reserve_beside_none() {
 #[kani::proof]
 #[kani::unwind(5)]
 fn reserve_beside_one() {
-    let (over, _, full, ok, empty, _) = reserve_beside(1);
+    let (over, _, full, ok, empty, _, _) = reserve_beside(1);
     kani::cover(over, "over the other");
     kani::cover(full, "at the limit");
     kani::cover(ok, "a second beside one");
@@ -1132,7 +1166,7 @@ fn reserve_beside_one() {
 #[kani::proof]
 #[kani::unwind(5)]
 fn reserve_beside_two() {
-    let (over, _, full, ok, _, _) = reserve_beside(2);
+    let (over, _, full, ok, _, _, _) = reserve_beside(2);
     kani::cover(over, "over another");
     kani::cover(full, "at the limit");
     kani::cover(ok, "a third beside two");
@@ -1142,7 +1176,8 @@ fn reserve_beside_two() {
 #[kani::proof]
 #[kani::unwind(5)]
 fn reserve_beside_three() {
-    let (over, _, full, ok, _, _) = reserve_beside(3);
+    let (over, _, full, ok, _, _, denied) = reserve_beside(3);
+    kani::cover(denied, "not the asker's space, at the limit");
     kani::cover(over, "over another");
     kani::cover(full, "at the limit");
     kani::cover(ok, "a fourth beside three");
@@ -1155,17 +1190,27 @@ fn begin_takes_exactly_a_whole_idle_mapping() {
     let mut m = any_mappings();
     let before = shot(&m);
     let (base, pages): (u64, u64) = (kani::any(), kani::any());
+    let by_itself: bool = kani::any();
     let hit = at(&before, base).filter(|&i| before.1[i].1 == pages);
-    let got = m.begin(base, pages);
+    let got = m.begin(base, pages, by_itself);
     let want = match hit {
         None => Err(Error::InvalidArgs),
         Some(i) if before.1[i].3 => Err(Error::ShouldWait),
         Some(i) => Ok(before.1[i].2),
     };
-    kani::assert(
-        got == want,
-        "begin: exactly a whole mapping, and should_wait while another holds it",
-    );
+    // An ended process has no mapping, so `want` is what it gets.
+    let denied = !before.2 && !before.4.may_change(by_itself);
+    if denied {
+        kani::assert(
+            got == Err(Error::AccessDenied),
+            "begin: not the asker's space, whatever is mapped there",
+        );
+    } else {
+        kani::assert(
+            got == want,
+            "begin: exactly a whole mapping, and should_wait while another holds it",
+        );
+    }
     let mut want_after = before;
     if let (Ok(_), Some(i)) = (got, hit) {
         want_after.1[i].3 = true;
@@ -1177,6 +1222,7 @@ fn begin_takes_exactly_a_whole_idle_mapping() {
     kani::assert(whole(&m), "the mappings stay whole");
     kani::cover(matches!(got, Ok(_)), "taken");
     kani::cover(got == Err(Error::ShouldWait), "busy");
+    kani::cover(denied && hit.is_some(), "a mapping in another's space");
     kani::cover(
         got == Err(Error::InvalidArgs) && at(&before, base).is_some(),
         "part of a mapping",
@@ -1260,17 +1306,25 @@ fn get_room_and_overlaps_read_the_records() {
         m.get(base) == at(&before, base).map(|i| (before.1[i].1, before.1[i].2, before.1[i].3)),
         "get: the record at base",
     );
-    kani::assert(
-        m.room()
-            == if before.2 {
-                Err(Error::InvalidArgs)
-            } else if before.0 >= before.3 {
-                Err(Error::Limit)
-            } else {
-                Ok(())
-            },
-        "room: an ended process, then the limit",
-    );
+    let by_itself: bool = kani::any();
+    if !before.2 && !before.4.may_change(by_itself) {
+        kani::assert(
+            m.room(by_itself) == Err(Error::AccessDenied),
+            "room: not the asker's space, before the limit",
+        );
+    } else {
+        kani::assert(
+            m.room(by_itself)
+                == if before.2 {
+                    Err(Error::InvalidArgs)
+                } else if before.0 >= before.3 {
+                    Err(Error::Limit)
+                } else {
+                    Ok(())
+                },
+            "room: an ended process, then the limit",
+        );
+    }
     kani::assert(
         m.len() == before.0 && m.is_empty() == (before.0 == 0),
         "len and is_empty: how many records",
@@ -1317,7 +1371,10 @@ fn close_gives_every_object_back_and_takes_no_more() {
         m.records.is_empty() && m.closed,
         "close: none left, and none to come",
     );
-    kani::assert(m.room() == Err(Error::InvalidArgs), "after close, no room");
+    kani::assert(
+        m.room(kani::any()) == Err(Error::InvalidArgs),
+        "after close, no room",
+    );
     kani::assert(whole(&m), "the mappings stay whole");
     kani::cover(before.0 == K, "three records");
 }

@@ -11,8 +11,13 @@
 //! - **Quotas:** Q's objects are refused past its bound and taken again once one is closed; a
 //!   closed object it still maps keeps its charge; a third mapping past its limit of two is
 //!   refused.
-//! - **Another process:** C maps its object into T only through a handle to T with `write`, and
-//!   T reads C's word; unmapping there needs `write` too, and T's next read faults.
+//! - **Another process** (ADR-0005 K4 (5)): C makes T and pays for it. Until T starts, C maps its
+//!   object into T, protects it there, unmaps it and maps it again, each through a handle to T with
+//!   `write` and none through one without. Then the kernel starts T, and while T waits for C's
+//!   message, the handle that has done all that, with `write` still on it, maps, protects and unmaps
+//!   nothing there any more. T reads C's word before and after, unmaps the object itself, and its
+//!   next read faults. A start that a program asks for takes `write` from the handles too (K9 (10)),
+//!   which would hide what refuses here.
 //! - **A hostile loop:** H maps and unmaps until its budget is spent; the next unmap is refused
 //!   with `should_wait` and changes nothing, and once the budget has refilled it is served.
 //! - **An address nobody was told:** a map whose address cannot be written to its caller is
@@ -37,7 +42,8 @@
 //! - **Costs:** map, protect and unmap through the kernel's own calls, as QEMU figures; and the
 //!   unmap of a shared object's page from a space a thread is reading it in, on another
 //!   processor where there is one, after which the thread faults there and the object stays
-//!   mapped in its creator's space.
+//!   mapped in its creator's space. It is asked for in the reader's own name, as every change to a
+//!   process that runs is.
 
 use alloc::vec::Vec;
 use core::cell::Cell;
@@ -49,6 +55,7 @@ use intuence_frame::proof_programs::{self, DATA, STACK};
 use intuence_frame::userspace::UserFrame;
 
 use super::Arg::{Handle as Hd, Imm};
+use super::ready::start_child;
 use super::{
     Arg, CODE, Image, LIMITS, MSG, PSEUDO_REPORT32, RBUF, RECV, Script, Step, Want, await_end,
     close, copy32, dup, h, map_request, object_request, read, read_handles, readable, reported_u64,
@@ -61,7 +68,7 @@ use crate::ipc::{self, Object};
 use crate::mapping::{Allow, PAGE, PLACE_HIGH, PLACE_LOW, Rate, Request};
 use crate::memory_object::{self, MemoryObject};
 use crate::paging::{Access, LARGE_PAGE};
-use crate::process::{Ending, Limits, MemoryLimits, Process};
+use crate::process::{self, Ending, Limits, MemoryLimits, Process};
 use crate::{memory, sched, time};
 
 /// Where the proof's mappings go: each its own gigabyte of the user half, clear of the programs'
@@ -117,7 +124,7 @@ const HOSTILE: Rate = Rate {
 const REFILL_NANOS: u64 = 1_200_000_000;
 
 /// A process's limits with a memory quota of `pages` pages, `mappings` mappings and `changes`.
-pub(super) fn limits(pages: usize, mappings: usize, changes: Rate) -> Limits {
+pub(super) const fn limits(pages: usize, mappings: usize, changes: Rate) -> Limits {
     Limits {
         memory: MemoryLimits {
             committed: pages * PAGE as usize,
@@ -126,6 +133,17 @@ pub(super) fn limits(pages: usize, mappings: usize, changes: Rate) -> Limits {
         },
         ..LIMITS
     }
+}
+
+/// `limits`, with a purse that pays for one scripted process under `child` and for its pages, to the
+/// byte (ADR-0005 K2). `None` if that overflows.
+pub(super) fn paying_for(limits: Limits, child: Limits) -> Option<Limits> {
+    let costs = process::costs()?;
+    let pages = Image::scripted_pages().checked_mul(costs.page)?;
+    Some(Limits {
+        children: child.figure(&costs)?.checked_add(pages)?,
+        ..limits
+    })
 }
 
 /// An `object_request` for `pages` pages.
@@ -151,7 +169,7 @@ pub(super) const READ_WRITE: u32 = map_access::READ | map_access::WRITE;
 pub(super) const FIXED: u32 = map_flags::FIXED;
 
 /// The map requests the programs use, at `request_at(k)` in every program.
-fn requests() -> [Vec<u8>; 10] {
+fn requests() -> [Vec<u8>; 11] {
     [
         // A's and B's mappings of the shared object.
         map_pages(READ_WRITE, FIXED, 0, 2, FIXED_A),
@@ -162,12 +180,14 @@ fn requests() -> [Vec<u8>; 10] {
         map_pages(READ, 0, 0, 1, 0),
         // C's own mapping, and C's mapping into T.
         map_pages(READ_WRITE, FIXED, 0, 1, FIXED_C),
-        map_pages(READ, FIXED, 0, 1, FIXED_T),
+        map_pages(READ_WRITE, FIXED, 0, 1, FIXED_T),
         // H's.
         map_pages(READ, FIXED, 0, 1, FIXED_H),
         // Q's, anywhere.
         map_pages(READ, 0, 0, 1, 0),
         map_pages(READ, 0, 0, 1, 0),
+        // The one C tries once T runs, beside the one that is there.
+        map_pages(READ, FIXED, 0, 1, FIXED_T + PAGE),
     ]
 }
 const A_MAP: u64 = 0;
@@ -179,6 +199,7 @@ const C_MAP: u64 = 5;
 const T_MAP: u64 = 6;
 const H_MAP: u64 = 7;
 const Q_MAP: u64 = 8;
+const T_MAP_LATE: u64 = 10;
 
 pub(super) fn create_object(request: u64, slot: u64, want: i64) -> Step {
     step(
@@ -241,7 +262,16 @@ pub(super) struct Program {
 impl Program {
     /// A scripted process under `limits`, with the scratch memory every one has.
     pub(super) fn bare(limits: Limits) -> Option<Self> {
-        let image = Image::new(limits, proof_programs::script())?;
+        Self::scripted(Image::new(limits, proof_programs::script())?)
+    }
+
+    /// As [`Self::bare`], made by `creator`, whose limits are [`paying_for`] these. It is started with
+    /// [`start_child`].
+    pub(super) fn child_of(creator: &Process, limits: Limits) -> Option<Self> {
+        Self::scripted(Image::child_of(creator, limits, proof_programs::script())?)
+    }
+
+    fn scripted(image: Image) -> Option<Self> {
         image.scratch()?;
         Some(Self {
             image,
@@ -521,17 +551,28 @@ fn quotas(bsp: CpuIndex, tsc_hz: u64) -> Option<Run<()>> {
 
 // ------------------------------------------------------------------ another process
 
-/// Where C's reports of its maps into T, and of its unmaps there, begin: each the weak
-/// handle's, then the strong one's.
 struct CMarks {
-    map: usize,
+    /// Its map into T before T starts, its protect and its unmap there, each through the weak handle
+    /// and then through the strong one; and the strong one's map again.
+    filled: usize,
+    /// Its map, its unmap and its protect once T runs, through the strong handle.
+    refused: usize,
+}
+
+struct TMarks {
+    /// C's word, read as T starts, and again once C has been refused.
+    given: usize,
+    still: usize,
+    /// Its own unmap, before the read that must fault.
     unmap: usize,
 }
 
-/// C maps its object into T (see the module documentation).
-fn into_another(bsp: CpuIndex, tsc_hz: u64) -> Option<(Run<CMarks>, Run<usize>)> {
-    let mut t = Program::new(limits(0, 1, PLENTY))?;
-    let mut c = Program::new(limits(1, 1, PLENTY))?;
+/// C makes T and fills it, and is refused there once T runs (see the module documentation).
+fn into_another(bsp: CpuIndex, tsc_hz: u64) -> Option<(Run<CMarks>, Run<TMarks>)> {
+    // Room for a second mapping, so that only T's having started can refuse one.
+    let of_t = limits(0, 2, PLENTY);
+    let mut c = Program::new(paying_for(limits(1, 1, PLENTY), of_t)?)?;
+    let mut t = Program::child_of(&c.image.process, of_t)?;
     let (c_end, t_end) = ipc::create_channel(&c.image.process.account).ok()?;
     let to_t = Imm(c
         .image
@@ -546,14 +587,27 @@ fn into_another(bsp: CpuIndex, tsc_hz: u64) -> Option<(Run<CMarks>, Run<usize>)>
     let s = &mut t.script;
     s.call(readable(from_c));
     s.call(read("", from_c, RBUF, 16, OK));
-    let seen_c = s.reported();
+    let given = s.reported();
     s.call(value_at("", FIXED_T, 0));
     s.call(write("", from_c, MSG, 4, OK));
+    // C is refused between these two messages.
     s.call(readable(from_c));
     s.call(read("", from_c, RBUF, 16, OK));
-    // C has unmapped it: the read faults.
+    let still = s.reported();
+    s.call(value_at("", FIXED_T, 0));
+    let unmap = s.reported();
+    s.call(unmap_mapping(h(0), FIXED_T, PAGE, OK));
     s.call(faulting_read(FIXED_T));
-    let t = start(t, seen_c, bsp)?;
+    let (process, steps) = t.finish()?;
+    let t = Run {
+        process,
+        steps,
+        marks: TMarks {
+            given,
+            still,
+            unmap,
+        },
+    };
 
     let strong = c
         .image
@@ -574,17 +628,28 @@ fn into_another(bsp: CpuIndex, tsc_hz: u64) -> Option<(Run<CMarks>, Run<usize>)>
     s.call(create_object(OBJECT_1, 1, OK));
     s.call(map_object(h(0), h(1), C_MAP, out(0), OK));
     s.call(copy32(VALUE_C_AT, FIXED_C));
-    let map = s.reported();
+    let filled = s.reported();
     s.call(map_object(weak, h(1), T_MAP, out(1), denied));
     s.call(map_object(strong, h(1), T_MAP, out(1), OK));
-    s.call(write("", to_t, MSG, 4, OK));
-    s.call(readable(to_t));
-    s.call(read("", to_t, RBUF, 16, OK));
-    let unmap = s.reported();
+    s.call(protect_mapping(weak, FIXED_T, PAGE, READ, denied));
+    s.call(protect_mapping(strong, FIXED_T, PAGE, READ, OK));
     s.call(unmap_mapping(weak, FIXED_T, PAGE, denied));
     s.call(unmap_mapping(strong, FIXED_T, PAGE, OK));
+    s.call(map_object(strong, h(1), T_MAP, out(1), OK));
+    let sent = s.reported();
     s.call(write("", to_t, MSG, 4, OK));
-    let c = start(c, CMarks { map, unmap }, bsp)?;
+    // T answers once it runs, and then waits for the next message: it cannot end before that.
+    s.call(readable(to_t));
+    s.call(read("", to_t, RBUF, 16, OK));
+    let refused = s.reported();
+    s.call(map_object(strong, h(1), T_MAP_LATE, out(1), denied));
+    s.call(unmap_mapping(strong, FIXED_T, PAGE, denied));
+    s.call(protect_mapping(strong, FIXED_T, PAGE, READ, denied));
+    s.call(write("", to_t, MSG, 4, OK));
+    let c = start(c, CMarks { filled, refused }, bsp)?;
+    let filling = || c.process.reports().len() <= sent && c.process.ending().is_none();
+    sched::yield_until(|| !filling(), tsc_hz, 10);
+    start_child(&t.process, bsp)?;
     let _ = await_end(&c.process, tsc_hz, 10) && await_end(&t.process, tsc_hz, 10);
     Some((c, t))
 }
@@ -930,7 +995,7 @@ fn busy() -> Option<Busy> {
         mapped && during.get() && first.is_some() && record() == Some((1, Allow::ReadWrite, false));
 
     // Being changed: the record is taken as a change takes it, and given back as it was.
-    let held = cpu::without_interrupts(|| process.mappings.lock().begin(FIXED_Y, 1));
+    let held = cpu::without_interrupts(|| process.mappings.lock().begin(FIXED_Y, 1, true));
     let changing = held == Ok(Allow::ReadWrite) && both_wait();
     let kept = record() == Some((1, Allow::ReadWrite, true)) && frame() == first;
     cpu::without_interrupts(|| process.mappings.lock().end(FIXED_Y, Allow::ReadWrite));
@@ -971,7 +1036,7 @@ fn busy() -> Option<Busy> {
     ) == Ok(second);
     let made = second_mapped && waited.get() && as_made();
     // Held by a change: told to wait.
-    let held = cpu::without_interrupts(|| process.mappings.lock().begin(second, 1));
+    let held = cpu::without_interrupts(|| process.mappings.lock().begin(second, 1, true));
     let waits = held == Ok(Allow::Read) && more() == Err(Error::ShouldWait);
     cpu::without_interrupts(|| process.mappings.lock().end(second, Allow::Read));
     // Free: the access is compared, and denied; the mapping is as it was made.
@@ -1042,8 +1107,9 @@ struct SharedUnmap {
 }
 
 /// An object mapped in its creator's space and in a reader's, whose thread, started on `cpu`, reads
-/// it in a loop: the kernel unmaps it from the reader's space while the thread runs. The thread may
-/// run anywhere (TASKS item 100): the case judges the fault and the mappings, not where it ran.
+/// it in a loop: the kernel unmaps it from the reader's space while the thread runs, in the reader's
+/// own name, as it mapped it. The thread may run anywhere (TASKS item 100): the case judges the fault
+/// and the mappings, not where it ran.
 fn shared_unmap(cpu: CpuIndex, tsc_hz: u64) -> Option<SharedUnmap> {
     let owner = Process::proof(limits(1, 1, PLENTY), (CODE, CODE + PAGE), 0)?;
     let object = ObjectRef::try_new(MemoryObject::create(&owner.account, PAGE).ok()?).ok()?;
@@ -1067,7 +1133,7 @@ fn shared_unmap(cpu: CpuIndex, tsc_hz: u64) -> Option<SharedUnmap> {
     let &(_, data) = image.pages.iter().find(|&&(at, _)| at == DATA)?;
     let reader = image.finish()?;
     memory_object::map(
-        &owner,
+        &reader,
         &reader,
         &object,
         rights::MEMORY_OBJECT,
@@ -1081,7 +1147,7 @@ fn shared_unmap(cpu: CpuIndex, tsc_hz: u64) -> Option<SharedUnmap> {
     sched::yield_until(|| reads() > 0, tsc_hz, 5);
     let per_micro = (tsc_hz / 1_000_000).max(1);
     let t0 = cpu::rdtsc();
-    let unmapped = memory_object::unmap(&owner, &reader, READ_AT, PAGE);
+    let unmapped = memory_object::unmap(&reader, &reader, READ_AT, PAGE);
     let micros = cpu::rdtsc().saturating_sub(t0) / per_micro;
     drop(space);
     let faulted = unmapped.is_ok()
@@ -1187,16 +1253,18 @@ fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> b
     );
 
     let denied = Error::AccessDenied.raw();
-    let cross = c.returned(c.marks.map, denied)
-        && c.returned(c.marks.map + 1, OK)
-        && t.word(t.marks) == Some(VALUE_C);
-    let cross_unmap = c.returned(c.marks.unmap, denied)
-        && c.returned(c.marks.unmap + 1, OK)
-        && t.faulted_at(FIXED_T);
+    let filled = [denied, OK, denied, OK, denied, OK, OK]
+        .into_iter()
+        .enumerate()
+        .all(|(k, want)| c.returned(c.marks.filled + k, want));
+    let closed = (0..3).all(|k| c.returned(c.marks.refused + k, denied))
+        && t.word(t.marks.given) == Some(VALUE_C)
+        && t.word(t.marks.still) == Some(VALUE_C);
+    let by_itself = t.returned(t.marks.unmap, OK) && t.faulted_at(FIXED_T);
     let _ = writeln!(
         com1,
-        "intuence-kernel: memory: mapping into another process needs write on its handle, and with it the two share the frame: {cross}; unmapping there needs it too, and the other's next read faults: {cross_unmap}{}",
-        verdict(cross && cross_unmap)
+        "intuence-kernel: memory: a process that another one made is filled through a handle with write, and not through one without: {filled}; once it runs, that handle maps, unmaps and protects nothing there, and it reads what it was given: {closed}; it unmaps that itself, and its next read faults: {by_itself}{}",
+        verdict(filled && closed && by_itself)
     );
 
     let refused = hp.returned(hp.marks.refused, Error::ShouldWait.raw())
@@ -1326,8 +1394,9 @@ fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> b
         && kept
         && quota
         && owes_nothing
-        && cross
-        && cross_unmap
+        && filled
+        && closed
+        && by_itself
         && refused
         && served
         && nothing_left

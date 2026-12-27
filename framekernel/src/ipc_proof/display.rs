@@ -5,7 +5,9 @@
 //!
 //! - **Refused:** the first holder's handle maps nothing executable, no part of the display, not
 //!   for reading alone, not into another process, and not twice; its mapping cannot be reduced; the
-//!   handle can be neither duplicated nor sent.
+//!   handle can be neither duplicated nor sent. The other process is one that the holder made and that
+//!   never starts, so its memory is the holder's to fill (ADR-0005 K4 (5)), and the refusal is the
+//!   display's own. Into a process that runs, any map would be refused.
 //! - **Described:** `display_info` gives a holder the size, the line, the format and the length the
 //!   kernel found, and refuses a structure too short, one it cannot reach, and what is not the display.
 //! - **Cleared:** it then reads its mapping, the padding of each line and the end of the last page with
@@ -57,9 +59,12 @@ use intuence_frame::display::{DisplayMemory, PixelOrder};
 
 use super::memory_objects::{
     FIXED, OBJECT_1, PLENTY, Program, READ, READ_WRITE, create_object, faulting_read, limits,
-    map_object, map_pages, object_pages, out, protect_mapping, request_at, unmap_mapping,
+    map_object, map_pages, object_pages, out, paying_for, protect_mapping, request_at,
+    unmap_mapping,
 };
-use super::ready::{CLOCKS, FETCH, PRESENT, Ready, WRITE, clock, kernel_channel, pseudo, tell};
+use super::ready::{
+    CLOCKS, FETCH, PRESENT, Ready, WRITE, clock, kernel_channel, never_started, pseudo, tell,
+};
 use super::{
     Arg, Imm, MSG, Script, Step, Want, await_end, close, copy32, create, dup, h, readable,
     reported_u64, slot_addr, step, value_at, write_slot,
@@ -71,7 +76,7 @@ use crate::display::{self, NotLent};
 use crate::ipc::{self, Object};
 use crate::lending::{Refused, State};
 use crate::mapping::PAGE;
-use crate::process::{Ending, Process};
+use crate::process::{Ending, Limits, Process};
 use crate::{memory, sched};
 
 #[cfg(intuence_panic_boot)]
@@ -182,10 +187,17 @@ const fn jump() -> Step {
     pseudo(PSEUDO_JUMP, [AT, 0, 0, 0], Want::Nothing)
 }
 
-/// A program, its scratch memory holding the requests for a display of `pages` pages. It may have
-/// one page of memory of its own.
+/// What every program here may have: one page of memory of its own, and two mappings.
+const HOLDER: Limits = limits(1, 2, PLENTY);
+
+/// A program, its scratch memory holding the requests for a display of `pages` pages.
 fn program(pages: u64) -> Option<Program> {
-    let program = Program::bare(limits(1, 2, PLENTY))?;
+    program_with(HOLDER, pages)
+}
+
+/// As [`program`], under `limits`.
+fn program_with(limits: Limits, pages: u64) -> Option<Program> {
+    let program = Program::bare(limits)?;
     program.image.write(OBJECT_1, &object_pages(1))?;
     program
         .image
@@ -391,14 +403,15 @@ fn first(
     tsc_hz: u64,
 ) -> Option<bool> {
     let pages = memory.pages();
-    let mut p = program(pages)?;
+    let mut p = program_with(paying_for(HOLDER, HOLDER)?, pages)?;
     let clocks = first_script(&mut p, memory);
     let ready = Ready::new(p)?;
     let (kernel, go) = kernel_channel(&ready, KERNEL)?;
     let (kernel_again, go_again) = kernel_channel(&ready, KERNEL_AGAIN)?;
+    let child = never_started(&ready.process, HOLDER)?;
     let strong = ready
         .process
-        .grant(Object::Process(other.process.clone()), rights::PROCESS)
+        .grant(Object::Process(child), rights::PROCESS)
         .ok()?;
     write_slot(&ready.process, OTHER, strong).then_some(())?;
     let (handle, micros) = match lend(com1, &ready, tsc_hz) {

@@ -34,6 +34,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use intuence_abi::Error;
+use intuence_frame::sync::stage::Stage;
 
 use crate::heap::{MAX_BLOCK, MIN_BLOCK, PAGE};
 use crate::mapping::Rate;
@@ -772,6 +773,29 @@ pub trait Payer {
 impl Payer for &'static Purse {
     fn purse(&self) -> &Purse {
         self
+    }
+}
+
+/// Who makes a process, and so pays for it and has the payment back once its account has gone (G5).
+/// `A` is how a process's account is held.
+#[derive(Debug)]
+pub enum Creator<A> {
+    /// The kernel, out of its root.
+    Kernel,
+    /// A process, out of its purse for children. The payment keeps this account alive, so it
+    /// always has a purse to go back to, whatever has become of the process.
+    Process(A),
+}
+
+impl<A> Creator<A> {
+    /// Whose the new process's address space is at first (ADR-0005 K4 (5)): its creator's, which
+    /// fills it before it starts, or its own from the beginning if the kernel makes it, since then no
+    /// process has any business in it.
+    pub const fn stage(&self) -> Stage {
+        match self {
+            Self::Kernel => Stage::Own,
+            Self::Process(_) => Stage::Building,
+        }
     }
 }
 
@@ -1576,6 +1600,14 @@ mod tests {
     struct Account {
         paid: Payment<PaidBy>,
         children: Purse,
+    }
+
+    /// The kernel's own processes are nobody's to change, and one that a process makes is that one's
+    /// to fill. `process.rs` takes the stage from here alone, and isn't compiled on the host.
+    #[test]
+    fn a_new_space_is_its_creator_s_to_fill_unless_the_kernel_made_it() {
+        assert_eq!(Creator::<()>::Kernel.stage(), Stage::Own);
+        assert_eq!(Creator::Process(()).stage(), Stage::Building);
     }
 
     /// Who paid, as the kernel's `process::Creator`.

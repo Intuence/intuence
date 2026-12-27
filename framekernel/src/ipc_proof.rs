@@ -401,6 +401,21 @@ impl Image {
         Self::from_process(Process::proof(limits, origin, principal)?, code)
     }
 
+    /// As [`Image::new`], made by `creator`, whose purse pays for it and for each of its pages
+    /// (ADR-0005 K2). Its memory is its creator's to change until it starts (K4 (5)).
+    fn child_of(creator: &Process, limits: Limits, code: &[u8]) -> Option<Self> {
+        let code_pages = code.len().div_ceil(PAGE as usize).max(1) as u64;
+        let origin = (CODE, CODE + code_pages * PAGE);
+        Self::from_process(Process::proof_paid_by(creator, limits, origin).ok()?, code)
+    }
+
+    /// How many pages a process running the script interpreter has of its own: its code, its data,
+    /// its stack and its script.
+    fn scripted_pages() -> u64 {
+        let code_pages = proof_programs::script().len().div_ceil(PAGE as usize) as u64;
+        code_pages + DATA_PAGES + 1 + SCRIPT_PAGES
+    }
+
     /// An image for `process`, made by its caller (a launched child, say): `program` at
     /// [`CODE`], its data pages, and one stack page.
     fn from_process(process: Process, code: &[u8]) -> Option<Self> {

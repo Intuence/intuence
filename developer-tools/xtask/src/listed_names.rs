@@ -72,7 +72,7 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     ),
     (
         "framekernel/src/ipc_proof.rs",
-        "the IPC, objects, launch and identity proofs run the assembly script interpreter, and make creators that never run",
+        "the IPC, objects, launch and identity proofs run the assembly script interpreter, and make creators that never run; a scripted process can be one that its creator pays for and fills",
     ),
     (
         "framekernel/src/ipc_proof/memory_objects.rs",
@@ -80,7 +80,7 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     ),
     (
         "framekernel/src/ipc_proof/ready.rs",
-        "the kernel's end of a channel to a program of the display proof's or the sealed-image proof's is a process that never runs",
+        "the kernel's end of a channel to a program of the display proof's or the sealed-image proof's is a process that never runs, and so is one that the display's first holder pays for and tries to map the display into",
     ),
     (
         "framekernel/src/ipc_proof/sealed_image.rs",

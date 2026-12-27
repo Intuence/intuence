@@ -1,14 +1,17 @@
 //! A proof program that has its script and can be started, the kernel's channel to it, and what its
-//! script reported: what the proofs of the display and of sealed images share.
+//! script reported: what the proofs of the display and of sealed images share. And the start of a
+//! process that another one made ([`start_child`]), which the proof of memory objects has too.
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
+use core::convert::Infallible;
 use core::fmt::Write;
 use core::ops::Range;
 
 use intuence_abi::{Handle, OK, rights, syscall as sys};
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::proof_programs;
+use intuence_frame::sync::stage;
 
 use super::memory_objects::{Program, out};
 use super::{CODE, Imm, LIMITS, STACK, Step, Want, step, write_slot};
@@ -17,7 +20,7 @@ use crate::cpu::CpuIndex;
 use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::mapping::PAGE;
-use crate::process::{Ending, Process};
+use crate::process::{Ending, Limits, Process};
 use crate::sched;
 
 /// Where a program keeps the clock's values: eight places at most.
@@ -62,6 +65,11 @@ impl Ready {
         )
         .ok()
         .map(drop)
+    }
+
+    /// Starts it on `cpu` if another program made it ([`start_child`]).
+    pub(super) fn start_as_a_child(&self, cpu: CpuIndex) -> Option<()> {
+        start_child(&self.process, cpu)
     }
 
     /// Every call returned, and every report was, what its script says.
@@ -129,6 +137,36 @@ impl Step {
     fn reports_a_clock(&self) -> bool {
         matches!(self.args.first(), Some(&Imm(at)) if (out(CLOCKS)..out(CLOCKS + 8)).contains(&at))
     }
+}
+
+/// Starts `child`, which another process made and filled, on `cpu`, in the order in which every start
+/// goes (ADR-0005 K4 (5) and (6)): its address space is closed to its creator and handed over to
+/// itself, and only then is its first thread queued. `None` if a change to its memory was in
+/// progress, or without room for the thread: then it is its creator's to fill again.
+///
+/// Two things that a start asked for by a program does are not done here. It compares how many hold
+/// each object of the image between the close and the hand-over, and this close is told that all is
+/// well. And it takes `write` away from the handles to the child, which stay here as they were, so
+/// that a proof sees the stage alone refuse.
+pub(super) fn start_child(child: &ObjectRef<Process>, cpu: CpuIndex) -> Option<()> {
+    let space: &Process = child;
+    stage::close(space, || Ok::<(), Infallible>(())).ok()?;
+    let own = stage::hand_over(space)?;
+    let stack = STACK + PAGE;
+    if Process::start_thread(child, cpu, CODE, stack, proof_programs::SCRIPT).is_ok() {
+        own.runs();
+        Some(())
+    } else {
+        own.back(|| {});
+        None
+    }
+}
+
+/// A process that `creator` makes under `limits` and that never starts, so it makes no call.
+/// `creator`'s own limits are [`super::memory_objects::paying_for`] these.
+pub(super) fn never_started(creator: &Process, limits: Limits) -> Option<ObjectRef<Process>> {
+    let child = Process::proof_paid_by(creator, limits, (0, 0)).ok()?;
+    ObjectRef::try_new(child).ok()
 }
 
 /// Page-fault error code bits (Intel SDM Vol. 3A, 4.7): the page was present, a write, an

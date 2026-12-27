@@ -28,12 +28,12 @@ use super::super::display::unreached::{keep_away, let_go};
 use super::super::memory_objects::{
     FIXED, OBJECT_1, PLENTY, READ_WRITE, create_object, limits, map_object, out, unmap_mapping,
 };
-use super::super::ready::{Ready, kernel_channel, tell};
+use super::super::ready::{kernel_channel, tell};
 use super::super::{Script, close, h, slot_addr};
 use super::races::{child_in, has_run, start_bare};
 use super::{
-    A, ASKED_LIMITS, CHILD, CHILD_STACK, CORE, GO, INTO_CHILD, INTO_OWN, ITSELF, MAPPED, O, OWN_AT,
-    aim, costs, outfit, pinned, process_create, reached, until_told,
+    A, ASKED_LIMITS, CHILD, CHILD_STACK, CORE, GO, Guarded, INTO_CHILD, INTO_OWN, ITSELF, MAPPED,
+    O, OWN_AT, aim, costs, outfit, pinned, process_create, reached, until_told,
 };
 use crate::console::Console;
 use crate::cpu::CpuIndex;
@@ -137,7 +137,7 @@ fn one(com1: &mut Console, way: Way, [on, away]: [CpuIndex; 2], tsc_hz: u64) -> 
     s.call(start_bare(h(A), OK));
     let control = made_again.end..s.reported();
 
-    let ready = Ready::new(program)?;
+    let ready = Guarded::new(program)?;
     let (holder, go) = kernel_channel(&ready, GO)?;
     let launcher = &ready.process;
     pinned(&ready, on)?;

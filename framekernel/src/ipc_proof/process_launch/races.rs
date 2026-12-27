@@ -38,16 +38,17 @@ use super::super::memory_objects::{
     FIXED, OBJECT_1, PLENTY, Program, READ, READ_WRITE, create_object, limits, map_object,
     map_pages, out, protect_mapping, request_at, unmap_mapping,
 };
-use super::super::ready::{Ready, kernel_channel, tell};
+use super::super::ready::{kernel_channel, tell};
 use super::super::{
     Arg, CODE, Imm, LIST, RECV, STACK_1, Step, close, copy_handle, create, dup, h, read_handles,
     readable, send, slot_addr, step, wait,
 };
 use super::ready_child::{record_of, stack_into};
 use super::{
-    A, ASKED_LIMITS, ASKED_START, CHILD, CHILD_STACK, CORE, GIVEN, GO, GRANTS, INTO_CHILD, KEPT,
-    KEPT_2, MAPPED, O, O_2, SECOND, WRONG, aim, asked_limits, costs, has_page, is_its_creators,
-    not_set_up, outfit, pinned, process_create, put, reached, until_told, verdict, wrong_at,
+    A, ASKED_LIMITS, ASKED_START, CHILD, CHILD_STACK, CORE, GIVEN, GO, GRANTS, Guarded, INTO_CHILD,
+    KEPT, KEPT_2, MAPPED, O, O_2, SECOND, WRONG, aim, asked_limits, costs, has_page,
+    is_its_creators, not_set_up, outfit, pinned, process_create, put, reached, until_told, verdict,
+    wrong_at,
 };
 use crate::console::Console;
 use crate::cpu::{CpuIndex, without_interrupts};
@@ -166,7 +167,7 @@ fn held_still(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> Option<HeldStil
     s.call(wait("", h(A), signals::TERMINATED, DEADLINE_INFINITE, OK));
     let over = busy.end..s.reported();
 
-    let ready = Ready::new(program)?;
+    let ready = Guarded::new(program)?;
     let (holder, go) = kernel_channel(&ready, GO)?;
     let creator = &ready.process;
     pinned(&ready, bsp)?;
@@ -206,7 +207,7 @@ fn held_still(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> Option<HeldStil
 /// A program with two threads. Its first one has made what a race needs and waits for the kernel. The second
 /// one waits for the same message from its first step on.
 struct Racers {
-    ready: Ready,
+    ready: Guarded,
     /// The kernel's channel to it: the process that has the kernel's end, and that end.
     holder: Process,
     go: Handle,
@@ -228,7 +229,7 @@ impl Racers {
         image.map(STACK_1, 1, Access::ReadWrite)?;
         image.map(SCRIPT_1, SCRIPT_1_PAGES, Access::Read)?;
         image.write_script(SCRIPT_1, second)?;
-        let ready = Ready::new(program)?;
+        let ready = Guarded::new(program)?;
         let (holder, go) = kernel_channel(&ready, GO)?;
         pinned(&ready, cpu)?;
         reached(&ready.process, before, tsc_hz).then_some(())?;

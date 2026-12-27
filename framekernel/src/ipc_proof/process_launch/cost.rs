@@ -25,7 +25,7 @@ use intuence_frame::sync::stage;
 
 use super::super::memory_objects::{FIXED, PLENTY, READ_WRITE, limits, told};
 use super::races::has_run;
-use super::{CHILD, CHILD_STACK, costs, not_set_up, only_ends, outfit};
+use super::{CHILD, CHILD_STACK, Guarded, costs, not_set_up, only_ends, outfit};
 use crate::console::Console;
 use crate::cpu;
 use crate::handles::Need;
@@ -155,13 +155,15 @@ fn cost(count: usize, tsc_hz: u64) -> Option<Cost> {
         children: one.checked_mul(STARTED as u64)?,
         ..limits(count, 1, PLENTY)
     };
-    let (creator, _) = outfit(bound, Launches::Start, CHILD.handles)?.finish()?;
+    // It never runs: the kernel makes its calls.
+    let program = Guarded::new(outfit(bound, Launches::Start, CHILD.handles)?)?;
+    let creator = &program.process;
 
     let mut compared_ticks = None;
     let mut started_ticks = [0; STARTED];
     for took in &mut started_ticks {
-        let (handle, core) = filled(&creator, child_limits, count)?;
-        let child = process_of(&creator, handle, Need::NOTHING).ok()?;
+        let (handle, core) = filled(creator, child_limits, count)?;
+        let child = process_of(creator, handle, Need::NOTHING).ok()?;
         if compared_ticks.is_none() {
             compared_ticks = Some(compared(&child)?);
         }
@@ -175,14 +177,12 @@ fn cost(count: usize, tsc_hz: u64) -> Option<Cost> {
             handles_need: Need::NOTHING,
             roles: &[],
         };
-        let (now, said) = timed(|| by_a_program::start(&creator, &asked));
+        let (now, said) = timed(|| by_a_program::start(creator, &asked));
         said.ok()?;
         *took = now;
         // The next child's pages are paid from what this one gives back at its end.
         has_run(&child, tsc_hz).then_some(())?;
     }
-    // It never ran, so nothing else closes its handle to itself.
-    creator.abandon();
     Some(Cost {
         compared: Figures::of(compared_ticks?, tsc_hz),
         started: Figures::of(started_ticks, tsc_hz),

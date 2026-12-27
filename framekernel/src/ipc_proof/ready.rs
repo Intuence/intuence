@@ -14,13 +14,13 @@ use intuence_frame::proof_programs;
 use intuence_frame::sync::stage;
 
 use super::memory_objects::{Program, out};
-use super::{CODE, Imm, LIMITS, STACK, Step, Want, step, write_slot};
+use super::{CODE, Imm, STACK, Step, Want, step, write_slot};
 use crate::console::Console;
 use crate::cpu::CpuIndex;
 use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::mapping::PAGE;
-use crate::process::{Ending, Limits, Process};
+use crate::process::{Ending, Limits, MemoryLimits, ObjectLimits, Process};
 use crate::sched;
 
 /// Where a program keeps the clock's values: eight places at most.
@@ -178,23 +178,30 @@ pub(super) fn start_child(child: &ObjectRef<Process>, cpu: CpuIndex) -> Option<(
     }
 }
 
-/// A process that `creator` makes under `limits` and that never starts, so it makes no call.
-/// `creator`'s own limits are [`super::memory_objects::paying_for`] these.
-pub(super) fn never_started(creator: &Process, limits: Limits) -> Option<ObjectRef<Process>> {
-    let child = Process::proof_paid_by(creator, limits, (0, 0)).ok()?;
-    ObjectRef::try_new(child).ok()
-}
-
 /// Page-fault error code bits (Intel SDM Vol. 3A, 4.7): the page was present, a write, an
 /// instruction fetch.
 pub(super) const PRESENT: u64 = 1 << 0;
 pub(super) const WRITE: u64 = 1 << 1;
 pub(super) const FETCH: u64 = 1 << 4;
 
+/// What the process with the kernel's end of a channel may hold: that end, its channel, and a page of
+/// messages that nobody has read yet, of which [`tell`] sends four bytes at a time. It never starts. Its
+/// limits are paid for in full, beside the programs of a proof, and a small machine has room for few of those.
+const KERNEL_END: Limits = Limits {
+    handles: 1,
+    channels: 1,
+    message_bytes: PAGE as usize,
+    debug_calls: false,
+    memory: MemoryLimits::NONE,
+    objects: ObjectLimits::NONE,
+    threads: 0,
+    children: 0,
+};
+
 /// A channel from the kernel to `ready`, whose end goes into its `slot`: the process that
 /// holds the kernel's end, never started, and that end's handle.
 pub(super) fn kernel_channel(ready: &Ready, slot: u64) -> Option<(Process, Handle)> {
-    let holder = Process::proof(LIMITS, (CODE, CODE + PAGE), 0)?;
+    let holder = Process::proof(KERNEL_END, (CODE, CODE + PAGE), 0)?;
     let (ours, theirs) = ipc::create_channel(&holder.account).ok()?;
     let theirs = ready
         .process

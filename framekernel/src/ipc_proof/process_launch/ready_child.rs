@@ -48,10 +48,10 @@ use intuence_frame::userspace::{SharedFrame, UserSpace};
 use super::super::memory_objects::{
     OBJECT_1, PLENTY, READ, READ_WRITE, create_object, limits, map_object, out, protect_mapping,
 };
-use super::super::ready::{Ready, kernel_channel, tell};
+use super::super::ready::{kernel_channel, tell};
 use super::super::{CODE, Script, close, h, slot_addr, wait};
 use super::{
-    A, ASKED_LIMITS, ASKED_NARROW, CHILD_STACK, CORE, Filled, GIVEN, GIVEN_X, GIVEN_Y, GO,
+    A, ASKED_LIMITS, ASKED_NARROW, CHILD_STACK, CORE, Filled, GIVEN, GIVEN_X, GIVEN_Y, GO, Guarded,
     INTO_CHILD, MAPPED, O, O_2, OTHER_X, OTHER_Y, SECOND, X, aim, changes, costs, each_its_own,
     has_page, is_its_creators, no_changes, not_set_up, offer, outfit, pinned, process_create,
     process_start, reached, record_right, until_told, verdict,
@@ -75,7 +75,7 @@ const CHILD: Limits = Limits {
 
 /// A launcher that has made its child, with a stack in it, and that now waits for the kernel.
 struct Launcher {
-    program: Ready,
+    program: Guarded,
     /// Where it puts its child.
     place: ObjectRef<Place<ReadyChild>>,
     /// The kernel's channel to it: the process that has the kernel's end, and that end.
@@ -121,7 +121,7 @@ impl Launcher {
         then(s);
         let after = before.end..s.reported();
 
-        let program = Ready::new(program)?;
+        let program = Guarded::new(program)?;
         let (holder, go) = kernel_channel(&program, GO)?;
         // Pinned, so that it doesn't leave the queue that one of the parts fills.
         pinned(&program, bsp)?;

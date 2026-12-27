@@ -42,7 +42,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 use core::convert::Infallible;
 use core::fmt::Write;
-use core::ops::Range;
+use core::ops::{Deref, Range};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use intuence_abi::limits::DEADLINE_INFINITE;
@@ -72,13 +72,14 @@ use crate::cpu::{CpuIndex, without_interrupts};
 use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::launch::by_a_program;
+use crate::launch::ready_child::wait_over;
 use crate::mapping::{Allow, PAGE, PLACEMENT_TRIES, Request};
 use crate::memory_object::{self, process_of};
 use crate::process::{self, Ending, Launches, Limits, MemoryLimits, ObjectLimits, Process};
 use crate::runqueue::CAPACITY;
 use crate::start_request::paid_ahead;
 use crate::wait::WaitQueue;
-use crate::{core_image, memory, sched};
+use crate::{core_image, memory, sched, time};
 
 mod cost;
 mod races;
@@ -646,11 +647,85 @@ fn packet(s: &mut Script, key: u64, kind: u32) {
     s.call(value_at("", at, u64::from(kind)));
 }
 
+// ------------------------------------------------------------------ a program that goes with its holder
+
+/// A program of this proof, from the moment it has a handle to itself. When the proof lets go of it, by
+/// whatever way it comes back, the program gives back all that it has:
+///
+/// - **The kernel's wait for its child is over,** if it has a place for one. A child that is in it is given
+///   up. No other call ends what a child at rest can hold on to (`launch::ready_child`, "The net").
+/// - **Its handles close.** If it has never run, nothing else closes its handle to itself. If it waits for the
+///   kernel's message, it asks for nothing but a message, so it would sleep on when the kernel's end of the
+///   channel closes. Without its own end the wait is canceled. Every call after that is refused, and its
+///   script comes to its end. A call that it is in the middle of finds its handles gone, as if another of
+///   its threads had closed them.
+/// - **Its end is waited for,** if it was started ([`Guarded::start`], [`pinned`]), for as long as the parts
+///   wait for one. What its threads ran on, and the money that it was paid for with, come back only some time
+///   after its handles have closed. The next part may need that money. And the proof's last look at the heap
+///   and the frames waits only for ends that have begun (`sched::settle`). A program that was never started
+///   doesn't say that it is gone, so nobody waits for it.
+///
+/// This goes past what `Process::abandon` and `ipc::close_table` are written for, a process in which nothing
+/// runs: here a thread may sleep or run. It is right all the same. The table is out of the process before
+/// anything in it closes, so the thread finds none of its handles any more. And a wait doesn't keep the
+/// channel's end open, so that end closes with its last handle, which wakes the thread.
+///
+/// All of this is for the early ways out. A part that passes has asked that each of its programs which ran
+/// ended by itself, before the holder goes. Then the first two steps find nothing left to do, and the last one
+/// waits at the most until the kernel has cleared up after the program's last thread. Whoever adds a part to
+/// this proof asks the same there. Only the creator in the part on costs never runs, so its handle to itself
+/// closes here on every way.
+///
+/// The end of another process, which a script can wait for as well, isn't brought about by this. No early way
+/// out of the proof leaves a program that waits for one. Where a wrong kernel leaves one, its part has failed,
+/// and the wait here runs to its limit too, in a boot that is red already.
+struct Guarded {
+    ready: Ready,
+    /// Whether it was started.
+    started: Cell<bool>,
+}
+
+impl Guarded {
+    fn new(program: Program) -> Option<Self> {
+        let ready = Ready::new(program)?;
+        let started = Cell::new(false);
+        Some(Self { ready, started })
+    }
+
+    /// As [`Ready::start`], whose place it takes here, so that the holder knows of it.
+    fn start(&self, cpu: CpuIndex) -> Option<()> {
+        self.ready.start(cpu)?;
+        self.started.set(true);
+        Some(())
+    }
+}
+
+impl Deref for Guarded {
+    type Target = Ready;
+
+    fn deref(&self) -> &Ready {
+        &self.ready
+    }
+}
+
+impl Drop for Guarded {
+    fn drop(&mut self) {
+        let process = &self.ready.process;
+        if let Some(Launches::Ready(place)) = process.launches() {
+            drop(wait_over(place));
+        }
+        process.abandon();
+        if self.started.get() {
+            let _ = self.gone(time::tsc_hz(), sched::OTHERS_PATIENCE);
+        }
+    }
+}
+
 // ------------------------------------------------------------------ the run
 
 /// What the kernel saw of the launcher and of its child.
 struct Seen {
-    launcher: Ready,
+    launcher: Guarded,
     parts: Parts,
     /// The purse had paid for one child, before the first start and after the last refused one.
     paid: bool,
@@ -754,25 +829,25 @@ fn reached(process: &Process, reports: usize, tsc_hz: u64) -> bool {
     there()
 }
 
-/// Runs the launcher. `None` if something of it could not be set up. Then the kernel's ends of the
-/// channels close, and with them the waits of whatever has started.
+/// Runs the launcher. `None` if something of it could not be set up. Then every program that was made gives
+/// back what it has ([`Guarded`]).
 fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
     let far = cpus.iter().copied().find(|&c| c != bsp).unwrap_or(bsp);
     let (cost, page) = costs(CHILD)?;
 
     // Gone from its processor before any queue is filled.
-    let ended = Ready::new(Program::bare(LIMITS)?)?;
+    let ended = Guarded::new(Program::bare(LIMITS)?)?;
     ended.start(bsp)?;
     ended.gone(tsc_hz, sched::OTHERS_PATIENCE).then_some(())?;
     let mut waits = Program::bare(LIMITS)?;
     waits.script.call(readable(h(GO)));
-    let runs = Ready::new(waits)?;
+    let runs = Guarded::new(waits)?;
     let (runs_holder, runs_go) = kernel_channel(&runs, GO)?;
     // Pinned, so that it never comes to the queue that is filled.
     pinned(&runs, bsp)?;
 
     let (program, parts) = launcher(cost, page)?;
-    let launcher = Ready::new(program)?;
+    let launcher = Guarded::new(program)?;
     for (slot, process) in [(RUNS, &runs.process), (ENDED, &ended.process)] {
         let object = Object::Process(process.clone());
         let handle = launcher.process.grant(object, rights::CHILD_PROCESS).ok()?;
@@ -838,11 +913,11 @@ fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
     })
 }
 
-/// Starts `ready` on `cpu`, where it stays.
-fn pinned(ready: &Ready, cpu: CpuIndex) -> Option<()> {
-    Process::start_thread_pinned(&ready.process, cpu, CODE, STACK + PAGE, SCRIPT)
-        .ok()
-        .map(drop)
+/// Starts `program` on `cpu`, where it stays.
+fn pinned(program: &Guarded, cpu: CpuIndex) -> Option<()> {
+    Process::start_thread_pinned(&program.process, cpu, CODE, STACK + PAGE, SCRIPT).ok()?;
+    program.started.set(true);
+    Some(())
 }
 
 /// The entry point of a child whose `system.core` is at `core`: its stub of `thread_exit`, a program of one

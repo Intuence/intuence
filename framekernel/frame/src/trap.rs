@@ -549,10 +549,10 @@ pub fn hooks() -> Option<&'static Hooks> {
 /// Whether a trap's frame is the single-step trap that SYSCALL leaves pending when a program runs
 /// it with RFLAGS.TF set (TASKS item 305): vector 1 (#DB), taken with exactly the kernel's code
 /// selector, at `entry`, the system-call entry's first instruction. The trap entry resumes such a
-/// frame and stops the processor for any other #DB taken in ring 0. Nothing else is tested: with
-/// DR7 clear and no `int1` in the kernel's own code, nothing else raises a #DB at that one
-/// instruction, and DR6 is not read to decide, as its bits are sticky and may tell of an earlier
-/// #DB.
+/// frame and stops the processor for any other #DB from ring 0 that comes to it. Nothing else is
+/// tested: with DR7 clear and no `int1` in the kernel's own code, nothing else raises a #DB at that
+/// one instruction, and DR6 is not read to decide, as its bits are sticky and may tell of an
+/// earlier #DB.
 pub fn is_entry_step(vector: u64, cs: u64, rip: u64, entry: u64) -> bool {
     vector == 1 && cs == u64::from(crate::descriptors::KERNEL_CODE) && rip == entry
 }

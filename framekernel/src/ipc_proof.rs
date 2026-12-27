@@ -2452,8 +2452,8 @@ fn arrived_on_debug_stack() -> bool {
     (low..high).contains(&cpu::last_debug_frame())
 }
 
-/// Three programs of TASKS item 439: one ends by INT1, and two ask for other flags than a program
-/// has. The number in a line is the program's in that item.
+/// Four programs of TASKS item 439: two run INT1, the second with RFLAGS.TF set, and two ask for
+/// other flags than a program has. The number in a line is the program's in that item.
 fn flags_and_debug(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     // INT1 raises #DB by itself, with no flag set. Pinned to the boot processor, as the
     // single-step case.
@@ -2503,7 +2503,34 @@ fn flags_and_debug(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     ok &= right;
     flags_line(com1, 3, right);
 
-    // One that asks `iretq` for the same keeps its own too, and goes on.
+    // RFLAGS.TF, and then INT1. The #DB entry ends the program when the trap arrives from ring 3,
+    // and when it arrives at the entry's own first instruction. There it leaves no note, and counts
+    // instead. Pinned to the boot processor, as the single-step case.
+    cpu::forget_debug_frame();
+    let steps_before = cpu::debug_entry_steps();
+    let Some(process) = start_program_placed(
+        com1,
+        bsp,
+        "TF and INT1",
+        Image::new(LIMITS, proof_programs::int1_step()),
+        0,
+        Placement::Pinned,
+    ) else {
+        return false;
+    };
+    let ended = await_end(&process, tsc_hz, 5)
+        && process.reports().is_empty()
+        && ended_by_debug_exception(&process);
+    let steps = cpu::debug_entry_steps().wrapping_sub(steps_before);
+    let right = ended && (steps == 1 || steps == 0 && arrived_on_debug_stack());
+    ok &= right;
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: ipc: a program that set TF and ran INT1 ended by #DB: {ended}; #DB at its own entry: {steps}{}",
+        if right { "" } else { ": ipc failed" }
+    );
+
+    // One that asks `iretq` for the same as the third keeps its own too, and goes on.
     let Some(process) = start_program(
         com1,
         bsp,

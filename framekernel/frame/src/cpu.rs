@@ -1301,6 +1301,16 @@ pub fn entry_steps() -> u64 {
     ENTRY_STEPS.load(Ordering::SeqCst)
 }
 
+/// Debug exceptions taken at [`debug_stub`]'s own first instruction, on every processor since
+/// boot. The stub counts them itself, RIP-relative.
+static DEBUG_ENTRY_STEPS: AtomicU64 = AtomicU64::new(0);
+
+/// How many debug exceptions were taken at the #DB entry's own first instruction, for the boot
+/// proof (TASKS item 439). For such a one the stub leaves no note for [`last_debug_frame`].
+pub fn debug_entry_steps() -> u64 {
+    DEBUG_ENTRY_STEPS.load(Ordering::SeqCst)
+}
+
 /// The boot processor's #DB stack, as `[low, high)`.
 pub fn bsp_debug_stack() -> (u64, u64) {
     let low = bsp_stacks_at(core::mem::offset_of!(BspStacks, debug.stack));
@@ -3521,14 +3531,26 @@ extern "sysv64" fn spurious_stub() {
 
 /// The debug exception's vector: [`debug_stub`]'s place in [`STUBS`].
 const DEBUG_VECTOR: u64 = 1;
+/// RFLAGS in the frame of constants that [`debug_stub`] builds: IF, and bit 1, which is always
+/// set. Nothing loads it, since the thread ends.
+const ENDED_RFLAGS: u64 = 0x202;
 
 /// Entry stub of #DB, whose gate names an interrupt stack of its own ([`DEBUG_IST`]). For one from
 /// ring 3 it moves the processor's frame to the running thread's own kernel stack, which is empty
 /// then, stands there, and joins [`exception_saved`] behind its `swapgs`: so the program's fault is
 /// taken where every other one is, and interrupts can be on for the thread's end (TASKS item 439).
 /// From ring 0 it goes to [`exception_common`], as every other vector's stub does, on the
-/// interrupt stack.
+/// interrupt stack; all but one, in the next point.
 ///
+/// - **At this stub's own first instruction** it ends the program. The pushed RIP is that address
+///   then, nothing of the stub has run before, and the GS base is still the program's. So the
+///   kernel's goes in, the case is counted ([`debug_entry_steps`]), and the thread's own stack gets
+///   a frame of constants for vector 1 from ring 3: the frame on the interrupt stack is not the
+///   program's. After the comparison, and the borrowed register that this gives back, nothing is
+///   read from the interrupt stack. That the GS base is still the program's, and that the thread's
+///   own kernel stack is empty, rests on the kernel raising no #DB of its own, which could find the
+///   kernel's base in place and that stack in use: it sets no RFLAGS.TF, arms no breakpoint
+///   ([`init_cpu_state`]) and runs no INT1.
 /// - **What stays on the interrupt stack:** the frame, and one register of the program's that this
 ///   borrows, as an eighth word. The seven words are copied as data: no flag the program chose is
 ///   loaded.
@@ -3575,10 +3597,37 @@ extern "sysv64" fn debug_stub() {
         "push qword ptr [rax + 8]",
         "mov rax, qword ptr [rax]",
         "jmp {saved}",
+        // From ring 0: the pushed RIP against the address that this vector's gate names. `pop`
+        // leaves the flags of the comparison as they are.
         "2:",
+        "push rax",
+        "lea rax, [rip + {stub}]",
+        "cmp rax, qword ptr [rsp + 24]",
+        "pop rax",
+        "je 3f",
         "jmp {common}",
+        // At this stub's own first instruction: the program's thread ends, from a frame of
+        // constants. The program's GS base is still in place here, whatever the pushed CS says.
+        "3:",
+        "swapgs",
+        "lfence",
+        "lock inc qword ptr [rip + {steps}]",
+        "mov rsp, gs:[16]",
+        "push {user_data}",
+        "push 0",
+        "push {rflags}",
+        "push {user_code}",
+        "push 0",
+        "push 0",
+        "push {vector}",
+        "jmp {saved}",
         vector = const DEBUG_VECTOR,
         arrived = sym DEBUG_FRAME,
+        stub = sym debug_stub,
+        steps = sym DEBUG_ENTRY_STEPS,
+        user_data = const d::USER_DATA,
+        user_code = const d::USER_CODE,
+        rflags = const ENDED_RFLAGS,
         saved = sym exception_saved,
         common = sym exception_common,
     );

@@ -555,9 +555,27 @@ ipc_flags_start:
     jmp .Lflags_exit
 ipc_flags_end:
 
-    // Asks `iretq` for the same two, returning to `.Liret_back` on the same stack, reports what
-    // both are after it, and exits (TASKS item 439). An `int3` stands behind the `iretq`, as behind
-    // every other one of the framework's (ADR-0017, Z10).
+    // Sets RFLAGS.TF with `popfq` and runs INT1 next (TASKS item 439).
+    .globl ipc_int1_step_start
+    .globl ipc_int1_step_end
+ipc_int1_step_start:
+    pushfq
+    or dword ptr [rsp], 0x100
+    popfq
+    .byte 0xF1
+    mov edi, 1
+    mov eax, {DEBUG_REPORT}
+    syscall
+    xor edi, edi
+.Lint1_step_exit:
+    mov eax, {THREAD_EXIT}
+    syscall
+    jmp .Lint1_step_exit
+ipc_int1_step_end:
+
+    // Asks `iretq` for the same two as `ipc_flags`, returning to `.Liret_back` on the same stack,
+    // reports what both are after it, and exits (TASKS item 439). An `int3` stands behind the
+    // `iretq`, as behind every other one of the framework's (ADR-0017, Z10).
     .globl ipc_iret_start
     .globl ipc_iret_end
 ipc_iret_start:
@@ -661,6 +679,8 @@ unsafe extern "C" {
     static ipc_int1_end: u8;
     static ipc_flags_start: u8;
     static ipc_flags_end: u8;
+    static ipc_int1_step_start: u8;
+    static ipc_int1_step_end: u8;
     static ipc_iret_start: u8;
     static ipc_iret_end: u8;
     static ipc_entry_step_start: u8;
@@ -741,7 +761,12 @@ pub fn flags() -> &'static [u8] {
     between(&raw const ipc_flags_start, &raw const ipc_flags_end)
 }
 
-/// Asks `iretq` for the same two, reports both, and exits.
+/// Sets RFLAGS.TF, then runs INT1.
+pub fn int1_step() -> &'static [u8] {
+    between(&raw const ipc_int1_step_start, &raw const ipc_int1_step_end)
+}
+
+/// Asks `iretq` for the same two as [`flags`], reports both, and exits.
 pub fn iret() -> &'static [u8] {
     between(&raw const ipc_iret_start, &raw const ipc_iret_end)
 }

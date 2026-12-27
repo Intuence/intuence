@@ -35,7 +35,8 @@
 //!   2 on item 239). A thread on the fourth prints without pause. Then the boot processor panics.
 //!
 //! Before that, on every machine with three processors or more, a processor does not answer while the
-//! display is taken back ([`unreached`]).
+//! display is taken back ([`unreached`]), and while a program that launches others loses its mapping of its
+//! child's stack ([`unconfirmed`]; TASKS item 246).
 //!
 //! **What is judged** is xtask's: how many processors the kernel says it stopped, that one report follows
 //! and nothing after it, and that the screen shows it, whole and undisturbed, two seconds later. A program
@@ -50,6 +51,7 @@ use crate::cpu::{self, CpuIndex};
 use intuence_frame::stop::deaf;
 
 use crate::ipc_proof::display::{draw_for_ever, unreached};
+use crate::ipc_proof::process_launch::unconfirmed;
 use crate::{display, sched};
 
 /// The start of every line this build prints, which F2 looks for in every other image.
@@ -85,6 +87,13 @@ pub(crate) fn run(com1: &mut Console, online: &crate::smp::Online, tsc_hz: u64) 
     if let (Some(second), Some(third)) = (second, third) {
         if !unreached::prove(com1, memory, [second, third], tsc_hz) {
             fail(com1, format_args!("the display's way back did not hold"));
+        }
+        settle(com1, tsc_hz);
+        if !unconfirmed::prove(com1, [second, third], tsc_hz) {
+            fail(
+                com1,
+                format_args!("the mark of memory that a processor may still reach did not hold"),
+            );
         }
         settle(com1, tsc_hz);
     }

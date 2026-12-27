@@ -11,7 +11,8 @@
 //!   refused for that reason, so the first one has given its address space back.
 //! - **Alone with its memory** (K4 (6)): the launcher maps an object into its child as the stack. While
 //!   its own handle, a message that nobody has read, or a mapping in its own space still reaches that
-//!   object, the start is refused.
+//!   object, the start is refused. An unmap that a processor never confirms is in the panic boot alone
+//!   (`unconfirmed`).
 //! - **A start that comes to nothing:** the kernel fills the queue of the launcher's processor, and
 //!   [`STARTS`] starts in a row are refused at their very last step. Each of them has set the handles
 //!   aside, filled the child's table and mapped its record by then. After them each handle still names
@@ -82,6 +83,8 @@ use crate::{core_image, memory, sched};
 mod cost;
 mod races;
 mod ready_child;
+#[cfg(intuence_panic_boot)]
+pub(crate) mod unconfirmed;
 
 /// How many starts in a row are refused: more than the child's table has slots and more than the places that
 /// one start may draw, so that a start which leaves something behind each time runs out of it. And an odd

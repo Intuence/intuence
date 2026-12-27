@@ -94,14 +94,14 @@ fn creator(how: Launches, child: Limits, children: u64) -> Option<Program> {
 }
 
 /// A start of `process` that gives it no handle.
-fn start_bare(process: Arg, want: i64) -> Step {
+pub(super) fn start_bare(process: Arg, want: i64) -> Step {
     let (asked, none) = (Imm(ASKED_START), Imm(0));
     let args = [process, asked, Imm(GIVEN), none, Imm(GRANTS), none];
     step("", sys::PROCESS_START, &args, want)
 }
 
 /// The child whose handle is in `creator`'s `slot`.
-fn child_in(creator: &Process, slot: u64) -> Option<ObjectRef<Process>> {
+pub(super) fn child_in(creator: &Process, slot: u64) -> Option<ObjectRef<Process>> {
     let handle = creator.memory()?.read_u64(slot_addr(slot))?;
     process_of(creator, handle, Need::NOTHING).ok()
 }

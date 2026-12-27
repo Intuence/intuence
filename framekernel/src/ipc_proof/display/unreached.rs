@@ -60,7 +60,7 @@ extern "sysv64" fn stays_away(_: u64) -> ! {
 }
 
 /// Puts processor `cpu` into `holder`'s space, where it answers nothing: `None` if it did not get there.
-fn keep_away(holder: &Ready, cpu: CpuIndex, tsc_hz: u64) -> Option<()> {
+pub(in crate::ipc_proof) fn keep_away(holder: &Ready, cpu: CpuIndex, tsc_hz: u64) -> Option<()> {
     let space = holder.process.memory()?;
     LEAVE.store(false, Ordering::Release);
     cpu::without_interrupts(|| *SPACE.lock() = Some(space));
@@ -68,6 +68,14 @@ fn keep_away(holder: &Ready, cpu: CpuIndex, tsc_hz: u64) -> Option<()> {
     let inside = || INSIDE.load(Ordering::Acquire);
     sched::yield_until(inside, tsc_hz, 10);
     inside().then_some(())
+}
+
+/// Lets the processor that [`keep_away`] keeps in a space go, and returns whether it has left.
+pub(in crate::ipc_proof) fn let_go(tsc_hz: u64) -> bool {
+    LEAVE.store(true, Ordering::Release);
+    let left = || !INSIDE.load(Ordering::Acquire);
+    sched::yield_until(left, tsc_hz, 10);
+    left()
 }
 
 /// What is so while the processor stays in the space of a holder that has ended, and after it has left.

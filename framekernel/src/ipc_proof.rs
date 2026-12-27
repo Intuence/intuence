@@ -127,7 +127,7 @@ pub(crate) mod display;
 mod events_ports;
 mod kernel_bound;
 mod memory_objects;
-mod process_launch;
+pub(crate) mod process_launch;
 mod ready;
 mod sealed_image;
 pub(crate) use core_pin::{prove_core_pin, prove_entry_flags};

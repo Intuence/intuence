@@ -147,6 +147,8 @@ const RELEASED_ON_A_STALL: &[&str] = &[
 
 /// A start went on with memory that the process does not hold alone (`models.rs`; TASKS item 246).
 const SHARED_AT_A_START: &[&str] = &["a process started with memory it does not hold alone"];
+/// A start went on with memory that a processor may still reach through a mapping that is gone.
+const MARK_NOT_SEEN: &[&str] = &["a start did not see the mark of an unmap that nobody confirmed"];
 /// Another thread's change to a space went on after a start had closed it.
 const CHANGED_WHILE_CLOSED: &[&str] = &["a space was changed after a start had closed it"];
 /// What the models of a start's end report (`models.rs`; TASKS item 246): a failed start that took
@@ -1318,12 +1320,25 @@ const CONTROLS: &[Control] = &[
         ],
     },
     Control {
-        // A start that finds the process alone does not see what the last other holder wrote.
+        // A start that finds the process alone does not see what the last other holder wrote: neither
+        // the memory's content nor the mark of an unmap that nobody confirmed.
         name: "references_counted_relaxed",
         file: REFCOUNT,
         from: "self.count.load(Ordering::Acquire) == known",
         to: "self.count.load(Ordering::Relaxed) == known",
-        models: &[("start_after_the_creator_s_last_write", CAUSALITY)],
+        models: &[
+            ("start_after_the_creator_s_last_write", CAUSALITY),
+            ("start_against_an_unmap_that_nobody_confirmed", MARK_NOT_SEEN),
+        ],
+    },
+    Control {
+        // A start reads the mark first and the count after it: an unmap that nobody confirmed sets the
+        // mark and gives its reference up in between (ADR-0005 K4 (6)).
+        name: "a_mark_read_before_the_count",
+        file: REFCOUNT,
+        from: "self.are_all(known) && !mark.load(Ordering::Relaxed)",
+        to: "!mark.load(Ordering::Relaxed) && self.are_all(known)",
+        models: &[("start_against_an_unmap_that_nobody_confirmed", MARK_NOT_SEEN)],
     },
     Control {
         // A first thread is refused, and the space goes back before the rest is undone: the clean-up

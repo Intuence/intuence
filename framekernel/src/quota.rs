@@ -28,7 +28,8 @@
 //! - **A process pays for the processes it makes** out of a purse of its own (ADR-0005 K2; TASKS
 //!   item 246): the part [`Limits::children`] of its limits, which is in its figure, so its own
 //!   creator paid it when the process was made. What its children may make the kernel hold
-//!   therefore never adds to what it was itself paid for.
+//!   therefore never adds to what it was itself paid for. What one child costs is one function's
+//!   answer, for whoever pays and for whoever asks ([`Limits::child_cost`]).
 #![forbid(unsafe_code)]
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -468,6 +469,32 @@ impl Figure {
     }
 }
 
+/// The pages a launch maps into a child that its creator pays for besides the figure of the child's
+/// limits (the coordinating session's ruling (d)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LaunchPages {
+    /// On frames of the child's own, at [`Costs::page`] each.
+    pub own: u64,
+    /// On frames every process shares (`system.core`), at [`Costs::shared_page`] each.
+    pub shared: u64,
+}
+
+impl LaunchPages {
+    /// None: a child whose creator pays for each page when it maps it.
+    pub const NONE: Self = Self { own: 0, shared: 0 };
+}
+
+/// What a child costs its creator before it is made: [`Limits::child_cost`] alone makes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChildCost {
+    /// The figure of its limits.
+    pub figure: u64,
+    /// Its launch's pages.
+    pub ahead: u64,
+    /// Both: what the creator's purse pays.
+    pub total: u64,
+}
+
 /// `count` of a thing that costs `each`, or `None` on overflow.
 const fn times(count: usize, each: u64) -> Option<u64> {
     (count as u64).checked_mul(each)
@@ -580,6 +607,35 @@ impl Limits {
     pub const fn figure(&self, costs: &Costs) -> Option<u64> {
         match self.parts(costs) {
             Some(parts) => parts.total(),
+            None => None,
+        }
+    }
+
+    /// What a child with these limits costs its creator, `pages` being what its launch maps for it; `None`
+    /// on overflow, and then no process is made with them.
+    ///
+    /// **The one sum of it.** Every process is paid for by this, and whoever has to know the price before
+    /// asks here too: a purse that is to hold exactly one child's cost gets it from this function and from no
+    /// sum of its own, or the two could drift apart until no start works any more (the Founder session's
+    /// condition for TASKS item 247).
+    #[must_use]
+    pub const fn child_cost(&self, pages: LaunchPages, costs: &Costs) -> Option<ChildCost> {
+        let (Some(figure), Some(own), Some(shared)) = (
+            self.figure(costs),
+            pages.own.checked_mul(costs.page),
+            pages.shared.checked_mul(costs.shared_page),
+        ) else {
+            return None;
+        };
+        let Some(ahead) = own.checked_add(shared) else {
+            return None;
+        };
+        match figure.checked_add(ahead) {
+            Some(total) => Some(ChildCost {
+                figure,
+                ahead,
+                total,
+            }),
             None => None,
         }
     }
@@ -1419,6 +1475,95 @@ mod tests {
             .figure(&dear),
             None
         );
+    }
+
+    /// Limits of a child whose figure has parts of several kinds.
+    const CHILD: Limits = Limits {
+        handles: 5,
+        channels: 1,
+        threads: 1,
+        ..NOTHING
+    };
+
+    /// The pages come on top of the figure, each kind of page at its own cost.
+    #[test]
+    fn a_child_costs_its_figure_and_the_pages_of_its_launch() {
+        let figure = CHILD.figure(&COSTS).unwrap();
+        let cost = |own, shared| {
+            CHILD
+                .child_cost(LaunchPages { own, shared }, &COSTS)
+                .unwrap()
+        };
+        assert_eq!(
+            CHILD.child_cost(LaunchPages::NONE, &COSTS),
+            Some(ChildCost {
+                figure,
+                ahead: 0,
+                total: figure
+            })
+        );
+        assert_eq!(cost(1, 0).ahead, 4_608, "a page on a frame of its own");
+        assert_eq!(cost(0, 1).ahead, 512, "a page on a shared frame");
+        assert_eq!(
+            cost(3, 7),
+            ChildCost {
+                figure,
+                ahead: 3 * 4_608 + 7 * 512,
+                total: figure + 3 * 4_608 + 7 * 512
+            }
+        );
+    }
+
+    #[test]
+    fn a_child_whose_cost_overflows_has_none() {
+        let cost =
+            |limits: Limits, own, shared| limits.child_cost(LaunchPages { own, shared }, &COSTS);
+        // The figure alone, a kind of page alone, and the two kinds together.
+        let wide = Limits {
+            handles: usize::MAX,
+            ..NOTHING
+        };
+        assert_eq!(cost(wide, 0, 0), None);
+        assert_eq!(cost(CHILD, u64::MAX, 0), None);
+        assert_eq!(cost(CHILD, 0, u64::MAX), None);
+        let (own, shared) = (u64::MAX / 4_608, u64::MAX / 512);
+        assert_eq!(cost(CHILD, own, shared), None);
+        // And the figure with its pages: the most pages that still fit beside it, and one more.
+        let left = u64::MAX - CHILD.figure(&COSTS).unwrap();
+        assert!(cost(CHILD, 0, left / 512).is_some());
+        assert_eq!(cost(CHILD, 0, left / 512 + 1), None);
+    }
+
+    /// A purse that holds what [`Limits::child_cost`] says pays for one child and for no second, and a byte
+    /// less pays for none (the Founder session's condition for TASKS item 247). The child is paid for as
+    /// `Process::with_origin` pays for it, by the same function.
+    #[test]
+    fn a_purse_of_one_child_s_cost_pays_for_exactly_one() {
+        let pages = LaunchPages { own: 1, shared: 7 };
+        let cost = CHILD.child_cost(pages, &COSTS).unwrap().total;
+        let root = PaidBy::Root(purse());
+        assert!(root.purse().size_once(1 << 40));
+        let creator = |children| {
+            let limits = Limits {
+                children,
+                ..NOTHING
+            };
+            PaidBy::Process(account(&root, &limits).unwrap())
+        };
+        let child = |from: &PaidBy| {
+            let bytes = CHILD.child_cost(pages, &COSTS).unwrap().total;
+            Payment::out_of(from.clone(), bytes)
+        };
+        let exact = creator(cost);
+        let first = child(&exact).unwrap();
+        assert_eq!(exact.purse().left(), 0);
+        assert_eq!(child(&exact).err(), Some(Error::Limit), "a second child");
+        drop(first);
+        assert_eq!(exact.purse().left(), cost, "all of it is back");
+        assert!(child(&exact).is_ok(), "and pays for one again");
+        let short = creator(cost - 1);
+        assert_eq!(child(&short).err(), Some(Error::Limit), "a byte short");
+        assert_eq!(short.purse().left(), cost - 1, "and nothing was taken");
     }
 
     /// A purse of its own for one test.

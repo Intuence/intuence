@@ -44,6 +44,7 @@ use crate::ipc::{ChannelEnd, Object};
 use crate::paging::{Access, MapError, PAGE};
 use crate::process::{Limits, Placement, Process, ThreadObject};
 use crate::program::{self, Carried, CoreAt, SegmentAccess};
+use crate::quota::LaunchPages;
 
 /// Start records go at a random page in `[RECORD_LOW, RECORD_HIGH)`: the upper part of the user
 /// half (ADR-0004 H1), clear of the low addresses programs are placed at.
@@ -258,15 +259,40 @@ fn hand_over(
     if let Some(lend) = given.keyboard {
         granted.push((lend(process)?, role::KEYBOARD));
     }
-    // Each entry says what the child's table holds for the handle, as a received handle's
-    // record does (B3).
     let mut entries: Vec<Entry> = Vec::new();
     entries
         .try_reserve_exact(granted.len())
         .map_err(|_| Error::NoMemory)?;
+    read_entries(process, &granted, &mut entries)?;
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(placed.size)
+        .map_err(|_| Error::NoMemory)?;
+    bytes.resize(placed.size, 0);
+    write_record(
+        process,
+        &placed.frames,
+        &entries,
+        given.args,
+        given.env,
+        &mut bytes,
+    )
+}
+
+/// Adds to `entries` the start record's entry for each handle that `child` was `granted`, with its
+/// role. An entry says what the child's table holds for the handle, as a received handle's record does
+/// (B3). The table is read in one hold of its lock, so `entries` has the room for them already.
+///
+/// The display and the keyboard are told from the object itself: `WRONG_TYPE` if a handle has the role
+/// of one of them and names something else.
+fn read_entries(
+    child: &Process,
+    granted: &[(Handle, u32)],
+    entries: &mut Vec<Entry>,
+) -> Result<(), Error> {
     without_interrupts(|| {
-        let table = process.handles.lock();
-        for &(handle, role) in &granted {
+        let table = child.handles.lock();
+        for &(handle, role) in granted {
             let (object, rights) = table.get(handle, Need::NOTHING)?;
             if role == role::DISPLAY && !is_lent(object) {
                 return Err(Error::WrongType);
@@ -281,20 +307,27 @@ fn hand_over(
                 role,
             });
         }
-        Ok::<(), Error>(())
-    })?;
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(placed.size)
-        .map_err(|_| Error::NoMemory)?;
-    bytes.resize(placed.size, 0);
-    let size = start::encode(&entries, given.args, given.env, &mut bytes)
-        .map_err(|_| Error::InvalidArgs)?;
-    if size != placed.size {
+        Ok(())
+    })
+}
+
+/// Writes the start record for `entries`, `args` and `env` into `frames`, the pages that `child` has
+/// mapped for it. It is made in `bytes` first, whose length is the record's: `INVALID_ARGS` if the
+/// record comes out shorter or longer than that.
+fn write_record(
+    child: &Process,
+    frames: &[UserFrame],
+    entries: &[Entry],
+    args: &[&[u8]],
+    env: &[&[u8]],
+    bytes: &mut [u8],
+) -> Result<(), Error> {
+    let size = start::encode(entries, args, env, bytes).map_err(|_| Error::InvalidArgs)?;
+    if size != bytes.len() {
         return Err(Error::InvalidArgs);
     }
-    for (frame, chunk) in placed.frames.iter().zip(bytes.chunks(PAGE as usize)) {
-        if !process.write_page(*frame, 0, chunk) {
+    for (frame, chunk) in frames.iter().zip(bytes.chunks(PAGE as usize)) {
+        if !child.write_page(*frame, 0, chunk) {
             return Err(Error::NoMemory);
         }
     }
@@ -394,8 +427,8 @@ pub(crate) fn load_program(
     if run.stack_pages == 0 || run.stack_pages > program::MAX_STACK_PAGES {
         return Err(Error::InvalidArgs);
     }
-    let ahead = launch_ahead(program, run).ok_or(Error::Limit)?;
-    let mut child = Process::pinned_child_of(creator, run.limits, ahead)?;
+    let pages = launch_ahead(program, run).ok_or(Error::Limit)?;
+    let mut child = Process::pinned_child_of(creator, run.limits, pages)?;
     let core = place_core(&mut child, image.span / PAGE)?;
     let base = place_image(&mut child, program, CoreAt { base: core, image })?;
     let (stack, stack_top) = place_stack(&mut child, run.stack_pages)?;
@@ -409,28 +442,29 @@ pub(crate) fn load_program(
     })
 }
 
-/// What the root pays ahead, besides the figure of `run`'s limits, for the pages a launch of
-/// `program` maps for its child (G5; the coordinating session's ruling (d)): `system.core`'s
-/// pages at their share of the page records, and on frames of the child's own the program's
-/// pages, its stack and its start record at the largest a record can be. What the record does
-/// not use goes back once it is written ([`start`]). `None` on overflow.
-pub(crate) fn launch_ahead(program: &Carried, run: &ProgramLimits) -> Option<u64> {
-    let costs = crate::process::costs()?;
-    let core = core_image::image().span / PAGE;
+/// The pages that the root pays for ahead, besides the figure of `run`'s limits: those a launch of
+/// `program` maps for its child (G5; the coordinating session's ruling (d)). `system.core`'s are on
+/// frames every process shares, and on frames of the child's own are the program's pages, its
+/// stack and its start record at the largest a record can be. What the record does not use goes
+/// back once it is written ([`start`]). `None` on overflow.
+pub(crate) fn launch_ahead(program: &Carried, run: &ProgramLimits) -> Option<LaunchPages> {
     let image = program.segments.iter().try_fold(0u64, |pages, segment| {
         pages.checked_add(segment.size / PAGE)
     })?;
     let record = (start::MAX_SIZE as u64).div_ceil(PAGE);
-    let own = image.checked_add(run.stack_pages)?.checked_add(record)?;
-    own.checked_mul(costs.page)?
-        .checked_add(core.checked_mul(costs.shared_page)?)
+    Some(LaunchPages {
+        own: image.checked_add(run.stack_pages)?.checked_add(record)?,
+        shared: core_image::image().span / PAGE,
+    })
 }
 
 /// What a launch of `program` under `run` takes out of the root before its child is made: the
-/// figure of its limits and [`launch_ahead`]. `None` on overflow.
+/// figure of its limits and the pages of [`launch_ahead`]. `None` on overflow.
 pub(crate) fn launch_payment(program: &Carried, run: &ProgramLimits) -> Option<u64> {
-    let figure = run.limits.figure(&crate::process::costs()?)?;
-    figure.checked_add(launch_ahead(program, run)?)
+    let cost = run
+        .limits
+        .child_cost(launch_ahead(program, run)?, &crate::process::costs()?)?;
+    Some(cost.total)
 }
 
 /// Maps `system.core`, `pages` pages of it, into `child` at a random place in the programs'

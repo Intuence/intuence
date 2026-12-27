@@ -58,9 +58,11 @@
 //! records with one object; `Child::map` is a `memory_map` into the child by another thread of its
 //! creator, which reserves its record, and ends it, under the lock twice; a Loom cell is the memory.
 //! How a start ends is real too: the hand-over's value, the way back, and the place for a ready
-//! process. What stands in for the kernel there: `Child::table` is what a start puts into the child
-//! (its handles and its start record), by the start's number, and `Child::threads` counts the first
-//! threads that were queued.
+//! process. So is the look at an object's count and then at its mark
+//! (`RefCount::are_all_unmarked`). What stands in for the kernel there: `Child::table` is what a
+//! start puts into the child (its handles and its start record), by the start's number;
+//! `Child::threads` counts the first threads that were queued; and an atomic beside the count is
+//! the mark in the object.
 //!
 //! Copies, written by hand here, standing in for kernel code; nothing compares them with it:
 //!
@@ -214,6 +216,8 @@
 //!     succeeds.
 //!   - Against the creator's last unmap: a start that succeeds comes after everything the creator
 //!     wrote there.
+//!   - Against an unmap that a processor did not confirm: the count and the mark, read in that order,
+//!     never both let the start through.
 //!
 //! # What is not proved
 //!
@@ -2869,6 +2873,8 @@ impl Child {
 
 /// A start went on with memory in the process that somebody else has a reference to.
 const SHARED_AT_A_START: &str = "a process started with memory it does not hold alone";
+/// A start found the process alone with memory that a processor may still reach.
+const MARK_NOT_SEEN: &str = "a start did not see the mark of an unmap that nobody confirmed";
 /// A change to a space went on after a start had closed it.
 const CHANGED_WHILE_CLOSED: &str = "a space was changed after a start had closed it";
 /// The clean-up of a start that failed took back what another start had put into the process.
@@ -2999,6 +3005,34 @@ fn start_after_the_creator_s_last_write() {
                 assert_eq!(read, REUSED, "the child saw memory without its content");
             }
             writing.join().unwrap();
+        },
+    );
+}
+
+/// The object is in the child, and the creator's own mapping of it is the last other reference. Its
+/// unmap ends without an answer from every processor: it marks the object, and then gives up its
+/// reference, as the kernel's `gone` does. Whenever the start looks, one of the two is in its way.
+#[test]
+fn start_against_an_unmap_that_nobody_confirmed() {
+    check(
+        "start_against_an_unmap_that_nobody_confirmed",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let object = Arc::new((RefCount::one(), AtomicBool::new(false)));
+            object.0.retain().unwrap();
+            let unmapping = {
+                let object = Arc::clone(&object);
+                thread::spawn(move || {
+                    let (count, mark) = &*object;
+                    mark.store(true, Relaxed);
+                    assert!(!count.release(), "the child has another");
+                })
+            };
+            let (count, mark) = &*object;
+            assert!(!count.are_all_unmarked(1, mark), "{MARK_NOT_SEEN}");
+            unmapping.join().unwrap();
+            assert!(!count.are_all_unmarked(1, mark), "{MARK_NOT_SEEN}");
         },
     );
 }

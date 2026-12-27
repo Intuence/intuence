@@ -96,6 +96,19 @@ impl RefCount {
     pub fn are_all(&self, known: usize) -> bool {
         self.count.load(Ordering::Acquire) == known
     }
+
+    /// Whether the `known` references are all there are ([`are_all`](Self::are_all)), and nobody who
+    /// had another one set `mark` before giving it up. A start of a process asks it of memory that a
+    /// processor may still reach after its mapping has gone (ADR-0005 K4 (6)).
+    ///
+    /// **The count first, and the mark after it.** A count without the other reference comes with
+    /// everything its holder did before, and so with the mark, which needs no ordering of its own. The
+    /// other way round, the mark could be read before it is set, and the count after the reference has
+    /// gone.
+    #[must_use]
+    pub fn are_all_unmarked(&self, known: usize, mark: &prim::AtomicBool) -> bool {
+        self.are_all(known) && !mark.load(Ordering::Relaxed)
+    }
 }
 
 // Not under Loom: its atomics exist only inside a model.
@@ -125,6 +138,18 @@ mod tests {
         assert!(count.are_all(3));
         assert!(!count.release());
         assert!(count.are_all(2) && !count.are_all(3));
+    }
+
+    /// Both have to be right. The order in which they are read is the Loom models' to show.
+    #[test]
+    fn a_mark_counts_as_a_reference_too_many() {
+        let count = RefCount::one();
+        let mark = prim::AtomicBool::new(false);
+        assert!(count.are_all_unmarked(1, &mark));
+        assert!(!count.are_all_unmarked(2, &mark));
+        mark.store(true, Ordering::Relaxed);
+        assert!(!count.are_all_unmarked(1, &mark));
+        assert!(!count.are_all_unmarked(2, &mark));
     }
 
     #[test]

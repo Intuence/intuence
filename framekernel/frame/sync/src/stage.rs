@@ -63,6 +63,20 @@ impl Stage {
             Self::Own => by_itself,
         }
     }
+
+    /// Whether a thread of the process may be started: only in a space of its own. Before that nobody
+    /// has compared what is mapped there, or a start is still at it.
+    ///
+    /// That is all a start of the *first* thread has to ask, since it is the start itself that has just
+    /// handed the space over. A call that starts further threads has to ask for the first one too: the
+    /// space is the process's own a moment before its first thread is there ([`HandedOver`]).
+    #[must_use]
+    pub const fn may_run(self) -> bool {
+        match self {
+            Self::Building | Self::Starting | Self::Ready => false,
+            Self::Own => true,
+        }
+    }
 }
 
 /// The records of a process's mappings, as [`close`] needs them.
@@ -295,14 +309,15 @@ mod tests {
 
     #[test]
     fn a_space_is_its_creator_s_until_a_start_and_then_the_process_s() {
-        for (stage, another, itself) in [
-            (Stage::Building, true, true),
-            (Stage::Starting, false, false),
-            (Stage::Ready, false, false),
-            (Stage::Own, false, true),
+        for (stage, another, itself, runs) in [
+            (Stage::Building, true, true, false),
+            (Stage::Starting, false, false, false),
+            (Stage::Ready, false, false, false),
+            (Stage::Own, false, true, true),
         ] {
             assert_eq!(stage.may_change(false), another, "{stage:?}");
             assert_eq!(stage.may_change(true), itself, "{stage:?}");
+            assert_eq!(stage.may_run(), runs, "{stage:?}");
         }
         assert_eq!(Stage::default(), Stage::Building);
     }

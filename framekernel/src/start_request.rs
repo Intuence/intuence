@@ -1,17 +1,20 @@
 //! What `process_create` and `process_start` accept, as pure rules (ADR-0005 K2 to K4 and the notes
 //! of 2026-12-04; TASKS item 246): the limits a creator gives a child, and the addresses and roles
-//! of a start. Each rule refuses before anything is made or changed.
+//! of a start. Each rule refuses before anything is made or changed. With them is what the two calls
+//! have to agree on about the child's start record: how large it can get, who pays for it, and where
+//! it goes.
 //!
 //! What needs the objects is elsewhere: the handles' rights and types are the handle table's
 //! ([`crate::handles`]), and whether the child holds its memory alone is `intuence_sync::stage`'s.
 #![forbid(unsafe_code)]
 
-use intuence_abi::{Error, start::role};
+use intuence_abi::Error;
+use intuence_abi::start::{self, role};
 use intuence_frame::usercopy::{USER_END, USER_START};
 use intuence_syscalls::system_kernel::types as vidl;
 
-use crate::mapping::Rate;
-use crate::quota::{Limits, MemoryLimits, ObjectLimits};
+use crate::mapping::{PAGE, Rate, place_at_random};
+use crate::quota::{LaunchPages, Limits, MemoryLimits, ObjectLimits};
 
 /// The stack pointer's alignment at a program's entry (ADR-0005 P6).
 const STACK_ALIGNMENT: u64 = 16;
@@ -147,10 +150,94 @@ where
     usize::try_from(asked).map_err(|_| Error::InvalidArgs)
 }
 
+/// The pages of the start record of a child that a process starts: one.
+///
+/// It always holds the record, because a request carries neither arguments nor an environment, and one
+/// page has room for as many handles as any record may have. The assertion below keeps that true. **If a
+/// request ever carries either of the two, it is decided first who pays for the further pages, and in
+/// which of the two calls; that decision goes to the Founder session.** The kernel's own launches carry
+/// both, so they pay for the largest record and give the rest back (`launch::launch_ahead`).
+pub const RECORD_PAGES: u64 = 1;
+
+const _: () = assert!(
+    (start::HEADER + start::MAX_HANDLES * start::ENTRY) as u64 <= RECORD_PAGES * PAGE,
+    "one page holds a start record with every handle it may have"
+);
+
+/// The pages that a `process_create` maps or pays for ahead, besides what the child's limits cost
+/// ([`Limits::child_cost`]): the page of its start record, which `process_start` maps, and
+/// `system.core`'s `core_pages`, whose frames are shared. The image and the stack aren't among them:
+/// the creator maps those itself, out of memory objects that it has paid for.
+pub const fn paid_ahead(core_pages: u64) -> LaunchPages {
+    LaunchPages {
+        own: RECORD_PAGES,
+        shared: core_pages,
+    }
+}
+
+/// How a process starts its child (K1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// The child runs at once.
+    Start,
+    /// The child is put into its launcher's one place. The kernel starts it from there once it has lent
+    /// it the display and the keyboard.
+    Ready,
+}
+
+impl Form {
+    /// How many handles the child needs room for when `given` are given to it: those, its handles to
+    /// itself and to its first thread, and in the form [`Ready`](Self::Ready) the two loans. Those come
+    /// later, when nobody is left to whom the kernel could say that they don't fit, so the start makes
+    /// room for them. A number that can't be counted is more than any table has room for.
+    #[must_use]
+    pub const fn handles(self, given: usize) -> usize {
+        let loans = match self {
+            Self::Start => 0,
+            Self::Ready => 2,
+        };
+        given.saturating_add(2 + loans)
+    }
+}
+
+/// Finds the page for a child's start record at random (C4), and keeps the place in `kept`: a start that
+/// fails is tried again at the same one. `draw` gives a random number, and `take` is given a place and
+/// maps the page there, as [`place_at_random`] has it.
+///
+/// The space keeps the page tables of a place that a start has tried, and it may have only so many. If
+/// each try drew a new place, a few failed starts would use them up, and the child could never start. So
+/// a new place is drawn only when something else lies at the kept one, which then costs no table there.
+///
+/// # Errors
+///
+/// As [`place_at_random`]. The place stays kept on an error of `take`.
+pub fn record_place(
+    kept: &mut Option<u64>,
+    draw: impl FnMut() -> Option<u64>,
+    mut take: impl FnMut(u64) -> Result<bool, Error>,
+) -> Result<u64, Error> {
+    let before = *kept;
+    let mut try_at = |place| -> Result<bool, Error> {
+        *kept = Some(place);
+        let took = take(place)?;
+        if !took {
+            *kept = None;
+        }
+        Ok(took)
+    };
+    if let Some(place) = before
+        && try_at(place)?
+    {
+        return Ok(place);
+    }
+    place_at_random(RECORD_PAGES, draw, try_at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mapping::PAGE;
+    use crate::mapping::{PLACE_HIGH, PLACE_LOW, PLACEMENT_TRIES};
+    use core::cell::{Cell, RefCell};
     use intuence_abi::process_limits as abi;
 
     const GOOD: u64 = 0x0000_1234_5678_9000;
@@ -406,5 +493,101 @@ mod tests {
         assert_eq!(given.memory.changes.burst, 0);
         assert!(!given.debug_calls && !given.keyboard);
         assert_eq!(given.children, 0);
+    }
+
+    /// The largest record a start can write is one page's, by the record's own size and not by the sum
+    /// in the assertion.
+    #[test]
+    fn a_start_record_fits_in_the_page_that_was_paid_for() {
+        let largest = start::size_of(start::MAX_HANDLES, &[], &[]).unwrap();
+        assert!(largest as u64 <= RECORD_PAGES * PAGE);
+        let given = [role::BOOTSTRAP, role::DIRECTORY].len();
+        assert!(Form::Ready.handles(given) <= start::MAX_HANDLES);
+    }
+
+    /// `process_create` pays for the record's page as one of the child's own, and for `system.core`'s as
+    /// shared ones.
+    #[test]
+    fn a_child_s_creator_pays_ahead_for_its_record_and_its_core() {
+        for core in [0, 1, 7] {
+            let pages = LaunchPages {
+                own: 1,
+                shared: core,
+            };
+            assert_eq!(paid_ahead(core), pages);
+        }
+    }
+
+    #[test]
+    fn a_start_makes_room_for_all_that_the_child_will_hold() {
+        for given in 0..=2 {
+            assert_eq!(Form::Start.handles(given), given + 2, "itself, its thread");
+            assert_eq!(Form::Ready.handles(given), given + 4, "and the two loans");
+        }
+        for form in [Form::Start, Form::Ready] {
+            assert_eq!(form.handles(usize::MAX), usize::MAX, "no table has it");
+        }
+    }
+
+    /// Any number of failed starts try one place, which is drawn once.
+    #[test]
+    fn a_child_s_record_keeps_its_place_until_something_lies_there() {
+        let draws = Cell::new(0);
+        let draw = || {
+            draws.set(draws.get() + 1);
+            Some(draws.get() * 1000)
+        };
+        let mut kept = None;
+        let first = record_place(&mut kept, draw, |_| Ok(true)).unwrap();
+        assert!((PLACE_LOW..PLACE_HIGH).contains(&first) && first.is_multiple_of(PAGE));
+        for _ in 0..12 {
+            assert_eq!(record_place(&mut kept, draw, |_| Ok(true)), Ok(first));
+        }
+        assert_eq!((draws.get(), kept), (1, Some(first)));
+        // The page can't be mapped for another reason: the next start tries there again.
+        let refused = record_place(&mut kept, draw, |_| Err(Error::NoMemory));
+        assert_eq!(refused, Err(Error::NoMemory));
+        assert_eq!((draws.get(), kept), (1, Some(first)));
+        // Its creator maps something there: the next one that is free is kept.
+        let second = record_place(&mut kept, draw, |at| Ok(at != first)).unwrap();
+        assert_ne!(second, first);
+        assert_eq!((draws.get(), kept), (2, Some(second)));
+    }
+
+    /// A child's first start keeps its place too if it fails there.
+    #[test]
+    fn a_place_whose_page_could_not_be_mapped_is_kept_from_the_first() {
+        let mut kept = None;
+        let refused = record_place(&mut kept, || Some(5), |_| Err(Error::Limit));
+        assert_eq!(refused, Err(Error::Limit));
+        assert_eq!(kept, crate::mapping::place(5, 1));
+    }
+
+    /// The kept place and eight more, and then the start is refused with nothing kept.
+    #[test]
+    fn a_start_gives_up_after_eight_new_places() {
+        let kept_before = crate::mapping::place(0, 1);
+        let mut kept = kept_before;
+        let mut random = 0;
+        let tried = RefCell::new(Vec::new());
+        let refused = record_place(
+            &mut kept,
+            || {
+                random += 1;
+                Some(random)
+            },
+            |at| {
+                tried.borrow_mut().push(Some(at));
+                Ok(false)
+            },
+        );
+        assert_eq!((refused, kept), (Err(Error::Limit), None));
+        let wanted: Vec<_> = (0..=u64::from(PLACEMENT_TRIES))
+            .map(|random| crate::mapping::place(random, 1))
+            .collect();
+        assert_eq!(tried.take(), wanted);
+        // Without a generator there is no place, and none that could be foretold.
+        let refused = record_place(&mut kept, || None, |_| Ok(true));
+        assert_eq!((refused, kept), (Err(Error::NotSupported), None));
     }
 }

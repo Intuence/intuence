@@ -35,7 +35,7 @@ use alloc::vec::Vec;
 
 use intuence_abi::{Error, map_access, map_flags};
 use intuence_frame::nospec;
-use intuence_frame::sync::stage::{Records, Stage};
+use intuence_frame::sync::stage::{Records, Space, Stage};
 use intuence_frame::usercopy::{USER_END, USER_START};
 
 /// Bytes in a page (the definition's `page_size`).
@@ -175,6 +175,22 @@ impl Kind {
     /// Whether what a mapping of it allows may be reduced afterwards.
     pub const fn can_protect(self) -> bool {
         !matches!(self, Self::Display)
+    }
+
+    /// Whether a process may start with an object of this kind mapped in it (K4 (6)), where
+    /// `held_alone` says whether the process alone holds it. Each kind has its answer here, so a new
+    /// one doesn't compile until somebody has given it one.
+    ///
+    /// Frames have to be the process's alone, also where it may only read them: whoever else holds
+    /// them could change what it runs by. Nobody can write a sealed image, so others may hold it too.
+    /// The display is never mapped into another process ([`maps_into_others`](Self::maps_into_others)),
+    /// so no process that is about to start has it, and one that had would be refused.
+    pub fn may_start(self, held_alone: impl FnOnce() -> bool) -> bool {
+        match self {
+            Self::Frames => held_alone(),
+            Self::Sealed { .. } => true,
+            Self::Display => false,
+        }
     }
 }
 
@@ -674,6 +690,20 @@ impl<T> Mappings<T> {
         self.records.iter().any(|r| wanted(&r.object))
     }
 
+    /// The object of the record at `index`, in no order that means anything, and how many of the records
+    /// are of that object, this one among them; `same` tells whether two are one. `None` past the last
+    /// record.
+    fn held(&self, index: usize, same: impl Fn(&T, &T) -> bool) -> Option<(&T, usize)> {
+        let object = &self.records.get(index)?.object;
+        // Not `count()`, whose sum is checked for an overflow that no list can cause.
+        let known = self
+            .records
+            .iter()
+            .filter(|r| same(&r.object, object))
+            .fold(0usize, |known, _| known.saturating_add(1));
+        Some((object, known))
+    }
+
     /// The object of the mapping at `base`.
     pub fn object(&self, base: u64) -> Option<&T> {
         self.records
@@ -712,13 +742,58 @@ impl<T> Mappings<T> {
     }
 }
 
+/// Asks `judge` about the object of each mapping in `space`, with the number of the space's own
+/// mappings of that object, and ends with the first refusal: the comparison that a start makes
+/// (K4 (6)). `same` tells whether two objects are one. It is for `intuence_frame::sync::stage::close`,
+/// which has closed the space to every other process before.
+///
+/// **It counts the mappings alone,** though K4 (6) speaks of the process's records and handles. A start
+/// compares before it gives the process anything, so the process's table is empty and there is no handle
+/// of its own to count. An object that the start has set aside in its creator's table counts as another
+/// one's, so the answer can only be stricter. After the handles have moved, this number would be wrong.
+///
+/// **One short hold of the records' lock for each mapping,** and not one for all of them, since the kernel
+/// takes that lock with interrupts off. This is right only because the records stay as they are from one
+/// hold to the next:
+///
+/// - The space is closed, so no other process begins a change there, and none was in progress when it closed.
+/// - The process itself has no thread yet.
+/// - What the kernel takes back at any time is the display alone, and that is never mapped into a space that
+///   another process fills ([`Kind::maps_into_others`]).
+///
+/// `judge` runs under that lock, so it may only read. The steps grow with the square of the number of
+/// mappings, and the process's creator has paid for each mapping.
+///
+/// # Errors
+///
+/// The first refusal of `judge`. Nothing is changed either way.
+pub fn compare<T, S, E>(
+    space: &S,
+    same: impl Fn(&T, &T) -> bool,
+    judge: impl Fn(&T, usize) -> Result<(), E>,
+) -> Result<(), E>
+where
+    S: Space<Records = Mappings<T>>,
+{
+    let count = space.locked(|records| records.len());
+    for index in 0..count {
+        space.locked(|records| match records.held(index, &same) {
+            Some((object, known)) => judge(object, known),
+            None => Ok(()),
+        })?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::quota::Creator;
+    use core::cell::{Cell, RefCell};
     use intuence_abi::rights;
+    use intuence_frame::objref::ObjectRef;
     use intuence_frame::sync::SpinLock;
-    use intuence_frame::sync::stage::{self, Space};
+    use intuence_frame::sync::stage;
 
     const RW: u32 = map_access::READ | map_access::WRITE;
     const ALL_RIGHTS: u32 = rights::MEMORY_OBJECT;
@@ -1426,7 +1501,7 @@ mod tests {
     }
 
     /// A process's space as the kernel has it: its records behind their lock.
-    struct Owner(SpinLock<Mappings<u32>>);
+    struct Owner<O = u32>(SpinLock<Mappings<O>>);
 
     impl Owner {
         fn made_by(creator: &Creator<()>) -> Self {
@@ -1434,10 +1509,26 @@ mod tests {
         }
     }
 
-    impl Space for Owner {
-        type Records = Mappings<u32>;
+    impl<O> Owner<O> {
+        /// The space of a process that is being built, with one page mapped of each of `objects`, in
+        /// their order.
+        fn building(objects: Vec<O>) -> Self {
+            let mut records = Mappings::new(objects.len(), Stage::Building);
+            for (base, object) in (0x0000_2000_0000_0000..)
+                .step_by(PAGE as usize)
+                .zip(objects)
+            {
+                assert!(records.reserve(base, 1, Allow::Read, object, false).is_ok());
+                records.made(base);
+            }
+            Self(SpinLock::new(records))
+        }
+    }
 
-        fn locked<T>(&self, f: impl FnOnce(&mut Mappings<u32>) -> T) -> T {
+    impl<O> Space for Owner<O> {
+        type Records = Mappings<O>;
+
+        fn locked<T>(&self, f: impl FnOnce(&mut Mappings<O>) -> T) -> T {
             f(&mut self.0.lock())
         }
     }
@@ -1478,6 +1569,84 @@ mod tests {
         assert_eq!(begun, Err(Error::AccessDenied));
         let mapped = space.0.lock().get(a);
         assert_eq!(mapped, Some((1, Allow::Read, false)));
+    }
+
+    /// K4 (6): each mapping is asked about once, with the number of all that are of its object.
+    #[test]
+    fn a_comparison_counts_every_mapping_of_an_object() {
+        let space = Owner::building(vec![7, 8, 7, 9, 7]);
+        let asked = RefCell::new(Vec::new());
+        let judge = |object: &u32, known| {
+            asked.borrow_mut().push((*object, known));
+            Ok::<_, ()>(())
+        };
+        assert_eq!(compare(&space, |a, b| a == b, judge), Ok(()));
+        assert_eq!(asked.take(), [(7, 3), (8, 1), (7, 3), (9, 1), (7, 3)]);
+        // With nothing mapped there is nothing to ask.
+        let empty: Owner = Owner::building(Vec::new());
+        assert_eq!(compare(&empty, |a, b| a == b, judge), Ok(()));
+        assert!(asked.take().is_empty());
+    }
+
+    /// The first refusal is the answer, wherever it stands, and nothing after it is asked.
+    #[test]
+    fn a_comparison_ends_with_the_first_refusal() {
+        for refused in 0..4 {
+            let space = Owner::building(vec![0, 1, 2, 3]);
+            let asked = Cell::new(0);
+            let answer = compare(
+                &space,
+                |a, b| a == b,
+                |object, _| {
+                    asked.set(asked.get() + 1);
+                    if *object < refused {
+                        Ok(())
+                    } else {
+                        Err(*object)
+                    }
+                },
+            );
+            assert_eq!(answer, Err(refused));
+            assert_eq!(asked.get(), refused + 1);
+        }
+    }
+
+    /// The whole rule, with real references, as a start asks it: a process starts only if its own mappings
+    /// are all that holds its memory. One more reference anywhere refuses it, and one that goes away again
+    /// is no more in the way.
+    #[test]
+    fn a_process_starts_only_if_it_holds_its_memory_alone() {
+        let new = |value: u32| ObjectRef::try_new(value).unwrap();
+        let (one, twice) = (new(1), new(2));
+        let elsewhere = twice.clone();
+        let space = Owner::building(vec![twice.clone(), one, twice]);
+        let close = || {
+            stage::close(&space, || {
+                compare(&space, ObjectRef::same, |object, known| {
+                    if ObjectRef::are_all(object, known) {
+                        Ok(())
+                    } else {
+                        Err(**object)
+                    }
+                })
+            })
+        };
+        assert_eq!(close(), Err(stage::Refused::Shared(2)));
+        assert_eq!(space.0.lock().room(false), Err(Error::Limit), "open again");
+        drop(elsewhere);
+        assert_eq!(close(), Ok(()));
+        assert_eq!(space.0.lock().room(false), Err(Error::AccessDenied));
+    }
+
+    /// What a start asks of each kind of memory, and of which it doesn't even ask who holds it.
+    #[test]
+    fn a_process_starts_with_frames_of_its_own_and_with_any_sealed_image() {
+        for alone in [false, true] {
+            assert_eq!(Kind::Frames.may_start(|| alone), alone);
+        }
+        let never = || -> bool { panic!("asked who holds it") };
+        assert!(SEALED.may_start(never) && UNLISTED.may_start(never));
+        assert!(!Kind::Display.may_start(never));
     }
 
     /// TASKS item 202: a run that is not at least one page, page-aligned, inside the user half

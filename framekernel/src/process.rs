@@ -72,7 +72,8 @@ use crate::mapping::{Budget, Mappings};
 use crate::memory_object::MemoryObject;
 use crate::paging::{Access, MapError, Translation};
 use crate::quota::{
-    Costs, Count, Element, ObjectCounts, Payer, Payment, Purse, eight_a_page, footprint, growing,
+    Costs, Count, Element, LaunchPages, ObjectCounts, Payer, Payment, Purse, eight_a_page,
+    footprint, growing,
 };
 pub(crate) use crate::quota::{Limits, MemoryLimits, ObjectLimits};
 use crate::runqueue::{AboveCeiling, Charge, Class, CpuSums, QueueError};
@@ -82,7 +83,7 @@ use intuence_frame::objref::ObjectRef;
 use intuence_frame::once::SetOnce;
 use intuence_frame::sync::SpinLock;
 use intuence_frame::sync::ports::Source;
-use intuence_frame::sync::stage::Space;
+use intuence_frame::sync::stage::{Records, Space};
 use intuence_frame::userspace::{ChangeError, UserFrame, UserSpace};
 
 use crate::cpu::{self, CpuIndex, without_interrupts};
@@ -687,7 +688,14 @@ impl Process {
     ) -> Option<Self> {
         let (start, end) = syscall_origin;
         let origin = CallOrigin::Range { start, end };
-        Self::with_origin(Creator::Kernel, limits, origin, principal, 0).ok()
+        Self::with_origin(
+            Creator::Kernel,
+            limits,
+            origin,
+            principal,
+            LaunchPages::NONE,
+        )
+        .ok()
     }
 
     /// As [`proof`](Self::proof), paid out of `creator`'s purse for children and not out of the
@@ -705,7 +713,7 @@ impl Process {
             limits,
             CallOrigin::Range { start, end },
             creator.principal,
-            0,
+            LaunchPages::NONE,
         )
     }
 
@@ -713,23 +721,23 @@ impl Process {
     /// whose its address space is at first ([`crate::quota::Creator::stage`]). That is settled here,
     /// before anybody can have a handle to the process.
     ///
-    /// Paid for first (G5): `LIMIT` if `creator` cannot pay what `limits` are worth and `ahead`
-    /// bytes besides, for the pages its launch will map (the coordinating session's ruling (d)),
-    /// or if that overflows; and then no ID is drawn and nothing is allocated. `NO_MEMORY`
-    /// without the memory for its objects, with the payment given back.
+    /// Paid for first (G5): `LIMIT` if `creator` cannot pay what `limits` are worth and the `pages`
+    /// its launch will map besides (the coordinating session's ruling (d)), or if that overflows;
+    /// and then no ID is drawn and nothing is allocated. Both are one sum,
+    /// [`Limits::child_cost`]'s. `NO_MEMORY` without the memory for its objects, with the payment
+    /// given back.
     fn with_origin(
         creator: Creator,
         limits: Limits,
         origin: CallOrigin,
         principal: u64,
-        ahead: u64,
+        pages: LaunchPages,
     ) -> Result<Self, Error> {
-        let figure = costs()
-            .and_then(|costs| limits.figure(&costs))
+        let cost = costs()
+            .and_then(|costs| limits.child_cost(pages, &costs))
             .ok_or(Error::Limit)?;
-        let bytes = figure.checked_add(ahead).ok_or(Error::Limit)?;
         let stage = creator.stage();
-        let paid = Payment::out_of(creator, bytes)?;
+        let paid = Payment::out_of(creator, cost.total)?;
         // On any failure below, `paid` is dropped where it then is, and the purse is whole again.
         let space = UserSpace::new().ok_or(Error::NoMemory)?;
         let space = ObjectRef::try_new(space).map_err(|_| Error::NoMemory)?;
@@ -742,8 +750,8 @@ impl Process {
             objects: ObjectCounts::new(limits.objects),
             paid,
             children: Purse::holding(limits.children),
-            figure,
-            ahead: AtomicU64::new(ahead),
+            figure: cost.figure,
+            ahead: AtomicU64::new(cost.ahead),
             launch_pages: AtomicU64::new(0),
         })
         .map_err(|_| Error::NoMemory)?;
@@ -797,21 +805,21 @@ impl Process {
     /// into it ([`map_core`](Self::map_core)) none of its calls would be accepted, and it has
     /// no thread to make one.
     ///
-    /// The root pays its figure and `ahead` bytes besides, for the pages its launch will map
-    /// (G5; the coordinating session's ruling (d)): this is the kernel's launch path, so the
-    /// kernel is who makes it. `LIMIT` if it cannot, and then nothing is made; `NO_MEMORY` without
-    /// the memory for its objects.
+    /// The root pays its figure and the `pages` its launch will map besides (G5; the coordinating
+    /// session's ruling (d)): this is the kernel's launch path, so the kernel is who makes it.
+    /// `LIMIT` if it cannot, and then nothing is made; `NO_MEMORY` without the memory for its
+    /// objects.
     pub(crate) fn pinned_child_of(
         creator: &Self,
         limits: Limits,
-        ahead: u64,
+        pages: LaunchPages,
     ) -> Result<Self, Error> {
         Self::with_origin(
             Creator::Kernel,
             limits,
             CallOrigin::Core { base: None },
             creator.principal,
-            ahead,
+            pages,
         )
     }
 
@@ -1043,7 +1051,8 @@ impl Process {
 
     /// Starts a thread of this process on processor `cpu`, at the user address `rip` with
     /// the stack pointer `rsp` and `rdi` as its RDI; every other register is zero. Gives back
-    /// the thread, as handles name it. Refused once the process has ended.
+    /// the thread, as handles name it. Refused once the process has ended, and as long as its address
+    /// space isn't its own.
     ///
     /// The thread starts on `cpu` and may then run on any processor ([`Placement::Movable`]).
     pub(crate) fn start_thread(
@@ -1081,6 +1090,16 @@ impl Process {
         thread: ObjectRef<ThreadObject>,
         placement: Placement,
     ) -> Result<ObjectRef<ThreadObject>, QueueError> {
+        // Nothing runs in a space that isn't the process's own (ADR-0005 K4 (5)), whoever asks. The
+        // answer still holds below: only the start that handed the space over could take it back, and
+        // it is the one that is asking.
+        //
+        // This is right for the first thread of a process that another one made, and for every thread
+        // of one that the kernel builds. A call that starts further threads asks for the first one too
+        // ([`Stage::may_run`]).
+        if !process.locked(|records| records.stage().may_run()) {
+            return Err(QueueError::Full);
+        }
         // Counted before it takes anything, and before it can run, so that its own end always
         // finds itself counted. While it is counted the process cannot end, and its last reaping
         // cannot raise `TERMINATED`, so the reference to the address space taken below is always

@@ -3593,7 +3593,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
             "intuence-kernel: scheduler: yield alternated ".into(),
             // A thread is created whole or not at all, and a refused one queues nothing (TASKS
             // item 75).
-            "intuence-kernel: scheduler: spawns refused for want of an FPU area (Err(Full)), at their publication (Err(Full)) and on a full queue (Err(Full)) give back".into(),
+            "intuence-kernel: scheduler: spawns refused for want of an FPU area (Err(NoMemory)), at their publication (Err(Full)) and on a full queue (Err(Full)) give back".into(),
             // M4 groundwork: ring 3, the one DPL-3 gate, and crash isolation.
             "intuence-kernel: user mode: good program: reported Some(42), exited with Some(0); kernel carries on".into(),
             "intuence-kernel: user mode: kernel read: reported Some(7), ended by vector 14 (error 0x5".into(),

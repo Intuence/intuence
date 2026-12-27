@@ -45,6 +45,7 @@ use crate::paging::{Access, MapError, PAGE};
 use crate::process::{Limits, Placement, Process, ThreadObject};
 use crate::program::{self, Carried, CoreAt, SegmentAccess};
 use crate::quota::LaunchPages;
+use crate::start_request::no_thread;
 
 /// Start records go at a random page in `[RECORD_LOW, RECORD_HIGH)`: the upper part of the user
 /// half (ADR-0004 H1), clear of the low addresses programs are placed at.
@@ -354,7 +355,7 @@ fn started(
         placement,
     )
     .map(|_| ())
-    .map_err(|_| Error::Limit)
+    .map_err(no_thread)
 }
 
 /// What a carried program is launched with, written beside its image (ADR-0005 G6).

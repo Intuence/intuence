@@ -2435,7 +2435,9 @@ fn spawn_with(
 /// A thread is created whole or not at all: every way this fails gives back the stack, its guard
 /// page and the FPU area, through their `Drop`s, and leaves the run queue and the processor's
 /// block of records as they were, but for the generation of a record taken and given back when
-/// the queue is full (the review of TASKS item 92, R92-7).
+/// the queue is full (the review of TASKS item 92, R92-7). A missing stack or FPU area is
+/// [`QueueError::NoMemory`]. A place that is missing, in the queue, among the records or in the
+/// processor's table of contexts, is [`QueueError::Full`].
 ///
 /// **The order** (TASKS item 75). The first frame is published before the thread is queued, so
 /// that no run queue ever names a frame its processor's table does not hold: the trap entry
@@ -2461,13 +2463,13 @@ fn spawn_with_parts(
     let queue = QUEUES.get(cpu.get()).ok_or(QueueError::Full)?;
     let index = u32::try_from(cpu.get()).map_err(|_| QueueError::Full)?;
     let hard = declared.hard(index).ok_or(QueueError::Full)?;
-    let mut stack = GuardedStack::new(THREAD_STACK).ok_or(QueueError::Full)?;
+    let mut stack = GuardedStack::new(THREAD_STACK).ok_or(QueueError::NoMemory)?;
     let guard = stack.guard_addr();
     let frame_at = stack.build_first_frame(start).ok_or(QueueError::Full)?;
     // A thread without its own FPU save area would run on the previous thread's registers
     // (`follow_thread` then has nothing to restore), which may be another process's data; it
     // is refused instead.
-    let fpu_area = fpu_area().ok_or(QueueError::Full)?;
+    let fpu_area = fpu_area().ok_or(QueueError::NoMemory)?;
     if !publish(&mut stack, cpu) {
         return Err(QueueError::Full);
     }
@@ -3295,7 +3297,7 @@ fn prove_spawn_refused(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         GuardedStack::publish_first_frame,
     );
     let no_area_clean =
-        no_area == Err(QueueError::Full) && in_use() <= before && live() == contexts;
+        no_area == Err(QueueError::NoMemory) && in_use() <= before && live() == contexts;
     let unpublished_slot = core::cell::Cell::new(None);
     let unpublished = spawn_with_parts(
         bsp,

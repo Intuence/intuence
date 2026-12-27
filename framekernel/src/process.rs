@@ -1062,7 +1062,7 @@ impl Process {
         rsp: u64,
         rdi: u64,
     ) -> Result<ObjectRef<ThreadObject>, QueueError> {
-        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::Full)?;
+        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::NoMemory)?;
         Self::start_thread_as(process, cpu, rip, rsp, rdi, thread, Placement::Movable)
     }
 
@@ -1075,7 +1075,7 @@ impl Process {
         rsp: u64,
         rdi: u64,
     ) -> Result<ObjectRef<ThreadObject>, QueueError> {
-        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::Full)?;
+        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::NoMemory)?;
         Self::start_thread_as(process, cpu, rip, rsp, rdi, thread, Placement::Pinned)
     }
 
@@ -1118,7 +1118,7 @@ impl Process {
         })?;
         let Some(user) = Self::context_for(process, thread) else {
             process.start_failed();
-            return Err(QueueError::Full);
+            return Err(QueueError::NoMemory);
         };
         let thread = user.thread.clone();
         let declared = match placement {

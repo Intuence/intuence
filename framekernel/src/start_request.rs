@@ -15,6 +15,7 @@ use intuence_syscalls::system_kernel::types as vidl;
 
 use crate::mapping::{PAGE, Rate, place_at_random};
 use crate::quota::{LaunchPages, Limits, MemoryLimits, ObjectLimits};
+use crate::runqueue::QueueError;
 
 /// The stack pointer's alignment at a program's entry (ADR-0005 P6).
 const STACK_ALIGNMENT: u64 = 16;
@@ -197,6 +198,17 @@ impl Form {
             Self::Ready => 2,
         };
         given.saturating_add(2 + loans)
+    }
+}
+
+/// What a start says when the scheduler refuses its first thread: a want of memory by that name, and a
+/// place that is missing as the bound it is (the interface's `no_memory` and `limit`). The two others
+/// speak of a frame that the kernel itself built wrongly and of the boot flow. No request can cause
+/// them, and no thread was started, so they are `limit` too.
+pub const fn no_thread(refused: QueueError) -> Error {
+    match refused {
+        QueueError::NoMemory => Error::NoMemory,
+        QueueError::Full | QueueError::BadContext(_) | QueueError::BootContext => Error::Limit,
     }
 }
 
@@ -527,6 +539,15 @@ mod tests {
         for form in [Form::Start, Form::Ready] {
             assert_eq!(form.handles(usize::MAX), usize::MAX, "no table has it");
         }
+    }
+
+    /// The two answers that a program can tell apart, and has to: it can try again after one of them.
+    #[test]
+    fn a_thread_without_memory_and_one_without_a_place_are_told_apart() {
+        assert_eq!(no_thread(QueueError::NoMemory), Error::NoMemory);
+        assert_eq!(no_thread(QueueError::Full), Error::Limit);
+        assert_eq!(no_thread(QueueError::BadContext(8)), Error::Limit);
+        assert_eq!(no_thread(QueueError::BootContext), Error::Limit);
     }
 
     /// Any number of failed starts try one place, which is drawn once.

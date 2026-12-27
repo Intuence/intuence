@@ -655,9 +655,9 @@ pub const fn reserve_for(free: u64) -> u64 {
 /// 104 MiB: the least free memory at which every check held on the machine passed, at the processor count where that
 /// was most, `boot-sparse`'s 67-processor machine, set with a margin (the coordinating and Founder sessions' rulings of
 /// 2026-12-11). Scheduler fairness is not held there under the software processor (ADR-0013 Amendment 2). The memory
-/// objects' check passed in every boot from 130 MiB; 136 MiB, with 106,624 KiB free, is the conservative size above
-/// that, and 134 MiB's boots had 104,528 to 104,552 KiB. The figure lies 128 KiB below the least seen at 136 MiB and
-/// 1,944 KiB above the most seen at 134, as free memory at one size moved by up to 48 KiB between boots. It is a
+/// objects' check passed in every boot from 130 MiB then. It takes the most: 34,277 KiB of the root at once, which is
+/// 99,813 KiB with the reserve. TASKS item 246 didn't raise that, but its kernel's image is 160 KiB larger. So 136 MiB
+/// left 106,432 KiB free, 64 too few, where every check held there still passed; 138 MiB left 108,504. It is a
 /// measured bound, not a guarantee (2 processors passed every check from 110 MiB, with 99,968 KiB). Less can leave the
 /// root too little for the programs the checks start, and one of them fails for it, as QA's test E5 found at 64 and 96
 /// MiB. It holds the reserve ([`reserve_for`]) and what the checks take from the root at once, which "the kernel-wide

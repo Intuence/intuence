@@ -8242,12 +8242,12 @@ const LITTLE_MEMORY_MIB: u32 = 96;
 /// did. With less, other checks' programs cannot be built either (96 MiB: "IPC and handles"; 108 MiB: the display's).
 const LITTLE_SPARSE_MIB: u32 = 112;
 
-/// The machine, in MiB, that TASKS item 264 took on `boot-sparse`'s 67-processor machine, where the checks need the
-/// most: the conservative size above 130 MiB, from which the memory objects' check passed in every boot (every check
-/// held there passed; scheduler fairness is not held there, ADR-0013 Amendment 2). `boot-little-memory`'s second, which
-/// must pass whole. A change that asks the checks for more memory fails it, and the kernel's
-/// [`framekernel::quota::CHECKS_NEED`] is then measured again. Even, as every machine's is.
-const LEAST_MEMORY_MIB: u32 = 136;
+/// `boot-little-memory`'s second machine, in MiB, which must pass whole: the smallest size of `boot-sparse`'s
+/// 67-processor machine, where the checks need the most, that leaves as much free as the kernel asks for
+/// ([`framekernel::quota::CHECKS_NEED`]; scheduler fairness is not held there, ADR-0013 Amendment 2). It was 136 until
+/// TASKS item 246, whose kernel's image is 160 KiB larger. Checks that take much more memory fail it, and so does an
+/// image that grows by about 2 MiB more: find out which before this size or the need changes. Even, as all sizes are.
+const LEAST_MEMORY_MIB: u32 = 138;
 
 /// `boot-little-memory`'s third machine, the plain one, in MiB: so little that the kernel's first tables may find no room
 /// (TASKS item 424). Whether they do depends on the memory map that QEMU's firmware leaves: with QEMU 11.2.0 they found

@@ -5046,3 +5046,49 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. Only documents changed.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §79; items 412, 440, 615 and 640. The request, the question and the answer are quoted as the Founder session gave them. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### The merge of `CLAUDE.md` 7.14 (item 646): your answer, 2026-12-27
+
+| # | Question | Answer |
+|---|---|---|
+| 646, answered | May I merge CLAUDE.md 7.14, exactly as you accepted it, once all its tests pass: "Yes, merge it then" or "After Alpha 2"? | **"Yes, merge it then"** |
+
+- **What you were told first:**
+  - revision 7.13 is in use, and 7.14, which you accepted on 2026-12-22 (item 606), was still waiting because Alpha 2's work came first;
+  - 7.14 is about a quarter shorter, the 67 roles and the notes on each version get files of their own, and it has new rules;
+  - one check and about 100 rows of the requirements matrix change with it, and the work begins after 2026-12-30.
+- **What your answer covers:** the three texts of item 606, byte for byte, with the code and the rows that they need. TASKS item 408 has their SHA-256.
+- **What it doesn't cover:** any other word in them, a change to `AGENTS.md`, or a merge with a red test. If a word had to change, you are asked again.
+- **Until it is on `main`,** revision 7.13 binds every session.
+- **Performance cost** (ADR-0018 V3): none, by construction. Only documents and host tools change.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §79; items 440, 594, 606 and 615. The question and the answer are quoted as the Founder session gave them. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 408; the list of items without rows in `docs/requirements/README.md`.
+
+### One report of a proof that stopped (item 647): your answer, 2026-12-27
+
+| # | Question | Answer |
+|---|---|---|
+| 647, answered | May the Founder session download one small report from GitHub, to see why a proof stopped? | **"Yes, download it"** |
+
+- **What it was about:** in pull request 670 one job of the proofs with Kani ended red, and its log didn't say why.
+- **What your answer covers:** this one file, the job's report `kani-reports-intuence-paging`. No other file.
+- **What it showed:** the prover itself had crashed (CBMC, status 139), and nothing was decided about the proof. The job was started once more, and it passed.
+- **What stays:** `cargo xtask kani` shall say so by itself the next time (TASKS item 388).
+- **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"); items 440 and 615. The answer is quoted as the Founder session gave it, and the question is put in this session's words. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 388; the list of items without rows in `docs/requirements/README.md`.
+
+### Downloads that the project needs (item 648): your words, 2026-12-27
+
+| # | Question | Answer |
+|---|---|---|
+| 648, answered | (not a question: your own words) | **"If any files need to be downloaded you can approve or take care behalf of me"** |
+
+- **To whom:** you said it to the Founder session and to the coordinating session, each in its own chat. Only these two fetch files. Another session names the file that it needs to one of them and gets a copy.
+- **What it covers:** a file that a task of the project needs, from its maker's own site or from the project's own runs on GitHub. No single question to you is needed any more. Name, source, version, size and SHA-256 are written down each time, and you are told afterwards.
+- **What stays yours:** accepting a licence or other terms, anything that costs money, a sign-in or an account, and every permission prompt of the app. Homebrew, and any change to a program that is installed on your Mac, isn't covered either.
+- **A file from a source that can't be trusted** is fetched by nobody.
+- **The limits of your earlier answers** on single files (items 630, 642 and 647) stay in what they say about terms, and about what is fetched again.
+- **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"), §4 and §5; items 440, 615, 630, 642 and 647. Your words are quoted. The points under them are the two sessions' reading of them, and you can narrow or widen it. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

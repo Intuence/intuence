@@ -319,6 +319,9 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 643 | none | "Yes, draft it", the owner's answer in the Founder session on 2026-12-26 on a report to QEMU, which the owner would have posted. Nothing was posted: QEMU's own list has the fault already. No requirement of the system; TASKS item 389. |
 | 644 | none | The owner's request in the Founder session on 2026-12-26 to bring the repository's public pages up to date. Documents alone; pull request 663. |
 | 645 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-26 on `AGENTS.md`. How the sessions work, which no row carries; pull request 663. |
+| 646 | none | "Yes, merge it then", the owner's answer in the Founder session on 2026-12-27: revision 7.14 of `CLAUDE.md` is merged exactly as accepted with item 606, once all its tests pass. The rows change with the merge itself; TASKS item 408. |
+| 647 | none | "Yes, download it", the owner's answer in the Founder session on 2026-12-27: one report of a proof that stopped in pull request 670. A test's report, which no row carries; TASKS item 388. |
+| 648 | none | The owner's words to the Founder session and the coordinating session on 2026-12-27: these two may approve or make the downloads that the project needs. How the sessions work, which no row carries. |
 
 ## Scope changes
 

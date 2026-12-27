@@ -2531,14 +2531,16 @@ fn report_panic(info: &PanicInfo) {
     let mut frames = [0u64; 16];
     let n = cpu::capture_backtrace(&mut frames);
     // As image offsets, which are what a symbol table needs; the base is never printed, in any mode
-    // (ADR-0004 Amendment 2, A6.2).
+    // (ADR-0004 Amendment 2, A6.2). Once a person may have typed into a program, a number that is no
+    // address of the kernel's is not printed either (`typed_text`).
+    let marked = crate::typed_text::marked();
     let _ = write!(out, "intuence-kernel: backtrace:");
     for (i, &addr) in frames.iter().take(n).enumerate() {
         let _ = write!(
             out,
             "{} {}",
             if i == 0 { "" } else { "," },
-            crate::phys::told(addr)
+            crate::typed_text::address(crate::phys::told(addr), marked)
         );
     }
     let _ = writeln!(out);

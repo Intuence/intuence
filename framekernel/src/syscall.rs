@@ -820,17 +820,18 @@ const _: () = assert!(crate::keyboard::CAPACITY == vidl::KEYBOARD_READ_MAX as us
 
 /// `keyboard_read` (ADR-0022 I1): the capacity and the out pointers are checked first. The decoder
 /// has clamped the capacity to `keyboard_read_max`, so only 0 is refused here (TASKS item 289's U2).
-/// The events are taken under the keyboard's lock into this frame's buffer, 64 events at most, and
-/// once the lock is released their bytes, 1 KiB at most, are written into a second and copied out
-/// in one copy, as `copy_out_handles` does (U3), since a copy can fault (KB10, S11). If the copy
-/// faults after events were taken, they are lost, to this caller only.
+/// The events are taken under the keyboard's lock, 64 at most, and become bytes, 1 KiB at most, in
+/// the keyboard's own file (`kbd::read_key_bytes`), so this function is given no event. Once the
+/// lock is released, the bytes are copied out in one copy, as `copy_out_handles` does (U3), since a
+/// copy can fault (KB10, S11). If the copy faults after events were taken, they are lost, to this
+/// caller only.
 fn keyboard_read(
     p: &UserContext,
     keyboard: rt::HandleArg,
     events: rt::UserBuffer<vidl::KeyEvent>,
     out_sizes: rt::UserRef<vidl::KeyboardReadSizes>,
 ) -> Result<(), Error> {
-    use crate::keyboard::{CAPACITY, EVENT_BYTES, Event as Key, Kind as KeyKind};
+    use crate::keyboard::{CAPACITY, EVENT_BYTES};
     let capacity = events.capacity();
     if capacity == 0 {
         return Err(Error::InvalidArgs);
@@ -853,21 +854,14 @@ fn keyboard_read(
         u64::from(limit) - first as u64,
         UserAccess::Write,
     )?;
-    let mut taken = [Key {
-        time: 0,
-        usage: 0,
-        kind: KeyKind::Released,
-        modifiers: 0,
-        dropped_before: false,
-    }; CAPACITY];
-    let room = taken.get_mut(..capacity).ok_or(Error::InvalidArgs)?;
-    let n = crate::kbd::read(&p.process, keyboard.value(), need(keyboard), room)?;
     let mut bytes = [0; EVENT_BYTES * CAPACITY];
-    let filled = bytes.get_mut(..EVENT_BYTES * n).ok_or(Error::Fault)?;
-    let (chunks, _) = filled.as_chunks_mut::<EVENT_BYTES>();
-    for (chunk, event) in chunks.iter_mut().zip(&taken) {
-        *chunk = event.to_bytes();
-    }
+    let (n, filled) = crate::kbd::read_key_bytes(
+        &p.process,
+        keyboard.value(),
+        need(keyboard),
+        capacity,
+        &mut bytes,
+    )?;
     copy_out(p, events.addr(), filled)?;
     let mut fields = [0; vidl::KeyboardReadSizes::SIZE as usize];
     vidl::KeyboardReadSizes {

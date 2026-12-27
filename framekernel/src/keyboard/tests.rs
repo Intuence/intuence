@@ -987,6 +987,117 @@ fn no_sequence_queues_a_delete_while_both_are_held() {
     assert!(judged > 1000, "only {judged} keys were judged");
 }
 
+/// TASKS items 420 and 429: [`walk`] reads after every step, so its queue is never full. Here the program reads at some
+/// steps only, from a queue of 4, in every sequence of seven makes and breaks of a key and of Shift, losses and reads.
+/// A keyboard sends the same byte for a press and a repeat. Whatever was dropped, and whenever, every key that the
+/// program was given is its own by the rules of the keyboard's boot check.
+#[test]
+fn keys_around_a_full_queue_are_the_programs_own() {
+    #[derive(Clone, Copy, Debug)]
+    enum Typed {
+        Key(u16, bool),
+        Loss,
+        Read,
+    }
+    const TYPED: [Typed; 6] = [
+        Typed::Key(A, true),
+        Typed::Key(A, false),
+        Typed::Key(LEFT_SHIFT, true),
+        Typed::Key(LEFT_SHIFT, false),
+        Typed::Loss,
+        Typed::Read,
+    ];
+    const LENGTH: u32 = 7;
+
+    let (mut dropped, mut flagged) = (0, 0);
+    for sequence in 0..TYPED.len().pow(LENGTH) {
+        let steps = (0..LENGTH).map(|at| TYPED[sequence / TYPED.len().pow(at) % TYPED.len()]);
+        let mut k = Keyboard::<4>::new();
+        let loan = k.lend_both(P1).number;
+        let mut got = Vec::new();
+        for (step, now) in steps.clone().zip(0..) {
+            match step {
+                Typed::Key(usage, pressed) => {
+                    let _ = k.write_key(usage, pressed, now);
+                }
+                Typed::Loss => k.forget_down(),
+                Typed::Read => got.extend(given(&mut k, loan)),
+            }
+        }
+        got.extend(given(&mut k, loan));
+        assert_eq!(
+            broken_at_the_end(&mut k, &got, u64::from(LENGTH)),
+            None,
+            "of {got:?}: {:?}",
+            steps.collect::<Vec<_>>()
+        );
+        dropped += usize::from(k.dropped() > 0);
+        flagged += after_a_dropped_one(&got).len();
+    }
+    assert!(dropped > 1000, "only {dropped} sequences dropped a key");
+    assert!(
+        flagged > 1000,
+        "only {flagged} keys came after a dropped one"
+    );
+}
+
+/// The same in one long burst with no read in it, on a queue of 8 and on the kernel's own of 64: keys go on after the
+/// queue is full, then the program reads all there is, and then the same again. In the longer queue Shift's press finds a
+/// place at the end and the key after it does not.
+#[test]
+fn keys_of_a_burst_that_nobody_read_are_the_programs_own() {
+    fn burst<const CAP: usize>(after_a_loss: &[u64]) {
+        const TYPED: [(u16, bool); 6] = [
+            (B, true),
+            (B, false),
+            (LEFT_SHIFT, true),
+            (A, true),
+            (A, false),
+            (LEFT_SHIFT, false),
+        ];
+        let mut k = Keyboard::<CAP>::new();
+        let loan = k.lend_both(P1).number;
+        let mut got = Vec::new();
+        let mut now = 0;
+        for _ in 0..2 {
+            for (usage, pressed) in TYPED.repeat(CAP) {
+                now += 1;
+                let _ = k.write_key(usage, pressed, now);
+            }
+            assert_eq!(k.queued(), CAP, "the queue is full");
+            got.extend(given(&mut k, loan));
+        }
+        assert_eq!(got.len(), 2 * CAP);
+        assert_eq!(broken_at_the_end(&mut k, &got, now), None, "{got:?}");
+        assert_eq!(after_a_dropped_one(&got), after_a_loss, "{got:?}");
+    }
+
+    // Each burst has six keys for every place. The second one's first key comes after all that the first one lost. In the
+    // longer queue, Shift's release comes after the key that found no place, in both.
+    burst::<8>(&[49]);
+    burst::<CAPACITY>(&[66, 385, 450]);
+}
+
+/// Ends the loans of [`P1`], which read the keys `got`, at `now`: the rule of the keyboard's boot check that one of them
+/// breaks.
+fn broken_at_the_end<const CAP: usize>(
+    k: &mut Keyboard<CAP>,
+    got: &[[u8; EVENT_BYTES]],
+    now: u64,
+) -> Option<Broken> {
+    let out = k.screen().expect("the program has the screen");
+    let _ = k.end_screen(out.loan, false, now, || ());
+    broken(P1, got, k.last_over())
+}
+
+/// The times of those of `keys` that say that one before them was dropped: bit 0 of an event's flags (I3).
+fn after_a_dropped_one(keys: &[[u8; EVENT_BYTES]]) -> Vec<u64> {
+    keys.iter()
+        .filter(|key| key[14] & 1 != 0)
+        .filter_map(|key| key.first_chunk().copied().map(u64::from_le_bytes))
+        .collect()
+}
+
 /// Amendment 2 (TASKS item 313): the chord held for many repeats is one chord. The thread is told
 /// once, so it writes one line, also if a byte is lost meanwhile.
 #[test]

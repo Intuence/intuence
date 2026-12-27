@@ -111,6 +111,8 @@
 //! - [`route`]: an IPv4 longest-prefix-match routing table (a bit trie);
 //! - [`rtc`]: CMOS RTC decoding and UTC calendar arithmetic;
 //! - [`txproof`]: what a boot found of the network card's transmit ring, judged and as its line;
+//! - [`typed_text`]: what a stop's report shows once a person may have typed text into a program
+//!   (ADR-0021 Amendment 2);
 //! - [`unwind`]: frame-pointer stack unwinding for panic diagnostics;
 //! - [`usercopy`]: user-pointer range and page checks for system calls (ADR-0005 P4);
 //! - [`ustar`]: a read-only ustar (tar) archive reader for an initramfs/package payload;
@@ -272,6 +274,7 @@ pub mod text;
 pub mod tftp;
 pub mod timers;
 pub mod txproof;
+pub mod typed_text;
 pub mod ustar;
 pub mod utf16;
 /// The drift tests of Verus's copy of the handle table (TASKS item 382): the copy's executable

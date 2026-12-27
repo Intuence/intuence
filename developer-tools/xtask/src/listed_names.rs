@@ -28,8 +28,11 @@
 //!   `thread_exit` system call (`syscall.rs`'s method of that name) is not the framework's, and
 //!   is not matched: only `cpu::thread_exit` as a path or in a `use … cpu::{…}` group is.
 //! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen or the
-//!   keyboard, or write into the core's record of the screen's loan, and those that make an object of a
-//!   verified image, map one, or enter a page of one.
+//!   keyboard, or write into the core's record of the screen's loan, those that make an object of a
+//!   verified image, map one, or enter a page of one, the one that takes a person's keys out as bytes,
+//!   and the one that sets the mark that a person may have typed into a program.
+//! - **The keyboard's files** ([`keys`]; TASKS item 420). No stop is written there whose message could
+//!   carry a value, and the keyboard's boot check is called in one place, before the verdict.
 //!
 //! It reads tokens (`lex`), so a name in a comment or a string does not count. It is the
 //! source-level form of two rules whose run-time form is the per-call pin; it shows nothing
@@ -40,6 +43,10 @@ use std::path::Path;
 
 use crate::lex::{self, Kind, Token};
 use crate::{Result, collect_files, repo_root};
+
+/// The rule for the keyboard's files. Its other half is for the list of kernel stops, which calls it from here.
+#[path = "kernel_stops_keys.rs"]
+pub(crate) mod keys;
 
 /// Where the proof-process constructors may be named: the kernel's own source.
 const KERNEL: &str = "framekernel/src";
@@ -169,6 +176,9 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 /// - **The two that the keyboard's proof asks for alone** (ADR-0013 Amendment 7; ADR-0022 I2; TASKS item 429):
 ///   when the last loan of the screen ended, and how many keys an end had left behind. Both say something of
 ///   when somebody typed, or that they did.
+/// - **The mark's one** (ADR-0021 Amendment 2, P6; TASKS item 420): from it on, a stop's report leaves out what
+///   can be a person's text. It is set where a program is about to be lent the screen and the keyboard for a
+///   person to type into, and nowhere else. Nothing clears it.
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -484,6 +494,38 @@ const IDENTIFIERS: &[Identifier] = &[
             ),
         ],
     },
+    Identifier {
+        name: "read_key_bytes",
+        does: "takes a person's keys out of the keyboard's queue, as the bytes that a program reads (ADR-0021 Amendment 2, P6)",
+        files: &[
+            (
+                "framekernel/src/kbd.rs",
+                "defines it, so that the events become bytes in the keyboard's own file",
+            ),
+            (
+                "framekernel/src/syscall.rs",
+                "`keyboard_read`, which copies the bytes to the program that has the keyboard",
+            ),
+        ],
+    },
+    Identifier {
+        name: "typed_text_from_here",
+        does: "says for the rest of the boot that a person may have typed into a program (ADR-0021 Amendment 2, P6)",
+        files: &[
+            (
+                "framekernel/src/typed_text.rs",
+                "defines it, in the typed build and for its host tests alone",
+            ),
+            (
+                "framekernel/src/typed_text/tests.rs",
+                "the mark's host tests",
+            ),
+            (
+                "framekernel/src/keyboard_proof/typed.rs",
+                "the typed build's two planted stops with the mark set, just before the loans",
+            ),
+        ],
+    },
 ];
 
 /// Whether `tokens` name the framework's `thread_exit`: `cpu::thread_exit` as a path, or
@@ -660,6 +702,7 @@ pub(crate) fn gate() -> Result {
         CALL_NUMBER_FILES,
         names_call_numbers,
     ));
+    found.extend(keys::source_problems(&kernel));
     if !found.is_empty() {
         return Err(format!(
             "names gate (developer-tools/xtask/src/listed_names.rs) ({} problems):\n  {}",
@@ -668,7 +711,7 @@ pub(crate) fn gate() -> Result {
         ));
     }
     println!(
-        "xtask: names gate: the proof-process constructors are named in {} kernel files, each listed with its reason, and in none of the other {}; the framework's raw `write_frame` in {}, listed, and in no other; its `cpu::thread_exit` in {}, listed, and in no other; {}, each in the files listed for it and in no other; the call numbers in {} ring-3 file, listed, and in none of the other {}",
+        "xtask: names gate: the proof-process constructors are named in {} kernel files, each listed with its reason, and in none of the other {}; the framework's raw `write_frame` in {}, listed, and in no other; its `cpu::thread_exit` in {}, listed, and in no other; {}, each in the files listed for it and in no other; the call numbers in {} ring-3 file, listed, and in none of the other {}; no stop is written in the keyboard's {} files whose message could carry a value, and its boot check is called once, before the verdict",
         PROOF_PROCESS_FILES.len(),
         kernel.len() - PROOF_PROCESS_FILES.len(),
         RAW_WRITE_FILES.len(),
@@ -679,7 +722,8 @@ pub(crate) fn gate() -> Result {
             .collect::<Vec<_>>()
             .join(", "),
         CALL_NUMBER_FILES.len(),
-        ring3.len() - CALL_NUMBER_FILES.len()
+        ring3.len() - CALL_NUMBER_FILES.len(),
+        keys::FILES.len()
     );
     Ok(())
 }

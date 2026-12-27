@@ -65,6 +65,7 @@ const NEVER_RUNS: Limits = Limits {
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     threads: 0,
+    children: 0,
 };
 
 fn index_now() -> u64 {

@@ -142,6 +142,7 @@ const LAUNCHER: Limits = Limits {
     },
     // It never runs (ADR-0005 G5, G6).
     threads: 0,
+    children: 0,
 };
 
 /// What the program is given (ADR-0005 G6): its five start handles and a port, room for many events' messages,
@@ -163,6 +164,7 @@ const RUN: ProgramLimits = ProgramLimits {
             bindings_per_port: 1,
         },
         threads: 1,
+        children: 0,
     },
     stack_pages: 8,
 };

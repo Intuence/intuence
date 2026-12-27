@@ -3,8 +3,8 @@
 //! `unsafe` list (`unsafety`): a name in a file off its list fails, and so does a listed file that
 //! no longer uses it, so that the list stays what the tree does.
 //!
-//! - **The proof-process constructors** (ADR-0011 Amendment 2, L8). `Process::proof` and
-//!   `Process::proof_child_of` make a process whose system calls are judged by a range its
+//! - **The proof-process constructors** (ADR-0011 Amendment 2, L8). `Process::proof`,
+//!   `Process::proof_child_of` and `Process::proof_paid_by` make a process whose system calls are judged by a range its
 //!   creator names (ADR-0005 A6), not pinned per call. L8 keeps that for the kernel's own boot
 //!   proofs; every program is launched pinned (`launch::load_program`). Without a gate the rule
 //!   would rest on which constructor a later task picks.
@@ -51,11 +51,12 @@ pub(crate) mod keys;
 /// Where the proof-process constructors may be named: the kernel's own source.
 const KERNEL: &str = "framekernel/src";
 
-/// The files that may name `Process::proof` or `Process::proof_child_of`, and why.
+/// The files that may name `Process::proof`, `Process::proof_child_of` or `Process::proof_paid_by`,
+/// and why.
 const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     (
         "framekernel/src/process.rs",
-        "defines them, and `proof_child_of` is `proof` with its creator's principal",
+        "defines them: `proof_child_of` is `proof` with its creator's principal, and `proof_paid_by` is that paid out of its creator's purse",
     ),
     (
         "framekernel/src/aspace.rs",
@@ -111,7 +112,7 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     ),
     (
         "framekernel/src/ipc_proof/kernel_bound.rs",
-        "the kernel-wide bound's creator and holder, which never run, and a process made only to be paid for and dropped",
+        "the kernel-wide bound's creator and holder, which never run, and a process made only to be paid for and dropped, and three that pay for one another",
     ),
 ];
 
@@ -550,14 +551,18 @@ fn names_thread_exit(tokens: &[Token<'_>]) -> bool {
 }
 
 /// Whether `tokens` name one of the proof-process constructors: `Process::` or `Self::`
-/// followed by `proof` or `proof_child_of`, or a definition `fn proof` / `fn proof_child_of`.
+/// followed by `proof`, `proof_child_of` or `proof_paid_by`, or a definition of one of them.
 fn names_proof_process(tokens: &[Token<'_>]) -> bool {
     let is = |t: Option<&Token<'_>>, word: &str| {
         t.is_some_and(|t| t.kind == Kind::Ident && t.text == word)
     };
     let colon = |t: Option<&Token<'_>>| t.is_some_and(|t| t.kind == Kind::Punct && t.text == ":");
     tokens.iter().enumerate().any(|(i, token)| {
-        let constructor = |t: Option<&Token<'_>>| is(t, "proof") || is(t, "proof_child_of");
+        let constructor = |t: Option<&Token<'_>>| {
+            ["proof", "proof_child_of", "proof_paid_by"]
+                .iter()
+                .any(|name| is(t, name))
+        };
         let path = (token.is_ident("Process") || token.is_ident("Self"))
             && colon(tokens.get(i + 1))
             && colon(tokens.get(i + 2))
@@ -671,7 +676,7 @@ pub(crate) fn gate() -> Result {
     let kernel = read_rust(&root, &[KERNEL])?;
     let ring3 = read_rust(&root, crate::unsafety::RING3_CRATES)?;
     let mut found = problems(
-        "`Process::proof` or `Process::proof_child_of`, which make a process judged by a range and not pinned per call (ADR-0011 L8)",
+        "`Process::proof`, `Process::proof_child_of` or `Process::proof_paid_by`, which make a process judged by a range and not pinned per call (ADR-0011 L8)",
         &kernel,
         PROOF_PROCESS_FILES,
         names_proof_process,

@@ -25,6 +25,10 @@
 //!   root, is sized once at boot: what its free frames hold, less a reserve for its own use
 //!   ([`reserve_for`]). A [`Payment`] is taken before a process is made and given back when it
 //!   is dropped, once.
+//! - **A process pays for the processes it makes** out of a purse of its own (ADR-0005 K2; TASKS
+//!   item 246): the part [`Limits::children`] of its limits, which is in its figure, so its own
+//!   creator paid it when the process was made. What its children may make the kernel hold
+//!   therefore never adds to what it was itself paid for.
 #![forbid(unsafe_code)]
 
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -208,6 +212,9 @@ pub struct Limits {
     /// an FPU area for each thread"). Only the kernel's launch path starts threads in step 4
     /// (G2); this is the count ADR-0005 G3's draft names, kept inside the kernel, with no call.
     pub threads: usize,
+    /// Bytes in its purse for the processes it makes: each is paid its figure and its launch's
+    /// pages out of it (G5, K2). 0: it can make none.
+    pub children: u64,
 }
 
 /// What the kernel heap sets aside for one allocation of `size` bytes aligned to `align`, as
@@ -426,6 +433,8 @@ pub struct Figure {
     pub bindings: u64,
     /// Its threads.
     pub threads: u64,
+    /// Its purse for the processes it makes, byte for byte.
+    pub children: u64,
 }
 
 impl Figure {
@@ -443,6 +452,7 @@ impl Figure {
             self.ports,
             self.bindings,
             self.threads,
+            self.children,
         ];
         let mut sum: u64 = 0;
         let mut i = 0;
@@ -560,6 +570,7 @@ impl Limits {
             ports,
             bindings,
             threads,
+            children: self.children,
         })
     }
 
@@ -659,12 +670,14 @@ impl NeverEnough {
     }
 }
 
-/// Bytes that payments are taken from: the kernel's root (G5).
+/// Bytes that payments are taken from: the kernel's root, and each process's purse for the
+/// processes it makes (G5).
 ///
-/// It holds nothing until it is sized, once, so a payment asked for before then is refused. A
-/// payment and its check are one atomic step, so payments from several processors never take
-/// the balance below zero; a [`Payment`] gives back what it took once, when it is dropped, so the
-/// balance never passes the size.
+/// The root holds nothing until it is sized, once, so a payment asked for before then is refused.
+/// A process's is made with what it holds ([`Purse::holding`]). A payment and its check are one
+/// atomic step, so payments from several processors never take the balance below zero; a
+/// [`Payment`] gives back what it took once, when it is dropped, so the balance never passes the
+/// size.
 #[derive(Debug)]
 pub struct Purse {
     sized: AtomicBool,
@@ -686,6 +699,17 @@ impl Purse {
         }
     }
 
+    /// A purse that holds `bytes`, sized once and for all.
+    #[must_use]
+    pub const fn holding(bytes: u64) -> Self {
+        Self {
+            sized: AtomicBool::new(true),
+            size: AtomicU64::new(bytes),
+            left: AtomicU64::new(bytes),
+            lowest: AtomicU64::new(bytes),
+        }
+    }
+
     /// Gives the purse `bytes`, once: `false` if it was sized already, and then nothing changes.
     pub fn size_once(&self, bytes: u64) -> bool {
         if self.sized.swap(true, Ordering::AcqRel) {
@@ -698,8 +722,9 @@ impl Purse {
         true
     }
 
-    /// Takes `bytes` out of the purse, or [`Error::Limit`] if fewer are left, with nothing taken.
-    pub fn pay(&'static self, bytes: u64) -> Result<Payment, Error> {
+    /// Takes `bytes` out, or [`Error::Limit`] if fewer are left, with nothing taken. Only a
+    /// [`Payment`] takes, and it gives back what it took.
+    fn take(&self, bytes: u64) -> Result<(), Error> {
         let before = self
             .left
             .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
@@ -707,10 +732,12 @@ impl Purse {
             })
             .map_err(|_| Error::Limit)?;
         self.lowest.fetch_min(before - bytes, Ordering::AcqRel);
-        Ok(Payment {
-            purse: self,
-            bytes: AtomicU64::new(bytes),
-        })
+        Ok(())
+    }
+
+    /// `bytes` that a [`Payment`] took come back.
+    fn give(&self, bytes: u64) {
+        self.left.fetch_add(bytes, Ordering::AcqRel);
     }
 
     /// What it was sized with; 0 before then.
@@ -735,18 +762,41 @@ impl Default for Purse {
     }
 }
 
-/// Bytes taken out of a [`Purse`]: given back, exactly, when this is dropped. Not `Clone` and
-/// not `Copy`, so it is given back once. It can take more from its purse ([`Payment::add`]) and
-/// give part back early ([`Payment::give_back`]); what it holds is always what its purse is
-/// short by on its account.
+/// Who a [`Payment`] is taken from, and so who has it back: it keeps the purse alive for as long
+/// as anything paid out of it exists.
+pub trait Payer {
+    /// The purse it pays out of, the same one each time.
+    fn purse(&self) -> &Purse;
+}
+
+impl Payer for &'static Purse {
+    fn purse(&self) -> &Purse {
+        self
+    }
+}
+
+/// Bytes taken out of a [`Payer`]'s purse: given back, exactly, when this is dropped, and only
+/// then is its hold on the payer given up. Not `Clone` and not `Copy`, so it is given back once.
+/// It can take more from the same purse ([`Payment::add`]) and give part back early
+/// ([`Payment::give_back`]); what it holds is always what its purse is short by on its account.
 #[derive(Debug)]
 #[must_use = "a payment dropped at once gives its bytes straight back"]
-pub struct Payment {
-    purse: &'static Purse,
+pub struct Payment<P: Payer> {
+    from: P,
     bytes: AtomicU64,
 }
 
-impl Payment {
+impl<P: Payer> Payment<P> {
+    /// Takes `bytes` out of `from`'s purse, or [`Error::Limit`] if fewer are left there, with
+    /// nothing taken.
+    pub fn out_of(from: P, bytes: u64) -> Result<Self, Error> {
+        from.purse().take(bytes)?;
+        Ok(Self {
+            from,
+            bytes: AtomicU64::new(bytes),
+        })
+    }
+
     /// The bytes it holds now.
     pub fn bytes(&self) -> u64 {
         self.bytes.load(Ordering::Acquire)
@@ -755,10 +805,8 @@ impl Payment {
     /// Takes `bytes` more out of the same purse, or [`Error::Limit`] if fewer are left there,
     /// with nothing taken.
     pub fn add(&self, bytes: u64) -> Result<(), Error> {
-        let more = self.purse.pay(bytes)?;
-        // The new payment's bytes move into this one, which gives them back when it is dropped.
-        let moved = more.bytes.swap(0, Ordering::AcqRel);
-        self.bytes.fetch_add(moved, Ordering::AcqRel);
+        self.from.purse().take(bytes)?;
+        self.bytes.fetch_add(bytes, Ordering::AcqRel);
         Ok(())
     }
 
@@ -771,15 +819,17 @@ impl Payment {
             }) {
             Ok(held) | Err(held) => held.min(bytes),
         };
-        self.purse.left.fetch_add(given, Ordering::AcqRel);
+        self.from.purse().give(given);
         given
     }
 }
 
-impl Drop for Payment {
+impl<P: Payer> Drop for Payment<P> {
     fn drop(&mut self) {
         let held = self.bytes.swap(0, Ordering::AcqRel);
-        self.purse.left.fetch_add(held, Ordering::AcqRel);
+        self.from.purse().give(held);
+        // `from` is dropped after this: the last payment out of a purse may be what its owner
+        // was waiting for.
     }
 }
 
@@ -1104,6 +1154,7 @@ mod tests {
         memory: MemoryLimits::NONE,
         objects: ObjectLimits::NONE,
         threads: 0,
+        children: 0,
     };
 
     #[test]
@@ -1225,6 +1276,15 @@ mod tests {
             0
         );
 
+        // The purse for children is in the figure byte for byte, so its creator pays it.
+        assert_eq!(
+            alone(Limits {
+                children: 1_234_567,
+                ..NOTHING
+            }),
+            1_234_567
+        );
+
         // Everything at once is the sum of the parts.
         let all = Limits {
             handles: 64,
@@ -1247,6 +1307,7 @@ mod tests {
                 bindings_per_port: 2,
             },
             threads: 2,
+            children: 77_777,
         };
         let parts = all.parts(&COSTS).unwrap();
         assert_eq!(
@@ -1263,6 +1324,7 @@ mod tests {
                     + alone(mappings(3))
                     + alone(objects(3, 2, 4, 2))
                     + 2 * (COSTS.thread + COSTS.call)
+                    + 77_777
             )
         );
         assert_eq!(all.figure(&COSTS), parts.total());
@@ -1309,6 +1371,12 @@ mod tests {
             ..NOTHING
         };
         assert_eq!(wide.figure(&COSTS), None);
+        // A purse that its other kinds take past the end of the range.
+        let rich = Limits {
+            children: u64::MAX,
+            ..NOTHING
+        };
+        assert_eq!(rich.figure(&COSTS), None);
         // A cost so large that one of a kind overflows.
         let dear = Costs {
             event: u64::MAX,
@@ -1334,10 +1402,15 @@ mod tests {
         Box::leak(Box::new(Purse::new()))
     }
 
+    /// A payment out of a test's purse.
+    fn pay(root: &'static Purse, bytes: u64) -> Result<Payment<&'static Purse>, Error> {
+        Payment::out_of(root, bytes)
+    }
+
     #[test]
     fn a_purse_not_sized_pays_nothing_and_is_sized_once() {
         let root = purse();
-        assert_eq!(root.pay(1).err(), Some(Error::Limit));
+        assert_eq!(pay(root, 1).err(), Some(Error::Limit));
         assert_eq!((root.size(), root.left()), (0, 0));
         assert!(root.size_once(4096));
         assert!(!root.size_once(1 << 30));
@@ -1351,25 +1424,25 @@ mod tests {
     fn paying_and_repaying_are_to_the_unit() {
         let root = purse();
         assert!(root.size_once(10_000));
-        let first = root.pay(3_333).unwrap();
+        let first = pay(root, 3_333).unwrap();
         assert_eq!(first.bytes(), 3_333);
         assert_eq!(root.left(), 6_667);
         // Exactly what is left is paid, and leaves nothing.
-        let rest = root.pay(6_667).unwrap();
+        let rest = pay(root, 6_667).unwrap();
         assert_eq!(root.left(), 0);
         // One byte more is refused, and takes nothing.
-        assert_eq!(root.pay(1).err(), Some(Error::Limit));
+        assert_eq!(pay(root, 1).err(), Some(Error::Limit));
         assert_eq!(root.left(), 0);
         drop(first);
         assert_eq!(root.left(), 3_333);
         // A payment over what is left is refused whole, not paid in part.
-        assert_eq!(root.pay(3_334).err(), Some(Error::Limit));
+        assert_eq!(pay(root, 3_334).err(), Some(Error::Limit));
         assert_eq!(root.left(), 3_333);
         drop(rest);
         assert_eq!(root.left(), 10_000);
         assert_eq!(root.lowest(), 0);
         // A payment of nothing changes nothing.
-        let nothing = root.pay(0).unwrap();
+        let nothing = pay(root, 0).unwrap();
         assert_eq!(root.left(), 10_000);
         drop(nothing);
         assert_eq!(root.left(), 10_000);
@@ -1388,7 +1461,7 @@ mod tests {
                 scope.spawn(move || {
                     for r in 0..ROUNDS {
                         let bytes = ((t * 131 + r * 7) % 400) as u64 + 1;
-                        if let Ok(payment) = root.pay(bytes) {
+                        if let Ok(payment) = pay(root, bytes) {
                             assert!(root.left() <= 1_000 - bytes);
                             drop(payment);
                         }
@@ -1405,7 +1478,7 @@ mod tests {
             for _ in 0..THREADS {
                 scope.spawn(|| {
                     for _ in 0..ROUNDS {
-                        if let Ok(payment) = root.pay(7) {
+                        if let Ok(payment) = pay(root, 7) {
                             kept.lock().unwrap().push(payment);
                         }
                     }
@@ -1444,7 +1517,7 @@ mod tests {
     fn a_payment_takes_more_and_gives_part_back_to_the_byte() {
         let root = purse();
         assert!(root.size_once(100_000));
-        let paid = root.pay(10_000).unwrap();
+        let paid = pay(root, 10_000).unwrap();
         paid.add(4_096).unwrap();
         assert_eq!((paid.bytes(), root.left()), (14_096, 85_904));
         // More than is left is refused whole, and the payment is as it was.
@@ -1472,7 +1545,7 @@ mod tests {
     fn the_refund_waits_for_an_object_charged_to_the_account_that_outlives_the_process() {
         use std::sync::Arc;
         struct Account {
-            _paid: Payment,
+            _paid: Payment<&'static Purse>,
         }
         struct Process {
             _account: Arc<Account>,
@@ -1483,7 +1556,7 @@ mod tests {
         let root = purse();
         assert!(root.size_once(1 << 20));
         let account = Arc::new(Account {
-            _paid: root.pay(300_000).unwrap(),
+            _paid: pay(root, 300_000).unwrap(),
         });
         let channel = Channel {
             _account: account.clone(),
@@ -1495,6 +1568,152 @@ mod tests {
         assert_eq!(root.left(), (1 << 20) - 300_000);
         drop(channel);
         assert_eq!(root.left(), 1 << 20);
+    }
+
+    /// A process's account as the kernel keeps it (`process::Account`), with nothing but its money:
+    /// what it was paid, and its purse for the processes it makes. **A model**, as above: the boot
+    /// proof's clause "a child paid by its creator" shows the kernel's own types.
+    struct Account {
+        paid: Payment<PaidBy>,
+        children: Purse,
+    }
+
+    /// Who paid, as the kernel's `process::Creator`.
+    #[derive(Clone)]
+    enum PaidBy {
+        Root(&'static Purse),
+        Process(std::sync::Arc<Account>),
+    }
+
+    impl Payer for PaidBy {
+        fn purse(&self) -> &Purse {
+            match self {
+                Self::Root(root) => root,
+                Self::Process(account) => &account.children,
+            }
+        }
+    }
+
+    /// An account for a process with `limits`, paid by `from`.
+    fn account(from: &PaidBy, limits: &Limits) -> Result<std::sync::Arc<Account>, Error> {
+        let figure = limits.figure(&COSTS).ok_or(Error::Limit)?;
+        Ok(std::sync::Arc::new(Account {
+            paid: Payment::out_of(from.clone(), figure)?,
+            children: Purse::holding(limits.children),
+        }))
+    }
+
+    /// What a process's children may make the kernel hold, with all it may still make it hold
+    /// itself, never passes what was paid for it (G5, K2): its purse is one of the parts of its
+    /// own figure, and a child's whole figure comes out of it, once. Over any limits for the
+    /// process and any for its children, until its purse pays for no more.
+    #[test]
+    fn a_process_and_its_children_never_pass_its_own_figure() {
+        let mut made = 0;
+        for seed in 1..=crate::testing::cases(200) as u64 {
+            let mut rng = crate::testing::Rng::new(seed);
+            let mut any = |children: u64| Limits {
+                handles: rng.below(64),
+                channels: rng.below(16),
+                message_bytes: rng.below(1 << 16),
+                debug_calls: false,
+                keyboard: false,
+                memory: MemoryLimits {
+                    committed: rng.below(1 << 18),
+                    mappings: rng.below(2),
+                    ..MemoryLimits::NONE
+                },
+                objects: ObjectLimits {
+                    events: rng.below(8),
+                    ports: rng.below(4),
+                    bindings: rng.below(8),
+                    bindings_per_port: rng.below(8),
+                },
+                threads: rng.below(4),
+                children,
+            };
+            let limits = any(200_000_000);
+            let own = limits.figure(&COSTS).unwrap() - limits.children;
+            let root = purse();
+            assert!(root.size_once(1 << 40));
+            let process = account(&PaidBy::Root(root), &limits).unwrap();
+            let taken = root.size() - root.left();
+            assert_eq!(taken, process.paid.bytes());
+            let creator = PaidBy::Process(process.clone());
+            let mut children = Vec::new();
+            let mut theirs = 0;
+            loop {
+                let child = any(0);
+                let figure = child.figure(&COSTS).unwrap();
+                match account(&creator, &child) {
+                    Ok(child) => {
+                        assert_eq!(child.paid.bytes(), figure);
+                        theirs += figure;
+                        children.push(child);
+                    }
+                    Err(e) => {
+                        assert_eq!(e, Error::Limit);
+                        assert!(process.children.left() < figure, "refused with room for it");
+                        break;
+                    }
+                }
+                // To the byte: each child's figure left the purse once, and the root paid nothing.
+                assert_eq!(process.children.left(), limits.children - theirs);
+                assert!(own + theirs <= taken, "more held than was paid for");
+                assert_eq!(root.size() - root.left(), taken);
+            }
+            made += children.len();
+            // Each child gives its figure back to the purse, and nothing to the root.
+            drop(children);
+            assert_eq!(process.children.left(), limits.children);
+            assert_eq!(root.size() - root.left(), taken);
+            drop((process, creator));
+            assert_eq!(root.left(), root.size());
+        }
+        assert!(made > 1_000, "only {made} children were made");
+    }
+
+    /// A creator that goes before its child, at two levels (the Founder session's addition to
+    /// K4 (4), item 468). Each payment keeps the account it was paid out of, so the first
+    /// process's payment is out of the root until the last of its descendants has gone, and then
+    /// each level's comes back to the one above it, and the first's to the root.
+    #[test]
+    fn a_creator_that_goes_first_is_repaid_once_its_descendants_are_gone() {
+        let figure = |limits: &Limits| limits.figure(&COSTS).unwrap();
+        let third = Limits {
+            threads: 1,
+            ..NOTHING
+        };
+        let second = Limits {
+            children: figure(&third),
+            ..NOTHING
+        };
+        let first = Limits {
+            children: figure(&second),
+            ..NOTHING
+        };
+        let root = purse();
+        assert!(root.size_once(1 << 30));
+        let out = || root.size() - root.left();
+        let a = account(&PaidBy::Root(root), &first).unwrap();
+        let b = account(&PaidBy::Process(a.clone()), &second).unwrap();
+        let c = account(&PaidBy::Process(b.clone()), &third).unwrap();
+        assert_eq!(out(), figure(&first), "the root paid for the first alone");
+        assert_eq!((a.children.left(), b.children.left()), (0, 0));
+        // The last goes while those above it stand: its money is in the second's purse again.
+        drop(c);
+        assert_eq!((a.children.left(), b.children.left()), (0, figure(&third)));
+        let c = account(&PaidBy::Process(b.clone()), &third).unwrap();
+        // The first two go, in the order they were made, and the third stands.
+        let accounts = [&a, &b].map(std::sync::Arc::downgrade);
+        drop(a);
+        drop(b);
+        assert!(accounts.iter().all(|account| account.strong_count() == 1));
+        assert_eq!(out(), figure(&first), "nothing comes back while one stands");
+        drop(c);
+        assert!(accounts.iter().all(|account| account.strong_count() == 0));
+        assert_eq!(out(), 0, "the last one's end repays the whole chain");
+        assert_eq!(root.left(), root.size());
     }
 
     #[test]

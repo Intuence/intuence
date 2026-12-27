@@ -130,6 +130,7 @@ const CREATOR: Limits = Limits {
     objects: ObjectLimits::NONE,
     // It never runs (ADR-0005 G5, G6).
     threads: 0,
+    children: 0,
 };
 
 /// Where the launch path put a pinned process's `system.core`, program and stack.

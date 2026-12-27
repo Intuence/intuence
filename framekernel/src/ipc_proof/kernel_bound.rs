@@ -31,6 +31,11 @@
 //!   `bindings_per_port: 2`, bound by another process, takes two bindings armed and refuses a
 //!   third with `limit`, leaving nothing; once one fires it takes another; a port whose creator was
 //!   given none refuses the first;
+//! - **a child paid by its creator** (ADR-0005 K2 and K4 (4); TASKS item 246): a process pays for
+//!   the one it makes out of its purse for children, to the byte, and the root pays nothing more;
+//!   a second it cannot pay for is refused with `LIMIT` and leaves nothing; and the same one level
+//!   further down. With the first two gone, their payment stays out of the root while the third
+//!   stands, and all of it comes back once it goes;
 //! - **back after**: when the proof's processes are gone the root holds its size again; and the
 //!   most of it the proofs before this one paid out at once is printed, a figure.
 //!
@@ -75,6 +80,7 @@ const CREATOR: Limits = Limits {
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     threads: 0,
+    children: 0,
 };
 
 /// A process that never runs and holds `bytes` of the root besides itself: its quota of queued
@@ -89,6 +95,7 @@ const fn holder(bytes: usize) -> Limits {
         memory: MemoryLimits::NONE,
         objects: ObjectLimits::NONE,
         threads: 0,
+        children: 0,
     }
 }
 
@@ -211,6 +218,7 @@ pub(crate) fn prove_kernel_bound(
     let counted = threads_counted(com1, bsp, tsc_hz) && one_thread_at_a_time(com1, bsp, tsc_hz);
     let with_space = objects_go_with_the_space(com1, bsp, tsc_hz);
     let port_bound = ports_bounded_by_their_creators(com1, tsc_hz);
+    let own_purse = children_paid_by_their_creators(com1, tsc_hz);
 
     // Back after: the proof's own processes are gone.
     let after = back_whole(tsc_hz);
@@ -221,7 +229,16 @@ pub(crate) fn prove_kernel_bound(
         size >> 10,
         verdict(after)
     );
-    before && once && refused && made && waits && counted && with_space && port_bound && after
+    before
+        && once
+        && refused
+        && made
+        && waits
+        && counted
+        && with_space
+        && port_bound
+        && own_purse
+        && after
 }
 
 /// The refusal: a holder takes all of the root but `launch - 1` bytes, and a launch that pays
@@ -721,6 +738,67 @@ fn ports_bounded_by_their_creators(com1: &mut Console, tsc_hz: u64) -> bool {
         com1,
         "intuence-kernel: kernel bound: a port whose creator was given two bindings at once takes two from another process: {}; a third is refused with LIMIT: {third}; nothing is left of it, the binder's charge and the port's armed count with the rest: {nothing}; once one fires it takes another: {again}; a port whose creator was given none refuses the first: {zero}; the first creator paid beyond the second its port's index at two, to the byte: {figured} ({beyond} bytes, {index} counted){}",
         two_armed && armed_two,
+        verdict(ok)
+    );
+    ok
+}
+
+/// A child paid by its creator (ADR-0005 K2; the note of 2026-12-04 to K4 (4)), at two levels, none
+/// of the three processes running. Each level's purse holds exactly its one child's figure, so a
+/// payment that went anywhere else, or went twice, shows in a balance.
+fn children_paid_by_their_creators(com1: &mut Console, tsc_hz: u64) -> bool {
+    let figure = |limits: Limits| process::costs().and_then(|costs| limits.figure(&costs));
+    let limits = figure(holder(1)).and_then(|children| {
+        let second = Limits {
+            children,
+            ..holder(0)
+        };
+        let first = Limits {
+            children: figure(second)?,
+            ..holder(0)
+        };
+        Some((first, figure(first)?, second, children))
+    });
+    // With the root whole, nothing else pays or is repaid while the three are made.
+    let whole = sched::settle(tsc_hz).is_ok();
+    let left = ROOT.left();
+    let made = limits.and_then(|(first, paid, second, children)| {
+        // What the root must have left while any of the three stands.
+        let rest = left.checked_sub(paid)?;
+        let a = Process::proof(first, (0, 0), BOOT_PROOF_PRINCIPAL)?;
+        let by_root = ROOT.left() == rest;
+        let b = Process::proof_paid_by(&a, second).ok()?;
+        let by_a = by_root && ROOT.left() == rest && a.account.children().left() == 0;
+        Some((a, b, by_a, (paid, rest), second, children))
+    });
+    let Some((a, b, by_a, (paid, rest), second, children)) = made else {
+        let _ = writeln!(
+            com1,
+            "intuence-kernel: kernel bound: a process and the one it pays for could not be made: kernel bound failed"
+        );
+        return false;
+    };
+    let before = snapshot();
+    let refused = Process::proof_paid_by(&a, second).err() == Some(Error::Limit);
+    let nothing = whole && before.is_some() && before == snapshot();
+    // One level down, twice: the first child goes, and its money is in its creator's purse again.
+    let purse = || b.account.children().left();
+    let third = Process::proof_paid_by(&b, holder(1)).ok();
+    let one = third.is_some() && purse() == 0 && ROOT.left() == rest;
+    drop(third);
+    let returned = purse() == children && ROOT.left() == rest;
+    let third = Process::proof_paid_by(&b, holder(1)).ok();
+    let down = one && returned && third.is_some() && purse() == 0;
+    // The creators go first, the first of them before the second.
+    drop(a);
+    drop(b);
+    let still = ROOT.left() == rest;
+    drop(third);
+    let back = ROOT.left() == left;
+    let ok = by_a && refused && nothing && down && still && back;
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: kernel bound: a process pays for the one it makes out of its own purse, to the byte, and the root nothing more: {by_a}; one it cannot pay for is refused with LIMIT: {refused}; nothing is left of the refusal: {nothing}; the process it made pays for a third the same way, and has the money back when that one goes: {down}; with the first two gone their {paid} bytes stay out of the root while the third stands: {still}; they come back when it goes: {back}{}",
         verdict(ok)
     );
     ok

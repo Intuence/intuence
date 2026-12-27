@@ -46,13 +46,20 @@
 //!
 //! Every process is paid for before it is made (ADR-0005 G5; task S4-3). Its limits are worth a
 //! figure, the most kernel memory and frames they let it make the kernel hold ([`costs`] measures
-//! each kind in this build), and the kernel's root ([`ROOT`], sized once at boot by
-//! [`size_root`]) pays it before anything of the process exists. A process the root cannot pay
-//! for is refused with `LIMIT`, with nothing made. The payment is held by the process's account
-//! and given back when the account goes: after the process, its threads, its address space and
-//! every object charged to it are gone. Its threads are counted against its limits too: a
-//! thread started and not yet reaped holds a kernel stack and an FPU area, which the figure pays
-//! for one each.
+//! each kind in this build), and its creator pays it before anything of the process exists: the
+//! kernel out of its root ([`ROOT`], sized once at boot by [`size_root`]), a process out of its
+//! purse for children ([`Creator`]; TASKS item 246). A process its creator cannot pay for is
+//! refused with `LIMIT`, with nothing made. The payment is held by the process's account and given
+//! back when the account goes: after the process, its threads, its address space and every object
+//! charged to it are gone. Its threads are counted against its limits too: a thread started and
+//! not yet reaped holds a kernel stack and an FPU area, which the figure pays for one each.
+//!
+//! **A creator that goes before its child** is repaid later (ADR-0005 K4 (4), the note of
+//! 2026-12-04). The child's payment holds the creator's account, so the creator's own payment,
+//! which its purse is part of, stays out until the child's account has gone, and so on up the
+//! chain of creators. The last account's end then gives back each level's payment, one inside the
+//! other, on the kernel stack it ends on. A process that the kernel did not make has no purse
+//! (`process_create` gives none), so two accounts are the longest such chain.
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
@@ -64,7 +71,7 @@ use crate::mapping::{Budget, Mappings};
 use crate::memory_object::MemoryObject;
 use crate::paging::{Access, MapError, Translation};
 use crate::quota::{
-    Costs, Count, Element, ObjectCounts, Payment, Purse, eight_a_page, footprint, growing,
+    Costs, Count, Element, ObjectCounts, Payer, Payment, Purse, eight_a_page, footprint, growing,
 };
 pub(crate) use crate::quota::{Limits, MemoryLimits, ObjectLimits};
 use crate::runqueue::{AboveCeiling, Charge, Class, CpuSums, QueueError};
@@ -103,10 +110,13 @@ pub(crate) struct Account {
     /// The events and ports this process created that still exist, and the bindings it made
     /// whose packet has not left its port.
     objects: ObjectCounts,
-    /// What the root paid for this process (G5): its figure, and each page its launch mapped for
+    /// What its creator paid for this process (G5): its figure, and each page its launch mapped for
     /// it (the coordinating session's ruling (d)). Given back when the account is dropped, which
     /// is after the process and everything charged here are gone.
-    paid: Payment,
+    paid: Payment<Creator>,
+    /// Its purse for the processes it makes (K2), part of its own figure. A child's payment holds
+    /// this account, so the purse outlives everything paid out of it.
+    children: Purse,
     /// Its limits' figure, the first part of `paid`.
     figure: u64,
     /// Bytes paid ahead for pages its launch has not mapped yet (`launch::load_program`); what
@@ -117,19 +127,24 @@ pub(crate) struct Account {
 }
 
 impl Account {
-    /// Its limits' figure, as the root paid it (G5).
+    /// Its limits' figure, as its creator paid it (G5).
     pub(crate) const fn figure(&self) -> u64 {
         self.figure
     }
 
-    /// What the root paid for the pages its launch mapped, and how many they are.
+    /// Its purse for the processes it makes.
+    pub(crate) const fn children(&self) -> &Purse {
+        &self.children
+    }
+
+    /// What its creator paid for the pages its launch mapped, and how many they are.
     pub(crate) fn launch_paid(&self) -> (u64, u64) {
         let bytes = self.paid.bytes() - self.figure - self.ahead.load(Ordering::Acquire);
         (bytes, self.launch_pages.load(Ordering::Acquire))
     }
 
     /// Pays `bytes` for a page the launch maps: out of what was paid ahead if that covers it,
-    /// otherwise out of the root now. `true` if it came from what was paid ahead.
+    /// otherwise out of its creator's purse now. `true` if it came from what was paid ahead.
     fn pay_page(&self, bytes: u64) -> Result<bool, Error> {
         let ahead = self
             .ahead
@@ -211,6 +226,24 @@ impl Account {
     /// Its counts of events, ports and bindings, each against its own quota (F7).
     pub(crate) fn objects(&self) -> &ObjectCounts {
         &self.objects
+    }
+}
+
+/// Who pays for a process, and has the payment back once its account has gone (G5).
+pub(crate) enum Creator {
+    /// The kernel, out of its root.
+    Kernel,
+    /// A process, out of its purse for children. The payment keeps this account alive, so it
+    /// always has a purse to go back to, whatever has become of the process.
+    Process(ObjectRef<Account>),
+}
+
+impl Payer for Creator {
+    fn purse(&self) -> &Purse {
+        match self {
+            Self::Kernel => &ROOT,
+            Self::Process(account) => &account.children,
+        }
     }
 }
 
@@ -420,8 +453,8 @@ pub(crate) fn next_id() -> u64 {
     NEXT_PROCESS_ID.load(Ordering::Relaxed)
 }
 
-/// The kernel's root (ADR-0005 G5): what every process is paid out of while the kernel is the
-/// only creator (step 4). It holds nothing until [`size_root`] sizes it, so a process made
+/// The kernel's root (ADR-0005 G5): what every process the kernel makes is paid out of, the purses
+/// for their children among them. It holds nothing until [`size_root`] sizes it, so a process made
 /// before then is refused.
 pub(crate) static ROOT: Purse = Purse::new();
 
@@ -646,16 +679,31 @@ impl Process {
         principal: u64,
     ) -> Option<Self> {
         let (start, end) = syscall_origin;
-        Self::with_origin(limits, CallOrigin::Range { start, end }, principal, 0).ok()
+        let origin = CallOrigin::Range { start, end };
+        Self::with_origin(Creator::Kernel, limits, origin, principal, 0).ok()
     }
 
-    /// A new process whose system calls come from `origin`.
+    /// As [`proof`](Self::proof), paid out of `creator`'s purse for children and not out of the
+    /// root, acting for `creator`'s principal: the clause "a child paid by its creator" of the
+    /// kernel-wide bound's proof. `process_create` pays this way (ADR-0005 K2).
+    pub(crate) fn proof_paid_by(creator: &Self, limits: Limits) -> Result<Self, Error> {
+        Self::with_origin(
+            Creator::Process(creator.account.clone()),
+            limits,
+            CallOrigin::Range { start: 0, end: 0 },
+            creator.principal,
+            0,
+        )
+    }
+
+    /// A new process whose system calls come from `origin`, paid for by `creator`.
     ///
-    /// Paid for first (G5): `LIMIT` if the root cannot pay what `limits` are worth and `ahead`
+    /// Paid for first (G5): `LIMIT` if `creator` cannot pay what `limits` are worth and `ahead`
     /// bytes besides, for the pages its launch will map (the coordinating session's ruling (d)),
     /// or if that overflows; and then no ID is drawn and nothing is allocated. `NO_MEMORY`
     /// without the memory for its objects, with the payment given back.
     fn with_origin(
+        creator: Creator,
         limits: Limits,
         origin: CallOrigin,
         principal: u64,
@@ -664,8 +712,9 @@ impl Process {
         let figure = costs()
             .and_then(|costs| limits.figure(&costs))
             .ok_or(Error::Limit)?;
-        let paid = ROOT.pay(figure.checked_add(ahead).ok_or(Error::Limit)?)?;
-        // On any failure below, `paid` is dropped where it then is, and the root is whole again.
+        let bytes = figure.checked_add(ahead).ok_or(Error::Limit)?;
+        let paid = Payment::out_of(creator, bytes)?;
+        // On any failure below, `paid` is dropped where it then is, and the purse is whole again.
         let space = UserSpace::new().ok_or(Error::NoMemory)?;
         let space = ObjectRef::try_new(space).map_err(|_| Error::NoMemory)?;
         let account = ObjectRef::try_new(Account {
@@ -676,6 +725,7 @@ impl Process {
             max_committed: limits.memory.committed,
             objects: ObjectCounts::new(limits.objects),
             paid,
+            children: Purse::holding(limits.children),
             figure,
             ahead: AtomicU64::new(ahead),
             launch_pages: AtomicU64::new(0),
@@ -732,14 +782,16 @@ impl Process {
     /// no thread to make one.
     ///
     /// The root pays its figure and `ahead` bytes besides, for the pages its launch will map
-    /// (G5; the coordinating session's ruling (d)). `LIMIT` if it cannot, and then nothing is
-    /// made; `NO_MEMORY` without the memory for its objects.
+    /// (G5; the coordinating session's ruling (d)): this is the kernel's launch path, so the
+    /// kernel is who makes it. `LIMIT` if it cannot, and then nothing is made; `NO_MEMORY` without
+    /// the memory for its objects.
     pub(crate) fn pinned_child_of(
         creator: &Self,
         limits: Limits,
         ahead: u64,
     ) -> Result<Self, Error> {
         Self::with_origin(
+            Creator::Kernel,
             limits,
             CallOrigin::Core { base: None },
             creator.principal,
@@ -747,7 +799,7 @@ impl Process {
         )
     }
 
-    /// Gives back to the root what was paid ahead for pages its launch did not map: once its
+    /// Gives back to its creator what was paid ahead for pages its launch did not map: once its
     /// start record is written, nothing more is mapped for it (`launch::start`).
     pub(crate) fn settle_launch(&self) {
         let left = self.account.ahead.swap(0, Ordering::AcqRel);
@@ -787,11 +839,11 @@ impl Process {
     /// Only inside the user half (ADR-0004 H1). Before the process has threads, while its
     /// creator holds the only reference to the address space. [`ChangeError::Limit`] when the
     /// page needs one more page table than the space may have (`UserSpace::map_page`), and when
-    /// the root cannot pay for the page.
+    /// its creator cannot pay for the page.
     ///
-    /// The page is the creator's spending for its child, paid out of the root (G5; the
-    /// coordinating session's ruling (d)): out of what its launch paid ahead, or out of the root
-    /// now. A page that is not mapped after all is not paid for.
+    /// The page is the creator's spending for its child (G5; the coordinating session's ruling
+    /// (d)): out of what its launch paid ahead, or out of the creator's purse now. A page that is
+    /// not mapped after all is not paid for.
     pub(crate) fn map_page(&mut self, virt: u64, access: Access) -> Result<UserFrame, ChangeError> {
         let bytes = costs().ok_or(ChangeError::Limit)?.page;
         let ahead = self
@@ -857,7 +909,7 @@ impl Process {
     /// base is recorded on any of them.
     ///
     /// Its pages' records are paid for as [`map_page`](Self::map_page) pays for a page, at
-    /// [`Costs::shared_page`] each, since their frames are shared: `LIMIT` if the root cannot.
+    /// [`Costs::shared_page`] each, since their frames are shared: `LIMIT` if its creator cannot.
     pub(crate) fn map_core(&mut self, base: u64) -> Result<(), Error> {
         let mapped = self.origin.mapped_at(base).ok_or(Error::InvalidArgs)?;
         let space = self.memory().ok_or(Error::InvalidArgs)?;

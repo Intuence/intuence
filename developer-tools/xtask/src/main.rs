@@ -6334,6 +6334,8 @@ fn kernel_bound_markers(generator: bool) -> Vec<String> {
         "intuence-kernel: kernel bound: a memory object another process made, mapped in one whose last thread has ended and is not yet reaped, keeps its maker's ".into(),
         " bytes out while the space that maps it stands: true; they come back when the last reap frees that space, before TERMINATED: true".into(),
         "intuence-kernel: kernel bound: a port whose creator was given two bindings at once takes two from another process: true; a third is refused with LIMIT: true; nothing is left of it, the binder's charge and the port's armed count with the rest: true; once one fires it takes another: true; a port whose creator was given none refuses the first: true; the first creator paid beyond the second its port's index at two, to the byte: true".into(),
+        "intuence-kernel: kernel bound: a process pays for the one it makes out of its own purse, to the byte, and the root nothing more: true; one it cannot pay for is refused with LIMIT: true; nothing is left of the refusal: true; the process it made pays for a third the same way, and has the money back when that one goes: true; with the first two gone their ".into(),
+        " bytes stay out of the root while the third stands: true; they come back when it goes: true".into(),
         "intuence-kernel: kernel bound: after this proof the root is back at its size: true; the most of it the proofs before this one had paid out at once was ".into(),
     ]);
     markers

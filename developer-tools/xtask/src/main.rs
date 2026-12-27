@@ -6154,10 +6154,21 @@ fn ipc_markers(boot: String, far: String) -> Vec<String> {
         // pending at the system-call entry, and 0 where it raises none; the kernel's own check
         // allows no more.
         "intuence-kernel: ipc: a program that set TF and made a system call went on: the call ran and returned, and it ended by #DB in ring 3: true; #DB at the system-call entry: ".into(),
+        // TASKS item 439: two programs that run INT1, the second with RFLAGS.TF set, and two that
+        // ask for other flags than a program has. The count after the third line is 0 or 1, as item
+        // 305's is; the kernel's own check allows no more.
+        "intuence-kernel: ipc: a program that ran INT1 ended by #DB, taken on its own interrupt stack: true".into(),
+        "intuence-kernel: ipc: a program's flags were as expected (3)".into(),
+        "intuence-kernel: ipc: a program that set TF and ran INT1 ended by #DB: true; #DB at its own entry: ".into(),
+        "intuence-kernel: ipc: a program's flags were as expected (5)".into(),
         "intuence-kernel: ipc: a fault inside a user copy comes back as a failed copy, not a dead kernel: 1 fault recovered".into(),
         "intuence-kernel: ipc: every process's memory, handles, channels and queued messages are gone: heap ".into(),
         "; threads run before their state existed: 0".into(),
         "intuence-kernel: ipc: a status its call does not declare reached the system-call boundary 0 times".into(),
+        // TASKS item 439: how many ends were looked at, and for how many programs, differs from
+        // boot to boot. What may not come is counted since the boot began.
+        "intuence-kernel: ipc: ends of programs' threads: ".into(),
+        "; since boot 0 began with interrupts off, and 0 off the thread's own kernel stack".into(),
     ]);
     markers
 }

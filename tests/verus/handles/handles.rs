@@ -19,6 +19,15 @@
 //! **What is proved:** for every table size and list length, the invariant (I1 to I4) is kept by
 //! every method, and each method's contract holds, with no overflow, no index out of bounds, no
 //! panic, and every loop ending.
+//!
+//! **Handles set aside for a start** (TASKS item 246; ADR-0005 K3 and K4): `set_aside` takes the
+//! objects of all the handles in its list out of the table, or changes nothing, and no refusal can
+//! come once it has taken one; each object is the handle's own, given with the handle's rights, in
+//! the list's order; the slot stays, kept with its rights; a handle set aside is `bad_handle` to
+//! every lookup; `put_back` makes one valid again with the rights it had, and with the object that
+//! it is given; `remove_aside` frees exactly a kept slot; and `take_rights` only takes rights away.
+//! **Not proved:** that the object `put_back` is given is the one that `set_aside` took out. The
+//! table cannot tell, and its caller has to.
 use vstd::prelude::*;
 
 verus! {
@@ -243,9 +252,20 @@ pub trait Typed {
     ;
 }
 
+/// One slot: **full** with an object, **kept** for a handle that is set aside, or **free**. A free
+/// slot's index is in the table's free list, unless the slot is retired. Nothing in the kernel
+/// copies a slot or compares two.
 struct Slot<T> {
     generation: u64,
-    entry: Option<(T, u32)>,
+    /// The object of a full slot, and nothing in any other: all that a lookup asks, beside the
+    /// generation.
+    object: Option<T>,
+    /// The rights of a full slot's handle and of a kept one's. They stay here while the object is
+    /// gone, so whoever brings it back brings no rights (ADR-0005 P2). In a free slot they mean
+    /// nothing: `insert` writes them with the object.
+    rights: u32,
+    /// Kept ([`HandleTable::set_aside`]): it has no object, and it is not free.
+    kept: bool,
 }
 
 /// One process's handles.
@@ -289,14 +309,19 @@ fn join(index: usize, generation: u64) -> (r: Handle)
 
 // ------------------------------------------------------------------ the model
 
-/// Full slots among the first `n` of `s`.
-spec fn count_full<T>(s: Seq<Slot<T>>, n: int) -> nat
+/// A handle has this slot: it is full, or kept for a handle that is set aside.
+spec fn taken<T>(slot: Slot<T>) -> bool {
+    slot.object is Some || slot.kept
+}
+
+/// Slots that a handle has among the first `n` of `s`.
+spec fn count_taken<T>(s: Seq<Slot<T>>, n: int) -> nat
     decreases n,
 {
     if n <= 0 {
         0
     } else {
-        count_full(s, n - 1) + if s[n - 1].entry is Some {
+        count_taken(s, n - 1) + if taken(s[n - 1]) {
             1nat
         } else {
             0nat
@@ -310,11 +335,11 @@ proof fn lemma_count_update<T>(s: Seq<Slot<T>>, i: int, x: Slot<T>, n: int)
         0 <= i < s.len(),
         0 <= n <= s.len(),
     ensures
-        count_full(s.update(i, x), n) as int == count_full(s, n) as int - (if i < n && s[i].entry is Some {
+        count_taken(s.update(i, x), n) as int == count_taken(s, n) as int - (if i < n && taken(s[i]) {
             1int
         } else {
             0int
-        }) + (if i < n && x.entry is Some {
+        }) + (if i < n && taken(x) {
             1int
         } else {
             0int
@@ -333,7 +358,7 @@ proof fn lemma_count_prefix<T>(a: Seq<Slot<T>>, b: Seq<Slot<T>>, n: int)
         n <= b.len(),
         forall|j: int| 0 <= j < n ==> #[trigger] a[j] == b[j],
     ensures
-        count_full(a, n) == count_full(b, n),
+        count_taken(a, n) == count_taken(b, n),
     decreases n,
 {
     if n > 0 {
@@ -341,13 +366,13 @@ proof fn lemma_count_prefix<T>(a: Seq<Slot<T>>, b: Seq<Slot<T>>, n: int)
     }
 }
 
-/// A full slot below `n` is counted.
+/// A taken slot below `n` is counted.
 proof fn lemma_count_pos<T>(s: Seq<Slot<T>>, i: int, n: int)
     requires
         0 <= i < n <= s.len(),
-        s[i].entry is Some,
+        taken(s[i]),
     ensures
-        count_full(s, n) >= 1,
+        count_taken(s, n) >= 1,
     decreases n,
 {
     if i < n - 1 {
@@ -355,12 +380,12 @@ proof fn lemma_count_pos<T>(s: Seq<Slot<T>>, i: int, n: int)
     }
 }
 
-/// No more slots are full than there are.
+/// No more slots are taken than there are.
 proof fn lemma_count_bound<T>(s: Seq<Slot<T>>, n: int)
     requires
         0 <= n,
     ensures
-        count_full(s, n) <= n,
+        count_taken(s, n) <= n,
     decreases n,
 {
     if n > 0 {
@@ -368,11 +393,70 @@ proof fn lemma_count_bound<T>(s: Seq<Slot<T>>, n: int)
     }
 }
 
-/// Two different valid handles name different slots: a slot has one generation at a time.
-proof fn lemma_valid_distinct_slots<T>(t: &HandleTable<T>, h1: u64, h2: u64)
+/// One of the first `n` handles of `list` names slot `j`.
+pub open spec fn names_slot(list: Seq<Handle>, n: int, j: int) -> bool {
+    exists|k: int| 0 <= k < n && slot_of(#[trigger] list[k]) == j
+}
+
+/// A slot that none of the first `i + 1` handles of `list` names is named by none of the first `i`,
+/// nor by the one after them.
+proof fn lemma_other_slot(list: Seq<Handle>, i: int, j: int)
     requires
-        t.valid(h1),
-        t.valid(h2),
+        0 <= i < list.len(),
+        !names_slot(list, i + 1, j),
+    ensures
+        !names_slot(list, i, j),
+        slot_of(list[i]) != j,
+{
+    if names_slot(list, i, j) {
+        let k = choose|k: int| 0 <= k < i && slot_of(#[trigger] list[k]) == j;
+        assert(0 <= k < i + 1 && slot_of(list[k]) == j);
+    }
+}
+
+/// P2: taking rights away adds none.
+proof fn lemma_away(rights: u32, away: u32)
+    ensures
+        (rights & !away) & !rights == 0,
+{
+    assert((rights & !away) & !rights == 0) by (bit_vector);
+}
+
+/// Slot `i`, which a handle has, may become any other that a handle has, at the generation it had:
+/// the count and the free list stay right.
+proof fn lemma_changed_in_place<T>(before: &HandleTable<T>, after: &HandleTable<T>, i: int)
+    requires
+        before.inv(),
+        before.taken_at(i),
+        after.slots@ == before.slots@.update(i, after.slots@[i]),
+        after.taken_at(i),
+        !(after.slots@[i].object is Some && after.slots@[i].kept),
+        after.slots@[i].generation == before.slots@[i].generation,
+        after.free@ == before.free@,
+        after.limit == before.limit,
+        after.live == before.live,
+    ensures
+        after.inv(),
+{
+    lemma_count_update(before.slots@, i, after.slots@[i], before.slots@.len() as int);
+    assert forall|k: int| 0 <= k < after.free@.len() implies (#[trigger] after.free@[k] as int)
+        < after.slots@.len() && !taken(after.slots@[after.free@[k] as int]) by {
+        assert(!taken(before.slots@[before.free@[k] as int]));
+        assert(before.free@[k] as int != i);
+    }
+    assert forall|j: int| 0 <= j < after.slots@.len() && !taken(#[trigger] after.slots@[j])
+        && after.slots@[j].generation < LAST_GENERATION implies after.free@.contains(j as u32) by {
+        assert(j != i);
+        assert(before.slots@[j] == after.slots@[j]);
+    }
+}
+
+/// Two different handles that the table holds name different slots: a slot has one generation at a
+/// time.
+proof fn lemma_held_distinct_slots<T>(t: &HandleTable<T>, h1: u64, h2: u64)
+    requires
+        t.held(h1),
+        t.held(h2),
         h1 != h2,
     ensures
         slot_of(h1) != slot_of(h2),
@@ -426,18 +510,21 @@ impl<T> HandleTable<T> {
         // I2, E1.
         &&& forall|i: int|
             0 <= i < self.slots@.len() ==> 1 <= (#[trigger] self.slots@[i]).generation <= LAST_GENERATION
-        // I3.
-        &&& self.live == count_full(self.slots@, self.slots@.len() as int)
-        // I4, the free list: empty slots only, none twice, and every empty slot below the last
-        // generation on it.
+        // No slot is full and kept at once.
+        &&& forall|i: int|
+            0 <= i < self.slots@.len() ==> !((#[trigger] self.slots@[i]).object is Some && self.slots@[i].kept)
+        // I3: the full slots and the kept ones.
+        &&& self.live == count_taken(self.slots@, self.slots@.len() as int)
+        // I4, the free list: slots that no handle has, none twice, and every such slot below the
+        // last generation on it.
         &&& forall|k: int|
             0 <= k < self.free@.len() ==> (#[trigger] self.free@[k] as int) < self.slots@.len()
-                && self.slots@[self.free@[k] as int].entry is None
+                && !taken(self.slots@[self.free@[k] as int])
         &&& forall|k: int, l: int|
             #![trigger self.free@[k], self.free@[l]]
             0 <= k < l < self.free@.len() ==> self.free@[k] != self.free@[l]
         &&& forall|i: int|
-            0 <= i < self.slots@.len() && (#[trigger] self.slots@[i]).entry is None
+            0 <= i < self.slots@.len() && !taken(#[trigger] self.slots@[i])
                 && self.slots@[i].generation < LAST_GENERATION ==> self.free@.contains(i as u32)
     }
 
@@ -446,7 +533,7 @@ impl<T> HandleTable<T> {
         self.limit
     }
 
-    /// How many handles it holds.
+    /// How many handles it holds, those set aside among them.
     pub closed spec fn live_spec(&self) -> usize {
         self.live
     }
@@ -466,36 +553,59 @@ impl<T> HandleTable<T> {
         self.slots@[i].generation
     }
 
-    /// Slot `i`'s entry.
-    pub closed spec fn entry_at(&self, i: int) -> Option<(T, u32)> {
-        self.slots@[i].entry
-    }
-
     /// Slot `i` is on the free list.
     pub closed spec fn on_free_list(&self, i: int) -> bool {
         self.free@.contains(i as u32)
     }
 
-    /// Slot `i` is retired: empty, at the last generation, and off the free list, for good.
+    /// Slot `i` is retired: no handle has it, it is at the last generation, and it is off the free
+    /// list, for good.
     pub closed spec fn retired(&self, i: int) -> bool {
         &&& 0 <= i < self.slots@.len()
-        &&& self.slots@[i].entry is None
+        &&& !taken(self.slots@[i])
         &&& self.slots@[i].generation == LAST_GENERATION
         &&& !self.free@.contains(i as u32)
     }
 
-    /// `h` is valid: it names a full slot at that slot's generation.
-    pub closed spec fn valid(&self, h: Handle) -> bool {
+    /// The table holds `h`, set aside or not: `h` names a slot that is full or kept, at that slot's
+    /// generation.
+    pub closed spec fn held(&self, h: Handle) -> bool {
         match spec_split(h) {
             None => false,
-            Some((i, g)) => (i as int) < self.slots@.len() && self.slots@[i as int].entry is Some
+            Some((i, g)) => (i as int) < self.slots@.len() && taken(self.slots@[i as int])
                 && self.slots@[i as int].generation == g,
         }
     }
 
-    /// The entry a valid handle names.
+    /// `h` is valid: the table holds it, and its slot is full.
+    pub closed spec fn valid(&self, h: Handle) -> bool {
+        self.held(h) && self.slots@[slot_of(h)].object is Some
+    }
+
+    /// `h` is set aside (ADR-0005 K3 and K4 (3)): the table holds it, its slot is kept, and it names
+    /// nothing.
+    pub closed spec fn is_aside(&self, h: Handle) -> bool {
+        self.held(h) && self.slots@[slot_of(h)].kept
+    }
+
+    /// The object and the rights of a valid handle.
     pub closed spec fn entry_of(&self, h: Handle) -> (T, u32) {
-        self.slots@[slot_of(h)].entry->0
+        (self.slots@[slot_of(h)].object->0, self.slots@[slot_of(h)].rights)
+    }
+
+    /// The rights of a handle the table holds, set aside or not.
+    pub closed spec fn rights_of(&self, h: Handle) -> u32 {
+        self.slots@[slot_of(h)].rights
+    }
+
+    /// Slot `i` is there and full.
+    pub closed spec fn full_at(&self, i: int) -> bool {
+        0 <= i < self.slots@.len() && self.slots@[i].object is Some
+    }
+
+    /// Slot `i` is there, and full or kept.
+    pub closed spec fn taken_at(&self, i: int) -> bool {
+        0 <= i < self.slots@.len() && taken(self.slots@[i])
     }
 
     /// Nothing changes: the slots, the free list, the quota and the count.
@@ -506,8 +616,8 @@ impl<T> HandleTable<T> {
         &&& self.live == other.live
     }
 
-    /// Every slot of `other` but slot `i` is here with its generation and entry, and the quota is
-    /// as it was (P2: no step touches a slot it does not name).
+    /// Every slot of `other` but slot `i` is here as it was, and so is the quota (P2: no step touches
+    /// a slot it does not name).
     pub closed spec fn keeps_others(&self, other: &Self, i: int) -> bool {
         &&& self.slots@.len() >= other.slots@.len()
         &&& self.limit == other.limit
@@ -525,13 +635,13 @@ impl<T> HandleTable<T> {
         }) > MAX_HANDLES as int
     }
 
-    /// What `insert` did when it answered `h` (the specification's 3.5): the slot `h` names was
-    /// empty, at its own generation, or new at the end; it now holds the entry; nothing else
-    /// changed but the count.
+    /// What `insert` did when it answered `h` (the specification's 3.5): no handle had the slot that
+    /// `h` names, and it was at its own generation, or new at the end; it now holds the object and
+    /// the rights; nothing else changed but the count.
     pub closed spec fn inserted(&self, prev: &Self, h: Handle, object: T, rights: u32) -> bool {
         &&& self.valid(h)
         &&& self.entry_of(h) == (object, rights)
-        &&& (slot_of(h) >= prev.slots@.len() || prev.slots@[slot_of(h)].entry is None)
+        &&& (slot_of(h) >= prev.slots@.len() || !taken(prev.slots@[slot_of(h)]))
         &&& (slot_of(h) < prev.slots@.len() ==> self.slots@[slot_of(h)].generation
             == prev.slots@[slot_of(h)].generation)
         &&& self.live == prev.live + 1
@@ -539,13 +649,13 @@ impl<T> HandleTable<T> {
         &&& self.slots@.len() <= prev.slots@.len() + 1
     }
 
-    /// Slot `i` took 3.6's step from `prev` to here: it is empty, and its generation moved to
+    /// Slot `i` took 3.6's step from `prev` to here: no handle has it, and its generation moved to
     /// exactly the next and it is on the free list, or it is retired (P1: no handle to it at the
     /// generation it had is valid again).
     pub closed spec fn stepped(&self, prev: &Self, i: int) -> bool {
         &&& 0 <= i < prev.slots@.len()
         &&& i < self.slots@.len()
-        &&& self.slots@[i].entry is None
+        &&& !taken(self.slots@[i])
         &&& prev.slots@[i].generation < LAST_GENERATION ==> self.slots@[i].generation == prev.slots@[i].generation
             + 1 && self.free@.contains(i as u32)
         &&& prev.slots@[i].generation == LAST_GENERATION ==> self.retired(i)
@@ -557,24 +667,76 @@ impl<T> HandleTable<T> {
         &&& forall|k: int| 0 <= k < prev.free@.len() ==> #[trigger] self.free@[k] == prev.free@[k]
     }
 
-    /// What `remove` did to the slot `h` named (the specification's 3.6): it is empty, and its
-    /// generation moved to exactly the next and it went on the free list, or it is retired; nothing
-    /// else changed but the count. So `h` is never valid again.
-    pub closed spec fn removed(&self, prev: &Self, h: Handle) -> bool {
-        let i = slot_of(h);
+    /// Every slot but slot `i` is as it was, no slot has come or gone, and the free list, the quota
+    /// and the count are as they were.
+    pub closed spec fn changed_slot(&self, prev: &Self, i: int) -> bool {
+        &&& self.slots@.len() == prev.slots@.len()
+        &&& self.keeps_others(prev, i)
+        &&& self.free@ == prev.free@
+        &&& self.live == prev.live
+    }
+
+    /// Every slot that none of the first `n` handles of `list` names is as it was, no slot has come
+    /// or gone, and the free list, the quota and the count are as they were.
+    pub closed spec fn changed_slots(&self, prev: &Self, list: Seq<Handle>, n: int) -> bool {
+        &&& self.slots@.len() == prev.slots@.len()
+        &&& self.free@ == prev.free@
+        &&& self.limit == prev.limit
+        &&& self.live == prev.live
+        &&& forall|j: int|
+            0 <= j < prev.slots@.len() && !names_slot(list, n, j) ==> #[trigger] self.slots@[j] == prev.slots@[j]
+    }
+
+    /// What `keep` did when it succeeded (ADR-0005 K3): `h`, which was valid, is set aside with the
+    /// rights it had, and nothing else changed.
+    pub closed spec fn kept_for(&self, prev: &Self, h: Handle) -> bool {
+        &&& prev.valid(h)
+        &&& self.is_aside(h)
+        &&& self.rights_of(h) == prev.rights_of(h)
+        &&& self.changed_slot(prev, slot_of(h))
+    }
+
+    /// What `put_back` did when it succeeded (ADR-0005 K4 (3)): `h`, which was set aside, is valid
+    /// with `object` and the rights it had (P2: none has come), and nothing else changed.
+    pub closed spec fn gave_back(&self, prev: &Self, h: Handle, object: T) -> bool {
+        &&& self.valid(h)
+        &&& self.entry_of(h) == (object, prev.rights_of(h))
+        &&& self.changed_slot(prev, slot_of(h))
+    }
+
+    /// What `take_rights` did when it succeeded (P2; ADR-0005 K4 (5)): `h` is valid still and names
+    /// the object it named, exactly the rights `away` are gone from it, and nothing else changed.
+    pub closed spec fn took_rights(&self, prev: &Self, h: Handle, away: u32) -> bool {
+        &&& self.valid(h)
+        &&& self.entry_of(h).0 == prev.entry_of(h).0
+        &&& self.entry_of(h).1 == prev.entry_of(h).1 & !away
+        &&& self.entry_of(h).1 & !prev.entry_of(h).1 == 0
+        &&& self.changed_slot(prev, slot_of(h))
+    }
+
+    /// What `empty` did to slot `i`, which was full or kept (the specification's 3.6): no handle has
+    /// it, and its generation moved to exactly the next and it went on the free list, or it is
+    /// retired; nothing else changed but the count.
+    pub closed spec fn emptied(&self, prev: &Self, i: int) -> bool {
         &&& 0 <= i < prev.slots@.len()
         &&& self.slots@.len() == prev.slots@.len()
-        &&& self.slots@[i].entry is None
+        &&& !taken(self.slots@[i])
         &&& prev.slots@[i].generation < LAST_GENERATION ==> self.slots@[i].generation == prev.slots@[i].generation
             + 1 && self.free@.contains(i as u32)
         &&& prev.slots@[i].generation == LAST_GENERATION ==> self.retired(i)
         &&& self.live + 1 == prev.live
         &&& self.keeps_others(prev, i)
-        &&& !self.valid(h)
         &&& self.stepped(prev, i)
         &&& self.free_grows(prev)
         &&& self.free@.len() <= prev.free@.len() + 1
         &&& self.free@.len() == prev.free@.len() + 1 ==> self.free@.last() == i as u32
+    }
+
+    /// What `remove` and `remove_aside` did to the slot `h` named: it was emptied, so the table never
+    /// holds `h` again.
+    pub closed spec fn removed(&self, prev: &Self, h: Handle) -> bool {
+        &&& self.emptied(prev, slot_of(h))
+        &&& !self.held(h)
     }
 
     /// An empty table that holds at most `limit` handles (the process's quota, P11).
@@ -708,12 +870,14 @@ impl<T> HandleTable<T> {
                 }
                 self.slots.push(Slot {
                     generation: 1,
-                    entry: None,
+                    object: None,
+                    rights: 0,
+                    kept: false,
                 });
                 proof {
                     lemma_count_prefix(before.slots@, self.slots@, before.slots@.len() as int);
-                    // The new slot is empty, so the count is the old one.
-                    assert(count_full(self.slots@, self.slots@.len() as int) == count_full(
+                    // No handle has the new slot, so the count is the old one.
+                    assert(count_taken(self.slots@, self.slots@.len() as int) == count_taken(
                         self.slots@,
                         before.slots@.len() as int,
                     ));
@@ -722,16 +886,22 @@ impl<T> HandleTable<T> {
             },
         };
         proof {
-            // The slot taken is empty, below the end, and named by nothing left on the free list.
+            // No handle has the slot, it is below the end, and nothing left on the free list names it.
             if before.free@.len() > 0 {
                 assert(before.free@[before.free@.len() - 1] == index as u32);
                 assert(self.free@ == before.free@.drop_last());
             }
             assert(index < self.slots@.len());
-            assert(self.slots@[index as int].entry is None);
+            assert(!taken(self.slots@[index as int]));
         }
         let ghost mid = *self;
-        let ghost filled = Slot { generation: mid.slots@[index as int].generation, entry: Some((object, rights)) };
+        let ghost filled = Slot {
+            generation: mid.slots@[index as int].generation,
+            object: Some(object),
+            rights,
+            // Not kept, since no handle has the slot.
+            kept: mid.slots@[index as int].kept,
+        };
         proof {
             // The table once the slot is filled, proved before the slot is borrowed (no proof may
             // read the slots while `get_mut`'s borrow lives): its count, its free list, and the
@@ -740,13 +910,13 @@ impl<T> HandleTable<T> {
             lemma_count_update(mid.slots@, index as int, filled, mid.slots@.len() as int);
             lemma_count_bound(after, after.len() as int);
             assert forall|k: int| 0 <= k < mid.free@.len() implies (#[trigger] mid.free@[k] as int) < after.len()
-                && after[mid.free@[k] as int].entry is None by {
+                && !taken(after[mid.free@[k] as int]) by {
                 if before.free@.len() > 0 {
                     assert(mid.free@[k] == before.free@[k]);
                     assert(before.free@[k] != before.free@[before.free@.len() - 1]);
                 }
             }
-            assert forall|i: int| 0 <= i < after.len() && (#[trigger] after[i]).entry is None
+            assert forall|i: int| 0 <= i < after.len() && !taken(#[trigger] after[i])
                 && after[i].generation < LAST_GENERATION implies mid.free@.contains(i as u32) by {
                 assert(i != index as int);
                 assert(i < before.slots@.len());
@@ -764,9 +934,164 @@ impl<T> HandleTable<T> {
         let Some(slot) = self.slots.get_mut(index) else {
             return Err((Error::Limit, object));
         };
-        slot.entry = Some((object, rights));
+        slot.object = Some(object);
+        slot.rights = rights;
         self.live += 1;
         Ok(join(index, slot.generation))
+    }
+
+    /// Frees the slot `index`, which is full or kept: returns its object, if it is full, and moves
+    /// the slot to its next generation, so that its handle names nothing again.
+    fn empty(&mut self, index: usize) -> (r: Option<T>)
+        requires
+            self.inv(),
+            self.taken_at(index as int),
+        ensures
+            final(self).inv(),
+            final(self).emptied(old(self), index as int),
+            r == old(self).slots@[index as int].object,
+    {
+        let ghost before = *self;
+        proof {
+            lemma_constants();
+            // A handle has the slot, so the count is at least 1.
+            lemma_count_pos(before.slots@, index as int, before.slots@.len() as int);
+        }
+        let slot = self.slots.get_mut(index)?;
+        let object = slot.object.take();
+        slot.kept = false;
+        // A slot whose generations are used up is retired: reusing it would let a stale
+        // handle name a later object, which P1 rules out.
+        if slot.generation < LAST_GENERATION {
+            slot.generation += 1;
+            proof {
+                assert forall|k: int| 0 <= k < self.free@.len() implies self.free@[k] != index as u32 by {
+                    assert(taken(before.slots@[index as int]));
+                }
+            }
+            // Never grows: `insert` made room for every slot.
+            self.free.push(index as u32);
+        }
+        self.live -= 1;
+        proof {
+            if before.slots@[index as int].generation < LAST_GENERATION {
+                assert(self.free@[self.free@.len() - 1] == index as u32);
+                assert(self.free@.contains(index as u32));
+            }
+            lemma_count_update(before.slots@, index as int, self.slots@[index as int], before.slots@.len() as int);
+            assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
+            assert(!taken(self.slots@[index as int]));
+            assert forall|k: int| 0 <= k < self.free@.len() implies (#[trigger] self.free@[k] as int)
+                < self.slots@.len() && !taken(self.slots@[self.free@[k] as int]) by {
+                if k < before.free@.len() {
+                    assert(self.free@[k] == before.free@[k]);
+                }
+            }
+            assert forall|k: int, l: int|
+                #![trigger self.free@[k], self.free@[l]]
+                0 <= k < l < self.free@.len() implies self.free@[k] != self.free@[l] by {
+                if l < before.free@.len() {
+                    assert(self.free@[k] == before.free@[k]);
+                    assert(self.free@[l] == before.free@[l]);
+                } else {
+                    assert(self.free@[k] == before.free@[k]);
+                    assert(taken(before.slots@[index as int]));
+                }
+            }
+            assert forall|i: int| 0 <= i < self.slots@.len() && !taken(#[trigger] self.slots@[i])
+                && self.slots@[i].generation < LAST_GENERATION implies self.free@.contains(i as u32) by {
+                if i != index as int {
+                    assert(before.slots@[i] == self.slots@[i]);
+                    assert(before.free@.contains(i as u32));
+                    let k = choose|k: int| 0 <= k < before.free@.len() && before.free@[k] == i as u32;
+                    assert(self.free@[k] == i as u32);
+                } else {
+                    assert(self.free@[self.free@.len() - 1] == index as u32);
+                }
+            }
+        }
+        object
+    }
+
+    /// The index of the slot kept for `handle`, if one is. The mark is asked by name: a free slot
+    /// has no object either, and its next handle is one that a program can work out.
+    fn kept(&self, handle: Handle) -> (r: Option<usize>)
+        requires
+            self.inv(),
+        ensures
+            r is Some <==> self.is_aside(handle),
+            r is Some ==> r->0 as int == slot_of(handle) && self.taken_at(r->0 as int),
+    {
+        proof {
+            lemma_split_bits(handle);
+        }
+        let (index, generation) = split(handle)?;
+        // As in `get`: the index stays in the table on a wrongly guessed path too (ADR-0017 Z9).
+        let index = nospec::index(index, self.slots.len())?;
+        let slot = self.slots.get(index)?;
+        if slot.kept && slot.generation == generation {
+            Some(index)
+        } else {
+            None
+        }
+    }
+
+    /// Gives `object` back to `handle`, which is set aside: it names the object again, with the
+    /// rights it had. For a start that failed. The object is the one that
+    /// [`set_aside`](Self::set_aside) handed out for this handle: the table cannot tell. Allocates
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// The object itself, if no slot is kept for `handle`, and the table is as it was: for the
+    /// caller to drop outside the table's lock. A process that ended meanwhile has no slots.
+    pub fn put_back(&mut self, handle: Handle, object: T) -> (r: Result<(), T>)
+        requires
+            self.inv(),
+        ensures
+            final(self).inv(),
+            r is Ok <==> old(self).is_aside(handle),
+            r is Err ==> final(self).same_as(old(self)) && r->Err_0 == object,
+            r is Ok ==> final(self).gave_back(old(self), handle, object),
+    {
+        let ghost before = *self;
+        proof {
+            lemma_split_bits(handle);
+        }
+        let Some(index) = self.kept(handle) else {
+            return Err(object);
+        };
+        let Some(slot) = self.slots.get_mut(index) else {
+            return Err(object);
+        };
+        slot.object = Some(object);
+        slot.kept = false;
+        proof {
+            assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
+            lemma_changed_in_place(&before, self, index as int);
+        }
+        Ok(())
+    }
+
+    /// Frees the slot kept for `handle`, if one is, and returns whether one was. For a start that
+    /// succeeded: the object is the child's. Allocates nothing, so it cannot fail.
+    pub fn remove_aside(&mut self, handle: Handle) -> (r: bool)
+        requires
+            self.inv(),
+        ensures
+            final(self).inv(),
+            r <==> old(self).is_aside(handle),
+            !r ==> final(self).same_as(old(self)),
+            r ==> final(self).removed(old(self), handle),
+    {
+        proof {
+            lemma_split_bits(handle);
+        }
+        let Some(index) = self.kept(handle) else {
+            return false;
+        };
+        self.empty(index);
+        true
     }
 }
 
@@ -805,7 +1130,7 @@ impl<T: Typed> HandleTable<T> {
         &&& forall|k: int| 0 <= k < list.len() ==> !#[trigger] prev.bad_at(list, need, k)
         &&& entries.len() == list.len()
         &&& forall|k: int| 0 <= k < list.len() ==> #[trigger] entries[k] == prev.entry_of(list[k])
-        &&& forall|k: int| 0 <= k < list.len() ==> !self.valid(#[trigger] list[k])
+        &&& forall|k: int| 0 <= k < list.len() ==> !self.held(#[trigger] list[k])
         &&& forall|k: int| 0 <= k < list.len() ==> #[trigger] self.stepped(prev, slot_of(list[k]))
         &&& self.live + list.len() == prev.live
         &&& self.slots@.len() == prev.slots@.len()
@@ -831,12 +1156,12 @@ impl<T: Typed> HandleTable<T> {
         // too (ADR-0017 Z9).
         let index = nospec::index(index, self.slots.len()).ok_or(Error::BadHandle)?;
         let slot = self.slots.get(index).ok_or(Error::BadHandle)?;
-        match &slot.entry {
-            Some((object, r)) if slot.generation == generation => {
+        match &slot.object {
+            Some(object) if slot.generation == generation => {
                 if need.object != 0 && object.object_type() != need.object {
                     Err(Error::WrongType)
-                } else if r & need.rights == need.rights {
-                    Ok((object, *r))
+                } else if slot.rights & need.rights == need.rights {
+                    Ok((object, slot.rights))
                 } else {
                     Err(Error::AccessDenied)
                 }
@@ -856,69 +1181,63 @@ impl<T: Typed> HandleTable<T> {
                 && final(self).removed(old(self), handle),
     {
         proof {
-            lemma_constants();
             lemma_split_bits(handle);
         }
-        self.get(handle, need)?;
-        let ghost before = *self;
+        let (index, rights) = self.named(handle, need)?;
+        let object = self.empty(index).ok_or(Error::BadHandle)?;
+        Ok((object, rights))
+    }
+
+    /// The index of the full slot that `handle` names, which must meet `need`, and the handle's
+    /// rights: for the methods that change the slot.
+    fn named(&self, handle: Handle, need: Need) -> (r: Result<(usize, u32), Error>)
+        requires
+            self.inv(),
+        ensures
+            r is Err ==> self.get_error(handle, need) == Some(r->Err_0),
+            r is Ok ==> self.get_error(handle, need) is None && r->Ok_0.0 as int == slot_of(handle) && self.full_at(
+                r->Ok_0.0 as int,
+            ) && r->Ok_0.1 == self.rights_of(handle),
+    {
         proof {
-            // The slot the handle names is full, so the count is at least 1.
-            lemma_count_pos(before.slots@, slot_of(handle), before.slots@.len() as int);
+            lemma_split_bits(handle);
         }
+        let (_, rights) = self.get(handle, need)?;
         let (index, _) = split(handle).ok_or(Error::BadHandle)?;
         let index = nospec::index(index, self.slots.len()).ok_or(Error::BadHandle)?;
-        let slot = self.slots.get_mut(index).ok_or(Error::BadHandle)?;
-        let entry = slot.entry.take().ok_or(Error::BadHandle)?;
-        // A slot whose generations are used up is retired: reusing it would let a stale
-        // handle name a later object, which P1 rules out.
-        if slot.generation < LAST_GENERATION {
-            slot.generation += 1;
-            proof {
-                assert forall|k: int| 0 <= k < self.free@.len() implies self.free@[k] != index as u32 by {
-                    assert(before.slots@[index as int].entry is Some);
-                }
-            }
-            // Never grows: `insert` made room for every slot.
-            self.free.push(index as u32);
-        }
-        self.live -= 1;
+        Ok((index, rights))
+    }
+
+    /// Takes the rights `away` from `handle`, which must meet `need`, where it stands: its value
+    /// and its object stay. The creator's handle to a process loses `write` this way once the
+    /// process has started (ADR-0005 K4 (5)).
+    pub fn take_rights(&mut self, handle: Handle, need: Need, away: u32) -> (r: Result<(), Error>)
+        requires
+            self.inv(),
+        ensures
+            final(self).inv(),
+            r is Err ==> old(self).get_error(handle, need) == Some(r->Err_0) && final(self).same_as(old(self)),
+            r is Ok ==> old(self).get_error(handle, need) is None && final(self).took_rights(
+                old(self),
+                handle,
+                away,
+            ),
+    {
+        let ghost before = *self;
         proof {
-            if before.slots@[index as int].generation < LAST_GENERATION {
-                assert(self.free@[self.free@.len() - 1] == index as u32);
-                assert(self.free@.contains(index as u32));
-            }
-            lemma_count_update(before.slots@, index as int, self.slots@[index as int], before.slots@.len() as int);
-            assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
-            assert forall|k: int| 0 <= k < self.free@.len() implies (#[trigger] self.free@[k] as int)
-                < self.slots@.len() && self.slots@[self.free@[k] as int].entry is None by {
-                if k < before.free@.len() {
-                    assert(self.free@[k] == before.free@[k]);
-                }
-            }
-            assert forall|k: int, l: int|
-                #![trigger self.free@[k], self.free@[l]]
-                0 <= k < l < self.free@.len() implies self.free@[k] != self.free@[l] by {
-                if l < before.free@.len() {
-                    assert(self.free@[k] == before.free@[k]);
-                    assert(self.free@[l] == before.free@[l]);
-                } else {
-                    assert(self.free@[k] == before.free@[k]);
-                    assert(before.slots@[index as int].entry is Some);
-                }
-            }
-            assert forall|i: int| 0 <= i < self.slots@.len() && (#[trigger] self.slots@[i]).entry is None
-                && self.slots@[i].generation < LAST_GENERATION implies self.free@.contains(i as u32) by {
-                if i != index as int {
-                    assert(before.slots@[i] == self.slots@[i]);
-                    assert(before.free@.contains(i as u32));
-                    let k = choose|k: int| 0 <= k < before.free@.len() && before.free@[k] == i as u32;
-                    assert(self.free@[k] == i as u32);
-                } else {
-                    assert(self.free@[self.free@.len() - 1] == index as u32);
-                }
-            }
+            lemma_split_bits(handle);
         }
-        Ok(entry)
+        let (index, rights) = self.named(handle, need)?;
+        let Some(slot) = self.slots.get_mut(index) else {
+            return Err(Error::BadHandle);
+        };
+        slot.rights = rights & !away;
+        proof {
+            lemma_away(rights, away);
+            assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
+            lemma_changed_in_place(&before, self, index as int);
+        }
+        Ok(())
     }
 
     /// Whether every handle in `list` is valid, distinct and meets `need`. Changes nothing: a
@@ -1007,7 +1326,7 @@ impl<T: Typed> HandleTable<T> {
                 forall|k: int| 0 <= k < list@.len() ==> !#[trigger] before.bad_at(list@, need, k),
                 taken@.len() == i,
                 forall|k: int| 0 <= k < i ==> #[trigger] taken@[k] == before.entry_of(list@[k]),
-                forall|k: int| 0 <= k < i ==> !self.valid(#[trigger] list@[k]),
+                forall|k: int| 0 <= k < i ==> !self.held(#[trigger] list@[k]),
                 forall|k: int| 0 <= k < i ==> #[trigger] self.stepped(&before, slot_of(list@[k])),
                 forall|k: int|
                     i <= k < list@.len() ==> self.valid(#[trigger] list@[k]) && self.entry_of(list@[k])
@@ -1035,11 +1354,11 @@ impl<T: Typed> HandleTable<T> {
                     lemma_split_bits(list@[k]);
                     assert(!before.bad_at(list@, need, i as int));
                     assert(list@[k] != handle);
-                    lemma_valid_distinct_slots(&prior, list@[k], handle);
+                    lemma_held_distinct_slots(&prior, list@[k], handle);
                 }
-                assert forall|k: int| 0 <= k <= i implies !self.valid(#[trigger] list@[k]) by {
+                assert forall|k: int| 0 <= k <= i implies !self.held(#[trigger] list@[k]) by {
                     if k < i && slot_of(list@[k]) != slot_of(handle) {
-                        assert(!prior.valid(list@[k]));
+                        assert(!prior.held(list@[k]));
                     }
                 }
                 assert forall|k: int| 0 <= k <= i implies #[trigger] self.stepped(&before, slot_of(list@[k])) by {
@@ -1047,7 +1366,7 @@ impl<T: Typed> HandleTable<T> {
                         // An earlier slot: another slot than this one, which the remove left alone.
                         assert(!before.bad_at(list@, need, k));
                         assert(list@[k] != handle);
-                        lemma_valid_distinct_slots(&before, list@[k], handle);
+                        lemma_held_distinct_slots(&before, list@[k], handle);
                         lemma_split_bits(list@[k]);
                         assert(prior.stepped(&before, slot_of(list@[k])));
                         lemma_stepped_kept(&prior, self, &before, slot_of(list@[k]), slot_of(handle));
@@ -1059,6 +1378,133 @@ impl<T: Typed> HandleTable<T> {
             }
         }
         Ok(taken)
+    }
+
+    /// What `set_aside` did when it answered `given` (ADR-0005 K3): every handle passed, each is set
+    /// aside with the rights it had, `given` holds each one's object and rights in the list's order,
+    /// and nothing else changed.
+    pub closed spec fn put_aside(&self, prev: &Self, list: Seq<Handle>, need: Need, given: Seq<(T, u32)>) -> bool {
+        &&& forall|k: int| 0 <= k < list.len() ==> !#[trigger] prev.bad_at(list, need, k)
+        &&& given.len() == list.len()
+        &&& forall|k: int| 0 <= k < list.len() ==> #[trigger] given[k] == prev.entry_of(list[k])
+        &&& forall|k: int|
+            0 <= k < list.len() ==> self.is_aside(#[trigger] list[k]) && self.rights_of(list[k]) == prev.rights_of(
+                list[k],
+            )
+        &&& self.changed_slots(prev, list, list.len() as int)
+    }
+
+    /// Sets `handle` aside, which must meet `need`: takes its object out, with a copy of its
+    /// rights, and keeps its slot.
+    fn keep(&mut self, handle: Handle, need: Need) -> (r: Result<(T, u32), Error>)
+        requires
+            self.inv(),
+        ensures
+            final(self).inv(),
+            r is Err ==> old(self).get_error(handle, need) == Some(r->Err_0) && final(self).same_as(old(self)),
+            r is Ok ==> old(self).get_error(handle, need) is None && r->Ok_0 == old(self).entry_of(handle)
+                && final(self).kept_for(old(self), handle),
+    {
+        let ghost before = *self;
+        proof {
+            lemma_split_bits(handle);
+        }
+        let (index, rights) = self.named(handle, need)?;
+        let Some(slot) = self.slots.get_mut(index) else {
+            return Err(Error::BadHandle);
+        };
+        let object = slot.object.take().ok_or(Error::BadHandle)?;
+        slot.kept = true;
+        proof {
+            assert(self.slots@ == before.slots@.update(index as int, self.slots@[index as int]));
+            lemma_changed_in_place(&before, self, index as int);
+        }
+        Ok((object, rights))
+    }
+
+    /// Sets every handle in `list` aside, or none of them, and hands out each one's object with a
+    /// copy of its rights, in the list's order: what a start puts in the child's table (ADR-0005
+    /// K3). Each handle must be valid and distinct and meet `need`.
+    ///
+    /// A handle set aside names nothing: every lookup returns [`Error::BadHandle`], whichever
+    /// thread asks. It still counts toward the quota, and its slot is kept with its rights, so
+    /// [`put_back`](Self::put_back) and [`remove_aside`](Self::remove_aside) find it: one of the
+    /// two ends it, as the start failed or succeeded.
+    #[verifier::loop_isolation(false)]
+    pub fn set_aside(&mut self, list: &[Handle], need: Need) -> (r: Result<Vec<(T, u32)>, Error>)
+        requires
+            self.inv(),
+        ensures
+            final(self).inv(),
+            r is Err ==> final(self).same_as(old(self)),
+            r is Err && r->Err_0 != Error::NoMemory ==> exists|k: int|
+                0 <= k < list@.len() && #[trigger] old(self).bad_at(list@, need, k),
+            r is Ok ==> final(self).put_aside(old(self), list@, need, r->Ok_0@),
+    {
+        self.check_all(list, need)?;
+        let mut given = Vec::new();
+        if given.try_reserve_exact(list.len()).is_err() {
+            return Err(Error::NoMemory);
+        }
+        let ghost before = *self;
+        proof {
+            assert forall|k: int| 0 <= k < list@.len() implies before.valid(#[trigger] list@[k]) by {
+                assert(!before.bad_at(list@, need, k));
+            }
+        }
+        for i in 0..list.len()
+            invariant
+                self.inv(),
+                forall|k: int| 0 <= k < list@.len() ==> !#[trigger] before.bad_at(list@, need, k),
+                self.changed_slots(&before, list@, i as int),
+                given@.len() == i,
+                forall|k: int| 0 <= k < i ==> #[trigger] given@[k] == before.entry_of(list@[k]),
+                forall|k: int|
+                    0 <= k < i ==> self.is_aside(#[trigger] list@[k]) && self.rights_of(list@[k]) == before.rights_of(
+                        list@[k],
+                    ),
+                forall|k: int|
+                    i <= k < list@.len() ==> self.valid(#[trigger] list@[k]) && self.entry_of(list@[k])
+                        == before.entry_of(list@[k]),
+        {
+            let Some(&handle) = list.get(i) else {
+                break;
+            };
+            let ghost prior = *self;
+            proof {
+                lemma_split_bits(handle);
+                assert(!before.bad_at(list@, need, i as int));
+                // So `keep` does not refuse: with some handles set aside already, none is refused.
+                assert(prior.get_error(handle, need) == before.get_error(handle, need));
+            }
+            // `check_all` found each handle good, and no two alike, so this refuses none.
+            given.push(self.keep(handle, need)?);
+            proof {
+                assert forall|k: int| 0 <= k <= i implies self.is_aside(#[trigger] list@[k])
+                    && self.rights_of(list@[k]) == before.rights_of(list@[k]) by {
+                    if k < i {
+                        assert(!before.bad_at(list@, need, k));
+                        assert(list@[k] != handle);
+                        lemma_split_bits(list@[k]);
+                        lemma_held_distinct_slots(&prior, list@[k], handle);
+                    }
+                }
+                assert forall|k: int| i < k < list@.len() implies self.valid(#[trigger] list@[k])
+                    && self.entry_of(list@[k]) == before.entry_of(list@[k]) by {
+                    assert(!before.bad_at(list@, need, i as int));
+                    assert(list@[k] != handle);
+                    lemma_split_bits(list@[k]);
+                    lemma_held_distinct_slots(&prior, list@[k], handle);
+                }
+                assert forall|j: int|
+                    0 <= j < before.slots@.len() && !names_slot(list@, i + 1, j) implies #[trigger] self.slots@[j]
+                    == before.slots@[j] by {
+                    lemma_other_slot(list@, i as int, j);
+                    assert(prior.slots@[j] == before.slots@[j]);
+                }
+            }
+        }
+        Ok(given)
     }
 }
 

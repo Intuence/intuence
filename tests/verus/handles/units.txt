@@ -5,20 +5,32 @@
 # Read from control run 50034602411 (Verus 0.2026.12.13.c2ee748): the 40 units its account names,
 # and the copy's 8 bit-vector queries, 48 in all. A `by (compute)` assertion is no unit, and no
 # loop is (each is a `for` over a range); nor is the closed list's `nospec::index`.
+#
+# TASKS item 246 adds 12, 60 in all: eight methods, three lemmas and the query of one of them; and
+# `lemma_valid_distinct_slots` is `lemma_held_distinct_slots` now, and `count_full` `count_taken`.
+# These are read from the copy's text, until a run names them: [RUN].
 
 # An exec function, a derived method among them: Verus proves it meets its specification, with no overflow and no failed assertion.
 exec HandleTable::check_all
 exec HandleTable::duplicate
+exec HandleTable::empty
 exec HandleTable::ensure_free_room
 exec HandleTable::free_slots
 exec HandleTable::get
 exec HandleTable::insert
 exec HandleTable::is_empty
+exec HandleTable::keep
+exec HandleTable::kept
 exec HandleTable::len
+exec HandleTable::named
 exec HandleTable::new
+exec HandleTable::put_back
 exec HandleTable::remove
+exec HandleTable::remove_aside
 exec HandleTable::reserve
+exec HandleTable::set_aside
 exec HandleTable::take_all
+exec HandleTable::take_rights
 exec Need::assert_fields_are_eq
 exec Need::clone
 exec Need::eq
@@ -31,18 +43,21 @@ exec join
 exec split
 
 # A proof function, a lemma: Verus proves its ensures from its requires.
+proof lemma_away
+proof lemma_changed_in_place
 proof lemma_constants
 proof lemma_count_bound
 proof lemma_count_pos
 proof lemma_count_prefix
 proof lemma_count_update
+proof lemma_held_distinct_slots
 proof lemma_join_spec
 proof lemma_join_split
+proof lemma_other_slot
 proof lemma_same_split
 proof lemma_split_bits
 proof lemma_split_join
 proof lemma_stepped_kept
-proof lemma_valid_distinct_slots
 
 # A const: Verus checks its value against its type.
 const GENERATION_BITS
@@ -52,7 +67,7 @@ const SLOT_BITS
 const impl&%7::NOTHING
 
 # A spec function with a `decreases`: Verus proves that its recursion ends.
-spec count_full
+spec count_taken
 
 # A query of its own inside a function's body, which Verus's account does not name: an
 # `assert … by (bit_vector)`, by its function and its place there, counted from 1.
@@ -63,4 +78,5 @@ query lemma_join_split 1
 query lemma_join_split 2
 query lemma_join_split 3
 query lemma_split_join 1
+query lemma_away 1
 query duplicate 1

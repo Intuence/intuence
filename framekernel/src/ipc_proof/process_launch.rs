@@ -16,11 +16,14 @@
 //!   aside, filled the child's table and mapped its record by then. After them each handle still names
 //!   its own channel, with its binding still armed; the child's space is still its creator's to change;
 //!   and the money for the record's page is still the child's, so the purse can't pay for a second one.
+//! - **Registers that no thread starts with** ([`WRONG`]), while the queue is full: each such start is
+//!   refused for its register. If nobody looked at it, the start would come to the queue and be refused
+//!   there, with another answer.
 //! - **The same start with room in the queue:** the child's first instruction is `system.core`'s stub of
 //!   `thread_exit`, so its exit code is what it was started with in RDI: where its record is. That is the
 //!   place that the first refused start drew. The kernel reads the record there. The creator has lost
 //!   the handles that it gave, the binding made through one of them is cancelled, and its handle to the
-//!   child can wait and nothing else.
+//!   child can wait and nothing else: it can't map into the child, unmap or protect there, or start it.
 //! - **What can't be started:** a process that runs, one that has ended, and the caller itself.
 //!
 //! **What this doesn't show.** The child only ends, so nothing shows which of its handles names which
@@ -35,6 +38,7 @@
 
 use alloc::vec::Vec;
 use core::cell::Cell;
+use core::convert::Infallible;
 use core::fmt::Write;
 use core::ops::Range;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -44,13 +48,16 @@ use intuence_abi::{
     Error, Handle, OK, ObjectType, packet_kind, port_packet, process_limits, rights, signals,
     start, start_request, syscall as sys,
 };
+use intuence_frame::objref::ObjectRef;
 use intuence_frame::proof_programs::{self, DATA, SCRIPT, STACK};
+use intuence_frame::sync::stage;
+use intuence_frame::usercopy::USER_END;
 use intuence_frame::userspace::UserSpace;
 
 use super::events_ports::{bind, port_create, take};
 use super::memory_objects::{
     FIXED, OBJECT_1, PLENTY, Program, READ, READ_WRITE, create_object, limits, map_object,
-    map_pages, object_pages, out, protect_mapping, request_at, unmap_mapping,
+    map_pages, object_pages, out, protect_mapping, request_at, told, unmap_mapping,
 };
 use super::ready::{Ready, kernel_channel, tell};
 use super::{
@@ -63,8 +70,8 @@ use crate::cpu::{CpuIndex, without_interrupts};
 use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::launch::by_a_program;
-use crate::mapping::{PAGE, PLACEMENT_TRIES};
-use crate::memory_object::process_of;
+use crate::mapping::{Allow, PAGE, PLACEMENT_TRIES, Request};
+use crate::memory_object::{self, process_of};
 use crate::process::{self, Ending, Launches, Limits, MemoryLimits, ObjectLimits, Process};
 use crate::runqueue::CAPACITY;
 use crate::start_request::paid_ahead;
@@ -130,6 +137,38 @@ const _: () = assert!(
         && PACKET + port_packet::SIZE as u64 <= ASKED_NARROW
         && ASKED_NARROW + process_limits::SIZE as u64 <= DATA + 0x2000
 );
+
+/// An address that no processor takes: the bits above its 48th are not copies of that one.
+const NON_CANONICAL: u64 = 0x0000_8000_0000_0000;
+
+/// Starts with one wrong register each, which is where in the request, with the value and the answer.
+/// First an entry point, then a stack pointer that isn't aligned and one behind the program's addresses,
+/// then a thread pointer. The last one is a good thread pointer, and this version takes none.
+const WRONG: [(usize, u64, Error); 5] = [
+    (start_request::ENTRY_AT, NON_CANONICAL, Error::InvalidArgs),
+    (
+        start_request::STACK_AT,
+        CHILD_STACK + PAGE - 8,
+        Error::InvalidArgs,
+    ),
+    (start_request::STACK_AT, USER_END, Error::InvalidArgs),
+    (
+        start_request::THREAD_POINTER_AT,
+        NON_CANONICAL,
+        Error::InvalidArgs,
+    ),
+    (
+        start_request::THREAD_POINTER_AT,
+        CHILD_STACK,
+        Error::NotSupported,
+    ),
+];
+
+/// Where the launcher keeps the `k`th of them: behind its map requests.
+const fn wrong_at(k: usize) -> u64 {
+    request_at(INTO_OWN + 1) + (k * start_request::SIZE as usize) as u64
+}
+const _: () = assert!(wrong_at(WRONG.len()) <= out(0));
 
 /// The launcher's handles, by slot. Slot 0 is its handle to itself.
 const ITSELF: u64 = 0;
@@ -371,6 +410,8 @@ struct Parts {
     made: Range<usize>,
     /// The starts refused while something else reaches the stack's object, up to its next wait.
     shared: Range<usize>,
+    /// The starts with a wrong register, while the queue is full.
+    registers: Range<usize>,
     /// The starts refused by the full queue.
     refused: Range<usize>,
     /// What those left as it was, up to its last wait.
@@ -394,17 +435,15 @@ fn process_create(asked: u64, slot: u64, core: u64, want: i64) -> Step {
 
 /// A start of `process` with the two handles at [`GIVEN`].
 fn process_start(process: Arg, want: i64) -> Step {
+    start_as(ASKED_START, process, want)
+}
+
+/// As [`process_start`], by the request at `asked`.
+fn start_as(asked: u64, process: Arg, want: i64) -> Step {
     step(
         "",
         sys::PROCESS_START,
-        &[
-            process,
-            Imm(ASKED_START),
-            Imm(GIVEN),
-            Imm(2),
-            Imm(GRANTS),
-            Imm(2),
-        ],
+        &[process, Imm(asked), Imm(GIVEN), Imm(2), Imm(GRANTS), Imm(2)],
         want,
     )
 }
@@ -431,6 +470,11 @@ fn outfit(bound: Limits, how: Launches, handles: usize) -> Option<Program> {
     let narrow = handles.checked_sub(1)?;
     image.write(ASKED_NARROW, &asked_limits(narrow))?;
     image.write(ASKED_START, &asked_start())?;
+    for (k, (register, value, _)) in WRONG.into_iter().enumerate() {
+        let mut wrong = asked_start();
+        put(&mut wrong, register, &value.to_le_bytes());
+        image.write(wrong_at(k), &wrong)?;
+    }
     image.write(GRANTS, &start::role::BOOTSTRAP.to_le_bytes())?;
     image.write(GRANTS + 4, &start::role::DIRECTORY.to_le_bytes())?;
     Some(program)
@@ -499,10 +543,14 @@ fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
 
     // The queue is full.
     let from = s.reported();
+    for (k, (.., refused)) in WRONG.into_iter().enumerate() {
+        s.call(start_as(wrong_at(k), h(A), refused.raw()));
+    }
+    let registers = from..s.reported();
     for _ in 0..STARTS {
         s.call(process_start(h(A), limit));
     }
-    let refused = from..s.reported();
+    let refused = registers.end..s.reported();
     each_its_own(s);
     packet(s, SIGNALS, packet_kind::SIGNAL);
     s.call(process_create(ASKED_LIMITS, SECOND, out(CORE), limit));
@@ -522,6 +570,7 @@ fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
     // Without `manage`.
     let denied = Error::AccessDenied.raw();
     s.call(process_start(h(A), denied));
+    no_changes(s);
     packet(s, CANCELED, packet_kind::CANCELED);
     for (slot, signal) in [
         (A, signals::TERMINATED),
@@ -549,12 +598,23 @@ fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
         narrow,
         made,
         shared,
+        registers,
         refused,
         intact,
         done,
         others,
     };
     Some((program, parts))
+}
+
+/// Through its handle to the child, which has no `write` any more, the launcher can neither map into it nor
+/// unmap there (ADR-0005 K9 (10)). A call asks for the right before it looks at anything else. So neither
+/// answer depends on whether the child still runs, and with the right it would be another one: the handle
+/// to the object is closed, and no mapping is 0 bytes long.
+fn no_changes(s: &mut Script) {
+    let denied = Error::AccessDenied.raw();
+    s.call(map_object(h(A), h(O), INTO_CHILD, out(MAPPED), denied));
+    s.call(unmap_mapping(h(A), CHILD_STACK, 0, denied));
 }
 
 /// The launcher goes on only once the kernel has told it to.
@@ -642,6 +702,41 @@ fn record_right(space: &UserSpace, at: u64) -> bool {
         && entries == wanted
         && record.args.count() == 0
         && record.env.count() == 0
+}
+
+/// What a creator can ask of a child's memory, made by the kernel's own calls in `caller`'s name: a protect
+/// and an unmap of the page at `at`, and a map of the stack's object there, in this order. So each answer is
+/// the one of the child's address space, and no handle's rights have a say in it. Where all three are done,
+/// `child` has its mapping as before. `None` if it has no stack.
+fn changes(caller: &Process, child: &Process, at: u64) -> Option<[Result<(), Error>; 3]> {
+    let object = without_interrupts(|| child.mappings.lock().object(CHILD_STACK).cloned())?;
+    let request = Request {
+        access: READ_WRITE,
+        flags: FIXED,
+        offset: 0,
+        length: PAGE,
+        address: at,
+    };
+    let all = rights::MEMORY_OBJECT;
+    Some([
+        memory_object::protect(caller, child, at, PAGE, READ),
+        memory_object::unmap(caller, child, at, PAGE),
+        memory_object::map(caller, child, &object, all, &request, &told).map(|_| ()),
+    ])
+}
+
+/// Whether `child` is still its creator's to change and to start.
+fn is_its_creators(child: &ObjectRef<Process>) -> bool {
+    let closed = stage::close(&**child, || Ok::<(), Infallible>(())).is_ok();
+    if closed {
+        stage::open(&**child, || {});
+    }
+    closed
+}
+
+/// Whether the mapping of one page at `at` is there in `child`, allows `allow`, and isn't being changed.
+fn has_page(child: &Process, at: u64, allow: Allow) -> bool {
+    without_interrupts(|| child.mappings.lock().get(at)) == Some((1, allow, false))
 }
 
 /// Waits until `process` has made `reports` reports or has ended, and returns whether it has made them.
@@ -811,6 +906,13 @@ fn report(com1: &mut Console, seen: &Seen) -> bool {
         verdict(narrow && shared)
     );
 
+    let registers = launcher.right_in(&parts.registers);
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: launch: a start was refused for one register: an entry point, a stack or a thread pointer outside the program's addresses, or a stack that isn't aligned (invalid_args), and a good thread pointer, which this version doesn't take (not_supported): {registers}{}",
+        verdict(registers)
+    );
+
     let full = filled.then == CAPACITY && *after == CAPACITY;
     let refused = launcher.right_in(&parts.refused);
     let intact = launcher.right_in(&parts.intact) && *paid;
@@ -848,7 +950,8 @@ fn report(com1: &mut Console, seen: &Seen) -> bool {
         "intuence-kernel: launch: a process that runs, one that has ended and the caller itself can't be started (invalid_args), and the caller's memory stayed its own: {others}; every program of the proof ended by itself: {ended}{}",
         verdict(others && *ended)
     );
-    let right = narrow && shared && undone && started && done && *whole && others && *ended;
+    let refusals = narrow && shared && registers && undone;
+    let right = refusals && started && done && *whole && others && *ended;
     right && launcher.right()
 }
 

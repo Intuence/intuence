@@ -730,7 +730,7 @@ fn hostile_loop(bsp: CpuIndex, tsc_hz: u64) -> Option<Run<HMarks>> {
 // ------------------------------------------------------------------ an address nobody was told
 
 /// The report of a kernel's own map: the kernel has the address from the call itself.
-fn told(_at: u64) -> Result<(), Error> {
+pub(super) fn told(_at: u64) -> Result<(), Error> {
     Ok(())
 }
 

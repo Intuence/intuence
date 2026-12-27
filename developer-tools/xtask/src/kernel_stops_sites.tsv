@@ -223,12 +223,9 @@ release	_RNvNt11framekernel7storage12prove_x2apic	0	call rbx	33f7567248d5e421	ex
 release	_RNvNt11framekernel7storage15transfer_status	0	call rax	37a459dc5656dbf7	exact	_RNvMNt14intuence_frame3dmaNtB2_8DmaFrame7write32	-	-	exact exact _RNvMNtCsdzbVPcqnQhX_14intuence_frame3dmaNtB2_8DmaFrame7write32
 release	_RNvNt11framekernel9ipc_proof13prove_objects	0	call r13	ea856cc9a2d21732	exact	memcpy	-	-	exact exact memcpy
 release	_RNvNt11framekernel9ipc_proof13prove_objects	1	call r12	ea856cc9a2d21732	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt11framekernel9ipc_proof5prove	0	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt11framekernel9ipc_proof5prove	1	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt11framekernel9ipc_proof5prove	2	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt11framekernel9ipc_proof5prove	3	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt11framekernel9ipc_proof5prove	4	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-release	_RNvNt11framekernel9ipc_proof5prove	5	call rax	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
+release	_RNvNt11framekernel9ipc_proof5prove	0	call rbx	ec416977bc60e9b2	exact	memcpy	-	-	exact exact memcpy
+release	_RNvNt11framekernel9ipc_proof5prove	1	call rbx	ec416977bc60e9b2	exact	memcpy	-	-	exact exact memcpy
+release	_RNvNt11framekernel9ipc_proof5prove	2	call rbx	ec416977bc60e9b2	exact	memcpy	-	-	exact exact memcpy
 release	_RNvNt11framekernel9virtionet8announce	0	call rcx	b33798eef0b7353f	exact	_RNvMNt14intuence_frame3dmaNtB2_8DmaFrame6read32	-	-	exact exact _RNvMNtCsdzbVPcqnQhX_14intuence_frame3dmaNtB2_8DmaFrame6read32
 release	_RNvNtNt11framekernel9ipc_proof12events_ports18prove_events_ports	0	call r8	11de1077cded2186	exact	_RNvNt4core3fmt5write	-	-	exact exact _RNvNtCsk98VXWMbhXt_4core3fmt5write
 release	_RNvNt20intuence_acpi_tables6census10check_with	0	call qword ptr [rdx + 0x20]	08bd973abde900b1	exact	-	0x20	-	per-offset field-of[escaped-slot [rbp-880]]+0x20
@@ -293,16 +290,16 @@ release	_RNvNt15intuence_random5drive7collect	3	call rbx	d90a6072d30b5047	random
 release	_RNvNt15intuence_random5drive7collect	4	call rbx	d90a6072d30b5047	random	_RNvXs1_Nt14intuence_frame6randomNtB5_6KernelNtNt15intuence_random5drive8Platform4step	-	-	ov:R-random exact _RNvXs1_NtCsdzbVPcqnQhX_14intuence_frame6randomNtB5_6KernelNtNtCs9IKgvSvs6Bz_15intuence_random5drive8Platform4step
 release	_RNvNt14intuence_frame3cpu12move_context	0	call qword ptr [rbp - 0x50]	d32cccb3b26775c3	closure	-	-	-	ov:C-closure escaped-slot [rbp-80]
 release	_RNvNt14intuence_frame3cpu4jump	0	jmp rdi	731b2b8dad18d7f1	coarse	-	-	-	coarse: to the address that `cpu::probe_execute` is given, `PROBE_CODE` or `USER_PROBE_PAGE`, in the boot's proofs of page protection
-release	_RNvNt14intuence_frame3cpu8dispatch	0	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks field rax + 8*r8 - 0x200
-release	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `reschedule`, which the kernel's entry sets once to `sched::on_reschedule`
-release	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `tick`, which the kernel's entry sets once to `sched::on_tick`
-release	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `syscall`, which the kernel's entry sets once to `syscall::run`
-release	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `block`, which the kernel's entry sets once to `sched::on_block`
-release	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `sleep`, which the kernel's entry sets once to `sched::on_sleep`
-release	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `exit`, which the kernel's entry sets once to `sched::on_exit`
-release	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `yield_now`, which the kernel's entry sets once to `sched::on_yield`
-release	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `user_fault`, which the kernel's entry sets once to `syscall::user_fault`
-release	_RNvNt14intuence_frame3cpu8dispatch	9	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `report_exception`, which the kernel's entry sets once to `console::report_exception`
+release	_RNvNt14intuence_frame3cpu8dispatch	0	call rax	3482f8debb1eab97	hooks	-	-	-	hooks field rax + 8*r8 - 0x200
+release	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `reschedule`, which the kernel's entry sets once to `sched::on_reschedule`
+release	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `tick`, which the kernel's entry sets once to `sched::on_tick`
+release	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `syscall`, which the kernel's entry sets once to `syscall::run`
+release	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `block`, which the kernel's entry sets once to `sched::on_block`
+release	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `sleep`, which the kernel's entry sets once to `sched::on_sleep`
+release	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `exit`, which the kernel's entry sets once to `sched::on_exit`
+release	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `yield_now`, which the kernel's entry sets once to `sched::on_yield`
+release	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `user_fault`, which the kernel's entry sets once to `syscall::user_fault`
+release	_RNvNt14intuence_frame3cpu8dispatch	9	call rax	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `report_exception`, which the kernel's entry sets once to `console::report_exception`
 release	_RNvNt14intuence_frame3smp13report_bounds	0	call r8	028a89e22c6e6988	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	0x28	-	per-offset exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_ | field-of[esca
 release	_RNvNt14intuence_frame3smp13report_bounds	1	call r14	028a89e22c6e6988	coarse	-	-	-	coarse escaped-slot [rbp-56]
 release	_RNvNt14intuence_frame3smp13report_bounds	2	call r14	028a89e22c6e6988	coarse	-	-	-	coarse escaped-slot [rbp-56]
@@ -318,23 +315,23 @@ release	_RNvNt14intuence_frame3smp18report_fpu_formats	2	call qword ptr [rbp - 0
 release	_RNvNt14intuence_frame3smp18report_fpu_formats	3	call rax	5e626dfe6e542cfc	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame3smp18report_fpu_formats	4	call r8	5e626dfe6e542cfc	coarse	-	-	-	coarse escaped-slot [rbp-144] | escaped-slot [rbp-48] | returned
 release	_RNvNt14intuence_frame3smp18report_fpu_formats	5	call qword ptr [rbp - 0x30]	5e626dfe6e542cfc	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	0	call qword ptr [r15 + 0x28]	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	1	call qword ptr [r15 + 0x28]	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	2	call r12	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	3	call r12	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	4	call r12	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	5	call r12	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	6	call r12	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	7	call r12	2cb13f4f10c5b2a9	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
-release	_RNvNt14intuence_frame3smp5start	8	call qword ptr [rbp - 0x318]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-792]
-release	_RNvNt14intuence_frame3smp5start	9	call r12	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	10	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	11	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	12	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	13	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	14	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	15	call r15	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-release	_RNvNt14intuence_frame3smp5start	16	call r15	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	0	call qword ptr [r15 + 0x28]	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	1	call qword ptr [r15 + 0x28]	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	2	call r12	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	3	call r12	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	4	call r12	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	5	call r12	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	6	call r12	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	7	call r12	d0c265cd066806d2	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers1:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
+release	_RNvNt14intuence_frame3smp5start	8	call qword ptr [rbp - 0x318]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-792]
+release	_RNvNt14intuence_frame3smp5start	9	call r12	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	10	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	11	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	12	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	13	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	14	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	15	call r15	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+release	_RNvNt14intuence_frame3smp5start	16	call r15	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
 release	_RNvNt14intuence_frame3smp8ap_entry	0	call qword ptr [rbx]	c5d18a1ab40b76ba	exact	-	0x0	-	per-offset field-of[argument rdi]+0x0
 release	_RNvNt14intuence_frame5iommu12bring_up_all	0	call r12	dd38372f9ed036bf	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers2:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd;_RNvNt14intuence_frame5iommu4init=e763e44dd20c5193	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
 release	_RNvNt14intuence_frame5iommu12bring_up_all	1	call r12	dd38372f9ed036bf	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	-	callers2:_RNvNt11framekernel6kernel11kernel_main=9d17faa3e912a0cd;_RNvNt14intuence_frame5iommu4init=e763e44dd20c5193	exact exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_
@@ -643,26 +640,23 @@ alpha	_RNvNt11framekernel7storage12prove_x2apic	0	call rbx	33f7567248d5e421	exac
 alpha	_RNvNt11framekernel7storage15transfer_status	0	call rax	37a459dc5656dbf7	exact	_RNvMNt14intuence_frame3dmaNtB2_8DmaFrame7write32	-	-	exact exact _RNvMNtCsdzbVPcqnQhX_14intuence_frame3dmaNtB2_8DmaFrame7write32
 alpha	_RNvNt11framekernel9ipc_proof13prove_objects	0	call r13	ea856cc9a2d21732	exact	memcpy	-	-	exact exact memcpy
 alpha	_RNvNt11framekernel9ipc_proof13prove_objects	1	call r12	ea856cc9a2d21732	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt11framekernel9ipc_proof5prove	0	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt11framekernel9ipc_proof5prove	1	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt11framekernel9ipc_proof5prove	2	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt11framekernel9ipc_proof5prove	3	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt11framekernel9ipc_proof5prove	4	call rbx	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
-alpha	_RNvNt11framekernel9ipc_proof5prove	5	call rax	13f382ab16726dec	exact	memcpy	-	-	exact exact memcpy
+alpha	_RNvNt11framekernel9ipc_proof5prove	0	call rbx	ec416977bc60e9b2	exact	memcpy	-	-	exact exact memcpy
+alpha	_RNvNt11framekernel9ipc_proof5prove	1	call rbx	ec416977bc60e9b2	exact	memcpy	-	-	exact exact memcpy
+alpha	_RNvNt11framekernel9ipc_proof5prove	2	call rbx	ec416977bc60e9b2	exact	memcpy	-	-	exact exact memcpy
 alpha	_RNvNt11framekernel9virtionet8announce	0	call rcx	b33798eef0b7353f	exact	_RNvMNt14intuence_frame3dmaNtB2_8DmaFrame6read32	-	-	exact exact _RNvMNtCsdzbVPcqnQhX_14intuence_frame3dmaNtB2_8DmaFrame6read32
 alpha	_RNvNtNt11framekernel9ipc_proof12events_ports18prove_events_ports	0	call r8	11de1077cded2186	exact	_RNvNt4core3fmt5write	-	-	exact exact _RNvNtCsk98VXWMbhXt_4core3fmt5write
 alpha	_RNvNt14intuence_frame3cpu12move_context	0	call qword ptr [rbp - 0x50]	d32cccb3b26775c3	closure	-	-	-	ov:C-closure escaped-slot [rbp-80]
 alpha	_RNvNt14intuence_frame3cpu4jump	0	jmp rdi	731b2b8dad18d7f1	coarse	-	-	-	coarse: to the address that `cpu::probe_execute` is given, `PROBE_CODE` or `USER_PROBE_PAGE`, in the boot's proofs of page protection
-alpha	_RNvNt14intuence_frame3cpu8dispatch	0	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks field rax + 8*r8 - 0x200
-alpha	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `reschedule`, which the kernel's entry sets once to `sched::on_reschedule`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `tick`, which the kernel's entry sets once to `sched::on_tick`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `syscall`, which the kernel's entry sets once to `syscall::run`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `block`, which the kernel's entry sets once to `sched::on_block`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `sleep`, which the kernel's entry sets once to `sched::on_sleep`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `exit`, which the kernel's entry sets once to `sched::on_exit`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `yield_now`, which the kernel's entry sets once to `sched::on_yield`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `user_fault`, which the kernel's entry sets once to `syscall::user_fault`
-alpha	_RNvNt14intuence_frame3cpu8dispatch	9	call rax	9ce84ed3e7ea5dc8	hooks	-	-	-	hooks: `trap::HOOKS`' `report_exception`, which the kernel's entry sets once to `console::report_exception`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	0	call rax	3482f8debb1eab97	hooks	-	-	-	hooks field rax + 8*r8 - 0x200
+alpha	_RNvNt14intuence_frame3cpu8dispatch	1	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `reschedule`, which the kernel's entry sets once to `sched::on_reschedule`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	2	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `tick`, which the kernel's entry sets once to `sched::on_tick`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	3	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `syscall`, which the kernel's entry sets once to `syscall::run`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	4	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `block`, which the kernel's entry sets once to `sched::on_block`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	5	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `sleep`, which the kernel's entry sets once to `sched::on_sleep`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	6	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `exit`, which the kernel's entry sets once to `sched::on_exit`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	7	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `yield_now`, which the kernel's entry sets once to `sched::on_yield`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	8	call qword ptr [rip ]	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `user_fault`, which the kernel's entry sets once to `syscall::user_fault`
+alpha	_RNvNt14intuence_frame3cpu8dispatch	9	call rax	3482f8debb1eab97	hooks	-	-	-	hooks: `trap::HOOKS`' `report_exception`, which the kernel's entry sets once to `console::report_exception`
 alpha	_RNvNt14intuence_frame3smp13report_bounds	0	call r8	028a89e22c6e6988	exact	_RNvYNtNt11framekernel7console7ConsoleNtNt4core3fmt5Write9write_fmtB6_	0x28	-	per-offset exact _RNvYNtNtCs3h9mFYecb0F_11framekernel7console7ConsoleNtNtCsk98VXWMbhXt_4core3fmt5Write9write_fmtB6_ | field-of[esca
 alpha	_RNvNt14intuence_frame3smp13report_bounds	1	call r14	028a89e22c6e6988	coarse	-	-	-	coarse escaped-slot [rbp-56]
 alpha	_RNvNt14intuence_frame3smp13report_bounds	2	call r14	028a89e22c6e6988	coarse	-	-	-	coarse escaped-slot [rbp-56]
@@ -678,23 +672,23 @@ alpha	_RNvNt14intuence_frame3smp18report_fpu_formats	2	call qword ptr [rbp - 0x3
 alpha	_RNvNt14intuence_frame3smp18report_fpu_formats	3	call rax	5e626dfe6e542cfc	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame3smp18report_fpu_formats	4	call r8	5e626dfe6e542cfc	coarse	-	-	-	coarse escaped-slot [rbp-144] | escaped-slot [rbp-48] | returned
 alpha	_RNvNt14intuence_frame3smp18report_fpu_formats	5	call qword ptr [rbp - 0x30]	5e626dfe6e542cfc	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	0	call qword ptr [r15 + 0x28]	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	1	call qword ptr [r15 + 0x28]	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	2	call r12	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	3	call r12	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	4	call r12	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	5	call r12	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	6	call r12	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	7	call r12	2cb13f4f10c5b2a9	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
-alpha	_RNvNt14intuence_frame3smp5start	8	call qword ptr [rbp - 0x318]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-792]
-alpha	_RNvNt14intuence_frame3smp5start	9	call r12	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	10	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	11	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	12	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	13	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	14	call qword ptr [rbp - 0x30]	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	15	call r15	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
-alpha	_RNvNt14intuence_frame3smp5start	16	call r15	2cb13f4f10c5b2a9	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	0	call qword ptr [r15 + 0x28]	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	1	call qword ptr [r15 + 0x28]	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	2	call r12	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	3	call r12	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	4	call r12	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	5	call r12	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	6	call r12	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	7	call r12	d0c265cd066806d2	fmt	-	-	-	alpha: the holder is the release's, by digest; its caller kernel_main is not. The site calls the write_fmt slot of a &mut dyn Write argument: F-fmt, every Write vtable's methods, a superset of the release's exact target.
+alpha	_RNvNt14intuence_frame3smp5start	8	call qword ptr [rbp - 0x318]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-792]
+alpha	_RNvNt14intuence_frame3smp5start	9	call r12	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	10	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	11	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	12	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	13	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	14	call qword ptr [rbp - 0x30]	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	15	call r15	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
+alpha	_RNvNt14intuence_frame3smp5start	16	call r15	d0c265cd066806d2	coarse	-	-	-	coarse escaped-slot [rbp-48]
 alpha	_RNvNt14intuence_frame3smp8ap_entry	0	call qword ptr [rbx]	c5d18a1ab40b76ba	exact	-	0x0	-	per-offset field-of[argument rdi]+0x0
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	10	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse: through `iommu::CONFIG_READ` (`read_config32`), which `iommu::init` sets once, to the kernel's `pcie::read_config32`
 alpha	_RNvNt14intuence_frame5iommu12bring_up_all	11	call qword ptr [rip ]	dd38372f9ed036bf	coarse	-	-	-	coarse: through `iommu::CONFIG_READ` (`read_config32`), which `iommu::init` sets once, to the kernel's `pcie::read_config32`

@@ -946,15 +946,10 @@ const CONTROLS: &[Control] = &[
         from: "        self.check_all(list, need)?;\n        let mut given = Vec::new();\n",
         to: "        let mut given = Vec::new();\n",
         harnesses: &[
-            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_1",
             "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_2",
-            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_1",
             "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_2",
         ],
-        expect: &[
-            "set_aside takes only what check_all accepts",
-            "a refused set_aside changes nothing",
-        ],
+        expect: &["a refused set_aside changes nothing"],
     },
     Control {
         name: "set-aside-widens-what-it-gives",

@@ -465,11 +465,7 @@ pub fn acpi_table_if_listed(
     rsdp: u64,
     sig: &[u8; 4],
 ) -> Result<Option<&'static [u8]>, &'static str> {
-    match crate::firmware::acpi_table(rsdp, sig) {
-        Ok(t) => Ok(Some(t)),
-        Err(NOT_LISTED) => Ok(None),
-        Err(why) => Err(why),
-    }
+    crate::acpi::if_listed(crate::firmware::acpi_table(rsdp, sig))
 }
 
 /// Reads the 32-bit PCI configuration register at byte offset `register` of the function at

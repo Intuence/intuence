@@ -928,6 +928,23 @@ pub fn find_table<'t>(
     }))
 }
 
+/// What a search for a table ([`find_table`]) came to, with an absent table told from one that cannot be used:
+/// `None` only if the firmware does not list it. A table that is there and refused stays an error, and so does a
+/// search that found nothing and could not read every entry, since the table may be the one it could not read.
+///
+/// # Errors
+///
+/// What the search says, for any failure but [`NOT_LISTED`].
+pub fn if_listed<'t>(
+    found: Result<&'t [u8], &'static str>,
+) -> Result<Option<&'t [u8]>, &'static str> {
+    match found {
+        Ok(table) => Ok(Some(table)),
+        Err(NOT_LISTED) => Ok(None),
+        Err(why) => Err(why),
+    }
+}
+
 /// What the kernel reads from the FADT (signature `"FACP"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fadt {
@@ -2324,6 +2341,55 @@ mod tests {
         entries.extend_from_slice(&0x2000u64.to_le_bytes());
         let (found, _) = find(b"IVRS", &table(b"XSDT", &entries));
         assert_eq!(found, Err(ENTRY_UNREADABLE));
+    }
+
+    /// ADR-0013 Amendment 6 (TASKS item 430): only a table that no entry names is absent. One with a
+    /// wrong checksum, and one that could be behind an entry that cannot be read, is an error, for
+    /// each of the three tables whose absence leaves a boot proof nothing to test.
+    #[test]
+    fn a_table_is_absent_only_if_every_entry_was_read_and_none_names_it() {
+        for sig in [b"SRAT", b"SLIT", b"APIC"] {
+            let whole = table(sig, &[0u8; 20]);
+            let mut damaged = whole.clone();
+            damaged[HEADER_LENGTH] ^= 1;
+            let other = table(b"DMAR", &[0u8; 12]);
+            let memory: &'static [(u64, Vec<u8>)] = Vec::leak(vec![
+                (0x1000, whole.clone()),
+                (0x2000, damaged),
+                (0x3000, other),
+            ]);
+            // 0x9000 is no memory that the kernel may read.
+            let search = |entries: &[u64]| {
+                let bytes: Vec<u8> = entries.iter().flat_map(|a| a.to_le_bytes()).collect();
+                let at = |addr: u64| {
+                    memory
+                        .iter()
+                        .find(|(a, _)| *a == addr)
+                        .map(|(_, bytes)| &bytes[..])
+                        .ok_or("not mapped")
+                };
+                let mut copy = |addr: u64, out: &mut [u8]| {
+                    out.copy_from_slice(at(addr)?.get(..out.len()).ok_or("short")?);
+                    Ok(())
+                };
+                let mut lend = |addr: u64, len: usize| at(addr)?.get(..len).ok_or("short");
+                if_listed(find_table(
+                    &table(b"XSDT", &bytes),
+                    sig,
+                    &mut copy,
+                    &mut lend,
+                ))
+            };
+            assert_eq!(search(&[0x3000, 0x1000]), Ok(Some(&whole[..])));
+            assert_eq!(search(&[0x3000]), Ok(None));
+            assert_eq!(search(&[]), Ok(None));
+            let why = search(&[0x3000, 0x2000]).expect_err("a wrong checksum");
+            assert_ne!(why, NOT_LISTED);
+            assert_eq!(search(&[0x9000, 0x3000]), Err(ENTRY_UNREADABLE));
+            // Another entry that cannot be read hides neither the table nor why it was refused.
+            assert_eq!(search(&[0x9000, 0x1000]), Ok(Some(&whole[..])));
+            assert_eq!(search(&[0x2000, 0x9000]), Err(why));
+        }
     }
 
     /// A second I/O APIC at an address or interrupt base an earlier one has is not listed (the

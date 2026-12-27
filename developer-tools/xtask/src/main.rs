@@ -4398,31 +4398,46 @@ fn refused_scenario(scenario: &mut Scenario) {
 /// table: processor discovery, the topology, the tables' census, the AML interpreter, PCIe and
 /// the IOMMU need them; and the console's two section proofs count the interrupt they make
 /// pending through the I/O APIC, which only the MADT names (the screen's proof, which does not
-/// touch a UART, fails the same way). The boot goes on to its verdict and halt.
+/// touch a UART, fails the same way). The NUMA checks and the I/O APIC's fail because the kernel
+/// can't say that the table is missing (ADR-0013 Amendment 6, E4). The boot goes on to its verdict
+/// and halt.
 const NEEDS_THE_TABLES: &[&str] = &[
     "intuence-kernel: ACPI processor discovery failed",
     ": topology failed",
+    ": numa failed",
+    ": slit failed",
     ": acpi tables failed",
     "; aml failed",
     ": console failed",
     ": PCIe failed",
     ": IOMMU failed",
+    IOAPIC_FAILED,
 ];
 
 /// The proofs [`refused_scenario`]'s verdict may name as failed: those that need the ACPI tables,
 /// and the speculation controls, which fail under QEMU on every machine (decision item 154).
 const REFUSED_VERDICT_FAILED: &[&str] = &[
     "bus-master quiesce",
+    "I/O APIC routing",
     "IOMMU bring-up",
     "application processors",
     "speculation controls",
     "CPU topology",
+    "NUMA affinities",
+    "NUMA distances",
     "ACPI tables",
     "AML interpreter",
     "PCIe enumeration",
     "console UART sections",
     "console screen sections",
 ];
+
+/// The proofs [`refused_scenario`]'s verdict has to name as failed. Each looks for one table, and
+/// has nothing to test on a machine without it. Here the kernel can read no table, so it doesn't
+/// know whether that one is missing, and "nothing to test" would be a guess (ADR-0013
+/// Amendment 6, E4; TASKS item 430).
+const REFUSED_VERDICT_HAS_TO_FAIL: &[&str] =
+    &["I/O APIC routing", "NUMA affinities", "NUMA distances"];
 
 /// How the kernel's verdict line starts.
 const BOOT_VERDICT: &str = "intuence-kernel: boot verdict: ";
@@ -4443,6 +4458,21 @@ fn check_refused_boot(done: &Completed, settings: &Settings) -> Result {
     if !unexpected.is_empty() {
         return Err(format!(
             "the verdict names proofs that do not need the ACPI tables as failed: {unexpected:?}"
+        ));
+    }
+    refused_verdict_fails_what_it_must(&done.serial)
+}
+
+/// Each of [`REFUSED_VERDICT_HAS_TO_FAIL`] stands among the failed proofs of `serial`'s verdict.
+fn refused_verdict_fails_what_it_must(serial: &str) -> Result {
+    let failed = verdict_failed_beyond(serial, &[])?;
+    let unnamed: Vec<_> = REFUSED_VERDICT_HAS_TO_FAIL
+        .iter()
+        .filter(|proof| !failed.contains(proof))
+        .collect();
+    if !unnamed.is_empty() {
+        return Err(format!(
+            "the verdict does not name {unnamed:?} as failed, though the kernel can read no ACPI table on this machine"
         ));
     }
     Ok(())
@@ -11422,6 +11452,112 @@ mod rented_scenario_tests {
         assert_eq!(runs[2].settings.shape, Shape::SpcrRefused);
         assert_eq!(runs[3].settings.shape, Shape::KernelRefused);
         assert!(runs[2..].iter().all(|r| r.settings.iommu == Iommu::Amd));
+    }
+
+    /// The refused machine's verdict has to name each check that can't know whether its table is
+    /// missing (TASKS item 430). `BEFORE` is a real line, from a boot of `main` before that item.
+    /// The three names are put in here by hand: their places and their form are the kernel's table's,
+    /// and the first real boot with them is `cargo xtask boot-rented`.
+    #[test]
+    fn the_refused_machines_verdict_has_to_name_three_failures() {
+        const BEFORE: &str = "intuence-kernel: boot verdict: degraded: 70 of 80 proofs passed; 7 did not run; failed: bus-master quiesce (no device drivers), IOMMU bring-up (no device drivers), application processors (fewer processors), speculation controls, CPU topology, ACPI tables, AML interpreter, PCIe enumeration (no device drivers), console UART sections, console screen sections\n";
+        let with = |names: &[&str]| {
+            let mut line = BEFORE.to_owned();
+            for (name, before) in [
+                ("I/O APIC routing", "IOMMU bring-up"),
+                ("NUMA affinities", "ACPI tables"),
+                ("NUMA distances", "ACPI tables"),
+            ] {
+                if names.contains(&name) {
+                    line = line.replacen(before, &format!("{name}, {before}"), 1);
+                }
+            }
+            line
+        };
+        for name in REFUSED_VERDICT_HAS_TO_FAIL {
+            assert!(REFUSED_VERDICT_FAILED.contains(name), "{name}");
+        }
+        assert_eq!(
+            refused_verdict_fails_what_it_must(BEFORE).unwrap_err(),
+            r#"the verdict does not name ["I/O APIC routing", "NUMA affinities", "NUMA distances"] as failed, though the kernel can read no ACPI table on this machine"#
+        );
+        let whole = with(REFUSED_VERDICT_HAS_TO_FAIL);
+        refused_verdict_fails_what_it_must(&whole).unwrap();
+        assert!(
+            verdict_failed_beyond(&whole, REFUSED_VERDICT_FAILED)
+                .unwrap()
+                .is_empty()
+        );
+        for left_out in REFUSED_VERDICT_HAS_TO_FAIL {
+            let others: Vec<&str> = REFUSED_VERDICT_HAS_TO_FAIL
+                .iter()
+                .copied()
+                .filter(|name| name != left_out)
+                .collect();
+            let refusal = refused_verdict_fails_what_it_must(&with(&others)).unwrap_err();
+            assert!(refusal.contains(&format!("[{left_out:?}]")), "{refusal}");
+        }
+        // Another line that says such a name is no verdict.
+        let elsewhere = format!("intuence-kernel: numa: NUMA affinities: numa failed\n{BEFORE}");
+        assert!(refused_verdict_fails_what_it_must(&elsewhere).is_err());
+        assert!(refused_verdict_fails_what_it_must("").is_err());
+    }
+
+    /// The refused machine is judged whole over a record with the three checks' failure lines (TASKS item
+    /// 430). The other lines are real, from a start of `main` before that item, and most of that start's
+    /// lines are left out. A guess until the first real start with them: the three lines' words in
+    /// brackets, and the verdict's count and order. Both follow the kernel's source.
+    #[test]
+    fn the_refused_machine_passes_whole_with_its_three_failures() {
+        let record = [
+            "intuence-kernel: console: framebuffer 1280x800 at 0x80000000, stride 5120, red 0xff0000 green 0xff00 blue 0xff: 160x50 text cells, scale 1",
+            "intuence-kernel: console: the loader named the SPCR's UART at I/O port 0x2f8 (interface 0x0): written to from the first line, beside COM1, as the firmware set it",
+            "intuence-kernel: console: no usable ACPI SPCR table (cannot map an ACPI table); the UART stays at I/O port 0x3f8, and the loader's at I/O port 0x2f8",
+            "intuence-kernel: PCIe: no MCFG (cannot map an ACPI table): PCIe failed",
+            "intuence-kernel: I/O APIC: no MADT could be read (cannot map an ACPI table): I/O APIC failed",
+            "intuence-kernel: IOMMU: the firmware's IOMMU tables cannot be read (cannot map an ACPI table): IOMMU failed",
+            "intuence-kernel: ACPI processor discovery failed: cannot map an ACPI table",
+            "intuence-kernel: numa: no SRAT could be read (cannot map an ACPI table); consistent false: numa failed",
+            "intuence-kernel: slit: no SLIT could be read (cannot map an ACPI table); consistent false: slit failed",
+            "intuence-kernel: boot verdict: degraded: 67 of 80 proofs passed; 7 did not run; failed: bus-master quiesce (no device drivers), I/O APIC routing, IOMMU bring-up (no device drivers), application processors (fewer processors), speculation controls, CPU topology, NUMA affinities, NUMA distances, ACPI tables, AML interpreter, PCIe enumeration (no device drivers), console UART sections, console screen sections",
+            "intuence-kernel: M1 entry complete; halting\n",
+        ]
+        .join("\n");
+        let settings = Settings {
+            shape: Shape::KernelRefused,
+            memory: Memory::gib(64),
+            ..Settings::default()
+        };
+        let scenario = boot_scenario(&settings);
+        let markers: Vec<&str> = scenario.markers.iter().map(String::as_str).collect();
+        assert_eq!(
+            verdict_so_far(&record, &record, &scenario.failures, &markers),
+            Some(Ok(()))
+        );
+        // On every other machine each of the three lines ends the boot.
+        for line_end in [": numa failed", ": slit failed", IOAPIC_FAILED] {
+            assert!(qemu_boot_failures().contains(&line_end), "{line_end}");
+            let refusal = verdict_so_far(&record, &record, &[line_end], &markers)
+                .unwrap()
+                .unwrap_err();
+            assert!(refusal.contains(line_end), "{refusal}");
+        }
+        let done = |serial: &str| Completed {
+            serial: serial.to_owned(),
+            screen: None,
+            pictures: Vec::new(),
+            com1: Some(rented_firmware_markers(&settings).join("\n") + "\n" + serial),
+            exited: false,
+            quiet_before_exit: None,
+            first_after_markers: None,
+        };
+        check_refused_boot(&done(&record), &settings).unwrap();
+        for proof in REFUSED_VERDICT_HAS_TO_FAIL {
+            let without = record.replacen(&format!("{proof}, "), "", 1);
+            assert_ne!(without, record, "{proof}");
+            let refusal = check_refused_boot(&done(&without), &settings).unwrap_err();
+            assert!(refusal.contains(&format!("[{proof:?}]")), "{refusal}");
+        }
     }
 
     /// The machine with the SPCR alone in RAM (T84-3): the kernel boot's console lines, with the

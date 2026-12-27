@@ -33,6 +33,7 @@ use core::ops::ControlFlow;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::acpi::{self, IoApic};
+use crate::bootproof::{Answer, Why};
 use crate::hpet;
 pub(crate) use crate::pci::Device;
 use crate::pci::{self, Address, Bar, BarKind, ConfigSpace, Ecam, Function};
@@ -492,8 +493,9 @@ pub(crate) fn check_quiet(com1: &mut Console, q: &mut Quiesce) -> bool {
 
 /// Reads every function back after the drivers ran: with the IOMMU translating, bus
 /// mastering is on exactly for the functions attached to a domain and the bridges above
-/// them. Returns whether that held.
-pub(crate) fn prove_bus_mastering(com1: &mut Console, q: &mut Quiesce) -> bool {
+/// them. Hands back whether that held; without an IOMMU there is nothing to test (ADR-0013
+/// Amendment 6).
+pub(crate) fn prove_bus_mastering(com1: &mut Console, q: &mut Quiesce) -> Answer {
     // No DMAR or IVRS at all: drivers use the bus directly (ADR-0007, sheet item 9), so there
     // are no domains to compare against.
     if crate::iommu::status() == pci::IommuStatus::Absent {
@@ -501,7 +503,7 @@ pub(crate) fn prove_bus_mastering(com1: &mut Console, q: &mut Quiesce) -> bool {
             com1,
             "intuence-kernel: PCIe: bus mastering: no IOMMU on this platform, so nothing here confines a device to check"
         );
-        return true;
+        return Answer::NothingToTest(Why::Missing);
     }
     let translating = crate::iommu::translating();
     let (domains, _) = crate::iommu::domains();
@@ -572,7 +574,7 @@ pub(crate) fn prove_bus_mastering(com1: &mut Console, q: &mut Quiesce) -> bool {
     } else {
         let _ = writeln!(com1, "; wrong: {}: PCIe failed", Names(&wrong));
     }
-    ok
+    ok.into()
 }
 
 /// The platform's own register ranges, which no BAR may claim: the local APICs' page, the

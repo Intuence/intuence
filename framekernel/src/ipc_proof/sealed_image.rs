@@ -70,6 +70,7 @@ use super::{
     CODE, Image, Imm, MSG, RBUF, STACK, Script, Step, Want, close, copy32, create, dup, h, read,
     readable, reported_u64, slot_addr, step, value_at, write_slot,
 };
+use crate::bootproof::{Answer, Why};
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex};
 use crate::handles::Need;
@@ -973,19 +974,22 @@ fn parts(
 }
 
 /// The proof of sealed images, with a leak check of its own. Called from the boot flow with every
-/// scheduler running. Every mapping has a fixed address, so it needs no generator.
+/// scheduler running. Every mapping has a fixed address, so it needs no generator. Without an
+/// image in the kernel's table there is nothing to test (ADR-0013 Amendment 6). Either the loader
+/// handed over no program, which it does for a missing file and for a refused one alike, or the
+/// kernel refused the one that it got, and [`cit::start`] has said why.
 pub(crate) fn prove_sealed_image(
     com1: &mut Console,
     cpus: &[CpuIndex],
     bsp: CpuIndex,
     tsc_hz: u64,
-) -> bool {
+) -> Answer {
     let Some(image) = cit::table().and_then(|table| table.sealed().next()) else {
         let _ = writeln!(
             com1,
             "intuence-kernel: sealed image: the boot loader verified no program, so there is no image to map, and nothing to prove"
         );
-        return true;
+        return Answer::NothingToTest(Why::DidNotWork);
     };
     // Settled first, so that only this proof moves the counts (TASKS item 67).
     let settled_before = sched::settle(tsc_hz);
@@ -1020,5 +1024,5 @@ pub(crate) fn prove_sealed_image(
             "intuence-kernel: sealed image: no image is executable from now on: {withheld}"
         );
     }
-    ok
+    ok.into()
 }

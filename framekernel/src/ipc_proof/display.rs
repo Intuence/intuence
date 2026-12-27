@@ -64,6 +64,7 @@ use super::{
     Arg, Imm, MSG, Script, Step, Want, await_end, close, copy32, create, dup, h, readable,
     reported_u64, slot_addr, step, value_at, write_slot,
 };
+use crate::bootproof::{Answer, Why};
 use crate::console::{Console, LENDING};
 use crate::cpu::{self, CpuIndex};
 use crate::display::{self, NotLent};
@@ -758,13 +759,15 @@ fn holders(
 
 /// The display proof, with a leak check of its own. Called from the boot flow with every
 /// scheduler running, after the proofs whose lines the screen would lose: what is on the screen
-/// when the display is lent is gone for good.
+/// when the display is lent is gone for good. Without a screen that can be lent there is nothing
+/// to test (ADR-0013 Amendment 6): the loader hands over the same empty entry for a machine that
+/// has none and for one whose screen it cannot use, so the kernel cannot tell which it was.
 pub(crate) fn prove_display(
     com1: &mut Console,
     cpus: &[CpuIndex],
     bsp: CpuIndex,
     tsc_hz: u64,
-) -> bool {
+) -> Answer {
     let display = match display::memory() {
         Ok(display) => display,
         Err(why) => {
@@ -772,7 +775,7 @@ pub(crate) fn prove_display(
                 com1,
                 "intuence-kernel: display: {why}; it is lent to nobody, and there is nothing to prove"
             );
-            return true;
+            return Answer::NothingToTest(Why::DidNotWork);
         }
     };
     // Settled first, so that only this proof moves the counts (TASKS item 67).
@@ -814,5 +817,5 @@ pub(crate) fn prove_display(
     if !ok {
         display::withhold();
     }
-    ok
+    ok.into()
 }

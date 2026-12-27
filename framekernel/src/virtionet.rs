@@ -25,6 +25,7 @@
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
 
+use crate::bootproof::{Answer, Why};
 use crate::net::{self, Arp, EthFrame, Ipv4, Mac, arp_op, ethertype};
 use crate::pci::{self, Address};
 use crate::virtio::{self, feature, status};
@@ -1765,10 +1766,15 @@ pub(crate) enum Network {
 }
 
 impl Network {
-    /// Whether the verdict counts it as passed: no card to prove is no failure (ADR-0013 R6). A
-    /// card on another network is not passed.
-    pub(crate) fn passed(self) -> bool {
-        matches!(self, Self::Worked | Self::NothingToTest)
+    /// What the boot's tally records: without a card there was nothing to test (ADR-0013
+    /// Amendment 6). `None` for a card on another network, which neither passed nor failed.
+    pub(crate) const fn answer(self) -> Option<Answer> {
+        match self {
+            Self::Worked => Some(Answer::Passed),
+            Self::Failed => Some(Answer::Failed),
+            Self::NothingToTest => Some(Answer::NothingToTest(Why::Missing)),
+            Self::NotChecked => None,
+        }
     }
 
     /// Whether the proof found a virtio network card, whatever became of it: every result but

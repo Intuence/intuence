@@ -17,6 +17,7 @@
 
 use core::fmt::{self, Write};
 
+use crate::pci::IommuStatus;
 use crate::quota::{NeverEnough, Shortfall};
 use crate::report::PREFIX;
 
@@ -200,6 +201,218 @@ pub const NOT_MEASURED: &str = "not measured";
 /// on another network, or that type during the keyboard's proof, expect them.
 pub const NOT_CHECKED: &str = "not checked";
 
+/// Why a proof that ran had nothing to test (ADR-0013 Amendment 6; TASKS item 430).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// Something it needs is missing: the kernel has read that it is not there.
+    Missing,
+    /// Something it needs did not work, or the kernel cannot know which of the two it was.
+    DidNotWork,
+}
+
+/// What a proof hands back (ADR-0013 Amendment 6; TASKS item 430). One that knows only the first two hands back a
+/// `bool`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// It tested something, and all of that holds. A part that it left out is named on its line.
+    Passed,
+    /// Something does not hold.
+    Failed,
+    /// It ran, and had nothing to test.
+    NothingToTest(Why),
+}
+
+impl From<bool> for Answer {
+    fn from(passed: bool) -> Self {
+        if passed { Self::Passed } else { Self::Failed }
+    }
+}
+
+impl Answer {
+    /// Why the proof that needs what this one was to show has nothing to test either, where it did not get it: what
+    /// was missing for this one is missing for that one too, and in every other case something did not work.
+    #[must_use]
+    pub const fn handed_on(self) -> Why {
+        match self {
+            Self::NothingToTest(why) => why,
+            Self::Passed | Self::Failed => Why::DidNotWork,
+        }
+    }
+}
+
+/// Why fewer than two processors take part in moves, for the five proofs that need two. `complete` is whether every
+/// processor that the firmware lists as enabled came online ("application processors"), and `online` how many did. Only
+/// a machine that has one processor lacks the second. Elsewhere one did not start, or may not take part, or the kernel
+/// could not read how many there are.
+#[must_use]
+pub const fn no_second_processor(complete: bool, online: usize) -> Why {
+    if complete && online == 1 {
+        Why::Missing
+    } else {
+        Why::DidNotWork
+    }
+}
+
+/// Why a proof that needs an IOMMU has nothing to test, by what the kernel knows of the platform's: only a firmware
+/// that describes none lacks one.
+#[must_use]
+pub const fn no_iommu(status: IommuStatus) -> Why {
+    match status {
+        IommuStatus::Absent => Why::Missing,
+        IommuStatus::NotRun | IommuStatus::Translating | IommuStatus::Failed => Why::DidNotWork,
+    }
+}
+
+/// A proof that can have nothing to test, and what it then lacks, in words, for each [`Why`] that it can give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CanBeEmpty {
+    /// The proof.
+    pub proof: Proof,
+    /// What is missing, or `None` if this proof never says that something is.
+    pub missing: Option<&'static str>,
+    /// What did not work, or `None` if this proof never says that something did not.
+    pub did_not_work: Option<&'static str>,
+}
+
+impl CanBeEmpty {
+    /// The words for `why`, or `None` if this proof never gives that reason.
+    #[must_use]
+    pub const fn words(&self, why: Why) -> Option<&'static str> {
+        match why {
+            Why::Missing => self.missing,
+            Why::DidNotWork => self.did_not_work,
+        }
+    }
+}
+
+/// What the machine lacks where [`no_second_processor`] says [`Why::Missing`].
+const ONE_PROCESSOR: Option<&str> = Some("the machine has one processor");
+
+/// Every proof that can have nothing to test, in boot order, with its reasons (ADR-0013 Amendment 6; TASKS item 430).
+/// [`Tally::record`] takes such an answer from no other proof, and with no other reason: a new one is a row here.
+pub const CAN_BE_EMPTY: &[CanBeEmpty] = &[
+    CanBeEmpty {
+        proof: Proof::IoApic,
+        missing: Some("the firmware lists no I/O APIC"),
+        did_not_work: Some("the 8254 timer is not counting, and it may be absent or gated"),
+    },
+    CanBeEmpty {
+        proof: Proof::Iommu,
+        missing: Some("the firmware lists no IOMMU"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::Numa,
+        missing: Some("the firmware lists no SRAT"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::NumaDistances,
+        missing: Some("the firmware lists no SLIT"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::AmlInterpreter,
+        missing: Some(
+            "the firmware's DSDT is not QEMU's, the only one that this proof is made for",
+        ),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::SealedImage,
+        missing: None,
+        did_not_work: Some("the boot loader handed over no program, or the kernel refused it"),
+    },
+    CanBeEmpty {
+        proof: Proof::MigrationIntegrity,
+        missing: ONE_PROCESSOR,
+        did_not_work: Some("no second processor takes part in moves"),
+    },
+    CanBeEmpty {
+        proof: Proof::MigrationDelivery,
+        missing: ONE_PROCESSOR,
+        did_not_work: Some("no second processor takes part in moves"),
+    },
+    CanBeEmpty {
+        proof: Proof::LoadBalancing,
+        missing: ONE_PROCESSOR,
+        did_not_work: Some("no second processor takes part in moves"),
+    },
+    CanBeEmpty {
+        proof: Proof::Affinity,
+        missing: ONE_PROCESSOR,
+        did_not_work: Some("no second processor takes part in moves, or moves are withdrawn"),
+    },
+    CanBeEmpty {
+        proof: Proof::Classes,
+        missing: ONE_PROCESSOR,
+        did_not_work: Some("no second processor takes part in moves"),
+    },
+    CanBeEmpty {
+        proof: Proof::Display,
+        missing: None,
+        did_not_work: Some("there is no screen that can be lent"),
+    },
+    CanBeEmpty {
+        proof: Proof::FirstFrame,
+        missing: Some("the screen is larger than this proof is made for"),
+        did_not_work: Some("there is no screen that can be lent"),
+    },
+    CanBeEmpty {
+        proof: Proof::Ibpb,
+        missing: Some("no processor offers IBPB"),
+        did_not_work: Some("a processor left no record of what it offers"),
+    },
+    CanBeEmpty {
+        proof: Proof::I8042,
+        missing: Some("the firmware says that there is no such controller"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::Keyboard,
+        missing: Some("the firmware says that there is no keyboard controller"),
+        did_not_work: Some(
+            "the controller did not answer, or its interrupt has no way to a processor, or randomness is withheld, or there is no screen that can be lent",
+        ),
+    },
+    CanBeEmpty {
+        proof: Proof::Nvme,
+        missing: Some("there is no NVMe controller"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::NetworkCard,
+        missing: Some("there is no virtio network card"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
+        proof: Proof::IommuDevices,
+        missing: Some(
+            "there is no NVMe controller, or no IOMMU, or the disk is not the boot test's",
+        ),
+        did_not_work: Some("no NVMe controller is bound, or the IOMMU does not translate"),
+    },
+    CanBeEmpty {
+        proof: Proof::IoApicRemapped,
+        missing: Some("the firmware lists no I/O APIC, or no IOMMU"),
+        did_not_work: Some(
+            "no I/O APIC pin was found, or the 8254 timer is not counting, or the IOMMU does not remap interrupts",
+        ),
+    },
+    CanBeEmpty {
+        proof: Proof::BusMastering,
+        missing: Some("the firmware lists no IOMMU"),
+        did_not_work: None,
+    },
+];
+
+/// Whether [`CAN_BE_EMPTY`] says that `proof` can have nothing to test for the reason `why`.
+fn can_say(proof: Proof, why: Why) -> bool {
+    CAN_BE_EMPTY
+        .iter()
+        .any(|row| row.proof == proof && row.words(why).is_some())
+}
+
 /// How the line begins that a run of checks writes before it starts (TASKS item 264). The names of the checks that the
 /// run decides follow, as the verdict and the alpha's last page give them, in the table's order and joined by
 /// [`BEGINS_BETWEEN`].
@@ -321,14 +534,16 @@ pub fn write_memory_at_a_stop(
     }
 }
 
-/// Which proofs have run, which of them failed, which could not be measured, and which could not check what they are
-/// for.
+/// Which proofs have run, which of them failed, which could not be measured, which could not check what they are for,
+/// and which had nothing to test, for either reason.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tally {
     ran: u128,
     failed: u128,
     unmeasured: u128,
     unchecked: u128,
+    missing: u128,
+    did_not_work: u128,
 }
 
 impl Tally {
@@ -340,15 +555,30 @@ impl Tally {
             failed: 0,
             unmeasured: 0,
             unchecked: 0,
+            missing: 0,
+            did_not_work: 0,
         }
     }
 
-    /// Records that `proof` ran, and whether it passed. A failure stays recorded.
-    pub fn record(&mut self, proof: Proof, passed: bool) {
+    /// Records that `proof` ran, and its answer: an [`Answer`], or a `bool` from a proof that passes or fails. A
+    /// failure stays recorded.
+    ///
+    /// A proof that had nothing to test still counts as passed, and why it had nothing is kept beside that
+    /// ([`Tally::empty`]; ADR-0013 Amendment 6, whose second half takes it out of the count; TASKS item 430). It is a
+    /// failure if [`CAN_BE_EMPTY`] does not name the proof with that reason: that can only be a mistake of the
+    /// kernel's own, and it shows at the first boot.
+    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {
         let bit = 1u128 << (proof as u32);
         self.ran |= bit;
-        if !passed {
-            self.failed |= bit;
+        match answer.into() {
+            Answer::Passed => {}
+            Answer::NothingToTest(Why::Missing) if can_say(proof, Why::Missing) => {
+                self.missing |= bit;
+            }
+            Answer::NothingToTest(Why::DidNotWork) if can_say(proof, Why::DidNotWork) => {
+                self.did_not_work |= bit;
+            }
+            Answer::Failed | Answer::NothingToTest(_) => self.failed |= bit,
         }
         // The alpha's first page has a dot or an X for it (TASKS item 255).
         #[cfg(intuence_alpha)]
@@ -411,6 +641,22 @@ impl Tally {
             .iter()
             .copied()
             .filter(move |&p| self.unchecked(p))
+    }
+
+    /// Why `proof` had nothing to test, if it ran and that is all it came to. One recorded with both reasons is one for
+    /// which something did not work.
+    #[must_use]
+    pub const fn empty(self, proof: Proof) -> Option<Why> {
+        let bit = 1u128 << (proof as u32);
+        if !self.passed(proof) {
+            None
+        } else if self.did_not_work & bit != 0 {
+            Some(Why::DidNotWork)
+        } else if self.missing & bit != 0 {
+            Some(Why::Missing)
+        } else {
+            None
+        }
     }
 
     /// Whether `proof` ran, whatever it found.
@@ -960,6 +1206,181 @@ mod tests {
             verdict(both),
             "intuence-kernel: boot verdict: degraded: 0 of 1 proofs passed; 86 did not run; not measured: wait timing\n"
         );
+    }
+
+    /// The 21 proofs that can have nothing to test, and which of the two reasons each can give: written here again, so
+    /// that a row that changes has to change in both places (ADR-0013 Amendment 6; TASKS item 430).
+    const EMPTY: &[(Proof, bool, bool)] = &[
+        (Proof::IoApic, true, true),
+        (Proof::Iommu, true, false),
+        (Proof::Numa, true, false),
+        (Proof::NumaDistances, true, false),
+        (Proof::AmlInterpreter, true, false),
+        (Proof::SealedImage, false, true),
+        (Proof::MigrationIntegrity, true, true),
+        (Proof::MigrationDelivery, true, true),
+        (Proof::LoadBalancing, true, true),
+        (Proof::Affinity, true, true),
+        (Proof::Classes, true, true),
+        (Proof::Display, false, true),
+        (Proof::FirstFrame, true, true),
+        (Proof::Ibpb, true, true),
+        (Proof::I8042, true, false),
+        (Proof::Keyboard, true, true),
+        (Proof::Nvme, true, false),
+        (Proof::NetworkCard, true, false),
+        (Proof::IommuDevices, true, true),
+        (Proof::IoApicRemapped, true, true),
+        (Proof::BusMastering, true, false),
+    ];
+
+    const REASONS: [Why; 2] = [Why::Missing, Why::DidNotWork];
+
+    #[test]
+    fn the_proofs_that_can_have_nothing_to_test_are_listed_once_in_order_each_with_a_reason() {
+        let rows: Vec<_> = CAN_BE_EMPTY
+            .iter()
+            .map(|row| (row.proof, row.missing.is_some(), row.did_not_work.is_some()))
+            .collect();
+        assert_eq!(rows, EMPTY);
+        for pair in CAN_BE_EMPTY.windows(2) {
+            assert!(
+                (pair[0].proof as usize) < pair[1].proof as usize,
+                "{:?} stands before {:?}",
+                pair[0].proof,
+                pair[1].proof
+            );
+        }
+        for row in CAN_BE_EMPTY {
+            assert!(
+                row.missing.is_some() || row.did_not_work.is_some(),
+                "{:?} has no reason",
+                row.proof
+            );
+            for words in REASONS.iter().filter_map(|&why| row.words(why)) {
+                assert!(!words.is_empty() && !words.contains('\n'), "{words}");
+                assert!(!words.contains(BEGINS_BETWEEN), "{words}");
+            }
+            assert_eq!(row.words(Why::Missing), row.missing);
+            assert_eq!(row.words(Why::DidNotWork), row.did_not_work);
+        }
+    }
+
+    #[test]
+    fn a_proof_with_nothing_to_test_counts_as_passed_and_keeps_its_reason() {
+        for &proof in Proof::ALL {
+            let row = EMPTY.iter().find(|row| row.0 == proof);
+            for why in REASONS {
+                let listed = row.is_some_and(|&(_, missing, did_not_work)| match why {
+                    Why::Missing => missing,
+                    Why::DidNotWork => did_not_work,
+                });
+                let mut tally = passed_all();
+                assert_eq!(tally.empty(proof), None);
+                tally.record(proof, Answer::NothingToTest(why));
+                if listed {
+                    assert!(tally.passed(proof), "{proof:?}, {why:?}");
+                    assert_eq!(tally.empty(proof), Some(why), "{proof:?}");
+                    assert_eq!(tally.failures().count(), 0);
+                    assert!(!tally.must_stop());
+                    // The verdict is what it was before the kernel kept the reason.
+                    assert_eq!(verdict(tally), verdict(passed_all()));
+                    // No other proof has one, and a failure recorded for this one stays one.
+                    assert_eq!(
+                        Proof::ALL
+                            .iter()
+                            .filter(|&&p| tally.empty(p).is_some())
+                            .count(),
+                        1
+                    );
+                    tally.record(proof, false);
+                    assert_eq!(tally.empty(proof), None, "{proof:?}");
+                    assert!(!tally.passed(proof), "{proof:?}");
+                    tally.record(proof, Answer::NothingToTest(why));
+                    assert!(!tally.passed(proof), "{proof:?}");
+                } else {
+                    // A reason that the table does not have: a mistake of the kernel's own.
+                    assert_eq!(tally.failures().collect::<Vec<_>>(), [proof], "{why:?}");
+                    assert_eq!(tally.empty(proof), None);
+                    assert_eq!(tally.must_stop(), REFUSING.contains(&proof));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_proof_not_run_not_measured_or_not_checked_has_no_reason_for_being_empty() {
+        let mut tally = Tally::new();
+        assert_eq!(tally.empty(Proof::Keyboard), None);
+        tally.record(Proof::Keyboard, Answer::NothingToTest(Why::Missing));
+        assert_eq!(tally.empty(Proof::Keyboard), Some(Why::Missing));
+        // Where it is recorded with both, something did not work, whichever came first.
+        tally.record(Proof::Keyboard, Answer::NothingToTest(Why::DidNotWork));
+        assert_eq!(tally.empty(Proof::Keyboard), Some(Why::DidNotWork));
+        tally.record(Proof::Keyboard, Answer::NothingToTest(Why::Missing));
+        assert_eq!(tally.empty(Proof::Keyboard), Some(Why::DidNotWork));
+        tally.record_unchecked(Proof::Keyboard);
+        assert_eq!(tally.empty(Proof::Keyboard), None);
+        tally.record(Proof::Numa, Answer::NothingToTest(Why::Missing));
+        tally.record_unmeasured(Proof::Numa);
+        assert_eq!(tally.empty(Proof::Numa), None);
+    }
+
+    #[test]
+    fn an_answer_is_a_bool_s_or_its_own() {
+        for passed in [true, false] {
+            let (mut plain, mut own) = (Tally::new(), Tally::new());
+            plain.record(Proof::Vfs, passed);
+            own.record(
+                Proof::Vfs,
+                if passed {
+                    Answer::Passed
+                } else {
+                    Answer::Failed
+                },
+            );
+            assert_eq!(plain, own);
+            assert_eq!(plain.passed(Proof::Vfs), passed);
+        }
+    }
+
+    #[test]
+    fn only_a_missing_subject_is_handed_on_as_missing() {
+        assert_eq!(
+            Answer::NothingToTest(Why::Missing).handed_on(),
+            Why::Missing
+        );
+        for other in [
+            Answer::Passed,
+            Answer::Failed,
+            Answer::NothingToTest(Why::DidNotWork),
+        ] {
+            assert_eq!(other.handed_on(), Why::DidNotWork, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_firmware_that_describes_no_iommu_lacks_one() {
+        assert_eq!(no_iommu(IommuStatus::Absent), Why::Missing);
+        for status in [
+            IommuStatus::NotRun,
+            IommuStatus::Translating,
+            IommuStatus::Failed,
+        ] {
+            assert_eq!(no_iommu(status), Why::DidNotWork, "{status:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_machine_with_one_processor_lacks_the_second() {
+        assert_eq!(no_second_processor(true, 1), Why::Missing);
+        for (complete, online) in [(false, 1), (true, 2), (false, 2), (true, 0), (false, 0)] {
+            assert_eq!(
+                no_second_processor(complete, online),
+                Why::DidNotWork,
+                "complete {complete}, {online} online"
+            );
+        }
     }
 
     #[test]

@@ -62,6 +62,7 @@ use core::fmt::Write;
 use core::sync::atomic::{Ordering, compiler_fence, fence};
 
 use crate::blockcache::{QueueGate, Transfer, test_disk};
+use crate::bootproof::{Answer, Why, no_iommu};
 use crate::gpt;
 use crate::nvme::{self, Capabilities, Command, Completion, NamespaceInfo, Queues, register};
 use crate::pci::{self, BarKind};
@@ -554,33 +555,33 @@ fn count_blocks(me: crate::cpu::ThisCpu<'_>, blocks: u64) {
 }
 
 /// Binds the first NVMe controller and proves block I/O on namespace 1, polled and then
-/// interrupt-driven. Returns whether every step and check passed (no controller at all is
-/// reported, and passes, and so does a disk that is not the boot test's, on which only the
-/// read-only proofs that do not need its contents run; on the boot test's disk without the
-/// mark, every proof runs but its writes, which each say so).
+/// interrupt-driven. Hands back whether every step and check passed. No controller at all is
+/// reported, and there is nothing to test (ADR-0013 Amendment 6). A disk that is not the boot
+/// test's passes by the read-only proofs that do not need its contents, the only ones that run;
+/// on the boot test's disk without the mark, every proof runs but its writes, which each say so.
 pub(crate) fn init(
     flow: intuence_frame::trap::Pinned<'_>,
     com1: &mut Console,
     cpus: &[CpuIndex],
     tsc_hz: u64,
-) -> bool {
+) -> Answer {
     let Some(dev) = crate::pcie::find(0x01, 0x08, 0x02) else {
         let _ = writeln!(com1, "intuence-kernel: NVMe: no controller");
-        return true;
+        return Answer::NothingToTest(Why::Missing);
     };
     if intuence_frame::irq::register(crate::cpu::DEVICE_VECTOR, on_interrupt).is_err() {
         let _ = writeln!(
             com1,
             "intuence-kernel: NVMe: its interrupt vector is taken: NVMe failed"
         );
-        return false;
+        return Answer::Failed;
     }
     let (polled, known) = match bind(com1, &dev, cpus.len()) {
         Ok((nvme, ok, namespace, (known, mark))) => {
             let Some(page) = nvme.dma.page() else {
                 // Nothing will drive the controller: it must not keep bus mastering (I12).
                 let _ = crate::pcie::clear_bus_master(dev.function.at);
-                return false;
+                return Answer::Failed;
             };
             crate::cpu::without_interrupts(|| {
                 *DRIVER.lock() = Some(Driver {
@@ -601,13 +602,13 @@ pub(crate) fn init(
             // Failed after bus mastering went on, or before: either way nobody drives it (I12).
             let _ = crate::pcie::clear_bus_master(dev.function.at);
             let _ = writeln!(com1, "intuence-kernel: NVMe: {why}: NVMe failed");
-            return false;
+            return Answer::Failed;
         }
     };
     // Every proof below reads the boot test's pattern, and two of them write where the mark lets
     // them.
     if !known {
-        return polled;
+        return polled.into();
     }
     let interrupts = polled && prove_interrupts(flow, com1, cpus, tsc_hz);
     // A controller whose own numbers leave no interrupt queue (ruling (a) of 2026-11-14): the
@@ -632,7 +633,7 @@ pub(crate) fn init(
             (per_cpu, per_cpu && prove_x2apic(com1, cpus, &order))
         }
     };
-    per_cpu && x2apic && crate::block::prove(com1)
+    (per_cpu && x2apic && crate::block::prove(com1)).into()
 }
 
 /// Device block size and block count of the namespace bound, or `None` if no controller is
@@ -2646,15 +2647,17 @@ pub(crate) fn routed_through_irte(
 ///    Vector 1 is restored afterwards.
 ///
 /// Faults recorded before the proofs are reported; one from an attached device fails the
-/// proof (a driver's DMA went where it had not mapped). Returns whether everything held;
-/// with no IOMMU there is nothing to prove.
+/// proof (a driver's DMA went where it had not mapped). Hands back whether everything held.
+/// Without a bound controller, whose own proof came to `disk`, without an IOMMU that translates,
+/// and on a disk that is not the boot test's, there is nothing to test (ADR-0013 Amendment 6).
 pub(crate) fn prove_iommu(
     flow: intuence_frame::trap::Pinned<'_>,
     com1: &mut Console,
     cpus: &[CpuIndex],
     tsc_hz: u64,
     card: crate::virtionet::Card,
-) -> bool {
+    disk: Answer,
+) -> Answer {
     let driver = crate::cpu::without_interrupts(|| {
         DRIVER.lock().as_ref().map(|d| {
             (
@@ -2675,7 +2678,7 @@ pub(crate) fn prove_iommu(
             com1,
             "intuence-kernel: IOMMU: no NVMe controller is bound, so the proofs through one did not run"
         );
-        return true;
+        return Answer::NothingToTest(disk.handed_on());
     };
     let DeviceDma::Translated(domain) = dma else {
         let _ = writeln!(
@@ -2683,7 +2686,11 @@ pub(crate) fn prove_iommu(
             "intuence-kernel: IOMMU: the NVMe controller's DMA is not translated{}",
             if on { ": IOMMU failed" } else { "" }
         );
-        return !on;
+        return if on {
+            Answer::Failed
+        } else {
+            Answer::NothingToTest(no_iommu(crate::iommu::status()))
+        };
     };
     // They read the boot test's pattern and use the queues only its disk gets (`init`).
     if !known {
@@ -2691,7 +2698,7 @@ pub(crate) fn prove_iommu(
             com1,
             "intuence-kernel: IOMMU: the proofs through the NVMe controller skipped: this is not the boot test's disk"
         );
-        return true;
+        return Answer::NothingToTest(Why::Missing);
     }
     let sid = crate::iommu::source_id(at);
     let (domains, _) = crate::iommu::domains();
@@ -2709,7 +2716,7 @@ pub(crate) fn prove_iommu(
             com1,
             "intuence-kernel: IOMMU: no memory for a probe page: IOMMU failed"
         );
-        return false;
+        return Answer::Failed;
     };
     let phys = page.phys().raw();
     let walked = crate::iommu::translate(domain, page.bus());
@@ -2903,7 +2910,7 @@ pub(crate) fn prove_iommu(
         if quiet { "" } else { ": IOMMU failed" }
     );
     let reserved = prove_reserved(com1, domain, at);
-    translated && blocked && remapped && blocked_irq && quiet && reserved
+    (translated && blocked && remapped && blocked_irq && quiet && reserved).into()
 }
 
 /// The virtio network card's part of [`prove_iommu`]'s interrupt-remapping line (TASKS item 261):

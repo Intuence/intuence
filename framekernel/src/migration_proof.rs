@@ -194,6 +194,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use intuence_frame::sync::SpinLock;
 use intuence_frame::trap::Pinned;
 
+use crate::bootproof::{Answer, no_second_processor};
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, rdtsc};
 use crate::memory;
@@ -638,6 +639,23 @@ fn taking_part(online: &Online) -> Vec<CpuIndex> {
         .copied()
         .filter(|&cpu| online.takes_part_in_moves(cpu))
         .collect()
+}
+
+/// What a proof that moves threads hands back when nothing in it failed because fewer than two
+/// processors take part in moves: nothing to test (ADR-0013 Amendment 6). For the proofs of
+/// balancing, affinity and classes as well.
+pub(crate) fn nothing_to_move(online: &Online) -> Answer {
+    Answer::NothingToTest(no_second_processor(online.complete(), online.cpus().len()))
+}
+
+/// Both migration proofs' answer, of which `held` says that neither phase failed. A phase with
+/// fewer than two processors moves nothing, and fails only if moves were withdrawn before it.
+fn answer(online: &Online, held: bool) -> Answer {
+    if held && taking_part(online).len() < 2 {
+        nothing_to_move(online)
+    } else {
+        held.into()
+    }
 }
 
 /// TSC ticks as nanoseconds.
@@ -1218,12 +1236,12 @@ pub(crate) fn prove_integrity(
     com1: &mut Console,
     online: &Online,
     tsc_hz: u64,
-) -> bool {
+) -> Answer {
     let moved = integrity_by_moves(flow, com1, online, tsc_hz);
     let pulled = integrity_by_pulls(flow, com1, online, tsc_hz);
     // Every count of the balancer so far, report only (the review of TASKS item 98, D98-6).
     pull::report(com1, tsc_hz);
-    moved && pulled
+    answer(online, moved && pulled)
 }
 
 /// Integrity's first phase: its threads moved by the boot flow, and the capacity phase.
@@ -1550,12 +1568,12 @@ pub(crate) fn prove_delivery(
     com1: &mut Console,
     online: &Online,
     tsc_hz: u64,
-) -> bool {
+) -> Answer {
     let moved = delivery_by_moves(flow, com1, online, tsc_hz);
     let pulled = delivery_by_pulls(flow, com1, online, tsc_hz);
     // Every count of the balancer so far, report only (the review of TASKS item 98, D98-6).
     pull::report(com1, tsc_hz);
-    moved && pulled
+    answer(online, moved && pulled)
 }
 
 /// Delivery's first phase: its receivers moved by the boot flow.

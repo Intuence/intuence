@@ -22,6 +22,7 @@ use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::acpi::{self, IoApic, SourceOverride};
+use crate::bootproof::{Answer, Why, no_iommu};
 use crate::ioapic::{self, IndexedEntry, RemappableEntry};
 use crate::iommu::{FaultKind, PinEntry, PinRoute};
 use crate::vtd::{Irte, SourceCheck};
@@ -248,12 +249,23 @@ static PIT_COUNTING: AtomicBool = AtomicBool::new(false);
 
 /// Discovers the I/O APIC, routes the PIT's IRQ0 through it to the boot processor, and
 /// proves periodic interrupts arrive. `rsdp` is the ACPI RSDP, `bsp` the boot processor's
-/// APIC ID, `tsc_hz` the TSC rate. Returns whether the proof passed (no I/O APIC at all is
-/// reported and passes).
-pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> bool {
-    let Ok(madt) = crate::firmware::acpi_table(rsdp, b"APIC") else {
-        let _ = writeln!(com1, "intuence-kernel: I/O APIC: no MADT");
-        return true;
+/// APIC ID, `tsc_hz` the TSC rate. A firmware that lists no I/O APIC, and an 8254 that does not
+/// count, are reported, and there is nothing to test (ADR-0013 Amendment 6); a MADT that cannot
+/// be read is a failure.
+pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> Answer {
+    let madt = match crate::iommu::acpi_table_if_listed(rsdp, b"APIC") {
+        Ok(Some(madt)) => madt,
+        Ok(None) => {
+            let _ = writeln!(com1, "intuence-kernel: I/O APIC: no MADT");
+            return Answer::NothingToTest(Why::Missing);
+        }
+        Err(why) => {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: I/O APIC: no MADT could be read ({why}): I/O APIC failed"
+            );
+            return Answer::Failed;
+        }
     };
     let mut ioapics = [IoApic::default(); 4];
     let mut overrides = [SourceOverride::default(); 16];
@@ -265,11 +277,11 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
             com1,
             "intuence-kernel: I/O APIC: invalid MADT: I/O APIC failed"
         );
-        return false;
+        return Answer::Failed;
     };
     let Some(&io) = ioapics.get(..n_io).and_then(<[_]>::first) else {
         let _ = writeln!(com1, "intuence-kernel: I/O APIC: none in the MADT");
-        return true;
+        return Answer::NothingToTest(Why::Missing);
     };
     // A compatibility-format redirection entry names an 8-bit destination.
     let Ok(destination) = u8::try_from(bsp) else {
@@ -277,7 +289,7 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
             com1,
             "intuence-kernel: I/O APIC: the boot processor's APIC ID {bsp} does not fit a compatibility-format redirection entry: I/O APIC failed"
         );
-        return false;
+        return Answer::Failed;
     };
     let regs = match crate::vm::map_mmio(PhysAddr::new(u64::from(io.address)), 0x1000) {
         Ok(v) => v,
@@ -287,7 +299,7 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
                 "intuence-kernel: I/O APIC: cannot map {:#x}: {e:?}: I/O APIC failed",
                 io.address
             );
-            return false;
+            return Answer::Failed;
         }
     };
     let mapped = MappedIoApic {
@@ -303,7 +315,7 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
             com1,
             "intuence-kernel: I/O APIC: GSI {gsi} is outside this I/O APIC: I/O APIC failed"
         );
-        return false;
+        return Answer::Failed;
     };
     // Kept for the proof that routes this pin again through interrupt remapping.
     cpu::without_interrupts(|| {
@@ -348,7 +360,7 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
             com1,
             "intuence-kernel: I/O APIC: its interrupt vector is already taken: I/O APIC failed"
         );
-        return false;
+        return Answer::Failed;
     }
     let before = ioapic_irqs();
     let (low, high) =
@@ -381,7 +393,8 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
             com1,
             "intuence-kernel: I/O APIC: routing not proven: the 8254 is not counting on this machine (absent or gated), so there are no PIT interrupts to route"
         );
-        return true;
+        // Whether it is absent or stopped, the kernel cannot tell.
+        return Answer::NothingToTest(Why::DidNotWork);
     }
     let ok = taken >= PROOF_TICKS;
     let _ = writeln!(
@@ -390,7 +403,7 @@ pub(crate) fn prove(com1: &mut Console, rsdp: u64, bsp: u32, tsc_hz: u64) -> boo
         micros / 1000,
         if ok { "" } else { ": I/O APIC failed" }
     );
-    ok
+    ok.into()
 }
 
 /// Interrupts each of `cpus` has taken on the I/O APIC vector so far.
@@ -533,34 +546,36 @@ fn probe(
 ///    §2.2.5.2). The lent DeviceID's entry must read back as it was once the table returns.
 ///
 /// After each probe the route is restored and interrupts must arrive again. Then the entry is
-/// masked, the PIT stopped and the IRTE released. Returns whether everything held; without
-/// interrupt remapping, or without an I/O APIC, there is nothing to prove.
+/// masked, the PIT stopped and the IRTE released. Without interrupt remapping, or without an I/O
+/// APIC, there is nothing to test (ADR-0013 Amendment 6); `io_apic` is what [`prove`] came to,
+/// which says why there is no pin.
 pub(crate) fn prove_remapped(
     flow: intuence_frame::trap::Pinned<'_>,
     com1: &mut Console,
     cpus: &[CpuIndex],
     tsc_hz: u64,
-) -> bool {
+    io_apic: Answer,
+) -> Answer {
     let Some(pin) = cpu::without_interrupts(|| *PIT_PIN.lock()) else {
         let _ = writeln!(
             com1,
             "intuence-kernel: I/O APIC: remapped: no I/O APIC pin was found to route"
         );
-        return true;
+        return Answer::NothingToTest(io_apic.handed_on());
     };
     if !PIT_COUNTING.load(Ordering::Relaxed) {
         let _ = writeln!(
             com1,
             "intuence-kernel: I/O APIC: remapped: not proven: the 8254 is not counting on this machine (absent or gated)"
         );
-        return true;
+        return Answer::NothingToTest(Why::DidNotWork);
     }
     if !crate::iommu::remapping() {
         let _ = writeln!(
             com1,
             "intuence-kernel: I/O APIC: remapped: interrupts are not remapped, so the I/O APIC keeps compatibility format"
         );
-        return true;
+        return Answer::NothingToTest(no_iommu(crate::iommu::status()));
     }
     // Never a passing line where the IOMMU remaps and no pin can be routed through it.
     if !crate::iommu::routes_ioapic_pins() {
@@ -568,7 +583,7 @@ pub(crate) fn prove_remapped(
             com1,
             "intuence-kernel: I/O APIC: remapped: the IOMMU remaps interrupts, but routes no I/O APIC pin, so the PIT's pin stays masked: I/O APIC failed"
         );
-        return false;
+        return Answer::Failed;
     }
     // The boot flow's processor, a value read under its witness (TASKS item 93).
     let bsp = cpu::this_cpu(flow.here()).index();
@@ -584,7 +599,7 @@ pub(crate) fn prove_remapped(
             com1,
             "intuence-kernel: I/O APIC: remapped: CPU {target} has no APIC ID to route to: I/O APIC failed"
         );
-        return false;
+        return Answer::Failed;
     };
     let at = Target {
         cpu: target,
@@ -603,7 +618,7 @@ pub(crate) fn prove_remapped(
                 "intuence-kernel: I/O APIC: remapped: the PIT's IRQ0 (GSI {}) cannot be routed through an IRTE: {why}: I/O APIC failed",
                 pin.gsi
             );
-            return false;
+            return Answer::Failed;
         }
     };
 
@@ -679,7 +694,7 @@ pub(crate) fn prove_remapped(
     );
     #[cfg(not(intuence_alpha))]
     let _ = (a, b);
-    routed && delivered && probed && tidy
+    (routed && delivered && probed && tidy).into()
 }
 
 /// Where the pin proof sends the PIT's interrupts, and the processors it watches.

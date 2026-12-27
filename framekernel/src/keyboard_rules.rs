@@ -19,6 +19,7 @@
 
 use core::fmt;
 
+use crate::bootproof::{Answer, Why};
 use crate::keyboard::{EVENT_BYTES, Keys, Over};
 
 /// The new tries that the check has for all its cases together.
@@ -64,7 +65,7 @@ pub const fn judge(seen: Seen, left: u32) -> Judged {
 /// never hidden by a case that could not be checked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Came {
-    /// Every case passed, or there was nothing to test.
+    /// Every case passed.
     Passed,
     /// Keys kept coming, and nothing failed. It is no pass.
     NotChecked,
@@ -77,6 +78,28 @@ impl Came {
     #[must_use]
     pub const fn of(passed: bool) -> Self {
         if passed { Self::Passed } else { Self::Failed }
+    }
+}
+
+/// Why the check had nothing to test (ADR-0013 Amendment 6; TASKS item 430).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nothing {
+    /// No controller answered. Whether there is none, the controller's own check says.
+    NoController,
+    /// Something else that it needs did not work: the way of the controller's interrupt, the randomness or the screen.
+    NotWorking,
+}
+
+/// What the boot's tally records of the check, given what the controller's own check came to. `None` where keys kept
+/// coming, which is neither a pass nor a failure (ADR-0013 Amendment 7).
+#[must_use]
+pub const fn answer(came: Result<Came, Nothing>, controller: Answer) -> Option<Answer> {
+    match came {
+        Ok(Came::Passed) => Some(Answer::Passed),
+        Ok(Came::NotChecked) => None,
+        Ok(Came::Failed) => Some(Answer::Failed),
+        Err(Nothing::NoController) => Some(Answer::NothingToTest(controller.handed_on())),
+        Err(Nothing::NotWorking) => Some(Answer::NothingToTest(Why::DidNotWork)),
     }
 }
 

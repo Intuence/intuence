@@ -68,6 +68,7 @@ use intuence_aml::{
 
 use crate::acpi_census::Firmware;
 use crate::acpi_text::{Ascii, Refused, Sig};
+use crate::bootproof::{Answer, Why};
 
 /// Where every line of the proof starts.
 pub const LINE: &str = "intuence-kernel: aml: ";
@@ -102,7 +103,11 @@ impl Firmware for Boot {
 /// `stack_floor` is the lowest address of the stack it runs on, the loader's, above its guard
 /// page.
 #[cfg(target_os = "none")]
-pub(crate) fn prove(com1: &mut crate::console::Console, rsdp_addr: u64, stack_floor: u64) -> bool {
+pub(crate) fn prove(
+    com1: &mut crate::console::Console,
+    rsdp_addr: u64,
+    stack_floor: u64,
+) -> Answer {
     let mut heap = || crate::memory::stats().map(|(h, _)| h.bytes_in_use);
     let found = run(
         com1,
@@ -117,7 +122,7 @@ pub(crate) fn prove(com1: &mut crate::console::Console, rsdp_addr: u64, stack_fl
     if !found.not_run {
         let _ = crate::cpc::FOUND.set(found.walked.cpc);
     }
-    found.passed()
+    found.answer()
 }
 
 /// The boot proof's host (the contract of step B3, §4): everything that reaches hardware or a
@@ -582,6 +587,19 @@ impl Findings {
     #[must_use]
     pub const fn passed(&self) -> bool {
         self.failed.is_none()
+    }
+
+    /// What the proof hands to the boot's tally: on tables that are not QEMU's it had nothing to test (ADR-0013
+    /// Amendment 6).
+    #[must_use]
+    pub const fn answer(&self) -> Answer {
+        if !self.passed() {
+            Answer::Failed
+        } else if self.not_run {
+            Answer::NothingToTest(Why::Missing)
+        } else {
+            Answer::Passed
+        }
     }
 
     /// Records `why` the proof failed, if it is the first reason.

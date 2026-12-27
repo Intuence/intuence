@@ -62,6 +62,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use intuence_frame::sync::SpinLock;
 
 use crate::affinity::Hard;
+use crate::bootproof::{Answer, Why};
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex};
 use crate::sched::affinity::{self as affinity, Changed, Unchanged, Wanted};
@@ -543,8 +544,10 @@ fn named(set: &[u32]) -> impl core::fmt::Display {
     })
 }
 
-/// The proof (the module documentation). The boot flow, after "load balancing".
-pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
+/// The proof (the module documentation). The boot flow, after "load balancing". With fewer than
+/// two processors taking part, or with moves withdrawn, there is nothing to test (ADR-0013
+/// Amendment 6).
+pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> Answer {
     let cpus = taking_part(online);
     let (Some(&bsp), Some(&src)) = (cpus.first(), cpus.get(1)) else {
         let _ = writeln!(
@@ -552,17 +555,17 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
             "intuence-kernel: scheduler: affinity: fewer than two processors take part in moves ({}): not run",
             cpus.len()
         );
-        return true;
+        return crate::migration_proof::nothing_to_move(online);
     };
     // With moves withdrawn (pinned mode, S20), no thread moves, so none can run outside its hard
-    // affinity: the proof does not run, and passes, so that a Withdraw proof's failure does not
-    // become this Refuse proof's (the review of TASKS item 100, F2).
+    // affinity: the proof has nothing to test and does not fail, so that a Withdraw proof's
+    // failure does not become this Refuse proof's (the review of TASKS item 100, F2).
     if sched::pinned::withdrawn() {
         let _ = writeln!(
             com1,
             "intuence-kernel: scheduler: affinity: moves withdrawn: not run; no thread moves, so none runs outside its hard affinity"
         );
-        return true;
+        return Answer::NothingToTest(Why::DidNotWork);
     }
     let settled = sched::settle(tsc_hz);
     let counts = || sched::held(crate::memory::stats());
@@ -711,5 +714,5 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
         after.since(&before),
         if ok { "" } else { ": scheduler failed" }
     );
-    ok
+    ok.into()
 }

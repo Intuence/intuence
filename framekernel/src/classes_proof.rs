@@ -28,6 +28,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use intuence_frame::sync::SpinLock;
 
+use crate::bootproof::Answer;
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex};
 use crate::process::{BOOT_PROOF_PRINCIPAL, Limits, MemoryLimits, ObjectLimits, Process};
@@ -213,7 +214,9 @@ fn ceiling() -> (bool, bool) {
     }
 }
 
-pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
+/// The proof (the module documentation). With fewer than two processors taking part in moves
+/// there is nothing to test (ADR-0013 Amendment 6).
+pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> Answer {
     let cpus: Vec<CpuIndex> = online
         .cpus()
         .iter()
@@ -228,7 +231,7 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
             "intuence-kernel: scheduler: classes: needs two processors taking part ({}): not run",
             cpus.len()
         );
-        return true;
+        return crate::migration_proof::nothing_to_move(online);
     };
     let wakes = wake_ups(on, tsc_hz);
     let shares = share(on, tsc_hz);
@@ -262,5 +265,5 @@ pub(crate) fn prove(com1: &mut Console, online: &Online, tsc_hz: u64) -> bool {
         woke_ended && shared_ended && moved_ended,
         if ok { "" } else { ": scheduler failed" }
     );
-    ok
+    ok.into()
 }

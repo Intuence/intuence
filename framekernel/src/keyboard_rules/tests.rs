@@ -104,6 +104,33 @@ fn a_failure_is_never_hidden() {
     assert_eq!(Passed.max(Failed), Failed);
 }
 
+/// What the boot's tally records of the check, for everything that it and the controller's own check can come to
+/// (ADR-0013 Amendment 6; TASKS item 430): only a machine that has no controller lacks one.
+#[test]
+fn nothing_to_test_says_missing_only_where_there_is_no_controller() {
+    let empty = |why| Some(Answer::NothingToTest(why));
+    for controller in [
+        Answer::Passed,
+        Answer::Failed,
+        Answer::NothingToTest(Why::Missing),
+        Answer::NothingToTest(Why::DidNotWork),
+    ] {
+        assert_eq!(answer(Ok(Came::Passed), controller), Some(Answer::Passed));
+        assert_eq!(answer(Ok(Came::Failed), controller), Some(Answer::Failed));
+        assert_eq!(answer(Ok(Came::NotChecked), controller), None);
+        assert_eq!(
+            answer(Err(Nothing::NotWorking), controller),
+            empty(Why::DidNotWork)
+        );
+        let none = controller == Answer::NothingToTest(Why::Missing);
+        assert_eq!(
+            answer(Err(Nothing::NoController), controller),
+            empty(if none { Why::Missing } else { Why::DidNotWork }),
+            "{controller:?}"
+        );
+    }
+}
+
 /// What a correct kernel can give a program, also when keys were lost or the loan ended in the middle: no rule is
 /// broken.
 #[test]

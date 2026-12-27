@@ -58,6 +58,14 @@ impl<T> ObjectRef<T> {
         a.inner == b.inner
     }
 
+    /// Whether the `known` references, which the caller accounts for and nobody can give up or
+    /// copy meanwhile, are all there are: what a start of a process asks of the memory mapped in it
+    /// (ADR-0005 K4 (6)). `this` is one of them. See [`RefCount::are_all`].
+    pub fn are_all(this: &Self, known: usize) -> bool {
+        // SAFETY: as in `deref`.
+        unsafe { this.inner.as_ref() }.count.are_all(known)
+    }
+
     /// The object itself, if this is the only reference to it: a creator setting up what no
     /// one else can see yet.
     pub fn get_mut(this: &mut Self) -> Option<&mut T> {
@@ -133,5 +141,16 @@ mod tests {
         assert!(ObjectRef::get_mut(&mut second).is_none(), "two references");
         drop(second);
         assert!(ObjectRef::get_mut(&mut only).is_some(), "one again");
+    }
+
+    #[test]
+    fn a_reference_nobody_accounted_for_shows() {
+        let mapped = ObjectRef::try_new(1u32).unwrap();
+        let again = mapped.clone();
+        assert!(ObjectRef::are_all(&mapped, 2));
+        let elsewhere = again.clone();
+        assert!(!ObjectRef::are_all(&mapped, 2));
+        drop(elsewhere);
+        assert!(ObjectRef::are_all(&again, 2));
     }
 }

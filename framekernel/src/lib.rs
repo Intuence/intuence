@@ -259,6 +259,7 @@ pub mod serial;
 // TASKS item 394: what the scheduler's weights proof comes to, host-tested.
 pub mod slow_host;
 pub mod spcr;
+pub mod start_request;
 pub mod tcp;
 pub mod testfill;
 #[cfg(test)]

@@ -52,6 +52,16 @@
 //! start; and `Lent`, the loan's word and the process's flag as `Relaxed` atomics beside the core's
 //! real lock.
 //!
+//! How a start closes a process's address space and compares what is mapped there (`stage.rs`,
+//! TASKS item 246, which the kernel instantiates on its mapping records) is real too, with the real
+//! lock and the real count. What stands in for the kernel there: `ChildRecords` is a child's mapping
+//! records with one object; `Child::map` is a `memory_map` into the child by another thread of its
+//! creator, which reserves its record, and ends it, under the lock twice; a Loom cell is the memory.
+//! How a start ends is real too: the hand-over's value, the way back, and the place for a ready
+//! process. What stands in for the kernel there: `Child::table` is what a start puts into the child
+//! (its handles and its start record), by the start's number, and `Child::threads` counts the first
+//! threads that were queued.
+//!
 //! Copies, written by hand here, standing in for kernel code; nothing compares them with it:
 //!
 //! - `ThreadName` is `sched::ThreadRef`: a record and its generation. `OnCpu::current_thread` is
@@ -195,6 +205,15 @@
 //!   flagged. A lender that finds the loan over says that the key ended it, also if the thread has
 //!   closed the loan and not yet taken the record out. The core's lock carries the order: the
 //!   loan's word and the flag are `Relaxed` here.
+//! - A start of a process (`stage.rs`; ADR-0005 K4 (6) and K9 (13)), raced against one other
+//!   operation of another thread of its creator:
+//!   - Against a map of an object into the process: a start that succeeds leaves the process with
+//!     nothing mapped that anyone else has a reference to, and the map ends only in a space that is
+//!     still the creator's.
+//!   - Against a duplicate of the handle that the creator is closing: exactly one of the two
+//!     succeeds.
+//!   - Against the creator's last unmap: a start that succeeds comes after everything the creator
+//!     wrote there.
 //!
 //! # What is not proved
 //!
@@ -299,6 +318,7 @@ use crate::shootdown::{
     Confirmation, Held, Request, Rounds, Scope, Shootdown, Stalled, TlbHardware,
 };
 use crate::slots::{Reclaim, Slots, State as SlotState};
+use crate::stage::{self, Place, Space, Stage};
 use crate::threads::{self, Block, Empty, Location, Outcome, Queues, Record, WAKE_TRIES};
 use crate::wait::{Scheduler, TimedOut, WaitQueue};
 use crate::{RwLock, SpinLock};
@@ -2700,6 +2720,434 @@ fn deferred_free_of_a_frame_shared_by_two_spaces() {
                 shared.frees.load(Relaxed),
                 1,
                 "the frame was not freed once"
+            );
+        },
+    );
+}
+
+// ---------------------------------------------------------------- a start of a process
+
+/// A child's mapping records, with one object that may be mapped there.
+struct ChildRecords {
+    stage: Stage,
+    /// The records that name the object.
+    mapped: usize,
+    busy: bool,
+}
+
+impl stage::Records for ChildRecords {
+    fn stage(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    fn any_busy(&self) -> bool {
+        self.busy
+    }
+}
+
+/// A child that its creator has made and filled, the object, and the creator's handle to it.
+struct Child {
+    records: SpinLock<ChildRecords>,
+    object: RefCount,
+    /// What the object's memory holds. Its accesses are checked by Loom.
+    content: UnsafeCell<u64>,
+    /// Whether the creator's table still has its handle, which is one of the object's references.
+    handle: SpinLock<bool>,
+    /// The number of the start whose handles the child has. 0 is none.
+    table: SpinLock<u32>,
+    /// The first threads that were queued.
+    threads: AtomicU32,
+}
+
+/// Where a start fails, if it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fails {
+    Nowhere,
+    /// Once the child has its handles, and before the space is handed over.
+    Before,
+    /// At the last step: the run queue refuses the first thread.
+    Last,
+}
+
+impl Space for Child {
+    type Records = ChildRecords;
+
+    fn locked<T>(&self, f: impl FnOnce(&mut ChildRecords) -> T) -> T {
+        f(&mut self.records.lock())
+    }
+}
+
+impl Child {
+    /// The object with one reference, which the child has if it is `mapped` there, and which the
+    /// creator's handle has if not.
+    fn new(mapped: usize) -> Self {
+        Self {
+            records: SpinLock::new(ChildRecords {
+                stage: Stage::Building,
+                mapped,
+                busy: false,
+            }),
+            object: RefCount::one(),
+            content: UnsafeCell::new(0),
+            handle: SpinLock::new(mapped == 0),
+            table: SpinLock::new(0),
+            threads: AtomicU32::new(0),
+        }
+    }
+
+    /// What the child has now: its stage, and whose handles.
+    fn state(&self) -> (Stage, u32) {
+        (self.locked(|records| records.stage), *self.table.lock())
+    }
+
+    /// Takes back what start `number` put into the child.
+    fn clean_up(&self, number: u32) {
+        let found = core::mem::take(&mut *self.table.lock());
+        assert_eq!(found, number, "{EMPTIED_ANOTHER}");
+    }
+
+    /// The first thread is queued.
+    fn first_thread(&self) {
+        assert_eq!(self.threads.fetch_add(1, Relaxed), 0, "{SECOND_THREAD}");
+    }
+
+    /// Start `number`, whole, in the form `Start`. Whether it started the child.
+    fn start_and_run(&self, number: u32, fails: Fails) -> bool {
+        if !self.start() {
+            return false;
+        }
+        *self.table.lock() = number;
+        if fails == Fails::Before {
+            stage::open(self, || self.clean_up(number));
+            return false;
+        }
+        let handed = stage::hand_over(self).expect(NOT_CLOSED);
+        if fails == Fails::Last {
+            handed.back(|| self.clean_up(number));
+            return false;
+        }
+        self.first_thread();
+        handed.runs();
+        true
+    }
+
+    /// The start up to the comparison, and whether it goes on.
+    fn start(&self) -> bool {
+        stage::close(self, || {
+            let mapped = self.locked(|records| records.mapped);
+            if mapped == 0 || self.object.are_all(mapped) {
+                Ok(())
+            } else {
+                Err(())
+            }
+        })
+        .is_ok()
+    }
+
+    /// Maps the object into the child, as another thread of the creator. The call has a reference
+    /// of its own, which becomes the record's.
+    fn map(&self) -> bool {
+        self.object.retain().unwrap();
+        let begun = self.locked(|records| {
+            if records.stage.may_change(false) {
+                records.mapped += 1;
+                records.busy = true;
+            }
+            records.busy
+        });
+        if !begun {
+            assert!(!self.object.release(), "the creator's handle is another");
+            return false;
+        }
+        self.locked(|records| {
+            assert_eq!(records.stage, Stage::Building, "{CHANGED_WHILE_CLOSED}");
+            records.busy = false;
+        });
+        true
+    }
+}
+
+/// A start went on with memory in the process that somebody else has a reference to.
+const SHARED_AT_A_START: &str = "a process started with memory it does not hold alone";
+/// A change to a space went on after a start had closed it.
+const CHANGED_WHILE_CLOSED: &str = "a space was changed after a start had closed it";
+/// The clean-up of a start that failed took back what another start had put into the process.
+const EMPTIED_ANOTHER: &str = "a failed start took back what another start had put there";
+/// Two starts of one process both came to its first thread.
+const SECOND_THREAD: &str = "a process got a second first thread";
+/// Nobody else can have led a space out of the stage that its start had left it in.
+const NOT_CLOSED: &str = "a space left the stage of the start that had closed it";
+/// A ready process is in no place, or a place's process isn't ready.
+const READY_NOWHERE: &str = "a ready process and its place disagree";
+/// A start that fails told its caller that the process runs.
+const FAILED_AND_OK: &str = "a start that fails returned ok";
+/// A start that was refused left the space in another stage than its creator's.
+const NOT_GIVEN_BACK: &str = "a refused start did not give the space back";
+/// A launcher in the form `Ready` made two processes ready, or none of two.
+const TWO_READY: &str = "one place did not make one process ready";
+
+/// Start `number` of `child`, whole, in the form `Ready`, for a launcher with this `place`. Whether
+/// it made the child ready.
+fn start_and_wait(child: &Arc<Child>, place: &Place<Arc<Child>>, number: u32) -> bool {
+    if !child.start() {
+        return false;
+    }
+    *child.table.lock() = number;
+    if place.fill(Arc::clone(child), |child| &**child).is_err() {
+        stage::open(&**child, || child.clean_up(number));
+        return false;
+    }
+    true
+}
+
+/// The kernel's own start of what it finds in `place`, and whose handles the child had.
+fn kernel_starts(place: &Place<Arc<Child>>) -> Option<u32> {
+    let child = place.take()?;
+    assert!(stage::start_ready(&*child), "{READY_NOWHERE}");
+    child.first_thread();
+    Some(child.state().1)
+}
+
+/// One thread of the creator starts the child in the form `Ready`, and then the kernel starts it;
+/// another one maps an object into it, and keeps its handle.
+#[test]
+fn start_against_a_map_into_the_child() {
+    check(
+        "start_against_a_map_into_the_child",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let child = Arc::new(Child::new(0));
+            let mapping = {
+                let child = Arc::clone(&child);
+                thread::spawn(move || child.map())
+            };
+            let place = Place::new();
+            let started = start_and_wait(&child, &place, 1);
+            assert_eq!(
+                kernel_starts(&place),
+                started.then_some(1),
+                "{READY_NOWHERE}"
+            );
+            let mapped = mapping.join().unwrap();
+            let names = child.locked(|records| records.mapped);
+            assert_eq!(names, usize::from(mapped));
+            assert!(!(started && mapped), "{SHARED_AT_A_START}");
+            assert_eq!(
+                child.locked(|records| records.stage),
+                if started { Stage::Own } else { Stage::Building }
+            );
+        },
+    );
+}
+
+/// The object is in the child, and the creator's handle is the last other reference. One thread
+/// closes it and starts the child; another one duplicates it.
+#[test]
+fn start_against_a_duplicate_of_the_last_handle() {
+    check(
+        "start_against_a_duplicate_of_the_last_handle",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let child = Arc::new(Child::new(1));
+            child.object.retain().unwrap();
+            *child.handle.lock() = true;
+            let duplicating = {
+                let child = Arc::clone(&child);
+                thread::spawn(move || {
+                    let table = child.handle.lock();
+                    if *table {
+                        child.object.retain().unwrap();
+                    }
+                    *table
+                })
+            };
+            *child.handle.lock() = false;
+            assert!(!child.object.release(), "the child has another");
+            let started = child.start_and_run(1, Fails::Nowhere);
+            let duplicated = duplicating.join().unwrap();
+            assert!(!(started && duplicated), "{SHARED_AT_A_START}");
+            assert!(started || duplicated, "a start was refused for nothing");
+        },
+    );
+}
+
+/// The object is in the child, and the creator's own mapping of it is the last other reference. One
+/// thread writes through that mapping and unmaps it; another one starts the child, whose first
+/// thread reads.
+#[test]
+fn start_after_the_creator_s_last_write() {
+    check(
+        "start_after_the_creator_s_last_write",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let child = Arc::new(Child::new(1));
+            child.object.retain().unwrap();
+            let writing = {
+                let child = Arc::clone(&child);
+                thread::spawn(move || {
+                    // SAFETY: Loom checks that nothing else reaches the cell at the same time.
+                    child.content.with_mut(|p| unsafe { *p = REUSED });
+                    assert!(!child.object.release(), "the child has another");
+                })
+            };
+            if child.start_and_run(1, Fails::Nowhere) {
+                // SAFETY: as above.
+                let read = child.content.with(|p| unsafe { *p });
+                assert_eq!(read, REUSED, "the child saw memory without its content");
+            }
+            writing.join().unwrap();
+        },
+    );
+}
+
+/// Two threads of the creator start one child, which nothing else refuses. One of them fails where
+/// `fails` says. The other one may come in the moment the space is the creator's again. If it came
+/// too early for that, a start that fails at the `other` place and a good one follow, with nobody
+/// beside them.
+///
+/// **Not searched:** one good start that overlaps two failing ones, since that search had not ended
+/// after 25 minutes. That nothing is lost by it is shown by reading, and not by a model:
+/// - A start touches the child only from its [`stage::close`] to the step that gives the space back,
+///   which a good one never takes. If it finds the space closed, it takes one lock and ends.
+/// - [`stage::open`] and `HandedOver::back` give the space back as their last act.
+/// - So the good start wins before, between or after the two failing ones, or is refused at one lock.
+///   If each failing start leaves the child as it found it, the second one meets what the first one
+///   met. Each of the two models checks that of its own kind, and has a planted fault for it.
+fn start_against_one_that(fails: Fails, other: Fails, name: &str) {
+    check(name, EXHAUSTIVE, EXHAUSTIVE, move || {
+        let child = Arc::new(Child::new(0));
+        let failing = {
+            let child = Arc::clone(&child);
+            thread::spawn(move || child.start_and_run(1, fails))
+        };
+        let started = child.start_and_run(2, Fails::Nowhere);
+        assert!(!failing.join().unwrap(), "{FAILED_AND_OK}");
+        if started {
+            assert_eq!(child.state(), (Stage::Own, 2), "{EMPTIED_ANOTHER}");
+        } else {
+            assert_eq!(child.state(), (Stage::Building, 0), "{NOT_GIVEN_BACK}");
+            assert!(!child.start_and_run(3, other), "{FAILED_AND_OK}");
+            assert_eq!(child.state(), (Stage::Building, 0), "{NOT_GIVEN_BACK}");
+            assert!(child.start_and_run(4, Fails::Nowhere), "{NOT_GIVEN_BACK}");
+        }
+    });
+}
+
+/// The other start fails with the child's handles in place, before the space is handed over.
+#[test]
+fn start_against_one_that_fails_early() {
+    start_against_one_that(
+        Fails::Before,
+        Fails::Last,
+        "start_against_one_that_fails_early",
+    );
+}
+
+/// The other start fails at its last step, once the space has been handed over.
+#[test]
+fn start_against_one_that_fails_last() {
+    start_against_one_that(
+        Fails::Last,
+        Fails::Before,
+        "start_against_one_that_fails_last",
+    );
+}
+
+/// Two threads of one launcher in the form `Ready` start the same child. One makes it ready, and the
+/// kernel starts it once.
+#[test]
+fn start_against_a_start_of_the_same_ready_child() {
+    check(
+        "start_against_a_start_of_the_same_ready_child",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let child = Arc::new(Child::new(0));
+            let place = Arc::new(Place::new());
+            let other = {
+                let (child, place) = (Arc::clone(&child), Arc::clone(&place));
+                thread::spawn(move || start_and_wait(&child, &place, 1))
+            };
+            let second = start_and_wait(&child, &place, 2);
+            let first = other.join().unwrap();
+            assert!(first != second, "one start makes it ready, and only one");
+            let number = if first { 1 } else { 2 };
+            assert_eq!(child.state(), (Stage::Ready, number), "{READY_NOWHERE}");
+            assert_eq!(kernel_starts(&place), Some(number), "{READY_NOWHERE}");
+            assert!(!start_and_wait(&child, &place, 3), "{SECOND_THREAD}");
+            assert_eq!(child.state(), (Stage::Own, number), "{READY_NOWHERE}");
+        },
+    );
+}
+
+/// Two threads of one launcher in the form `Ready` start a child each. The launcher has one place, so
+/// one child is ready, and the other is its creator's to change, as before.
+#[test]
+fn start_of_two_ready_children_for_one_place() {
+    check(
+        "start_of_two_ready_children_for_one_place",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let children = [Arc::new(Child::new(0)), Arc::new(Child::new(0))];
+            let place = Arc::new(Place::new());
+            let other = {
+                let (child, place) = (Arc::clone(&children[0]), Arc::clone(&place));
+                thread::spawn(move || start_and_wait(&child, &place, 1))
+            };
+            let second = start_and_wait(&children[1], &place, 2);
+            let first = other.join().unwrap();
+            assert!(first != second, "{TWO_READY}");
+            let (ready, refused, number) = if first {
+                (&children[0], &children[1], 1)
+            } else {
+                (&children[1], &children[0], 2)
+            };
+            assert_eq!(refused.state(), (Stage::Building, 0), "{NOT_GIVEN_BACK}");
+            assert!(refused.map(), "{NOT_GIVEN_BACK}");
+            assert!(!ready.map(), "{CHANGED_WHILE_CLOSED}");
+            assert_eq!(kernel_starts(&place), Some(number), "{READY_NOWHERE}");
+            assert_eq!(ready.state(), (Stage::Own, number), "{READY_NOWHERE}");
+        },
+    );
+}
+
+/// The kernel stops waiting for a launcher, whose start comes to its last step at that moment (ADR-0005,
+/// "K1, the end of the wait"). Either the kernel finds the child, which is ready in that moment, or
+/// the start is refused. No child is ready that nobody looks for.
+#[test]
+fn start_of_a_ready_child_against_the_end_of_the_wait() {
+    check(
+        "start_of_a_ready_child_against_the_end_of_the_wait",
+        EXHAUSTIVE,
+        EXHAUSTIVE,
+        || {
+            let child = Arc::new(Child::new(0));
+            let place = Arc::new(Place::new());
+            let launcher = {
+                let (child, place) = (Arc::clone(&child), Arc::clone(&place));
+                thread::spawn(move || start_and_wait(&child, &place, 1))
+            };
+            let taken = place.take();
+            let found = taken.is_some();
+            // Asked at once, while the launcher's thread may still be on.
+            if let Some(ready) = taken {
+                let stage = ready.locked(|records| records.stage);
+                assert_eq!(stage, Stage::Ready, "{READY_NOWHERE}");
+            }
+            assert_eq!(launcher.join().unwrap(), found, "{READY_NOWHERE}");
+            let left = if found {
+                (Stage::Ready, 1)
+            } else {
+                (Stage::Building, 0)
+            };
+            assert_eq!(child.state(), left, "{READY_NOWHERE}");
+            assert!(
+                !place.is_open(),
+                "a place is open after the kernel has looked"
             );
         },
     );

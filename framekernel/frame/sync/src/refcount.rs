@@ -82,7 +82,19 @@ impl RefCount {
     /// holder that finds it is alone sees what the earlier holders did.
     #[must_use]
     pub fn is_unique(&self) -> bool {
-        self.count.load(Ordering::Acquire) == 1
+        self.are_all(1)
+    }
+
+    /// Whether the `known` references, which the caller accounts for and nobody can give up or
+    /// copy meanwhile, are all there are. Ordered like [`is_unique`](Self::is_unique), which is
+    /// this for the caller's own. A start of a process asks it of the memory mapped there
+    /// (ADR-0005 K4 (6)).
+    ///
+    /// A `true` stays true, since a reference is only made from another one. A `false` may be out
+    /// of date at once.
+    #[must_use]
+    pub fn are_all(&self, known: usize) -> bool {
+        self.count.load(Ordering::Acquire) == known
     }
 }
 
@@ -100,6 +112,19 @@ mod tests {
         assert!(!count.release());
         assert!(count.is_unique());
         assert!(count.release());
+    }
+
+    #[test]
+    fn the_references_known_are_all_only_at_the_exact_count() {
+        let count = RefCount::one();
+        count.retain().unwrap();
+        count.retain().unwrap();
+        for known in [0, 1, 2, 4, usize::MAX] {
+            assert!(!count.are_all(known), "{known} of 3");
+        }
+        assert!(count.are_all(3));
+        assert!(!count.release());
+        assert!(count.are_all(2) && !count.are_all(3));
     }
 
     #[test]

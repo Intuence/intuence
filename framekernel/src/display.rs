@@ -383,7 +383,7 @@ pub(crate) fn closed(loan: Loan) {
     }
 }
 
-/// Process `id` has ended, its last thread reaped: if it held the display, the screen goes back.
+/// Process `id` has ended, and no thread of it is left: if it held the display, the screen goes back.
 /// Called before `TERMINATED` is raised, so whoever sees that sees that this process no longer has it:
 /// the screen is the console's again, or it is on its way there and needs nothing of this process. What
 /// is returned is shown after that.

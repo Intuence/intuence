@@ -389,12 +389,12 @@ pub(crate) fn end_screen(loan: u64, holder: Option<&Process>, gave_back: bool) {
 }
 
 /// The core was told of a program's end ([`tell_of_end`]). `Process::close_out` asks for one, so
-/// that no place where a process's last thread is counted out can leave it out.
+/// that no place where a process ends can leave it out.
 #[must_use = "`Process::close_out` takes it"]
 pub(crate) struct ToldOfEnd(());
 
-/// The last thread of the process `id` has just been counted out (I4). Called in the same section
-/// with interrupts off, so that nothing on this processor comes between the two. If the process has
+/// The last thread of the process `id` has just been counted out (I4), or the kernel has given the process
+/// up before its first (`Process::give_up`). Called in the same section with interrupts off, so that nothing on this processor comes between the two. If the process has
 /// the screen and nothing ended that loan before, its end did. Only `process.rs` calls it (the names
 /// gate).
 pub(crate) fn tell_of_end(id: u64) -> ToldOfEnd {

@@ -216,8 +216,8 @@ impl server::Calls for UserContext {
     fn holds(&self, capability: vidl::Capability) -> bool {
         match capability {
             vidl::Capability::KernelDebug => self.process.debug_calls(),
-            // The kernel alone gives it (ADR-0005 K1).
-            vidl::Capability::ProcessLaunch => self.process.launches().is_some(),
+            // The kernel alone gives it, for good or for one child (ADR-0005 K1).
+            vidl::Capability::ProcessLaunch => self.process.may_launch(),
             // A permission this kernel does not know is not held.
             _ => false,
         }

@@ -33,6 +33,9 @@
 //!   go. The scheduler reaps a thread once its processor has left it: on a processor kept busy
 //!   by a program that never enters the kernel, that waits until something gives the processor
 //!   up, as the reaping of any thread's stack does.
+//! - A process that a program made ready and that the kernel gives up before its first thread
+//!   ([`Process::give_up`]) ends in the same order, all of it at once, since no thread of it is left to
+//!   reap.
 //! - A thread is an object too ([`ThreadObject`]): `TERMINATED` on a thread is raised as soon
 //!   as it has ended, without waiting to be reaped.
 //!
@@ -86,12 +89,13 @@ use intuence_frame::objref::ObjectRef;
 use intuence_frame::once::SetOnce;
 use intuence_frame::sync::SpinLock;
 use intuence_frame::sync::ports::Source;
-use intuence_frame::sync::stage::{Records, Space};
+use intuence_frame::sync::stage::{Place, Records, Space};
 use intuence_frame::userspace::{ChangeError, UserFrame, UserSpace};
 
 use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::ipc::{self, Object};
 use crate::kbd::ToldOfEnd;
+use crate::launch::ready_child::ReadyChild;
 use crate::port::Ports;
 use crate::sched;
 use crate::wait::{KernelThreads, WaitQueue};
@@ -643,7 +647,7 @@ pub(crate) struct Process {
     termination: Termination,
     /// Developer-only output of `DEBUG_REPORT`.
     reports: SpinLock<ReportLog>,
-    /// Its last thread's ending, once it has ended.
+    /// Its last thread's ending, once it has ended. Empty for good if it ended without one.
     ending: SpinLock<Option<Ending>>,
     /// How often a thread of this process blocked in `wait_one`.
     blocked: AtomicU64,
@@ -666,17 +670,28 @@ pub(crate) struct Process {
 /// How a process starts the ones that it makes (ADR-0005 K1), which is its right to launch: without one
 /// it has neither call. It isn't in [`Limits`], since no call can give it: the kernel alone does, to a
 /// process that it made itself ([`Process::let_launch`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Launches {
     /// The child runs at once ([`Form::Start`]).
     Start,
+    /// The child goes into this place, whole and at rest, and the kernel alone starts it or gives it up
+    /// ([`Form::Ready`]). The right lasts as long as the place is open, so it is good for one child.
+    Ready(ObjectRef<Place<ReadyChild>>),
 }
 
 impl Launches {
     /// The form of its starts.
-    pub(crate) const fn form(self) -> Form {
+    pub(crate) const fn form(&self) -> Form {
         match self {
             Self::Start => Form::Start,
+            Self::Ready(_) => Form::Ready,
+        }
+    }
+
+    /// Whether the process still has the right.
+    fn lasts(&self) -> bool {
+        match self {
+            Self::Start => true,
+            Self::Ready(place) => without_interrupts(|| place.is_open()),
         }
     }
 }
@@ -889,10 +904,15 @@ impl Process {
         self.launches.set(how).is_ok()
     }
 
-    /// Its right to launch, if it has one: what `process_create` and `process_start` ask first, before
+    /// Its right to launch, if the kernel gave it one, whether or not it still lasts.
+    pub(crate) fn launches(&self) -> Option<&Launches> {
+        self.launches.get()
+    }
+
+    /// Whether it has the right to launch now: what `process_create` and `process_start` ask first, before
     /// they read any argument.
-    pub(crate) fn launches(&self) -> Option<Launches> {
-        self.launches.get().copied()
+    pub(crate) fn may_launch(&self) -> bool {
+        self.launches().is_some_and(Launches::lasts)
     }
 
     /// Gives back to its creator what was paid ahead for pages its launch did not map: once its
@@ -1151,7 +1171,8 @@ impl Process {
         })
     }
 
-    /// How this process's last thread ended, once it has.
+    /// How this process's last thread ended, once it has. A process that was given up before its first
+    /// ([`give_up`](Self::give_up)) has ended without one.
     pub(crate) fn ending(&self) -> Option<Ending> {
         without_interrupts(|| *self.ending.lock())
     }
@@ -1299,7 +1320,7 @@ impl Process {
             (finished.map(|ending| (ending, self.tell_of_end())), done)
         });
         if let Some((ending, told)) = finished {
-            self.close_out(ending, told);
+            self.close_out(Some(ending), told);
         }
         if done {
             self.released();
@@ -1332,23 +1353,46 @@ impl Process {
                 last.then(|| self.tell_of_end())
             });
             if let Some(told) = last {
-                self.close_out(ending, told);
+                self.close_out(Some(ending), told);
             }
         });
     }
 
-    /// The last thread has just been counted out, and the section that counted it still holds the
-    /// interrupts off: the keyboard's core learns that this program has ended, so that keys which come
-    /// later are not taken for what ended it (ADR-0022 I4). The count's lock is released first, so the two
-    /// locks are never held together.
+    /// Ends this process before anything has run in it: a child that a program has made ready, and that the
+    /// kernel doesn't start ([`ReadyChild`], which alone calls this). No thread can start in it from here
+    /// on.
+    ///
+    /// It does what the end of a last thread and its reaping do, in their order: its handles close, its
+    /// address space goes, then the objects that were mapped there, and then `TERMINATED` is raised, for
+    /// whoever waits for it. A display that it was lent goes back as well. But no thread ended here, so
+    /// [`ending`](Self::ending) stays empty.
+    ///
+    /// Called with no lock held, since it closes handles and unmaps memory. The interrupts can be off, as
+    /// in the boot flow.
+    pub(crate) fn give_up(&self) {
+        let told = without_interrupts(|| {
+            let mut life = self.lifecycle.lock();
+            life.ended = true;
+            drop(life);
+            self.tell_of_end()
+        });
+        self.close_out(None, told);
+        self.released();
+    }
+
+    /// The process has just been marked as ended, with its last thread counted out if it had one, and the
+    /// section that did it still holds the interrupts off: the keyboard's core learns that this program has
+    /// ended, so that keys which come later are not taken for what ended it (ADR-0022 I4). The count's lock
+    /// is released first, so the two locks are never held together.
     fn tell_of_end(&self) -> ToldOfEnd {
         crate::kbd::tell_of_end(self.id)
     }
 
-    /// The last thread has ended: its handles close, and the creator's reference to its
-    /// address space goes, so that the threads' own are all that hold it up. `_told`: the keyboard's core
-    /// knows of the end already ([`tell_of_end`](Self::tell_of_end)), before anything of it can be seen.
-    fn close_out(&self, ending: Ending, _told: ToldOfEnd) {
+    /// The process has ended, with its last thread or before its first ([`give_up`](Self::give_up)): its
+    /// handles close, and the creator's reference to its address space goes, so that the threads' own are
+    /// all that hold it up. `_told`: the keyboard's core knows of the end already
+    /// ([`tell_of_end`](Self::tell_of_end)), before anything of it can be seen.
+    fn close_out(&self, ending: Option<Ending>, _told: ToldOfEnd) {
         // An empty table of limit 0 replaces this one, so nothing can be added afterwards
         // and the old table is dropped outside its lock.
         let table = without_interrupts(|| {
@@ -1367,7 +1411,7 @@ impl Process {
         // "Ended" means its handles are closed and its peers can see that. (Ends that were only
         // reachable through an undelivered message another processor is reaping this instant
         // close a moment later: they are delayed, never lost.)
-        without_interrupts(|| *self.ending.lock() = Some(ending));
+        without_interrupts(|| *self.ending.lock() = ending);
         let creators = without_interrupts(|| self.space.lock().take());
         drop(creators);
     }

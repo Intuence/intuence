@@ -8,7 +8,8 @@
 //! and what the creator passes (BOOTSTRAP and DIRECTORY channel ends), writes the record from
 //! what the child's table then holds, and starts the first thread with RDI holding the
 //! record's address. A program that the kernel lets launch does it with two system calls, whose side
-//! here is [`by_a_program`].
+//! here is [`by_a_program`], and what the kernel does with a child that such a program has only made
+//! ready is in [`ready_child`].
 //!
 //! A launch that fails after the child holds anything closes the child's table: the child's
 //! handle to itself would otherwise keep a process that never ran alive for ever.
@@ -49,6 +50,7 @@ use crate::quota::LaunchPages;
 use crate::start_request::no_thread;
 
 pub(crate) mod by_a_program;
+pub(crate) mod ready_child;
 
 /// Start records go at a random page in `[RECORD_LOW, RECORD_HIGH)`: the upper part of the user
 /// half (ADR-0004 H1), clear of the low addresses programs are placed at.
@@ -253,16 +255,7 @@ fn hand_over(
     for (object, rights, role) in own.into_iter().chain(given_ends) {
         granted.push((process.grant(object, rights)?, role));
     }
-    // Last, so that nothing but the record and the thread can still fail with the screen out. If one does,
-    // the child is abandoned, and the display goes back as it does from a process that ends
-    // (`Process::abandon`, `display::ended`).
-    if let Some(lend) = given.display {
-        granted.push((lend(process)?, role::DISPLAY));
-    }
-    // The keys follow the display (ADR-0022 I2): lent only to its present holder.
-    if let Some(lend) = given.keyboard {
-        granted.push((lend(process)?, role::KEYBOARD));
-    }
+    lend_to(process, given.display, given.keyboard, &mut granted)?;
     let mut entries: Vec<Entry> = Vec::new();
     entries
         .try_reserve_exact(granted.len())
@@ -281,6 +274,28 @@ fn hand_over(
         given.env,
         &mut bytes,
     )
+}
+
+/// Lends `child` the display and then the keyboard, as far as it is to have them, and adds each loan's
+/// handle to `granted`, which has room for it.
+///
+/// After all else that the child gets, so that nothing but the record and the thread can still fail with
+/// the screen out. If one does, the child is abandoned or given up, and the display goes back as it does
+/// from a process that ends (`Process::abandon`, `Process::give_up`, `display::ended`).
+fn lend_to(
+    child: &ObjectRef<Process>,
+    display: Option<&LendDisplay<'_>>,
+    keyboard: Option<&LendDisplay<'_>>,
+    granted: &mut Vec<(Handle, u32)>,
+) -> Result<(), Error> {
+    if let Some(lend) = display {
+        granted.push((lend(child)?, role::DISPLAY));
+    }
+    // The keys follow the display (ADR-0022 I2): lent only to its present holder.
+    if let Some(lend) = keyboard {
+        granted.push((lend(child)?, role::KEYBOARD));
+    }
+    Ok(())
 }
 
 /// Adds to `entries` the start record's entry for each handle that `child` was `granted`, with its

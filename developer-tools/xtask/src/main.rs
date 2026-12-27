@@ -6375,6 +6375,10 @@ fn program_launch_markers() -> Vec<String> {
         "intuence-kernel: launch: with room in the queue the child ran, its record at the place that the first of those starts had drawn: true; the record is read-only and names the child, its thread and both channels, each with its own rights: true; and it acts for its creator's principal, without the right to launch: true".into(),
         "intuence-kernel: launch: the creator lost the handles that it gave, the binding made through one of them was canceled, and its handle to the child could wait and nothing else: true; once the child was gone the purse was whole: true".into(),
         "intuence-kernel: launch: a process that runs, one that has ended and the caller itself can't be started (invalid_args), and the caller's memory stayed its own: true; every program of the proof ended by itself: true".into(),
+        "intuence-kernel: launch: where a child waits for the kernel, one without room for the kernel's two loans was refused (limit) and was still its creator's to change: true; and the creator of a ready child had lost its handles to the channels, its say over the child and the right to launch: true".into(),
+        "intuence-kernel: launch: the ready child was at rest, with an empty record, after its creator had ended: true; then the kernel started it, and it ran with a record of its four handles: true".into(),
+        "intuence-kernel: launch: a ready child ended before anything ran in it, and its creator saw that and had its money back, when the kernel gave it up: true, when a loan failed: true, when its first thread was refused by a full queue: true, and when it was dropped: true".into(),
+        "intuence-kernel: launch: once the kernel had stopped waiting, a start was undone at its last step (access_denied): true; and the program could neither make nor start a child any more (access_denied), and the one that it had made was still its own: true".into(),
         "intuence-kernel: launch: every process and object of the proof is gone: heap ".into(),
     ]
 }

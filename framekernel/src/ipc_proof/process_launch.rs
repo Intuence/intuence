@@ -1,6 +1,7 @@
-//! Boot proof of `process_create` and `process_start` (ADR-0005 K1 to K4; TASKS item 246), in the form in
-//! which the child runs at once: a ring-3 program, the launcher, makes a child with the two calls and
-//! starts it, and the kernel looks at what each of them left.
+//! Boot proof of `process_create` and `process_start` (ADR-0005 K1 to K4; TASKS item 246): a ring-3
+//! program, the launcher, makes a child with the two calls and starts it, and the kernel looks at what each
+//! of them left. Here it is the form in which the child runs at once. The one in which the child waits for
+//! the kernel is in [`ready_child`].
 //!
 //! - **A child that can't be handed over:** through the kernel's own call, since ring 3 can't make the
 //!   write of a result fail at will. A `process_create` whose handle can't be told, and one whose caller
@@ -69,6 +70,8 @@ use crate::runqueue::CAPACITY;
 use crate::start_request::paid_ahead;
 use crate::wait::WaitQueue;
 use crate::{core_image, memory, sched};
+
+mod ready_child;
 
 /// How many starts in a row are refused: more than the child's table has slots and more than the places that
 /// one start may draw, so that a start which leaves something behind each time runs out of it. And an odd
@@ -202,11 +205,11 @@ fn asked_start() -> Vec<u8> {
     asked
 }
 
-/// What a child under [`CHILD`] costs its creator, and what the page of its record is worth of that.
-fn costs() -> Option<(u64, u64)> {
+/// What a child under `limits` costs its creator, and what the page of its record is worth of that.
+fn costs(limits: Limits) -> Option<(u64, u64)> {
     let costs = process::costs()?;
     let pages = paid_ahead(core_image::image().span / PAGE);
-    Some((CHILD.child_cost(pages, &costs)?.total, costs.page))
+    Some((limits.child_cost(pages, &costs)?.total, costs.page))
 }
 
 fn verdict(ok: bool) -> &'static str {
@@ -251,7 +254,7 @@ fn leaves_nothing(
 /// `process_create` by the kernel's own calls, for a creator that has one slot in its table and money for
 /// one child.
 fn handed_over(tsc_hz: u64) -> Option<HandedOver> {
-    let (cost, _) = costs()?;
+    let (cost, _) = costs(CHILD)?;
     let bound = Limits {
         handles: 1,
         children: cost,
@@ -320,8 +323,11 @@ struct Filled {
 }
 
 impl Filled {
-    /// Fills `cpu`'s queue. It is full if [`Self::then`] says so.
+    /// Fills `cpu`'s queue. It is full if [`Self::then`] says so. One filling at a time: the contexts of
+    /// the one before have ended ([`Self::release`]).
     fn new(cpu: CpuIndex) -> Self {
+        OPEN.store(false, Ordering::Release);
+        GONE.store(0, Ordering::Release);
         let before = contexts(cpu);
         let mut added = 0u64;
         for _ in before..CAPACITY {
@@ -337,14 +343,21 @@ impl Filled {
         }
     }
 
-    /// Lets the contexts end, and returns whether the queue then holds what it held before.
-    fn empty(&self, tsc_hz: u64) -> bool {
+    /// Lets the contexts end, and returns whether all of them have.
+    fn release(&self, tsc_hz: u64) -> bool {
         OPEN.store(true, Ordering::Release);
         GATE.wake_all();
-        let done =
-            || GONE.load(Ordering::Acquire) == self.added && contexts(self.cpu) == self.before;
+        let done = || GONE.load(Ordering::Acquire) == self.added;
         sched::yield_until(done, tsc_hz, sched::OTHERS_PATIENCE);
         done()
+    }
+
+    /// As [`Self::release`], and whether the queue then holds what it held before.
+    fn empty(&self, tsc_hz: u64) -> bool {
+        let released = self.release(tsc_hz);
+        let as_before = || contexts(self.cpu) == self.before;
+        sched::yield_until(as_before, tsc_hz, sched::OTHERS_PATIENCE);
+        released && as_before()
     }
 }
 
@@ -402,8 +415,38 @@ fn word(k: usize) -> u64 {
     u64::from(u32::from_le_bytes(word))
 }
 
-/// The launcher, with its script: a program with the right to launch, a principal of its own and a purse
-/// that pays for two children less one page.
+/// A program with the right to launch in the form `how`, a principal of its own and the limits `bound`, and
+/// what its two calls read: limits for a child with `handles` handles and for one with a handle fewer, and
+/// a start with the two roles. It has no script yet.
+fn outfit(bound: Limits, how: Launches, handles: usize) -> Option<Program> {
+    let program = Program::acting_for(bound, PRINCIPAL_A)?;
+    let image = &program.image;
+    image.process.let_launch(how).then_some(())?;
+    image.write(OBJECT_1, &object_pages(1))?;
+    let into_child = map_pages(READ_WRITE, FIXED, 0, 1, CHILD_STACK);
+    image.write(request_at(INTO_CHILD), &into_child)?;
+    let into_own = map_pages(READ_WRITE, FIXED, 0, 1, OWN_AT);
+    image.write(request_at(INTO_OWN), &into_own)?;
+    image.write(ASKED_LIMITS, &asked_limits(handles))?;
+    let narrow = handles.checked_sub(1)?;
+    image.write(ASKED_NARROW, &asked_limits(narrow))?;
+    image.write(ASKED_START, &asked_start())?;
+    image.write(GRANTS, &start::role::BOOTSTRAP.to_le_bytes())?;
+    image.write(GRANTS + 4, &start::role::DIRECTORY.to_le_bytes())?;
+    Some(program)
+}
+
+/// Makes the two channels, and puts the ends that the child is to get where a start reads them.
+fn offer(s: &mut Script) {
+    s.call(create(X));
+    s.call(dup("", h(X), RIGHTS_X, GIVEN_X, OK));
+    s.call(close("", h(X), OK));
+    s.call(create(GIVEN_Y));
+    s.call(copy_handle(slot_addr(GIVEN_X), GIVEN));
+    s.call(copy_handle(slot_addr(GIVEN_Y), GIVEN + 8));
+}
+
+/// The launcher, with its script: its purse pays for two children less one page.
 fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
     let bound = Limits {
         objects: ObjectLimits {
@@ -415,33 +458,14 @@ fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
         children: cost.checked_mul(2)?.checked_sub(page)?,
         ..limits(2, 1, PLENTY)
     };
-    let mut program = Program::acting_for(bound, PRINCIPAL_A)?;
-    let image = &program.image;
-    image.process.let_launch(Launches::Start).then_some(())?;
-    image.write(OBJECT_1, &object_pages(1))?;
-    let into_child = map_pages(READ_WRITE, FIXED, 0, 1, CHILD_STACK);
-    image.write(request_at(INTO_CHILD), &into_child)?;
-    let into_own = map_pages(READ_WRITE, FIXED, 0, 1, OWN_AT);
-    image.write(request_at(INTO_OWN), &into_own)?;
-    image.write(ASKED_LIMITS, &asked_limits(CHILD.handles))?;
-    let narrow = CHILD.handles.checked_sub(1)?;
-    image.write(ASKED_NARROW, &asked_limits(narrow))?;
-    image.write(ASKED_START, &asked_start())?;
-    image.write(GRANTS, &start::role::BOOTSTRAP.to_le_bytes())?;
-    image.write(GRANTS + 4, &start::role::DIRECTORY.to_le_bytes())?;
-
+    let mut program = outfit(bound, Launches::Start, CHILD.handles)?;
     let s = &mut program.script;
     let (invalid, bad) = (Error::InvalidArgs.raw(), Error::BadHandle.raw());
     let (limit, fault) = (Error::Limit.raw(), Error::Fault.raw());
 
-    s.call(create(X));
-    s.call(dup("", h(X), RIGHTS_X, GIVEN_X, OK));
-    s.call(close("", h(X), OK));
-    s.call(create(GIVEN_Y));
+    offer(s);
     s.call(create(KEPT));
     s.call(port_create(slot_addr(PORT), OK));
-    s.call(copy_handle(slot_addr(GIVEN_X), GIVEN));
-    s.call(copy_handle(slot_addr(GIVEN_Y), GIVEN + 8));
     s.call(process_create(ASKED_NARROW, SECOND, out(CORE), OK));
     s.call(process_start(h(SECOND), limit));
     s.call(process_start(h(SECOND), limit));
@@ -479,12 +503,7 @@ fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
         s.call(process_start(h(A), limit));
     }
     let refused = from..s.reported();
-    s.call(write("", h(OTHER_X), MSG, 4, OK));
-    s.call(write("", h(OTHER_Y), MSG + 4, 4, OK));
-    s.call(read("", h(GIVEN_X), RBUF, 16, OK));
-    s.call(value_at("", RBUF, word(0)));
-    s.call(read("", h(GIVEN_Y), RBUF, 16, OK));
-    s.call(value_at("", RBUF, word(1)));
+    each_its_own(s);
     packet(s, SIGNALS, packet_kind::SIGNAL);
     s.call(process_create(ASKED_LIMITS, SECOND, out(CORE), limit));
     // `memory_protect` only reduces (D3), so the smaller access comes last.
@@ -542,6 +561,16 @@ fn launcher(cost: u64, page: u64) -> Option<(Program, Parts)> {
 fn until_told(s: &mut Script) {
     s.call(readable(h(GO)));
     s.call(read("", h(GO), RBUF, 16, OK));
+}
+
+/// Each of the two handles still names its own channel: what goes in at the other end comes out here.
+fn each_its_own(s: &mut Script) {
+    s.call(write("", h(OTHER_X), MSG, 4, OK));
+    s.call(write("", h(OTHER_Y), MSG + 4, 4, OK));
+    s.call(read("", h(GIVEN_X), RBUF, 16, OK));
+    s.call(value_at("", RBUF, word(0)));
+    s.call(read("", h(GIVEN_Y), RBUF, 16, OK));
+    s.call(value_at("", RBUF, word(1)));
 }
 
 /// A packet of `kind` must be queued at the launcher's port, under `key`.
@@ -615,11 +644,19 @@ fn record_right(space: &UserSpace, at: u64) -> bool {
         && record.env.count() == 0
 }
 
+/// Waits until `process` has made `reports` reports or has ended, and returns whether it has made them.
+fn reached(process: &Process, reports: usize, tsc_hz: u64) -> bool {
+    let there = || process.reports().len() >= reports;
+    let over = || there() || process.ending().is_some();
+    sched::yield_until(over, tsc_hz, sched::OTHERS_PATIENCE);
+    there()
+}
+
 /// Runs the launcher. `None` if something of it could not be set up. Then the kernel's ends of the
 /// channels close, and with them the waits of whatever has started.
 fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
     let far = cpus.iter().copied().find(|&c| c != bsp).unwrap_or(bsp);
-    let (cost, page) = costs()?;
+    let (cost, page) = costs(CHILD)?;
 
     // Gone from its processor before any queue is filled.
     let ended = Ready::new(Program::bare(LIMITS)?)?;
@@ -644,12 +681,7 @@ fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
     let space = l.memory()?;
     // Pinned: its own processor's queue is the one that a start of its asks for a place.
     pinned(&launcher, far)?;
-    let reached = |report: usize| {
-        let there = || l.reports().len() >= report;
-        let over = || there() || l.ending().is_some();
-        sched::yield_until(over, tsc_hz, sched::OTHERS_PATIENCE);
-        there()
-    };
+    let reached = |report| reached(l, report, tsc_hz);
     let purse = l.account.children();
     let paid = || purse.left() == purse.size().saturating_sub(cost);
 
@@ -657,9 +689,7 @@ fn run(cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> Option<Seen> {
     let handle = space.read_u64(slot_addr(A))?;
     let child = process_of(l, handle, Need::NOTHING).ok()?;
     let its_space = child.memory()?;
-    let entry = space.read_u64(out(CORE))?.checked_add(exit_stub()?)?;
-    let entry_at = ASKED_START + start_request::ENTRY_AT as u64;
-    write_word(l, entry_at, entry).then_some(())?;
+    aim(l, &space)?;
     let first = paid();
     tell(&holder, go).then_some(())?;
 
@@ -711,11 +741,15 @@ fn pinned(ready: &Ready, cpu: CpuIndex) -> Option<()> {
         .map(drop)
 }
 
-/// Where `system.core`'s stub of `thread_exit` is, from its base: a program of one call.
-fn exit_stub() -> Option<u64> {
+/// Writes the entry point of `launcher`'s child, whose `system.core` has its place by now, into the start
+/// that it asks for, and returns it: `system.core`'s stub of `thread_exit`, a program of one call. `space`
+/// is the launcher's.
+fn aim(launcher: &Process, space: &UserSpace) -> Option<u64> {
     let mut exports = core_image::image().exports.iter();
     let stub = exports.find(|export| export.name == "system_kernel_thread_exit")?;
-    Some(stub.offset)
+    let entry = space.read_u64(out(CORE))?.checked_add(stub.offset)?;
+    let entry_at = ASKED_START + start_request::ENTRY_AT as u64;
+    write_word(launcher, entry_at, entry).then_some(entry)
 }
 
 fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> bool {
@@ -737,7 +771,10 @@ fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> b
     let Some(seen) = run(cpus, bsp, tsc_hz) else {
         return not_set_up(com1, "launcher");
     };
-    handed && report(com1, &seen)
+    let started = report(com1, &seen);
+    drop(seen);
+    let ready = ready_child::parts(com1, bsp, tsc_hz);
+    handed && started && ready
 }
 
 fn not_set_up(com1: &mut Console, who: &str) -> bool {

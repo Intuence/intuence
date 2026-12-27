@@ -421,7 +421,7 @@ const IDENTIFIERS: &[Identifier] = &[
             ),
             (
                 "framekernel/src/process.rs",
-                "the two places where a last thread is counted out, each in the same section",
+                "the two places where a last thread is counted out and the one where a process that never ran is given up, each in the same section",
             ),
         ],
     },

@@ -7,9 +7,9 @@
 //! that its limits let it hold and for what the kernel maps into it, its start record's page among that.
 //! Its creator then maps the image and the stack into it, with the memory calls.
 //!
-//! [`start`] takes the child's address space from its creator, gives the child its handles and its
-//! record, and starts its first thread. **It either does all of it or none:** a start that fails leaves
-//! the child, the handle to it and the handles given as they were. So it goes in this order:
+//! [`start`] takes the child's address space from its creator, gives the child its handles, and starts its
+//! first thread or makes it ready to be started. **It either does all of it or none:** a start that fails
+//! leaves the child, the handle to it and the handles given as they were. So it goes in this order:
 //!
 //! 1. What can be refused without a change is asked first: the request, the handles, the memory for the
 //!    start's own lists. Then the space is closed, so nothing of another process can change it any more, and
@@ -17,8 +17,11 @@
 //! 2. Then come the steps that can be undone ([`Attempt`]): room in the child's table, the record's page,
 //!    the handles, the record. Whatever one of them refuses undoes those before it, in full, and only then
 //!    is the space the creator's again.
-//! 3. The thread is queued last. The scheduler can still refuse it, and that is undone the same way.
-//! 4. Once it runs, only steps that can't fail are left: the caller loses the handles that it gave, and its
+//! 3. The last step can still be refused, and that is undone the same way. It is one of two, as the
+//!    caller's right to launch has it (K1): the first thread is queued, or the child goes into the kernel's
+//!    place, whole and at rest ([`ready_child`]). There its record isn't written yet, since the kernel adds
+//!    to it.
+//! 4. After it, only steps that can't fail are left: the caller loses the handles that it gave, and its
 //!    handle to the child keeps `wait` alone.
 //!
 //! **The handles given are set aside meanwhile** ([`HandleTable::set_aside`]): the caller's other threads
@@ -37,8 +40,10 @@ use intuence_abi::start::{self, Entry, role};
 use intuence_abi::{Error, Handle, ObjectType, rights};
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::random;
-use intuence_frame::sync::stage;
+use intuence_frame::sync::stage::{self, Place};
+use intuence_frame::userspace::UserFrame;
 
+use super::ready_child::{self, ReadyChild};
 use super::{map_refused, place_core, read_entries, write_record};
 use crate::core_image;
 use crate::cpu::{self, without_interrupts, without_interrupts_here};
@@ -48,7 +53,7 @@ use crate::mapping;
 use crate::memory_object::{self, process_of};
 use crate::paging::PAGE;
 use crate::port::Owner;
-use crate::process::{Limits, Placement, Process, RecordPage, ThreadObject};
+use crate::process::{Launches, Limits, Placement, Process, RecordPage, ThreadObject};
 use crate::quota::{Element, footprint};
 use crate::start_request::{
     self, Form, MOST_GIVEN, no_thread, not_closed, paid_ahead, record_place,
@@ -99,7 +104,8 @@ pub(crate) struct Asked<'a> {
     pub(crate) roles: &'a [u32],
 }
 
-/// `process_start`: starts the child that `asked` names, for `caller`, which has the right to launch.
+/// `process_start`: starts the child that `asked` names, for `caller`, or makes it ready, as the caller's
+/// right to launch has it.
 ///
 /// # Errors
 ///
@@ -116,9 +122,12 @@ pub(crate) struct Asked<'a> {
 ///   was found for the record. `NOT_SUPPORTED` without a random number for it.
 ///
 /// `NO_MEMORY` can come at any step that needs some. `ACCESS_DENIED` without the right to launch comes
-/// before all of them: the decoder asks for it, and this function again.
+/// before all of them: the decoder asks for it, and this function again. It comes last of all if the right
+/// has ended meanwhile: another thread of the caller has filled the place, or the kernel has stopped
+/// waiting.
 pub(crate) fn start(caller: &Process, asked: &Asked<'_>) -> Result<(), Error> {
-    let form = caller.launches().ok_or(Error::AccessDenied)?.form();
+    let launches = caller.launches().ok_or(Error::AccessDenied)?;
+    let form = launches.form();
     start_request::roles(asked.handles.len(), asked.roles)?;
     start_request::registers(asked.entry, asked.stack, asked.thread_pointer)?;
     let child = process_of(caller, asked.process, asked.process_need)?;
@@ -144,35 +153,21 @@ pub(crate) fn start(caller: &Process, asked: &Asked<'_>) -> Result<(), Error> {
         mapping::compare(&*child, ObjectRef::same, memory_object::alone)
     })
     .map_err(not_closed)?;
-    let record = match attempt.prepare(form, asked, need, &thread, &mut lists) {
-        Ok(record) => record,
+    let (record, frame) = match attempt.prepare(form, asked, need, &thread, &mut lists) {
+        Ok(page) => page,
         Err(refused) => {
             stage::open(&*child, || attempt.undo());
             return Err(refused);
         }
     };
-    let Some(own) = stage::hand_over(&*child) else {
-        // Nobody else can take the space from the start that closed it.
-        attempt.undo();
-        return Err(Error::InvalidArgs);
-    };
-    // The caller may be on another processor by the time this is used. Any would do: the thread may run
-    // anywhere.
-    let here = without_interrupts_here(|here| cpu::this_cpu(here).index());
-    let queued = Process::start_thread_as(
-        &child,
-        here,
-        asked.entry,
-        asked.stack,
-        record,
-        thread,
-        Placement::Movable,
-    );
-    if let Err(refused) = queued {
-        own.back(|| attempt.undo());
-        return Err(no_thread(refused));
+    match launches {
+        Launches::Start => attempt.run(asked, record, thread)?,
+        Launches::Ready(place) => {
+            let registers = (asked.entry, asked.stack);
+            let ready = ReadyChild::new(child.clone(), thread, registers, (record, frame), lists);
+            attempt.rest_in(place, ready)?;
+        }
     }
-    own.runs();
     attempt.done(asked.process);
     Ok(())
 }
@@ -185,12 +180,13 @@ fn room<T>(count: usize) -> Result<Vec<T>, Error> {
 }
 
 /// What a start makes the child's record from.
-struct Lists {
+#[derive(Default)]
+pub(super) struct Lists {
     /// Each of the child's handles, with its role.
     granted: Vec<(Handle, u32)>,
     /// The record's entry for each of them.
     entries: Vec<Entry>,
-    /// The record's bytes, as many as it will have.
+    /// Room for the record's bytes: as many as it can have, all zero.
     bytes: Vec<u8>,
 }
 
@@ -206,6 +202,23 @@ impl Lists {
             entries: room(handles)?,
             bytes,
         })
+    }
+
+    /// The handles that the child has so far, for the loans that are still to come: there is room for as
+    /// many as the form allows for.
+    pub(super) const fn granted(&mut self) -> &mut Vec<(Handle, u32)> {
+        &mut self.granted
+    }
+
+    /// Writes the record into `frame`, the page that `child` has for it, with an entry for each handle that
+    /// it has been granted, as its own table has it now. The rest of the page stays zero.
+    pub(super) fn write(&mut self, child: &Process, frame: UserFrame) -> Result<(), Error> {
+        read_entries(child, &self.granted, &mut self.entries)?;
+        // Not every loan that there was room for has to be made.
+        let size = start::size_of(self.entries.len(), &[], &[]).map_err(|_| Error::Limit)?;
+        self.bytes.truncate(size);
+        let frames = slice::from_ref(&frame);
+        write_record(child, frames, &self.entries, &[], &[], &mut self.bytes)
     }
 }
 
@@ -264,8 +277,8 @@ struct Attempt<'a> {
 }
 
 impl Attempt<'_> {
-    /// All that can be undone: room in the child's table, the record's page, the handles, and the record.
-    /// Returns where the record is.
+    /// All that can be undone before the last step: room in the child's table, the record's page, the
+    /// handles, and the record, if the child runs at once. Returns where the record is, and its frame.
     fn prepare(
         &mut self,
         form: Form,
@@ -273,23 +286,62 @@ impl Attempt<'_> {
         need: Need,
         thread: &ObjectRef<ThreadObject>,
         lists: &mut Lists,
-    ) -> Result<u64, Error> {
+    ) -> Result<(u64, UserFrame), Error> {
         let handles = form.handles(asked.handles.len());
         without_interrupts(|| self.child.handles.lock().reserve(handles))?;
         let record = self.map_record()?;
         self.set_aside(asked, need)?;
         self.fill(thread, &mut lists.granted)?;
-        read_entries(self.child, &lists.granted, &mut lists.entries)?;
-        let page = self.page.as_ref().ok_or(Error::NoMemory)?;
-        write_record(
-            self.child,
-            slice::from_ref(&page.frame),
-            &lists.entries,
-            &[],
-            &[],
-            &mut lists.bytes,
-        )?;
-        Ok(record)
+        let frame = self.page.as_ref().ok_or(Error::NoMemory)?.frame;
+        match form {
+            Form::Start => lists.write(self.child, frame)?,
+            // The kernel writes it when it starts the child, once it has made the loans.
+            Form::Ready => {}
+        }
+        Ok((record, frame))
+    }
+
+    /// The last step in the form `Start`: the child's space becomes its own, and its first thread is
+    /// queued. A thread that the scheduler refuses undoes the start.
+    fn run(
+        &mut self,
+        asked: &Asked<'_>,
+        record: u64,
+        thread: ObjectRef<ThreadObject>,
+    ) -> Result<(), Error> {
+        let child = self.child;
+        let Some(own) = stage::hand_over(&**child) else {
+            // Nobody else can take the space from the start that closed it.
+            self.undo();
+            return Err(Error::InvalidArgs);
+        };
+        // The caller may be on another processor by the time this is used. Any would do: the thread may
+        // run anywhere.
+        let here = without_interrupts_here(|here| cpu::this_cpu(here).index());
+        let queued = Process::start_thread_as(
+            child,
+            here,
+            asked.entry,
+            asked.stack,
+            record,
+            thread,
+            Placement::Movable,
+        );
+        if let Err(refused) = queued {
+            own.back(|| self.undo());
+            return Err(no_thread(refused));
+        }
+        own.runs();
+        Ok(())
+    }
+
+    /// The last step in the form `Ready`: the child goes into the kernel's `place`, at rest. A place that
+    /// isn't open any more undoes the start.
+    fn rest_in(&mut self, place: &Place<ReadyChild>, ready: ReadyChild) -> Result<(), Error> {
+        ready_child::fill(place, ready).inspect_err(|_| {
+            let child = self.child;
+            stage::open(&**child, || self.undo());
+        })
     }
 
     /// Maps the record's page: where the last start of this child that failed had it, or else at a random
@@ -389,7 +441,8 @@ impl Attempt<'_> {
         }
     }
 
-    /// The child's thread is queued. What was set aside leaves the caller's table for good, and the caller's
+    /// The child's thread is queued, or the child is ready, and may even have been started or given up by
+    /// now: nothing here touches it. What was set aside leaves the caller's table for good, and the caller's
     /// handle to the child, `process`, keeps `wait` alone (K4 (5)). Then what follows a handle that is gone:
     /// its waiters wake, and the bindings made through it are cancelled (F16).
     fn done(self, process: Handle) {
@@ -409,9 +462,11 @@ impl Attempt<'_> {
 
 /// The most that one of the two calls makes the kernel hold at once and no quota charges: the lists of a
 /// start that gives as many handles as it may. The thread's object isn't among it, since the child's
-/// `threads` have paid for one, and `process_create` pays before it makes anything.
+/// `threads` have paid for one, and `process_create` pays before it makes anything. A child that is made
+/// ready needs the most, since the lists have room for its loans too, and it keeps the last three until it
+/// is started ([`ready_child`]).
 const fn temporaries() -> Option<u64> {
-    const HANDLES: usize = MOST_GIVEN + 2;
+    const HANDLES: usize = Form::Ready.handles(MOST_GIVEN);
     const RECORD: usize = start::HEADER + HANDLES * start::ENTRY;
     const fn element<T>() -> Element {
         Element {

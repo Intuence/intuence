@@ -48,3 +48,6 @@ The crate's row in `SOURCE_PROVENANCE.md` went with the crate.
 
 The comparison's machinery exists twice until TASKS item 149's drift test moves here too: here, and in
 `framekernel/frame/src/verus_drift.rs`.
+
+*2026-12-27, TASKS item 246:* the table's form has changed. Its proofs stand in `tests/verus/handles`, and passed on
+GitHub in run 52118620264.

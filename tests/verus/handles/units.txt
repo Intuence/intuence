@@ -8,7 +8,7 @@
 #
 # TASKS item 246 adds 12, 60 in all: eight methods, three lemmas and the query of one of them; and
 # `lemma_valid_distinct_slots` is `lemma_held_distinct_slots` now, and `count_full` `count_taken`.
-# These are read from the copy's text, until a run names them: [RUN].
+# These were read from the copy's text, and then named by run 52118620264.
 
 # An exec function, a derived method among them: Verus proves it meets its specification, with no overflow and no failed assertion.
 exec HandleTable::check_all

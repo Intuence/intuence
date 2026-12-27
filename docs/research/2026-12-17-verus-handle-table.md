@@ -9,6 +9,8 @@
 | Reviewed by | **No person has reviewed this ledger.** |
 | Other sources | Verus's guide and vstd's API documentation only. No project's proofs or source were read (CLAUDE.md §3) |
 
+*2026-12-27, TASKS item 246:* the table's form has changed. Its proofs stand in `tests/verus/handles`, and passed on GitHub in run 52118620264.
+
 ## 1. The survey
 
 The survey added 22 probes under `tests/verus/probes/` (45 to 63) to TASKS item 149's, and ran all 72 in CI before any proof was written.

@@ -9,9 +9,9 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | State | Requirements | Share |
 |---|--:|--:|
 | Done | 57 | 3.2% |
-| Built | 415 | 23.6% |
-| In progress | 300 | 17.0% |
-| Not started | 991 | 56.2% |
+| Built | 419 | 23.8% |
+| In progress | 301 | 17.1% |
+| Not started | 986 | 55.9% |
 | **Total** | **1,763** | **100.0%** |
 
 ## What the states mean
@@ -28,10 +28,10 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | Environment | Requirements |
 |---|--:|
 | The development host | 256 |
-| An emulator (QEMU) | 192 |
+| An emulator (QEMU) | 197 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,031 |
+| No evidence yet | 1,026 |
 
 ## By milestone
 
@@ -43,9 +43,9 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
 | M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 46.9% | 30.6% | 21.6% |
-| M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.0% | 12.1% |
+| M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.7% | 11.4% |
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
-| M6. Native runtime | partial | 143 | 0 (0.0%) | 14.0% | 29.4% | 56.6% |
+| M6. Native runtime | partial | 143 | 0 (0.0%) | 16.8% | 29.4% | 53.8% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
 | M8. Native graphics | not started | 126 | 0 (0.0%) | 12.7% | 12.7% | 74.6% |
 | M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
@@ -303,7 +303,7 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR-0002: Boot path from UEFI to the Framekernel (M1) | 21 | 0 (0.0%) | 90.5% | 0.0% | 9.5% |
 | ADR-0003: Framekernel memory, interrupts, SMP start-up, first scheduler and first user mode (M2, M3, M4 groundwork) | 7 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
 | ADR-0004: Virtual address-space layout, higher-half kernel and KASLR | 11 | 0 (0.0%) | 81.8% | 18.2% | 0.0% |
-| ADR-0005: Process ABI, capability handles and IPC | 89 | 0 (0.0%) | 67.4% | 10.1% | 22.5% |
+| ADR-0005: Process ABI, capability handles and IPC | 89 | 0 (0.0%) | 71.9% | 11.2% | 16.9% |
 | ADR-0006: IntuenceFS v0, the native filesystem on-disk format | 7 | 0 (0.0%) | 0.0% | 71.4% | 28.6% |
 | ADR-0007: DMA isolation and interrupt remapping with the IOMMU (Intel VT-d and AMD-Vi) | 35 | 0 (0.0%) | 97.1% | 0.0% | 2.9% |
 | ADR-0008: Dense CPU indexes for per-CPU state; APIC IDs only as addresses | 14 | 1 (7.1%) | 92.9% | 0.0% | 0.0% |
@@ -1743,9 +1743,9 @@ The milestone, feature-area and specification tables, with the number of require
 | M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
 | M3. SMP and scheduler | 111 | 1 | 52 | 34 | 24 |
-| M4. Processes and IPC | 141 | 2 | 98 | 24 | 17 |
+| M4. Processes and IPC | 141 | 2 | 98 | 25 | 16 |
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
-| M6. Native runtime | 143 | 0 | 20 | 42 | 81 |
+| M6. Native runtime | 143 | 0 | 24 | 42 | 77 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
 | M8. Native graphics | 126 | 0 | 16 | 16 | 94 |
 | M9. Installable operating system | 85 | 0 | 0 | 1 | 84 |

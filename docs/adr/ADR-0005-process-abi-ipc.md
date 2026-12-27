@@ -294,6 +294,8 @@ method object_signal = 10 (object: handle<any, signal>, clear: signals, set: sig
 | G11 | 217 | **The Diagnostics service gets the boot report through one kernel call that only it may make:** a call in a new minor of `system.kernel` that copies the report into the caller's buffer, gated by a named kernel capability held as process state, as `kernel.debug` is. The launch path gives that capability to the Diagnostics service only. The report's records are ADR-0011 L10's, and their exact shapes are put to the owner with task S4-5. | P4; VIDL §6 |
 | G12 | 220 | **No call drops a message.** A service reads with a buffer of `max_message_bytes` and keeps room in its table for `max_message_handles` more. A read that still answers `limit` (A4: its table cannot take the message's handles) makes it close that connection, and the message's handles are closed with the end. A client that sends what the service cannot take loses only its own connection. A discard call waits until a service shows it needs one. | A4; S3-2's finding "reading without room" |
 
+*A dated note (2026-12-27, TASKS item 246), on G2 and G5.* O2 was closed by absence until this item. `process_create` and `process_start` came with their quota: a creator pays for its child before it is made. So row O2 of the threat model now says what they hold to, as G2 asked. The kernel is no longer the only creator, which G5 has for step 4: a program that creates pays out of its own purse, as G5 foresaw.
+
 **Recorded, and no decision.**
 
 - **Versions.** G7's status and G11's call each take one more minor of `system.kernel` and `user-abi` (VIDL §9), after S4-0's 0.7 (E1). `system.directory` 0.2 comes with S4-4.
@@ -518,6 +520,18 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
 | (19) | A ready child that the boot proof's launcher left behind is not what the kernel takes for another launcher | One place for the whole kernel |
 | (20) | The start record of a ready child: the program finds exactly its entries, with the values and rights that its table has, and zero to the end of the page. Its pages are zero before the kernel writes, with frames that held a pattern just before. The program can't make it writable, and a write to it ends the thread. A child whose launcher used every mapping that it gave it still starts. The launcher asks to unmap or protect there: `access_denied` | The record written from what was noted at "ready"; written before the loans; mapped for writing; the frames not cleared; counted against the child; the stage not asked |
 
+*A dated note (2026-12-27, TASKS item 246; decided by the Founder session, owner items 440 and 615), on six rules that no planted fault in the boot shows by itself.* K9 wants each rule planted away, and its boot proof to fail then.
+
+- **Without a planted fault, and by reading alone:**
+  - (15), "the kernel's reference left out". No boot can show it by itself. From "ready" on the child's own table has a handle to the child, so the child would stand without the kernel's reference too. The kernel starts a ready child and gives it up through that reference, and has no other way to it.
+  - (20), "the record written from what was noted at "ready"". That record differs from the right one only if the child was lent something in between, and the proof makes no loan that succeeds. TASKS item 444 is to show it, with the first loan to a ready child that succeeds.
+- **Without one of its own:** (9), the thread pointer. (8) and (9) share one planted fault, which takes away the whole question about the entry point, the stack and the thread pointer. The first line to fail is the one on the entry point. That a wrong thread pointer is refused is seen in the boot, and a host test of `start_request::registers` asks for it by itself.
+- **Planted away on the host, and not in the boot:**
+  - (7), `execute` together with `write`. The boot asks for both and is refused. Kani catches the fault (the control `write-with-execute-taken-for-write`).
+  - (15), "the clean-up of a failed start leads out of the stage", and (18), "the place filled before the last step that can fail". Host tests of `stage.rs` catch both: `a_space_is_closed_once` and `a_process_that_no_start_has_closed_does_not_use_up_the_place`.
+
+And one thing that (20) names is seen in part: no program that another program made tries to write to its start record. The proof reads in the page tables that such a program can't. That a write to a start record ends the thread is seen in the proof "process start", for a program that the kernel launched.
+
 - **Alternatives.**
   - **The program starts at once and waits for a word.** Then it would run before the verdict and share the machine with the checks. The first of
     ADR-0021's two comparisons would be of a process that is running, and the start record would have to be written before the loans.
@@ -535,6 +549,22 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
 - **Performance cost** (ADR-0018 V3). Beyond CL67: the three calls on memory read the stage once, under the lock that they take today, and a lookup of a
   handle compares one byte more. Both are measured before and after when it is built. Two rights are taken from one entry, under the table's lock,
   once in a start. The switch, the tick, the wake-up and the entry of a system call don't change.
+
+  *A dated note (2026-12-27, TASKS item 246; decided by the Founder session, owner items 440 and 615), on this point as it is built and measured.*
+
+  - **The three calls on memory read the stage under the lock that they take anyway,** as this point says, but not all of them once. An unmap reads it once, and a protect twice, in one hold of the lock. A map reads it at each place that it tries, and once more where another mapping already has that place. One at a place of the kernel's choice also reads it before it draws.
+  - **A lookup of a handle compares nothing more than before.** A handle that is set aside has no object in its slot, and every lookup has always asked for that.
+  - **The figures of the three calls,** 2026-12-27, on an Apple M1 Max under QEMU 11.2.0's software processor, with 2 processors: 20 starts of `main`'s kernel (fb7e2a2d) and 20 of the landed one, in pairs. Each start times each call once, on 16 pages. The least, the middle and the greatest, in us:
+
+    | Call | Before | After |
+    |---|---|---|
+    | map | 32, 35, 45 | 30, 31.5, 34 |
+    | protect | 39, 52, 61 | 36, 47.5, 59 |
+    | unmap | 34, 37, 46 | 35, 37, 41 |
+
+    The two ranges overlap for each of the three. So these figures don't show that a call became slower or faster. An earlier comparison had the protect's middle 13.3 % above `main`'s, from ten starts against 20 of another hour.
+  - **No boot times a lookup by itself that reaches a slot.** The two calls on handles that a boot times name no slot, and are refused before any slot of the table is read.
+  - None of this is a cost on a real computer.
 - **Migration.** None. Both calls are new, in a minor of `system.kernel` that no release has carried.
 
 **Two more notes of 2026-12-23 to K1 and K9, for the first Loader Service** (owner items 440 and 615, decided by the Founder session; TASKS items 246 and 247).
@@ -543,6 +573,30 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
 - **K1, the end of the wait.** When the kernel stops waiting for a launcher in the form `Ready`, for whatever reason, it takes the place for the ready child, filled or empty. After that the launcher doesn't hold the right any more. A start that comes later is undone and returns `access_denied`, and so does `process_create`. This changes one sentence of the notes above: the place is empty, then filled or not, then taken, and never filled again.
   - One call in the kernel does it, with two answers: a child, or none. So no way out of the wait can forget it.
   - Its control in K9: the wait ends with the place empty, and the launcher then starts a child. It gets `access_denied`, and what the child took is back. The planted fault leaves the place open. The race goes into the Loom model.
+
+*A dated note (2026-12-27, TASKS item 246; decided by the Founder session, owner items 440 and 615), on where the refusal of K4 (5) stands in D5's order, and whom it refuses.* From the moment a start closes a process's address space, `memory_map`, `memory_unmap` and `memory_protect` return `access_denied` to every other process.
+
+- **The order.** The request and the handles are looked at first, as D5 says, and with them the display's own rule (ADR-0021 G1 (c)). So a call that is wrong in itself keeps its own status. Then comes whether the process has ended: one that has gives `invalid_args`, whoever asks. Then comes this refusal, before the process's mappings, the quotas and the caller's budget. So the answer is the same whatever is mapped there, and it costs the caller nothing.
+- **A start that fails** opens the space again, and the same call may then succeed.
+- **Which process calls is what counts, and not through which handle.** A process that hands on a handle to itself gives nobody else the right to change its memory. And it changes its own memory through any handle to itself that has `write`. So C6's sentence on changing another process's address space holds until that process starts.
+- **A process that the kernel itself makes** is closed to every other process from the beginning.
+
+No status is added, and no call declares a new one.
+
+*A dated note (2026-12-27, TASKS item 246; decided by the Founder session, owner items 440 and 615).*
+
+- **K4 (5), once the child has ended.** For a `memory_map`, a `memory_unmap` or a `memory_protect` by another process, `access_denied` holds until the child's end. A process that has ended has no address space any more, so from then on D5's `invalid_args` comes first. The order is the end, the stage, the records.
+  - Only a call through a handle with `write` gets that far. A successful start takes that right from the launcher's handle, which could be neither copied nor sent. So through that handle only a call that had looked it up before can still get either answer. A later one gets `access_denied` for the missing right, also once the child has ended.
+  - A program may send a handle to itself with `write` (C6). Whoever holds one gets `access_denied` for each such call while that program runs, and `invalid_args` once it has ended.
+
+*A dated note (2026-12-27, TASKS item 246; decided by the Founder session, owner items 440 and 615), on K2, K3 and K4 (6) as they are built.*
+
+- **K2, the limits.** `process_limits` has twelve figures: handles; bytes in messages that nobody has read; committed memory; channels; events; ports; bindings, in all and for one port; mappings; the budget for changes to mappings, at once and for each second; and threads.
+  - A budget that never comes back is no budget: 0 a second is `invalid_args`, unless the budget at once is 0 too.
+  - The request has no field for the right to launch, for the keyboard or for the developer's calls, and no child gets one of them from its creator.
+- **K3, the handles.** They and their roles cross as two lists beside the request, since a struct of the interface language holds no handle. The kernel reads each list once and works on its own copy.
+- **K4 (6), the comparison.** The text compares an object's count with the child's own mapping records and the handles in its table that name it. The code counts the records alone: it compares before the start gives the child anything, so the child's table is still empty. The creator still has all its handles then, and one that names such an object refuses the start. So the answer is never looser than the text's.
+- **K4 (3), one answer that says less than it seems.** A start that finds no place for the thread's kernel stack returns `no_memory`, also where the frames would have been enough and only the places for stacks are used up. A program does the same after both.
 
 **Alternatives.**
 - K4 (6) left to the Loader Service's conduct: then the kernel's rule in (5) would stop a launcher from changing the child's address space, and not from writing its memory.
@@ -559,7 +613,7 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
 - K1 to K6 are additions in a new minor of `system.kernel`.
 - K5's single source becomes the Package Service's once it exists. Since the CIT is extended only by the Package Service, that is the first time a call adds to it.
 
-**Performance cost (ADR-0018 V3).** Unmeasured, owed (cost ledger rows CL66 and CL67): the first fill of each page of a sealed mapping hashes that page and compares it (CL66, TASKS item 244); each start reads and compares one count for each unsealed object mapped into the child, within its limit on mappings (CL67, TASKS item 246). Both are new paths, and no existing call does more work. *(2026-12-23, TASKS item 246: the last sentence isn't right. The three calls on memory read the space's stage once, and a lookup of a handle compares one byte more. The notes of 2026-12-23 have it, and both are measured when they are built.)*
+**Performance cost (ADR-0018 V3).** Unmeasured, owed (cost ledger rows CL66 and CL67): the first fill of each page of a sealed mapping hashes that page and compares it (CL66, TASKS item 244); each start reads and compares one count for each unsealed object mapped into the child, within its limit on mappings (CL67, TASKS item 246). Both are new paths, and no existing call does more work. *(2026-12-23, TASKS item 246: the last sentence isn't right. The three calls on memory read the space's stage once, and a lookup of a handle compares one byte more. The notes of 2026-12-23 have it, and both are measured when they are built.)* *(2026-12-27, TASKS item 246: as built, a lookup compares nothing more, and a protect reads the stage twice. The dated note on the cost of K9's notes has the figures of the three calls on memory. The comparison goes by mapping, and passes over all the child's mappings for each. CL66 and CL67 have their figures in the ledger.)*
 
 ## Amendment 14 (Accepted, 2026-12-07, by the Founder session under item 440, as owner item 508): the keyboard object, for typed input
 

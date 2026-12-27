@@ -10,6 +10,7 @@
 
 use intuence_abi::Error;
 use intuence_abi::start::{self, role};
+use intuence_frame::sync::stage;
 use intuence_frame::usercopy::{USER_END, USER_START};
 use intuence_syscalls::system_kernel::types as vidl;
 
@@ -50,6 +51,9 @@ pub const fn registers(entry: u64, stack: u64, thread_pointer: u64) -> Result<()
     }
     Ok(())
 }
+
+/// The most handles that a start can give, by the rule of [`roles`]: one for each role that it allows.
+pub const MOST_GIVEN: usize = 2;
 
 /// Whether a start may give `handles` handles for `roles`, one role for each, in order: in this
 /// version `bootstrap` and `directory`, each at most once, and each a channel (which the handle
@@ -201,6 +205,19 @@ impl Form {
     }
 }
 
+/// What a start says when the child's address space can't be closed for it (K4 (2), (5) and (6)). The
+/// interface promises `invalid_args` for a process that is being started, has started or has ended, and
+/// each of them comes here as [`stage::Refused::Started`]: a process that ran keeps the space it ran in.
+/// So a start settles this before it asks for anything else of the child, and the scheduler's answer to
+/// its thread ([`no_thread`]) never has to say it.
+pub const fn not_closed(refused: stage::Refused<Error>) -> Error {
+    match refused {
+        stage::Refused::Started => Error::InvalidArgs,
+        stage::Refused::Busy => Error::ShouldWait,
+        stage::Refused::Shared(compared) => compared,
+    }
+}
+
 /// What a start says when the scheduler refuses its first thread: a want of memory by that name, and a
 /// place that is missing as the bound it is (the interface's `no_memory` and `limit`). The two others
 /// speak of a frame that the kernel itself built wrongly and of the boot flow. No request can cause
@@ -243,6 +260,13 @@ pub fn record_place(
         return Ok(place);
     }
     place_at_random(RECORD_PAGES, draw, try_at)
+}
+
+/// The place that stays kept ([`record_place`]) after a start that failed has taken its page out again.
+/// If a processor hasn't `confirmed` that, it may still reach the lost frame by that address, with the
+/// old record in it. The next start's page would lie there too, so its place is drawn anew.
+pub const fn place_after_unmap(kept: Option<u64>, confirmed: bool) -> Option<u64> {
+    if confirmed { kept } else { None }
 }
 
 #[cfg(test)]
@@ -324,9 +348,12 @@ mod tests {
     #[test]
     fn each_role_of_this_version_is_given_at_most_once() {
         let (b, d) = (role::BOOTSTRAP, role::DIRECTORY);
-        for good in [&[][..], &[b], &[d], &[b, d], &[d, b]] {
+        let good = [&[][..], &[b], &[d], &[b, d], &[d, b]];
+        for good in good {
             assert_eq!(roles(good.len(), good), Ok(()), "{good:?}");
         }
+        // What the kernel makes room for in a start is the longest of them.
+        assert_eq!(good.map(<[u32]>::len).iter().max(), Some(&MOST_GIVEN));
         for twice in [&[b, b][..], &[d, d], &[b, d, b], &[d, b, d]] {
             assert_eq!(
                 roles(twice.len(), twice),
@@ -541,6 +568,16 @@ mod tests {
         }
     }
 
+    /// A program must never read "limit" for a child that runs or has ended: it would try again for ever.
+    #[test]
+    fn a_process_that_has_started_is_no_bound_that_was_reached() {
+        assert_eq!(not_closed(stage::Refused::Started), Error::InvalidArgs);
+        assert_eq!(not_closed(stage::Refused::Busy), Error::ShouldWait);
+        for compared in [Error::InvalidArgs, Error::NoMemory] {
+            assert_eq!(not_closed(stage::Refused::Shared(compared)), compared);
+        }
+    }
+
     /// The two answers that a program can tell apart, and has to: it can try again after one of them.
     #[test]
     fn a_thread_without_memory_and_one_without_a_place_are_told_apart() {
@@ -573,6 +610,29 @@ mod tests {
         let second = record_place(&mut kept, draw, |at| Ok(at != first)).unwrap();
         assert_ne!(second, first);
         assert_eq!((draws.get(), kept), (2, Some(second)));
+    }
+
+    /// An address by which a processor may still reach the old record gets no new one.
+    #[test]
+    fn a_place_whose_unmap_nobody_confirmed_is_not_used_again() {
+        let mut random = 0;
+        let mut draw = || {
+            random += 1;
+            Some(random)
+        };
+        let mut kept = None;
+        let first = record_place(&mut kept, &mut draw, |_| Ok(true)).unwrap();
+        kept = place_after_unmap(kept, true);
+        assert_eq!(
+            record_place(&mut kept, &mut draw, |_| Ok(true)),
+            Ok(first),
+            "every processor has confirmed the unmap"
+        );
+        kept = place_after_unmap(kept, false);
+        assert_eq!(kept, None);
+        let second = record_place(&mut kept, &mut draw, |_| Ok(true)).unwrap();
+        assert_ne!(second, first);
+        assert_eq!(kept, Some(second));
     }
 
     /// A child's first start keeps its place too if it fails there.

@@ -127,6 +127,7 @@ pub(crate) mod display;
 mod events_ports;
 mod kernel_bound;
 mod memory_objects;
+mod process_launch;
 mod ready;
 mod sealed_image;
 pub(crate) use core_pin::{prove_core_pin, prove_entry_flags};
@@ -135,6 +136,7 @@ pub(crate) use display::prove_display;
 pub(crate) use events_ports::{prove_events_ports, prove_user_clock};
 pub(crate) use kernel_bound::prove_kernel_bound;
 pub(crate) use memory_objects::prove_memory;
+pub(crate) use process_launch::prove_process_launch;
 pub(crate) use sealed_image::prove_sealed_image;
 
 /// What a step must do.
@@ -2605,7 +2607,12 @@ const SECOND_SCRIPT: u64 = SCRIPT + SCRIPT_PAGES * PAGE / 2;
 /// Writes handle slot `k` of a process that has already started, before the thread that reads
 /// that slot does.
 fn write_slot(process: &Process, k: u64, value: Handle) -> bool {
-    let at = slot_addr(k);
+    write_word(process, slot_addr(k), value)
+}
+
+/// Writes the word at `at`, which lies in one page, for a process that has already started, as
+/// [`write_slot`] writes a slot.
+fn write_word(process: &Process, at: u64, value: u64) -> bool {
     process
         .frame_of(at - at % PAGE)
         .is_some_and(|f| process.write_page(f, (at % PAGE) as usize, &value.to_le_bytes()))

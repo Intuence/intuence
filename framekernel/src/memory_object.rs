@@ -237,6 +237,27 @@ pub(crate) fn object_of(
     })
 }
 
+/// Whether a process may start with `object` in `known` of its mappings, and nothing else that names it:
+/// what [`mapping::compare`] asks about each of them (ADR-0005 K4 (6)). `INVALID_ARGS` if something
+/// else can still reach memory that it could write.
+///
+/// The count is read before the mark ([`ObjectRef::are_all_unmarked`]), so a mark made by whoever gave a
+/// reference up just before is seen ([`MemoryObject::mark_unconfirmed`]).
+pub(crate) fn alone(object: &ObjectRef<MemoryObject>, known: usize) -> Result<(), Error> {
+    let held_alone = || match &object.0 {
+        Backing::Frames { unconfirmed, .. } => {
+            ObjectRef::are_all_unmarked(object, known, unconfirmed)
+        }
+        // Not asked: the kinds answer for these two by themselves.
+        Backing::Display { .. } | Backing::Sealed(_) => false,
+    };
+    if object.kind().may_start(held_alone) {
+        Ok(())
+    } else {
+        Err(Error::InvalidArgs)
+    }
+}
+
 /// The access a mapping that allows `allow` has in the page tables.
 const fn access(allow: Allow) -> Access {
     match allow {

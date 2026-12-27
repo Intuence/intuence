@@ -2035,7 +2035,7 @@ fn no_generator_markers(scenario: &mut Scenario, machine: &Machine, settings: &S
         // The root is sized whatever the generator (ADR-0005 G5).
         "intuence-kernel: kernel bound: the root holds ".into(),
         " KiB kept for the kernel's own use; a second sizing is refused and changes nothing: true".into(),
-        "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory and memory-object proofs did not run".into(),
+        "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory, memory-object and programs-started-by-programs proofs did not run".into(),
     ];
     // Nothing of the sealed images' proof is placed at random.
     scenario
@@ -2058,7 +2058,7 @@ fn no_generator_markers(scenario: &mut Scenario, machine: &Machine, settings: &S
         "; no random value for a transaction ID or port; consistent false: virtio-net failed"
             .into(),
         "intuence-kernel: boot verdict: degraded: ".into(),
-        "; 9 did not run; failed: ".into(),
+        "; 10 did not run; failed: ".into(),
         "random-number generator (no randomness)".into(),
         HALT_LINE.into(),
     ]);
@@ -3658,6 +3658,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
         .chain(core_pin_markers())
         .chain(directory_markers())
         .chain(memory_markers())
+        .chain(program_launch_markers())
         .chain(events_ports_markers())
         // "sealed image" (Withdraw; ADR-0005 K5, K6; TASKS items 244 and 245, part 2).
         .chain(sealed_image_markers(cpus, settings.accel))
@@ -4916,6 +4917,7 @@ fn boot_failures() -> Vec<&'static str> {
         ": entry flags failed",
         ": directory failed",
         ": memory failed",
+        ": launch failed",
         ": display failed",
         ": first frame failed",
         ": keyboard failed",
@@ -6359,6 +6361,21 @@ fn memory_markers() -> Vec<String> {
         "intuence-kernel: memory: unmapping a page of a shared object from a space a thread is reading it in took ".into(),
         " us (QEMU, no budget); the thread then faulted at the page: true; the object stays mapped in its creator's space: true".into(),
         "intuence-kernel: memory: every process, object and mapping of the proof is gone: heap ".into(),
+    ]
+}
+
+/// The proof of a process that a program makes and starts (ADR-0005 K1 to K4; TASKS item 246;
+/// `ipc_proof::prove_process_launch`).
+fn program_launch_markers() -> Vec<String> {
+    vec![
+        "intuence-kernel: launch: a process_create leaves nothing of a child whose handle can't be told (fault): true, nor of one that gets no handle (limit): true; and a purse of one child's cost pays for exactly one: true".into(),
+        "intuence-kernel: launch: two starts in a row of a child without room for its handles were refused for that (limit): true; and a program could not start the child whose stack it had mapped (invalid_args) while its own handle, an unread message or its own mapping still reached the stack's object: true".into(),
+        "intuence-kernel: launch: with 16 of 16 contexts in CPU ".into(),
+        "'s queue, and 16 after them, 13 starts in a row were refused (limit): true; each handle still named its own channel, the binding was still armed, and the child was still its creator's to change and paid for as before: true; the queue was emptied: true".into(),
+        "intuence-kernel: launch: with room in the queue the child ran, its record at the place that the first of those starts had drawn: true; the record is read-only and names the child, its thread and both channels, each with its own rights: true; and it acts for its creator's principal, without the right to launch: true".into(),
+        "intuence-kernel: launch: the creator lost the handles that it gave, the binding made through one of them was canceled, and its handle to the child could wait and nothing else: true; once the child was gone the purse was whole: true".into(),
+        "intuence-kernel: launch: a process that runs, one that has ended and the caller itself can't be started (invalid_args), and the caller's memory stayed its own: true; every program of the proof ended by itself: true".into(),
+        "intuence-kernel: launch: every process and object of the proof is gone: heap ".into(),
     ]
 }
 

@@ -39,8 +39,10 @@
 //! Every object here is allocated fallibly ([`ObjectRef::try_new`]): a process or thread that
 //! cannot be created is an error for its creator, never a stopped kernel.
 //!
-//! Only the kernel creates processes and maps their code, data and stacks, before any of their
-//! threads runs. After that a space changes through the memory calls (`memory_object`): a
+//! The kernel creates processes and maps their code, data and stacks, before any of their threads runs. So
+//! does a program that the kernel gave the right to ([`Launches`]): it makes its child with
+//! `process_create` and fills it with the memory calls (`launch::by_a_program`). A space changes through
+//! those calls alone once a thread of it runs (`memory_object`): a
 //! process's whole mappings of memory objects are recorded here, and the memory it commits is
 //! charged to its account (P11, C7). Those records also say who may change the space: its creator
 //! until it starts, if that is a process, and then the process alone (K4 (5)).
@@ -78,6 +80,7 @@ use crate::quota::{
 pub(crate) use crate::quota::{Limits, MemoryLimits, ObjectLimits};
 use crate::runqueue::{AboveCeiling, Charge, Class, CpuSums, QueueError};
 use crate::sealed::Damaged;
+use crate::start_request::{self, Form};
 use intuence_abi::{Error, Handle, signals};
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::once::SetOnce;
@@ -652,6 +655,41 @@ pub(crate) struct Process {
     /// host tests, which add through the same [`CpuSums`] (the coordinating session's ruling on
     /// TASKS item 103's Q3, and the review's R-F3).
     cpu: CpuSums,
+    /// Its right to make and start processes ([`Launches`]), if the kernel has given it one. Empty in
+    /// every new process, whoever makes it, so no process has it from its creator.
+    launches: SetOnce<Launches>,
+    /// Where its start record goes if a process starts it: kept from one failed start to the next
+    /// ([`start_request::record_place`]).
+    pub(crate) record_at: SpinLock<Option<u64>>,
+}
+
+/// How a process starts the ones that it makes (ADR-0005 K1), which is its right to launch: without one
+/// it has neither call. It isn't in [`Limits`], since no call can give it: the kernel alone does, to a
+/// process that it made itself ([`Process::let_launch`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Launches {
+    /// The child runs at once ([`Form::Start`]).
+    Start,
+}
+
+impl Launches {
+    /// The form of its starts.
+    pub(crate) const fn form(self) -> Form {
+        match self {
+            Self::Start => Form::Start,
+        }
+    }
+}
+
+/// The page of a child's start record, mapped read-only in the child by a start that isn't done yet.
+pub(crate) struct RecordPage {
+    /// Its frame, for the start to write the record to.
+    pub(crate) frame: UserFrame,
+    /// Where it is mapped.
+    at: u64,
+    /// What was paid for it, and whether that came from what was paid ahead.
+    paid: u64,
+    ahead: bool,
 }
 
 /// What a start closes, hands over or gives back: the address space, by the lock on its mapping
@@ -674,8 +712,8 @@ impl Process {
     /// A new **proof** process with an empty lower half and the kernel's half, under `limits`,
     /// whose code may issue system calls only from `[syscall_origin.0, syscall_origin.1)`
     /// (ADR-0005 A6, which the kernel's own proof processes keep: ADR-0011 L8), acting for
-    /// `principal` (C1). Only kernel code creates processes yet, so the creator names the
-    /// principal.
+    /// `principal` (C1), which kernel code names here. A program can't name one: its child acts for
+    /// its own ([`created_by`](Self::created_by)).
     ///
     /// Only the boot proofs may make a process this way: every program is launched pinned per
     /// call ([`pinned_child_of`](Self::pinned_child_of)). `cargo xtask check` holds that,
@@ -785,6 +823,8 @@ impl Process {
             blocked: AtomicU64::new(0),
             cpu: CpuSums::new(),
             waiting: AtomicU32::new(0),
+            launches: SetOnce::new(),
+            record_at: SpinLock::new(None),
         })
     }
 
@@ -821,6 +861,38 @@ impl Process {
             creator.principal,
             pages,
         )
+    }
+
+    /// A new process that the program `creator` makes with `process_create` (ADR-0005 K2), pinned per
+    /// call as [`pinned_child_of`](Self::pinned_child_of) says, and acting for the creator's principal.
+    ///
+    /// The creator's purse pays its figure and the `pages` besides, and `LIMIT` if it can't. Its address
+    /// space is its creator's to fill until it starts (K4 (5)). It has no right to launch and no purse.
+    pub(crate) fn created_by(
+        creator: &Self,
+        limits: Limits,
+        pages: LaunchPages,
+    ) -> Result<Self, Error> {
+        Self::with_origin(
+            Creator::Process(creator.account.clone()),
+            limits,
+            CallOrigin::Core { base: None },
+            creator.principal,
+            pages,
+        )
+    }
+
+    /// Gives this process the right to make and start others, in the form that `how` says, for good.
+    /// `false` if it has one already, which stays. For the kernel, before the process's first thread runs:
+    /// no system call leads here.
+    pub(crate) fn let_launch(&self, how: Launches) -> bool {
+        self.launches.set(how).is_ok()
+    }
+
+    /// Its right to launch, if it has one: what `process_create` and `process_start` ask first, before
+    /// they read any argument.
+    pub(crate) fn launches(&self) -> Option<Launches> {
+        self.launches.get().copied()
     }
 
     /// Gives back to its creator what was paid ahead for pages its launch did not map: once its
@@ -885,6 +957,60 @@ impl Process {
             self.account.unpay_page(bytes, ahead);
         }
         mapped
+    }
+
+    /// Maps the page of its start record at `at`, read-only, for a start that a program asked for: a
+    /// fresh zeroed frame. `None` if something is mapped there, a page of a sealed image that nobody has
+    /// touched yet among them. The errors are [`map_page`](Self::map_page)'s.
+    ///
+    /// Unlike that one it is for a process that others can have handles to, so the start has closed its
+    /// address space first, and nothing runs in it. The page is in none of the process's mappings, so no
+    /// call can change it. It is paid for as `map_page` pays.
+    pub(crate) fn map_record_page(&self, at: u64) -> Result<Option<RecordPage>, ChangeError> {
+        let paid = costs().ok_or(ChangeError::Limit)?.page;
+        let ahead = self
+            .account
+            .pay_page(paid)
+            .map_err(|_| ChangeError::Limit)?;
+        let mapped = match self.memory() {
+            Some(space) => space.map_page(at, Access::Read),
+            None => Err(ChangeError::Map(MapError::OutOfMemory)),
+        };
+        match mapped {
+            Ok(frame) => Ok(Some(RecordPage {
+                frame,
+                at,
+                paid,
+                ahead,
+            })),
+            Err(e) => {
+                self.account.unpay_page(paid, ahead);
+                match e {
+                    ChangeError::Map(MapError::AlreadyMapped(_)) => Ok(None),
+                    e => Err(e),
+                }
+            }
+        }
+    }
+
+    /// Takes `page` out again, for a start that failed, and gives back what was paid for it to where it
+    /// came from: what was paid ahead stays this process's, for its next start, and doesn't go to the
+    /// purse. Called with no lock held, since the unmap may wait for processors.
+    ///
+    /// If one of them doesn't answer, the frame is lost (`UserSpace::unmap`), the money for it too, and the
+    /// place isn't kept for the next start ([`start_request::place_after_unmap`]).
+    /// That is a net: nothing runs in the process and no processor holds its space, so none is asked.
+    pub(crate) fn unmap_record_page(&self, page: RecordPage) {
+        let confirmed = self
+            .memory()
+            .is_some_and(|space| space.unmap(page.at, 1).is_ok());
+        if confirmed {
+            self.account.unpay_page(page.paid, page.ahead);
+        }
+        without_interrupts(|| {
+            let mut kept = self.record_at.lock();
+            *kept = start_request::place_after_unmap(*kept, confirmed);
+        });
     }
 
     /// Copies `bytes` to `offset` bytes into the frame `frame` (from [`Process::map_page`]).

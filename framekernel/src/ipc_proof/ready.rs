@@ -88,18 +88,24 @@ impl Ready {
         let mut count = 0;
         for (at, s) in wanted.enumerate() {
             let got = reports.get(at).copied();
-            let right = got.is_some_and(|got| match s.want {
-                Want::Status(want) => got == want as u64,
-                // A clock's value is reported as two words the script cannot know.
-                Want::Value(want) => got == want || s.reports_a_clock(),
-                Want::Nothing => true,
-            });
-            if !right {
+            if !got.is_some_and(|got| s.is_right(got)) {
                 return Some((at, got));
             }
             count = at + 1;
         }
         (reports.len() > count).then(|| (count, reports.get(count).copied()))
+    }
+
+    /// As [`Self::right`], for one part of the script: its reports in `part`, all of which came.
+    pub(super) fn right_in(&self, part: &Range<usize>) -> bool {
+        let reports = self.process.reports();
+        self.steps
+            .iter()
+            .filter(|s| !matches!(s.want, Want::Nothing))
+            .enumerate()
+            .skip(part.start)
+            .take(part.len())
+            .all(|(at, s)| reports.get(at).is_some_and(|&got| s.is_right(got)))
     }
 
     /// Says which report was wrong, if one was: the line after it only says that one was.
@@ -133,6 +139,16 @@ impl Ready {
 }
 
 impl Step {
+    /// Whether `got`, which it reported, is what it must be.
+    fn is_right(&self, got: u64) -> bool {
+        match self.want {
+            Want::Status(want) => got == want as u64,
+            // A clock's value is reported as two words the script cannot know.
+            Want::Value(want) => got == want || self.reports_a_clock(),
+            Want::Nothing => true,
+        }
+    }
+
     /// Whether it reports half of a clock's value.
     fn reports_a_clock(&self) -> bool {
         matches!(self.args.first(), Some(&Imm(at)) if (out(CLOCKS)..out(CLOCKS + 8)).contains(&at))

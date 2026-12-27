@@ -265,6 +265,12 @@ impl Program {
         Self::scripted(Image::new(limits, proof_programs::script())?)
     }
 
+    /// As [`Self::bare`], acting for `principal` (ADR-0005 C1).
+    pub(super) fn acting_for(limits: Limits, principal: u64) -> Option<Self> {
+        let image = Image::acting_for(limits, proof_programs::script(), principal)?;
+        Self::scripted(image)
+    }
+
     /// As [`Self::bare`], made by `creator`, whose limits are [`paying_for`] these. It is started with
     /// [`start_child`].
     pub(super) fn child_of(creator: &Process, limits: Limits) -> Option<Self> {

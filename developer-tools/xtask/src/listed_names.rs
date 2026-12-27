@@ -27,10 +27,10 @@
 //!   the item closed. Only `sched.rs`, which defines `finish`, may name it. The kernel's own
 //!   `thread_exit` system call (`syscall.rs`'s method of that name) is not the framework's, and
 //!   is not matched: only `cpu::thread_exit` as a path or in a `use … cpu::{…}` group is.
-//! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen or the
-//!   keyboard, or write into the core's record of the screen's loan, those that make an object of a
-//!   verified image, map one, or enter a page of one, the one that takes a person's keys out as bytes,
-//!   and the one that sets the mark that a person may have typed into a program.
+//! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen, the
+//!   keyboard or the right to launch, or write into the core's record of the screen's loan, those that make
+//!   an object of a verified image, map one, or enter a page of one, the one that takes a person's keys out
+//!   as bytes, and the one that sets the mark that a person may have typed into a program.
 //! - **The keyboard's files** ([`keys`]; TASKS item 420). No stop is written there whose message could
 //!   carry a value, and the keyboard's boot check is called in one place, before the verdict.
 //!
@@ -180,6 +180,9 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 /// - **The mark's one** (ADR-0021 Amendment 2, P6; TASKS item 420): from it on, a stop's report leaves out what
 ///   can be a person's text. It is set where a program is about to be lent the screen and the keyboard for a
 ///   person to type into, and nowhere else. Nothing clears it.
+/// - **The right to launch** (ADR-0005 K1; TASKS item 246). A process that has it can make and start others.
+///   No system call gives it, and what a program makes never has it. So the kernel gives it by this one
+///   name, and only the boot proof's own launcher gets it until the Loader Service exists (TASKS item 247).
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -524,6 +527,17 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/keyboard_proof/typed.rs",
                 "the typed build's two planted stops with the mark set, just before the loans",
+            ),
+        ],
+    },
+    Identifier {
+        name: "let_launch",
+        does: "gives a process the right to make and start others, which no system call gives (ADR-0005 K1)",
+        files: &[
+            ("framekernel/src/process.rs", "defines it"),
+            (
+                "framekernel/src/ipc_proof/process_launch.rs",
+                "the proof of programs started by programs gives it to its own launcher",
             ),
         ],
     },

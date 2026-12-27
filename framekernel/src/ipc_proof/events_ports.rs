@@ -71,7 +71,7 @@ fn ev_create(out: u64, want: i64) -> Step {
     step("", sys::EVENT_CREATE, &[Imm(out)], want)
 }
 
-fn port_create(out: u64, want: i64) -> Step {
+pub(super) fn port_create(out: u64, want: i64) -> Step {
     step("", sys::PORT_CREATE, &[Imm(out)], want)
 }
 
@@ -84,7 +84,7 @@ fn signal(x: Arg, clear: u32, set: u32, want: i64) -> Step {
     )
 }
 
-fn bind(port: Arg, object: Arg, key: u64, mask: u32, want: i64) -> Step {
+pub(super) fn bind(port: Arg, object: Arg, key: u64, mask: u32, want: i64) -> Step {
     step(
         "",
         sys::OBJECT_WAIT_ASYNC,
@@ -93,7 +93,7 @@ fn bind(port: Arg, object: Arg, key: u64, mask: u32, want: i64) -> Step {
     )
 }
 
-fn take(port: Arg, deadline: u64, out: u64, want: i64) -> Step {
+pub(super) fn take(port: Arg, deadline: u64, out: u64, want: i64) -> Step {
     step("", sys::PORT_WAIT, &[port, Imm(deadline), Imm(out)], want)
 }
 

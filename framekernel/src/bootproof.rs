@@ -122,6 +122,8 @@ proofs! {
     EntryFlags "the flags at a thread's entry" => Refuse;
     Directory "the service directory" => Refuse;
     Memory "memory objects" => Refuse;
+    // `process_create` and `process_start` (ADR-0005 K1 to K4; TASKS item 246).
+    LaunchByProgram "programs started by programs" => Refuse;
     EventsPorts "events and ports" => Refuse;
     UserClock "the clock as ring 3 reads it" => Report;
     // The image the boot loader verified, mapped page by page (ADR-0005 K5, K6; TASKS items 244, 245).
@@ -847,7 +849,7 @@ mod tests {
 
     /// Every proof whose failure stops the boot (ADR-0013 R1). Changing this list changes
     /// what a real machine does: change the ADR with it.
-    const REFUSING: [Proof; 30] = [
+    const REFUSING: [Proof; 31] = [
         Proof::PageTables,
         Proof::FrameAllocator,
         Proof::Heap,
@@ -872,6 +874,7 @@ mod tests {
         Proof::EntryFlags,
         Proof::Directory,
         Proof::Memory,
+        Proof::LaunchByProgram,
         Proof::EventsPorts,
         Proof::Stacks,
         Proof::KernelBound,
@@ -919,7 +922,7 @@ mod tests {
 
     #[test]
     fn the_table_has_one_row_per_proof_in_order() {
-        assert_eq!(Proof::ALL.len(), 87);
+        assert_eq!(Proof::ALL.len(), 88);
         for (i, &proof) in Proof::ALL.iter().enumerate() {
             assert_eq!(proof as usize, i, "{proof:?} is out of order");
             assert!(!proof.name().is_empty(), "{proof:?} has no name");
@@ -999,7 +1002,7 @@ mod tests {
 
     #[test]
     fn a_machine_with_no_generator_reaches_a_verdict_that_names_it() {
-        // ADR-0016 R8: the boot goes on, the eight proofs that launch a process and the one
+        // ADR-0016 R8: the boot goes on, the nine proofs that launch a process and the one
         // that maps memory objects at addresses chosen at random do not run, and the verdict
         // names the generator.
         let mut tally = Tally::new();
@@ -1012,6 +1015,7 @@ mod tests {
                     | Proof::EntryFlags
                     | Proof::Directory
                     | Proof::Memory
+                    | Proof::LaunchByProgram
                     | Proof::IsolationExample
                     | Proof::MessagesExample
                     | Proof::FirstFrame
@@ -1022,7 +1026,7 @@ mod tests {
         assert!(!tally.must_stop());
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 77 of 78 proofs passed; 9 did not run; failed: random-number generator (no randomness)\n"
+            "intuence-kernel: boot verdict: degraded: 77 of 78 proofs passed; 10 did not run; failed: random-number generator (no randomness)\n"
         );
     }
 
@@ -1085,7 +1089,7 @@ mod tests {
     fn the_verdict_of_a_clean_boot_is_exact() {
         assert_eq!(
             verdict(passed_all()),
-            "intuence-kernel: boot verdict: 87 of 87 proofs passed\n"
+            "intuence-kernel: boot verdict: 88 of 88 proofs passed\n"
         );
     }
 
@@ -1097,7 +1101,7 @@ mod tests {
         tally.record(Proof::Nvme, false);
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 84 of 87 proofs passed; failed: IOMMU bring-up (no device drivers), i8042, NVMe (no storage)\n"
+            "intuence-kernel: boot verdict: degraded: 85 of 88 proofs passed; failed: IOMMU bring-up (no device drivers), i8042, NVMe (no storage)\n"
         );
     }
 
@@ -1108,7 +1112,7 @@ mod tests {
         tally.record(Proof::PageTables, true);
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 2 of 2 proofs passed; 85 did not run\n"
+            "intuence-kernel: boot verdict: degraded: 2 of 2 proofs passed; 86 did not run\n"
         );
     }
 
@@ -1119,7 +1123,7 @@ mod tests {
         tally.record(Proof::Raster, false);
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 86 of 87 proofs passed; failed: rasterizer\n"
+            "intuence-kernel: boot verdict: degraded: 87 of 88 proofs passed; failed: rasterizer\n"
         );
     }
 
@@ -1141,20 +1145,20 @@ mod tests {
         assert!(!tally.must_stop());
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 86 of 87 proofs passed; not measured: wait timing\n"
+            "intuence-kernel: boot verdict: degraded: 87 of 88 proofs passed; not measured: wait timing\n"
         );
         tally.record(Proof::SpeculationControls, false);
         tally.record(Proof::IoApicRemapped, false);
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 84 of 87 proofs passed; not measured: wait timing; failed: speculation controls, remapped I/O APIC\n"
+            "intuence-kernel: boot verdict: degraded: 85 of 88 proofs passed; not measured: wait timing; failed: speculation controls, remapped I/O APIC\n"
         );
         // A failure recorded for it stays one, and it is counted once.
         tally.record(Proof::WaitTiming, false);
         assert!(!tally.unmeasured(Proof::WaitTiming));
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 84 of 87 proofs passed; failed: speculation controls, wait timing, remapped I/O APIC\n"
+            "intuence-kernel: boot verdict: degraded: 85 of 88 proofs passed; failed: speculation controls, wait timing, remapped I/O APIC\n"
         );
     }
 
@@ -1181,13 +1185,13 @@ mod tests {
         assert!(!tally.must_stop());
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 86 of 87 proofs passed; not checked: network card\n"
+            "intuence-kernel: boot verdict: degraded: 87 of 88 proofs passed; not checked: network card\n"
         );
         tally.record_unmeasured(Proof::WaitTiming);
         tally.record(Proof::SpeculationControls, false);
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 84 of 87 proofs passed; not measured: wait timing; not checked: network card; failed: speculation controls\n"
+            "intuence-kernel: boot verdict: degraded: 85 of 88 proofs passed; not measured: wait timing; not checked: network card; failed: speculation controls\n"
         );
         // A failure recorded for it stays one, and it is counted once.
         tally.record(Proof::NetworkCard, false);
@@ -1195,7 +1199,7 @@ mod tests {
         assert_eq!(tally.unchecked_ones().count(), 0);
         assert_eq!(
             verdict(tally),
-            "intuence-kernel: boot verdict: degraded: 84 of 87 proofs passed; not measured: wait timing; failed: speculation controls, network card\n"
+            "intuence-kernel: boot verdict: degraded: 85 of 88 proofs passed; not measured: wait timing; failed: speculation controls, network card\n"
         );
         // A proof recorded as not measured and as not checked is counted once, as not measured.
         let mut both = Tally::new();
@@ -1204,7 +1208,7 @@ mod tests {
         assert!(both.unmeasured(Proof::WaitTiming) && !both.unchecked(Proof::WaitTiming));
         assert_eq!(
             verdict(both),
-            "intuence-kernel: boot verdict: degraded: 0 of 1 proofs passed; 86 did not run; not measured: wait timing\n"
+            "intuence-kernel: boot verdict: degraded: 0 of 1 proofs passed; 87 did not run; not measured: wait timing\n"
         );
     }
 

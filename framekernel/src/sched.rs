@@ -4047,9 +4047,10 @@ pub(crate) fn prove(
     );
     // The first five launch processes, and a start record goes at a random address (ADR-0005
     // C4), as do a carried program and `system.core` (tasks S4-1 and S4-2); the sixth maps
-    // memory objects at addresses the kernel chooses at random (ADR-0005 D5). With no
+    // memory objects at addresses the kernel chooses at random (ADR-0005 D5); and in the seventh
+    // a program launches, with system calls that place both at random (K2, K3). With no
     // random-number generator, or with one whose proof failed, randomness is withheld: nothing
-    // is launched and no such place can be chosen, so none of the six can run. They are left
+    // is launched and no such place can be chosen, so none of the seven can run. They are left
     // out of the tally, which the verdict counts as "did not run" (ADR-0016 R8; ADR-0013 R2
     // and R6).
     if intuence_frame::random::available() {
@@ -4083,10 +4084,15 @@ pub(crate) fn prove(
             Proof::Memory,
             crate::ipc_proof::prove_memory(com1, cpus, bsp, tsc_hz),
         );
+        crate::bootproof::begins(com1, &[Proof::LaunchByProgram]);
+        proofs.record(
+            Proof::LaunchByProgram,
+            crate::ipc_proof::prove_process_launch(com1, cpus, bsp, tsc_hz),
+        );
     } else {
         let _ = writeln!(
             com1,
-            "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory and memory-object proofs did not run"
+            "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory, memory-object and programs-started-by-programs proofs did not run"
         );
     }
     // Events and ports, and the clock as ring 3 reads it (task S3-6), need no generator: their

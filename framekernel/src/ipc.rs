@@ -172,11 +172,14 @@ const fn of_side<T>(pair: &[T; 2], side: usize) -> &T {
     if side == 0 { first } else { second }
 }
 
-/// What follows a handle out of its table once it has gone, closed or moved by a write (P9;
-/// ADR-0005 Amendment 7, F3 and F16). Threads waiting through it, in `wait_one` or `port_wait`,
-/// wake to see it gone. Every binding made through it is cancelled implicitly, and becomes a
-/// `canceled` packet in its port; bindings made through another handle to the object stay.
-struct Gone {
+/// What follows a handle out of its table once it has gone, closed or moved by a write or by the start
+/// of a process (P9; ADR-0005 Amendment 7, F3 and F16). Threads waiting through it, in `wait_one` or
+/// `port_wait`, wake to see it gone. Every binding made through it is cancelled implicitly, and becomes
+/// a `canceled` packet in its port; bindings made through another handle to the object stay.
+///
+/// It is one more reference to the object's signals, and never to a channel's end: what closes an end is
+/// the count of its handles, which this is not in ([`Waitable`]).
+pub(crate) struct Gone {
     /// The object's signals and bindings, if it raises signals.
     target: Option<Waitable>,
     /// The port, if the handle was a port's.
@@ -187,7 +190,7 @@ struct Gone {
 
 impl Gone {
     /// What must follow `object`'s handle, made by `owner`, once it is out of its table.
-    fn of(object: &Object, owner: Owner) -> Self {
+    pub(crate) fn of(object: &Object, owner: Owner) -> Self {
         let port = match object {
             Object::Port(port) => Some(port.memory()),
             _ => None,
@@ -200,7 +203,7 @@ impl Gone {
     }
 
     /// Wakes the waiters and cancels the bindings, with no lock held.
-    fn finish(self) {
+    pub(crate) fn finish(self) {
         if let Some(port) = &self.port {
             port.wake(&KernelThreads);
         }
@@ -296,8 +299,9 @@ pub(crate) const fn channel_cost() -> Option<u64> {
 ///   table (`Received`), held from the refund of the message's charge until the reader has
 ///   copied them out.
 ///
-/// Every other call charges its quota before it allocates, or allocates nothing. The handle
-/// list a message carries is charged with it.
+/// Every other call of this file's charges its quota before it allocates, or allocates nothing. The
+/// handle list a message carries is charged with it. A start of a process holds short lists too, which
+/// have to be smaller than this: `launch::by_a_program` asserts it.
 pub(crate) const fn call_temporaries() -> Option<u64> {
     use crate::quota::{Element, call_temporaries};
     use intuence_abi::limits::{MAX_MESSAGE_BYTES, MAX_MESSAGE_HANDLES};

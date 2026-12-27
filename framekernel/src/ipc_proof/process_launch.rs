@@ -1,7 +1,7 @@
 //! Boot proof of `process_create` and `process_start` (ADR-0005 K1 to K4; TASKS item 246): a ring-3
 //! program, the launcher, makes a child with the two calls and starts it, and the kernel looks at what each
 //! of them left. Here it is the form in which the child runs at once. The one in which the child waits for
-//! the kernel is in [`ready_child`].
+//! the kernel is in [`ready_child`], and what happens when calls meet is in [`races`].
 //!
 //! - **A child that can't be handed over:** through the kernel's own call, since ring 3 can't make the
 //!   write of a result fail at will. A `process_create` whose handle can't be told, and one whose caller
@@ -78,6 +78,7 @@ use crate::start_request::paid_ahead;
 use crate::wait::WaitQueue;
 use crate::{core_image, memory, sched};
 
+mod races;
 mod ready_child;
 
 /// How many starts in a row are refused: more than the child's table has slots and more than the places that
@@ -869,7 +870,8 @@ fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> b
     let started = report(com1, &seen);
     drop(seen);
     let ready = ready_child::parts(com1, bsp, tsc_hz);
-    handed && started && ready
+    let met = races::parts(com1, cpus, bsp, tsc_hz);
+    handed && started && ready && met
 }
 
 fn not_set_up(com1: &mut Console, who: &str) -> bool {

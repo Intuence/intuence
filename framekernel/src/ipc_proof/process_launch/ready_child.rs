@@ -184,7 +184,7 @@ impl Launcher {
 }
 
 /// Maps a new object as the stack into the child in `slot`, and closes its handle, which goes to `object`.
-fn stack_into(s: &mut Script, slot: u64, object: u64) {
+pub(super) fn stack_into(s: &mut Script, slot: u64, object: u64) {
     s.call(create_object(OBJECT_1, object, OK));
     s.call(map_object(h(slot), h(object), INTO_CHILD, out(MAPPED), OK));
     s.call(close("", h(object), OK));
@@ -198,7 +198,7 @@ fn empty(space: &UserSpace, from: u64, to: u64) -> bool {
 }
 
 /// Where the kernel keeps the place of `child`'s record.
-fn record_of(child: &Process) -> Option<u64> {
+pub(super) fn record_of(child: &Process) -> Option<u64> {
     without_interrupts(|| *child.record_at.lock())
 }
 

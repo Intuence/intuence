@@ -36,6 +36,15 @@ REQUIRED = [
     "check_all",
     "take_all",
     "duplicate",
+    # TASKS item 246: handles set aside for a start, and rights taken away.
+    "empty",
+    "kept",
+    "put_back",
+    "remove_aside",
+    "named",
+    "take_rights",
+    "keep",
+    "set_aside",
 ]
 
 # The two texts the trust rests on, each compared with its whitespace taken out:

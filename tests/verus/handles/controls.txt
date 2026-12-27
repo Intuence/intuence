@@ -53,9 +53,9 @@ why: reserve counts at most 2 of the slots it must make room for, so for 3 or mo
 === C382-01 verify
 why: get answers for a slot at any generation, so a stale handle names a reused slot
 --- old
-            Some((object, r)) if slot.generation == generation => {
+            Some(object) if slot.generation == generation => {
 --- new
-            Some((object, r)) => {
+            Some(object) => {
 --- end
 
 === C382-02 verify
@@ -96,7 +96,9 @@ why: check_all looks each handle up without the rights and type asked for
 why: take_all moves a batch without checking it first
 --- old
         self.check_all(list, need)?;
+        let mut taken = Vec::new();
 --- new
+        let mut taken = Vec::new();
 --- end
 
 === C382-07 verify
@@ -118,9 +120,134 @@ why: join leaves out the one added to the slot, so slot 0 at any generation is a
 === C382-09 verify
 why: get takes any one right asked for as all of them
 --- old
-                } else if r & need.rights == need.rights {
+                } else if slot.rights & need.rights == need.rights {
 --- new
-                } else if r & need.rights != 0 || need.rights == 0 {
+                } else if slot.rights & need.rights != 0 || need.rights == 0 {
+--- end
+
+# ---------------------------------------------------------------- handles set aside (TASKS item 246)
+# HB5 and HB6 lie past Kani's bounds too, as HB1 to HB4 do.
+
+=== C246-HB5 verify
+why: set_aside checks a batch only when it holds at most two handles, so a third that is refused is met in the middle, with two handles set aside already
+--- old
+        self.check_all(list, need)?;
+        let mut given = Vec::new();
+--- new
+        if list.len() <= 2 {
+            self.check_all(list, need)?;
+        }
+        let mut given = Vec::new();
+--- end
+
+=== C246-HB6 verify
+why: kept finds slots 0 and 1 alone, so a start that failed never gives a handle back whose slot comes after them
+--- old
+        if slot.kept && slot.generation == generation {
+--- new
+        if index < 2 && slot.kept && slot.generation == generation {
+--- end
+
+=== C246-01 verify
+why: put_back gives every right with the object, so a handle gains what it never had (P2)
+--- old
+        slot.object = Some(object);
+        slot.kept = false;
+--- new
+        slot.object = Some(object);
+        slot.kept = false;
+        slot.rights = u32::MAX;
+--- end
+
+=== C246-02 verify
+why: kept never asks whether the slot is kept, so put_back replaces the object of a handle in use, or fills a free slot
+--- old
+        if slot.kept && slot.generation == generation {
+--- new
+        if slot.generation == generation {
+--- end
+
+=== C246-03 verify
+why: set_aside never checks its list, so a refusal comes in the middle, with the handles before it set aside
+--- old
+        self.check_all(list, need)?;
+        let mut given = Vec::new();
+--- new
+        let mut given = Vec::new();
+--- end
+
+=== C246-04 verify
+why: keep takes the object out and never marks the slot, so it is lost: no handle has it, and the free list has not got it
+--- old
+        slot.kept = true;
+--- new
+--- end
+
+=== C246-05 verify
+why: keep gives one right more with the object, so the child gets more than its creator had
+--- old
+            lemma_changed_in_place(&before, self, index as int);
+        }
+        Ok((object, rights))
+--- new
+            lemma_changed_in_place(&before, self, index as int);
+        }
+        Ok((object, rights | 1))
+--- end
+
+=== C246-06 verify
+why: put_back takes a right from the handle, so a start that failed gives back less than it took
+--- old
+        slot.object = Some(object);
+        slot.kept = false;
+--- new
+        slot.object = Some(object);
+        slot.kept = false;
+        slot.rights = slot.rights & !1;
+--- end
+
+=== C246-07 verify
+why: empty leaves the mark of a kept slot, so the slot is on the free list while it still counts as a handle's
+--- old
+        let object = slot.object.take();
+        slot.kept = false;
+--- new
+        let object = slot.object.take();
+--- end
+
+=== C246-08 verify
+why: take_rights takes nothing, so the creator keeps write on a process that has started
+--- old
+        slot.rights = rights & !away;
+--- new
+        slot.rights = rights;
+--- end
+
+=== C246-09 verify
+why: kept finds a kept slot at any generation, so a stale handle ends what another handle's start has set aside
+--- old
+        if slot.kept && slot.generation == generation {
+--- new
+        if slot.kept {
+--- end
+
+=== C246-10 verify
+why: insert marks the slot it fills, so it is full and kept at once, and put_back would replace its object
+--- old
+        slot.rights = rights;
+        self.live += 1;
+--- new
+        slot.rights = rights;
+        slot.kept = true;
+        self.live += 1;
+--- end
+
+=== C246-11 verify
+why: set_aside goes through its list from the end, so each object comes in another handle's place, and a start that failed would exchange them
+--- old
+            given.push(self.keep(handle, need)?);
+--- new
+            given.push(self.keep(list[list.len() - 1 - i], need)?);
 --- end
 
 # ---------------------------------------------------------------- the scan's refusals
@@ -261,7 +388,7 @@ pub fn outside(h: u64) -> bool {
 --- end
 
 === C382-C2 count
-why: a proof function taken away, lemma_split_join, its two uses proved inline: the proof still holds, and the total stays 48, one lemma and its query gone and two queries come
+why: a proof function taken away, lemma_split_join, its two uses proved inline: the proof still holds, and the total stays 60, one lemma and its query gone and two queries come
 --- old
 /// A handle with a slot is the join of what it splits into: so two different handles that both
 /// split name different slots, or different generations.

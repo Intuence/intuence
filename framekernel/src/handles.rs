@@ -10,6 +10,12 @@
 //! rights. What a system call needs comes from its definition (`docs/spec/VIDL.md` §6), through
 //! the generated decoder: there is no second list of rights here.
 //!
+//! **A handle can be set aside** while `process_start` gives its object to a child (ADR-0005 K3 and
+//! K4 (3); TASKS item 246). Its object leaves the table then, and is not doubled: an end of a
+//! channel that counted two references for a moment could not be sent by a child that has just
+//! begun. The handle names nothing, and its slot is kept for it with its rights, so that a start
+//! that fails gives each handle back with the same value and the same rights, and cannot fail to.
+//!
 //! A slot whose generations are used up is retired rather than reused, so "a stale handle
 //! never names a reused slot" holds however long a process runs. With 40 bits that takes about
 //! a trillion uses of one slot, and a table has about 16 million slots, so no process meets the
@@ -64,17 +70,28 @@ pub trait Typed {
     fn object_type(&self) -> u32;
 }
 
+/// One slot: **full** with an object, **kept** for a handle that is set aside, or **free**. A free
+/// slot's index is in the table's free list, unless the slot is retired. Nothing in the kernel
+/// copies a slot or compares two.
 struct Slot<T> {
     generation: u64,
-    entry: Option<(T, u32)>,
+    /// The object of a full slot, and nothing in any other: all that a lookup asks, beside the
+    /// generation.
+    object: Option<T>,
+    /// The rights of a full slot's handle and of a kept one's. They stay here while the object is
+    /// gone, so whoever brings it back brings no rights (ADR-0005 P2). In a free slot they mean
+    /// nothing: `insert` writes them with the object.
+    rights: u32,
+    /// Kept ([`HandleTable::set_aside`]): it has no object, and it is not free.
+    kept: bool,
 }
 
 /// One process's handles.
 ///
-/// Its entries, and each entry's rights, are reached only through its methods: `insert` gives a
-/// new object its rights, `duplicate` can only take rights away (ADR-0005 P2), and nothing
-/// changes an entry's rights in place. Code outside this module cannot reach an entry through
-/// the table's fields:
+/// Its objects, and each handle's rights, are reached only through its methods: `insert` gives a
+/// new object its rights, `duplicate` gives a copy no right its original lacks (ADR-0005 P2), and
+/// `take_rights` alone changes the rights in a slot, where it can only take some away. Code outside
+/// this module cannot reach a slot through the table's fields:
 ///
 /// ```compile_fail,E0616
 /// fn widen(table: &mut framekernel::handles::HandleTable<u32>) {
@@ -213,7 +230,9 @@ impl<T> HandleTable<T> {
                 }
                 self.slots.push(Slot {
                     generation: 1,
-                    entry: None,
+                    object: None,
+                    rights: 0,
+                    kept: false,
                 });
                 self.slots.len() - 1
             }
@@ -221,18 +240,80 @@ impl<T> HandleTable<T> {
         let Some(slot) = self.slots.get_mut(index) else {
             return Err((Error::Limit, object));
         };
-        slot.entry = Some((object, rights));
+        slot.object = Some(object);
+        slot.rights = rights;
         self.live += 1;
         Ok(join(index, slot.generation))
     }
 
     /// Every object the table holds, once for each handle, and the table gone: for a process
     /// that has ended, whose bindings are cancelled object by object before its handles close
-    /// (ADR-0005 Amendment 7, F11). Allocates nothing.
+    /// (ADR-0005 Amendment 7, F11). The object of a handle set aside is not among them: the start
+    /// that took it out has it. Allocates nothing.
     pub fn into_objects(self) -> impl Iterator<Item = T> {
-        self.slots
-            .into_iter()
-            .filter_map(|slot| slot.entry.map(|(object, _)| object))
+        self.slots.into_iter().filter_map(|slot| slot.object)
+    }
+
+    /// Frees the slot `index`, which is full or kept: returns its object, if it is full, and moves
+    /// the slot to its next generation, so that its handle names nothing again.
+    fn empty(&mut self, index: usize) -> Option<T> {
+        let slot = self.slots.get_mut(index)?;
+        let object = slot.object.take();
+        slot.kept = false;
+        // A slot whose generations are used up is retired: reusing it would let a stale
+        // handle name a later object, which P1 rules out.
+        if slot.generation < LAST_GENERATION {
+            slot.generation += 1;
+            // Never grows: `insert` made room for every slot.
+            self.free.push(index as u32);
+        }
+        self.live -= 1;
+        object
+    }
+
+    /// The index of the slot kept for `handle`, if one is. The mark is asked by name: a free slot
+    /// has no object either, and its next handle is one that a program can work out.
+    fn kept(&self, handle: Handle) -> Option<usize> {
+        let (index, generation) = split(handle)?;
+        // As in `get`: the index stays in the table on a wrongly guessed path too (ADR-0017 Z9).
+        let index = nospec::index(index, self.slots.len())?;
+        let slot = self.slots.get(index)?;
+        if slot.kept && slot.generation == generation {
+            Some(index)
+        } else {
+            None
+        }
+    }
+
+    /// Gives `object` back to `handle`, which is set aside: it names the object again, with the
+    /// rights it had. For a start that failed. The object is the one that
+    /// [`set_aside`](Self::set_aside) handed out for this handle: the table cannot tell. Allocates
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// The object itself, if no slot is kept for `handle`, and the table is as it was: for the
+    /// caller to drop outside the table's lock. A process that ended meanwhile has no slots.
+    pub fn put_back(&mut self, handle: Handle, object: T) -> Result<(), T> {
+        let Some(index) = self.kept(handle) else {
+            return Err(object);
+        };
+        let Some(slot) = self.slots.get_mut(index) else {
+            return Err(object);
+        };
+        slot.object = Some(object);
+        slot.kept = false;
+        Ok(())
+    }
+
+    /// Frees the slot kept for `handle`, if one is, and returns whether one was. For a start that
+    /// succeeded: the object is the child's. Allocates nothing, so it cannot fail.
+    pub fn remove_aside(&mut self, handle: Handle) -> bool {
+        let Some(index) = self.kept(handle) else {
+            return false;
+        };
+        self.empty(index);
+        true
     }
 }
 
@@ -246,12 +327,12 @@ impl<T: Typed> HandleTable<T> {
         // too (ADR-0017 Z9).
         let index = nospec::index(index, self.slots.len()).ok_or(Error::BadHandle)?;
         let slot = self.slots.get(index).ok_or(Error::BadHandle)?;
-        match &slot.entry {
-            Some((object, r)) if slot.generation == generation => {
+        match &slot.object {
+            Some(object) if slot.generation == generation => {
                 if need.object != 0 && object.object_type() != need.object {
                     Err(Error::WrongType)
-                } else if r & need.rights == need.rights {
-                    Ok((object, *r))
+                } else if slot.rights & need.rights == need.rights {
+                    Ok((object, slot.rights))
                 } else {
                     Err(Error::AccessDenied)
                 }
@@ -262,20 +343,30 @@ impl<T: Typed> HandleTable<T> {
 
     /// Removes `handle` if it meets `need`, returning its object and rights.
     pub fn remove(&mut self, handle: Handle, need: Need) -> Result<(T, u32), Error> {
-        self.get(handle, need)?;
+        let (index, rights) = self.named(handle, need)?;
+        let object = self.empty(index).ok_or(Error::BadHandle)?;
+        Ok((object, rights))
+    }
+
+    /// The index of the full slot that `handle` names, which must meet `need`, and the handle's
+    /// rights: for the methods that change the slot.
+    fn named(&self, handle: Handle, need: Need) -> Result<(usize, u32), Error> {
+        let (_, rights) = self.get(handle, need)?;
         let (index, _) = split(handle).ok_or(Error::BadHandle)?;
         let index = nospec::index(index, self.slots.len()).ok_or(Error::BadHandle)?;
-        let slot = self.slots.get_mut(index).ok_or(Error::BadHandle)?;
-        let entry = slot.entry.take().ok_or(Error::BadHandle)?;
-        // A slot whose generations are used up is retired: reusing it would let a stale
-        // handle name a later object, which P1 rules out.
-        if slot.generation < LAST_GENERATION {
-            slot.generation += 1;
-            // Never grows: `insert` made room for every slot.
-            self.free.push(index as u32);
-        }
-        self.live -= 1;
-        Ok(entry)
+        Ok((index, rights))
+    }
+
+    /// Takes the rights `away` from `handle`, which must meet `need`, where it stands: its value
+    /// and its object stay. The creator's handle to a process loses `write` this way once the
+    /// process has started (ADR-0005 K4 (5)).
+    pub fn take_rights(&mut self, handle: Handle, need: Need, away: u32) -> Result<(), Error> {
+        let (index, rights) = self.named(handle, need)?;
+        let Some(slot) = self.slots.get_mut(index) else {
+            return Err(Error::BadHandle);
+        };
+        slot.rights = rights & !away;
+        Ok(())
     }
 
     /// Whether every handle in `list` is valid, distinct and meets `need`. Changes nothing: a
@@ -317,6 +408,42 @@ impl<T: Typed> HandleTable<T> {
         }
         Ok(taken)
     }
+
+    /// Sets `handle` aside, which must meet `need`: takes its object out, with a copy of its
+    /// rights, and keeps its slot.
+    fn keep(&mut self, handle: Handle, need: Need) -> Result<(T, u32), Error> {
+        let (index, rights) = self.named(handle, need)?;
+        let Some(slot) = self.slots.get_mut(index) else {
+            return Err(Error::BadHandle);
+        };
+        let object = slot.object.take().ok_or(Error::BadHandle)?;
+        slot.kept = true;
+        Ok((object, rights))
+    }
+
+    /// Sets every handle in `list` aside, or none of them, and hands out each one's object with a
+    /// copy of its rights, in the list's order: what a start puts in the child's table (ADR-0005
+    /// K3). Each handle must be valid and distinct and meet `need`.
+    ///
+    /// A handle set aside names nothing: every lookup returns [`Error::BadHandle`], whichever
+    /// thread asks. It still counts toward the quota, and its slot is kept with its rights, so
+    /// [`put_back`](Self::put_back) and [`remove_aside`](Self::remove_aside) find it: one of the
+    /// two ends it, as the start failed or succeeded.
+    pub fn set_aside(&mut self, list: &[Handle], need: Need) -> Result<Vec<(T, u32)>, Error> {
+        self.check_all(list, need)?;
+        let mut given = Vec::new();
+        if given.try_reserve_exact(list.len()).is_err() {
+            return Err(Error::NoMemory);
+        }
+        for i in 0..list.len() {
+            let Some(&handle) = list.get(i) else {
+                break;
+            };
+            // `check_all` found each handle good, and no two alike, so this refuses none.
+            given.push(self.keep(handle, need)?);
+        }
+        Ok(given)
+    }
 }
 
 impl<T: Typed + Clone> HandleTable<T> {
@@ -346,6 +473,7 @@ mod tests {
     use crate::testing::{Rng, cases};
     use intuence_abi::rights::{self, DUPLICATE, READ, TRANSFER, WRITE};
     use std::collections::HashMap;
+    use std::rc::Rc;
 
     /// The object type every test object has.
     const KIND: u32 = 7;
@@ -369,6 +497,29 @@ mod tests {
         fn object_type(&self) -> u32 {
             KIND
         }
+    }
+
+    /// An object that counts its references, as an end of a channel does.
+    impl Typed for Rc<u32> {
+        fn object_type(&self) -> u32 {
+            KIND
+        }
+    }
+
+    /// Every slot of `t`, whole. By name, so that a field added to `Slot` must be named here too.
+    fn slots<T: Copy>(t: &HandleTable<T>) -> Vec<(u64, Option<T>, u32, bool)> {
+        t.slots
+            .iter()
+            .map(|slot| {
+                let Slot {
+                    generation,
+                    object,
+                    rights,
+                    kept,
+                } = slot;
+                (*generation, *object, *rights, *kept)
+            })
+            .collect()
     }
 
     fn r(rights: u32) -> Need {
@@ -634,6 +785,33 @@ mod tests {
         assert!(t.insert(9, 0).is_ok());
     }
 
+    /// A list that grows moves its slots: a full one, a kept one and a retired one stay what they
+    /// were. Here a slot's `None` lies in a spare value of its object, the layout that the proofs
+    /// do not draw (`Obj` in `handles/proofs.rs`).
+    #[test]
+    fn reserve_keeps_every_slot_when_the_list_grows() {
+        const { assert!(size_of::<Option<&str>>() == size_of::<&str>()) };
+        let mut t = HandleTable::new(64);
+        t.insert("full", READ).unwrap();
+        let aside = t.insert("aside", TRANSFER).unwrap();
+        t.insert("retired", READ).unwrap();
+        t.set_aside(&[aside], r(TRANSFER)).unwrap();
+        t.slots[2].generation = LAST_GENERATION;
+        t.remove(join(2, LAST_GENERATION), Need::NOTHING).unwrap();
+        let (before, room) = (slots(&t), t.slots.capacity());
+        assert_eq!(before[0], (1, Some("full"), READ, false));
+        assert_eq!(
+            before[1],
+            (1, None, TRANSFER, true),
+            "kept, with its rights"
+        );
+        assert_eq!(before[2].0, LAST_GENERATION);
+        assert_eq!(t.reserve(60), Ok(()));
+        assert!(t.slots.capacity() > room, "the list grew");
+        assert_eq!(slots(&t), before);
+        assert_eq!((t.len(), t.free.len()), (2, 0), "the last one is retired");
+    }
+
     #[test]
     fn a_batch_moves_entirely_or_not_at_all() {
         let mut t = HandleTable::new(8);
@@ -662,8 +840,167 @@ mod tests {
         assert_eq!(t.get(a, Need::NOTHING), Err(Error::BadHandle));
     }
 
+    /// A start's handles (ADR-0005 K3 and K4 (3)): set aside, they name nothing for anyone, and a
+    /// start that fails gives each back with the value, object and rights it had.
+    #[test]
+    fn handles_set_aside_name_nothing_until_they_are_put_back() {
+        let mut t = HandleTable::new(4);
+        let a = t.insert("a", TRANSFER | READ | DUPLICATE).unwrap();
+        let b = t.insert("b", TRANSFER | WRITE).unwrap();
+        let other = t.insert("other", READ).unwrap();
+        // A refused list sets nothing aside.
+        for (list, refusal) in [
+            (vec![a, other], Error::AccessDenied),
+            (vec![a, b, a], Error::InvalidArgs),
+            (vec![a, 0], Error::BadHandle),
+        ] {
+            assert_eq!(t.set_aside(&list, r(TRANSFER)), Err(refusal));
+            assert!(t.get(a, Need::NOTHING).is_ok() && t.get(b, Need::NOTHING).is_ok());
+        }
+        // The objects come in the list's order, with the handles' own rights.
+        let given = t.set_aside(&[b, a], r(TRANSFER)).unwrap();
+        assert_eq!(
+            given,
+            vec![("b", TRANSFER | WRITE), ("a", TRANSFER | READ | DUPLICATE)]
+        );
+        // Whatever another thread tries with them, they name nothing.
+        for h in [a, b] {
+            assert_eq!(t.get(h, Need::NOTHING), Err(Error::BadHandle));
+            assert_eq!(t.remove(h, Need::NOTHING), Err(Error::BadHandle));
+            assert_eq!(t.check_all(&[h], Need::NOTHING), Err(Error::BadHandle));
+            assert_eq!(t.take_all(&[h], Need::NOTHING), Err(Error::BadHandle));
+            assert_eq!(t.set_aside(&[h], Need::NOTHING), Err(Error::BadHandle));
+            assert_eq!(t.duplicate(h, Need::NOTHING, 0), Err(Error::BadHandle));
+            assert_eq!(t.take_rights(h, Need::NOTHING, READ), Err(Error::BadHandle));
+        }
+        // They count toward the quota, so that they can come back, and no handle takes their slot.
+        assert_eq!((t.len(), t.free_slots()), (3, 1));
+        let new = t.insert("new", READ).unwrap();
+        assert_eq!(t.insert("too many", READ), Err((Error::Limit, "too many")));
+        assert!(![a, b, other].contains(&new));
+        t.remove(other, Need::NOTHING).unwrap();
+
+        // Each object goes back to the handle it came from. Nobody names the rights again.
+        for (h, (object, _)) in [b, a].into_iter().zip(given) {
+            assert_eq!(t.put_back(h, object), Ok(()));
+        }
+        assert_eq!(
+            t.get(a, r(READ)),
+            Ok((&"a", TRANSFER | READ | DUPLICATE)),
+            "the same value, object and rights"
+        );
+        assert_eq!(t.get(b, r(WRITE)), Ok((&"b", TRANSFER | WRITE)));
+        assert_eq!(t.len(), 3);
+        // They can be given again, or used, as if the start had not been.
+        assert!(t.set_aside(&[a], r(TRANSFER)).is_ok());
+        assert_eq!(t.remove(b, Need::NOTHING), Ok(("b", TRANSFER | WRITE)));
+    }
+
+    /// A start that succeeded: the creator's handles are gone, as if each had been moved.
+    #[test]
+    fn a_handle_set_aside_goes_for_good_and_once() {
+        let mut t = HandleTable::new(4);
+        let given = t.insert(1u32, TRANSFER).unwrap();
+        let kept = t.insert(2, TRANSFER).unwrap();
+        t.set_aside(&[given], r(TRANSFER)).unwrap();
+        assert!(!t.remove_aside(kept), "a handle in use is not touched");
+        assert!(!t.remove_aside(0));
+        assert!(t.remove_aside(given));
+        assert_eq!(t.len(), 1);
+        assert!(!t.remove_aside(given), "once");
+        // What finds no slot kept for it comes back to its caller.
+        assert_eq!(t.put_back(given, 8), Err(8));
+        assert_eq!(t.put_back(kept, 9), Err(9));
+        assert_eq!(t.get(given, Need::NOTHING), Err(Error::BadHandle));
+        assert_eq!(t.get(kept, r(TRANSFER)), Ok((&2, TRANSFER)));
+        let next = t.insert(3, READ).unwrap();
+        assert_eq!(
+            split(next),
+            Some((0, 2)),
+            "its slot, at the next generation"
+        );
+        assert!(!t.remove_aside(next), "the mark went with the start");
+        // If the process ends while a start of it runs, the start alone has the object, and finds
+        // no slot to put it back in.
+        assert_eq!(t.set_aside(&[kept], r(TRANSFER)), Ok(vec![(2, TRANSFER)]));
+        let ended = core::mem::replace(&mut t, HandleTable::new(0));
+        assert_eq!(ended.into_objects().collect::<Vec<u32>>(), vec![3]);
+        assert_eq!(t.put_back(kept, 2), Err(2));
+        assert!(!t.remove_aside(kept));
+    }
+
+    /// A start doubles no object, however it ends: an end of a channel can be sent only while it
+    /// has one reference, and a child may send the ones it was given as its first act.
+    #[test]
+    fn a_handle_set_aside_leaves_no_reference_behind() {
+        let (one, two) = (Rc::new(1u32), Rc::new(2u32));
+        let counts = || (Rc::strong_count(&one), Rc::strong_count(&two));
+        let mut t = HandleTable::new(4);
+        let a = t.insert(Rc::clone(&one), TRANSFER | READ).unwrap();
+        let b = t.insert(Rc::clone(&two), TRANSFER | WRITE).unwrap();
+        // This test's own reference, and the one in the table.
+        assert_eq!(counts(), (2, 2));
+        let given = t.set_aside(&[a, b], r(TRANSFER)).unwrap();
+        assert_eq!(counts(), (2, 2), "the table kept a reference");
+        drop(given);
+        assert_eq!(counts(), (1, 1), "the start had the only one");
+        // The slot of the first is freed, and the second gets its object again.
+        assert!(t.remove_aside(a));
+        assert_eq!(t.put_back(b, Rc::clone(&two)), Ok(()));
+        assert_eq!(counts(), (1, 2));
+        drop(t);
+        assert_eq!(counts(), (1, 1));
+    }
+
+    /// Only a slot kept for a start is filled or freed as the start ends. A free slot has no object
+    /// either, and a program can work out the handle that its next use will have: if that handle
+    /// were taken for one set aside, the slot would stand in the free list twice, or be filled
+    /// while it stands there, and two handles would share it.
+    #[test]
+    fn a_free_slot_is_not_taken_for_one_that_is_kept() {
+        let mut t = HandleTable::new(4);
+        let gone = t.insert(1u32, TRANSFER).unwrap();
+        let used = t.insert(2, TRANSFER).unwrap();
+        t.remove(gone, Need::NOTHING).unwrap();
+        let next = join(0, 2);
+        let before = slots(&t);
+        for h in [next, gone, used, 0, join(7, 1)] {
+            assert!(!t.remove_aside(h), "{h:#x}");
+            assert_eq!(t.put_back(h, 9), Err(9), "{h:#x}");
+        }
+        assert_eq!(slots(&t), before);
+        assert_eq!((t.len(), t.free.as_slice()), (1, &[0][..]));
+        // The slot is used once, and the handle after it has another.
+        assert_eq!(t.insert(3, READ), Ok(next));
+        assert_eq!(t.insert(4, READ).ok().and_then(split), Some((2, 1)));
+        assert_eq!(t.get(next, Need::NOTHING), Ok((&3, READ)));
+    }
+
+    #[test]
+    fn rights_taken_away_are_gone_from_that_handle_alone() {
+        let mut t = HandleTable::new(4);
+        let h = t.insert(7u32, READ | WRITE | DUPLICATE).unwrap();
+        let copy = dup(&mut t, h, READ | WRITE).unwrap();
+        assert_eq!(
+            t.take_rights(h, r(TRANSFER), WRITE),
+            Err(Error::AccessDenied)
+        );
+        assert_eq!(t.get(h, r(WRITE)), Ok((&7, READ | WRITE | DUPLICATE)));
+        // `TRANSFER` is not there to take, and is not added.
+        assert_eq!(t.take_rights(h, r(WRITE), WRITE | TRANSFER), Ok(()));
+        assert_eq!(t.get(h, Need::NOTHING), Ok((&7, READ | DUPLICATE)));
+        assert_eq!(t.get(h, r(WRITE)), Err(Error::AccessDenied));
+        assert_eq!(dup(&mut t, h, READ | WRITE), Err(Error::InvalidArgs));
+        assert_eq!(t.get(copy, r(WRITE)), Ok((&7, READ | WRITE)));
+        assert_eq!(
+            t.take_rights(0, Need::NOTHING, WRITE),
+            Err(Error::BadHandle)
+        );
+    }
+
     /// Any sequence of operations, against a map of what should be there. Rights only
-    /// shrink, stale values stay dead, and the live count and quota agree.
+    /// shrink, stale values stay dead, a handle set aside names nothing and keeps what it had, and
+    /// the live count and quota agree.
     #[test]
     fn a_random_operation_sequence_matches_a_model() {
         const LIMIT: usize = 24;
@@ -671,12 +1008,13 @@ mod tests {
             let mut rng = Rng::new(seed);
             let mut table = HandleTable::new(LIMIT);
             let mut model: HashMap<Handle, (u64, u32)> = HashMap::new();
+            let mut aside: HashMap<Handle, (u64, u32)> = HashMap::new();
             let mut dead: Vec<Handle> = Vec::new();
             let mut next = 0u64;
             for _ in 0..2000 {
                 let live: Vec<Handle> = model.keys().copied().collect();
                 let pick = (!live.is_empty()).then(|| live[rng.below(live.len())]);
-                match rng.below(8) {
+                match rng.below(12) {
                     0..=2 => {
                         let r = rng.next() as u32 & rights::ALL;
                         next += 1;
@@ -687,7 +1025,7 @@ mod tests {
                             }
                             Err((e, v)) => {
                                 assert_eq!((e, v), (Error::Limit, next));
-                                assert_eq!(model.len(), LIMIT);
+                                assert_eq!(model.len() + aside.len(), LIMIT);
                             }
                         }
                     }
@@ -723,9 +1061,68 @@ mod tests {
                                 }
                                 Err(Error::AccessDenied) => assert_eq!(r & DUPLICATE, 0),
                                 Err(Error::InvalidArgs) => assert_ne!(wanted & !r, 0),
-                                Err(Error::Limit) => assert_eq!(model.len(), LIMIT),
+                                Err(Error::Limit) => {
+                                    assert_eq!(model.len() + aside.len(), LIMIT);
+                                }
                                 Err(e) => panic!("unexpected {e:?}"),
                             }
+                        }
+                    }
+                    7 => {
+                        // Two handles, which may be one twice, a stale one, or one set aside.
+                        let mut any = live.clone();
+                        any.extend(aside.keys().copied());
+                        any.extend(dead.last().copied());
+                        if !any.is_empty() {
+                            let list = [any[rng.below(any.len())], any[rng.below(any.len())]];
+                            let need = rights::TRANSFER & rng.next() as u32;
+                            let wanted: Vec<_> =
+                                list.iter().filter_map(|h| model.get(h).copied()).collect();
+                            match table.set_aside(&list, Need::rights(need)) {
+                                Ok(given) => {
+                                    assert!(list[0] != list[1]);
+                                    assert!(given.iter().all(|&(_, r)| r & need == need));
+                                    assert_eq!(given, wanted, "in the list's order");
+                                    for h in list {
+                                        aside.insert(h, model.remove(&h).unwrap());
+                                    }
+                                }
+                                Err(Error::BadHandle) => {
+                                    assert!(list.iter().any(|h| !model.contains_key(h)));
+                                }
+                                Err(Error::AccessDenied) => {
+                                    assert!(wanted.iter().any(|&(_, r)| r & need != need));
+                                }
+                                Err(Error::InvalidArgs) => assert_eq!(list[0], list[1]),
+                                Err(e) => panic!("unexpected {e:?}"),
+                            }
+                        }
+                    }
+                    8 | 9 => {
+                        let held: Vec<Handle> = aside.keys().copied().collect();
+                        if !held.is_empty() {
+                            let h = held[rng.below(held.len())];
+                            assert_eq!(table.get(h, Need::NOTHING), Err(Error::BadHandle));
+                            let had = aside.remove(&h).unwrap();
+                            if rng.below(2) == 0 {
+                                assert_eq!(table.put_back(h, had.0), Ok(()));
+                                assert_eq!(table.get(h, Need::NOTHING), Ok((&had.0, had.1)));
+                                model.insert(h, had);
+                            } else {
+                                assert!(table.remove_aside(h));
+                                dead.push(h);
+                            }
+                        }
+                    }
+                    10 => {
+                        if let Some(h) = pick {
+                            let away = rng.next() as u32;
+                            assert!(!table.remove_aside(h));
+                            assert_eq!(table.put_back(h, 0), Err(0));
+                            assert_eq!(table.take_rights(h, Need::NOTHING, away), Ok(()));
+                            let (obj, r) = model[&h];
+                            model.insert(h, (obj, r & !away));
+                            assert_eq!(table.get(h, Need::NOTHING), Ok((&obj, r & !away)));
                         }
                     }
                     _ => {
@@ -736,11 +1133,20 @@ mod tests {
                                 "stale {h:#x}"
                             );
                             assert_eq!(table.remove(h, Need::NOTHING), Err(Error::BadHandle));
+                            // Nor is the slot kept for it, or for its next handle, unless that is
+                            // in use by now.
+                            for h in [h, h + 1] {
+                                if !model.contains_key(&h) && !aside.contains_key(&h) {
+                                    assert!(!table.remove_aside(h), "{h:#x}");
+                                    assert_eq!(table.put_back(h, 0), Err(0), "{h:#x}");
+                                }
+                            }
                         }
                     }
                 }
-                assert_eq!(table.len(), model.len());
-                assert_eq!(table.free_slots(), LIMIT - model.len());
+                let held = model.len() + aside.len();
+                assert_eq!(table.len(), held);
+                assert_eq!(table.free_slots(), LIMIT - held);
             }
         }
     }

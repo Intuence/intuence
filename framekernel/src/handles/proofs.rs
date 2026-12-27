@@ -1,6 +1,7 @@
 //! Kani's proofs of the handle table (ADR-0005 P1, P2, P11; Amendment 6, E1; TASKS item 143,
-//! step 4; row S73-07). Declared in `handles.rs`, so that it can build any table from its
-//! fields. Built only by `cargo kani` (`cfg(kani)`), which no build of the kernel sets.
+//! step 4; TASKS item 246, for the handles set aside; row S73-07). Declared in `handles.rs`, so
+//! that it can build any table from its fields. Built only by `cargo kani` (`cfg(kani)`), which no
+//! build of the kernel sets.
 //!
 //! # The invariant, from E1 and P11
 //!
@@ -10,19 +11,29 @@
 //!   slot is used once at each generation, its last included, and a handle removed at the last
 //!   generation leaves its slot retired: never free again (H7). A handle is its slot's index
 //!   plus one above [`GENERATION_BITS`] and its generation below (H1).
-//! - **What the induction needs of the representation** (not a promise of the ADR): `live` is
-//!   the number of full slots; the free list holds each empty slot below its last generation
-//!   once, an empty slot at its last generation at most once (free if it has a use left,
+//! - **What the induction needs of the representation** (not a promise of the ADR): a slot is
+//!   full, kept for a handle set aside, or neither ([`State`]), and never both; `live` is the
+//!   number of full slots and kept ones; the free list holds each slot that is neither and below
+//!   its last generation once, one at its last generation at most once (free if it has a use left,
 //!   absent if it is retired), and nothing else; and it has room for every slot, so that
 //!   `remove`'s push never allocates (`handles.rs`, "Never grows").
 //!
 //! # What each step keeps, and so what holds for any sequence
 //!
 //! Every step harness also proves, from the table before it ([`step_keeps`]):
-//! - every slot the operation does not name keeps its generation and entry, so no operation
+//! - every slot the operation does not name keeps its generation and its state, so no operation
 //!   adds a right to another handle (P2);
 //! - no slot's generation comes down, and a retired slot stays retired;
 //! - `remove` moves its slot to exactly the next generation, or retires it.
+//!
+//! **A handle set aside** (ADR-0005 K3 and K4 (3)) leaves its slot kept, with its rights and no
+//! object, and every harness draws such slots. `set_aside` makes full slots kept ones and hands
+//! out their objects; `put_back` makes a kept slot full again, with the rights that stayed in it;
+//! `remove_aside` frees one; and no other operation changes one. So a start that fails gives each
+//! handle back with the value and the rights it had, whatever other threads did to the table
+//! meanwhile, and while it was set aside every lookup of it was `bad_handle`. That its object is
+//! the one it had is the start's care: the table takes the object it is given. `take_rights` only
+//! takes away.
 //!
 //! With these, H3 holds for any sequence: a handle names its slot at one generation, and once
 //! it is removed the slot's generation is above it, or the slot is retired, and neither comes
@@ -32,11 +43,12 @@
 //!
 //! Step 2's method. [`new_is_whole`] proves that `new` establishes the invariant. Each step is
 //! proved from **any** table of exactly `N` slots that meets it, for each `N` from 0 to [`S`]:
-//! every generation, entry, object, right and quota Kani's, the free list in either order, and
+//! every generation, state, object, right and quota Kani's, the free list in either order, and
 //! each list with the least room the invariant allows (so `insert`'s and `reserve`'s own
 //! reservations are what make room afterwards). By induction, the invariant and the step
-//! properties hold after any sequence of `insert`, `remove`, `duplicate`, `take_all` and
-//! `reserve` from `new`, as long as the table has at most [`S`] slots before each operation.
+//! properties hold after any sequence of `insert`, `remove`, `duplicate`, `take_all`, `reserve`,
+//! `set_aside`, `put_back`, `remove_aside` and `take_rights` from `new`, as long as the table has
+//! at most [`S`] slots before each operation.
 //! No table past that is proved. The slot count, a batch's length and a reservation's count are
 //! fixed per harness: a count Kani chose made each `Vec`'s growth a path of its own, and runs
 //! cost ten to a hundred times as much (TASKS item 143's step-4 entry).
@@ -48,13 +60,14 @@
 //! table has at most [`S`] slots before each insert. So for two slots and `R = 2`, the second
 //! insert, from three slots, is outside it.
 //!
-//! **Not proved:** a failed allocation (Kani's allocator never fails, so `NoMemory` is not
-//! reached); tables past [`S`] slots, free lists of three entries or more, and batches of three
-//! handles or more, so `check_all`'s distinctness is shown for pairs only; `insert`'s and
-//! `reserve`'s `MAX_HANDLES` guards, which need 2^24 - 1 slots and are unreached here, so H6's
-//! "exactly" holds while `slots.len() + R <= MAX_HANDLES`; `nospec`'s Mask form and the
-//! kernel's assembly for it (every lookup here takes the Fence form, whose host stand-in is the
-//! identity); concurrency (each table is a process's, behind its lock).
+//! **Not proved:** that `set_aside` leaves no second reference to an object behind (an object
+//! here is a value; a host test counts references); a failed allocation (Kani's allocator never
+//! fails, so `NoMemory` is not reached); tables past [`S`] slots, free lists of three entries or
+//! more, and batches of three handles or more, so `check_all`'s distinctness is shown for pairs
+//! only; `insert`'s and `reserve`'s `MAX_HANDLES` guards, which need 2^24 - 1 slots and are
+//! unreached here, so H6's "exactly" holds while `slots.len() + R <= MAX_HANDLES`; `nospec`'s
+//! Mask form and the kernel's assembly for it (every lookup here takes the Fence form, whose host
+//! stand-in is the identity); concurrency (each table is a process's, behind its lock).
 #![forbid(unsafe_code)]
 
 use super::{GENERATION_BITS, HandleTable, LAST_GENERATION, MAX_HANDLES, Need, Slot, Typed};
@@ -65,6 +78,11 @@ use intuence_abi::{Error, Handle};
 const S: usize = 2;
 
 /// A test object: an identity and a type, both Kani's.
+///
+/// It has no spare value, so a slot's `None` has a byte of its own. That is on purpose: a `None`
+/// that lies in a spare value of a `bool`, in a list that may have grown, is one that Kani 0.68.0
+/// reads as a `Some` when it is copied out whole (TASKS item 246). A host test grows a table whose
+/// objects have a spare value (`reserve_keeps_every_slot_when_the_list_grows`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Obj {
     id: u8,
@@ -74,6 +92,42 @@ struct Obj {
 impl Typed for Obj {
     fn object_type(&self) -> u32 {
         self.kind
+    }
+}
+
+/// What a slot is, as the proofs compare it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Neither full nor kept. Its rights mean nothing, so they are not part of this.
+    Free,
+    /// Kept for a handle that is set aside.
+    Kept {
+        rights: u32,
+    },
+    Full {
+        object: Obj,
+        rights: u32,
+    },
+    /// Full, and marked as kept too: no table that meets the invariant has one.
+    Broken,
+}
+
+fn state(slot: &Slot<Obj>) -> State {
+    // By name, so that a field added to `Slot` must be asked about here too.
+    let Slot {
+        generation: _,
+        object,
+        rights,
+        kept,
+    } = slot;
+    match (*object, *kept) {
+        (None, false) => State::Free,
+        (None, true) => State::Kept { rights: *rights },
+        (Some(object), false) => State::Full {
+            object,
+            rights: *rights,
+        },
+        (Some(_), true) => State::Broken,
     }
 }
 
@@ -94,32 +148,36 @@ fn index_of(handle: Handle) -> usize {
     ((handle >> GENERATION_BITS) - 1) as usize
 }
 
-/// Any table of exactly `N` slots that meets the invariant: each slot's generation and entry
-/// Kani's, the free list each empty slot below its last generation and each such slot at its
-/// last that Kani chooses, in either order, any quota at least `live`, and each list with the
-/// least room the invariant allows.
+/// Any table of exactly `N` slots that meets the invariant: each slot's generation Kani's, full,
+/// kept or neither, with any rights; the free list each slot that is neither below its last
+/// generation and each such slot at its last that Kani chooses, in either order; any quota at
+/// least `live`; and each list with the least room the invariant allows.
 fn any_table<const N: usize>() -> HandleTable<Obj> {
     let mut slots = Vec::with_capacity(N);
     let mut live = 0;
     let mut i = 0;
     while i < N {
         let generation = kani::any_where(|&g: &u64| (1..=LAST_GENERATION).contains(&g));
-        let entry = if kani::any() {
+        let object = if kani::any() { Some(any_obj()) } else { None };
+        let kept = object.is_none() && kani::any();
+        if object.is_some() || kept {
             live += 1;
-            Some((any_obj(), kani::any()))
-        } else {
-            None
-        };
-        slots.push(Slot { generation, entry });
+        }
+        slots.push(Slot {
+            generation,
+            object,
+            rights: kani::any(),
+            kept,
+        });
         i += 1;
     }
     let mut free = Vec::with_capacity(N);
     let mut i = 0;
     while i < N {
-        let empty = slots[i].entry.is_none();
-        // At its last generation an empty slot is free if it has its last use left, and
+        let unused = state(&slots[i]) == State::Free;
+        // At its last generation an unused slot is free if it has its last use left, and
         // retired if it has had it: Kani chooses which.
-        if empty && (slots[i].generation < LAST_GENERATION || kani::any()) {
+        if unused && (slots[i].generation < LAST_GENERATION || kani::any()) {
             free.push(i as u32);
         }
         i += 1;
@@ -164,7 +222,7 @@ fn check_whole(t: &HandleTable<Obj>) {
         t.free.capacity() >= t.slots.len(),
         "the free list has room for every slot, so remove never allocates",
     );
-    let mut full = 0;
+    let mut used = 0;
     let mut i = 0;
     while i < t.slots.len() && i <= S {
         let slot = &t.slots[i];
@@ -173,20 +231,25 @@ fn check_whole(t: &HandleTable<Obj>) {
             "E1: a generation from 1 to the last",
         );
         let listed = times_free(t, i);
-        if slot.entry.is_some() {
-            full += 1;
-            kani::assert(listed == 0, "a full slot is not free");
+        let now = state(slot);
+        kani::assert(now != State::Broken, "a full slot is not kept as well");
+        if now != State::Free {
+            used += 1;
+            kani::assert(listed == 0, "a full slot is not free, nor is a kept one");
         } else if slot.generation == LAST_GENERATION {
             kani::assert(
                 listed <= 1,
                 "a slot at its last generation is free at most once",
             );
         } else {
-            kani::assert(listed == 1, "an empty slot is free, once");
+            kani::assert(listed == 1, "a slot neither full nor kept is free, once");
         }
         i += 1;
     }
-    kani::assert(full == t.live, "live counts the full slots");
+    kani::assert(
+        used == t.live,
+        "live counts the full slots and the kept ones",
+    );
     let mut k = 0;
     while k < t.free.len() && k <= S {
         kani::assert((t.free[k] as usize) < t.slots.len(), "free names slots");
@@ -213,18 +276,18 @@ fn step_keeps(before: &Picture, t: &HandleTable<Obj>, named: [Option<usize>; 2])
     kani::assert(t.slots.len() >= before.slot_count, "no slot is dropped");
     let mut i = 0;
     while i < before.slot_count && i <= S && i < t.slots.len() {
-        let (g0, e0) = before.slots[i];
-        let (g1, e1) = (t.slots[i].generation, t.slots[i].entry);
+        let (g0, s0) = before.slots[i];
+        let (g1, s1) = (t.slots[i].generation, state(&t.slots[i]));
         kani::assert(g1 >= g0, "E1: a generation never comes down");
         if named[0] != Some(i) && named[1] != Some(i) {
             kani::assert(
-                g1 == g0 && e1 == e0,
+                g1 == g0 && s1 == s0,
                 "P2: a slot the operation does not name is unchanged",
             );
         }
-        if e0.is_none() && g0 == LAST_GENERATION && listed(before, i) == 0 {
+        if s0 == State::Free && g0 == LAST_GENERATION && listed(before, i) == 0 {
             kani::assert(
-                e1.is_none() && g1 == LAST_GENERATION && times_free(t, i) == 0,
+                s1 == State::Free && g1 == LAST_GENERATION && times_free(t, i) == 0,
                 "E1: a retired slot stays retired",
             );
         }
@@ -232,7 +295,8 @@ fn step_keeps(before: &Picture, t: &HandleTable<Obj>, named: [Option<usize>; 2])
     }
 }
 
-/// What `get` must return, written from P1, E1 and VIDL §7.5's order, from the slots alone.
+/// What `get` must return, written from P1, E1 and VIDL §7.5's order, from the slots alone. A
+/// handle set aside names nothing.
 fn expected(t: &HandleTable<Obj>, handle: Handle, need: Need) -> Result<(Obj, u32), Error> {
     let top = handle >> GENERATION_BITS;
     if top == 0 {
@@ -240,20 +304,34 @@ fn expected(t: &HandleTable<Obj>, handle: Handle, need: Need) -> Result<(Obj, u3
     }
     let index = (top - 1) as usize;
     let generation = handle & LAST_GENERATION;
-    match t.slots.get(index) {
-        Some(Slot {
-            generation: g,
-            entry: Some((object, rights)),
-        }) if *g == generation => {
+    match t
+        .slots
+        .get(index)
+        .map(|slot| (slot.generation, state(slot)))
+    {
+        Some((g, State::Full { object, rights })) if g == generation => {
             if need.object != 0 && object.kind != need.object {
                 Err(Error::WrongType)
             } else if rights & need.rights != need.rights {
                 Err(Error::AccessDenied)
             } else {
-                Ok((*object, *rights))
+                Ok((object, rights))
             }
         }
         _ => Err(Error::BadHandle),
+    }
+}
+
+/// The rights in the slot kept for `handle`, if one is, from the slots alone.
+fn kept_for(t: &HandleTable<Obj>, handle: Handle) -> Option<u32> {
+    let top = handle >> GENERATION_BITS;
+    if top == 0 {
+        return None;
+    }
+    let slot = t.slots.get((top - 1) as usize)?;
+    match state(slot) {
+        State::Kept { rights } if slot.generation == handle & LAST_GENERATION => Some(rights),
+        _ => None,
     }
 }
 
@@ -268,7 +346,7 @@ fn any_need() -> Need {
 /// free entries, in fixed arrays, so that comparing walks no further than the table runs.
 #[derive(Clone, Copy)]
 struct Picture {
-    slots: [(u64, Option<(Obj, u32)>); S + 1],
+    slots: [(u64, State); S + 1],
     slot_count: usize,
     free: [u32; S + 1],
     free_count: usize,
@@ -307,7 +385,7 @@ impl PartialEq for Picture {
 
 fn picture(t: &HandleTable<Obj>) -> Picture {
     let mut p = Picture {
-        slots: [(0, None); S + 1],
+        slots: [(0, State::Free); S + 1],
         slot_count: t.slots.len(),
         free: [0; S + 1],
         free_count: t.free.len(),
@@ -316,7 +394,7 @@ fn picture(t: &HandleTable<Obj>) -> Picture {
     };
     let mut i = 0;
     while i < t.slots.len() && i <= S {
-        p.slots[i] = (t.slots[i].generation, t.slots[i].entry);
+        p.slots[i] = (t.slots[i].generation, state(&t.slots[i]));
         i += 1;
     }
     let mut i = 0;
@@ -425,6 +503,30 @@ fn insert_case<const N: usize>() {
 
 // ---------------------------------------------------------------- remove: H3, H7
 
+/// The removal of `handle` from the table `before`, as `remove` and `remove_aside` both do it.
+fn removed(before: &Picture, t: &HandleTable<Obj>, handle: Handle) {
+    check_whole(t);
+    kani::assert(t.live == before.live - 1, "one fewer handle");
+    let index = index_of(handle);
+    step_keeps(before, t, [Some(index), None]);
+    let (g0, _) = before.slots[index];
+    if g0 < LAST_GENERATION {
+        kani::assert(
+            t.slots[index].generation == g0 + 1 && times_free(t, index) == 1,
+            "remove moves the slot to the next generation, free",
+        );
+    } else {
+        kani::assert(
+            t.slots[index].generation == LAST_GENERATION && times_free(t, index) == 0,
+            "H7: a slot used at its last generation is retired",
+        );
+    }
+    kani::assert(
+        expected(t, handle, Need::NOTHING) == Err(Error::BadHandle),
+        "H3: the handle is stale at once",
+    );
+}
+
 fn remove_case<const N: usize>() {
     let mut t = any_table::<N>();
     let (handle, need): (Handle, Need) = (kani::any(), any_need());
@@ -437,26 +539,7 @@ fn remove_case<const N: usize>() {
                 Ok(entry) == wanted,
                 "remove takes exactly the entry get names",
             );
-            check_whole(&t);
-            kani::assert(t.live == before.live - 1, "one fewer handle");
-            let index = index_of(handle);
-            step_keeps(&before, &t, [Some(index), None]);
-            let (g0, _) = before.slots[index];
-            if g0 < LAST_GENERATION {
-                kani::assert(
-                    t.slots[index].generation == g0 + 1 && times_free(&t, index) == 1,
-                    "remove moves the slot to the next generation, free",
-                );
-            } else {
-                kani::assert(
-                    t.slots[index].generation == LAST_GENERATION && times_free(&t, index) == 0,
-                    "H7: a slot used at its last generation is retired",
-                );
-            }
-            kani::assert(
-                expected(&t, handle, Need::NOTHING) == Err(Error::BadHandle),
-                "H3: the handle is stale at once",
-            );
+            removed(&before, &t, handle);
         }
         Err(e) => {
             kani::assert(wanted == Err(e), "remove refuses as get does");
@@ -611,6 +694,164 @@ fn reserve_case<const N: usize, const R: usize>() {
     kani::cover(
         R == 0 || result.is_err(),
         "a reservation past the quota is refused",
+    );
+}
+
+// ---------------------------------------------------------------- set aside, for a start: K3, K4
+
+/// `set_aside`: all of the list or none of it, each object with a copy of the handle's own rights,
+/// and nothing in the table changed but that each slot is kept now, with those rights.
+fn set_aside_case<const N: usize, const L: usize>() {
+    let mut t = any_table::<N>();
+    let list: [Handle; L] = kani::any();
+    let need = any_need();
+    let before = picture(&t);
+    let mut wanted = [Err(Error::BadHandle); L];
+    let mut k = 0;
+    while k < L {
+        wanted[k] = expected(&t, list[k], need);
+        k += 1;
+    }
+    let checked = t.check_all(&list, need);
+    let result = t.set_aside(&list, need);
+    match &result {
+        Ok(given) => {
+            kani::assert(
+                checked.is_ok(),
+                "set_aside takes only what check_all accepts",
+            );
+            kani::assert(given.len() == L, "every handle in the list is given");
+            let mut after = before;
+            let mut k = 0;
+            while k < L {
+                kani::assert(
+                    Ok(given[k]) == wanted[k],
+                    "P2: each object given is the one named, with the handle's rights, in order",
+                );
+                kani::assert(
+                    expected(&t, list[k], Need::NOTHING) == Err(Error::BadHandle),
+                    "a handle set aside names nothing",
+                );
+                let index = index_of(list[k]);
+                if let State::Full { rights, .. } = after.slots[index].1 {
+                    after.slots[index].1 = State::Kept { rights };
+                }
+                k += 1;
+            }
+            check_whole(&t);
+            kani::assert(
+                picture(&t) == after,
+                "set_aside keeps each handle's slot, with its rights, and changes nothing else",
+            );
+        }
+        Err(_) => kani::assert(picture(&t) == before, "a refused set_aside changes nothing"),
+    }
+    kani::cover(
+        if N < L {
+            result.is_err()
+        } else {
+            result.is_ok()
+        },
+        "a list is set aside (a refusal, where the table holds too few handles)",
+    );
+}
+
+/// `put_back` of any handle and object: a slot kept for the handle is full again, with the rights
+/// that stayed in it, and nothing else changes. If none is kept, the object comes back.
+fn put_back_case<const N: usize>() {
+    let mut t = any_table::<N>();
+    let (handle, object): (Handle, Obj) = (kani::any(), any_obj());
+    let before = picture(&t);
+    let was = kept_for(&t, handle);
+    let result = t.put_back(handle, object);
+    match (result, was) {
+        (Ok(()), Some(rights)) => {
+            let mut after = before;
+            after.slots[index_of(handle)].1 = State::Full { object, rights };
+            check_whole(&t);
+            kani::assert(
+                picture(&t) == after,
+                "K4 (3): a handle put back has its value, object and rights, and nothing else changes",
+            );
+        }
+        (Err(back), None) => {
+            kani::assert(back == object, "an object with no slot kept comes back");
+            kani::assert(
+                picture(&t) == before,
+                "a put_back with no slot kept changes nothing",
+            );
+        }
+        _ => kani::assert(false, "put_back fills exactly a slot kept for the handle"),
+    }
+    kani::cover(
+        if N == 0 {
+            result.is_err()
+        } else {
+            result.is_ok()
+        },
+        "an object is put back (a refusal, on an empty table)",
+    );
+}
+
+/// `remove_aside`: exactly a slot that is kept for the handle is freed, as `remove` would free it.
+fn remove_aside_case<const N: usize>() {
+    let mut t = any_table::<N>();
+    let handle: Handle = kani::any();
+    let before = picture(&t);
+    let was = kept_for(&t, handle);
+    let freed = t.remove_aside(handle);
+    kani::assert(
+        freed == was.is_some(),
+        "remove_aside frees exactly a slot kept for the handle",
+    );
+    if freed {
+        removed(&before, &t, handle);
+    } else {
+        kani::assert(
+            picture(&t) == before,
+            "a remove_aside with no slot kept changes nothing",
+        );
+    }
+    kani::cover(
+        if N == 0 { !freed } else { freed },
+        "a handle set aside is removed (a refusal, on an empty table)",
+    );
+}
+
+/// `take_rights`: exactly the rights asked go, from that handle alone, and it adds none.
+fn take_rights_case<const N: usize>() {
+    let mut t = any_table::<N>();
+    let (handle, need, away): (Handle, Need, u32) = (kani::any(), any_need(), kani::any());
+    let before = picture(&t);
+    let wanted = expected(&t, handle, need);
+    let result = t.take_rights(handle, need, away);
+    let mut fewer = false;
+    match (result, wanted) {
+        (Ok(()), Ok((object, old))) => {
+            let mut after = before;
+            after.slots[index_of(handle)].1 = State::Full {
+                object,
+                rights: old & !away,
+            };
+            fewer = old & away != 0;
+            check_whole(&t);
+            kani::assert(
+                picture(&t) == after,
+                "P2: take_rights takes exactly the rights asked, from that handle alone",
+            );
+        }
+        (Err(e), Err(as_get)) => {
+            kani::assert(e == as_get, "take_rights refuses as get does");
+            kani::assert(
+                picture(&t) == before,
+                "a refused take_rights changes nothing",
+            );
+        }
+        _ => kani::assert(false, "take_rights refuses exactly when get does"),
+    }
+    kani::cover(
+        if N == 0 { result.is_err() } else { fewer },
+        "a right is taken away (a refusal, on an empty table)",
     );
 }
 
@@ -776,4 +1017,94 @@ fn reserve_makes_room_at_2_for_1() {
 #[kani::unwind(5)]
 fn reserve_makes_room_at_2_for_2() {
     reserve_case::<2, 2>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_are_set_aside_entirely_or_not_at_all_at_0_of_1() {
+    set_aside_case::<0, 1>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_are_set_aside_entirely_or_not_at_all_at_0_of_2() {
+    set_aside_case::<0, 2>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_are_set_aside_entirely_or_not_at_all_at_1_of_1() {
+    set_aside_case::<1, 1>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_are_set_aside_entirely_or_not_at_all_at_1_of_2() {
+    set_aside_case::<1, 2>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_are_set_aside_entirely_or_not_at_all_at_2_of_1() {
+    set_aside_case::<2, 1>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_are_set_aside_entirely_or_not_at_all_at_2_of_2() {
+    set_aside_case::<2, 2>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_put_back_are_as_they_were_at_0() {
+    put_back_case::<0>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_put_back_are_as_they_were_at_1() {
+    put_back_case::<1>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn handles_put_back_are_as_they_were_at_2() {
+    put_back_case::<2>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn only_a_handle_set_aside_is_removed_at_0() {
+    remove_aside_case::<0>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn only_a_handle_set_aside_is_removed_at_1() {
+    remove_aside_case::<1>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn only_a_handle_set_aside_is_removed_at_2() {
+    remove_aside_case::<2>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn rights_are_only_taken_away_at_0() {
+    take_rights_case::<0>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn rights_are_only_taken_away_at_1() {
+    take_rights_case::<1>();
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn rights_are_only_taken_away_at_2() {
+    take_rights_case::<2>();
 }

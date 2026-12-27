@@ -54,8 +54,8 @@ fn a_comma_that_is_not_an_arm_s_is_compared() {
     let [real, ..] = files();
     let found = with_real(&edited(
         &real,
-        "                    entry: None,\n",
-        "                    entry: None\n",
+        "                    kept: false,\n",
+        "                    kept: false\n",
     ));
     assert!(holds(&found, &["the method `insert`"]), "{found:#?}");
 }
@@ -254,7 +254,7 @@ fn a_slot_emptied_outside_the_table_is_found() {
         &real,
         BEFORE_INTO_OBJECTS,
         &format!(
-            "    /// A slot emptied by a method 3.12's table does not name.\n    pub fn clear_one(&mut self, i: usize) {{\n        if let Some(slot) = self.slots.get_mut(i) {{\n            slot.entry = None;\n        }}\n    }}\n\n{BEFORE_INTO_OBJECTS}"
+            "    /// A slot emptied by a method 3.12's table does not name.\n    pub fn clear_one(&mut self, i: usize) {{\n        if let Some(slot) = self.slots.get_mut(i) {{\n            slot.object = None;\n        }}\n    }}\n\n{BEFORE_INTO_OBJECTS}"
         ),
     ));
     assert!(
@@ -267,7 +267,7 @@ fn a_slot_emptied_outside_the_table_is_found() {
     assert!(
         holds(
             &found,
-            &["`HandleTable::clear_one`", "a write to `entry`", "3.12"]
+            &["`HandleTable::clear_one`", "a write to `object`", "3.12"]
         ),
         "{found:#?}"
     );
@@ -282,7 +282,7 @@ fn a_call_to_a_helper_that_empties_a_slot_is_found() {
         &real,
         BEFORE_INTO_OBJECTS,
         &format!(
-            "    /// A helper that empties a slot.\n    fn wipe(&mut self, i: usize) {{\n        if let Some(slot) = self.slots.get_mut(i) {{\n            slot.entry = None;\n        }}\n    }}\n\n    /// Its caller, with no site of its own.\n    pub fn clear_all(&mut self) {{\n        for i in 0..self.slots.len() {{\n            self.wipe(i);\n        }}\n    }}\n\n{BEFORE_INTO_OBJECTS}"
+            "    /// A helper that empties a slot.\n    fn wipe(&mut self, i: usize) {{\n        if let Some(slot) = self.slots.get_mut(i) {{\n            slot.object = None;\n        }}\n    }}\n\n    /// Its caller, with no site of its own.\n    pub fn clear_all(&mut self) {{\n        for i in 0..self.slots.len() {{\n            self.wipe(i);\n        }}\n    }}\n\n{BEFORE_INTO_OBJECTS}"
         ),
     ));
     assert!(
@@ -439,11 +439,11 @@ fn the_site_search_finds_each_form_and_no_read() {
             Some("`slots.clear`"),
         ),
         (
-            "fn f(&mut self) { self.slots.retain(|s| s.entry.is_none()); }",
+            "fn f(&mut self) { self.slots.retain(|s| s.object.is_none()); }",
             Some("`slots.retain`"),
         ),
         (
-            "fn f(&mut self) { self.slots[0].entry = None; }",
+            "fn f(&mut self) { self.slots[0].object = None; }",
             Some("an index of `slots`"),
         ),
         (
@@ -463,27 +463,39 @@ fn the_site_search_finds_each_form_and_no_read() {
             Some("`slots` named otherwise"),
         ),
         (
-            "fn f(s: &mut Slot<u32>) { s.entry = None; }",
+            "fn f(s: &mut Slot<u32>) { s.object = None; }",
             Some("the type `Slot` named"),
         ),
         (
-            "fn f(s: &mut X) { s.entry.replace((1, 0)); }",
-            Some("`entry.replace`"),
+            "fn f(s: &mut X) { s.object.replace(1); }",
+            Some("`object.replace`"),
         ),
         (
-            "fn f(s: &mut X) { core::mem::take(&mut s.entry); }",
-            Some("`entry` borrowed mutably"),
+            "fn f(s: &mut X) { core::mem::take(&mut s.object); }",
+            Some("`object` borrowed mutably"),
         ),
         (
-            "fn f(s: &mut X) { (s.entry, s.generation) = (None, 2); }",
-            Some("a write to `entry`"),
+            "fn f(s: &mut X) { (s.object, s.generation) = (None, 2); }",
+            Some("a write to `object`"),
         ),
         (
             "fn f(s: &mut X) { s.generation += 1; }",
             Some("a write to `generation`"),
         ),
         (
-            "fn f(s: &mut X) { match s.entry { Some((ref mut o, _)) => {} None => {} } }",
+            "fn f(s: &mut X) { s.rights |= 1; }",
+            Some("a write to `rights`"),
+        ),
+        (
+            "fn f(s: &mut X) { s.kept = false; }",
+            Some("a write to `kept`"),
+        ),
+        (
+            "fn f(s: &mut X) { widen(&mut s.rights); }",
+            Some("`rights` borrowed mutably"),
+        ),
+        (
+            "fn f(s: &mut X) { match s.object { Some(ref mut o) => {} None => {} } }",
             Some("a `ref mut` binding"),
         ),
         (
@@ -496,11 +508,19 @@ fn the_site_search_finds_each_form_and_no_read() {
         ),
         ("fn f(&self) -> usize { self.slots.len() }", None),
         (
-            "fn f(&self, i: usize) -> bool { self.slots.get(i).is_some_and(|s| s.entry.is_some()) }",
+            "fn f(&self, i: usize) -> bool { self.slots.get(i).is_some_and(|s| s.object.is_some()) }",
             None,
         ),
         (
-            "fn f(&self, s: &X, g: u64) -> bool { s.generation == g && (&s.entry).is_some() }",
+            "fn f(&self, s: &X, g: u64) -> bool { s.generation == g && (&s.object).is_some() }",
+            None,
+        ),
+        (
+            "fn f(&self, s: &X, need: u32) -> bool { s.kept && s.rights & need == need }",
+            None,
+        ),
+        (
+            "fn f(&self, h: Handle) -> bool { self.kept(h).is_some() }",
             None,
         ),
         (

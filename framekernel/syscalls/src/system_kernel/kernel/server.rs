@@ -1438,13 +1438,13 @@ pub trait Calls {
     /// thread's, and what the kernel lends it (start_role). The record has no arguments and no
     /// environment. Each handle given moves into the process with the rights that it has.
     /// On ok the process isn't the caller's to change or to start any more: the handle keeps wait
-    /// alone. Its first thread runs now, or when the kernel lets it. After any other result the
-    /// process, its handle and the handles given are as they were.
+    /// alone. Its first thread runs now, or when the kernel lets it. After any other result the process,
+    /// its handle and the handles given are as they were, but the process can have more page tables.
     /// While the call runs, the caller's other threads get bad_handle for each handle given, and a wait
     /// through one of them that ends in that time returns canceled, even if the start then fails. After
     /// a start that failed, each handle works again by its old value, and a new wait finds its signals.
-    /// access_denied: no process.launch, and nothing that the caller gave is read then; a handle without
-    /// manage, as after a start that returned ok; or a handle given without transfer.
+    /// access_denied: no process.launch, asked first and, for a right to one start, again at the end; a
+    /// handle without manage, as after a start that returned ok; or a handle given without transfer.
     /// invalid_args: the process is being started, has started (the caller's own among them) or has
     /// ended; what start_request or start_grant does not allow; a number of grants that is not the
     /// number of handles, or a handle given twice; or a memory object mapped in the process that

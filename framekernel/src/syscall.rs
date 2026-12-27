@@ -821,7 +821,7 @@ fn process_create(
     let asked = vidl::ProcessLimits::decode(&bytes, size, vidl::VERSION.1)
         .map_err(|_| Error::InvalidArgs)?;
     // As in `memory_map`: only the caller's own space changing under the call can make a write fail
-    // here, and then the call closes the handle, and the child goes with it.
+    // here. Then the call closes the handle, and a child that no other thread starts goes with it.
     let tell = |child: Handle, at: u64| {
         copy_out(p, process.addr(), &child.to_le_bytes())?;
         copy_out(p, core.addr(), &at.to_le_bytes())

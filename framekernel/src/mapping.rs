@@ -749,8 +749,8 @@ impl<T> Mappings<T> {
 ///
 /// **It counts the mappings alone,** though K4 (6) speaks of the process's records and handles. A start
 /// compares before it gives the process anything, so the process's table is empty and there is no handle
-/// of its own to count. An object that the start has set aside in its creator's table counts as another
-/// one's, so the answer can only be stricter. After the handles have moved, this number would be wrong.
+/// of its own to count. The creator still has all its handles, and one to such an object refuses the start,
+/// so the answer is never looser than the text's. After the handles have moved, this number would be wrong.
 ///
 /// **One short hold of the records' lock for each mapping,** and not one for all of them, since the kernel
 /// takes that lock with interrupts off. This is right only because the records stay as they are from one

@@ -1764,8 +1764,8 @@ pub enum Capability {
     /// with this permission or without it; a process without it is refused.
     KernelDebug,
     /// Making a process and starting it (ADR-0005 K1). The kernel alone gives it, to a launcher that it
-    /// starts itself, and can end it while that launcher runs; both calls return access_denied from then
-    /// on. No call gives it, and a process that process_create made never holds it.
+    /// starts itself, for one start or for more, and can end it while that launcher runs. Both calls return
+    /// access_denied from then on. No call gives it, and a process that process_create made never holds it.
     ProcessLaunch,
 }
 

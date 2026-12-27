@@ -8,8 +8,8 @@
 //! Its creator then maps the image and the stack into it, with the memory calls.
 //!
 //! [`start`] takes the child's address space from its creator, gives the child its handles, and starts its
-//! first thread or makes it ready to be started. **It either does all of it or none:** a start that fails
-//! leaves the child, the handle to it and the handles given as they were. So it goes in this order:
+//! first thread or makes it ready. **All of it or none:** after a failed start all is as before, but for what
+//! the next one uses again: room in the child's table, the record's place, its page tables. The order:
 //!
 //! 1. What can be refused without a change is asked first: the request, the handles, the memory for the
 //!    start's own lists. Then the space is closed, so nothing of another process can change it any more, and
@@ -64,7 +64,7 @@ use crate::start_request::{
 /// [`rights::CHILD_PROCESS`]. `tell` is told the handle and where `system.core` starts, for the caller to
 /// write them where it was asked to. If it fails, the handle is closed and its error is the call's.
 ///
-/// On any failure nothing of the child is left, and the creator's purse has its money back.
+/// On any failure nothing of the child is left and its money is back, unless another thread starts it.
 ///
 /// # Errors
 ///
@@ -109,7 +109,7 @@ pub(crate) struct Asked<'a> {
 ///
 /// # Errors
 ///
-/// In this order, and nothing has changed after any of them:
+/// In this order, and after any of them all is as before, but for what the head of this file names:
 ///
 /// - `INVALID_ARGS` or `NOT_SUPPORTED` for what [`start_request::roles`] and
 ///   [`start_request::registers`] refuse.
@@ -461,10 +461,10 @@ impl Attempt<'_> {
 }
 
 /// The most that one of the two calls makes the kernel hold at once and no quota charges: the lists of a
-/// start that gives as many handles as it may. The thread's object isn't among it, since the child's
-/// `threads` have paid for one, and `process_create` pays before it makes anything. A child that is made
-/// ready needs the most, since the lists have room for its loans too, and it keeps the last three until it
-/// is started ([`ready_child`]).
+/// start that gives as many handles as it may. The child's `threads` have paid for one thread's object. If
+/// several threads of a creator start one child, each holds one for a moment: that isn't counted, and no
+/// call starts a second thread yet. `process_create` pays before it makes anything. A child made ready needs
+/// the most: the lists have room for its loans, and it keeps the last three until its start ([`ready_child`]).
 const fn temporaries() -> Option<u64> {
     const HANDLES: usize = Form::Ready.handles(MOST_GIVEN);
     const RECORD: usize = start::HEADER + HANDLES * start::ENTRY;

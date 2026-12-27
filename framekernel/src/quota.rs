@@ -207,8 +207,8 @@ pub struct Limits {
     /// Its events, ports and bindings. [`ObjectLimits::NONE`] allows none.
     pub objects: ObjectLimits,
     /// Threads started in it and not yet reaped, its first included (G5's "a kernel stack and
-    /// an FPU area for each thread"). Only the kernel's launch path starts threads in step 4
-    /// (G2); this is the count ADR-0005 G3's draft names, kept inside the kernel, with no call.
+    /// an FPU area for each thread"). `process_create` takes it from a program, `process_start`
+    /// starts the first one, and no call starts another. It is the count ADR-0005 G3's draft names.
     pub threads: usize,
     /// Bytes in its purse for the processes it makes: each is paid its figure and its launch's
     /// pages out of it (G5, K2). 0: it can make none.

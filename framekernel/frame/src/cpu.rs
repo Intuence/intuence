@@ -1498,8 +1498,10 @@ extern "sysv64" fn dispatch(frame: &mut ExceptionFrame) -> u64 {
     // The frame to resume: this one, unless the scheduler switches to another thread.
     let here = ptr::from_mut(frame).addr() as u64;
     // An entry from ring 3 must have landed on the running context's own stack (TASKS item 77).
-    // #DB's is checked below, where a program's fault is taken: its gate names a stack of its own.
-    if frame.cs & 3 == 3 && ist_of(frame.vector) == 0 {
+    // So has #DB: its gate names a stack of its own, and its stub has moved the frame to the
+    // thread's by now (`debug_stub`; TASKS item 439). One place for both, so that the compiler keeps
+    // the check in here, where every system call passes (ADR-0018 V1).
+    if frame.cs & 3 == 3 && (ist_of(frame.vector) == 0 || frame.vector == DEBUG_VECTOR) {
         check_landing(Switch::new().interrupts_off(), here, frame.vector);
     }
     // A program can set RFLAGS.AC; the entry path must have cleared it for the kernel.
@@ -1657,12 +1659,7 @@ extern "sysv64" fn dispatch(frame: &mut ExceptionFrame) -> u64 {
     // be another process's.
     if frame.vector < 32 && !matches!(frame.vector, 8 | 18) && frame.cs & 3 == 3 {
         let address = if frame.vector == 14 { read_cr2() } else { 0 };
-        // #DB is the one vector here whose gate names a stack of its own. Its stub has moved the
-        // frame to the thread's own by now (`debug_stub`), so its landing is checked as any
-        // other's, and from here on it is a fault like the rest (TASKS item 439).
-        if frame.vector == 1 {
-            check_landing(Switch::new().interrupts_off(), here, frame.vector);
-        }
+        // Each vector here is on the thread's own kernel stack, #DB too (TASKS item 439).
         let Some(hooks) = hooks else {
             halt();
         };

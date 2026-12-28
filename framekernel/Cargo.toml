@@ -38,6 +38,9 @@ vnbf-merkle.workspace = true
 # programs' messages with them (ipc_proof/directory.rs).
 intuence-directory = { path = "../sdk/directory" }
 intuence-frame = { path = "frame" }
+# How the Loader Service ends and what it and its program may hold: the kernel prints words for the one
+# and compares the other (TASKS item 247). It parses nothing.
+intuence-loader-outcome = { path = "../runtime/program/outcome" }
 intuence-paging = { path = "paging" }
 intuence-rendering = { path = "../ui/rendering" }
 intuence-syscalls = { path = "syscalls" }

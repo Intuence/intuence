@@ -615,6 +615,9 @@ const FREESTANDING_LIBS: &[&str] = &[
     RANDOM_PACKAGE,
     "intuence-sync",
     "vnbf-verify",
+    // The Loader Service's numbers, which the kernel reads too, and its planner (TASKS item 247).
+    "intuence-loader-outcome",
+    "intuence-loader-plan",
     "intuence-paging",
     // The CPU feature decoder the loader and the kernel share (TASKS item 22).
     "intuence-cpu-features",
@@ -2053,12 +2056,13 @@ fn no_generator_markers(scenario: &mut Scenario, machine: &Machine, settings: &S
         KEYBOARD_FIRST.into(),
         " (interrupt and translation on)".into(),
         "intuence-kernel: keyboard: randomness is withheld, so nothing is launched; there is nothing to prove".into(),
+        "intuence-kernel: program from its file: randomness is withheld, so the program did not run".into(),
         // The network asks for no lease: a transaction ID must not be guessable.
         "; DHCP lease 0.0.0.0 (".into(),
         "; no random value for a transaction ID or port; consistent false: virtio-net failed"
             .into(),
         "intuence-kernel: boot verdict: degraded: ".into(),
-        "; 10 did not run; failed: ".into(),
+        "; 11 did not run; failed: ".into(),
         "random-number generator (no randomness)".into(),
         HALT_LINE.into(),
     ]);
@@ -3764,6 +3768,8 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
         // off (CLAUDE.md §56), and then the keyboard's proof (TASKS item 289, K3).
         .chain(["self-test 0x55 (want 0x55), keyboard port test 0x00 (want 0x00)".into()])
         .chain(keyboard_markers())
+        // The program that the medium has as a file, which the Loader Service makes ready (TASKS item 247).
+        .chain(first_program::started_markers())
         .chain([
             // M5 groundwork: q35's functions listed with their BARs sized and restored.
             "intuence-kernel: PCIe: 00:00.0 8086:29c0 class 06:00:00 host bridge".into(),
@@ -4393,6 +4399,9 @@ fn refused_scenario(scenario: &mut Scenario) {
     // QEMU's own lines that the boot's proofs cause: none run here that need the ACPI tables.
     scenario.stderr = vec![];
     scenario.check = Some(check_refused_boot);
+    // The loader hands over a program, and this kernel refuses it: it didn't keep the loader's memory
+    // (TASKS item 247). Its check has to fail, once and with that reason.
+    first_program::has_to_fail(scenario, first_program::NOT_KEPT, BOOT_VERDICT);
 }
 
 /// The failure markers [`refused_scenario`]'s boot prints because the kernel can read no ACPI
@@ -4416,7 +4425,8 @@ const NEEDS_THE_TABLES: &[&str] = &[
 ];
 
 /// The proofs [`refused_scenario`]'s verdict may name as failed: those that need the ACPI tables,
-/// and the speculation controls, which fail under QEMU on every machine (decision item 154).
+/// the program from its file, which this kernel refuses (TASKS item 247), and the speculation
+/// controls, which fail under QEMU on every machine (decision item 154).
 const REFUSED_VERDICT_FAILED: &[&str] = &[
     "bus-master quiesce",
     "I/O APIC routing",
@@ -4428,6 +4438,7 @@ const REFUSED_VERDICT_FAILED: &[&str] = &[
     "NUMA distances",
     "ACPI tables",
     "AML interpreter",
+    first_program::NAME,
     "PCIe enumeration",
     "console UART sections",
     "console screen sections",
@@ -4921,6 +4932,7 @@ fn boot_failures() -> Vec<&'static str> {
         ": display failed",
         ": first frame failed",
         ": keyboard failed",
+        first_program::FAILED,
         ": sealed image failed",
         "intuence-kernel: alpha: the picture: failed",
         ": events and ports failed",
@@ -5224,6 +5236,11 @@ const PROOF_FAILURES: &[ProofFailure] = &[
         otherwise: Some(
             "if its launcher process cannot be made (`keyboard_proof.rs`, `Process::proof` giving none), no case runs and the proof prints nothing of its own: only a kernel line can close that",
         ),
+    },
+    ProofFailure {
+        proof: first_program::NAME,
+        phrases: &[first_program::FAILED],
+        otherwise: None,
     },
     ProofFailure {
         proof: "PCIe enumeration",
@@ -11505,8 +11522,12 @@ mod rented_scenario_tests {
         for dropped in NEEDS_THE_TABLES {
             assert!(!scenario.failures.contains(dropped), "{dropped}");
         }
+        // And but the program from its file, whose failure this machine asks for (TASKS item 247).
+        assert!(!scenario.failures.contains(&first_program::FAILED));
+        let refused = |m: &&String| m.contains(first_program::NOT_KEPT);
+        assert_eq!(scenario.markers.iter().filter(refused).count(), 1);
         assert_eq!(
-            scenario.failures.len() + NEEDS_THE_TABLES.len(),
+            scenario.failures.len() + NEEDS_THE_TABLES.len() + 1,
             qemu_boot_failures().len()
         );
         let com1 = rented_firmware_markers(&settings);
@@ -11574,7 +11595,8 @@ mod rented_scenario_tests {
     /// The refused machine is judged whole over a record with the three checks' failure lines (TASKS item
     /// 430). The other lines are real, from a start of `main` before that item, and most of that start's
     /// lines are left out. A guess until the first real start with them: the three lines' words in
-    /// brackets, and the verdict's count and order. Both follow the kernel's source.
+    /// brackets, the line of the program from its file (TASKS item 247), and the verdict's count and
+    /// order. All follow the kernel's source.
     #[test]
     fn the_refused_machine_passes_whole_with_its_three_failures() {
         let record = [
@@ -11587,7 +11609,8 @@ mod rented_scenario_tests {
             "intuence-kernel: ACPI processor discovery failed: cannot map an ACPI table",
             "intuence-kernel: numa: no SRAT could be read (cannot map an ACPI table); consistent false: numa failed",
             "intuence-kernel: slit: no SLIT could be read (cannot map an ACPI table); consistent false: slit failed",
-            "intuence-kernel: boot verdict: degraded: 67 of 80 proofs passed; 7 did not run; failed: bus-master quiesce (no device drivers), I/O APIC routing, IOMMU bring-up (no device drivers), application processors (fewer processors), speculation controls, CPU topology, NUMA affinities, NUMA distances, ACPI tables, AML interpreter, PCIe enumeration (no device drivers), console UART sections, console screen sections",
+            "intuence-kernel: program from its file: the boot loader handed over a program, and the kernel refused it: its memory was not kept: program from its file failed",
+            "intuence-kernel: boot verdict: degraded: 67 of 81 proofs passed; 7 did not run; failed: bus-master quiesce (no device drivers), I/O APIC routing, IOMMU bring-up (no device drivers), application processors (fewer processors), speculation controls, CPU topology, NUMA affinities, NUMA distances, ACPI tables, AML interpreter, program from its file, PCIe enumeration (no device drivers), console UART sections, console screen sections",
             "intuence-kernel: M1 entry complete; halting\n",
         ]
         .join("\n");
@@ -11602,8 +11625,22 @@ mod rented_scenario_tests {
             verdict_so_far(&record, &record, &scenario.failures, &markers),
             Some(Ok(()))
         );
-        // On every other machine each of the three lines ends the boot.
-        for line_end in [": numa failed", ": slit failed", IOAPIC_FAILED] {
+        // Without the refused program's line the start hasn't passed.
+        let without: Vec<&str> = (record.split('\n'))
+            .filter(|line| !line.contains(first_program::NOT_KEPT))
+            .collect();
+        let without = without.join("\n");
+        assert_ne!(
+            verdict_so_far(&without, &without, &scenario.failures, &markers),
+            Some(Ok(()))
+        );
+        // On every other machine each of the four lines ends the boot.
+        for line_end in [
+            ": numa failed",
+            ": slit failed",
+            IOAPIC_FAILED,
+            first_program::FAILED,
+        ] {
             assert!(qemu_boot_failures().contains(&line_end), "{line_end}");
             let refusal = verdict_so_far(&record, &record, &[line_end], &markers)
                 .unwrap()

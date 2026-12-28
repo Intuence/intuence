@@ -3409,6 +3409,7 @@ fn launch_one(creator: &Process, cpu: CpuIndex, tsc_hz: u64) -> Option<Launch> {
         directory: Some(dir_child),
         display: None,
         keyboard: None,
+        image: None,
         args: &LAUNCH_ARGS,
         env: &LAUNCH_ENV,
     };
@@ -3518,6 +3519,7 @@ fn refused_launches(creator: &Process) -> (bool, bool) {
             directory: None,
             display: None,
             keyboard: None,
+            image: None,
             args,
             env: &[],
         };

@@ -576,6 +576,19 @@ impl<T> Mappings<T> {
         self.records.is_empty()
     }
 
+    /// The most there can be at once.
+    pub const fn limit(&self) -> usize {
+        self.limit
+    }
+
+    /// The mapping at `index`, in no order that means anything: its first address, how many pages it has,
+    /// and what it allows. `None` past the last one.
+    pub fn nth(&self, index: usize) -> Option<(u64, u64, Allow)> {
+        self.records
+            .get(index)
+            .map(|record| (record.base, record.pages, record.allow))
+    }
+
     /// Whether any mapping, made or being made, has a page in the `pages` pages from `base`.
     /// For no pages, whether `base` lies strictly inside one.
     pub fn overlaps(&self, base: u64, pages: u64) -> bool {

@@ -26,11 +26,23 @@ const fn glob_dat(index: u64) -> u64 {
 /// slot for each in its RELRO page at 0x3000, a relative relocation beside them, and a
 /// `DT_NEEDED` that names the library. Its tables are at 0x5000.
 pub(super) fn program(edit: impl FnOnce(&mut Vec<Sym>, &mut TestElf)) -> Vec<u8> {
-    program_needing(true, edit)
+    program_needing(true, 0, edit)
 }
 
-/// The same program, with a `DT_NEEDED` for the library unless `needed` is false.
-fn program_needing(needed: bool, edit: impl FnOnce(&mut Vec<Sym>, &mut TestElf)) -> Vec<u8> {
+/// The same program, whose symbol tables fill their page to its end. So one read-only page alone is
+/// full in part, the one with the relocations. That is as a linker leaves a program: it writes one
+/// read-only segment, of which only the last page can be full in part.
+pub(super) fn program_with_full_tables(edit: impl FnOnce(&mut Vec<Sym>, &mut TestElf)) -> Vec<u8> {
+    program_needing(true, 0x1000, edit)
+}
+
+/// The same program, with a `DT_NEEDED` for the library unless `needed` is false. Its symbol tables have
+/// zeros behind them up to `least` bytes.
+fn program_needing(
+    needed: bool,
+    least: usize,
+    edit: impl FnOnce(&mut Vec<Sym>, &mut TestElf),
+) -> Vec<u8> {
     let mut symbols = vec![
         Sym::undefined("system_kernel_b"),
         Sym::undefined("system_kernel_a"),
@@ -44,7 +56,8 @@ fn program_needing(needed: bool, edit: impl FnOnce(&mut Vec<Sym>, &mut TestElf))
         (0x3018, glob_dat(2), 0),
     ];
     edit(&mut symbols, &mut elf);
-    let (tables, mut tags, at) = symbol_tables(0x5000, &symbols, &[LIBRARY, "intuence.other"]);
+    let (mut tables, mut tags, at) = symbol_tables(0x5000, &symbols, &[LIBRARY, "intuence.other"]);
+    tables.resize(tables.len().max(least), 0);
     elf.loads.push(Load::new(R, 0x5000, tables));
     // Every `DT_NEEDED` the edit asked for by a placeholder gets its string's place.
     for tag in &mut elf.dynamic {
@@ -161,13 +174,13 @@ fn only_the_declared_library_may_be_needed() {
 fn a_program_that_leaves_symbols_to_the_library_must_need_it() {
     // The library's symbols undefined, and no `DT_NEEDED` at all: nothing in the file says
     // where they come from (the review of 2026-11-13, finding F17 b).
-    let unneeded = program_needing(false, |_, _| {});
+    let unneeded = program_needing(false, 0, |_, _| {});
     assert_eq!(
         parse_linked(&unneeded, importing()),
         Err(ElfError::NeededMissing)
     );
     // A program with no undefined symbol and no import needs nothing, and reads.
-    let alone = program_needing(false, |symbols, elf| {
+    let alone = program_needing(false, 0, |symbols, elf| {
         symbols.clear();
         elf.rela.truncate(1);
     });

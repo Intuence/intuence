@@ -109,6 +109,62 @@ impl fmt::Display for ListRefusal {
     }
 }
 
+/// What became of each of the loader's entries, in its order, or why there are none. `I` is an image that is
+/// in the table.
+pub type Images<I> = Result<[Option<Result<I, Refusal>>; MAX_CIT_ROOTS], CitArrayError>;
+
+/// Why the table has no image that a program could be started from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoImage {
+    /// The boot loader's list is empty.
+    NotThere,
+    /// The first image of its list, which the kernel refused.
+    Refused(Refusal),
+    /// The whole list, which the kernel refused.
+    List(ListRefusal),
+}
+
+impl fmt::Display for NoImage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotThere => f.write_str(
+                "the boot loader handed over no program, so there is no file to start one from",
+            ),
+            Self::Refused(why) => write!(
+                f,
+                "the boot loader handed over a program, and the kernel refused it: {why}"
+            ),
+            Self::List(why) => write!(
+                f,
+                "the kernel refused the boot loader's list of programs, so there is no file to start one from: {why}"
+            ),
+        }
+    }
+}
+
+/// The first of `images` that is in the table: the program that a boot starts from a file (TASKS item 247).
+///
+/// **This table alone decides whether there is one.** Why the boot loader gave the kernel none, whether the
+/// file was absent, too large or refused, is not in it and changes nothing here.
+///
+/// # Errors
+///
+/// Why none is in the table. This only chooses the words.
+pub fn first<I>(images: &Images<I>) -> Result<&I, NoImage> {
+    let slots = match images {
+        Ok(slots) => slots,
+        Err(why) => return Err(NoImage::List(ListRefusal(*why))),
+    };
+    let mut refused = None;
+    for entry in slots.iter().flatten() {
+        match entry {
+            Ok(image) => return Ok(image),
+            Err(why) => refused = refused.or(Some(NoImage::Refused(*why))),
+        }
+    }
+    Err(refused.unwrap_or(NoImage::NotThere))
+}
+
 impl Listed {
     /// Takes `entry`, whose shape has been checked, if its root is the root of `page_hashes` and
     /// the first and the last of `pages`, the image's, are the ones their hashes say.
@@ -194,8 +250,7 @@ struct Image {
 #[cfg(target_os = "none")]
 #[derive(Debug)]
 pub struct Cit {
-    /// What became of each of the loader's entries, in its order; or why there are none.
-    images: Result<[Option<Result<Image, Refusal>>; MAX_CIT_ROOTS], CitArrayError>,
+    images: Images<Image>,
 }
 
 #[cfg(target_os = "none")]
@@ -224,6 +279,15 @@ impl Cit {
     /// The memory of each image, in the loader's order: what a sealed memory object is made of.
     pub fn sealed(&self) -> impl Iterator<Item = &SealedImage> {
         self.images().map(|image| &image.memory)
+    }
+
+    /// The memory of the first image ([`first`]).
+    ///
+    /// # Errors
+    ///
+    /// Why the table has none.
+    pub fn first(&self) -> Result<&SealedImage, NoImage> {
+        first(&self.images).map(|image| &image.memory)
     }
 
     /// The run of pages that may be mapped executable of the image with the root `root`, or `None` if
@@ -371,6 +435,66 @@ mod tests {
         ] {
             let said = std::format!("{refusal}");
             assert!(said.starts_with(words), "{said}");
+        }
+    }
+
+    /// A list without an image that can be used has none to start, whatever the reason, and says why by the
+    /// first one that was refused. The first that can be used is the one, wherever in the list it stands.
+    #[test]
+    fn a_table_without_an_image_has_none_to_start_and_says_why() {
+        let list = |entries: &[Result<u8, Refusal>]| -> Images<u8> {
+            let mut slots = [None; MAX_CIT_ROOTS];
+            for (slot, entry) in slots.iter_mut().zip(entries) {
+                *slot = Some(*entry);
+            }
+            Ok(slots)
+        };
+        let (kept, root) = (Refusal::NotKept, Refusal::Root);
+        for (entries, why, words) in [
+            (
+                list(&[]),
+                NoImage::NotThere,
+                "the boot loader handed over no program, so there is no file to start one from",
+            ),
+            (
+                list(&[Err(kept)]),
+                NoImage::Refused(kept),
+                "the boot loader handed over a program, and the kernel refused it: its memory was not kept",
+            ),
+            (
+                list(&[Err(root), Err(kept)]),
+                NoImage::Refused(root),
+                "the boot loader handed over a program, and the kernel refused it: its root is not that of its page hashes",
+            ),
+            (
+                Err(CitArrayError::Count(9)),
+                NoImage::List(ListRefusal(CitArrayError::Count(9))),
+                "the kernel refused the boot loader's list of programs, so there is no file to start one from: 9 entries, where 8 are the most",
+            ),
+        ] {
+            assert_eq!(first(&entries), Err(why));
+            assert_eq!(std::format!("{why}"), words);
+        }
+        for why in [
+            Refusal::Shape(CitRootError::ImageLength(0)),
+            root,
+            Refusal::Page(3),
+            kept,
+            Refusal::TooMany,
+        ] {
+            for entries in [list(&[Err(why)]), list(&[Err(why); MAX_CIT_ROOTS])] {
+                assert_eq!(first(&entries), Err(NoImage::Refused(why)));
+            }
+        }
+        let mut last = [Err(kept); MAX_CIT_ROOTS];
+        last[MAX_CIT_ROOTS - 1] = Ok(4);
+        for (entries, image) in [
+            (list(&[Ok(1), Ok(2)]), 1),
+            (list(&[Err(kept), Ok(2), Ok(3)]), 2),
+            (list(&[Ok(3), Err(root)]), 3),
+            (list(&last), 4),
+        ] {
+            assert_eq!(first(&entries), Ok(&image));
         }
     }
 

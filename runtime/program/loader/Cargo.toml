@@ -1,0 +1,26 @@
+[package]
+name = "intuence-loader-service"
+description = "The Loader Service: starts the one program that it was built for, from its verified file (VNBF §8.3; ADR-0005 Amendment 13; TASKS item 247)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Built only for the userspace triple, with `.cargo/userspace.toml`, by `cargo xtask`; never a
+# default member. `vnbf-pack` describes its linker output for the kernel, which carries it, and
+# writes into the block that `src/window.rs` holds what the service has to know of its program.
+[[bin]]
+name = "intuence-loader-service"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+intuence-abi = { path = "../../abi" }
+intuence-kernel-client = { path = "../../kernel-client" }
+intuence-loader-outcome = { path = "../outcome" }
+intuence-loader-plan = { path = "../plan" }
+intuence-rt = { path = "../../rt" }
+
+[lints]
+workspace = true

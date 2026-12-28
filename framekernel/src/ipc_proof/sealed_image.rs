@@ -164,8 +164,9 @@ struct Images {
 }
 
 impl Images {
-    /// `None` if the image has not what every program has: a page of its headers, code that returns,
-    /// and something after its code.
+    /// `None` if the image has not what this proof needs: a page of its headers, code that returns, on two
+    /// pages at least, and something after its code. With one page of code there would be none that a
+    /// program touches only once it may not run it.
     fn new(image: &SealedImage) -> Option<Self> {
         let hashes = image.page_hashes();
         let moved = hashes.get(1..)?;
@@ -187,7 +188,7 @@ impl Images {
             Some(u64::from(k) * PAGE + at as u64)
         })?;
         let pages = image.pages();
-        let whole = run.0 >= 1 && run.0 + run.1 < pages;
+        let whole = run.0 >= 1 && run.1 >= 2 && run.0 + run.1 < pages;
         whole.then_some(Self {
             fresh: FRESH.get()?,
             raced: AGAIN_FRESH.get()?,

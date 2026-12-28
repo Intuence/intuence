@@ -57,8 +57,8 @@ use framekernel::raster::{
 use crate::settings::Settings;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, Look, Looks, NOT_CHECKED, NOT_MEASURED, Result,
-    STOP_LOADER_BASELINE, Scenario, boot_scenario, check_kernel_log, disk, run_scenario, screen,
-    stack_overflow, toolchain, verdict_failed_beyond,
+    STOP_LOADER_BASELINE, Scenario, boot_scenario, check_kernel_log, disk, first_program,
+    read_file, run_scenario, screen, stack_overflow, toolchain, verdict_failed_beyond,
 };
 
 /// The text of every line about the picture, which this build alone has: no other image may hold it (F2).
@@ -101,6 +101,10 @@ pub(crate) const FILES: &[(&str, &str)] = &[
     (
         "framekernel/src/sched.rs",
         "the boot processor's scheduler, started once more",
+    ),
+    (
+        "framekernel/src/program.rs",
+        "that it carries no Loader Service yet",
     ),
     (
         "developer-tools/xtask/src/toolchain.rs",
@@ -183,9 +187,15 @@ pub(crate) fn boot(base: &Settings) -> Result {
 }
 
 /// Builds and packs the kernel with the flag, and returns where the unsigned image is. Fails
-/// unless it holds [`MARKER`] (F2's control). The package signs it itself (`package`).
+/// unless it holds [`MARKER`] (F2's control), or if it holds what a Loader Service knows: this kernel
+/// carries none until the package has a program file (TASKS items 247 and 275). The package signs it itself
+/// (`package`).
 pub(crate) fn build_unsigned() -> Result<std::path::PathBuf> {
-    stack_overflow::build_unsigned_with(&target(), &toolchain::alpha_config()?, MARKER)
+    let unsigned =
+        stack_overflow::build_unsigned_with(&target(), &toolchain::alpha_config()?, MARKER)?;
+    vnbf_pack::loader::check_no_service(&read_file(&unsigned)?)
+        .map_err(|e| format!("the alpha's kernel, {}: {e}", unsigned.display()))?;
+    Ok(unsigned)
 }
 
 /// [`build_unsigned`] and signs the image, which it returns.
@@ -194,9 +204,11 @@ fn build() -> Result<Vec<u8>> {
     crate::sign_kernel(&build_unsigned()?, &trusted, "KERNEL.alpha.VNBF")
 }
 
-/// The kernel's boot, with what this build adds between the verdict and the last line.
+/// The kernel's boot, with what this build adds between the verdict and the last line. It carries no Loader
+/// Service until the package has a program file (TASKS item 275), and its check on that file says so.
 pub(crate) fn scenario(settings: &Settings) -> Scenario {
     let mut scenario = boot_scenario(settings);
+    first_program::without_a_service(&mut scenario);
     let halt = scenario.markers.iter().rposition(|m| m == HALT_LINE);
     let at = halt.unwrap_or(scenario.markers.len());
     scenario.markers.splice(
@@ -968,8 +980,15 @@ mod tests {
     #[test]
     fn the_boot_is_the_kernels_with_the_picture_before_its_last_line() {
         let settings = Settings::default();
-        let (alpha, kernel) = (scenario(&settings), boot_scenario(&settings));
+        let (alpha, mut kernel) = (scenario(&settings), boot_scenario(&settings));
+        // Its check on the program's file has one line of its own, in the place of the others.
+        let started = first_program::started_markers();
+        assert!(kernel.markers.windows(started.len()).any(|m| m == started));
+        assert!(started.iter().all(|line| !alpha.markers.contains(line)));
+        let all = kernel.markers.len();
+        first_program::without_a_service(&mut kernel);
         let n = kernel.markers.len();
+        assert_eq!(n, all - started.len() + 1);
         assert_eq!(alpha.markers.len(), n + 4);
         assert_eq!(alpha.markers[..n - 1], kernel.markers[..n - 1]);
         assert_eq!(alpha.markers.last(), kernel.markers.last());

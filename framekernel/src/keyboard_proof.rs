@@ -358,6 +358,7 @@ fn launch<'a>(
         directory: None,
         display: Some(&screen),
         keyboard: Some(&board),
+        image: None,
         args,
         env: &[],
     };

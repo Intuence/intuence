@@ -770,6 +770,23 @@ fn every_excepted_proof_program_is_one_the_kernel_carries() {
     );
 }
 
+/// The gate reads the program on the boot medium too, once and beside every carried one. It isn't excepted.
+#[test]
+fn the_mediums_program_is_read_with_those_that_the_kernel_carries() {
+    let read = programs_read();
+    let medium = ring3::medium_image(None);
+    assert_eq!(read.iter().filter(|program| **program == medium).count(), 1);
+    let carried = ring3::program_images(None);
+    assert!(!carried.contains(&medium));
+    assert_eq!(read.len(), carried.len() + 1);
+    assert!(carried.iter().all(|program| read.contains(program)));
+    assert!(
+        PROOF_PROGRAMS
+            .iter()
+            .all(|(package, ..)| *package != medium.0)
+    );
+}
+
 // ------------------------------------------------------------------ a really linked image
 
 /// Where one really linked `system.core` and its description are.

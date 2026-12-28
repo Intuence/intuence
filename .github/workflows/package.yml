@@ -79,6 +79,9 @@ on:
       - runtime/abi/**
       - runtime/core/**
       - runtime/kernel-client/**
+      - runtime/program/loader/**
+      - runtime/program/outcome/**
+      - runtime/program/plan/**
       - runtime/rt/**
       - runtime/rt-mem/**
       - runtime/version/**
@@ -92,6 +95,7 @@ on:
       - sdk/interfaces/system.kernel.iface
       - security/crypto/**
       - security/random/**
+      - tests/kernel/file-program/**
       - tests/kernel/first-frame/**
       - tests/kernel/first-program/**
       - tests/kernel/pin-program/**
@@ -155,6 +159,9 @@ on:
       - runtime/abi/**
       - runtime/core/**
       - runtime/kernel-client/**
+      - runtime/program/loader/**
+      - runtime/program/outcome/**
+      - runtime/program/plan/**
       - runtime/rt/**
       - runtime/rt-mem/**
       - runtime/version/**
@@ -168,6 +175,7 @@ on:
       - sdk/interfaces/system.kernel.iface
       - security/crypto/**
       - security/random/**
+      - tests/kernel/file-program/**
       - tests/kernel/first-frame/**
       - tests/kernel/first-program/**
       - tests/kernel/pin-program/**

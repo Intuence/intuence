@@ -44,6 +44,9 @@ members = [
     "runtime/core",
     "runtime/keys",
     "runtime/kernel-client",
+    "runtime/program/loader",
+    "runtime/program/outcome",
+    "runtime/program/plan",
     "runtime/vnbf/format",
     "runtime/vnbf/merkle",
     "runtime/vnbf/verify",
@@ -58,6 +61,7 @@ members = [
     "security/random",
     "services/directory",
     "tests/emulator/reserved-memory",
+    "tests/kernel/file-program",
     "tests/kernel/first-frame",
     "tests/kernel/first-program",
     "tests/kernel/pin-program",
@@ -75,9 +79,9 @@ members = [
 exclude = ["tests/fuzz"]
 # Host-buildable crates only. The UEFI loader's and the Framekernel's binaries cannot be
 # built for the host, and the ring-3 crates (`runtime/core`, `runtime/rt`,
-# `runtime/kernel-client`, the two examples in `sdk/examples` and the programs under `tests/kernel`)
-# are built only for the userspace triple, by `cargo xtask` with `.cargo/userspace.toml` (CLAUDE.md
-# §11; tasks S4-1 and S4-2; TASKS item 256).
+# `runtime/kernel-client`, `runtime/program/loader`, the two examples in `sdk/examples` and the
+# programs under `tests/kernel`) are built only for the userspace triple, by `cargo xtask` with
+# `.cargo/userspace.toml` (CLAUDE.md §11; tasks S4-1 and S4-2; TASKS items 247 and 256).
 # `runtime/rt-mem`, the bodies of the runtime's `mem*` functions, is built for both, so the host
 # can test it.
 default-members = [
@@ -105,6 +109,8 @@ default-members = [
     "framekernel/syscalls",
     "runtime/abi",
     "runtime/keys",
+    "runtime/program/outcome",
+    "runtime/program/plan",
     "runtime/vnbf/format",
     "runtime/vnbf/merkle",
     "runtime/vnbf/verify",

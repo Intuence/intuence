@@ -111,6 +111,10 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
         "the creator of the typed-keys program's launches, and the processes it is refused for, which never run",
     ),
     (
+        "framekernel/src/first_file/run.rs",
+        "the creator of the Loader Service's launches, which never runs",
+    ),
+    (
         "framekernel/src/ipc_proof/kernel_bound.rs",
         "the kernel-wide bound's creator and holder, which never run, and a process made only to be paid for and dropped, and three that pay for one another",
     ),
@@ -162,8 +166,9 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 ///   and draws the whole of it, so nobody but a boot proof is lent it until the compositor's threat model
 ///   names a holder. Whoever maps it says whether it is still lent to that process, so one file does,
 ///   with the loan it has.
-/// - **The sealed images' five** (ADR-0005 K5, K6; TASKS item 244). Nobody but a boot proof has an
-///   object of a verified image until the Loader Service exists (TASKS item 247). The image checked
+/// - **The sealed images' five** (ADR-0005 K5, K6; TASKS item 244). Besides a boot proof, only a program that
+///   a launch names the verified file for has an object of one: the Loader Service (TASKS item 247). The
+///   image checked
 ///   against another list of hashes is that proof's alone. `memory_map` asks the Code Integrity Table
 ///   before it maps one, and the first touch compares a page before it is marked right or entered, so
 ///   each of those is one file's.
@@ -182,7 +187,7 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 ///   person to type into, and nowhere else. Nothing clears it.
 /// - **The right to launch** (ADR-0005 K1; TASKS item 246). A process that has it can make and start others.
 ///   No system call gives it, and what a program makes never has it. So the kernel gives it by this one
-///   name, and only the boot proof's own launcher gets it until the Loader Service exists (TASKS item 247).
+///   name, to the boot proof's own launcher and to the Loader Service (TASKS item 247).
 /// - **The right to the keyboard** (ADR-0022 I1; TASKS item 246). It is given where the keyboard is lent and
 ///   nowhere else, so no other launch can give it by limits that somebody copied.
 const IDENTIFIERS: &[Identifier] = &[
@@ -229,6 +234,10 @@ const IDENTIFIERS: &[Identifier] = &[
         does: "makes a memory object of a verified image (ADR-0005 K5)",
         files: &[
             ("framekernel/src/memory_object.rs", "defines it"),
+            (
+                "framekernel/src/launch.rs",
+                "gives the verified file to the one program that a launch names it for, the Loader Service (TASKS item 247)",
+            ),
             (
                 "framekernel/src/ipc_proof/sealed_image.rs",
                 "the sealed-image proof gives one to its own programs",
@@ -551,6 +560,10 @@ const IDENTIFIERS: &[Identifier] = &[
             (
                 "framekernel/src/ipc_proof/process_launch.rs",
                 "the proof of programs started by programs gives it to its own launcher",
+            ),
+            (
+                "framekernel/src/first_file/run.rs",
+                "gives it to the Loader Service, for one program that the kernel looks at before it runs: the boot flow alone comes there, for the one listed file (TASKS item 247)",
             ),
         ],
     },

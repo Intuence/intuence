@@ -2154,10 +2154,10 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
         "{pages} pages: {counts:?} fit as they are, gave way at steps 1 to 4, and folded names"
     );
     assert_eq!(pages, knowns.len() * founds.len() * tallies.len());
-    assert_eq!(pages, 3_362_040);
+    assert_eq!(pages, 3_400_056);
     // Step 3's are the eight of KVM's filter expected beside "speculation controls" not expected: the boot's two
     // failures, in four of the tallies, on KVM whose processors offer every control or a wrong mix of them.
-    assert_eq!(counts, [3_335_761, 21_501, 4_770, 8, 0, 0]);
+    assert_eq!(counts, [3_373_777, 21_501, 4_770, 8, 0, 0]);
 }
 
 /// The result follows each failure that this machine expects (TASKS item 282, in the HCI Architect's words): the four

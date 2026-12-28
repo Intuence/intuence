@@ -210,6 +210,11 @@ impl Lists {
         &mut self.granted
     }
 
+    /// The same, for whoever only looks at them.
+    pub(super) fn handles(&self) -> &[(Handle, u32)] {
+        &self.granted
+    }
+
     /// Writes the record into `frame`, the page that `child` has for it, with an entry for each handle that
     /// it has been granted, as its own table has it now. The rest of the page stays zero.
     pub(super) fn write(&mut self, child: &Process, frame: UserFrame) -> Result<(), Error> {

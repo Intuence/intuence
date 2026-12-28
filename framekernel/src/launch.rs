@@ -5,9 +5,11 @@
 //! [`Process::pinned_child_of`] (a program), so the child acts for the creator's principal and
 //! for no other; maps its image; has [`place`] put the start record's pages at a
 //! random address, read-only; then [`start`] gives the child its own process and first thread
-//! and what the creator passes (BOOTSTRAP and DIRECTORY channel ends), writes the record from
-//! what the child's table then holds, and starts the first thread with RDI holding the
-//! record's address. A program that the kernel lets launch does it with two system calls, whose side
+//! and what the creator passes (BOOTSTRAP and DIRECTORY channel ends, and the image of a verified
+//! program), writes the record from what the child's table then holds, and starts the first thread
+//! with RDI holding the record's address. Whoever has to look at the child before anything runs in it
+//! takes [`start`] in its two steps: [`prepare`] does all but the last, and [`Prepared::begin`] starts
+//! the thread. A program that the kernel lets launch does it with two system calls, whose side
 //! here is [`by_a_program`], and what the kernel does with a child that such a program has only made
 //! ready is in [`ready_child`].
 //!
@@ -37,12 +39,14 @@ use alloc::vec::Vec;
 use intuence_abi::start::{self, Entry, role};
 use intuence_abi::{Error, Handle, rights};
 use intuence_frame::objref::ObjectRef;
+use intuence_frame::sealed::SealedImage;
 use intuence_frame::userspace::{ChangeError, UserFrame};
 
 use crate::core_image;
 use crate::cpu::{CpuIndex, without_interrupts};
 use crate::handles::{Need, Typed};
 use crate::ipc::{ChannelEnd, Object};
+use crate::memory_object::MemoryObject;
 use crate::paging::{Access, MapError, PAGE};
 use crate::process::{Limits, Placement, Process, ThreadObject};
 use crate::program::{self, Carried, CoreAt, SegmentAccess};
@@ -74,6 +78,9 @@ pub(crate) struct Given<'a> {
     /// ADR-0022 I1). Only who may name `kbd::lend_keyboard` can make a loan (the gate on listed
     /// names, KB2), and a launch whose keyboard entry is not a keyboard's loan fails ([`hand_over`]).
     pub(crate) keyboard: Option<&'a LendDisplay<'a>>,
+    /// A program that the boot loader verified, for the child to read and to map (IMAGE; ADR-0005 K5). Only
+    /// the service that starts it gets one.
+    pub(crate) image: Option<&'static SealedImage>,
     /// The arguments.
     pub(crate) args: &'a [&'a [u8]],
     /// The environment.
@@ -90,6 +97,7 @@ impl Given<'_> {
             + usize::from(self.directory.is_some())
             + usize::from(self.display.is_some())
             + usize::from(self.keyboard.is_some())
+            + usize::from(self.image.is_some())
     }
 }
 
@@ -100,6 +108,79 @@ pub(crate) struct Placed {
     /// The record's size.
     pub(crate) size: usize,
     frames: Vec<UserFrame>,
+}
+
+/// A child that has all it is given, its start record written, and in which nothing has run: what
+/// [`prepare`] leaves for [`begin`](Self::begin). Whoever holds it can look at the child and then start it
+/// or end it. Dropping it ends the child too.
+///
+/// It is dropped with interrupts on and with no lock held, since the end of a child closes its handles.
+pub(crate) struct Prepared {
+    process: ObjectRef<Process>,
+    thread: ObjectRef<ThreadObject>,
+    placed: Placed,
+    /// The handles in its start record, each with its role, in the record's order.
+    granted: Vec<(Handle, u32)>,
+    /// Its first thread was not started, so nothing but this value would ever end it.
+    waits: bool,
+}
+
+impl Prepared {
+    /// The child.
+    pub(crate) const fn process(&self) -> &ObjectRef<Process> {
+        &self.process
+    }
+
+    /// Its first thread, which has not been started.
+    pub(crate) const fn first_thread(&self) -> &ObjectRef<ThreadObject> {
+        &self.thread
+    }
+
+    /// The handles in its start record, each with its role, in the record's order.
+    pub(crate) fn handles(&self) -> &[(Handle, u32)] {
+        &self.granted
+    }
+
+    /// Starts its first thread on processor `cpu` at `entry` with the stack pointer `stack_top`, placed as
+    /// `placement` says, with RDI holding the record's address and every other register zero. If that fails
+    /// the child has been ended.
+    pub(crate) fn begin(
+        mut self,
+        cpu: CpuIndex,
+        entry: u64,
+        stack_top: u64,
+        placement: Placement,
+    ) -> Result<Launched, Error> {
+        Process::start_thread_as(
+            &self.process,
+            cpu,
+            entry,
+            stack_top,
+            self.placed.record,
+            self.thread.clone(),
+            placement,
+        )
+        .map_err(no_thread)?;
+        self.waits = false;
+        Ok(Launched {
+            process: self.process.clone(),
+            size: self.placed.size,
+        })
+    }
+
+    /// Ends the child before anything has run in it: its table is closed, and with that nothing it was
+    /// given or made stays alive.
+    pub(crate) fn give_up(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        if self.waits {
+            self.process.abandon();
+        }
+    }
 }
 
 /// A started child.
@@ -198,23 +279,27 @@ pub(crate) fn start_with(
     stack_top: u64,
     placement: Placement,
 ) -> Result<Launched, Error> {
+    prepare(child, placed, given)?.begin(cpu, entry, stack_top, placement)
+}
+
+/// All of [`start`] but its last step: `child` gets its own process, its first thread, what is in `given`
+/// and its start record, and nothing runs in it yet. On a failure its table has been closed.
+pub(crate) fn prepare(child: Process, placed: Placed, given: Given<'_>) -> Result<Prepared, Error> {
     let process = ObjectRef::try_new(child).map_err(|_| Error::NoMemory)?;
     let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| Error::NoMemory)?;
+    // From here on every way out but a started thread ends the child.
+    let mut prepared = Prepared {
+        process,
+        thread,
+        placed,
+        granted: Vec::new(),
+        waits: true,
+    };
+    prepared.granted = hand_over(&prepared.process, &prepared.thread, &prepared.placed, given)?;
     // Once the record is written nothing more is mapped for the child: what was paid ahead for
     // pages it did not use goes back to the root (G5; ruling (d)).
-    match hand_over(&process, &thread, &placed, given)
-        .inspect(|()| process.settle_launch())
-        .and_then(|()| started(&process, &thread, &placed, cpu, entry, stack_top, placement))
-    {
-        Ok(()) => Ok(Launched {
-            process,
-            size: placed.size,
-        }),
-        Err(e) => {
-            process.abandon();
-            Err(e)
-        }
-    }
+    prepared.process.settle_launch();
+    Ok(prepared)
 }
 
 /// The object is the display, on a loan. Its handle has the role DISPLAY.
@@ -222,13 +307,14 @@ fn is_lent(object: &Object) -> bool {
     matches!(object, Object::Memory(memory) if memory.loan().is_some())
 }
 
-/// Grants the child its start handles and writes its start record.
+/// Grants the child its start handles and writes its start record. Returns the handles, each with its role, in
+/// the record's order.
 fn hand_over(
     process: &ObjectRef<Process>,
     thread: &ObjectRef<ThreadObject>,
     placed: &Placed,
     given: Given<'_>,
-) -> Result<(), Error> {
+) -> Result<Vec<(Handle, u32)>, Error> {
     let mut granted: Vec<(Handle, u32)> = Vec::new();
     granted
         .try_reserve_exact(given.handles())
@@ -252,7 +338,15 @@ fn hand_over(
     let given_ends = ends
         .into_iter()
         .filter_map(|(end, role)| Some((Object::Channel(end?), rights::CHANNEL, role)));
-    for (object, rights, role) in own.into_iter().chain(given_ends) {
+    let image = match given.image {
+        Some(image) => {
+            let object = ObjectRef::try_new(MemoryObject::of_sealed_image(image))
+                .map_err(|_| Error::NoMemory)?;
+            Some((Object::Memory(object), rights::SEALED_IMAGE, role::IMAGE))
+        }
+        None => None,
+    };
+    for (object, rights, role) in own.into_iter().chain(given_ends).chain(image) {
         granted.push((process.grant(object, rights)?, role));
     }
     lend_to(process, given.display, given.keyboard, &mut granted)?;
@@ -273,7 +367,8 @@ fn hand_over(
         given.args,
         given.env,
         &mut bytes,
-    )
+    )?;
+    Ok(granted)
 }
 
 /// Lends `child` the display and then the keyboard, as far as it is to have them, and adds each loan's
@@ -351,29 +446,6 @@ fn write_record(
         }
     }
     Ok(())
-}
-
-/// Starts the first thread, with RDI holding the record's address.
-fn started(
-    process: &ObjectRef<Process>,
-    thread: &ObjectRef<ThreadObject>,
-    placed: &Placed,
-    cpu: CpuIndex,
-    entry: u64,
-    stack_top: u64,
-    placement: Placement,
-) -> Result<(), Error> {
-    Process::start_thread_as(
-        process,
-        cpu,
-        entry,
-        stack_top,
-        placed.record,
-        thread.clone(),
-        placement,
-    )
-    .map(|_| ())
-    .map_err(no_thread)
 }
 
 /// What a carried program is launched with, written beside its image (ADR-0005 G6).

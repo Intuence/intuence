@@ -1,0 +1,12 @@
+[package]
+name = "intuence-loader-outcome"
+description = "How the Loader Service ends, as one number, and the fixed limits of it and of the program it starts (no_std, no alloc, safe; ADR-0005 Amendment 13)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

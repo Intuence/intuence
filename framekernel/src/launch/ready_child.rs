@@ -26,7 +26,7 @@
 
 use core::mem;
 
-use intuence_abi::Error;
+use intuence_abi::{Error, Handle};
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::sync::stage::{self, Place};
 use intuence_frame::userspace::UserFrame;
@@ -119,6 +119,21 @@ impl ReadyChild {
     /// The child, for the kernel to compare what it is before it starts it.
     pub(crate) const fn process(&self) -> &ObjectRef<Process> {
         &self.child
+    }
+
+    /// Its first thread, which has not been started.
+    pub(crate) const fn first_thread(&self) -> &ObjectRef<ThreadObject> {
+        &self.first_thread
+    }
+
+    /// The handles that it has so far, each with its role, in the order that its record will have.
+    pub(crate) fn handles(&self) -> &[(Handle, u32)] {
+        self.lists.handles()
+    }
+
+    /// Where its first thread starts, that thread's stack pointer, and where its record will be.
+    pub(crate) const fn places(&self) -> [u64; 3] {
+        [self.entry, self.stack, self.record]
     }
 
     /// Starts the child on processor `cpu`: `display` and `keyboard` lend it those, if it is to have them,

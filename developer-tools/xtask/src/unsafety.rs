@@ -58,6 +58,9 @@ const KERNEL_LEAVES: &[&str] = &[
     // item 84).
     "firmware/acpi/spcr",
     "runtime/abi",
+    // How the Loader Service ends, and the limits that the kernel holds it and its program to (TASKS
+    // item 247): it forbids `unsafe`, and it parses nothing.
+    "runtime/program/outcome",
     // The Merkle hashes the kernel's Code Integrity Table is checked with (ADR-0002 Amendment 8, F4;
     // TASKS item 245): it forbids `unsafe`, and it parses nothing.
     "runtime/vnbf/merkle",
@@ -183,15 +186,17 @@ const UNSAFE_FILES: &[(&str, &str)] = &[
 ];
 
 /// The crates that run in ring 3 (CLAUDE.md §11; tasks S4-1 and S4-2): `system.core`, the
-/// runtime and the bodies of its `mem*` functions, the generated client, the SDK's examples
-/// (TASKS item 256), and the kernel's Rust proof programs.
+/// runtime and the bodies of its `mem*` functions, the generated client, the Loader Service (TASKS
+/// item 247), the SDK's examples (TASKS item 256), and the kernel's Rust proof programs.
 pub(crate) const RING3_CRATES: &[&str] = &[
     "runtime/core",
     "runtime/kernel-client",
+    "runtime/program/loader",
     "runtime/rt",
     "runtime/rt-mem",
     "sdk/examples/isolation",
     "sdk/examples/messages",
+    "tests/kernel/file-program",
     "tests/kernel/first-frame",
     "tests/kernel/first-program",
     "tests/kernel/pin-program",
@@ -201,6 +206,10 @@ pub(crate) const RING3_CRATES: &[&str] = &[
 /// The ring-3 files that may hold `unsafe`, and what each needs it for. A file comes onto this list
 /// with a reason a reviewer accepts, and leaves it when its last `unsafe` goes.
 const RING3_UNSAFE_FILES: &[(&str, &str)] = &[
+    (
+        "runtime/program/loader/src/window.rs",
+        "the Loader Service's own mappings as slices: its program's file, to read, and new memory, to fill before the program runs; and the volatile read of the block that the build writes into it, which the compiler may not answer by itself",
+    ),
     (
         "runtime/rt/src/entry.rs",
         "the runtime's entry: `_start`, the start record read where RDI points, and the program's `main` by its one name",
@@ -244,9 +253,11 @@ const RING3_UNSAFE_FILES: &[(&str, &str)] = &[
 /// stubs and the client's imports, which are not committed and so are not read here. Their own
 /// committed files hold no `unsafe`, which this gate checks like any other file's.)
 const RING3_ROOTS: &[&str] = &[
+    "runtime/program/loader/src/main.rs",
     "runtime/rt/src/lib.rs",
     "sdk/examples/isolation/src/main.rs",
     "sdk/examples/messages/src/main.rs",
+    "tests/kernel/file-program/src/main.rs",
     "tests/kernel/first-frame/src/main.rs",
     "tests/kernel/first-program/src/main.rs",
     "tests/kernel/pin-program/src/main.rs",
@@ -311,6 +322,9 @@ const LAYERS: &[(&str, &[&str])] = &[
     // VNBF's page hashes and their root, which the Code Integrity Table computes again (ADR-0002
     // Amendment 8, F4; TASKS item 245). Not the parser: the kernel parses no program's image.
     ("vnbf-merkle", &["intuence-crypto"]),
+    // The kernel and the Loader Service take the same limits from here (TASKS item 247). Not the
+    // planner, which reads a program's image: the kernel doesn't link it.
+    ("intuence-loader-outcome", &[]),
     ("intuence-syscalls", &[]),
     // The service directory's generated client and stub, which a boot proof uses.
     ("intuence-directory", &[]),
@@ -347,6 +361,7 @@ const LAYERS: &[(&str, &[&str])] = &[
             "intuence-cpu-features",
             "intuence-crypto",
             "intuence-frame",
+            "intuence-loader-outcome",
             "intuence-paging",
             "intuence-directory",
             "intuence-random",

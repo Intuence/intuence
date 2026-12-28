@@ -280,3 +280,12 @@ path = "targets/text_engine.rs"
 test = false
 doc = false
 bench = false
+
+# The service that starts programs (TASKS item 247): the planner that says which pages of a program
+# go where, on written programs and on any bytes.
+[[bin]]
+name = "loader_plan"
+path = "targets/loader_plan.rs"
+test = false
+doc = false
+bench = false

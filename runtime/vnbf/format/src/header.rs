@@ -84,7 +84,56 @@ pub struct Header {
     pub content_digest: [u8; 64],
 }
 
+/// Where `content_digest` starts in the header (§4.2).
+const DIGEST_AT: usize = 48;
+
+/// Why [`Header::parse_known`] refuses a header.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KnownError {
+    /// Its digest is another one: this is another image than the one that is known. Nothing else in
+    /// it has been looked at.
+    Another,
+    /// Its digest is the known one, and the header breaks a rule.
+    Header(Error),
+}
+
 impl Header {
+    /// Decodes and validates `bytes`, the first 128 of a file, if the image is the one whose
+    /// content digest is `digest`. The digest is compared before any other field is read, so what
+    /// is refused as [`KnownError::Another`] has had no say in anything.
+    ///
+    /// For a program that knows one image by its digest and may have been given another. It does
+    /// not compute the digest: that the file's content is what the field says is for whoever
+    /// verified the file ([`crate::Image::verify_content_digest`]). Two fields are outside what the
+    /// digest covers, the signature block's offset and size (§4.5).
+    ///
+    /// # Errors
+    ///
+    /// [`KnownError`]. The digest is public, so a plain comparison is fine.
+    pub fn parse_known(bytes: &[u8; 128], digest: &[u8; 64]) -> Result<Self, KnownError> {
+        let field = bytes
+            .get(DIGEST_AT..)
+            .and_then(|rest| rest.first_chunk::<64>());
+        if field != Some(digest) {
+            return Err(KnownError::Another);
+        }
+        Self::parse(bytes).map_err(KnownError::Header)
+    }
+
+    /// How long the whole file is, in bytes, by this header: the signature block is a signed image's
+    /// last item (§4.1). `None` for an unsigned image, whose header does not say it, and for a sum
+    /// that no file can have.
+    ///
+    /// The digest covers neither of the two fields (§4.5), so this is a claim until [`crate::Image`]
+    /// has parsed a file of that length: it accepts no other.
+    pub const fn signed_file_len(&self) -> Option<u64> {
+        if self.signature_block_offset == 0 {
+            return None;
+        }
+        self.signature_block_offset
+            .checked_add(self.signature_block_size)
+    }
+
     /// Decodes and validates the header in `bytes[..128]`.
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, Error> {
         let mut r = Reader::new(bytes);

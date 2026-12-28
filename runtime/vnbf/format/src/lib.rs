@@ -59,7 +59,7 @@ pub mod vcbor;
 pub use error::{Error, SectionError};
 pub use execute::{ExecutableError, executable_pages};
 pub use header::{
-    ARCH_X86_64, ENTRY_SIZE, FORMAT_MAJOR, HEADER_SIZE, Header, MAGIC, MAX_SECTIONS,
+    ARCH_X86_64, ENTRY_SIZE, FORMAT_MAJOR, HEADER_SIZE, Header, KnownError, MAGIC, MAX_SECTIONS,
     MAX_SIGNATURE_BLOCK, Profile,
 };
 pub use image::{Image, ParseOptions, Section};

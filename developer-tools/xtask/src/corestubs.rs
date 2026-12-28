@@ -58,9 +58,10 @@
 //! is what fails first if the tool's spelling changes. With this toolchain a byte that is no
 //! instruction is listed as `<unknown>`; the gate also takes `(bad)`.
 //!
-//! # The programs the kernel carries
+//! # The programs the kernel carries, and the one on the boot medium
 //!
-//! The second gate holds each carried program to the other half of L6: it holds no `syscall`
+//! The second gate holds each carried program to the other half of L6, and the program that the Loader
+//! Service starts from the boot medium with them (TASKS item 247): it holds no `syscall`
 //! instruction. A program reaches the kernel through `system.core` alone, by the imports the
 //! launch path binds. The kernel's proof programs are excepted by name (L8), each with the
 //! exact number it holds on purpose and the function that holds them ([`PROOF_PROGRAMS`]): so
@@ -77,12 +78,13 @@
 //!   address no stub has, which the kernel's per-call pin stops (the boot proof "system.core
 //!   and the call pin" shows a `syscall` in a program's own code stopped). Refusing the byte
 //!   pair would fail a correct program by chance, more often as programs grow.
-//! - Every such pair in the code the kernel carries is placed against the listing
+//! - Every such pair in the code of the program's description is placed against the listing
 //!   ([`pair_problems`]): at the address of a listed `syscall`, or between two listed
 //!   instructions that are close enough for one to hold it. A pair anywhere else is in bytes
 //!   the disassembler listed nothing over, and fails the gate. And each listed `syscall` must
-//!   be a pair of the carried code at its address: the listing is of the linker's file, the
-//!   bytes are what the kernel includes, and the two must be one program.
+//!   be a pair of the described code at its address: the listing is of the linker's file, the
+//!   described bytes are what the kernel includes of a program that it carries, and the two must be one
+//!   program.
 //! - A limit: data placed among code can put a linear sweep out of step, so that bytes it
 //!   shows as other instructions are in truth a `syscall` reached another way. The compiler
 //!   puts no data in these programs' code, the gate cannot prove that, and it does not need to:
@@ -645,10 +647,10 @@ pub(crate) fn program_problems(
 }
 
 /// The read-execute segments `description` names, each by its offset from the program's base
-/// and the file that holds its bytes: the code the kernel carries. Each segment of a
+/// and the file that holds its bytes: the program's code. Each segment of a
 /// description `vnbf-pack carried` writes has an `rva:` line, an `access:` line, then a
 /// `bytes:` line that names its file or is `&[]`.
-fn code_files(description: &str) -> Vec<(u64, String)> {
+pub(crate) fn code_files(description: &str) -> Vec<(u64, String)> {
     let mut files = Vec::new();
     let mut rva = None;
     let mut executable = false;
@@ -676,13 +678,13 @@ fn code_files(description: &str) -> Vec<(u64, String)> {
 /// Volume 3, §1.1).
 const LONGEST_INSTRUCTION: u64 = 15;
 
-/// Places every pair of `syscall`'s two bytes in `code`, the read-execute segments the kernel
-/// carries (each with its address), against the listing of the same program, `functions`.
+/// Places every pair of `syscall`'s two bytes in `code`, the read-execute segments of a program's
+/// description (each with its address), against the listing of the same program, `functions`.
 /// Returns what is wrong, and how many pairs are no instruction of the program: inside one
 /// listed instruction, or across two.
 ///
 /// - A pair at the address of a listed instruction must be a listed `syscall`, and each listed
-///   `syscall` must be such a pair: otherwise the listing and the carried bytes are not one
+///   `syscall` must be such a pair: otherwise the listing and the described bytes are not one
 ///   program.
 /// - Any other pair must lie between two listed instructions no further apart than one
 ///   instruction can be long: then the first of them, or the two together, hold it. A pair
@@ -719,7 +721,7 @@ pub(crate) fn pair_problems(
             Ok(i) => {
                 if !listed.get(i).is_some_and(|&(_, syscall)| syscall) {
                     problems.push(format!(
-                        "`{package}`: the code the kernel carries holds the two bytes of `syscall` at {at:#x}, where the listing has another instruction: the listing and the carried code are not one program"
+                        "`{package}`: the code in its description holds the two bytes of `syscall` at {at:#x}, where the listing has another instruction: the listing and the described code are not one program"
                     ));
                 }
             }
@@ -732,7 +734,7 @@ pub(crate) fn pair_problems(
                         inside += 1;
                     }
                     _ => problems.push(format!(
-                        "`{package}`: the code the kernel carries holds the two bytes of `syscall` at {at:#x}, in bytes the disassembler listed no instruction over: nothing shows they are not run"
+                        "`{package}`: the code in its description holds the two bytes of `syscall` at {at:#x}, in bytes the disassembler listed no instruction over: nothing shows they are not run"
                     )),
                 }
             }
@@ -741,7 +743,7 @@ pub(crate) fn pair_problems(
     for &(address, _) in listed.iter().filter(|(_, syscall)| *syscall) {
         if !pairs.contains(&address) {
             problems.push(format!(
-                "`{package}`: the listing has a `syscall` at {address:#x}, and the code the kernel carries has no such bytes there: the listing and the carried code are not one program"
+                "`{package}`: the listing has a `syscall` at {address:#x}, and the code in its description has no such bytes there: the listing and the described code are not one program"
             ));
         }
     }
@@ -772,7 +774,7 @@ fn programs_gate(
             .find(|(proof, ..)| proof == package)
             .map(|&(_, count, holder)| (count, holder));
         problems.extend(program_problems(package, &functions, allowed));
-        // The byte pair in the code the kernel carries, wherever it falls.
+        // The byte pair in the code of its description, wherever it falls.
         let description =
             String::from_utf8_lossy(&read_file(&carried.join(format!("{name}.rs")))?).into_owned();
         let mut code = Vec::new();
@@ -797,19 +799,27 @@ fn programs_gate(
     }
     if !problems.is_empty() {
         return Err(format!(
-            "a program the kernel carries holds a `syscall` it may not ({} problems):\n  {}",
+            "a program that the kernel carries, or the one on the boot medium, holds a `syscall` it may not ({} problems):\n  {}",
             problems.len(),
             problems.join("\n  ")
         ));
     }
     println!(
-        "xtask: carried-program gate: no program the kernel carries holds a `syscall` instruction of its own but a proof program's stated one: {}. A pair of those bytes inside another instruction is no instruction of the program, and a jump into one is stopped by the per-call pin (ADR-0011 L6, L8)",
+        "xtask: carried-program gate: no program the kernel carries, nor the one on the boot medium, holds a `syscall` instruction of its own but a proof program's stated one: {}. A pair of those bytes inside another instruction is no instruction of the program, and a jump into one is stopped by the per-call pin (ADR-0011 L6, L8)",
         said.join("; ")
     );
     Ok(())
 }
 
-/// `cargo xtask core-gate`, and a step of `check`: builds `system.core` and the carried
+/// The programs that the second gate reads: each one that the kernel carries, and the one on the boot medium
+/// (TASKS item 247).
+fn programs_read() -> Vec<(&'static str, &'static str, std::path::PathBuf)> {
+    let mut programs = ring3::program_images(None);
+    programs.push(ring3::medium_image(None));
+    programs
+}
+
+/// `cargo xtask core-gate`, and a step of `check`: builds `system.core` and the
 /// programs as every build does and holds what was linked to the rules.
 pub(crate) fn gate() -> Result {
     let carried = ring3::programs(None)?;
@@ -818,7 +828,7 @@ pub(crate) fn gate() -> Result {
         &carried.join(format!("{}.rs", ring3::CORE_NAME)),
         &carried.join(format!("{}.0.bin", ring3::CORE_NAME)),
     )?;
-    programs_gate(&ring3::program_images(None), &carried)
+    programs_gate(&programs_read(), &carried)
 }
 
 #[cfg(test)]

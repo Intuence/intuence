@@ -677,6 +677,7 @@ fn exchange(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -
         directory,
         display: None,
         keyboard: None,
+        image: None,
         args: &[],
         env: &[],
     };

@@ -81,6 +81,11 @@ impl Count {
     pub fn held(&self) -> usize {
         self.held.load(Ordering::Acquire)
     }
+
+    /// The most that may be charged at once.
+    pub const fn max(&self) -> usize {
+        self.max
+    }
 }
 
 /// How many events, ports and bindings a process may hold at once.

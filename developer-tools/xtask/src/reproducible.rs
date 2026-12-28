@@ -15,6 +15,12 @@
 //! programs, and the gate fails unless the kernel's image holds the bytes of every segment it
 //! read: what was checked is then what the kernel carries.
 //!
+//! The program that the Loader Service starts from the boot medium is built with them (TASKS item 247). The
+//! kernel carries the service, and the service holds the content digest of that program's image, so all
+//! three can only be the same bytes in the two builds together. Each build's kernel image is held to its own
+//! program ([`ring3::check_kernel`]), and a kernel that has a segment of the program itself is refused: the
+//! program reaches the kernel as a file alone.
+//!
 //! A copy of every file the gate read, from each of the two builds, is left under
 //! `target/xtask/reproducible/files/` ([`KEPT`]). CI's `check` job keeps that directory with
 //! the run, so a file whose digest differs from another machine's can be compared with it
@@ -56,10 +62,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use crate::ring3::{self, CarriedKind};
+use crate::ring3::{self, CarriedFile, CarriedKind};
 use crate::{
-    KERNEL_IMAGE, Loader, Result, build_kernel_in, build_loader_in, image_inputs, pack_kernel_to,
-    read_file, target_dir, toolchain,
+    KERNEL_IMAGE, Loader, Result, build_kernel_in, build_loader_in, corestubs, image_inputs,
+    pack_kernel_to, read_file, target_dir, toolchain,
 };
 
 /// What the gate builds twice.
@@ -68,7 +74,7 @@ enum Image {
     /// The loader with one of the boots' features, or with none: what a release builds.
     Loader(Option<Loader>),
     /// Every program the kernel carries: each one's linker output, and each file
-    /// `vnbf-pack carried` writes for it.
+    /// `vnbf-pack carried` writes for it. Then the same of the program on the boot medium, and its image.
     Programs,
     /// The Framekernel ELF, and the KRN image `vnbf-pack` turns it into, which is what boots.
     Kernel,
@@ -84,6 +90,20 @@ const IMAGES: &[Image] = &[
     Image::Kernel,
 ];
 
+/// What the kernel's image has to do with the bytes of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InKernel {
+    /// It holds them as they are: a carried program's segment.
+    Held,
+    /// It must not: a segment of the program on the boot medium.
+    Refused {
+        /// Whether the program may execute it.
+        code: bool,
+    },
+    /// Nothing that this gate looks for.
+    NotAsked,
+}
+
 /// One file a build wrote, read as soon as it was built.
 #[derive(Debug)]
 struct Built {
@@ -92,9 +112,8 @@ struct Built {
     /// A file name for the copies kept when the two builds differ.
     file_name: String,
     bytes: Vec<u8>,
-    /// Whether the kernel's image must hold these bytes as they are: a carried program's
-    /// segment.
-    in_kernel: bool,
+    /// What the kernel's image has to do with these bytes.
+    in_kernel: InKernel,
     /// Whether a linker wrote this file as an ELF: the kernel, and a carried program before
     /// `vnbf-pack` takes it apart. Its `.comment` is then read.
     elf: bool,
@@ -118,6 +137,10 @@ const APART: Duration = Duration::from_secs(2);
 
 /// Differing bytes with fewer equal bytes than this between them are reported as one place.
 const RUN_GAP: usize = 4;
+/// How many bytes a segment has to have so that finding it in a kernel says whose it is ([`none_in`]). A
+/// kilobyte that isn't zeros alone doesn't stand in a kernel by chance, and a program's code can be shorter
+/// than a page.
+const TELLING: usize = 1024;
 /// How many places a report lists, and how many bytes of each.
 const REPORTED_RUNS: usize = 8;
 const REPORTED_BYTES: usize = 16;
@@ -131,7 +154,7 @@ impl Image {
                 name,
                 file_name,
                 bytes: read_file(&path)?,
-                in_kernel: false,
+                in_kernel: InKernel::NotAsked,
                 elf: false,
             }])
         };
@@ -153,32 +176,71 @@ impl Image {
             }
             Self::Programs => {
                 ring3::programs(Some(target))?;
-                let mut built = Vec::new();
-                for file in ring3::carried_files(Some(target))? {
-                    let what = match file.kind {
-                        CarriedKind::Linked => "as the linker wrote it".to_string(),
-                        CarriedKind::Segment | CarriedKind::Description => {
-                            format!("in `{}`", file.file)
-                        }
-                    };
-                    built.push(Built {
-                        name: format!("the carried program `{}` {what}", file.program),
-                        file_name: format!("carried-{}-{}", file.program, file.file),
-                        bytes: read_file(&file.path)?,
-                        in_kernel: file.kind == CarriedKind::Segment,
-                        elf: file.kind == CarriedKind::Linked,
-                    });
-                }
-                Ok(built)
+                let carried = ring3::carried_files(Some(target))?;
+                let beside = ring3::files_beside_the_kernel(Some(target))?;
+                let code = code_in(&beside)?;
+                let refused = |file: &CarriedFile| InKernel::Refused {
+                    code: code.contains(&file.file),
+                };
+                let carried = carried.iter().map(|file| (file, InKernel::Held));
+                carried
+                    .chain(beside.iter().map(|file| (file, refused(file))))
+                    .map(|(file, asked)| Ok(program_file(file, asked, read_file(&file.path)?)))
+                    .collect()
             }
             Self::Kernel => {
                 let elf = build_kernel_in(Some(target))?;
                 // Into this build's own directory, so that the two builds' images are two
                 // files, each converted from its own ELF.
                 let image = pack_kernel_to(&elf, &target.join("xtask").join(KERNEL_IMAGE))?;
-                Ok(kernel_files(read_file(&elf)?, read_file(&image)?))
+                let image = read_file(&image)?;
+                // This is the one kernel that the gate builds. The special ones are not looked at here.
+                let what = "the ordinary kernel's image";
+                ring3::check_kernel(Some(target), what, &image)?;
+                println!(
+                    "xtask: reproducible-build gate: {what} has one block of a Loader Service, which says what the build knows of the program on the boot medium, and that program's digest nowhere else"
+                );
+                Ok(kernel_files(read_file(&elf)?, image))
             }
         }
+    }
+}
+
+/// The names of those of `files` that hold their program's code, by the descriptions among them.
+fn code_in(files: &[CarriedFile]) -> Result<Vec<String>> {
+    let mut code = Vec::new();
+    for file in files {
+        if file.kind == CarriedKind::Description {
+            let description = read_file(&file.path)?;
+            let named = corestubs::code_files(&String::from_utf8_lossy(&description));
+            code.extend(named.into_iter().map(|(_, name)| name));
+        }
+    }
+    Ok(code)
+}
+
+/// `file`, whose contents are `bytes`, of a program that the kernel carries, or that it must not carry.
+/// `asked` is what the kernel has to do with the program's segments.
+fn program_file(file: &CarriedFile, asked: InKernel, bytes: Vec<u8>) -> Built {
+    let (whose, prefix) = if asked == InKernel::Held {
+        ("the carried program", "carried")
+    } else {
+        ("the program", "program")
+    };
+    let what = match file.kind {
+        CarriedKind::Linked => "as the linker wrote it".to_string(),
+        CarriedKind::Image => "as its image before it is signed".to_string(),
+        CarriedKind::Segment | CarriedKind::Description => format!("in `{}`", file.file),
+    };
+    Built {
+        name: format!("{whose} `{}` {what}", file.program),
+        file_name: format!("{prefix}-{}-{}", file.program, file.file),
+        bytes,
+        in_kernel: match file.kind {
+            CarriedKind::Segment => asked,
+            _ => InKernel::NotAsked,
+        },
+        elf: file.kind == CarriedKind::Linked,
     }
 }
 
@@ -189,14 +251,14 @@ fn kernel_files(elf: Vec<u8>, image: Vec<u8>) -> Vec<Built> {
             name: "the kernel ELF".into(),
             file_name: "kernel".into(),
             bytes: elf,
-            in_kernel: false,
+            in_kernel: InKernel::NotAsked,
             elf: true,
         },
         Built {
             name: "the kernel image that boots (its ELF as `vnbf-pack krn` converts it)".into(),
             file_name: "kernel-image".into(),
             bytes: image,
-            in_kernel: false,
+            in_kernel: InKernel::NotAsked,
             elf: false,
         },
     ]
@@ -260,11 +322,12 @@ pub(crate) fn gate() -> Result {
             }
         }
         if image == Image::Kernel {
-            let segments: Vec<&Built> = first_builds
-                .iter()
-                .flatten()
-                .filter(|file| file.in_kernel)
-                .collect();
+            let of = |asked: fn(InKernel) -> bool| -> Vec<&Built> {
+                let files = first_builds.iter().flatten();
+                files.filter(|file| asked(file.in_kernel)).collect()
+            };
+            let segments = of(|asked| asked == InKernel::Held);
+            let refused = of(|asked| matches!(asked, InKernel::Refused { .. }));
             // The ELF: the converted image may store a segment in another form.
             for kernel in first.iter().filter(|file| file.elf) {
                 if let Some(missing) = segment_not_in(&kernel.bytes, &segments) {
@@ -279,6 +342,10 @@ pub(crate) fn gate() -> Result {
                     "xtask: reproducible-build gate: {} holds the bytes of each of the {} carried segments the gate read",
                     kernel.name,
                     segments.len()
+                );
+                println!(
+                    "xtask: reproducible-build gate: {}",
+                    none_in("the ordinary kernel's ELF", &kernel.bytes, &refused)?
                 );
             }
         }
@@ -609,6 +676,51 @@ fn segment_not_in<'a>(kernel: &[u8], segments: &[&'a Built]) -> Option<&'a Built
         let bytes = segment.bytes.as_slice();
         !bytes.is_empty() && !kernel.windows(bytes.len()).any(|window| window == bytes)
     })
+}
+
+/// Looks in `kernel`, which is `name`, for `segments`, those of the program on the boot medium. No kernel may
+/// carry it. Says which segments it looked for, and which not.
+///
+/// One that is shorter than [`TELLING`] or has zeros alone is left out: such bytes can stand in any kernel by
+/// chance. The code is never left out in silence. If it can't be looked for, the gate would show nothing.
+///
+/// # Errors
+///
+/// `kernel` holds one of them. Or no code was given, or some of it that had to be left out.
+fn none_in(name: &str, kernel: &[u8], segments: &[&Built]) -> Result<String> {
+    let code = |segment: &&Built| segment.in_kernel == InKernel::Refused { code: true };
+    let (asked, left_out): (Vec<&Built>, Vec<&Built>) =
+        segments.iter().copied().partition(|segment| {
+            segment.bytes.len() >= TELLING && segment.bytes.iter().any(|byte| *byte != 0)
+        });
+    if !asked.iter().any(code) || left_out.iter().any(code) {
+        return Err(format!(
+            "the code of the program on the boot medium is not there, or too short to be looked for in {name}, where less than {TELLING} bytes or zeros alone say nothing: the gate would show nothing"
+        ));
+    }
+    let held = |segment: &&&Built| segment_not_in(kernel, &[**segment]).is_none();
+    if let Some(segment) = asked.iter().find(held) {
+        return Err(format!(
+            "{name} holds {}: the program on the boot medium reaches the kernel as a file alone, and no kernel may carry it (VNBF §8.3; TASKS item 247)",
+            segment.name
+        ));
+    }
+    let list = |segments: &[&Built]| {
+        let each = |segment: &&Built| {
+            let what = if code(segment) { ", its code" } else { "" };
+            format!("{} ({} bytes{what})", segment.name, segment.bytes.len())
+        };
+        segments.iter().map(each).collect::<Vec<_>>().join(", ")
+    };
+    let left_out = if left_out.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; not looked for, since less than {TELLING} bytes or zeros alone can stand in any kernel by chance: {}",
+            list(&left_out)
+        )
+    };
+    Ok(format!("{name} holds none of {}{left_out}", list(&asked)))
 }
 
 /// What differs between two builds of an image, as a report, or `None` if they are the same
@@ -946,7 +1058,7 @@ mod tests {
         assert_eq!(files[0].bytes, b"elf");
         assert_eq!(files[1].bytes, b"image");
         assert!(files[1].name.starts_with("the kernel image that boots"));
-        assert!(files.iter().all(|file| !file.in_kernel));
+        assert!(files.iter().all(|f| f.in_kernel == InKernel::NotAsked));
         // The converted image has the name the boots' own image has.
         assert_eq!(KERNEL_IMAGE, "KERNEL.VNBF");
     }
@@ -1138,8 +1250,45 @@ mod tests {
             name: name.to_string(),
             file_name: name.replace(' ', "-"),
             bytes: bytes.to_vec(),
-            in_kernel,
+            in_kernel: if in_kernel {
+                InKernel::Held
+            } else {
+                InKernel::NotAsked
+            },
             elf: false,
+        }
+    }
+
+    #[test]
+    fn a_segment_is_looked_for_in_the_kernel_or_refused_there() {
+        let file = |kind, file: &str| CarriedFile {
+            program: "p",
+            kind,
+            file: file.to_string(),
+            path: PathBuf::from("/nowhere"),
+        };
+        let segment = file(CarriedKind::Segment, "p.0.bin");
+        let refused = InKernel::Refused { code: true };
+        let built = program_file(&segment, InKernel::Held, vec![7]);
+        assert_eq!(built.name, "the carried program `p` in `p.0.bin`");
+        assert_eq!(built.file_name, "carried-p-p.0.bin");
+        assert_eq!(built.bytes, [7]);
+        assert_eq!((built.in_kernel, built.elf), (InKernel::Held, false));
+        // The one of the program on the boot medium.
+        let built = program_file(&segment, refused, vec![7]);
+        assert_eq!(built.name, "the program `p` in `p.0.bin`");
+        assert_eq!(built.file_name, "program-p-p.0.bin");
+        assert_eq!((built.in_kernel, built.elf), (refused, false));
+        for asked in [InKernel::Held, refused] {
+            for (kind, elf) in [
+                (CarriedKind::Linked, true),
+                (CarriedKind::Description, false),
+                (CarriedKind::Image, false),
+            ] {
+                let built = program_file(&file(kind, "p"), asked, Vec::new());
+                assert_eq!(built.in_kernel, InKernel::NotAsked, "{kind:?}");
+                assert_eq!(built.elf, elf, "{kind:?}");
+            }
         }
     }
 
@@ -1173,6 +1322,129 @@ mod tests {
         );
         assert!(segment_not_in(&[], &[&held[2]]).is_none());
         assert!(segment_not_in(&[], &[&held[0]]).is_some());
+    }
+
+    /// A segment of the program on the boot medium, `code` or not.
+    fn refused(name: &str, bytes: &[u8], code: bool) -> Built {
+        Built {
+            in_kernel: InKernel::Refused { code },
+            ..built(name, bytes, false)
+        }
+    }
+
+    /// Bytes that no kernel of the tests has: a page, and one byte more for each step of `more`.
+    fn a_page(first: u8, more: usize) -> Vec<u8> {
+        let byte = |i: usize| (i % 251) as u8 ^ first;
+        (0..4096 + more).map(byte).collect()
+    }
+
+    /// A kernel with a segment of the medium's program that tells is refused, wherever it lies in it. A short
+    /// one and one of zeros are left out, though this kernel has them, and the words say so.
+    #[test]
+    fn a_kernel_with_a_segment_of_the_mediums_program_is_refused() {
+        let (code, data) = (a_page(1, 8), a_page(2, 0));
+        let segments = [
+            refused("the data", &data, false),
+            refused("the code", &code, true),
+            refused("a few bytes", b"few", false),
+            refused("zeros", &[0; 4096], false),
+            refused("no byte", b"", false),
+        ];
+        let all: Vec<&Built> = segments.iter().collect();
+        let mut kernel = vec![0u8; 4 * 4096];
+        kernel[4000..4003].copy_from_slice(b"few");
+        assert!(segment_not_in(&kernel, &all[2..]).is_none());
+        let said = none_in("the kernel", &kernel, &all).expect("a kernel without it");
+        assert_eq!(
+            said,
+            "the kernel holds none of the data (4096 bytes), the code (4104 bytes, its code); not looked for, since less than 1024 bytes or zeros alone can stand in any kernel by chance: a few bytes (3 bytes), zeros (4096 bytes), no byte (0 bytes)"
+        );
+        // With nothing left out, no word of that.
+        let said = none_in("the kernel", &kernel, &all[..2]).expect("a kernel without it");
+        assert!(said.ends_with("(4104 bytes, its code)"), "{said}");
+        for (name, bytes) in [("the data", &data), ("the code", &code)] {
+            for at in [0, 4095, 4 * 4096 - bytes.len()] {
+                let mut kernel = kernel.clone();
+                kernel[at..at + bytes.len()].copy_from_slice(bytes);
+                let error = none_in("the kernel", &kernel, &all).expect_err("it carries one");
+                assert!(
+                    error.starts_with(&format!("the kernel holds {name}: ")),
+                    "{error}"
+                );
+                // Another byte in it: that is not the segment.
+                kernel[at + 9] ^= 1;
+                assert!(none_in("the kernel", &kernel, &all).is_ok(), "{name}");
+            }
+        }
+    }
+
+    /// The code has to be asked for. Without it, or with some of it left out, the gate shows nothing and says so.
+    #[test]
+    fn the_code_of_the_mediums_program_has_to_be_looked_for() {
+        let kernel = [0x90u8; 4096];
+        let code = refused("the code", &a_page(1, 0), true);
+        let data = refused("the data", &a_page(2, 0), false);
+        // As long as it has to be, and one byte shorter. The figure stands here a second time, so that another one
+        // is noticed.
+        assert_eq!(TELLING, 1024);
+        let enough = refused("just enough code", &a_page(1, 0)[..TELLING], true);
+        let short = refused("more code", &a_page(3, 0)[..TELLING - 1], true);
+        let zeros = refused("code of zeros", &[0; 8192], true);
+        let ask = |segments: &[&Built]| none_in("the kernel", &kernel, segments);
+        assert!(ask(&[&data, &code]).is_ok());
+        assert!(ask(&[&enough]).is_ok());
+        let mut carries = kernel;
+        carries[4096 - TELLING..].copy_from_slice(&enough.bytes);
+        let error = none_in("the kernel", &carries, &[&enough]).expect_err("it carries the code");
+        assert!(
+            error.starts_with("the kernel holds just enough code: "),
+            "{error}"
+        );
+        for segments in [
+            &[][..],
+            &[&data],
+            &[&short],
+            &[&zeros],
+            &[&data, &short],
+            &[&code, &short],
+            &[&code, &zeros],
+        ] {
+            let error = ask(segments).expect_err("the code was not looked for");
+            assert!(error.contains("the gate would show nothing"), "{error}");
+        }
+    }
+
+    /// The code's files are those that the description says, and no other kind of file is asked for them.
+    #[test]
+    fn the_descriptions_say_which_files_hold_code() {
+        let work = target_dir().join("xtask").join("reproducible-code");
+        let _ = fs::remove_dir_all(&work);
+        fs::create_dir_all(&work).unwrap();
+        let segment = |access: &str, file: &str| {
+            format!(
+                "Segment {{\n rva: 0x1000,\n access: SegmentAccess::{access},\n bytes: include_bytes!(concat!(env!(\"X\"), \"/{file}\")),\n}},\n"
+            )
+        };
+        let text = segment("Read", "p.0.bin") + &segment("ReadExecute", "p.1.bin");
+        let file = |kind, name: &str| {
+            let path = work.join(name);
+            fs::write(&path, &text).unwrap();
+            CarriedFile {
+                program: "p",
+                kind,
+                file: name.to_string(),
+                path,
+            }
+        };
+        let mut files = vec![
+            file(CarriedKind::Linked, "p"),
+            file(CarriedKind::Segment, "p.0.bin"),
+            file(CarriedKind::Segment, "p.1.bin"),
+        ];
+        assert_eq!(code_in(&files), Ok(vec![]));
+        files.push(file(CarriedKind::Description, "p.rs"));
+        assert_eq!(code_in(&files), Ok(vec!["p.1.bin".to_string()]));
+        fs::remove_dir_all(&work).unwrap();
     }
 
     #[test]

@@ -19,6 +19,15 @@ vnbf-sign.workspace = true
 vnbf-verify.workspace = true
 intuence-crypto.workspace = true
 intuence-version.workspace = true
+# The Loader Service's own planner and limits: the build asks them whether the service will take a
+# program, and writes the block in the form that the service reads (TASKS item 247).
+intuence-loader-outcome = { path = "../../runtime/program/outcome" }
+intuence-loader-plan = { path = "../../runtime/program/plan" }
+
+# The kernel's way of filling the pages of a program that it carries, to hold the service's against.
+[dev-dependencies]
+framekernel = { path = "../../framekernel" }
+intuence-syscalls = { path = "../../framekernel/syscalls" }
 
 [lints]
 workspace = true

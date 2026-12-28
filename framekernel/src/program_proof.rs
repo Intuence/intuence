@@ -206,6 +206,7 @@ fn launch(creator: &Process, mode: &[u8], cpu: CpuIndex, tsc_hz: u64) -> Option<
         directory: None,
         display: None,
         keyboard: None,
+        image: None,
         args: &[mode],
         env: &[],
     };

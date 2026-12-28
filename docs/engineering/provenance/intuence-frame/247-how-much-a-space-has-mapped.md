@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged.
 - **Code review:** the coordinating session (an AI session) read the plan and every commit; no independent review yet. No person has reviewed it.
 - **Licensing status:** unchanged, new code.
-- **Test evidence:** no host test of its own; the check "program from its file" uses it in every boot: not run yet.
+- **Test evidence:** no host test of its own; the check "program from its file" uses it in every boot. It passed on 2026-12-28 in QEMU on a Mac, with an emulated processor.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 
@@ -20,4 +20,4 @@ The number of page tables is there for the boot's line. It is held by no check: 
 
 The function only reads two lengths under the space's lock. It holds no `unsafe` code and can't stop the kernel.
 
-**What ran:** not run yet.
+**What ran** on 2026-12-28, 02:24Z to 02:57Z, in QEMU on a Mac with an emulated processor: the check, in each start that had a program. The program has 41 pages in 5 mappings, and took 13 page tables of the 32. No planted fault was aimed at this function.

@@ -36,3 +36,5 @@ The service is built for one program. The crate takes that program's file and sa
 - **Fuzzing:** 240,582 executions in 60 s, from the 8 seeds, on an Apple processor.
 
 **Not shown by it:** a program that a real build made, any kernel and any boot.
+
+**Shown on 2026-12-28,** on a Mac: the crate's 29 tests passed, and one more planted fault was caught. The planner takes the medium's program as the build makes it, with 4 parts, 32 pages of stack and 1 page to copy. It needs at most 26 page tables and 22 units for unmapping. In QEMU, with an emulated processor, the program had 13 page tables, and the mappings that the plan says.

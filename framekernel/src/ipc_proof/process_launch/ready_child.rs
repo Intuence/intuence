@@ -27,9 +27,15 @@
 //! - **Too late:** the kernel has stopped waiting, and then a start comes to its last step. The program's own
 //!   calls don't get that far any more, since they ask for the right first, so the kernel makes this one
 //!   for the launcher. It is undone in full. Then the launcher makes both calls itself.
+//! - **Held by its own child:** a launcher sends a handle to itself to an end that its child gets, makes the
+//!   child ready and ends. Nobody reads the message. So the child holds its launcher, the launcher the place,
+//!   and the place the child, and none of them goes by itself. The kernel ends its wait and gives the child
+//!   up, and all of it is back ([`held_by_its_child`]).
 //!
 //! **What this doesn't show.** That the kernel's reference alone keeps a ready child once its launcher is
-//! gone: the proof has a reference of its own, to look at the child. No loan that succeeds is made here
+//! gone: the proof has a reference of its own, to look at the child. And from "ready" on the child's own
+//! table has a handle to the child (`Attempt::fill` in `launch::by_a_program`), so it would stand without the
+//! kernel's reference, too, and no boot can show that one by itself. No loan that succeeds is made here
 //! either: the first program that gets one brings that. And the child only ends, so no program has tried to
 //! write to its record here.
 #![forbid(unsafe_code)]
@@ -49,12 +55,12 @@ use super::super::memory_objects::{
     OBJECT_1, PLENTY, READ, READ_WRITE, create_object, limits, map_object, out, protect_mapping,
 };
 use super::super::ready::{kernel_channel, tell};
-use super::super::{CODE, Script, close, h, slot_addr, wait};
+use super::super::{CODE, LIST, Script, close, copy_handle, h, send, slot_addr, wait};
 use super::{
     A, ASKED_LIMITS, ASKED_NARROW, CHILD_STACK, CORE, Filled, GIVEN, GIVEN_X, GIVEN_Y, GO, Guarded,
-    INTO_CHILD, MAPPED, O, O_2, OTHER_X, OTHER_Y, SECOND, X, aim, changes, costs, each_its_own,
-    has_page, is_its_creators, no_changes, not_set_up, offer, outfit, pinned, process_create,
-    process_start, reached, record_right, until_told, verdict,
+    INTO_CHILD, ITSELF, MAPPED, O, O_2, OTHER_X, OTHER_Y, SECOND, X, aim, changes, costs,
+    each_its_own, has_page, is_its_creators, no_changes, not_set_up, offer, outfit, pinned,
+    process_create, process_start, reached, record_right, until_told, verdict,
 };
 use crate::console::Console;
 use crate::cpu::{CpuIndex, without_interrupts};
@@ -537,6 +543,31 @@ fn too_late(com1: &mut Console, launcher: Launcher, tsc_hz: u64) -> Option<TooLa
     })
 }
 
+/// Whether all is back of a launcher whose own child held on to it: the child gets the end of a channel in
+/// whose queue lies a handle to the launcher. The launcher makes its child ready and has ended before the
+/// kernel ends its wait and gives the child up.
+///
+/// The launcher's purse says that nothing of the child is paid for any more. That the launcher, the place, the
+/// channel and the message have gone as well is for the proof's last line, which compares the heap and the
+/// frames. The holder of the launcher ends the kernel's wait once more when it goes ([`Guarded`]). So without
+/// the call here only the purse shows it, and the last line shows it only without both.
+fn held_by_its_child(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> Option<bool> {
+    let sends_itself = |s: &mut Script| {
+        s.call(copy_handle(slot_addr(ITSELF), LIST));
+        s.call(send("", h(OTHER_X), 1, OK));
+    };
+    let makes_it_ready = |s: &mut Script| {
+        s.call(process_start(h(A), OK));
+        s.call(close("", h(A), OK));
+    };
+    let launcher = Launcher::new(com1, sends_itself, makes_it_ready, bsp, tsc_hz)?;
+    let over = launcher.tell() && launcher.gone(tsc_hz) && launcher.right() == (true, true);
+    let ready = ready_child::wait_over(&launcher.place);
+    let given_up = ready.map(ReadyChild::give_up).is_some();
+    let repaid = launcher.repaid(com1, tsc_hz);
+    Some(over && given_up && repaid)
+}
+
 /// Prints what each part found and returns whether all of it is right.
 pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     let Some(comes_late) = late_launcher(com1, bsp, tsc_hz) else {
@@ -601,6 +632,15 @@ pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         "intuence-kernel: launch: once the kernel had stopped waiting, a start was undone at its last step (access_denied): {undone}; and the program could neither make nor start a child any more (access_denied), and the one that it had made was still its own: {denied}{}",
         verdict(undone && denied)
     );
+
+    let Some(back) = held_by_its_child(com1, bsp, tsc_hz) else {
+        return not_set_up(com1, "launcher that its own child holds");
+    };
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: launch: a creator that had ended was held by its own ready child, through a message that nobody had read, and once the kernel had ended its wait and given the child up, its money was back: {back}{}",
+        verdict(back)
+    );
     let right = narrow && lost && other && apart && closed && reused;
-    right && rests && ran && given && undone && denied
+    right && rests && ran && given && undone && denied && back
 }

@@ -491,7 +491,7 @@ The shell asks the Loader Service (through the SDK) to launch an app. The Loader
 
 **Step 5, since 2026-12-23** (ADR-0005 K4 (6); owner items 440 and 615): RELRO is never writable in the child. The Loader Service writes those pages through a mapping of its own, takes that mapping away, and maps them read-only in the child.
 
-*(A dated note, [DATE], TASKS item 247; decided by the Founder session, owner items 440 and 615: the order changes, and the rule doesn't.)* The Loader Service maps new memory into the child first, each part with its final access, and RELRO read-only from the beginning. The place of the lowest part decides the program's address, and the relocations need that address. Then the service fills each part through a mapping of its own, and takes that mapping and its handle to the memory away before the start. The kernel refuses a start while either is left (ADR-0005 K4 (6)).
+*(A dated note, 2026-12-28, TASKS item 247; decided by the Founder session, owner items 440 and 615: the order changes, and the rule doesn't.)* The Loader Service maps new memory into the child first, each part with its final access, and RELRO read-only from the beginning. The place of the lowest part decides the program's address, and the relocations need that address. Then the service fills each part through a mapping of its own, and takes that mapping and its handle to the memory away before the start. The kernel refuses a start while either is left (ADR-0005 K4 (6)).
 
 Startup cost is mapping only: no extraction, no decompression and no copying, because installed images are uncompressed and 4 KiB aligned.
 

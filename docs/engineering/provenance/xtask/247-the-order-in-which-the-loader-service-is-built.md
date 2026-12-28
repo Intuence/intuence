@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged.
 - **Code review:** the coordinating session (an AI session) read the plan and every commit; no independent review yet. No person has reviewed it.
 - **Licensing status:** unchanged.
-- **Test evidence:** 14 new host tests, all of xtask's host tests, the gates and the boots: not run yet.
+- **Test evidence:** 2026-12-28, on a Mac: all of xtask's 1,551 host tests passed, and seven planted faults were caught there. The gate that builds everything twice passed, and refused its two faults. `boot-test` passed its 25 scenarios in QEMU, with an emulated processor, and refused two more faults. `cargo xtask check` as a whole has not run.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 
@@ -35,4 +35,15 @@ A boot has to say its lines in their order, so the failing line is asked for whe
 
 **Five boots end before the check:** a file that is too large, and four that the boot loader refuses. They show the loader's reason and "0 in the table". They don't show the check's own words. That it fails on an empty table for every reason is a host test of the kernel's.
 
-**What ran:** not run yet.
+**The gate on unsafe code has two lists of the kernel's crates** (`src/unsafety.rs`): `KERNEL_LEAVES`, the libraries that the kernel links and that hold no `unsafe`, and `LAYERS`, which crate may link which. This item's kernel links `intuence-loader-outcome`, so both have it now. Whoever lets the kernel link a new crate adds it to both, before that crate's first turn. Otherwise the gate refuses the kernel.
+
+**Which segments that gate looks for.** At first it passed over each segment of the medium's program that was shorter than a page, since so few bytes can stand in a kernel by chance. The program's code was shorter than a page then, so the gate refused the build. Now it looks for each segment of 1,024 bytes or more that isn't zeros alone, and refuses a program whose code is shorter than that. The limit is this gate's own choice.
+
+**What ran** on 2026-12-28, on a Mac with Rust 1.100.1:
+
+- **The host tests:** xtask's 1,551 passed. Three more run only when they are asked for. Seven planted faults were each caught by the tests that name them.
+- **The gate that builds everything twice** passed, in 73 s with nothing beside it. It refused a kernel in which the program's digest stands twice, and one that carries the medium's program.
+- **The boots,** in QEMU with an emulated processor: `boot-test` passed its 25 scenarios. It refused a program with one mapping too many, and a boot in which another check fails behind this one. The build refused an alpha's kernel with the service in it.
+- **Size:** the ordinary kernel grows by 18 pages in memory, from 767 to 785.
+
+`cargo xtask check` as a whole, `package-test`, `boot-alpha`, `boot-random` and `boot-matrix` haven't run with this item yet.

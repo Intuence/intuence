@@ -31,3 +31,5 @@ The Loader Service starts one program and has no channel to the kernel. It ends 
 - Four faults, each planted alone, each turned the test red that was named for it beforehand: a handle too many in the program's limits, a mapping too many in the service's, one number for two refusals, and an unused bit of a number that isn't looked at.
 
 **Not shown by it:** that the kernel and the service use these figures. No kernel was built.
+
+**Shown on 2026-12-28,** in QEMU on a Mac with an emulated processor: the kernel compares each of these limits before the service and its program run. It refused a service that may hold one handle more, one that may hold the keyboard, and a program with another limit for mappings. The numbers came through as words in each way of ending that was planted.

@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged.
 - **Code review:** the coordinating session (an AI session) read the plan and every commit; no independent review yet. No person has reviewed it.
 - **Licensing status:** MIT OR Apache-2.0 (the workspace's `license`), new code.
-- **Test evidence:** 9 new host tests, 8 in `src/first_file.rs` and 1 in `src/cit.rs`: not run yet. The check "program from its file" in every boot: not run yet. The proof "sealed image" in every start of `boot-test`, and its control, a medium whose program has one page of code: not run yet.
+- **Test evidence:** 2026-12-28, on a Mac. 9 new host tests, 8 in `src/first_file.rs` and 1 in `src/cit.rs`, passed with the crate's 981, and six planted faults were caught there. In QEMU, with an emulated processor, the check "program from its file" passed on 1, 2 and 4 processors, `boot-test` passed its 25 scenarios, and five more planted faults were caught. The build caught another. The proof "sealed image" passed, and refused its control, a medium whose program has one page of code.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 
@@ -38,6 +38,15 @@
 
 **A service or a program that isn't done in time** makes the check fail, and isn't ended. The kernel has no way yet to end a running process from outside. So it runs on until it ends by itself, and it holds no more than its limits. The place for a program is closed then, so a service that is late makes nothing ready any more.
 
-**What is not shown.** The bound of ten seconds for each wait is not measured. No boot shows a list of programs that the kernel refuses whole: a host test holds the words.
+**What is not shown.** The bound of ten seconds for each wait comes from no measurement on a real computer. No boot shows a list of programs that the kernel refuses whole: a host test holds the words. One planted fault isn't shown by a boot: a service that may hold one handle more, in a kernel that doesn't compare that limit. The boot passes, since the service never asks for that handle. The same service in the kernel as it is was refused.
 
-**What ran:** not run yet.
+**What ran** on 2026-12-28, with Rust 1.100.1. The starts were in QEMU on a Mac with an emulated processor, 02:24Z to 02:57Z.
+
+- **The host tests:** the crate's 981 passed, and six planted faults were caught by the tests that name them.
+- **The starts:** on 2, 1 and 4 processors the check had its seven lines and passed. 88 of 89 proofs passed. The one that failed, "speculation controls", reports what the emulated processor lacks, and does so without this item too.
+- **`boot-test`:** 25 of 25 scenarios.
+- **How long the service took:** 17,684 µs at the most, in 24 runs of 12 starts. The bound of ten seconds is 565 times that.
+- **What the check adds to a start:** 0.30 s. The middle one of five starts took 31.50 s without it and 31.80 s with it.
+- **Memory with 138 MiB:** the least free memory while the service ran was 107,656 KiB, 464 KiB less than before it and 1,160 KiB more than 104 MiB. What is left to pay for processes went from 42,896 to 30,807 KiB. That is 12,089 KiB, and 12,427 had been the forecast's highest. `boot-little-memory` passed.
+- **Too little of each thing,** in a kernel made for that trial: no mapping, one mapping, one unit for unmapping, two of them, 32 pages of memory, one handle less, and one byte less for a program. Each time the service named the step and the kernel's answer, no program was left and the money was back.
+- **Six planted faults in the kernel's part,** each caught by its own line: the kernel looks after the start and not before it; the service may hold one handle more; the service may hold the keyboard; nobody waits for the service; another check fails behind this one; the alpha's kernel carries the service.

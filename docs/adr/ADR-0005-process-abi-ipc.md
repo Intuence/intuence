@@ -500,7 +500,7 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
   - **The comparison never allows a reference more than it can name.**
   - **A limit.** From "ready" on nobody can change the program. Whether the launcher put it together as its file says, the kernel doesn't know: it reads no
     program file (VNBF §8.2). What is held is what the program may do.
-- **K4 (6), the order of the launcher's steps** *(a dated note, [DATE], TASKS item 247; decided by the Founder session, owner
+- **K4 (6), the order of the launcher's steps** *(a dated note, 2026-12-28, TASKS item 247; decided by the Founder session, owner
   items 440 and 615)*. K4 (6) names one order: fill the object, unmap it, map it into the child. A launcher may also map it into
   the child first, with its final access, and fill it after that. The kernel asks for the state at the start and not for the
   order: no mapping and no handle but the child's.

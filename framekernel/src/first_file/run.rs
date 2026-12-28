@@ -193,13 +193,13 @@ fn both_runs(
         .iter()
         .zip(&places)
         .all(|(now, before)| now != before);
-    let given_up = bench.is_given_up(second.child);
+    let (given_up, giving) = bench.is_given_up(second.child);
     let right = same && elsewhere && given_up;
     say(
         com1,
         right,
         format_args!(
-            "a second run took {} us: the program has the same mappings {same}, its entry, its stack and its start record are at other places {elsewhere}, and it was given up before anything ran in it {given_up}",
+            "a second run took {} us: the program has the same mappings {same}, its entry, its stack and its start record are at other places {elsewhere}, and it was given up before anything ran in it {given_up}; giving this one up took {giving} us",
             second.took
         ),
     );
@@ -427,12 +427,21 @@ impl Bench {
         right
     }
 
-    /// Gives `child` up. Whether it has gone in time, and nothing had ever run in it.
-    fn is_given_up(&self, child: ReadyChild) -> bool {
+    /// Gives `child` up. Whether it has gone in time, and nothing had ever run in it, and how long the call
+    /// took in microseconds.
+    ///
+    /// The boot flow makes the call with the interrupts off, and its work grows with what the child has: its
+    /// handles, its mappings, its pages and its page tables. The figure is what this one child took. It says
+    /// nothing of a larger one, and it sets no limit. What is left of the process itself goes later, with
+    /// `program`.
+    fn is_given_up(&self, child: ReadyChild) -> (bool, u64) {
         let program = child.process().clone();
+        let start = rdtsc();
         child.give_up();
+        let took = rdtsc().wrapping_sub(start) / (self.tsc_hz / 1_000_000).max(1);
         self.wait_for(&program);
-        program.termination().raised() && program.ending().is_none()
+        let gone = program.termination().raised() && program.ending().is_none();
+        (gone, took)
     }
 }
 

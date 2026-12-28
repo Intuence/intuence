@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged.
 - **Code review:** the coordinating session (an AI session) read the plan and every commit; no independent review yet. No person has reviewed it.
 - **Licensing status:** unchanged, new code.
-- **Test evidence:** 9 host tests: not run yet.
+- **Test evidence:** 2026-12-28, on a Mac: the 9 new host tests passed with the crate's others, 168 in all, and 11 planted faults were caught.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 
@@ -27,4 +27,10 @@ The module `loader` is what the build does between the packed image and the serv
 
 **One test holds two makers of pages against each other.** From one linker output it takes each page as the service fills it and as the kernel fills it for a program that it carries (`framekernel::program::fill_page`), at three pairs of addresses. Both have to be the same bytes. That test is why this crate's tests use the kernel's library.
 
-**What ran:** not run yet.
+**What ran** on 2026-12-28, on a Mac with Rust 1.100.1:
+
+- **The host tests:** 168 passed. The 11 planted faults were each caught by the tests that name them.
+- **The build's own use of the module,** for the ordinary kernel: `plan` took the medium's program, with 4 parts and 1 page to copy, and `write_into` wrote the block.
+- **`check_kernel`,** in the gate that builds everything twice: it passed, and refused a kernel in which the digest stands twice.
+- **`check_no_service`:** it refused an alpha's kernel that had been given the service.
+- **`mapped`:** its words were the kernel's own line in each start in QEMU that had a program. With one mapping too many in the program, `boot-test` failed on that line.

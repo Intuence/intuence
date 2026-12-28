@@ -14,7 +14,7 @@
 
 ## Narrative
 
-**Two libraries.** The Loader Service will link both, so `cargo xtask check` treats them as it treats `intuence-keys`: their tests on the host, Clippy for the host and for both freestanding targets, and the no-panic check on each library's own object file. That check doesn't see a generic function, which stands in no object of the library. The planner has two, `Plan::draw_image` and `Plan::draw_stack`. The first commit's own turn looked at them through a small caller that is not committed, and found no call that could panic.
+**Two libraries.** The Loader Service links both, so `cargo xtask check` treats them as it treats `intuence-keys`: their tests on the host, Clippy for the host and for both freestanding targets, and the no-panic check on each library's own object file. That check doesn't see a generic function, which stands in no object of the library. The planner has two, `Plan::draw_image` and `Plan::draw_stack`. The first commit's own turn looked at them through a small caller that is not committed, and found no call that could panic.
 
 **One fuzz target.** `loader_plan` takes up to 64 KiB. It joins the job `fuzz` in CI by one line, and xtask's own tests hold that job's list against `src/fuzz.rs`.
 

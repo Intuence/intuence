@@ -1402,15 +1402,17 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The program on the boot medium is a new one,** `file-program`. It looks at itself in nine ways, its own code over the edge of a page among them, and ends with a number that says what was right.
     - **The kernel ends the service's wait at one point.** No return stands between the opening of the place for a program and that point (`run_service` in `framekernel/src/first_file/run.rs`).
     - **Measured in QEMU on a Mac with an emulated processor, 2026-12-28.** No physical computer has run any of this (§74), and no person has reviewed it.
-      - `boot-test` passed its 25 scenarios. The check passed on 1, 2 and 4 processors, and 14 of 15 planted faults were caught in a start. The one that a start can't show is named in the kernel's entry.
-      - The longest of 24 runs of the service took 17,684 µs. The bound is ten seconds.
-      - The check adds 0.30 s to a start.
-      - With 138 MiB of memory 107,656 KiB were free at the least, 1,160 KiB more than 104 MiB.
+      - `boot-test` passed its 25 scenarios. The check passed on 1, 2 and 4 processors, and 16 of 17 planted faults were caught in a start. The one that a start can't show is named in the kernel's entry.
+      - The longest of 24 runs of the service took 17,625 µs. The bound is ten seconds.
+      - The check adds 0.70 s to a start.
+      - With 138 MiB of memory 107,624 KiB were free at the least, 1,128 KiB more than 104 MiB.
+      - Giving a program up before it has run took 83 µs in the middle of 11 starts and 89 µs at the most. That is this one program on an emulated processor, and no bound.
+    - **A creator that its own child holds** is a new part of the launch proof (ADR-0013). The child gets a channel in whose queue lies a handle to its creator, and the creator has ended when the kernel gives the child up. Two planted faults leave the end of the kernel's wait out, and both were caught. The kernel's entry names them.
     - **The service's budget for unmapping** is 48 units at once and 1 a second (`THREAT_MODEL_SYSCALLS.md`, row M8).
     - **What stays unpaid:** the place for a program, at most one for each run of the service, so two in a start. None is left when the heap is compared.
     - **The gate's two tables:** whoever lets the kernel link a new crate adds it to `KERNEL_LEAVES` and to `LAYERS` in `developer-tools/xtask/src/unsafety.rs`, before that crate's first turn.
     - **The alpha's kernel doesn't carry the service** until its package has a program file (TASKS item 275). There the check says that it had nothing to test.
-    - **Still open:** a part of the launch proof in which a child's channel leads back to its creator, with a control that leaves the end of the wait out; and the time and the stack that the end of a creator takes.
+    - **Still open:** how much of the kernel's stack it takes to give a program up. The boot flow can measure a stack only before any thread exists.
 
 248. **A6: the first signed `.program` and its boot proof (exit test M6-2). Numbered by the coordinating session on 2026-12-03; after TASKS item 247.**
     - **What:** the program runs in ring 3. A bad signature, a changed page and an unlisted root are each refused, each planted and each seen by the proof. The signing key is a development key, and the proof's lines say so.

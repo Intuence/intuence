@@ -24,7 +24,7 @@ The service is built for one program. The crate takes that program's file and sa
 - **Page tables,** wherever the pieces come to lie. Places that were drawn and dropped aren't counted, and the head of `src/tables.rs` says why and how rare they are.
 - **Units for unmapping,** with the dropped places. A program above the service's 48 is refused, and the refusal has the sum and its largest item.
 
-**What it doesn't check.** It refuses an import whose place isn't inside `system.core`'s page. That the named export starts at that place is for the build tool to check. That a page is filled as the kernel fills one of its carried programs is not shown here either. That comparison needs a crate that may link both, and comes with the build tool's part.
+**What it doesn't check.** It refuses an import whose place isn't inside `system.core`'s page. That the named export starts at that place is for the build tool to check. That a page is filled as the kernel fills one of its carried programs is not shown here either. That comparison needs a crate that may link both, so it is a test of `vnbf-pack`, and that crate's entry has it.
 
 **On 2026-12-26,** while this part was being written, a search that was started with a wrong place ran outside this part's own folders until it was stopped. It showed names of compiled files, and nothing of a file that is closed to this part's author. The rest of its output was never opened.
 

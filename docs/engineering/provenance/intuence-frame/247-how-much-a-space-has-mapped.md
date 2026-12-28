@@ -20,4 +20,4 @@ The number of page tables is there for the boot's line. It is held by no check: 
 
 The function only reads two lengths under the space's lock. It holds no `unsafe` code and can't stop the kernel.
 
-**What ran** on 2026-12-28, 02:24Z to 02:57Z, in QEMU on a Mac with an emulated processor: the check, in each start that had a program. The program has 41 pages in 5 mappings, and took 13 page tables of the 32. No planted fault was aimed at this function.
+**What ran** on 2026-12-28, 03:42Z to 04:16Z, in QEMU on a Mac with an emulated processor: the check, in each start that had a program. The program has 41 pages in 5 mappings, and took 13 page tables of the 32. No planted fault was aimed at this function.

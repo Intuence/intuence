@@ -22,7 +22,7 @@ The Loader Service maps a program's parts, and nobody can see from outside wheth
 
 **What ran** on 2026-12-28, with Rust 1.100.1:
 
-- **The build,** 02:17Z to 02:20Z: Clippy on the program's target, and the plan that the build makes for its file. The file before signing has 43,040 bytes.
-- **The starts,** 02:24Z to 02:57Z, in QEMU on a Mac with an emulated processor, on 1, 2 and 4 processors: the program ended with its own number each time.
+- **The build,** 03:33Z to 03:36Z: Clippy on the program's target, and the plan that the build makes for its file. The file before signing has 43,040 bytes.
+- **The starts,** 03:42Z to 04:16Z, in QEMU on a Mac with an emulated processor, on 1, 2 and 4 processors: the program ended with its own number each time.
 - **Two planted faults:** with one step of the chain changed the program ended with the number that names its code, and the check failed. With a write to a constant the kernel stopped the program with a page fault, and the check failed.
 - **The control:** the program as it was before the chain has one page of code. The start with it ended with "sealed image failed".

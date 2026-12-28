@@ -1,7 +1,7 @@
 # TASKS item 247: the order in which the build makes the Loader Service and its program, and what a boot has to say of them
 
-- **Files:** `src/ring3/loader.rs`, new; `src/ring3.rs`, `src/first_program.rs`, `src/reproducible.rs`, `src/image_inputs.rs`, `src/corestubs.rs`, `src/corestubs/tests.rs`, `src/host_tools.rs`, `src/unsafety.rs` and `src/listed_names.rs`; `src/boot_scenarios.rs`, `src/alpha.rs`, `src/late_ap.rs` and `src/bench.rs`; `src/main.rs`: the lines that call these.
-- **Authoring agent or contributor:** a Claude Code session (Claude Opus 5.6), 2026-12-26 and 2026-12-27.
+- **Files:** `src/ring3/loader.rs`, new; `src/ring3.rs`, `src/first_program.rs`, `src/reproducible.rs`, `src/image_inputs.rs`, `src/corestubs.rs`, `src/corestubs/tests.rs`, `src/host_tools.rs`, `src/unsafety.rs` and `src/listed_names.rs`; `src/boot_scenarios.rs`, `src/alpha.rs`, `src/late_ap.rs` and `src/bench.rs`; `src/main.rs`: the lines that call these; the tables `src/kernel_stops.tsv`, `src/kernel_stops_sites.tsv` and `src/kernel_stops_digests.tsv`.
+- **Authoring agent or contributor:** a Claude Code session (Claude Opus 5.6), 2026-12-26 to 2026-12-28.
 - **Applicable specifications:** `docs/spec/VNBF.md` §8.3.
 - **Architecture decision:** ADR-0005 Amendment 13, K1 with its notes; ADR-0013, the row "Program from its file". For the gates none new: each new image joins the lists that the others stand on.
 - **Source dependencies:** unchanged.
@@ -39,11 +39,15 @@ A boot has to say its lines in their order, so the failing line is asked for whe
 
 **Which segments that gate looks for.** At first it passed over each segment of the medium's program that was shorter than a page, since so few bytes can stand in a kernel by chance. The program's code was shorter than a page then, so the gate refused the build. Now it looks for each segment of 1,024 bytes or more that isn't zeros alone, and refuses a program whose code is shorter than that. The limit is this gate's own choice.
 
+**The kernel stops' tables** follow the kernel. They get the rows of what this item adds, and the names and digests of the functions whose code changed with it.
+
 **What ran** on 2026-12-28, on a Mac with Rust 1.100.1:
 
 - **The host tests:** xtask's 1,551 passed. Three more run only when they are asked for. Seven planted faults were each caught by the tests that name them.
 - **The gate that builds everything twice** passed, in 73 s with nothing beside it. It refused a kernel in which the program's digest stands twice, and one that carries the medium's program.
 - **The boots,** in QEMU with an emulated processor: `boot-test` passed its 25 scenarios. It refused a program with one mapping too many, and a boot in which another check fails behind this one. The build refused an alpha's kernel with the service in it.
-- **Size:** the ordinary kernel grows by 18 pages in memory, from 767 to 785.
+- **Size:** the ordinary kernel grows by 19 pages in memory, from 767 to 786.
+
+The host tests and the gate that builds everything twice ran before the kernel got its last two additions: the launch proof's new part, and the time of giving a program up. The boots and the size are of the kernel with both.
 
 `cargo xtask check` as a whole, `package-test`, `boot-alpha`, `boot-random` and `boot-matrix` haven't run with this item yet.

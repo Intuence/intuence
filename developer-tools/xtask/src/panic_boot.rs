@@ -29,7 +29,9 @@
 //!   which waits for it, must not reset it, and must say nothing more.
 //!
 //! With three to five processors, the display's way back from a processor that answers nothing, and from a
-//! space that is being changed, comes before (`ipc_proof::display::unreached`). `boot-matrix` runs all seven.
+//! space that is being changed, comes before (`ipc_proof::display::unreached`). After it a child isn't started
+//! while a processor may still write its memory (`ipc_proof::process_launch::unconfirmed`; TASKS item 246).
+//! `boot-matrix` runs all seven.
 //!
 //! **The alpha's kernel** ([`boot_alpha`]; TASKS item 255) is built once more with this flag too, and booted by
 //! `boot-alpha` as two of these cases, with four processors and with two. Its screen shows a page and not the
@@ -81,6 +83,10 @@ pub(crate) const FILES: &[(&str, &str)] = &[
     (
         "framekernel/src/ipc_proof/display.rs",
         "the declaration of its part on the display's way back",
+    ),
+    (
+        "framekernel/src/ipc_proof/process_launch.rs",
+        "the declaration of its part on a start after an unmap that a processor never confirmed",
     ),
     (
         "developer-tools/xtask/src/toolchain.rs",
@@ -415,6 +421,15 @@ fn markers(cpus: u32) -> Vec<String> {
                 "{LINE}: unreached: taken from a holder that drew: true, while its address space was being changed: nobody had the screen: true, and another process was refused it: true; once that change had ended, the console had it: true; its next write faulted and it ended: true"
             ),
         ]);
+        let started = "while CPU 2 there answered nothing: true; a start of the child was refused: true, and once that processor had left: true; with a new stack and every processor's answer it was started and ran: true";
+        lines.extend([
+            format!(
+                "{LINE}: unconfirmed: a launcher unmapped its child's stack from its own space, {started}"
+            ),
+            format!(
+                "{LINE}: unconfirmed: the kernel took back a launcher's own mapping of its child's stack, whose address it could not tell, {started}"
+            ),
+        ]);
     }
     lines.extend(first_line(cpus));
     // What it says is judged once the boot is over ([`check_text`]).
@@ -523,7 +538,7 @@ mod tests {
     /// A boot's output, as the kernel prints it on a machine of `cpus`.
     fn passing(cpus: u32) -> String {
         let way_back: String = if (3..=5).contains(&cpus) {
-            markers(cpus)[..9]
+            markers(cpus)[..11]
                 .iter()
                 .map(|line| {
                     let begins = if line.starts_with(LINE) {

@@ -179,9 +179,13 @@ pub mod rights {
     /// amendment A1). `MAP`, `EXECUTE`, `SIGNAL` and `MANAGE` do not apply.
     pub const CHANNEL: u32 = READ | WRITE | DUPLICATE | TRANSFER | WAIT;
     /// The rights of a process's handle to itself (amendment C6). Changing another process's
-    /// address space needs `WRITE`; `MANAGE` is for termination and thread control. `MAP`,
-    /// `EXECUTE` and `SIGNAL` do not apply.
+    /// address space needs `WRITE`, and is possible only until that process starts (amendment K4);
+    /// `MANAGE` is for starting, termination and thread control. `MAP`, `EXECUTE` and `SIGNAL` do not
+    /// apply.
     pub const PROCESS: u32 = READ | WRITE | MANAGE | WAIT | DUPLICATE | TRANSFER;
+    /// The rights of the handle `process_create` returns (amendment K2): neither duplicated nor sent. A
+    /// `process_start` that returned `OK` takes `WRITE` and `MANAGE` from it (amendment K4).
+    pub const CHILD_PROCESS: u32 = WRITE | MANAGE | WAIT;
     /// The rights of a thread's handle to itself (amendment C6).
     pub const THREAD: u32 = WAIT | MANAGE | DUPLICATE | TRANSFER;
     /// The rights of a new memory object (amendment C6): never `EXECUTE`, since an anonymous
@@ -290,6 +294,11 @@ pub mod syscall {
     pub const DISPLAY_INFO: u64 = 20;
     /// `keyboard_read(keyboard, events, capacity, out_sizes)`: key events (ADR-0022 I1).
     pub const KEYBOARD_READ: u64 = 21;
+    /// `process_create(limits, out_process, out_core)`: a [`super::process_limits`] (amendment K2).
+    pub const PROCESS_CREATE: u64 = 22;
+    /// `process_start(process, request, handles, handle_count, grants, grant_count)`: a
+    /// [`super::start_request`], and a [`super::start_grant`] for each handle (amendment K3).
+    pub const PROCESS_START: u64 = 23;
 }
 
 /// Bytes in a page: memory objects, mappings, offsets and fixed addresses are whole pages of
@@ -361,6 +370,91 @@ pub mod map_request {
     pub const LENGTH_AT: usize = 24;
     /// Byte offset of `address`.
     pub const ADDRESS_AT: usize = 32;
+}
+
+/// The structure `process_create` reads (amendments K2, G5 and G6), which begins with its own
+/// `u32 size` (P4): the most that the new process may hold of each kind.
+///
+/// ```text
+/// 0  u32 size                64
+/// 4  u32 handles             entries in its handle table
+/// 8  u64 message_bytes       kernel heap held by messages it has sent and nobody has read
+/// 16 u64 committed_bytes     bytes of its memory objects
+/// 24 u32 channels
+/// 28 u32 events
+/// 32 u32 ports
+/// 36 u32 bindings
+/// 40 u32 bindings_per_port   armed at once on any one of its ports
+/// 44 u32 mappings            in its address space
+/// 48 u32 change_burst        units for memory_unmap and memory_protect that it can spend at once
+/// 52 u32 changes_per_second  units regained: at most 1,000,000,000, at least 1 unless the burst is 0
+/// 56 u32 threads             at least 1
+/// 60 u32                     zero
+/// ```
+pub mod process_limits {
+    /// Bytes of this version of the structure.
+    pub const SIZE: u32 = 64;
+    /// Byte offset of `size`.
+    pub const SIZE_AT: usize = 0;
+    /// Byte offset of `handles`.
+    pub const HANDLES_AT: usize = 4;
+    /// Byte offset of `message_bytes`.
+    pub const MESSAGE_BYTES_AT: usize = 8;
+    /// Byte offset of `committed_bytes`.
+    pub const COMMITTED_BYTES_AT: usize = 16;
+    /// Byte offset of `channels`.
+    pub const CHANNELS_AT: usize = 24;
+    /// Byte offset of `events`.
+    pub const EVENTS_AT: usize = 28;
+    /// Byte offset of `ports`.
+    pub const PORTS_AT: usize = 32;
+    /// Byte offset of `bindings`.
+    pub const BINDINGS_AT: usize = 36;
+    /// Byte offset of `bindings_per_port`.
+    pub const BINDINGS_PER_PORT_AT: usize = 40;
+    /// Byte offset of `mappings`.
+    pub const MAPPINGS_AT: usize = 44;
+    /// Byte offset of `change_burst`.
+    pub const CHANGE_BURST_AT: usize = 48;
+    /// Byte offset of `changes_per_second`.
+    pub const CHANGES_PER_SECOND_AT: usize = 52;
+    /// Byte offset of `threads`.
+    pub const THREADS_AT: usize = 56;
+}
+
+/// The structure `process_start` reads (amendment K3; P6), which begins with its own `u32 size` (P4).
+///
+/// ```text
+/// 0  u32 size            32
+/// 4  u32                 zero
+/// 8  u64 entry           the first instruction, in the user half
+/// 16 u64 stack           the stack pointer, in the user half, a multiple of 16
+/// 24 u64 thread_pointer  0: this version sets no other
+/// ```
+pub mod start_request {
+    /// Bytes of this version of the structure.
+    pub const SIZE: u32 = 32;
+    /// Byte offset of `size`.
+    pub const SIZE_AT: usize = 0;
+    /// Byte offset of `entry`.
+    pub const ENTRY_AT: usize = 8;
+    /// Byte offset of `stack`.
+    pub const STACK_AT: usize = 16;
+    /// Byte offset of `thread_pointer`.
+    pub const THREAD_POINTER_AT: usize = 24;
+}
+
+/// What `process_start` reads for each handle it is given (amendments C5 and K3): 4 bytes. It is an
+/// element of a list, so it never grows.
+///
+/// ```text
+/// 0  u32 role   a [`start::role`]
+/// ```
+pub mod start_grant {
+    /// Bytes of one grant.
+    pub const SIZE: usize = 4;
+    /// Byte offset of `role`.
+    pub const ROLE_AT: usize = 0;
 }
 
 /// The structure `display_info` writes (Amendment 12; ADR-0021 G3), which begins with its own
@@ -984,6 +1078,9 @@ mod tests {
             syscall::PORT_CANCEL,
             syscall::CLOCK_READ,
             syscall::DISPLAY_INFO,
+            syscall::KEYBOARD_READ,
+            syscall::PROCESS_CREATE,
+            syscall::PROCESS_START,
         ];
         let mut sorted = n.to_vec();
         sorted.sort_unstable();
@@ -1053,6 +1150,58 @@ mod tests {
         );
         assert_eq!(rights::PROCESS & !rights::ALL, 0);
         assert_eq!(rights::THREAD & !rights::ALL, 0);
+    }
+
+    /// Amendment K2: a creator fills its child, starts it and sees it end, and passes the handle to
+    /// nobody.
+    #[test]
+    fn the_rights_of_a_child_s_handle_are_k2s() {
+        assert_eq!(
+            rights::CHILD_PROCESS,
+            rights::WRITE | rights::MANAGE | rights::WAIT
+        );
+        assert_eq!(
+            rights::CHILD_PROCESS & (rights::DUPLICATE | rights::TRANSFER),
+            0
+        );
+        // Nothing that a process's handle to itself lacks.
+        assert_eq!(rights::CHILD_PROCESS & !rights::PROCESS, 0);
+    }
+
+    #[test]
+    fn the_requests_that_make_and_start_a_process_are_laid_out_field_by_field() {
+        // Each field directly after the one before it, with no hole but the two named, and each at its
+        // own alignment.
+        let mut at = 0;
+        for (field, bytes) in [
+            (process_limits::SIZE_AT, 4),
+            (process_limits::HANDLES_AT, 4),
+            (process_limits::MESSAGE_BYTES_AT, 8),
+            (process_limits::COMMITTED_BYTES_AT, 8),
+            (process_limits::CHANNELS_AT, 4),
+            (process_limits::EVENTS_AT, 4),
+            (process_limits::PORTS_AT, 4),
+            (process_limits::BINDINGS_AT, 4),
+            (process_limits::BINDINGS_PER_PORT_AT, 4),
+            (process_limits::MAPPINGS_AT, 4),
+            (process_limits::CHANGE_BURST_AT, 4),
+            (process_limits::CHANGES_PER_SECOND_AT, 4),
+            (process_limits::THREADS_AT, 4),
+        ] {
+            assert_eq!(field, at);
+            assert_eq!(field % bytes, 0);
+            at += bytes;
+        }
+        assert_eq!(process_limits::SIZE as usize, at + 4, "padding to 8");
+        assert_eq!(start_request::SIZE_AT, 0);
+        assert_eq!(start_request::ENTRY_AT, 8, "after the size and its padding");
+        assert_eq!(start_request::STACK_AT, 16);
+        assert_eq!(start_request::THREAD_POINTER_AT, 24);
+        assert_eq!(
+            start_request::SIZE as usize,
+            start_request::THREAD_POINTER_AT + 8
+        );
+        assert_eq!((start_grant::ROLE_AT, start_grant::SIZE), (0, 4));
     }
 
     #[test]

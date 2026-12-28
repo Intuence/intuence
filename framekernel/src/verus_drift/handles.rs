@@ -67,10 +67,18 @@ const COMPARED: &[&str] = &[
     "reserve",
     "ensure_free_room",
     "insert",
+    "empty",
+    "kept",
+    "put_back",
+    "remove_aside",
     "get",
     "remove",
+    "named",
+    "take_rights",
     "check_all",
     "take_all",
+    "keep",
+    "set_aside",
     "duplicate",
 ];
 
@@ -132,17 +140,34 @@ const INDEX_PROMISE: &str = "ensures index < len ==> r == Some(index), index >= 
 /// holds and each call it makes to a function that holds one (TASKS item 382's specification,
 /// 3.12). `insert`, `remove`, `take_all` and `into_objects` are the specification's four. Following
 /// calls adds `duplicate`, which calls `insert` and empties no slot: `insert` only fills one (3.5).
+///
+/// TASKS item 246 adds handles set aside. `empty` is what `remove` did to its slot, now for
+/// `remove_aside` too: it alone moves a slot on. `keep` takes the object out for `set_aside` and
+/// `put_back` puts one in, each at the slot's generation, and `take_rights` leaves the object.
 const SLOT_WRITERS: &[(&str, &str)] = &[
     ("HandleTable::duplicate", "calls `HandleTable::insert`"),
+    ("HandleTable::empty", "`object.take`"),
+    ("HandleTable::empty", "`slots.get_mut`"),
+    ("HandleTable::empty", "a write to `generation`"),
+    ("HandleTable::empty", "a write to `kept`"),
     ("HandleTable::insert", "`slots.get_mut`"),
     ("HandleTable::insert", "`slots.push`"),
     ("HandleTable::insert", "a `Slot` literal"),
-    ("HandleTable::insert", "a write to `entry`"),
+    ("HandleTable::insert", "a write to `object`"),
+    ("HandleTable::insert", "a write to `rights`"),
     ("HandleTable::into_objects", "`slots.into_iter`"),
-    ("HandleTable::remove", "`entry.take`"),
-    ("HandleTable::remove", "`slots.get_mut`"),
-    ("HandleTable::remove", "a write to `generation`"),
+    ("HandleTable::keep", "`object.take`"),
+    ("HandleTable::keep", "`slots.get_mut`"),
+    ("HandleTable::keep", "a write to `kept`"),
+    ("HandleTable::put_back", "`slots.get_mut`"),
+    ("HandleTable::put_back", "a write to `kept`"),
+    ("HandleTable::put_back", "a write to `object`"),
+    ("HandleTable::remove", "calls `HandleTable::empty`"),
+    ("HandleTable::remove_aside", "calls `HandleTable::empty`"),
+    ("HandleTable::set_aside", "calls `HandleTable::keep`"),
     ("HandleTable::take_all", "calls `HandleTable::remove`"),
+    ("HandleTable::take_rights", "`slots.get_mut`"),
+    ("HandleTable::take_rights", "a write to `rights`"),
 ];
 
 /// Methods of `slots` that only read it, or only take memory for it.
@@ -158,8 +183,11 @@ const SLOTS_READS: &[&str] = &[
     "try_reserve_exact",
 ];
 
-/// Methods of an entry that only read it.
-const ENTRY_READS: &[&str] = &[
+/// A slot's fields: what [`slot_sites`] follows.
+const SLOT_FIELDS: &[&str] = &["generation", "object", "rights", "kept"];
+
+/// Methods of a slot's field that only read it.
+const FIELD_READS: &[&str] = &[
     "is_some",
     "is_none",
     "is_some_and",
@@ -699,9 +727,8 @@ fn tuple_assigned(t: &[Token<'_>], dot: usize) -> bool {
 ///   `get_mut`, `iter_mut` or `into_iter`, emptying or rewriting the list (`clear`, `truncate`,
 ///   `pop`, `remove`, `retain`, `drain`, `set_len`, `push` …), a mutable borrow, an assignment, and
 ///   a binding of the field (`let Self { slots, .. } = self`) are each a site.
-/// - **`entry`:** a write to it, an assignment in a tuple, a mutable borrow, and any of its methods
-///   but those of [`ENTRY_READS`] (`take`, `replace`, `insert`, `as_mut` …).
-/// - **`generation`:** a write to it, an assignment in a tuple, and a mutable borrow.
+/// - **a field of [`SLOT_FIELDS`]:** a write to it, an assignment in a tuple, a mutable borrow, and
+///   any of its methods but those of [`FIELD_READS`] (`take`, `replace`, `insert`, `as_mut` …).
 /// - **`Slot`:** a literal, and the type named at all (in a signature too), so a helper that takes
 ///   the slots by any name is a site.
 /// - **`self`:** handed whole to a call, and `*self` assigned; and a `ref mut` binding.
@@ -741,20 +768,19 @@ pub(crate) fn slot_sites(t: &[Token<'_>]) -> Vec<(String, usize)> {
                     .all(|(k, w)| next(k + 1) == Some(*w));
                 (!empty_list).then(|| "`slots` named otherwise".into())
             }
-            "entry" | "generation" if prev == Some(".") => {
-                let field = token.text;
-                match next(1) {
-                    Some(".") if field == "entry" => {
-                        let method = next(2).unwrap_or_default();
-                        let read = ENTRY_READS.contains(&method) && next(3) == Some("(");
-                        (!read).then(|| format!("`entry.{method}`"))
-                    }
-                    Some(n) if ASSIGN.contains(&n) => Some(format!("a write to `{field}`")),
-                    _ if tuple_assigned(t, i - 1) => Some(format!("a write to `{field}`")),
-                    _ => (borrowed(t, i - 1) == Some(true))
-                        .then(|| format!("`{field}` borrowed mutably")),
+            field if prev == Some(".") && SLOT_FIELDS.contains(&field) => match next(1) {
+                // `self.kept(…)`: the method of that name.
+                Some("(") => None,
+                Some(".") => {
+                    let method = next(2).unwrap_or_default();
+                    let read = FIELD_READS.contains(&method) && next(3) == Some("(");
+                    (!read).then(|| format!("`{field}.{method}`"))
                 }
-            }
+                Some(n) if ASSIGN.contains(&n) => Some(format!("a write to `{field}`")),
+                _ if tuple_assigned(t, i - 1) => Some(format!("a write to `{field}`")),
+                _ => (borrowed(t, i - 1) == Some(true))
+                    .then(|| format!("`{field}` borrowed mutably")),
+            },
             "self" if prev == Some("*") && next(1) == Some("=") => Some("`*self` assigned".into()),
             "self" if matches!(prev, Some("(" | ",")) && matches!(next(1), Some(")" | ",")) => {
                 Some("`self` handed to a call".into())

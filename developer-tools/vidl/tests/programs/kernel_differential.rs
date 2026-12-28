@@ -14,6 +14,7 @@ use vidl_generated::system_kernel::kernel::server as s;
 
 const INVALID_ARGS: i64 = -1;
 const BAD_HANDLE: i64 = -2;
+const ACCESS_DENIED: i64 = -4;
 const NOT_SUPPORTED: i64 = -11;
 
 const MAX_MESSAGE_BYTES: u64 = 65_536;
@@ -21,6 +22,17 @@ const MAX_MESSAGE_HANDLES: u64 = 64;
 const RIGHTS_ALL: u32 = 0x1FF;
 const SIGNALS_ALL: u32 = 0x1F;
 const MAP_ACCESS_ALL: u32 = 0x7;
+/// The most handles a start record holds, and so the most a start is given (ADR-0005 P6, K3).
+const START_MAX_HANDLES: u64 = 64;
+
+/// What the calling process is allowed beyond the calls that every process has.
+#[derive(Clone, Copy, Debug)]
+struct Allowed {
+    /// The debug calls.
+    debug_calls: bool,
+    /// Making and starting processes (ADR-0005 K1).
+    launch: bool,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum Verdict {
@@ -36,12 +48,12 @@ fn handle_arg(raw: u64) -> Result<u64, i64> {
 }
 
 /// `dispatch` in `framekernel/src/syscall.rs`, for the parts decided by registers alone.
-/// A process's debug permission is `debug_calls`.
-fn hand_written(call: u64, a: [u64; 6], debug_calls: bool) -> Verdict {
-    let [a0, a1, a2, a3, a4, _] = a;
+/// A process's permissions are `allowed`.
+fn hand_written(call: u64, a: [u64; 6], allowed: Allowed) -> Verdict {
+    let [a0, a1, a2, a3, a4, a5] = a;
     let result: Result<(), i64> = match call {
         0 => return Verdict::Exit,
-        1 | 2 if !debug_calls => Err(NOT_SUPPORTED),
+        1 | 2 if !allowed.debug_calls => Err(NOT_SUPPORTED),
         1 => Ok(()),
         // debug_write: length > 128 is INVALID_ARGS, then the copy.
         2 => {
@@ -139,6 +151,20 @@ fn hand_written(call: u64, a: [u64; 6], debug_calls: bool) -> Verdict {
         20 => handle_arg(a0).map(|_| ()),
         // keyboard_read (TASKS item 289, ADR-0022 I1): the handle; the capacity is the method's to judge.
         21 => handle_arg(a0).map(|_| ()),
+        // process_create and process_start (TASKS item 246, ADR-0005 K1 to K3): without the right to
+        // launch, nothing else is looked at.
+        22 | 23 if !allowed.launch => Err(ACCESS_DENIED),
+        // process_create: only pointers.
+        22 => Ok(()),
+        // process_start: the handle and the request's pointer, then two lists, each a pointer and a
+        // count, and each bounded by itself. That the counts agree is the method's to judge.
+        23 => (|| {
+            handle_arg(a0)?;
+            if a3 > START_MAX_HANDLES || a5 > START_MAX_HANDLES {
+                return Err(INVALID_ARGS);
+            }
+            Ok(())
+        })(),
         // Every other number: the catch-all.
         _ => Err(NOT_SUPPORTED),
     };
@@ -150,13 +176,14 @@ fn hand_written(call: u64, a: [u64; 6], debug_calls: bool) -> Verdict {
 
 /// A kernel that accepts everything the decoder lets through.
 struct Reached {
-    debug_calls: bool,
+    allowed: Allowed,
 }
 
 impl s::Calls for Reached {
     fn holds(&self, capability: k::Capability) -> bool {
         match capability {
-            k::Capability::KernelDebug => self.debug_calls,
+            k::Capability::KernelDebug => self.allowed.debug_calls,
+            k::Capability::ProcessLaunch => self.allowed.launch,
             _ => false,
         }
     }
@@ -300,10 +327,27 @@ impl s::Calls for Reached {
     ) -> Result<(), s::KeyboardReadError> {
         Ok(())
     }
+    fn process_create(
+        &self,
+        _limits: rt::UserRef<k::ProcessLimits>,
+        _process: rt::UserRef<rt::Handle>,
+        _core: rt::UserRef<u64>,
+    ) -> Result<(), s::ProcessCreateError> {
+        Ok(())
+    }
+    fn process_start(
+        &self,
+        _process: rt::HandleArg,
+        _request: rt::UserRef<k::StartRequest>,
+        _handles: rt::HandleSlice,
+        _grants: rt::UserSlice<k::StartGrant>,
+    ) -> Result<(), s::ProcessStartError> {
+        Ok(())
+    }
 }
 
-fn generated(call: u64, a: [u64; 6], debug_calls: bool) -> Verdict {
-    match s::dispatch(&Reached { debug_calls }, call, a) {
+fn generated(call: u64, a: [u64; 6], allowed: Allowed) -> Verdict {
+    match s::dispatch(&Reached { allowed }, call, a) {
         s::Outcome::Status(status) => Verdict::Status(status),
         s::Outcome::ThreadExit => Verdict::Exit,
     }
@@ -349,13 +393,13 @@ impl Rng {
     }
 }
 
-fn compare(call: u64, a: [u64; 6], debug_calls: bool, mismatches: &mut usize) {
-    let hand = hand_written(call, a, debug_calls);
-    let made = generated(call, a, debug_calls);
+fn compare(call: u64, a: [u64; 6], allowed: Allowed, mismatches: &mut usize) {
+    let hand = hand_written(call, a, allowed);
+    let made = generated(call, a, allowed);
     if hand != made {
         *mismatches += 1;
         if *mismatches <= 20 {
-            eprintln!("MISMATCH call {call} args {a:x?} debug {debug_calls}: kernel {hand:?}, generated {made:?}");
+            eprintln!("MISMATCH call {call} args {a:x?} {allowed:?}: kernel {hand:?}, generated {made:?}");
         }
     }
 }
@@ -364,26 +408,35 @@ fn main() {
     let mut mismatches = 0usize;
     let mut cases = 0u64;
     // Every call number the kernel knows and several it does not.
-    for call in (0..=23u64).chain([65_535, 1 << 32, u64::MAX]) {
-        for debug_calls in [false, true] {
+    for call in (0..=25u64).chain([65_535, 1 << 32, u64::MAX]) {
+        for (debug_calls, launch) in [(false, false), (true, false), (false, true), (true, true)] {
+            let allowed = Allowed { debug_calls, launch };
             // Every edge in the first three registers, with the rest at the extremes.
             for &a0 in &EDGES {
                 for &a1 in &EDGES {
                     for &a2 in &EDGES {
                         for a3 in [0, u64::MAX] {
                             for a4 in [0, 65, u64::MAX] {
-                                compare(call, [a0, a1, a2, a3, a4, 0], debug_calls, &mut mismatches);
+                                compare(call, [a0, a1, a2, a3, a4, 0], allowed, &mut mismatches);
                                 cases += 1;
                             }
                         }
                     }
                 }
             }
+            // The two registers that count process_start's lists, around their bound.
+            for a3 in [0, 1, 63, 64, 65, 128, 129, u64::MAX] {
+                for a5 in [0, 1, 63, 64, 65, 128, 129, u64::MAX] {
+                    compare(call, [1, 0x1000, 0x2000, a3, 0x3000, a5], allowed, &mut mismatches);
+                    cases += 1;
+                }
+            }
             // Random registers.
-            let mut rng = Rng(0x5EED_0000_0000_0001 ^ call ^ u64::from(debug_calls));
+            let seed = call ^ u64::from(debug_calls) ^ (u64::from(launch) << 32);
+            let mut rng = Rng(0x5EED_0000_0000_0001 ^ seed);
             for _ in 0..40_000 {
                 let a = [rng.edge(), rng.edge(), rng.edge(), rng.edge(), rng.edge(), rng.edge()];
-                compare(call, a, debug_calls, &mut mismatches);
+                compare(call, a, allowed, &mut mismatches);
                 cases += 1;
             }
         }

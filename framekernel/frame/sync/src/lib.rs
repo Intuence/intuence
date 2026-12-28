@@ -46,6 +46,7 @@ pub mod ports;
 pub mod refcount;
 pub mod shootdown;
 pub mod slots;
+pub mod stage;
 pub mod threads;
 pub mod wait;
 

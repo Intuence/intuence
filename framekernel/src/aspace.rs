@@ -53,11 +53,11 @@ const LIMITS: Limits = Limits {
     channels: 4,
     message_bytes: 1 << 20,
     debug_calls: true,
-    keyboard: false,
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     // Each process here runs one thread (ADR-0005 G5, G6).
     threads: 1,
+    children: 0,
 };
 
 /// `mov edi, value; mov eax, DEBUG_REPORT; syscall`.

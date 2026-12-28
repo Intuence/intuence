@@ -26,8 +26,8 @@
 //! on the console. It never prints a key (KB9).
 //!
 //! **The capability** (I1): until VNBF manifests carry capabilities, a process may be lent the
-//! keyboard only if its creator granted it in its limits (`Limits::keyboard`), which only the boot
-//! proof does. That grant is a stand-in for the manifest's declaration.
+//! keyboard only if the kernel gave it the right to it (`Process::let_keyboard`), which only the boot
+//! proof does, where it lends. That grant is a stand-in for the manifest's declaration.
 #![forbid(unsafe_code)]
 
 use core::fmt::Write as _;
@@ -389,12 +389,12 @@ pub(crate) fn end_screen(loan: u64, holder: Option<&Process>, gave_back: bool) {
 }
 
 /// The core was told of a program's end ([`tell_of_end`]). `Process::close_out` asks for one, so
-/// that no place where a process's last thread is counted out can leave it out.
+/// that no place where a process ends can leave it out.
 #[must_use = "`Process::close_out` takes it"]
 pub(crate) struct ToldOfEnd(());
 
-/// The last thread of the process `id` has just been counted out (I4). Called in the same section
-/// with interrupts off, so that nothing on this processor comes between the two. If the process has
+/// The last thread of the process `id` has just been counted out (I4), or the kernel has given the process
+/// up before its first (`Process::give_up`). Called in the same section with interrupts off, so that nothing on this processor comes between the two. If the process has
 /// the screen and nothing ended that loan before, its end did. Only `process.rs` calls it (the names
 /// gate).
 pub(crate) fn tell_of_end(id: u64) -> ToldOfEnd {
@@ -456,7 +456,7 @@ pub(crate) fn a_key_is_down() -> bool {
 }
 
 /// Lends the keyboard to `process` (I1, I2): a new loan, its object, and a handle in the process's
-/// table with `read` and `wait` alone. Only a process its creator granted the keyboard, and that
+/// table with `read` and `wait` alone. Only a process that was granted the keyboard, and that
 /// has the screen, is lent it. Everything but the grant is asked in the one section in which the
 /// loan begins, so nothing can end the screen's loan between the question and the answer (KB2).
 ///
@@ -468,7 +468,7 @@ pub(crate) fn a_key_is_down() -> bool {
 ///
 /// [`NotLent`].
 pub(crate) fn lend_keyboard(process: &ObjectRef<Process>) -> Result<Handle, NotLent> {
-    // Its creator said so when it made the process, and it never changes.
+    // Given once, and for good, so it can be asked outside the section.
     if !process.may_hold_keyboard() {
         return Err(NotLent::NotGranted);
     }

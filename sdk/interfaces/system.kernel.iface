@@ -7,9 +7,9 @@
 // Nothing else is generated from it yet: system.core and its C entry points come with step 4. The
 // comparison with the hand-written ABI is in docs/engineering/VIDL_KERNEL_COMPARISON.md.
 //
-// Minor 0.9 is the sealed image's (TASKS item 244). The calls that make a process from one (TASKS
-// item 246) join it if no release carries 0.9 by then, and are a minor of their own otherwise.
+// Minor 0.9 is the sealed image's (TASKS item 244).
 // Minor 0.10 is the keyboard's (ADR-0022 I1 to I3; TASKS item 289, K3).
+// Minor 0.11 makes a process and starts it (ADR-0005 K1 to K4; TASKS item 246).
 
 /// The Framekernel's system calls: what the kernel offers a process (ADR-0005).
 /// Everything here reaches a program only through system.core (ADR-0011 N5); the numbers are
@@ -76,7 +76,7 @@ bits rights: u32 {
     wait = 6;
     /// Raise or clear the object's user signals.
     signal = 7;
-    /// Control the object (terminate a process, change a thread).
+    /// Control the object (start or terminate a process, change a thread).
     manage = 8;
 }
 
@@ -85,9 +85,16 @@ bits rights: u32 {
 const channel_rights: rights = read | write | duplicate | transfer | wait;
 
 /// The rights of a process's handle to itself (ADR-0005 C6). Changing another process's
-/// address space needs write; manage is for termination and thread control.
+/// address space needs write, and is possible only until that process starts (memory_map); manage
+/// is for starting, termination and thread control.
 @since(0.3)
 const process_rights: rights = read | write | manage | wait | duplicate | transfer;
+
+/// The rights of the handle process_create returns (ADR-0005 K2): write, to map into the process
+/// before it starts; manage, to start it; and wait, to see it end. The handle can be neither
+/// duplicated nor sent. A process_start that returned ok takes write and manage from it.
+@since(0.11)
+const child_process_rights: rights = write | manage | wait;
 
 /// The rights of a thread's handle to itself (ADR-0005 C6).
 @since(0.3)
@@ -141,7 +148,8 @@ bits signals: u32 {
     peer_closed = 2;
     /// An event's user signal.
     signaled = 3;
-    /// A process or thread has ended.
+    /// A process or thread has ended. A process whose first thread the kernel never let run has it
+    /// once the kernel gives the process up, so it can come without the program having run.
     terminated = 4;
 }
 
@@ -180,6 +188,12 @@ const debug_write_max: u32 = 128;
 /// Developer builds only: the calls that report to the boot proofs. The process is created
 /// with this permission or without it; a process without it is refused.
 capability kernel.debug;
+
+/// Making a process and starting it (ADR-0005 K1). The kernel alone gives it, to a launcher that it
+/// starts itself, for one start or for more, and can end it while that launcher runs. Both calls return
+/// access_denied from then on. No call gives it, and a process that process_create made never holds it.
+@since(0.11)
+capability process.launch;
 
 /// What channel_read reports (ADR-0005 P4, amendment A4): the next message's sizes and, from
 /// minor 2, who wrote it (B1, C1, C2). A caller whose size predates a field gets nothing in its
@@ -317,6 +331,63 @@ struct start_entry {
     /// Its rights.
     rights: rights;
     /// What it is for.
+    role: start_role;
+}
+
+/// The most that a process made by process_create may hold of each kind (ADR-0005 K2, G5, G6).
+/// Nothing is filled in for the caller: with 0 for a kind it may hold none of it. The debug calls, the
+/// keyboard and process.launch have no field, since no call can give them. Nor has money for processes
+/// of its own: it gets none.
+@since(0.11)
+sized struct process_limits {
+    /// Entries in its handle table, among them every handle that its start record names.
+    handles: u32;
+    /// Bytes of the kernel's heap held by messages that it has sent and nobody has read.
+    message_bytes: u64;
+    /// Bytes of the memory objects that it created and that still exist.
+    committed_bytes: u64;
+    /// Channels that it created and that still exist.
+    channels: u32;
+    /// Events that it created and that still exist.
+    events: u32;
+    /// Ports that it created and that still exist.
+    ports: u32;
+    /// Bindings that it made and whose packet has not left its port.
+    bindings: u32;
+    /// Bindings armed at once on any one port that it creates.
+    bindings_per_port: u32;
+    /// Mappings in its address space, the ones made before it starts among them.
+    mappings: u32;
+    /// Its budget for memory_unmap and memory_protect: units that it can spend at once. Each
+    /// shootdown that a change needs costs one unit, and one more for each processor that it may
+    /// interrupt (D4). A change that costs more than change_burst is should_wait every time.
+    change_burst: u32;
+    /// Units that this budget regains each second: at most 1,000,000,000, and at least 1 unless
+    /// change_burst is 0.
+    changes_per_second: u32;
+    /// Threads started in it and not yet gone: at least 1.
+    threads: u32;
+}
+
+/// How process_start starts the first thread (ADR-0005 K3, P6). RDI holds the start record's
+/// address, and every other general-purpose register but RSP is zero. The kernel checks that each
+/// address is in the user half, and not what is mapped there.
+@since(0.11)
+sized struct start_request {
+    /// Its first instruction: an address in the user half.
+    entry: u64;
+    /// Its stack pointer: an address in the user half, a multiple of 16.
+    stack: u64;
+    /// Its thread pointer: 0 for none. This version sets no other: an address in the user half is
+    /// not_supported, and any other value invalid_args.
+    thread_pointer: u64;
+}
+
+/// What a handle given to process_start is for (ADR-0005 C5). 4 bytes.
+@since(0.11)
+struct start_grant {
+    /// Its role in the start record: in this version bootstrap or directory, each at most once and
+    /// each a channel. The kernel adds the others itself, and refuses them here with invalid_args.
     role: start_role;
 }
 
@@ -556,6 +627,13 @@ interface kernel {
     /// limit: past the process's mappings, or its page tables are full, or eight places
     /// drawn at random in a row were all taken. not_supported: the kernel's random-number
     /// generator gave no number to place it at random (ADR-0016).
+    /// Until a process starts, whoever holds a handle to it with write may change its address space.
+    /// From the moment process_start begins on it, this call, memory_unmap and memory_protect are
+    /// access_denied to every other process for a request that is right in itself, through any handle
+    /// and whatever is mapped there (ADR-0005 K4); if that start fails, they may succeed again. A
+    /// process that the kernel made itself is closed that way from the beginning. A process changes its
+    /// own address space at any time, through any handle to itself with write. A process that has ended
+    /// gives invalid_args to all three, whoever asks.
     /// The display is the exception to what a handle needs and to what can be mapped (ADR-0021 G1;
     /// ADR-0005 Amendment 12): map alone gives its one mapping, which is the whole object, readable
     /// and writable, in the caller's own process. invalid_args: a part of it, or without write.
@@ -582,9 +660,10 @@ interface kernel {
     ) errors(bad_handle, wrong_type, access_denied, invalid_args, fault, limit, no_memory, not_supported) requires none;
 
     /// Removes one whole mapping (ADR-0005 P7, C7, D3). When it returns, no processor reaches its
-    /// pages through this process. invalid_args: address and length are not exactly one
-    /// mapping. should_wait: the process's budget of shootdowns cannot pay for it now, or
-    /// another call is making or changing the mapping at this moment; either way nothing
+    /// pages through this process. access_denied: the process's handle lacks write, or it is another
+    /// process that has started or is being started (memory_map). invalid_args: address and length are
+    /// not exactly one mapping. should_wait: the caller's budget of shootdowns cannot pay for it now,
+    /// or another call is making or changing the mapping at this moment; either way nothing
     /// changed. timed_out: a processor did not answer the shootdown; the mapping is gone, and
     /// its frames are kept from reuse for good; the display, which has none, goes to nobody until no
     /// processor can reach it. no_memory: only after such a stall, when the kernel heap cannot
@@ -600,8 +679,10 @@ interface kernel {
     ) errors(bad_handle, wrong_type, access_denied, invalid_args, no_memory, should_wait, timed_out) requires none;
 
     /// Reduces what one whole mapping allows (ADR-0005 P7, C7, D3). When it returns, no processor
-    /// uses the old access. access_denied: the new access is not within the old one, or the mapping
-    /// is the display's, which stays as it was made. So execute can be taken away and never given.
+    /// uses the old access. access_denied: the process's handle lacks write, or it is another process
+    /// that has started or is being started (memory_map); or the new access is not within the old one,
+    /// or the mapping is the display's, which stays as it was made. So execute can be taken away and
+    /// never given.
     /// invalid_args, should_wait and timed_out as for memory_unmap.
     @since(0.5)
     method memory_protect = 14 (
@@ -711,4 +792,64 @@ interface kernel {
         /// How many were written; set size before the call.
         sizes: keyboard_read_sizes,
     ) errors(bad_handle, wrong_type, access_denied, invalid_args, fault, should_wait, loan_ended) requires none;
+
+    /// Makes a process that has no thread yet, and returns a handle to it with child_process_rights
+    /// (ADR-0005 K1, K2, K4). Its address space holds system.core alone.
+    /// In this version it has the caller's principal (C1).
+    /// The caller pays at once for the most that the limits let the process hold and for what the
+    /// kernel maps into it.
+    /// It gets that back when nothing of the process is left: it has ended or was never started, no
+    /// handle to it is open, no object that it made still exists, and no message that it sent waits to
+    /// be read. If its last handle closes before it is started, it goes with all that was mapped into
+    /// it.
+    /// access_denied: no process.launch, and nothing that the caller gave is read then. invalid_args:
+    /// limits that process_limits does not allow. limit: the caller cannot pay, or its handle table is
+    /// full. not_supported: the kernel's random-number generator gave no number to place system.core at
+    /// random (ADR-0016).
+    @since(0.11)
+    method process_create = 22 (
+        /// What the process may hold.
+        limits: process_limits,
+    ) -> (
+        /// The new process.
+        process: handle<process>,
+        /// Where its system.core starts. An entry point is at this address plus its offset in the image.
+        core: u64,
+    ) errors(access_denied, invalid_args, fault, limit, no_memory, not_supported) requires process.launch;
+
+    /// Starts a process that process_create made (ADR-0005 K3, K4). The kernel writes its start record
+    /// from the handles given and from those that the kernel adds itself: the process's, its first
+    /// thread's, and what the kernel lends it (start_role). The record has no arguments and no
+    /// environment. Each handle given moves into the process with the rights that it has.
+    /// On ok the process isn't the caller's to change or to start any more: the handle keeps wait
+    /// alone. Its first thread runs now, or when the kernel lets it. After any other result the process,
+    /// its handle and the handles given are as they were, but the process can have more page tables.
+    /// While the call runs, the caller's other threads get bad_handle for each handle given, and a wait
+    /// through one of them that ends in that time returns canceled, even if the start then fails. After
+    /// a start that failed, each handle works again by its old value, and a new wait finds its signals.
+    /// access_denied: no process.launch, asked first and, for a right to one start, again at the end; a
+    /// handle without manage, as after a start that returned ok; or a handle given without transfer.
+    /// invalid_args: the process is being started, has started (the caller's own among them) or has
+    /// ended; what start_request or start_grant does not allow; a number of grants that is not the
+    /// number of handles, or a handle given twice; or a memory object mapped in the process that
+    /// something else can still reach, so that the process would not be alone with its memory.
+    /// That is another handle to it, a mapping elsewhere, a message nobody has read, a call that is
+    /// using it at this moment, or a processor that did not answer an unmap. A sealed image is left
+    /// out, since nothing can write it.
+    /// wrong_type: also a handle given that is not what its role needs. should_wait: another call is
+    /// making or changing a mapping in the process at this moment. limit: the process's handle table or
+    /// its page tables have no room, the processor's queue of threads has none, or eight places drawn
+    /// at random in a row for the start record were all taken. not_supported: a thread pointer, or the
+    /// kernel's random-number generator gave no number (ADR-0016).
+    @since(0.11)
+    method process_start = 23 (
+        /// The process.
+        process: handle<process, manage>,
+        /// Where and how its first thread starts.
+        request: start_request,
+        /// The handles it gets.
+        handles: vector<handle<any, transfer>, start_max_handles>,
+        /// What each of them is for, in the same order.
+        grants: vector<start_grant, start_max_handles>,
+    ) errors(bad_handle, wrong_type, access_denied, invalid_args, fault, should_wait, limit, no_memory, not_supported) requires process.launch;
 }

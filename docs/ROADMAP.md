@@ -235,7 +235,7 @@ M3-6 needs the prerequisites in "Before a first boot on a machine in scope".
 
 ## M4. Processes and IPC
 
-**Accepted: decision item 260; M4-7's two machines by item 265.** **State, 2026-11-12: partial.** In short: isolated processes, system calls, handles, channels, the start record, the directory, memory objects, events and ports are built under QEMU; no call creates a process or a thread, there is no Loader Service, and ADR-0017's controls are partly built (rows S24-15 and S82-05).
+**Accepted: decision item 260; M4-7's two machines by item 265.** **State, 2026-11-12: partial.** In short: isolated processes, system calls, handles, channels, the start record, the directory, memory objects, events and ports are built under QEMU; no call creates a process or a thread, there is no Loader Service, and ADR-0017's controls are partly built (rows S24-15 and S82-05). 2026-12-27: a program that holds the right can create a process and start it (TASKS item 246).
 
 §82: "Implement isolated user processes, system calls, capabilities and IPC." Scope: both editions, on hardware. Matrix row S82-05.
 

@@ -801,8 +801,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "rights-loosened",
         file: HANDLES,
-        from: "                } else if r & need.rights == need.rights {\n",
-        to: "                } else if r & need.rights != 0 || need.rights == 0 {\n",
+        from: "                } else if slot.rights & need.rights == need.rights {\n",
+        to: "                } else if slot.rights & need.rights != 0 || need.rights == 0 {\n",
         harnesses: &[
             "handles::proofs::get_is_exactly_p1_at_1",
             "handles::proofs::get_is_exactly_p1_at_2",
@@ -819,7 +819,10 @@ const CONTROLS: &[Control] = &[
             "handles::proofs::insert_keeps_the_table_whole_at_1",
             "handles::proofs::insert_keeps_the_table_whole_at_2",
         ],
-        expect: &["live counts the full slots", "one more handle"],
+        expect: &[
+            "live counts the full slots and the kept ones",
+            "one more handle",
+        ],
     },
     Control {
         name: "generation-not-bumped",
@@ -875,8 +878,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "batch-refusal-as-success",
         file: HANDLES,
-        from: "        self.check_all(list, need)?;\n",
-        to: "        if self.check_all(list, need).is_err() {\n            return Ok(Vec::new());\n        }\n",
+        from: "        self.check_all(list, need)?;\n        let mut taken = Vec::new();\n",
+        to: "        if self.check_all(list, need).is_err() {\n            return Ok(Vec::new());\n        }\n        let mut taken = Vec::new();\n",
         harnesses: &[
             "handles::proofs::a_batch_moves_entirely_or_not_at_all_at_0_of_1",
             "handles::proofs::a_batch_moves_entirely_or_not_at_all_at_0_of_2",
@@ -890,8 +893,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "batch-partial",
         file: HANDLES,
-        from: "        self.check_all(list, need)?;\n",
-        to: "",
+        from: "        self.check_all(list, need)?;\n        let mut taken = Vec::new();\n",
+        to: "        let mut taken = Vec::new();\n",
         harnesses: &[
             "handles::proofs::a_batch_moves_entirely_or_not_at_all_at_1_of_2",
             "handles::proofs::a_batch_moves_entirely_or_not_at_all_at_2_of_2",
@@ -912,6 +915,205 @@ const CONTROLS: &[Control] = &[
             "handles::proofs::reserve_makes_room_at_2_for_2",
         ],
         expect: &["H6: Ok exactly when the quota has room"],
+    },
+    // TASKS item 246: the handles set aside while a start gives their objects to a child.
+    Control {
+        name: "set-aside-without-the-mark",
+        file: HANDLES,
+        from: "        slot.kept = true;\n",
+        to: "",
+        harnesses: &[
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_2",
+        ],
+        expect: &[
+            "a slot neither full nor kept is free, once",
+            "set_aside keeps each handle's slot, with its rights, and changes nothing else",
+        ],
+    },
+    Control {
+        name: "set-aside-reversed",
+        file: HANDLES,
+        from: "                break;\n            };\n            // `check_all` found each handle good, and no two alike, so this refuses none.\n",
+        to: "                break;\n            };\n            let handle = list.get(list.len() - 1 - i).copied().unwrap_or(handle);\n",
+        harnesses: &["handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_2"],
+        expect: &["P2: each object given is the one named, with the handle's rights, in order"],
+    },
+    Control {
+        name: "set-aside-in-part",
+        file: HANDLES,
+        from: "        self.check_all(list, need)?;\n        let mut given = Vec::new();\n",
+        to: "        let mut given = Vec::new();\n",
+        harnesses: &[
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_2",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_2",
+        ],
+        expect: &["a refused set_aside changes nothing"],
+    },
+    Control {
+        name: "set-aside-widens-what-it-gives",
+        file: HANDLES,
+        from: "        slot.kept = true;\n        Ok((object, rights))\n",
+        to: "        slot.kept = true;\n        Ok((object, rights | u32::MAX))\n",
+        harnesses: &[
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_2",
+        ],
+        expect: &["P2: each object given is the one named, with the handle's rights, in order"],
+    },
+    Control {
+        name: "put-back-with-a-new-value",
+        file: HANDLES,
+        from: "        slot.object = Some(object);\n        slot.kept = false;\n",
+        to: "        slot.object = Some(object);\n        slot.kept = false;\n        slot.generation = LAST_GENERATION;\n",
+        harnesses: &[
+            "handles::proofs::handles_put_back_are_as_they_were_at_1",
+            "handles::proofs::handles_put_back_are_as_they_were_at_2",
+        ],
+        expect: &[
+            "K4 (3): a handle put back has its value, object and rights, and nothing else changes",
+        ],
+    },
+    Control {
+        name: "put-back-with-every-right",
+        file: HANDLES,
+        from: "        slot.object = Some(object);\n        slot.kept = false;\n",
+        to: "        slot.object = Some(object);\n        slot.kept = false;\n        slot.rights = u32::MAX;\n",
+        harnesses: &[
+            "handles::proofs::handles_put_back_are_as_they_were_at_1",
+            "handles::proofs::handles_put_back_are_as_they_were_at_2",
+        ],
+        expect: &[
+            "K4 (3): a handle put back has its value, object and rights, and nothing else changes",
+        ],
+    },
+    // The question whether a slot is kept, left out: a full slot answers to its handle then, and a
+    // free one to the handle that its next use will have.
+    Control {
+        name: "any-slot-taken-for-a-kept-one",
+        file: HANDLES,
+        from: "        if slot.kept && slot.generation == generation {\n",
+        to: "        if slot.generation == generation {\n",
+        harnesses: &[
+            "handles::proofs::handles_put_back_are_as_they_were_at_1",
+            "handles::proofs::handles_put_back_are_as_they_were_at_2",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_1",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_2",
+        ],
+        expect: &[
+            "put_back fills exactly a slot kept for the handle",
+            "remove_aside frees exactly a slot kept for the handle",
+        ],
+    },
+    Control {
+        name: "a-kept-slot-answers-to-a-stale-handle",
+        file: HANDLES,
+        from: "        if slot.kept && slot.generation == generation {\n",
+        to: "        if slot.kept && slot.generation >= generation {\n",
+        harnesses: &[
+            "handles::proofs::handles_put_back_are_as_they_were_at_1",
+            "handles::proofs::handles_put_back_are_as_they_were_at_2",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_1",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_2",
+        ],
+        expect: &[
+            "put_back fills exactly a slot kept for the handle",
+            "remove_aside frees exactly a slot kept for the handle",
+        ],
+    },
+    Control {
+        name: "remove-aside-leaves-the-mark",
+        file: HANDLES,
+        from: "        let object = slot.object.take();\n        slot.kept = false;\n",
+        to: "        let object = slot.object.take();\n",
+        harnesses: &[
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_1",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_2",
+        ],
+        expect: &[
+            "a full slot is not free, nor is a kept one",
+            "live counts the full slots and the kept ones",
+        ],
+    },
+    Control {
+        name: "take-rights-gives-what-was-not-there",
+        file: HANDLES,
+        from: "        slot.rights = rights & !away;\n",
+        to: "        slot.rights = rights ^ away;\n",
+        harnesses: &[
+            "handles::proofs::rights_are_only_taken_away_at_1",
+            "handles::proofs::rights_are_only_taken_away_at_2",
+        ],
+        expect: &["P2: take_rights takes exactly the rights asked, from that handle alone"],
+    },
+    Control {
+        name: "take-rights-without-the-need",
+        file: HANDLES,
+        from: "need: Need, away: u32) -> Result<(), Error> {\n        let (index, rights) = self.named(handle, need)?;\n",
+        to: "need: Need, away: u32) -> Result<(), Error> {\n        let _ = need;\n        let (index, rights) = self.named(handle, Need::NOTHING)?;\n",
+        harnesses: &[
+            "handles::proofs::rights_are_only_taken_away_at_1",
+            "handles::proofs::rights_are_only_taken_away_at_2",
+        ],
+        expect: &["take_rights refuses exactly when get does"],
+    },
+    Control {
+        name: "set-aside-refusal-as-success",
+        file: HANDLES,
+        from: "        self.check_all(list, need)?;\n        let mut given = Vec::new();\n",
+        to: "        if self.check_all(list, need).is_err() {\n            return Ok(Vec::new());\n        }\n        let mut given = Vec::new();\n",
+        harnesses: &[
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_0_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_0_of_2",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_1_of_2",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_1",
+            "handles::proofs::handles_are_set_aside_entirely_or_not_at_all_at_2_of_2",
+        ],
+        expect: &["set_aside takes only what check_all accepts"],
+    },
+    Control {
+        name: "put-back-counted-twice",
+        file: HANDLES,
+        from: "        let Some(index) = self.kept(handle) else {\n            return Err(object);\n",
+        to: "        self.live += 1;\n        let Some(index) = self.kept(handle) else {\n            return Err(object);\n",
+        harnesses: &[
+            "handles::proofs::handles_put_back_are_as_they_were_at_0",
+            "handles::proofs::handles_put_back_are_as_they_were_at_1",
+            "handles::proofs::handles_put_back_are_as_they_were_at_2",
+        ],
+        expect: &[
+            "K4 (3): a handle put back has its value, object and rights, and nothing else changes",
+            "a put_back with no slot kept changes nothing",
+            "P11: live within the quota",
+            "live counts the full slots and the kept ones",
+        ],
+    },
+    Control {
+        name: "remove-aside-counted-before-it-looks",
+        file: HANDLES,
+        from: "        let Some(index) = self.kept(handle) else {\n            return false;\n",
+        to: "        self.live -= 1;\n        let Some(index) = self.kept(handle) else {\n            return false;\n",
+        harnesses: &[
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_0",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_1",
+            "handles::proofs::only_a_handle_set_aside_is_removed_at_2",
+        ],
+        expect: &["attempt to subtract with overflow"],
+    },
+    Control {
+        name: "take-rights-refusal-as-success",
+        file: HANDLES,
+        from: "need: Need, away: u32) -> Result<(), Error> {\n        let (index, rights) = self.named(handle, need)?;\n",
+        to: "need: Need, away: u32) -> Result<(), Error> {\n        let Ok((index, rights)) = self.named(handle, need) else {\n            return Ok(());\n        };\n",
+        harnesses: &[
+            "handles::proofs::rights_are_only_taken_away_at_0",
+            "handles::proofs::rights_are_only_taken_away_at_1",
+            "handles::proofs::rights_are_only_taken_away_at_2",
+        ],
+        expect: &["take_rights refuses exactly when get does"],
     },
     Control {
         name: "write-with-execute-taken-for-write",
@@ -1042,7 +1244,7 @@ const CONTROLS: &[Control] = &[
         name: "duplicate-widens-the-original",
         file: HANDLES,
         from: "        let copy = object.clone();\n",
-        to: "        let copy = object.clone();\n        if let Some((i, _)) = split(handle) {\n            if let Some(Slot { entry: Some((_, r)), .. }) = self.slots.get_mut(i) {\n                *r = u32::MAX;\n            }\n        }\n",
+        to: "        let copy = object.clone();\n        if let Some((i, _)) = split(handle) {\n            if let Some(slot) = self.slots.get_mut(i) {\n                slot.rights = u32::MAX;\n            }\n        }\n",
         harnesses: &[
             "handles::proofs::duplicate_only_shrinks_rights_at_1",
             "handles::proofs::duplicate_only_shrinks_rights_at_2",
@@ -1099,6 +1301,32 @@ const CONTROLS: &[Control] = &[
         ],
         expect: &["the memory for every reserved insert is taken now"],
     },
+    // The check that a reservation changes no slot must fail for a table that does change: an object
+    // lost, and two that change places.
+    Control {
+        name: "reserve-loses-an-entry",
+        file: HANDLES,
+        from: "        if self.slots.try_reserve(fresh).is_err() {\n            return Err(Error::NoMemory);\n        }\n        self.ensure_free_room(fresh)\n",
+        to: "        if self.slots.try_reserve(fresh).is_err() {\n            return Err(Error::NoMemory);\n        }\n        if fresh > 0 {\n            if let Some(slot) = self.slots.first_mut() {\n                slot.object = None;\n            }\n        }\n        self.ensure_free_room(fresh)\n",
+        harnesses: &[
+            "handles::proofs::reserve_makes_room_at_1_for_1",
+            "handles::proofs::reserve_makes_room_at_1_for_2",
+            "handles::proofs::reserve_makes_room_at_2_for_1",
+            "handles::proofs::reserve_makes_room_at_2_for_2",
+        ],
+        expect: &["H6: the room is there, and no entry changed"],
+    },
+    Control {
+        name: "reserve-moves-an-entry",
+        file: HANDLES,
+        from: "        if self.slots.try_reserve(fresh).is_err() {\n            return Err(Error::NoMemory);\n        }\n        self.ensure_free_room(fresh)\n",
+        to: "        if self.slots.try_reserve(fresh).is_err() {\n            return Err(Error::NoMemory);\n        }\n        if let [a, b] = self.slots.as_mut_slice() {\n            core::mem::swap(&mut a.object, &mut b.object);\n        }\n        self.ensure_free_room(fresh)\n",
+        harnesses: &[
+            "handles::proofs::reserve_makes_room_at_2_for_1",
+            "handles::proofs::reserve_makes_room_at_2_for_2",
+        ],
+        expect: &["H6: the room is there, and no entry changed"],
+    },
     Control {
         name: "reserve-at-the-quota-refused",
         file: HANDLES,
@@ -1120,8 +1348,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "get-type-after-rights",
         file: HANDLES,
-        from: "                if need.object != 0 && object.object_type() != need.object {\n                    Err(Error::WrongType)\n                } else if r & need.rights == need.rights {\n                    Ok((object, *r))\n                } else {\n                    Err(Error::AccessDenied)\n                }\n",
-        to: "                if r & need.rights != need.rights {\n                    Err(Error::AccessDenied)\n                } else if need.object != 0 && object.object_type() != need.object {\n                    Err(Error::WrongType)\n                } else {\n                    Ok((object, *r))\n                }\n",
+        from: "                if need.object != 0 && object.object_type() != need.object {\n                    Err(Error::WrongType)\n                } else if slot.rights & need.rights == need.rights {\n                    Ok((object, slot.rights))\n                } else {\n                    Err(Error::AccessDenied)\n                }\n",
+        to: "                if slot.rights & need.rights != need.rights {\n                    Err(Error::AccessDenied)\n                } else if need.object != 0 && object.object_type() != need.object {\n                    Err(Error::WrongType)\n                } else {\n                    Ok((object, slot.rights))\n                }\n",
         harnesses: &[
             "handles::proofs::get_is_exactly_p1_at_1",
             "handles::proofs::get_is_exactly_p1_at_2",
@@ -1416,8 +1644,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "reserve-placement-before-the-limit",
         file: MAPPING,
-        from: "        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n",
-        to: "        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n",
+        from: "        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n",
+        to: "        if self.overlaps(base, pages) {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n",
         harnesses: &[
             "mapping::proofs::reserve_beside_one",
             "mapping::proofs::reserve_beside_two",
@@ -1467,14 +1695,48 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "room-limit-before-ended",
         file: MAPPING,
-        from: "        if self.closed {\n            Err(Error::InvalidArgs)\n        } else if self.records.len() >= self.limit {\n            Err(Error::Limit)\n",
-        to: "        if self.records.len() >= self.limit {\n            Err(Error::Limit)\n        } else if self.closed {\n            Err(Error::InvalidArgs)\n",
+        from: "        self.may_change(by_itself)?;\n        if self.records.len() >= self.limit {\n            Err(Error::Limit)\n        } else {\n            Ok(())\n        }\n",
+        to: "        if self.records.len() >= self.limit {\n            Err(Error::Limit)\n        } else {\n            self.may_change(by_itself)\n        }\n",
         harnesses: &[
             "mapping::proofs::reserve_beside_none",
             "mapping::proofs::get_room_and_overlaps_read_the_records",
         ],
         expect: &[
             "reserve: no user run, an ended process, the limit, then another mapping",
+            "room: an ended process, then the limit",
+        ],
+    },
+    // Another process changes the memory of one that has started (TASKS item 246, step 4).
+    Control {
+        name: "change-by-anybody",
+        file: MAPPING,
+        from: "        } else if self.stage.may_change(by_itself) {\n",
+        to: "        } else if self.stage.may_change(true) {\n",
+        harnesses: &[
+            "mapping::proofs::reserve_beside_none",
+            "mapping::proofs::begin_takes_exactly_a_whole_idle_mapping",
+            "mapping::proofs::get_room_and_overlaps_read_the_records",
+        ],
+        expect: &[
+            "reserve: not the asker's space, before the limit and any mapping",
+            "begin: not the asker's space, whatever is mapped there",
+            "room: not the asker's space, before the limit",
+        ],
+    },
+    // A process that has ended would say so only to itself (ADR-0005 D5).
+    Control {
+        name: "stage-before-ended",
+        file: MAPPING,
+        from: "        if self.closed {\n            Err(Error::InvalidArgs)\n        } else if self.stage.may_change(by_itself) {\n            Ok(())\n        } else {\n            Err(Error::AccessDenied)\n        }\n",
+        to: "        if !self.stage.may_change(by_itself) {\n            Err(Error::AccessDenied)\n        } else if self.closed {\n            Err(Error::InvalidArgs)\n        } else {\n            Ok(())\n        }\n",
+        harnesses: &[
+            "mapping::proofs::reserve_beside_none",
+            "mapping::proofs::begin_takes_exactly_a_whole_idle_mapping",
+            "mapping::proofs::get_room_and_overlaps_read_the_records",
+        ],
+        expect: &[
+            "reserve: no user run, an ended process, the limit, then another mapping",
+            "begin: exactly a whole mapping, and should_wait while another holds it",
             "room: an ended process, then the limit",
         ],
     },
@@ -1780,8 +2042,8 @@ const CONTROLS: &[Control] = &[
     Control {
         name: "reserve-limit-before-the-run",
         file: MAPPING,
-        from: "        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n",
-        to: "        if let Err(e) = self.room() {\n            return Err((e, object));\n        }\n        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n",
+        from: "        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n",
+        to: "        if let Err(e) = self.room(by_itself) {\n            return Err((e, object));\n        }\n        if pages == 0 || user_range_end(base, pages).is_none() {\n            return Err((Error::InvalidArgs, object));\n        }\n",
         harnesses: &["mapping::proofs::reserve_beside_none"],
         expect: &["reserve: no user run, an ended process, the limit, then another mapping"],
     },

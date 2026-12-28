@@ -725,14 +725,14 @@ fn handles_in(ty: &crate::model::Type, found: &mut Vec<crate::model::HandleType>
     }
 }
 
-/// Row O2 of the system-call threat model is closed for step 4 by absence (decision item 206;
-/// ADR-0005 Amendment 8, G2): no call of `system.kernel` creates a thread or a process. A call
-/// that hands back a handle to a process or a thread, anywhere in its results, would reopen it,
-/// and this test fails then. So does any other result that is a handle of any type, which could
-/// name a new process or thread, besides `handle_duplicate`'s, which names an object its caller
-/// already holds a handle to.
+/// Row O2 of the system-call threat model (decision item 206; ADR-0005 Amendment 8, G2, and Amendment
+/// 13, K1): one call of `system.kernel` hands back a new process, `process_create`, and it and
+/// `process_start` need `process.launch`, which no other call asks for. No call hands back a thread. A call
+/// that hands back a handle to either, anywhere in its results, reopens the row, and this test fails
+/// then. So does any other result that is a handle of any type, which could name a new process or
+/// thread, besides `handle_duplicate`'s, which names an object its caller already holds a handle to.
 #[test]
-fn no_kernel_call_returns_a_new_process_or_thread() {
+fn one_kernel_call_returns_a_new_process_and_needs_the_right_to_launch() {
     let comp = compile(&good_inputs(), Some(VERSIONS)).expect("valid");
     let kernel = comp
         .libraries
@@ -740,9 +740,21 @@ fn no_kernel_call_returns_a_new_process_or_thread() {
         .find(|library| library.name == "system.kernel")
         .expect("system.kernel");
     let mut methods = 0;
+    let mut makers = Vec::new();
+    let mut launchers = Vec::new();
     for interface in &kernel.interfaces {
         for method in &interface.methods {
             methods += 1;
+            if let Some(requirement) = &method.requires
+                && requirement.capability.name == "process.launch"
+            {
+                assert_eq!(
+                    requirement.denied.name, "access_denied",
+                    "{} without the right to launch",
+                    method.name
+                );
+                launchers.push(method.name.as_str());
+            }
             let mut found = Vec::new();
             for result in &method.returns {
                 handles_in(&result.ty, &mut found);
@@ -750,11 +762,13 @@ fn no_kernel_call_returns_a_new_process_or_thread() {
             for handle in found {
                 let object = handle.object.as_deref();
                 assert!(
-                    object != Some("process") && object != Some("thread"),
-                    "{} returns a {:?} handle: row O2 reopens (ADR-0005 G2)",
-                    method.name,
-                    object
+                    object != Some("thread"),
+                    "{} returns a thread's handle: row O2 reopens (ADR-0005 G2)",
+                    method.name
                 );
+                if object == Some("process") {
+                    makers.push(method.name.as_str());
+                }
                 assert!(
                     object.is_some() || method.name == "handle_duplicate",
                     "{} returns a handle of any type, which could be a new process or thread",
@@ -763,7 +777,13 @@ fn no_kernel_call_returns_a_new_process_or_thread() {
             }
         }
     }
-    // The definition the threat model's row cites: its twenty-two calls at `user-abi` 0.10.
-    assert_eq!(methods, 22);
-    assert_eq!((kernel.version.major, kernel.version.minor), (0, 10));
+    assert_eq!(makers, ["process_create"], "row O2 reopens (ADR-0005 K1)");
+    assert_eq!(
+        launchers,
+        ["process_create", "process_start"],
+        "what needs process.launch: row O2 reopens (ADR-0005 K1)"
+    );
+    // The definition the threat model's row cites: its twenty-four calls at `user-abi` 0.11.
+    assert_eq!(methods, 24);
+    assert_eq!((kernel.version.major, kernel.version.minor), (0, 11));
 }

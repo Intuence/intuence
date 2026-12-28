@@ -73,11 +73,11 @@ const LAUNCHER: Limits = Limits {
     channels: 4,
     message_bytes: 64,
     debug_calls: false,
-    keyboard: false,
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     // It never runs (ADR-0005 G5, G6).
     threads: 0,
+    children: 0,
 };
 
 /// What the program is given for a display of `pages` pages (ADR-0005 G6): its four start handles and one for its
@@ -90,7 +90,6 @@ fn run(pages: u64, threads: usize) -> ProgramLimits {
             channels: 0,
             message_bytes: 64,
             debug_calls: true,
-            keyboard: false,
             memory: MemoryLimits {
                 committed: usize::try_from(pages * crate::paging::PAGE).unwrap_or(0),
                 mappings: 2,
@@ -101,6 +100,7 @@ fn run(pages: u64, threads: usize) -> ProgramLimits {
             },
             objects: ObjectLimits::NONE,
             threads,
+            children: 0,
         },
         stack_pages: 8,
     }

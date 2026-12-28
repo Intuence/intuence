@@ -33,26 +33,39 @@
 //!   go. The scheduler reaps a thread once its processor has left it: on a processor kept busy
 //!   by a program that never enters the kernel, that waits until something gives the processor
 //!   up, as the reaping of any thread's stack does.
+//! - A process that a program made ready and that the kernel gives up before its first thread
+//!   ([`Process::give_up`]) ends in the same order, all of it at once, since no thread of it is left to
+//!   reap.
 //! - A thread is an object too ([`ThreadObject`]): `TERMINATED` on a thread is raised as soon
 //!   as it has ended, without waiting to be reaped.
 //!
 //! Every object here is allocated fallibly ([`ObjectRef::try_new`]): a process or thread that
 //! cannot be created is an error for its creator, never a stopped kernel.
 //!
-//! Only the kernel creates processes and maps their code, data and stacks, before any of their
-//! threads runs. After that a space changes through the memory calls (`memory_object`): a
+//! The kernel creates processes and maps their code, data and stacks, before any of their threads runs. So
+//! does a program that the kernel gave the right to ([`Launches`]): it makes its child with
+//! `process_create` and fills it with the memory calls (`launch::by_a_program`). A space changes through
+//! those calls alone once a thread of it runs (`memory_object`): a
 //! process's whole mappings of memory objects are recorded here, and the memory it commits is
-//! charged to its account (P11, C7).
+//! charged to its account (P11, C7). Those records also say who may change the space: its creator
+//! until it starts, if that is a process, and then the process alone (K4 (5)).
 //!
 //! Every process is paid for before it is made (ADR-0005 G5; task S4-3). Its limits are worth a
 //! figure, the most kernel memory and frames they let it make the kernel hold ([`costs`] measures
-//! each kind in this build), and the kernel's root ([`ROOT`], sized once at boot by
-//! [`size_root`]) pays it before anything of the process exists. A process the root cannot pay
-//! for is refused with `LIMIT`, with nothing made. The payment is held by the process's account
-//! and given back when the account goes: after the process, its threads, its address space and
-//! every object charged to it are gone. Its threads are counted against its limits too: a
-//! thread started and not yet reaped holds a kernel stack and an FPU area, which the figure pays
-//! for one each.
+//! each kind in this build), and its creator pays it before anything of the process exists: the
+//! kernel out of its root ([`ROOT`], sized once at boot by [`size_root`]), a process out of its
+//! purse for children ([`Creator`]; TASKS item 246). A process its creator cannot pay for is
+//! refused with `LIMIT`, with nothing made. The payment is held by the process's account and given
+//! back when the account goes: after the process, its threads, its address space and every object
+//! charged to it are gone. Its threads are counted against its limits too: a thread started and
+//! not yet reaped holds a kernel stack and an FPU area, which the figure pays for one each.
+//!
+//! **A creator that goes before its child** is repaid later (ADR-0005 K4 (4), the note of
+//! 2026-12-04). The child's payment holds the creator's account, so the creator's own payment,
+//! which its purse is part of, stays out until the child's account has gone, and so on up the
+//! chain of creators. The last account's end then gives back each level's payment, one inside the
+//! other, on the kernel stack it ends on. A process that the kernel did not make has no purse
+//! (`process_create` gives none), so two accounts are the longest such chain.
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
@@ -64,21 +77,25 @@ use crate::mapping::{Budget, Mappings};
 use crate::memory_object::MemoryObject;
 use crate::paging::{Access, MapError, Translation};
 use crate::quota::{
-    Costs, Count, Element, ObjectCounts, Payment, Purse, eight_a_page, footprint, growing,
+    Costs, Count, Element, LaunchPages, ObjectCounts, Payer, Payment, Purse, eight_a_page,
+    footprint, growing,
 };
 pub(crate) use crate::quota::{Limits, MemoryLimits, ObjectLimits};
 use crate::runqueue::{AboveCeiling, Charge, Class, CpuSums, QueueError};
 use crate::sealed::Damaged;
+use crate::start_request::{self, Form};
 use intuence_abi::{Error, Handle, signals};
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::once::SetOnce;
 use intuence_frame::sync::SpinLock;
 use intuence_frame::sync::ports::Source;
+use intuence_frame::sync::stage::{Place, Records, Space};
 use intuence_frame::userspace::{ChangeError, UserFrame, UserSpace};
 
 use crate::cpu::{self, CpuIndex, without_interrupts};
 use crate::ipc::{self, Object};
 use crate::kbd::ToldOfEnd;
+use crate::launch::ready_child::ReadyChild;
 use crate::port::Ports;
 use crate::sched;
 use crate::wait::{KernelThreads, WaitQueue};
@@ -103,10 +120,13 @@ pub(crate) struct Account {
     /// The events and ports this process created that still exist, and the bindings it made
     /// whose packet has not left its port.
     objects: ObjectCounts,
-    /// What the root paid for this process (G5): its figure, and each page its launch mapped for
+    /// What its creator paid for this process (G5): its figure, and each page its launch mapped for
     /// it (the coordinating session's ruling (d)). Given back when the account is dropped, which
     /// is after the process and everything charged here are gone.
-    paid: Payment,
+    paid: Payment<Creator>,
+    /// Its purse for the processes it makes (K2), part of its own figure. A child's payment holds
+    /// this account, so the purse outlives everything paid out of it.
+    children: Purse,
     /// Its limits' figure, the first part of `paid`.
     figure: u64,
     /// Bytes paid ahead for pages its launch has not mapped yet (`launch::load_program`); what
@@ -117,19 +137,24 @@ pub(crate) struct Account {
 }
 
 impl Account {
-    /// Its limits' figure, as the root paid it (G5).
+    /// Its limits' figure, as its creator paid it (G5).
     pub(crate) const fn figure(&self) -> u64 {
         self.figure
     }
 
-    /// What the root paid for the pages its launch mapped, and how many they are.
+    /// Its purse for the processes it makes.
+    pub(crate) const fn children(&self) -> &Purse {
+        &self.children
+    }
+
+    /// What its creator paid for the pages its launch mapped, and how many they are.
     pub(crate) fn launch_paid(&self) -> (u64, u64) {
         let bytes = self.paid.bytes() - self.figure - self.ahead.load(Ordering::Acquire);
         (bytes, self.launch_pages.load(Ordering::Acquire))
     }
 
     /// Pays `bytes` for a page the launch maps: out of what was paid ahead if that covers it,
-    /// otherwise out of the root now. `true` if it came from what was paid ahead.
+    /// otherwise out of its creator's purse now. `true` if it came from what was paid ahead.
     fn pay_page(&self, bytes: u64) -> Result<bool, Error> {
         let ahead = self
             .ahead
@@ -211,6 +236,18 @@ impl Account {
     /// Its counts of events, ports and bindings, each against its own quota (F7).
     pub(crate) fn objects(&self) -> &ObjectCounts {
         &self.objects
+    }
+}
+
+/// Who makes a process, with the kernel's own accounts.
+pub(crate) type Creator = crate::quota::Creator<ObjectRef<Account>>;
+
+impl Payer for Creator {
+    fn purse(&self) -> &Purse {
+        match self {
+            Self::Kernel => &ROOT,
+            Self::Process(account) => &account.children,
+        }
     }
 }
 
@@ -420,8 +457,8 @@ pub(crate) fn next_id() -> u64 {
     NEXT_PROCESS_ID.load(Ordering::Relaxed)
 }
 
-/// The kernel's root (ADR-0005 G5): what every process is paid out of while the kernel is the
-/// only creator (step 4). It holds nothing until [`size_root`] sizes it, so a process made
+/// The kernel's root (ADR-0005 G5): what every process the kernel makes is paid out of, the purses
+/// for their children among them. It holds nothing until [`size_root`] sizes it, so a process made
 /// before then is refused.
 pub(crate) static ROOT: Purse = Purse::new();
 
@@ -576,7 +613,8 @@ pub(crate) struct Process {
     pub(crate) handles: SpinLock<HandleTable<Object>>,
     /// What it may hold (P11).
     pub(crate) account: ObjectRef<Account>,
-    /// Its whole mappings of memory objects (C7), each holding its object.
+    /// Its whole mappings of memory objects (C7), each holding its object, and whose its address
+    /// space is (K4 (5)).
     pub(crate) mappings: SpinLock<Mappings<ObjectRef<MemoryObject>>>,
     /// The objects its mappings held once its last thread has ended, kept until its address
     /// space has gone (the last reap), when [`Process::release_unmapped`] drops them before
@@ -589,9 +627,10 @@ pub(crate) struct Process {
     origin: CallOrigin,
     /// May it use the developer-only calls?
     debug_calls: bool,
-    /// May it be lent the keyboard (ADR-0022 I1): its creator's grant, the stand-in for the
-    /// manifest's capability. A plain field: written before the process is shared, never after.
-    keyboard: bool,
+    /// Its right to be lent the keyboard (ADR-0022 I1), if the kernel has given it: the stand-in for the
+    /// keyboard capability that its manifest would declare, until VNBF manifests carry capabilities
+    /// (TASKS item 289, K3). Empty in every new process, whoever makes it ([`Process::let_keyboard`]).
+    keyboard: SetOnce<()>,
     /// The secure attention key ended its loan in this boot (ADR-0022 I4, P11): the keyboard's
     /// thread sets it when it moves the chord's mark onto this process, and from then on neither
     /// lender lends it anything. Never cleared.
@@ -609,7 +648,7 @@ pub(crate) struct Process {
     termination: Termination,
     /// Developer-only output of `DEBUG_REPORT`.
     reports: SpinLock<ReportLog>,
-    /// Its last thread's ending, once it has ended.
+    /// Its last thread's ending, once it has ended. Empty for good if it ended without one.
     ending: SpinLock<Option<Ending>>,
     /// How often a thread of this process blocked in `wait_one`.
     blocked: AtomicU64,
@@ -621,6 +660,62 @@ pub(crate) struct Process {
     /// host tests, which add through the same [`CpuSums`] (the coordinating session's ruling on
     /// TASKS item 103's Q3, and the review's R-F3).
     cpu: CpuSums,
+    /// Its right to make and start processes ([`Launches`]), if the kernel has given it one. Empty in
+    /// every new process, whoever makes it, so no process has it from its creator.
+    launches: SetOnce<Launches>,
+    /// Where its start record goes if a process starts it: kept from one failed start to the next
+    /// ([`start_request::record_place`]).
+    pub(crate) record_at: SpinLock<Option<u64>>,
+}
+
+/// How a process starts the ones that it makes (ADR-0005 K1), which is its right to launch: without one
+/// it has neither call. It isn't in [`Limits`], since no call can give it: the kernel alone does, to a
+/// process that it made itself ([`Process::let_launch`]).
+pub(crate) enum Launches {
+    /// The child runs at once ([`Form::Start`]).
+    Start,
+    /// The child goes into this place, whole and at rest, and the kernel alone starts it or gives it up
+    /// ([`Form::Ready`]). The right lasts as long as the place is open, so it is good for one child.
+    Ready(ObjectRef<Place<ReadyChild>>),
+}
+
+impl Launches {
+    /// The form of its starts.
+    pub(crate) const fn form(&self) -> Form {
+        match self {
+            Self::Start => Form::Start,
+            Self::Ready(_) => Form::Ready,
+        }
+    }
+
+    /// Whether the process still has the right.
+    fn lasts(&self) -> bool {
+        match self {
+            Self::Start => true,
+            Self::Ready(place) => without_interrupts(|| place.is_open()),
+        }
+    }
+}
+
+/// The page of a child's start record, mapped read-only in the child by a start that isn't done yet.
+pub(crate) struct RecordPage {
+    /// Its frame, for the start to write the record to.
+    pub(crate) frame: UserFrame,
+    /// Where it is mapped.
+    at: u64,
+    /// What was paid for it, and whether that came from what was paid ahead.
+    paid: u64,
+    ahead: bool,
+}
+
+/// What a start closes, hands over or gives back: the address space, by the lock on its mapping
+/// records (ADR-0005 K4 (5) and (6); `intuence_frame::sync::stage`).
+impl Space for Process {
+    type Records = Mappings<ObjectRef<MemoryObject>>;
+
+    fn locked<T>(&self, f: impl FnOnce(&mut Self::Records) -> T) -> T {
+        without_interrupts(|| f(&mut self.mappings.lock()))
+    }
 }
 
 impl Process {
@@ -633,8 +728,8 @@ impl Process {
     /// A new **proof** process with an empty lower half and the kernel's half, under `limits`,
     /// whose code may issue system calls only from `[syscall_origin.0, syscall_origin.1)`
     /// (ADR-0005 A6, which the kernel's own proof processes keep: ADR-0011 L8), acting for
-    /// `principal` (C1). Only kernel code creates processes yet, so the creator names the
-    /// principal.
+    /// `principal` (C1), which kernel code names here. A program can't name one: its child acts for
+    /// its own ([`created_by`](Self::created_by)).
     ///
     /// Only the boot proofs may make a process this way: every program is launched pinned per
     /// call ([`pinned_child_of`](Self::pinned_child_of)). `cargo xtask check` holds that,
@@ -646,26 +741,58 @@ impl Process {
         principal: u64,
     ) -> Option<Self> {
         let (start, end) = syscall_origin;
-        Self::with_origin(limits, CallOrigin::Range { start, end }, principal, 0).ok()
+        let origin = CallOrigin::Range { start, end };
+        Self::with_origin(
+            Creator::Kernel,
+            limits,
+            origin,
+            principal,
+            LaunchPages::NONE,
+        )
+        .ok()
     }
 
-    /// A new process whose system calls come from `origin`.
+    /// As [`proof`](Self::proof), paid out of `creator`'s purse for children and not out of the
+    /// root, acting for `creator`'s principal: the clause "a child paid by its creator" of the
+    /// kernel-wide bound's proof. `process_create` pays this way (ADR-0005 K2). Its address space is
+    /// its creator's to fill until it starts (K4 (5)), which no other proof process's is.
+    pub(crate) fn proof_paid_by(
+        creator: &Self,
+        limits: Limits,
+        syscall_origin: (u64, u64),
+    ) -> Result<Self, Error> {
+        let (start, end) = syscall_origin;
+        Self::with_origin(
+            Creator::Process(creator.account.clone()),
+            limits,
+            CallOrigin::Range { start, end },
+            creator.principal,
+            LaunchPages::NONE,
+        )
+    }
+
+    /// A new process whose system calls come from `origin`, paid for by `creator`, which also decides
+    /// whose its address space is at first ([`crate::quota::Creator::stage`]). That is settled here,
+    /// before anybody can have a handle to the process.
     ///
-    /// Paid for first (G5): `LIMIT` if the root cannot pay what `limits` are worth and `ahead`
-    /// bytes besides, for the pages its launch will map (the coordinating session's ruling (d)),
-    /// or if that overflows; and then no ID is drawn and nothing is allocated. `NO_MEMORY`
-    /// without the memory for its objects, with the payment given back.
+    /// Paid for first (G5): `LIMIT` if `creator` cannot pay what `limits` are worth and the `pages`
+    /// its launch will map besides (the coordinating session's ruling (d)), or if that overflows;
+    /// and then no ID is drawn and nothing is allocated. Both are one sum,
+    /// [`Limits::child_cost`]'s. `NO_MEMORY` without the memory for its objects, with the payment
+    /// given back.
     fn with_origin(
+        creator: Creator,
         limits: Limits,
         origin: CallOrigin,
         principal: u64,
-        ahead: u64,
+        pages: LaunchPages,
     ) -> Result<Self, Error> {
-        let figure = costs()
-            .and_then(|costs| limits.figure(&costs))
+        let cost = costs()
+            .and_then(|costs| limits.child_cost(pages, &costs))
             .ok_or(Error::Limit)?;
-        let paid = ROOT.pay(figure.checked_add(ahead).ok_or(Error::Limit)?)?;
-        // On any failure below, `paid` is dropped where it then is, and the root is whole again.
+        let stage = creator.stage();
+        let paid = Payment::out_of(creator, cost.total)?;
+        // On any failure below, `paid` is dropped where it then is, and the purse is whole again.
         let space = UserSpace::new().ok_or(Error::NoMemory)?;
         let space = ObjectRef::try_new(space).map_err(|_| Error::NoMemory)?;
         let account = ObjectRef::try_new(Account {
@@ -676,8 +803,9 @@ impl Process {
             max_committed: limits.memory.committed,
             objects: ObjectCounts::new(limits.objects),
             paid,
-            figure,
-            ahead: AtomicU64::new(ahead),
+            children: Purse::holding(limits.children),
+            figure: cost.figure,
+            ahead: AtomicU64::new(cost.ahead),
             launch_pages: AtomicU64::new(0),
         })
         .map_err(|_| Error::NoMemory)?;
@@ -687,12 +815,12 @@ impl Process {
             space: SpinLock::new(Some(space)),
             handles: SpinLock::new(HandleTable::new(limits.handles)),
             account,
-            mappings: SpinLock::new(Mappings::new(limits.memory.mappings)),
+            mappings: SpinLock::new(Mappings::new(limits.memory.mappings, stage)),
             unmapped: SpinLock::new(Vec::new()),
             changes: SpinLock::new(Budget::new(limits.memory.changes)),
             origin,
             debug_calls: limits.debug_calls,
-            keyboard: limits.keyboard,
+            keyboard: SetOnce::new(),
             escaped: AtomicBool::new(false),
             ceiling: Class::Normal,
             threads: limits.threads,
@@ -711,6 +839,8 @@ impl Process {
             blocked: AtomicU64::new(0),
             cpu: CpuSums::new(),
             waiting: AtomicU32::new(0),
+            launches: SetOnce::new(),
+            record_at: SpinLock::new(None),
         })
     }
 
@@ -731,23 +861,63 @@ impl Process {
     /// into it ([`map_core`](Self::map_core)) none of its calls would be accepted, and it has
     /// no thread to make one.
     ///
-    /// The root pays its figure and `ahead` bytes besides, for the pages its launch will map
-    /// (G5; the coordinating session's ruling (d)). `LIMIT` if it cannot, and then nothing is
-    /// made; `NO_MEMORY` without the memory for its objects.
+    /// The root pays its figure and the `pages` its launch will map besides (G5; the coordinating
+    /// session's ruling (d)): this is the kernel's launch path, so the kernel is who makes it.
+    /// `LIMIT` if it cannot, and then nothing is made; `NO_MEMORY` without the memory for its
+    /// objects.
     pub(crate) fn pinned_child_of(
         creator: &Self,
         limits: Limits,
-        ahead: u64,
+        pages: LaunchPages,
     ) -> Result<Self, Error> {
         Self::with_origin(
+            Creator::Kernel,
             limits,
             CallOrigin::Core { base: None },
             creator.principal,
-            ahead,
+            pages,
         )
     }
 
-    /// Gives back to the root what was paid ahead for pages its launch did not map: once its
+    /// A new process that the program `creator` makes with `process_create` (ADR-0005 K2), pinned per
+    /// call as [`pinned_child_of`](Self::pinned_child_of) says, and acting for the creator's principal.
+    ///
+    /// The creator's purse pays its figure and the `pages` besides, and `LIMIT` if it can't. Its address
+    /// space is its creator's to fill until it starts (K4 (5)). It has no right to launch or to the
+    /// keyboard, and no purse.
+    pub(crate) fn created_by(
+        creator: &Self,
+        limits: Limits,
+        pages: LaunchPages,
+    ) -> Result<Self, Error> {
+        Self::with_origin(
+            Creator::Process(creator.account.clone()),
+            limits,
+            CallOrigin::Core { base: None },
+            creator.principal,
+            pages,
+        )
+    }
+
+    /// Gives this process the right to make and start others, in the form that `how` says, for good.
+    /// `false` if it has one already, which stays. For the kernel, before the process's first thread runs:
+    /// no system call leads here.
+    pub(crate) fn let_launch(&self, how: Launches) -> bool {
+        self.launches.set(how).is_ok()
+    }
+
+    /// Its right to launch, if the kernel gave it one, whether or not it still lasts.
+    pub(crate) fn launches(&self) -> Option<&Launches> {
+        self.launches.get()
+    }
+
+    /// Whether it has the right to launch now: what `process_create` and `process_start` ask first, before
+    /// they read any argument.
+    pub(crate) fn may_launch(&self) -> bool {
+        self.launches().is_some_and(Launches::lasts)
+    }
+
+    /// Gives back to its creator what was paid ahead for pages its launch did not map: once its
     /// start record is written, nothing more is mapped for it (`launch::start`).
     pub(crate) fn settle_launch(&self) {
         let left = self.account.ahead.swap(0, Ordering::AcqRel);
@@ -787,11 +957,11 @@ impl Process {
     /// Only inside the user half (ADR-0004 H1). Before the process has threads, while its
     /// creator holds the only reference to the address space. [`ChangeError::Limit`] when the
     /// page needs one more page table than the space may have (`UserSpace::map_page`), and when
-    /// the root cannot pay for the page.
+    /// its creator cannot pay for the page.
     ///
-    /// The page is the creator's spending for its child, paid out of the root (G5; the
-    /// coordinating session's ruling (d)): out of what its launch paid ahead, or out of the root
-    /// now. A page that is not mapped after all is not paid for.
+    /// The page is the creator's spending for its child (G5; the coordinating session's ruling
+    /// (d)): out of what its launch paid ahead, or out of the creator's purse now. A page that is
+    /// not mapped after all is not paid for.
     pub(crate) fn map_page(&mut self, virt: u64, access: Access) -> Result<UserFrame, ChangeError> {
         let bytes = costs().ok_or(ChangeError::Limit)?.page;
         let ahead = self
@@ -809,6 +979,60 @@ impl Process {
             self.account.unpay_page(bytes, ahead);
         }
         mapped
+    }
+
+    /// Maps the page of its start record at `at`, read-only, for a start that a program asked for: a
+    /// fresh zeroed frame. `None` if something is mapped there, a page of a sealed image that nobody has
+    /// touched yet among them. The errors are [`map_page`](Self::map_page)'s.
+    ///
+    /// Unlike that one it is for a process that others can have handles to, so the start has closed its
+    /// address space first, and nothing runs in it. The page is in none of the process's mappings, so no
+    /// call can change it. It is paid for as `map_page` pays.
+    pub(crate) fn map_record_page(&self, at: u64) -> Result<Option<RecordPage>, ChangeError> {
+        let paid = costs().ok_or(ChangeError::Limit)?.page;
+        let ahead = self
+            .account
+            .pay_page(paid)
+            .map_err(|_| ChangeError::Limit)?;
+        let mapped = match self.memory() {
+            Some(space) => space.map_page(at, Access::Read),
+            None => Err(ChangeError::Map(MapError::OutOfMemory)),
+        };
+        match mapped {
+            Ok(frame) => Ok(Some(RecordPage {
+                frame,
+                at,
+                paid,
+                ahead,
+            })),
+            Err(e) => {
+                self.account.unpay_page(paid, ahead);
+                match e {
+                    ChangeError::Map(MapError::AlreadyMapped(_)) => Ok(None),
+                    e => Err(e),
+                }
+            }
+        }
+    }
+
+    /// Takes `page` out again, for a start that failed, and gives back what was paid for it to where it
+    /// came from: what was paid ahead stays this process's, for its next start, and doesn't go to the
+    /// purse. Called with no lock held, since the unmap may wait for processors.
+    ///
+    /// If one of them doesn't answer, the frame is lost (`UserSpace::unmap`), the money for it too, and the
+    /// place isn't kept for the next start ([`start_request::place_after_unmap`]).
+    /// That is a net: nothing runs in the process and no processor holds its space, so none is asked.
+    pub(crate) fn unmap_record_page(&self, page: RecordPage) {
+        let confirmed = self
+            .memory()
+            .is_some_and(|space| space.unmap(page.at, 1).is_ok());
+        if confirmed {
+            self.account.unpay_page(page.paid, page.ahead);
+        }
+        without_interrupts(|| {
+            let mut kept = self.record_at.lock();
+            *kept = start_request::place_after_unmap(*kept, confirmed);
+        });
     }
 
     /// Copies `bytes` to `offset` bytes into the frame `frame` (from [`Process::map_page`]).
@@ -857,7 +1081,7 @@ impl Process {
     /// base is recorded on any of them.
     ///
     /// Its pages' records are paid for as [`map_page`](Self::map_page) pays for a page, at
-    /// [`Costs::shared_page`] each, since their frames are shared: `LIMIT` if the root cannot.
+    /// [`Costs::shared_page`] each, since their frames are shared: `LIMIT` if its creator cannot.
     pub(crate) fn map_core(&mut self, base: u64) -> Result<(), Error> {
         let mapped = self.origin.mapped_at(base).ok_or(Error::InvalidArgs)?;
         let space = self.memory().ok_or(Error::InvalidArgs)?;
@@ -902,9 +1126,15 @@ impl Process {
         self.debug_calls
     }
 
-    /// Whether its creator granted it the keyboard (ADR-0022 I1).
-    pub(crate) const fn may_hold_keyboard(&self) -> bool {
-        self.keyboard
+    /// Gives this process the right to be lent the keyboard (ADR-0022 I1), for good. Whoever lends it calls
+    /// this first, in the same place, and no system call leads here. A second call changes nothing.
+    pub(crate) fn let_keyboard(&self) {
+        let _ = self.keyboard.set(());
+    }
+
+    /// Whether it has that right.
+    pub(crate) fn may_hold_keyboard(&self) -> bool {
+        self.keyboard.get().is_some()
     }
 
     /// Whether the secure attention key ended its loan in this boot (ADR-0022 I4).
@@ -949,7 +1179,8 @@ impl Process {
         })
     }
 
-    /// How this process's last thread ended, once it has.
+    /// How this process's last thread ended, once it has. A process that was given up before its first
+    /// ([`give_up`](Self::give_up)) has ended without one.
     pub(crate) fn ending(&self) -> Option<Ending> {
         without_interrupts(|| *self.ending.lock())
     }
@@ -975,7 +1206,8 @@ impl Process {
 
     /// Starts a thread of this process on processor `cpu`, at the user address `rip` with
     /// the stack pointer `rsp` and `rdi` as its RDI; every other register is zero. Gives back
-    /// the thread, as handles name it. Refused once the process has ended.
+    /// the thread, as handles name it. Refused once the process has ended, and as long as its address
+    /// space isn't its own.
     ///
     /// The thread starts on `cpu` and may then run on any processor ([`Placement::Movable`]).
     pub(crate) fn start_thread(
@@ -985,7 +1217,7 @@ impl Process {
         rsp: u64,
         rdi: u64,
     ) -> Result<ObjectRef<ThreadObject>, QueueError> {
-        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::Full)?;
+        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::NoMemory)?;
         Self::start_thread_as(process, cpu, rip, rsp, rdi, thread, Placement::Movable)
     }
 
@@ -998,7 +1230,7 @@ impl Process {
         rsp: u64,
         rdi: u64,
     ) -> Result<ObjectRef<ThreadObject>, QueueError> {
-        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::Full)?;
+        let thread = ObjectRef::try_new(ThreadObject::new()).map_err(|_| QueueError::NoMemory)?;
         Self::start_thread_as(process, cpu, rip, rsp, rdi, thread, Placement::Pinned)
     }
 
@@ -1013,6 +1245,16 @@ impl Process {
         thread: ObjectRef<ThreadObject>,
         placement: Placement,
     ) -> Result<ObjectRef<ThreadObject>, QueueError> {
+        // Nothing runs in a space that isn't the process's own (ADR-0005 K4 (5)), whoever asks. The
+        // answer still holds below: only the start that handed the space over could take it back, and
+        // it is the one that is asking.
+        //
+        // This is right for the first thread of a process that another one made, and for every thread
+        // of one that the kernel builds. A call that starts further threads asks for the first one too
+        // ([`Stage::may_run`]).
+        if !process.locked(|records| records.stage().may_run()) {
+            return Err(QueueError::Full);
+        }
         // Counted before it takes anything, and before it can run, so that its own end always
         // finds itself counted. While it is counted the process cannot end, and its last reaping
         // cannot raise `TERMINATED`, so the reference to the address space taken below is always
@@ -1031,7 +1273,7 @@ impl Process {
         })?;
         let Some(user) = Self::context_for(process, thread) else {
             process.start_failed();
-            return Err(QueueError::Full);
+            return Err(QueueError::NoMemory);
         };
         let thread = user.thread.clone();
         let declared = match placement {
@@ -1086,7 +1328,7 @@ impl Process {
             (finished.map(|ending| (ending, self.tell_of_end())), done)
         });
         if let Some((ending, told)) = finished {
-            self.close_out(ending, told);
+            self.close_out(Some(ending), told);
         }
         if done {
             self.released();
@@ -1119,23 +1361,46 @@ impl Process {
                 last.then(|| self.tell_of_end())
             });
             if let Some(told) = last {
-                self.close_out(ending, told);
+                self.close_out(Some(ending), told);
             }
         });
     }
 
-    /// The last thread has just been counted out, and the section that counted it still holds the
-    /// interrupts off: the keyboard's core learns that this program has ended, so that keys which come
-    /// later are not taken for what ended it (ADR-0022 I4). The count's lock is released first, so the two
-    /// locks are never held together.
+    /// Ends this process before anything has run in it: a child that a program has made ready, and that the
+    /// kernel doesn't start ([`ReadyChild`], which alone calls this). No thread can start in it from here
+    /// on.
+    ///
+    /// It does what the end of a last thread and its reaping do, in their order: its handles close, its
+    /// address space goes, then the objects that were mapped there, and then `TERMINATED` is raised, for
+    /// whoever waits for it. A display that it was lent goes back as well. But no thread ended here, so
+    /// [`ending`](Self::ending) stays empty.
+    ///
+    /// Called with no lock held, since it closes handles and unmaps memory. The interrupts can be off, as
+    /// in the boot flow.
+    pub(crate) fn give_up(&self) {
+        let told = without_interrupts(|| {
+            let mut life = self.lifecycle.lock();
+            life.ended = true;
+            drop(life);
+            self.tell_of_end()
+        });
+        self.close_out(None, told);
+        self.released();
+    }
+
+    /// The process has just been marked as ended, with its last thread counted out if it had one, and the
+    /// section that did it still holds the interrupts off: the keyboard's core learns that this program has
+    /// ended, so that keys which come later are not taken for what ended it (ADR-0022 I4). The count's lock
+    /// is released first, so the two locks are never held together.
     fn tell_of_end(&self) -> ToldOfEnd {
         crate::kbd::tell_of_end(self.id)
     }
 
-    /// The last thread has ended: its handles close, and the creator's reference to its
-    /// address space goes, so that the threads' own are all that hold it up. `_told`: the keyboard's core
-    /// knows of the end already ([`tell_of_end`](Self::tell_of_end)), before anything of it can be seen.
-    fn close_out(&self, ending: Ending, _told: ToldOfEnd) {
+    /// The process has ended, with its last thread or before its first ([`give_up`](Self::give_up)): its
+    /// handles close, and the creator's reference to its address space goes, so that the threads' own are
+    /// all that hold it up. `_told`: the keyboard's core knows of the end already
+    /// ([`tell_of_end`](Self::tell_of_end)), before anything of it can be seen.
+    fn close_out(&self, ending: Option<Ending>, _told: ToldOfEnd) {
         // An empty table of limit 0 replaces this one, so nothing can be added afterwards
         // and the old table is dropped outside its lock.
         let table = without_interrupts(|| {
@@ -1154,7 +1419,7 @@ impl Process {
         // "Ended" means its handles are closed and its peers can see that. (Ends that were only
         // reachable through an undelivered message another processor is reaping this instant
         // close a moment later: they are delayed, never lost.)
-        without_interrupts(|| *self.ending.lock() = Some(ending));
+        without_interrupts(|| *self.ending.lock() = ending);
         let creators = without_interrupts(|| self.space.lock().take());
         drop(creators);
     }

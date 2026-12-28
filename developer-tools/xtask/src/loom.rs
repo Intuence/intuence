@@ -145,6 +145,20 @@ const RELEASED_ON_A_STALL: &[&str] = &[
     "what an unmap returned was not released exactly once",
 ];
 
+/// A start went on with memory that the process does not hold alone (`models.rs`; TASKS item 246).
+const SHARED_AT_A_START: &[&str] = &["a process started with memory it does not hold alone"];
+/// A start went on with memory that a processor may still reach through a mapping that is gone.
+const MARK_NOT_SEEN: &[&str] = &["a start did not see the mark of an unmap that nobody confirmed"];
+/// Another thread's change to a space went on after a start had closed it.
+const CHANGED_WHILE_CLOSED: &[&str] = &["a space was changed after a start had closed it"];
+/// What the models of a start's end report (`models.rs`; TASKS item 246): a failed start that took
+/// back what the next one had put into the process, one that left the space closed, a ready process
+/// that is in no place or a place with one that isn't ready, and two processes for one place.
+const EMPTIED_ANOTHER: &[&str] = &["a failed start took back what another start had put there"];
+const NOT_GIVEN_BACK: &[&str] = &["a refused start did not give the space back"];
+const READY_NOWHERE: &[&str] = &["a ready process and its place disagree"];
+const TWO_READY: &[&str] = &["one place did not make one process ready"];
+
 /// What the port models report (`models.rs`): a packet lost or doubled, a binding left armed
 /// after its handle closed, and a closed port left holding something.
 const PORT_LOST: &[&str] = &["a signal was lost, or one binding made two packets"];
@@ -278,6 +292,7 @@ const MOVES_MODULE: &str = "moves::";
 const FLOOR: &str = "framekernel/frame/sync/src/floor.rs";
 const SHOOTDOWN: &str = "framekernel/frame/sync/src/shootdown.rs";
 const REFCOUNT: &str = "framekernel/frame/sync/src/refcount.rs";
+const STAGE: &str = "framekernel/frame/sync/src/stage.rs";
 const SLOTS: &str = "framekernel/frame/sync/src/slots.rs";
 const PORTS: &str = "framekernel/frame/sync/src/ports.rs";
 const CONTEXTS: &str = "framekernel/frame/sync/src/contexts.rs";
@@ -1245,6 +1260,241 @@ const CONTROLS: &[Control] = &[
         from: "!= 1 {\n            return false;\n",
         to: "!= 2 {\n            return false;\n",
         models: &[("deferred_free_of_a_frame_shared_by_two_spaces", REUSED_TOO_SOON)],
+    },
+    Control {
+        // A start compares what is mapped in the process first, and closes its space after: another
+        // thread of the creator maps in between (ADR-0005 K9 (13)).
+        name: "a_start_compares_before_it_closes",
+        file: STAGE,
+        from: "    space.locked(|records| {
+        if *records.stage() != Stage::Building {
+",
+        to: "    if let Err(shared) = alone() {
+        return Err(Refused::Shared(shared));
+    }
+    let alone = || Ok(());
+    space.locked(|records| {
+        if *records.stage() != Stage::Building {
+",
+        models: &[("start_against_a_map_into_the_child", SHARED_AT_A_START)],
+    },
+    Control {
+        // A start does not wait for a change that has begun.
+        name: "a_start_closes_over_a_busy_record",
+        file: STAGE,
+        from: "        if records.any_busy() {
+            return Err(Refused::Busy);
+        }
+",
+        to: "",
+        models: &[("start_against_a_map_into_the_child", CHANGED_WHILE_CLOSED)],
+    },
+    Control {
+        // A closed space still takes another process's changes.
+        name: "a_closed_space_is_still_its_creator_s",
+        file: STAGE,
+        from: "            Self::Starting => false,
+",
+        to: "            Self::Starting => true,
+",
+        models: &[(
+            "start_against_a_map_into_the_child",
+            &[
+                "a process started with memory it does not hold alone",
+                "a space was changed after a start had closed it",
+            ],
+        )],
+    },
+    Control {
+        // More references than the process's own do not refuse its start.
+        name: "a_start_with_more_references_than_known",
+        file: REFCOUNT,
+        from: "self.count.load(Ordering::Acquire) == known",
+        to: "self.count.load(Ordering::Acquire) >= known",
+        models: &[
+            ("start_against_a_map_into_the_child", SHARED_AT_A_START),
+            (
+                "start_against_a_duplicate_of_the_last_handle",
+                SHARED_AT_A_START,
+            ),
+        ],
+    },
+    Control {
+        // A start that finds the process alone does not see what the last other holder wrote: neither
+        // the memory's content nor the mark of an unmap that nobody confirmed.
+        name: "references_counted_relaxed",
+        file: REFCOUNT,
+        from: "self.count.load(Ordering::Acquire) == known",
+        to: "self.count.load(Ordering::Relaxed) == known",
+        models: &[
+            ("start_after_the_creator_s_last_write", CAUSALITY),
+            ("start_against_an_unmap_that_nobody_confirmed", MARK_NOT_SEEN),
+        ],
+    },
+    Control {
+        // A start reads the mark first and the count after it: an unmap that nobody confirmed sets the
+        // mark and gives its reference up in between (ADR-0005 K4 (6)).
+        name: "a_mark_read_before_the_count",
+        file: REFCOUNT,
+        from: "self.are_all(known) && !mark.load(Ordering::Relaxed)",
+        to: "!mark.load(Ordering::Relaxed) && self.are_all(known)",
+        models: &[("start_against_an_unmap_that_nobody_confirmed", MARK_NOT_SEEN)],
+    },
+    Control {
+        // A first thread is refused, and the space goes back before the rest is undone: the clean-up
+        // meets what the next start has put there (ADR-0005, the notes of 2026-12-23 to K4).
+        name: "a_space_goes_back_before_its_clean_up",
+        file: STAGE,
+        from: "        clean_up();
+        step(self.space, Stage::Own, Stage::Building);
+",
+        to: "        step(self.space, Stage::Own, Stage::Building);
+        clean_up();
+",
+        models: &[("start_against_one_that_fails_last", EMPTIED_ANOTHER)],
+    },
+    Control {
+        // The same for a start that fails before its hand-over.
+        name: "a_space_is_opened_before_the_clean_up",
+        file: STAGE,
+        from: "    clean_up();
+    step(space, Stage::Starting, Stage::Building);
+",
+        to: "    step(space, Stage::Starting, Stage::Building);
+    clean_up();
+",
+        models: &[("start_against_one_that_fails_early", EMPTIED_ANOTHER)],
+    },
+    Control {
+        // A first thread is refused, and the space goes back with what that start had put there. Nothing
+        // of a start that failed may be left for the next one to meet: the two models rest on it.
+        name: "a_space_goes_back_without_its_clean_up",
+        file: STAGE,
+        from: "        clean_up();
+        step(self.space, Stage::Own, Stage::Building);
+",
+        to: "        let _ = clean_up;
+        step(self.space, Stage::Own, Stage::Building);
+",
+        models: &[("start_against_one_that_fails_last", NOT_GIVEN_BACK)],
+    },
+    Control {
+        // The same for a start that fails before its hand-over.
+        name: "a_space_is_opened_without_the_clean_up",
+        file: STAGE,
+        from: "    clean_up();
+    step(space, Stage::Starting, Stage::Building);
+",
+        to: "    let _ = clean_up;
+    step(space, Stage::Starting, Stage::Building);
+",
+        models: &[("start_against_one_that_fails_early", NOT_GIVEN_BACK)],
+    },
+    Control {
+        // A ready space still takes another process's changes (ADR-0005, the notes of 2026-12-23 to K4).
+        name: "a_ready_space_is_still_its_creator_s",
+        file: STAGE,
+        from: "            Self::Ready => false,
+",
+        to: "            Self::Ready => true,
+",
+        models: &[
+            (
+                "start_against_a_map_into_the_child",
+                &[
+                    "a process started with memory it does not hold alone",
+                    "a space was changed after a start had closed it",
+                ],
+            ),
+            (
+                "start_of_two_ready_children_for_one_place",
+                CHANGED_WHILE_CLOSED,
+            ),
+        ],
+    },
+    Control {
+        // A start closes a space that is ready already.
+        name: "a_ready_process_is_started_again",
+        file: STAGE,
+        from: "        if *records.stage() != Stage::Building {
+",
+        to: "        if matches!(*records.stage(), Stage::Starting | Stage::Own) {
+",
+        models: &[(
+            "start_against_a_start_of_the_same_ready_child",
+            READY_NOWHERE,
+        )],
+    },
+    Control {
+        // A place doesn't ask whether it is open.
+        name: "a_place_takes_a_second_process",
+        file: STAGE,
+        from: "!matches!(*held, Held::Open) || ",
+        to: "",
+        models: &[
+            ("start_of_two_ready_children_for_one_place", TWO_READY),
+            (
+                "start_of_a_ready_child_against_the_end_of_the_wait",
+                READY_NOWHERE,
+            ),
+        ],
+    },
+    Control {
+        // The space is made ready first, and stays so where the place then refuses the process.
+        name: "a_process_is_ready_before_its_place_is_asked",
+        file: STAGE,
+        from: "!matches!(*held, Held::Open) || !step(space(&process), Stage::Starting, Stage::Ready)",
+        to: "!step(space(&process), Stage::Starting, Stage::Ready) || !matches!(*held, Held::Open)",
+        models: &[
+            ("start_of_two_ready_children_for_one_place", NOT_GIVEN_BACK),
+            (
+                "start_of_a_ready_child_against_the_end_of_the_wait",
+                READY_NOWHERE,
+            ),
+        ],
+    },
+    Control {
+        // The other way round, and in two holds of the lock: the kernel finds a process in the place
+        // that isn't ready yet.
+        name: "a_process_is_in_its_place_before_it_is_ready",
+        file: STAGE,
+        from: "        if !matches!(*held, Held::Open) || !step(space(&process), Stage::Starting, Stage::Ready) {
+            return Err(process);
+        }
+        *held = Held::Filled(process);
+        Ok(())
+",
+        to: "        if !matches!(*held, Held::Open) {
+            return Err(process);
+        }
+        *held = Held::Filled(process);
+        drop(held);
+        if let Held::Filled(process) = &*self.0.lock() {
+            step(space(process), Stage::Starting, Stage::Ready);
+        }
+        Ok(())
+",
+        models: &[(
+            "start_of_a_ready_child_against_the_end_of_the_wait",
+            READY_NOWHERE,
+        )],
+    },
+    Control {
+        // The kernel stops waiting and leaves an empty place open (ADR-0005, "K1, the end of the wait").
+        name: "a_place_stays_open_after_the_wait",
+        file: STAGE,
+        from: "            Held::Open | Held::Closed => None,
+",
+        to: "            Held::Open => {
+                *held = Held::Open;
+                None
+            }
+            Held::Closed => None,
+",
+        models: &[(
+            "start_of_a_ready_child_against_the_end_of_the_wait",
+            READY_NOWHERE,
+        )],
     },
     Control {
         // Nobody is in the space, as far as the initiator can tell.

@@ -188,6 +188,8 @@ The VIDL grammar, the Driver ABI, the graphics path, any POSIX layer, how `std` 
 
 **Why.** N13 lists a gate: "first-party system code starts a first-party tool as a process". It is a check of source text. It is not built, and it could not see what a program does when it runs: a helper crate or a general "run" method would pass it. Nothing breaks N1 today, because no shipping crate starts a process and no interface creates one. The mechanism has to exist before the Loader Service's interface does.
 
+*A dated note (2026-12-27, TASKS item 246).* The kernel's interface has two calls now that create and start a process. They ask for a right that the kernel alone gives, and the names gate lists the two files that may name the function which gives it. Today these are its own and a boot proof's. So N1 still holds. M1 to M3 are about the Loader Service's own interface, which does not exist yet, and nothing of them is built.
+
 | # | Decision |
 |---|---|
 | M1 | **Starting a program is a named capability** on the Loader Service's interface, declared with VIDL's `requires` (`docs/spec/VIDL.md` §6). Its name is decided with that interface (§84). |

@@ -4,6 +4,7 @@
 use alloc::alloc::{Layout, alloc, dealloc};
 use core::ops::Deref;
 use core::ptr::NonNull;
+use core::sync::atomic::AtomicBool;
 
 use intuence_sync::refcount::RefCount;
 
@@ -56,6 +57,24 @@ impl<T> ObjectRef<T> {
     /// Whether two references name the same object.
     pub fn same(a: &Self, b: &Self) -> bool {
         a.inner == b.inner
+    }
+
+    /// Whether the `known` references, which the caller accounts for and nobody can give up or
+    /// copy meanwhile, are all there are: what a start of a process asks of the memory mapped in it
+    /// (ADR-0005 K4 (6)). `this` is one of them. See [`RefCount::are_all`].
+    pub fn are_all(this: &Self, known: usize) -> bool {
+        // SAFETY: as in `deref`.
+        unsafe { this.inner.as_ref() }.count.are_all(known)
+    }
+
+    /// As [`ObjectRef::are_all`], and whether nobody who had another reference set `mark` before
+    /// giving it up. The mark is read after the count, and that order is what the answer rests on. See
+    /// [`RefCount::are_all_unmarked`].
+    pub fn are_all_unmarked(this: &Self, known: usize, mark: &AtomicBool) -> bool {
+        // SAFETY: as in `deref`.
+        unsafe { this.inner.as_ref() }
+            .count
+            .are_all_unmarked(known, mark)
     }
 
     /// The object itself, if this is the only reference to it: a creator setting up what no
@@ -122,6 +141,7 @@ impl<T> Drop for ObjectRef<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::sync::atomic::Ordering::Relaxed;
 
     #[test]
     fn only_a_sole_reference_gets_the_object_itself() {
@@ -133,5 +153,31 @@ mod tests {
         assert!(ObjectRef::get_mut(&mut second).is_none(), "two references");
         drop(second);
         assert!(ObjectRef::get_mut(&mut only).is_some(), "one again");
+    }
+
+    #[test]
+    fn a_reference_nobody_accounted_for_shows() {
+        let mapped = ObjectRef::try_new(1u32).unwrap();
+        let again = mapped.clone();
+        assert!(ObjectRef::are_all(&mapped, 2));
+        let elsewhere = again.clone();
+        assert!(!ObjectRef::are_all(&mapped, 2));
+        drop(elsewhere);
+        assert!(ObjectRef::are_all(&again, 2));
+    }
+
+    /// The mark lies in the object itself, as the kernel's does.
+    #[test]
+    fn a_marked_object_is_never_held_alone() {
+        let mapped = ObjectRef::try_new(AtomicBool::new(false)).unwrap();
+        let elsewhere = mapped.clone();
+        let alone = || ObjectRef::are_all_unmarked(&mapped, 1, &mapped);
+        assert!(!alone(), "another reference");
+        elsewhere.store(true, Relaxed);
+        assert!(!alone(), "another reference, and the mark");
+        drop(elsewhere);
+        assert!(!alone(), "the mark stays");
+        mapped.store(false, Relaxed);
+        assert!(alone());
     }
 }

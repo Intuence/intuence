@@ -1,23 +1,26 @@
 //! A proof program that has its script and can be started, the kernel's channel to it, and what its
-//! script reported: what the proofs of the display and of sealed images share.
+//! script reported: what the proofs of the display and of sealed images share. And the start of a
+//! process that another one made ([`start_child`]), which the proof of memory objects has too.
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
+use core::convert::Infallible;
 use core::fmt::Write;
 use core::ops::Range;
 
 use intuence_abi::{Handle, OK, rights, syscall as sys};
 use intuence_frame::objref::ObjectRef;
 use intuence_frame::proof_programs;
+use intuence_frame::sync::stage;
 
 use super::memory_objects::{Program, out};
-use super::{CODE, Imm, LIMITS, STACK, Step, Want, step, write_slot};
+use super::{CODE, Imm, STACK, Step, Want, step, write_slot};
 use crate::console::Console;
 use crate::cpu::CpuIndex;
 use crate::handles::Need;
 use crate::ipc::{self, Object};
 use crate::mapping::PAGE;
-use crate::process::{Ending, Process};
+use crate::process::{Ending, Limits, MemoryLimits, ObjectLimits, Process};
 use crate::sched;
 
 /// Where a program keeps the clock's values: eight places at most.
@@ -64,6 +67,11 @@ impl Ready {
         .map(drop)
     }
 
+    /// Starts it on `cpu` if another program made it ([`start_child`]).
+    pub(super) fn start_as_a_child(&self, cpu: CpuIndex) -> Option<()> {
+        start_child(&self.process, cpu)
+    }
+
     /// Every call returned, and every report was, what its script says.
     pub(super) fn right(&self) -> bool {
         self.first_wrong().is_none()
@@ -80,18 +88,24 @@ impl Ready {
         let mut count = 0;
         for (at, s) in wanted.enumerate() {
             let got = reports.get(at).copied();
-            let right = got.is_some_and(|got| match s.want {
-                Want::Status(want) => got == want as u64,
-                // A clock's value is reported as two words the script cannot know.
-                Want::Value(want) => got == want || s.reports_a_clock(),
-                Want::Nothing => true,
-            });
-            if !right {
+            if !got.is_some_and(|got| s.is_right(got)) {
                 return Some((at, got));
             }
             count = at + 1;
         }
         (reports.len() > count).then(|| (count, reports.get(count).copied()))
+    }
+
+    /// As [`Self::right`], for one part of the script: its reports in `part`, all of which came.
+    pub(super) fn right_in(&self, part: &Range<usize>) -> bool {
+        let reports = self.process.reports();
+        self.steps
+            .iter()
+            .filter(|s| !matches!(s.want, Want::Nothing))
+            .enumerate()
+            .skip(part.start)
+            .take(part.len())
+            .all(|(at, s)| reports.get(at).is_some_and(|&got| s.is_right(got)))
     }
 
     /// Says which report was wrong, if one was: the line after it only says that one was.
@@ -125,9 +139,42 @@ impl Ready {
 }
 
 impl Step {
+    /// Whether `got`, which it reported, is what it must be.
+    fn is_right(&self, got: u64) -> bool {
+        match self.want {
+            Want::Status(want) => got == want as u64,
+            // A clock's value is reported as two words the script cannot know.
+            Want::Value(want) => got == want || self.reports_a_clock(),
+            Want::Nothing => true,
+        }
+    }
+
     /// Whether it reports half of a clock's value.
     fn reports_a_clock(&self) -> bool {
         matches!(self.args.first(), Some(&Imm(at)) if (out(CLOCKS)..out(CLOCKS + 8)).contains(&at))
+    }
+}
+
+/// Starts `child`, which another process made and filled, on `cpu`, in the order in which every start
+/// goes (ADR-0005 K4 (5) and (6)): its address space is closed to its creator and handed over to
+/// itself, and only then is its first thread queued. `None` if a change to its memory was in
+/// progress, or without room for the thread: then it is its creator's to fill again.
+///
+/// Two things that a start asked for by a program does are not done here. It compares how many hold
+/// each object of the image between the close and the hand-over, and this close is told that all is
+/// well. And it takes `write` away from the handles to the child, which stay here as they were, so
+/// that a proof sees the stage alone refuse.
+pub(super) fn start_child(child: &ObjectRef<Process>, cpu: CpuIndex) -> Option<()> {
+    let space: &Process = child;
+    stage::close(space, || Ok::<(), Infallible>(())).ok()?;
+    let own = stage::hand_over(space)?;
+    let stack = STACK + PAGE;
+    if Process::start_thread(child, cpu, CODE, stack, proof_programs::SCRIPT).is_ok() {
+        own.runs();
+        Some(())
+    } else {
+        own.back(|| {});
+        None
     }
 }
 
@@ -137,10 +184,24 @@ pub(super) const PRESENT: u64 = 1 << 0;
 pub(super) const WRITE: u64 = 1 << 1;
 pub(super) const FETCH: u64 = 1 << 4;
 
+/// What the process with the kernel's end of a channel may hold: that end, its channel, and a page of
+/// messages that nobody has read yet, of which [`tell`] sends four bytes at a time. It never starts. Its
+/// limits are paid for in full, beside the programs of a proof, and a small machine has room for few of those.
+const KERNEL_END: Limits = Limits {
+    handles: 1,
+    channels: 1,
+    message_bytes: PAGE as usize,
+    debug_calls: false,
+    memory: MemoryLimits::NONE,
+    objects: ObjectLimits::NONE,
+    threads: 0,
+    children: 0,
+};
+
 /// A channel from the kernel to `ready`, whose end goes into its `slot`: the process that
 /// holds the kernel's end, never started, and that end's handle.
 pub(super) fn kernel_channel(ready: &Ready, slot: u64) -> Option<(Process, Handle)> {
-    let holder = Process::proof(LIMITS, (CODE, CODE + PAGE), 0)?;
+    let holder = Process::proof(KERNEL_END, (CODE, CODE + PAGE), 0)?;
     let (ours, theirs) = ipc::create_channel(&holder.account).ok()?;
     let theirs = ready
         .process

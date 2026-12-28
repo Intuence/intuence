@@ -568,8 +568,12 @@ pub const fn window_again(
 /// Why a request was refused.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum QueueError {
-    /// The queue holds [`CAPACITY`] contexts.
+    /// The queue holds [`CAPACITY`] contexts, or something else that a thread needs a place in has none
+    /// left.
     Full,
+    /// There is no memory for what a new thread needs. The queue itself never says so, since it
+    /// allocates nothing: whoever makes a thread for it does.
+    NoMemory,
     /// A saved context's stack pointer is not 8-byte aligned or is null.
     BadContext(u64),
     /// The boot context (slot 0) may not sleep or exit.
@@ -583,6 +587,7 @@ impl core::fmt::Debug for QueueError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Self::Full => "Full",
+            Self::NoMemory => "NoMemory",
             Self::BadContext(_) => "BadContext(..)",
             Self::BootContext => "BootContext",
         })
@@ -3298,6 +3303,7 @@ mod tests {
             assert!(!text.contains(shown.as_str()), "{text}");
         }
         assert_eq!(alloc::format!("{:?}", QueueError::Full), "Full");
+        assert_eq!(alloc::format!("{:?}", QueueError::NoMemory), "NoMemory");
         assert_eq!(
             alloc::format!("{:?}", QueueError::BootContext),
             "BootContext"

@@ -2435,7 +2435,9 @@ fn spawn_with(
 /// A thread is created whole or not at all: every way this fails gives back the stack, its guard
 /// page and the FPU area, through their `Drop`s, and leaves the run queue and the processor's
 /// block of records as they were, but for the generation of a record taken and given back when
-/// the queue is full (the review of TASKS item 92, R92-7).
+/// the queue is full (the review of TASKS item 92, R92-7). A missing stack or FPU area is
+/// [`QueueError::NoMemory`]. A place that is missing, in the queue, among the records or in the
+/// processor's table of contexts, is [`QueueError::Full`].
 ///
 /// **The order** (TASKS item 75). The first frame is published before the thread is queued, so
 /// that no run queue ever names a frame its processor's table does not hold: the trap entry
@@ -2461,13 +2463,13 @@ fn spawn_with_parts(
     let queue = QUEUES.get(cpu.get()).ok_or(QueueError::Full)?;
     let index = u32::try_from(cpu.get()).map_err(|_| QueueError::Full)?;
     let hard = declared.hard(index).ok_or(QueueError::Full)?;
-    let mut stack = GuardedStack::new(THREAD_STACK).ok_or(QueueError::Full)?;
+    let mut stack = GuardedStack::new(THREAD_STACK).ok_or(QueueError::NoMemory)?;
     let guard = stack.guard_addr();
     let frame_at = stack.build_first_frame(start).ok_or(QueueError::Full)?;
     // A thread without its own FPU save area would run on the previous thread's registers
     // (`follow_thread` then has nothing to restore), which may be another process's data; it
     // is refused instead.
-    let fpu_area = fpu_area().ok_or(QueueError::Full)?;
+    let fpu_area = fpu_area().ok_or(QueueError::NoMemory)?;
     if !publish(&mut stack, cpu) {
         return Err(QueueError::Full);
     }
@@ -3295,7 +3297,7 @@ fn prove_spawn_refused(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         GuardedStack::publish_first_frame,
     );
     let no_area_clean =
-        no_area == Err(QueueError::Full) && in_use() <= before && live() == contexts;
+        no_area == Err(QueueError::NoMemory) && in_use() <= before && live() == contexts;
     let unpublished_slot = core::cell::Cell::new(None);
     let unpublished = spawn_with_parts(
         bsp,
@@ -4045,9 +4047,10 @@ pub(crate) fn prove(
     );
     // The first five launch processes, and a start record goes at a random address (ADR-0005
     // C4), as do a carried program and `system.core` (tasks S4-1 and S4-2); the sixth maps
-    // memory objects at addresses the kernel chooses at random (ADR-0005 D5). With no
+    // memory objects at addresses the kernel chooses at random (ADR-0005 D5); and in the seventh
+    // a program launches, with system calls that place both at random (K2, K3). With no
     // random-number generator, or with one whose proof failed, randomness is withheld: nothing
-    // is launched and no such place can be chosen, so none of the six can run. They are left
+    // is launched and no such place can be chosen, so none of the seven can run. They are left
     // out of the tally, which the verdict counts as "did not run" (ADR-0016 R8; ADR-0013 R2
     // and R6).
     if intuence_frame::random::available() {
@@ -4081,10 +4084,15 @@ pub(crate) fn prove(
             Proof::Memory,
             crate::ipc_proof::prove_memory(com1, cpus, bsp, tsc_hz),
         );
+        crate::bootproof::begins(com1, &[Proof::LaunchByProgram]);
+        proofs.record(
+            Proof::LaunchByProgram,
+            crate::ipc_proof::prove_process_launch(com1, cpus, bsp, tsc_hz),
+        );
     } else {
         let _ = writeln!(
             com1,
-            "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory and memory-object proofs did not run"
+            "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory, memory-object and programs-started-by-programs proofs did not run"
         );
     }
     // Events and ports, and the clock as ring 3 reads it (task S3-6), need no generator: their

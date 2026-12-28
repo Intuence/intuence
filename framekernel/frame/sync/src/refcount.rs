@@ -82,7 +82,32 @@ impl RefCount {
     /// holder that finds it is alone sees what the earlier holders did.
     #[must_use]
     pub fn is_unique(&self) -> bool {
-        self.count.load(Ordering::Acquire) == 1
+        self.are_all(1)
+    }
+
+    /// Whether the `known` references, which the caller accounts for and nobody can give up or
+    /// copy meanwhile, are all there are. Ordered like [`is_unique`](Self::is_unique), which is
+    /// this for the caller's own. A start of a process asks it of the memory mapped there
+    /// (ADR-0005 K4 (6)).
+    ///
+    /// A `true` stays true, since a reference is only made from another one. A `false` may be out
+    /// of date at once.
+    #[must_use]
+    pub fn are_all(&self, known: usize) -> bool {
+        self.count.load(Ordering::Acquire) == known
+    }
+
+    /// Whether the `known` references are all there are ([`are_all`](Self::are_all)), and nobody who
+    /// had another one set `mark` before giving it up. A start of a process asks it of memory that a
+    /// processor may still reach after its mapping has gone (ADR-0005 K4 (6)).
+    ///
+    /// **The count first, and the mark after it.** A count without the other reference comes with
+    /// everything its holder did before, and so with the mark, which needs no ordering of its own. The
+    /// other way round, the mark could be read before it is set, and the count after the reference has
+    /// gone.
+    #[must_use]
+    pub fn are_all_unmarked(&self, known: usize, mark: &prim::AtomicBool) -> bool {
+        self.are_all(known) && !mark.load(Ordering::Relaxed)
     }
 }
 
@@ -100,6 +125,31 @@ mod tests {
         assert!(!count.release());
         assert!(count.is_unique());
         assert!(count.release());
+    }
+
+    #[test]
+    fn the_references_known_are_all_only_at_the_exact_count() {
+        let count = RefCount::one();
+        count.retain().unwrap();
+        count.retain().unwrap();
+        for known in [0, 1, 2, 4, usize::MAX] {
+            assert!(!count.are_all(known), "{known} of 3");
+        }
+        assert!(count.are_all(3));
+        assert!(!count.release());
+        assert!(count.are_all(2) && !count.are_all(3));
+    }
+
+    /// Both have to be right. The order in which they are read is the Loom models' to show.
+    #[test]
+    fn a_mark_counts_as_a_reference_too_many() {
+        let count = RefCount::one();
+        let mark = prim::AtomicBool::new(false);
+        assert!(count.are_all_unmarked(1, &mark));
+        assert!(!count.are_all_unmarked(2, &mark));
+        mark.store(true, Ordering::Relaxed);
+        assert!(!count.are_all_unmarked(1, &mark));
+        assert!(!count.are_all_unmarked(2, &mark));
     }
 
     #[test]

@@ -5,7 +5,10 @@
 //!
 //! - **Refused:** the first holder's handle maps nothing executable, no part of the display, not
 //!   for reading alone, not into another process, and not twice; its mapping cannot be reduced; the
-//!   handle can be neither duplicated nor sent.
+//!   handle can be neither duplicated nor sent. The other process is the second holder, which the first one
+//!   made. It hasn't started yet, so its memory is the first one's to fill (ADR-0005 K4 (5)), and it has room
+//!   for two mappings and none so far. So the refusal is the display's own. Into a process that runs, any map
+//!   would be refused.
 //! - **Described:** `display_info` gives a holder the size, the line, the format and the length the
 //!   kernel found, and refuses a structure too short, one it cannot reach, and what is not the display.
 //! - **Cleared:** it then reads its mapping, the padding of each line and the end of the last page with
@@ -57,7 +60,8 @@ use intuence_frame::display::{DisplayMemory, PixelOrder};
 
 use super::memory_objects::{
     FIXED, OBJECT_1, PLENTY, Program, READ, READ_WRITE, create_object, faulting_read, limits,
-    map_object, map_pages, object_pages, out, protect_mapping, request_at, unmap_mapping,
+    map_object, map_pages, object_pages, out, paying_for, protect_mapping, request_at,
+    unmap_mapping,
 };
 use super::ready::{CLOCKS, FETCH, PRESENT, Ready, WRITE, clock, kernel_channel, pseudo, tell};
 use super::{
@@ -71,7 +75,7 @@ use crate::display::{self, NotLent};
 use crate::ipc::{self, Object};
 use crate::lending::{Refused, State};
 use crate::mapping::PAGE;
-use crate::process::{Ending, Process};
+use crate::process::{Ending, Limits, Process};
 use crate::{memory, sched};
 
 #[cfg(intuence_panic_boot)]
@@ -182,10 +186,16 @@ const fn jump() -> Step {
     pseudo(PSEUDO_JUMP, [AT, 0, 0, 0], Want::Nothing)
 }
 
-/// A program, its scratch memory holding the requests for a display of `pages` pages. It may have
-/// one page of memory of its own.
+/// What every program here may have: one page of memory of its own, and two mappings.
+const HOLDER: Limits = limits(1, 2, PLENTY);
+
+/// A program, its scratch memory holding the requests for a display of `pages` pages.
 fn program(pages: u64) -> Option<Program> {
-    let program = Program::bare(limits(1, 2, PLENTY))?;
+    with_requests(Program::bare(HOLDER)?, pages)
+}
+
+/// `program`, its scratch memory holding those requests.
+fn with_requests(program: Program, pages: u64) -> Option<Program> {
     program.image.write(OBJECT_1, &object_pages(1))?;
     program
         .image
@@ -382,20 +392,21 @@ fn figures(reports: &[u64], clocks: usize) -> Option<[u64; 3]> {
     Some([between(0, 1)?, between(2, 3)?, between(3, 4)?])
 }
 
-/// The first holder, and what nobody else can do meanwhile.
+/// The first holder, and what nobody else can do meanwhile. Returns the second holder too, which the first
+/// one made ([`second_holder`]) and which hasn't started.
 fn first(
     com1: &mut Console,
     memory: &DisplayMemory,
-    other: &Ready,
     cpu: CpuIndex,
     tsc_hz: u64,
-) -> Option<bool> {
+) -> Option<(bool, Ready)> {
     let pages = memory.pages();
-    let mut p = program(pages)?;
+    let mut p = with_requests(Program::bare(paying_for(HOLDER, HOLDER)?)?, pages)?;
     let clocks = first_script(&mut p, memory);
     let ready = Ready::new(p)?;
     let (kernel, go) = kernel_channel(&ready, KERNEL)?;
     let (kernel_again, go_again) = kernel_channel(&ready, KERNEL_AGAIN)?;
+    let other = second_holder(&ready.process, memory)?;
     let strong = ready
         .process
         .grant(Object::Process(other.process.clone()), rights::PROCESS)
@@ -494,21 +505,33 @@ fn first(
             verdict(false)
         ),
     };
-    Some(held && alone && closed && shown.is_some())
+    Some((held && alone && closed && shown.is_some(), other))
 }
 
 // ------------------------------------------------------------------ the holders after it
 
-/// The second holder, `ready`, whose script [`second_script`] wrote: it finds nothing of the first,
-/// and ends without giving the display back.
+/// The second holder with its script, made by `creator`, whose limits are [`paying_for`] it: until it starts,
+/// its memory is `creator`'s to fill.
+fn second_holder(creator: &Process, memory: &DisplayMemory) -> Option<Ready> {
+    let mut p = with_requests(Program::child_of(creator, HOLDER)?, memory.pages())?;
+    p.script.call(map(h(0), h(DISPLAY), WHOLE, OK));
+    all_zero(&mut p.script, memory);
+    p.script.call(fill(memory.words() as u64, SECOND));
+    p.script.call(jump());
+    Ready::new(p)
+}
+
+/// The second holder, `ready` ([`second_holder`]): it finds nothing of the first, and ends without giving the
+/// display back. It goes at the end of this, and with it all that the first one paid: a program's payment stays
+/// out of the kernel's bound for as long as a process that it made is there.
 fn second(
     com1: &mut Console,
     memory: &DisplayMemory,
-    ready: &Ready,
+    ready: Ready,
     cpu: CpuIndex,
     tsc_hz: u64,
 ) -> Option<bool> {
-    if let Err(why) = lend(com1, ready, tsc_hz) {
+    if let Err(why) = lend(com1, &ready, tsc_hz) {
         let _ = writeln!(
             com1,
             "intuence-kernel: display: the second holder was not lent it: {why}{}",
@@ -516,7 +539,7 @@ fn second(
         );
         return None;
     }
-    ready.start(cpu)?;
+    ready.start_as_a_child(cpu)?;
     let gone = ready.gone(tsc_hz, PATIENCE);
     let cleared = ready.right();
     let fetch = ready.faulted(&all_of(memory.pages()), PRESENT | FETCH, WRITE);
@@ -724,21 +747,12 @@ fn holders(
     bsp: CpuIndex,
     tsc_hz: u64,
 ) -> bool {
-    let (pages, words) = (memory.pages(), memory.words() as u64);
     let far = cpus.iter().copied().find(|&c| c != bsp);
     let on = far.unwrap_or(bsp);
-    let second_holder = || {
-        let mut p = program(pages)?;
-        p.script.call(map(h(0), h(DISPLAY), WHOLE, OK));
-        all_zero(&mut p.script, memory);
-        p.script.call(fill(words, SECOND));
-        p.script.call(jump());
-        Ready::new(p)
-    };
-    let ran = second_holder().and_then(|other| {
+    let ran = first(com1, memory, on, tsc_hz).and_then(|(held, other)| {
         Some([
-            first(com1, memory, &other, on, tsc_hz)?,
-            second(com1, memory, &other, on, tsc_hz)?,
+            held,
+            second(com1, memory, other, on, tsc_hz)?,
             instead(com1, memory, on, tsc_hz)?,
             stale(com1, memory, on, tsc_hz)?,
             third(com1, memory, on, far.is_some(), tsc_hz)?,

@@ -24,9 +24,11 @@
 //!   process; written and executed; executed with one page before the listed run, with one after it, and
 //!   whole; an image whose root is not listed, executed; ordinary memory executed, here and in another
 //!   process. And a handle with no `execute`; and a handle with the rights a sealed image has, duplicated
-//!   or sent.
-//! - **Into another process:** the program maps the listed run into a second process through its handle
-//!   to it, and that one runs it.
+//!   or sent. The other process is one that the program made and that has not started, so its memory is
+//!   the program's to fill (ADR-0005 K4 (5)): what refuses the two maps into it is the object they ask
+//!   for. Into a process that runs, any map would be refused.
+//! - **Into another process:** the program maps the listed run into that second process through its
+//!   handle to it. Then the kernel starts it, and it runs the pages.
 //! - **One touch that is not allowed** ends its thread with the page fault it always was: a write of a page
 //!   that is not in, a write of one that is, and a call into a page mapped to be read.
 //! - **A page that is not what its hash says,** of an image that the table lists, is not entered, and the
@@ -63,7 +65,7 @@ use intuence_frame::userspace::UserSpace;
 
 use super::memory_objects::{
     FIXED, PLENTY, Program, READ, READ_WRITE, faulting_read, limits, map_object, map_pages, out,
-    protect_mapping, request_at, unmap_mapping,
+    paying_for, protect_mapping, request_at, unmap_mapping,
 };
 use super::ready::{CLOCKS, FETCH, PRESENT, Ready, WRITE, clock, kernel_channel, pseudo, tell};
 use super::{
@@ -254,7 +256,10 @@ fn give_object(
 /// A program whose requests are `requests`, the `k`th at `request_at(k)`. It may have one page of
 /// memory of its own.
 fn program(requests: &[Vec<u8>]) -> Option<Program> {
-    let program = Program::bare(limits(1, 4, PLENTY))?;
+    with_requests(Program::bare(limits(1, 4, PLENTY))?, requests)
+}
+
+fn with_requests(program: Program, requests: &[Vec<u8>]) -> Option<Program> {
     for (k, request) in requests.iter().enumerate() {
         program.image.write(request_at(k as u64), request)?;
     }
@@ -600,7 +605,7 @@ fn figures(com1: &mut Console, images: &Images, reader: &Reader) -> bool {
 // ------------------------------------------------------------------ what is refused
 
 /// A program that is refused everything a sealed image must not become, and then maps the listed run
-/// into another process, which runs it.
+/// into another process, which it made and which runs it once started.
 fn refusals(com1: &mut Console, images: &Images, cpu: CpuIndex, tsc_hz: u64) -> Option<bool> {
     let (first, count) = (u64::from(images.run.0), u64::from(images.run.1));
     let pages = u64::from(images.pages);
@@ -634,7 +639,8 @@ fn refusals(com1: &mut Console, images: &Images, cpu: CpuIndex, tsc_hz: u64) -> 
         (tried(EXECUTE, first, count), IMAGE, OTHER, OK),
     ];
     let requests: Vec<Vec<u8>> = cases.iter().map(|(request, ..)| request.clone()).collect();
-    let mut p = program(&requests)?;
+    let made = limits(1, 4, PLENTY);
+    let mut p = with_requests(Program::bare(paying_for(made, made)?)?, &requests)?;
     let s = &mut p.script;
     for (k, &(_, object, process, want)) in cases.iter().enumerate() {
         s.call(map(process, object, k, want));
@@ -649,7 +655,7 @@ fn refusals(com1: &mut Console, images: &Images, cpu: CpuIndex, tsc_hz: u64) -> 
     ));
     s.call(close("", h(IMAGE), OK));
     let ready = Ready::new(p)?;
-    let mut p = program(&[])?;
+    let mut p = Program::child_of(&ready.process, made)?;
     p.script.call(call(TRIED_AT + images.ret));
     let other = Ready::new(p)?;
 
@@ -676,7 +682,7 @@ fn refusals(com1: &mut Console, images: &Images, cpu: CpuIndex, tsc_hz: u64) -> 
         ready.gone(tsc_hz, 10) && process.ending() == Some(Ending::Exited(0)) && ready.right();
     ready.explain(com1, "sealed image", "refused");
     // Its creator has ended: the mapping is the other process's own.
-    other.start(cpu)?;
+    other.start_as_a_child(cpu)?;
     let runs = other.gone(tsc_hz, 10) && other.process.ending() == Some(Ending::Exited(0));
     let _ = writeln!(
         com1,

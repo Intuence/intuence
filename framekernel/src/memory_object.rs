@@ -10,6 +10,13 @@
 //!   caller's own included (C6). The address space's operations run with no lock of this module
 //!   held, since they may wait for a shootdown (`UserSpace::unmap`): a mapping is reserved, busy,
 //!   in the process's records first, and changed while it is busy.
+//! - **Once a process has started, only it changes its own space** (ADR-0005 K4 (5)). A change asked
+//!   for by another process is `access_denied` then, whatever its handle allows. The records say so,
+//!   under their lock, before they say anything of what is mapped ([`crate::mapping`]). It is the
+//!   calling process that counts and not the handle: a process changes its own space through any
+//!   handle to itself.
+//! - **An object that a processor may still reach** after an unmap that it did not answer is marked,
+//!   for good (K4 (6)): its frames could be written through a mapping that no record holds any more.
 //! - **A map's pages are entered all or none**, in one call to the address space, which refuses
 //!   a run over any page it maps (`UserSpace::map_shared_run`). A refused map leaves no entry
 //!   that was ever present, so it needs no shootdown and costs its caller's budget nothing.
@@ -30,6 +37,7 @@
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use intuence_abi::{Error, Handle};
 use intuence_frame::display::DisplayMemory;
@@ -53,6 +61,9 @@ enum Backing {
     /// Its frames, committed at creation, and their charge.
     Frames {
         frames: Vec<SharedFrame>,
+        /// An unmap of it ended without an answer from every processor, so one may still reach its
+        /// frames ([`MemoryObject::mark_unconfirmed`]). Never cleared.
+        unconfirmed: AtomicBool,
         _charge: Committed,
     },
     /// The display's own memory, as lent once (Amendment 12).
@@ -101,8 +112,26 @@ impl MemoryObject {
         }
         Ok(Self(Backing::Frames {
             frames,
+            unconfirmed: AtomicBool::new(false),
             _charge: charge,
         }))
+    }
+
+    /// Marks it, for good, once a mapping of it is gone and a processor has not confirmed that: that
+    /// processor may still write its frames, and no record or handle says so. A process with a marked
+    /// object mapped is not started (ADR-0005 K4 (6)).
+    ///
+    /// The caller marks it while it still holds its own reference, and gives that up afterwards. So
+    /// whoever finds that all references are its own (`ObjectRef::are_all`, which reads the count with
+    /// Acquire) **and reads the mark after that** sees every mark made before. That is why this needs no
+    /// ordering of its own.
+    ///
+    /// Of a sealed image there is nothing to mark, since nobody writes it, nor of the display, with
+    /// which no process starts.
+    fn mark_unconfirmed(&self) {
+        if let Backing::Frames { unconfirmed, .. } = &self.0 {
+            unconfirmed.store(true, Ordering::Relaxed);
+        }
     }
 
     /// The display, as `loan` lends it: nothing is allocated, zeroed or charged for it
@@ -208,6 +237,27 @@ pub(crate) fn object_of(
     })
 }
 
+/// Whether a process may start with `object` in `known` of its mappings, and nothing else that names it:
+/// what [`mapping::compare`] asks about each of them (ADR-0005 K4 (6)). `INVALID_ARGS` if something
+/// else can still reach memory that it could write.
+///
+/// The count is read before the mark ([`ObjectRef::are_all_unmarked`]), so a mark made by whoever gave a
+/// reference up just before is seen ([`MemoryObject::mark_unconfirmed`]).
+pub(crate) fn alone(object: &ObjectRef<MemoryObject>, known: usize) -> Result<(), Error> {
+    let held_alone = || match &object.0 {
+        Backing::Frames { unconfirmed, .. } => {
+            ObjectRef::are_all_unmarked(object, known, unconfirmed)
+        }
+        // Not asked: the kinds answer for these two by themselves.
+        Backing::Display { .. } | Backing::Sealed(_) => false,
+    };
+    if object.kind().may_start(held_alone) {
+        Ok(())
+    } else {
+        Err(Error::InvalidArgs)
+    }
+}
+
 /// The access a mapping that allows `allow` has in the page tables.
 const fn access(allow: Allow) -> Access {
     match allow {
@@ -232,6 +282,11 @@ const fn refused(e: ChangeError) -> Refused {
     }
 }
 
+/// Whether `caller` changes its own space, `target` being itself (K4 (5)).
+fn is_its_own(caller: &Process, target: &Process) -> bool {
+    caller.id() == target.id()
+}
+
 /// `memory_map`: maps what `request` asks of `object`, held with the rights `held`, into
 /// `target`'s address space, and returns where (C7, C8).
 ///
@@ -241,7 +296,8 @@ const fn refused(e: ChangeError) -> Refused {
 /// report's error. The report is a `dyn`, so the kernel holds this path once, whoever calls it.
 ///
 /// The display maps into the caller's own space alone, whatever the handle to another process
-/// allows (ADR-0021 G1 (c)): `access_denied`.
+/// allows (ADR-0021 G1 (c)): `access_denied`. Once `target` has started, so is every request that
+/// is right in itself and that `target` doesn't make (ADR-0005 K4 (5)).
 pub(crate) fn map(
     caller: &Process,
     target: &Process,
@@ -251,11 +307,12 @@ pub(crate) fn map(
     report: &dyn Fn(u64) -> Result<(), Error>,
 ) -> Result<u64, Error> {
     let asked = mapping::check(object.kind(), request, object.pages(), held)?;
-    if !object.kind().maps_into_others() && target.id() != caller.id() {
+    let by_itself = is_its_own(caller, target);
+    if !object.kind().maps_into_others() && !by_itself {
         return Err(Error::AccessDenied);
     }
     let space = target.memory().ok_or(Error::InvalidArgs)?;
-    let base = put(target, &space, &asked, object)?;
+    let base = put(target, &space, &asked, object, by_itself)?;
     if let Err(e) = report(base) {
         withdraw(caller, target, &space, base, asked.pages);
         return Err(e);
@@ -311,19 +368,32 @@ pub(crate) fn forget(target: &Process, loan: Loan) {
 /// for nothing: the page its address goes to has to be unmapped or made read-only between the
 /// call's check and its write, and that change is priced.
 fn withdraw(caller: &Process, target: &Process, space: &UserSpace, base: u64, pages: u64) {
-    match space.unmap(base, pages) {
-        Ok(change) => settle(caller, 0, change),
+    let confirmed = match space.unmap(base, pages) {
+        Ok(change) => {
+            settle(caller, 0, change);
+            true
+        }
         // As in `unmap`: every page is out of the tables, and the frames a processor may still
         // reach are kept from reuse for good (T3).
-        Err(ChangeError::Stalled { .. }) => {}
+        Err(ChangeError::Stalled { .. }) => false,
         // As in `unmap`, not reached in this version, and nothing changed: the record stays,
         // as a mapping its process can unmap; it goes with the process at the latest.
         Err(_) => {
             without_interrupts(|| target.mappings.lock().made(base));
             return;
         }
-    }
+    };
+    gone(target, base, confirmed);
+}
+
+/// The mapping of `target`'s at `base` is out of the tables: its record goes, and with it its
+/// reference to the object. If not every processor `confirmed` it, the object is marked first
+/// ([`MemoryObject::mark_unconfirmed`]).
+fn gone(target: &Process, base: u64, confirmed: bool) {
     let object = without_interrupts(|| target.mappings.lock().remove(base));
+    if let (Some(object), false) = (&object, confirmed) {
+        object.mark_unconfirmed();
+    }
     drop(object);
 }
 
@@ -338,11 +408,15 @@ fn withdraw(caller: &Process, target: &Process, space: &UserSpace, base: u64, pa
 /// tables first, and there is no time between a look and the map for another page to appear
 /// in. A refused run was never entered: its record goes, and there is nothing to unmap and no
 /// shootdown.
+///
+/// Whether `target` asks for it `by_itself` is asked again at every place that is tried, since the
+/// process can start between two of them.
 fn put(
     target: &Process,
     space: &UserSpace,
     asked: &Asked,
     object: &ObjectRef<MemoryObject>,
+    by_itself: bool,
 ) -> Result<u64, Error> {
     // Whether the run went in at `base`: `Ok(false)` if that place is taken.
     let take = |base: u64| -> Result<bool, Error> {
@@ -353,13 +427,14 @@ fn put(
             if object.loan().is_some() && mappings.any(|o| o.loan() == object.loan()) {
                 return Err((Error::Limit, object.clone()));
             }
-            mappings.reserve(base, asked.pages, asked.allow, object.clone())
+            mappings.reserve(base, asked.pages, asked.allow, object.clone(), by_itself)
         });
         match reserved {
             Ok(()) => {}
             // Over another mapping, unless the process has ended meanwhile.
             Err((Error::InvalidArgs, _)) => {
-                return without_interrupts(|| target.mappings.lock().room()).map(|()| false);
+                return without_interrupts(|| target.mappings.lock().room(by_itself))
+                    .map(|()| false);
             }
             Err((e, _)) => return Err(e),
         }
@@ -380,10 +455,11 @@ fn put(
         // Never over a mapping, or any other page of the space (C7).
         Place::At(base) => take(base)?.then_some(base).ok_or(Error::InvalidArgs),
         Place::Anywhere => {
-            // An ended process, then the mapping limit, before the placement and its random
-            // draws (D5's order). The draws are the kernel's generator's (ADR-0016): with none,
-            // or with randomness withheld, a kernel-chosen place is `not_supported`.
-            without_interrupts(|| target.mappings.lock().room())?;
+            // An ended process, then one that has started and is not the asker, then the mapping
+            // limit, before the placement and its random draws (D5's order; K4 (5)). The draws are
+            // the kernel's generator's (ADR-0016): with none, or with randomness withheld, a
+            // kernel-chosen place is `not_supported`.
+            without_interrupts(|| target.mappings.lock().room(by_itself))?;
             // Eight draws that all land on something mapped are `limit` (the note on D5).
             mapping::place_at_random(
                 asked.pages,
@@ -419,9 +495,9 @@ fn settle(caller: &Process, paid: u64, change: Change) {
 }
 
 /// `memory_unmap`: removes `target`'s whole mapping that is exactly `length` bytes from `base`
-/// (C7), charged to `caller`. A mapping another call is making or changing at this moment is
-/// `ShouldWait`, before anything is priced: nothing is changed and nothing spent (the note on
-/// D5).
+/// (C7), charged to `caller`. `AccessDenied` once `target` has started, unless it is `caller` itself
+/// (K4 (5)). A mapping another call is making or changing at this moment is `ShouldWait`, before
+/// anything is priced: nothing is changed and nothing spent (the note on D5).
 pub(crate) fn unmap(
     caller: &Process,
     target: &Process,
@@ -434,7 +510,8 @@ pub(crate) fn unmap(
     // `nospec` keeps the run in the user half on a wrongly guessed path too (ADR-0017 Z9). A run
     // it refuses is no mapping's, and the status is the one the records give for that.
     let (base, pages) = mapping::user_run(base, pages).ok_or(Error::InvalidArgs)?;
-    let allow = without_interrupts(|| target.mappings.lock().begin(base, pages))?;
+    let by_itself = is_its_own(caller, target);
+    let allow = without_interrupts(|| target.mappings.lock().begin(base, pages, by_itself))?;
     let paid = match pay(caller, &space, pages) {
         Ok(paid) => paid,
         Err(e) => {
@@ -449,9 +526,9 @@ pub(crate) fn unmap(
         }
         // A processor did not answer. The change is made all the same: every page of the
         // mapping is out of the tables, and the frames a processor may still reach are kept
-        // from reuse for good (T3). The mapping is gone, as `timed_out` says (D5). The display,
-        // whose memory is no frame of the allocator's, is kept from its next holder when it goes
-        // back ([`forget`]).
+        // from reuse for good (T3). The mapping is gone, as `timed_out` says (D5), and its object is
+        // marked ([`gone`]). The display, whose memory is no frame of the allocator's, is kept from
+        // its next holder when it goes back ([`forget`]).
         Err(ChangeError::Stalled { .. }) => Err(Error::TimedOut),
         Err(e) => {
             // Not reached in this version: the space refuses only a range it cannot have,
@@ -464,13 +541,13 @@ pub(crate) fn unmap(
             });
         }
     };
-    let object = without_interrupts(|| target.mappings.lock().remove(base));
-    drop(object);
+    gone(target, base, result.is_ok());
     result
 }
 
 /// `memory_protect`: reduces what `target`'s whole mapping that is exactly `length` bytes from
-/// `base` allows to `access` bits (C7), charged to `caller`. A busy mapping is `ShouldWait`, as
+/// `base` allows to `access` bits (C7), charged to `caller`. `AccessDenied` once `target` has
+/// started, unless it is `caller` itself (K4 (5)), as in [`unmap`]. A busy mapping is `ShouldWait`, as
 /// in [`unmap`], before `access` is compared with what the mapping allows: that is not settled
 /// while another call changes it.
 pub(crate) fn protect(
@@ -486,8 +563,11 @@ pub(crate) fn protect(
     // As in `unmap`: the run is a program's, and `nospec` keeps it in the user half on a wrongly
     // guessed path too (ADR-0017 Z9).
     let (base, pages) = mapping::user_run(base, pages).ok_or(Error::InvalidArgs)?;
+    let by_itself = is_its_own(caller, target);
     let old = without_interrupts(|| {
         let mut mappings = target.mappings.lock();
+        // Before anything that is mapped is looked at (K4 (5)). `begin` asks it again.
+        mappings.may_change(by_itself)?;
         // The display's one mapping is read and write and stays so (Amendment 12). Refused before
         // it is taken for the change, so a call that changes nothing never has it when the kernel
         // takes it away.
@@ -499,7 +579,7 @@ pub(crate) fn protect(
         {
             return Err(Error::AccessDenied);
         }
-        mappings.begin(base, pages)
+        mappings.begin(base, pages, by_itself)
     })?;
     let unchanged = |result: Result<(), Error>| {
         without_interrupts(|| target.mappings.lock().end(base, old));

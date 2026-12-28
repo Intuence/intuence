@@ -14,6 +14,7 @@ fn the_proof_process_constructors_are_found_as_paths_and_definitions() {
     for text in [
         "let p = Process::proof(LIMITS, (CODE, CODE + PAGE), 0)?;",
         "let c = Process::proof_child_of(creator, LIMITS, range)?;",
+        "let c = Process::proof_paid_by(&creator, LIMITS)?;",
         "Self::proof(limits, origin, creator.principal)",
         "pub(crate) fn proof(limits: Limits) -> Option<Self> { None }",
         "Process :: proof (a, b, c)",

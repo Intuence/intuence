@@ -133,7 +133,6 @@ const LAUNCHER: Limits = Limits {
     channels: 4,
     message_bytes: 64,
     debug_calls: false,
-    keyboard: false,
     memory: MemoryLimits::NONE,
     // The one event it makes: the keyboard entry of the launch that names no loan.
     objects: ObjectLimits {
@@ -142,19 +141,19 @@ const LAUNCHER: Limits = Limits {
     },
     // It never runs (ADR-0005 G5, G6).
     threads: 0,
+    children: 0,
 };
 
 /// What the program is given (ADR-0005 G6): its five start handles and a port, room for many events' messages,
-/// the developer calls, since it reports what its record holds, the keyboard (the stand-in for I1's
-/// capability), one port with one binding, and one thread. It may map nothing. In the typed build the one launch
-/// whose program draws has limits of its own ([`typed::limits`]).
+/// the developer calls, since it reports what its record holds, one port with one binding, and one thread. It may
+/// map nothing. In the typed build the one launch whose program draws has limits of its own ([`typed::limits`]).
+/// The keyboard is no limit: [`launch`] gives the right to it where it is lent.
 const RUN: ProgramLimits = ProgramLimits {
     limits: Limits {
         handles: 8,
         channels: 0,
         message_bytes: 4096,
         debug_calls: true,
-        keyboard: true,
         memory: MemoryLimits::NONE,
         objects: ObjectLimits {
             events: 0,
@@ -163,18 +162,23 @@ const RUN: ProgramLimits = ProgramLimits {
             bindings_per_port: 1,
         },
         threads: 1,
+        children: 0,
     },
     stack_pages: 8,
 };
 
-/// A process the kernel lends to and never runs: room for the one handle it may be lent.
+/// A process the kernel lends to and never runs: room for the one handle it may be lent, and the right to the
+/// keyboard if `keyboard` says so.
 fn holder(keyboard: bool) -> Option<ObjectRef<Process>> {
     let limits = Limits {
         handles: 2,
-        keyboard,
         ..LAUNCHER
     };
-    Process::proof(limits, (0, 0), BOOT_PROOF_PRINCIPAL).and_then(|p| ObjectRef::try_new(p).ok())
+    let holder = Process::proof(limits, (0, 0), BOOT_PROOF_PRINCIPAL)?;
+    if keyboard {
+        holder.let_keyboard();
+    }
+    ObjectRef::try_new(holder).ok()
 }
 
 /// The console has the screen, and may lend it again.
@@ -342,6 +346,8 @@ fn launch<'a>(
         })
     };
     let board = |child: &ObjectRef<Process>| {
+        // The right and the loan are given in one place, so no constant that somebody copies gives the right.
+        child.let_keyboard();
         keys(child).map_err(|why| {
             refused.set(Some(NotLaunched::Keyboard(why)));
             Error::AccessDenied

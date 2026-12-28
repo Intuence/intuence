@@ -57,10 +57,12 @@ use intuence_syscalls::vidl_rt as rt;
 use crate::channel::Identity;
 use crate::console::Console;
 use crate::event::{self, Event};
+use crate::launch::by_a_program;
 use crate::mapping::Request;
 use crate::memory_object::{self, MemoryObject};
 use crate::pin::{self, CallOrigin, Verdict};
 use crate::process::{Account, Ending, UserContext};
+use crate::start_request::{MOST_GIVEN, limits_of};
 use crate::{cpu, ipc, port, sched, time};
 use intuence_frame::objref::ObjectRef;
 
@@ -72,6 +74,8 @@ const HANDLE_BYTES: usize = <rt::Handle as rt::Fixed>::SIZE;
 const RECORD_BYTES: usize = <vidl::ReceivedHandle as rt::Fixed>::SIZE;
 /// Bytes of one port packet in user memory (ADR-0005 Amendment 7, F1).
 const PACKET_BYTES: usize = <vidl::PortPacket as rt::Fixed>::SIZE;
+/// Bytes of what one handle given to a start is for, in user memory (ADR-0005 K3).
+const GRANT_BYTES: usize = <vidl::StartGrant as rt::Fixed>::SIZE;
 
 /// Runs one system call from ring 3: the number, its six arguments, and the address after
 /// the `syscall` instruction. Interrupts are off on entry and on return.
@@ -212,6 +216,8 @@ impl server::Calls for UserContext {
     fn holds(&self, capability: vidl::Capability) -> bool {
         match capability {
             vidl::Capability::KernelDebug => self.process.debug_calls(),
+            // The kernel alone gives it, for good or for one child (ADR-0005 K1).
+            vidl::Capability::ProcessLaunch => self.process.may_launch(),
             // A permission this kernel does not know is not held.
             _ => false,
         }
@@ -419,6 +425,27 @@ impl server::Calls for UserContext {
     ) -> Result<(), server::KeyboardReadError> {
         keyboard_read(self, keyboard, events, sizes)
             .map_err(declared(server::KeyboardReadError::InvalidArgs))
+    }
+
+    fn process_create(
+        &self,
+        limits: rt::UserRef<vidl::ProcessLimits>,
+        process: rt::UserRef<rt::Handle>,
+        core: rt::UserRef<u64>,
+    ) -> Result<(), server::ProcessCreateError> {
+        process_create(self, limits, process, core)
+            .map_err(declared(server::ProcessCreateError::InvalidArgs))
+    }
+
+    fn process_start(
+        &self,
+        process: rt::HandleArg,
+        request: rt::UserRef<vidl::StartRequest>,
+        handles: rt::HandleSlice,
+        grants: rt::UserSlice<vidl::StartGrant>,
+    ) -> Result<(), server::ProcessStartError> {
+        process_start(self, process, request, handles, grants)
+            .map_err(declared(server::ProcessStartError::InvalidArgs))
     }
 }
 
@@ -772,6 +799,98 @@ fn memory_map(
     // written only by a call that succeeds (VIDL `@also_on`).
     let tell = |at: u64| copy_out(p, address.addr(), &at.to_le_bytes());
     memory_object::map(&p.process, &target, &object, held, &request, &tell).map(|_| ())
+}
+
+/// `process_create` (K2): both out pointers and the limits are checked and copied before anything is
+/// paid for. The decoder has asked for the caller's right to launch.
+fn process_create(
+    p: &UserContext,
+    limits: rt::UserRef<vidl::ProcessLimits>,
+    process: rt::UserRef<rt::Handle>,
+    core: rt::UserRef<u64>,
+) -> Result<(), Error> {
+    checked(p, process.addr(), HANDLE_BYTES as u64, UserAccess::Write)?;
+    checked(p, core.addr(), 8, UserAccess::Write)?;
+    let mut bytes = [0; vidl::ProcessLimits::SIZE as usize];
+    let size = copy_request(
+        p,
+        limits.addr(),
+        vidl::ProcessLimits::accepts_param_size,
+        &mut bytes,
+    )?;
+    let asked = vidl::ProcessLimits::decode(&bytes, size, vidl::VERSION.1)
+        .map_err(|_| Error::InvalidArgs)?;
+    // As in `memory_map`: only the caller's own space changing under the call can make a write fail
+    // here. Then the call closes the handle, and a child that no other thread starts goes with it.
+    let tell = |child: Handle, at: u64| {
+        copy_out(p, process.addr(), &child.to_le_bytes())?;
+        copy_out(p, core.addr(), &at.to_le_bytes())
+    };
+    by_a_program::create(&p.process, limits_of(&asked)?, &tell)
+}
+
+/// `process_start` (K3): the request, the handles and what they are for are copied once, before the start
+/// looks at any of them, so a second thread of the caller can't change one after its check.
+fn process_start(
+    p: &UserContext,
+    process: rt::HandleArg,
+    request: rt::UserRef<vidl::StartRequest>,
+    handles: rt::HandleSlice,
+    grants: rt::UserSlice<vidl::StartGrant>,
+) -> Result<(), Error> {
+    let mut bytes = [0; vidl::StartRequest::SIZE as usize];
+    let size = copy_request(
+        p,
+        request.addr(),
+        vidl::StartRequest::accepts_param_size,
+        &mut bytes,
+    )?;
+    let asked = vidl::StartRequest::decode(&bytes, size, vidl::VERSION.1)
+        .map_err(|_| Error::InvalidArgs)?;
+
+    // More handles than there are roles to give can't be right, whatever their roles are. The counts are a
+    // program's, and size the copies into these buffers (ADR-0017 Z9).
+    let count = nospec::length(handles.slice.count(), MOST_GIVEN).ok_or(Error::InvalidArgs)?;
+    if grants.count() != count {
+        return Err(Error::InvalidArgs);
+    }
+    let mut raw = [0; HANDLE_BYTES * MOST_GIVEN];
+    let used = raw
+        .get_mut(..HANDLE_BYTES * count)
+        .ok_or(Error::InvalidArgs)?;
+    copy_in(p, used, handles.slice.addr())?;
+    let mut given = [0; MOST_GIVEN];
+    for (value, chunk) in given.iter_mut().zip(used.as_chunks::<HANDLE_BYTES>().0) {
+        *value = Handle::from_le_bytes(*chunk);
+    }
+    let mut raw = [0; GRANT_BYTES * MOST_GIVEN];
+    let used = raw
+        .get_mut(..GRANT_BYTES * count)
+        .ok_or(Error::InvalidArgs)?;
+    copy_in(p, used, grants.addr())?;
+    let mut roles = [0; MOST_GIVEN];
+    for (role, chunk) in roles.iter_mut().zip(used.as_chunks::<GRANT_BYTES>().0) {
+        let grant = <vidl::StartGrant as rt::Fixed>::read(chunk, vidl::VERSION.1)
+            .map_err(|_| Error::InvalidArgs)?;
+        *role = grant.role.raw();
+    }
+
+    by_a_program::start(
+        &p.process,
+        &by_a_program::Asked {
+            process: process.value(),
+            process_need: need(process),
+            entry: asked.entry.ok_or(Error::InvalidArgs)?,
+            stack: asked.stack.ok_or(Error::InvalidArgs)?,
+            thread_pointer: asked.thread_pointer.ok_or(Error::InvalidArgs)?,
+            handles: given.get(..count).ok_or(Error::InvalidArgs)?,
+            handles_need: Need {
+                rights: handles.need_rights,
+                object: handles.need_object,
+            },
+            roles: roles.get(..count).ok_or(Error::InvalidArgs)?,
+        },
+    )
 }
 
 /// `display_info` (ADR-0021 G3): the out pointer is checked before the handle is looked up, as

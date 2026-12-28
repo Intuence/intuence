@@ -3,8 +3,8 @@
 //! `unsafe` list (`unsafety`): a name in a file off its list fails, and so does a listed file that
 //! no longer uses it, so that the list stays what the tree does.
 //!
-//! - **The proof-process constructors** (ADR-0011 Amendment 2, L8). `Process::proof` and
-//!   `Process::proof_child_of` make a process whose system calls are judged by a range its
+//! - **The proof-process constructors** (ADR-0011 Amendment 2, L8). `Process::proof`,
+//!   `Process::proof_child_of` and `Process::proof_paid_by` make a process whose system calls are judged by a range its
 //!   creator names (ADR-0005 A6), not pinned per call. L8 keeps that for the kernel's own boot
 //!   proofs; every program is launched pinned (`launch::load_program`). Without a gate the rule
 //!   would rest on which constructor a later task picks.
@@ -27,10 +27,10 @@
 //!   the item closed. Only `sched.rs`, which defines `finish`, may name it. The kernel's own
 //!   `thread_exit` system call (`syscall.rs`'s method of that name) is not the framework's, and
 //!   is not matched: only `cpu::thread_exit` as a path or in a `use … cpu::{…}` group is.
-//! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen or the
-//!   keyboard, or write into the core's record of the screen's loan, those that make an object of a
-//!   verified image, map one, or enter a page of one, the one that takes a person's keys out as bytes,
-//!   and the one that sets the mark that a person may have typed into a program.
+//! - **Names that nothing else has** ([`IDENTIFIERS`]): those that give a process the screen, the
+//!   keyboard or the right to launch, or write into the core's record of the screen's loan, those that make
+//!   an object of a verified image, map one, or enter a page of one, the one that takes a person's keys out
+//!   as bytes, and the one that sets the mark that a person may have typed into a program.
 //! - **The keyboard's files** ([`keys`]; TASKS item 420). No stop is written there whose message could
 //!   carry a value, and the keyboard's boot check is called in one place, before the verdict.
 //!
@@ -51,11 +51,12 @@ pub(crate) mod keys;
 /// Where the proof-process constructors may be named: the kernel's own source.
 const KERNEL: &str = "framekernel/src";
 
-/// The files that may name `Process::proof` or `Process::proof_child_of`, and why.
+/// The files that may name `Process::proof`, `Process::proof_child_of` or `Process::proof_paid_by`,
+/// and why.
 const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     (
         "framekernel/src/process.rs",
-        "defines them, and `proof_child_of` is `proof` with its creator's principal",
+        "defines them: `proof_child_of` is `proof` with its creator's principal, and `proof_paid_by` is that paid out of its creator's purse",
     ),
     (
         "framekernel/src/aspace.rs",
@@ -71,7 +72,7 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     ),
     (
         "framekernel/src/ipc_proof.rs",
-        "the IPC, objects, launch and identity proofs run the assembly script interpreter, and make creators that never run",
+        "the IPC, objects, launch and identity proofs run the assembly script interpreter, and make creators that never run; a scripted process can be one that its creator pays for and fills",
     ),
     (
         "framekernel/src/ipc_proof/memory_objects.rs",
@@ -79,7 +80,7 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     ),
     (
         "framekernel/src/ipc_proof/ready.rs",
-        "the kernel's end of a channel to a program of the display proof's or the sealed-image proof's is a process that never runs",
+        "the kernel's end of a channel to a program of the display proof's or the sealed-image proof's is a process that never runs, and so is one that the display's first holder pays for and tries to map the display into",
     ),
     (
         "framekernel/src/ipc_proof/sealed_image.rs",
@@ -111,7 +112,7 @@ const PROOF_PROCESS_FILES: &[(&str, &str)] = &[
     ),
     (
         "framekernel/src/ipc_proof/kernel_bound.rs",
-        "the kernel-wide bound's creator and holder, which never run, and a process made only to be paid for and dropped",
+        "the kernel-wide bound's creator and holder, which never run, and a process made only to be paid for and dropped, and three that pay for one another",
     ),
 ];
 
@@ -179,6 +180,11 @@ const HANDOVER_TESTS: &str = "framekernel/src/handover/tests.rs";
 /// - **The mark's one** (ADR-0021 Amendment 2, P6; TASKS item 420): from it on, a stop's report leaves out what
 ///   can be a person's text. It is set where a program is about to be lent the screen and the keyboard for a
 ///   person to type into, and nowhere else. Nothing clears it.
+/// - **The right to launch** (ADR-0005 K1; TASKS item 246). A process that has it can make and start others.
+///   No system call gives it, and what a program makes never has it. So the kernel gives it by this one
+///   name, and only the boot proof's own launcher gets it until the Loader Service exists (TASKS item 247).
+/// - **The right to the keyboard** (ADR-0022 I1; TASKS item 246). It is given where the keyboard is lent and
+///   nowhere else, so no other launch can give it by limits that somebody copied.
 const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "lend_display",
@@ -417,7 +423,7 @@ const IDENTIFIERS: &[Identifier] = &[
             ),
             (
                 "framekernel/src/process.rs",
-                "the two places where a last thread is counted out, each in the same section",
+                "the two places where a last thread is counted out and the one where a process that never ran is given up, each in the same section",
             ),
         ],
     },
@@ -526,6 +532,28 @@ const IDENTIFIERS: &[Identifier] = &[
             ),
         ],
     },
+    Identifier {
+        name: "let_keyboard",
+        does: "gives a process the right to be lent the keyboard, which no system call gives (ADR-0022 I1)",
+        files: &[
+            ("framekernel/src/process.rs", "defines it"),
+            (
+                "framekernel/src/keyboard_proof.rs",
+                "the keyboard proof gives it to the programs that it lends the keyboard, right before the loan",
+            ),
+        ],
+    },
+    Identifier {
+        name: "let_launch",
+        does: "gives a process the right to make and start others, which no system call gives (ADR-0005 K1)",
+        files: &[
+            ("framekernel/src/process.rs", "defines it"),
+            (
+                "framekernel/src/ipc_proof/process_launch.rs",
+                "the proof of programs started by programs gives it to its own launcher",
+            ),
+        ],
+    },
 ];
 
 /// Whether `tokens` name the framework's `thread_exit`: `cpu::thread_exit` as a path, or
@@ -550,14 +578,18 @@ fn names_thread_exit(tokens: &[Token<'_>]) -> bool {
 }
 
 /// Whether `tokens` name one of the proof-process constructors: `Process::` or `Self::`
-/// followed by `proof` or `proof_child_of`, or a definition `fn proof` / `fn proof_child_of`.
+/// followed by `proof`, `proof_child_of` or `proof_paid_by`, or a definition of one of them.
 fn names_proof_process(tokens: &[Token<'_>]) -> bool {
     let is = |t: Option<&Token<'_>>, word: &str| {
         t.is_some_and(|t| t.kind == Kind::Ident && t.text == word)
     };
     let colon = |t: Option<&Token<'_>>| t.is_some_and(|t| t.kind == Kind::Punct && t.text == ":");
     tokens.iter().enumerate().any(|(i, token)| {
-        let constructor = |t: Option<&Token<'_>>| is(t, "proof") || is(t, "proof_child_of");
+        let constructor = |t: Option<&Token<'_>>| {
+            ["proof", "proof_child_of", "proof_paid_by"]
+                .iter()
+                .any(|name| is(t, name))
+        };
         let path = (token.is_ident("Process") || token.is_ident("Self"))
             && colon(tokens.get(i + 1))
             && colon(tokens.get(i + 2))
@@ -671,7 +703,7 @@ pub(crate) fn gate() -> Result {
     let kernel = read_rust(&root, &[KERNEL])?;
     let ring3 = read_rust(&root, crate::unsafety::RING3_CRATES)?;
     let mut found = problems(
-        "`Process::proof` or `Process::proof_child_of`, which make a process judged by a range and not pinned per call (ADR-0011 L8)",
+        "`Process::proof`, `Process::proof_child_of` or `Process::proof_paid_by`, which make a process judged by a range and not pinned per call (ADR-0011 L8)",
         &kernel,
         PROOF_PROCESS_FILES,
         names_proof_process,

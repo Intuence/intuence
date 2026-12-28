@@ -43,6 +43,8 @@ fn pins() -> Pins {
         clock_read: at(number::CLOCK_READ),
         display_info: at(number::DISPLAY_INFO),
         keyboard_read: at(number::KEYBOARD_READ),
+        process_create: at(number::PROCESS_CREATE),
+        process_start: at(number::PROCESS_START),
     }
 }
 

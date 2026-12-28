@@ -127,6 +127,7 @@ pub(crate) mod display;
 mod events_ports;
 mod kernel_bound;
 mod memory_objects;
+pub(crate) mod process_launch;
 mod ready;
 mod sealed_image;
 pub(crate) use core_pin::{prove_core_pin, prove_entry_flags};
@@ -135,6 +136,7 @@ pub(crate) use display::prove_display;
 pub(crate) use events_ports::{prove_events_ports, prove_user_clock};
 pub(crate) use kernel_bound::prove_kernel_bound;
 pub(crate) use memory_objects::prove_memory;
+pub(crate) use process_launch::prove_process_launch;
 pub(crate) use sealed_image::prove_sealed_image;
 
 /// What a step must do.
@@ -401,6 +403,21 @@ impl Image {
         Self::from_process(Process::proof(limits, origin, principal)?, code)
     }
 
+    /// As [`Image::new`], made by `creator`, whose purse pays for it and for each of its pages
+    /// (ADR-0005 K2). Its memory is its creator's to change until it starts (K4 (5)).
+    fn child_of(creator: &Process, limits: Limits, code: &[u8]) -> Option<Self> {
+        let code_pages = code.len().div_ceil(PAGE as usize).max(1) as u64;
+        let origin = (CODE, CODE + code_pages * PAGE);
+        Self::from_process(Process::proof_paid_by(creator, limits, origin).ok()?, code)
+    }
+
+    /// How many pages a process running the script interpreter has of its own: its code, its data,
+    /// its stack and its script.
+    fn scripted_pages() -> u64 {
+        let code_pages = proof_programs::script().len().div_ceil(PAGE as usize) as u64;
+        code_pages + DATA_PAGES + 1 + SCRIPT_PAGES
+    }
+
     /// An image for `process`, made by its caller (a launched child, say): `program` at
     /// [`CODE`], its data pages, and one stack page.
     fn from_process(process: Process, code: &[u8]) -> Option<Self> {
@@ -498,12 +515,12 @@ const LIMITS: Limits = Limits {
     channels: 32,
     message_bytes: 1 << 20,
     debug_calls: true,
-    keyboard: false,
     memory: MemoryLimits::NONE,
     objects: ObjectLimits::NONE,
     // The most threads a process made with these runs at once: two, where a proof has one
     // thread wait and another act in the same process (ADR-0005 G5, G6).
     threads: 2,
+    children: 0,
 };
 
 /// The processes [`await_end`] saw end since boot: each had at least one thread, whose end the
@@ -1869,10 +1886,10 @@ fn quotas(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         channels: 4,
         message_bytes: 1 << 20,
         debug_calls: true,
-        keyboard: false,
         memory: MemoryLimits::NONE,
         objects: ObjectLimits::NONE,
         threads: 1,
+        children: 0,
     };
     let limit = Error::Limit.raw();
     let steps = alloc::vec![
@@ -1929,10 +1946,10 @@ fn byte_quota(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64)
         channels: 4,
         message_bytes: 64,
         debug_calls: true,
-        keyboard: false,
         memory: MemoryLimits::NONE,
         objects: ObjectLimits::NONE,
         threads: 1,
+        children: 0,
     };
     let (Some(mut writer), Some(mut peer)) = (
         Image::new(limits, proof_programs::script()),
@@ -2317,7 +2334,6 @@ fn abi_and_entry(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     let nodebug = proof_programs::nodebug();
     let limits = Limits {
         debug_calls: false,
-        keyboard: false,
         ..LIMITS
     };
     let Some(process) = start_program(
@@ -2587,7 +2603,12 @@ const SECOND_SCRIPT: u64 = SCRIPT + SCRIPT_PAGES * PAGE / 2;
 /// Writes handle slot `k` of a process that has already started, before the thread that reads
 /// that slot does.
 fn write_slot(process: &Process, k: u64, value: Handle) -> bool {
-    let at = slot_addr(k);
+    write_word(process, slot_addr(k), value)
+}
+
+/// Writes the word at `at`, which lies in one page, for a process that has already started, as
+/// [`write_slot`] writes a slot.
+fn write_word(process: &Process, at: u64, value: u64) -> bool {
     process
         .frame_of(at - at % PAGE)
         .is_some_and(|f| process.write_page(f, (at % PAGE) as usize, &value.to_le_bytes()))

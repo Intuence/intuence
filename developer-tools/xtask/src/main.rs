@@ -2035,7 +2035,7 @@ fn no_generator_markers(scenario: &mut Scenario, machine: &Machine, settings: &S
         // The root is sized whatever the generator (ADR-0005 G5).
         "intuence-kernel: kernel bound: the root holds ".into(),
         " KiB kept for the kernel's own use; a second sizing is refused and changes nothing: true".into(),
-        "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory and memory-object proofs did not run".into(),
+        "intuence-kernel: start: randomness is withheld, so no process is launched and no mapping is placed at a random address: the process-start, Rust-program, system.core, entry-flags, service-directory, memory-object and programs-started-by-programs proofs did not run".into(),
     ];
     // Nothing of the sealed images' proof is placed at random.
     scenario
@@ -2058,7 +2058,7 @@ fn no_generator_markers(scenario: &mut Scenario, machine: &Machine, settings: &S
         "; no random value for a transaction ID or port; consistent false: virtio-net failed"
             .into(),
         "intuence-kernel: boot verdict: degraded: ".into(),
-        "; 9 did not run; failed: ".into(),
+        "; 10 did not run; failed: ".into(),
         "random-number generator (no randomness)".into(),
         HALT_LINE.into(),
     ]);
@@ -3565,7 +3565,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
             // `system.core` into its one set of frames, before any process exists (task S4-2;
             // ADR-0011 L2).
             "intuence-kernel: system.core: ".into(),
-            " bytes of code, the stubs of 22 calls and nothing else, written once into 1 frames and read back as written, the rest of each page the linker's int3; every process pinned per call maps them read-execute (free frames fell by ".into(),
+            " bytes of code, the stubs of 24 calls and nothing else, written once into 1 frames and read back as written, the rest of each page the linker's int3; every process pinned per call maps them read-execute (free frames fell by ".into(),
             // The kernel's root, sized once before the first process (ADR-0005 G5; task S4-3).
             "intuence-kernel: kernel bound: the root holds ".into(),
             " KiB of free frames less a reserve of ".into(),
@@ -3593,7 +3593,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
             "intuence-kernel: scheduler: yield alternated ".into(),
             // A thread is created whole or not at all, and a refused one queues nothing (TASKS
             // item 75).
-            "intuence-kernel: scheduler: spawns refused for want of an FPU area (Err(Full)), at their publication (Err(Full)) and on a full queue (Err(Full)) give back".into(),
+            "intuence-kernel: scheduler: spawns refused for want of an FPU area (Err(NoMemory)), at their publication (Err(Full)) and on a full queue (Err(Full)) give back".into(),
             // M4 groundwork: ring 3, the one DPL-3 gate, and crash isolation.
             "intuence-kernel: user mode: good program: reported Some(42), exited with Some(0); kernel carries on".into(),
             "intuence-kernel: user mode: kernel read: reported Some(7), ended by vector 14 (error 0x5".into(),
@@ -3658,6 +3658,7 @@ fn boot_scenario_markers(machine: &Machine, settings: &Settings) -> Scenario {
         .chain(core_pin_markers())
         .chain(directory_markers())
         .chain(memory_markers())
+        .chain(program_launch_markers())
         .chain(events_ports_markers())
         // "sealed image" (Withdraw; ADR-0005 K5, K6; TASKS items 244 and 245, part 2).
         .chain(sealed_image_markers(cpus, settings.accel))
@@ -4916,6 +4917,7 @@ fn boot_failures() -> Vec<&'static str> {
         ": entry flags failed",
         ": directory failed",
         ": memory failed",
+        ": launch failed",
         ": display failed",
         ": first frame failed",
         ": keyboard failed",
@@ -6259,7 +6261,7 @@ fn core_pin_markers() -> Vec<String> {
     vec![
         "intuence-kernel: core: the binding: before its thread starts, each of pin_program's ".into(),
         " import slots holds the address of its export in its own system.core, on a page it cannot write: true; and each of first_program's ".into(),
-        "intuence-kernel: core: a Rust program made every one of system.kernel's 22 calls through system.core: 22 calls of its script, each reported through debug_report, each with the status it must give, then thread_exit: true".into(),
+        "intuence-kernel: core: a Rust program made every one of system.kernel's 24 calls through system.core: 24 calls of its script, each reported through debug_report, each with the status it must give, then thread_exit: true".into(),
         "intuence-kernel: core: the hostile scripts of \"IPC and handles\", made through the stubs, gave call for call the statuses they give directly, and each process exited by itself: ".into(),
         " IPC calls (the one call number no method has is left out: no stub can ask it): true; 60 memory calls: true".into(),
         "intuence-kernel: core: one call through system.core, as it is pinned: ".into(),
@@ -6334,6 +6336,8 @@ fn kernel_bound_markers(generator: bool) -> Vec<String> {
         "intuence-kernel: kernel bound: a memory object another process made, mapped in one whose last thread has ended and is not yet reaped, keeps its maker's ".into(),
         " bytes out while the space that maps it stands: true; they come back when the last reap frees that space, before TERMINATED: true".into(),
         "intuence-kernel: kernel bound: a port whose creator was given two bindings at once takes two from another process: true; a third is refused with LIMIT: true; nothing is left of it, the binder's charge and the port's armed count with the rest: true; once one fires it takes another: true; a port whose creator was given none refuses the first: true; the first creator paid beyond the second its port's index at two, to the byte: true".into(),
+        "intuence-kernel: kernel bound: a process pays for the one it makes out of its own purse, to the byte, and the root nothing more: true; one it cannot pay for is refused with LIMIT: true; nothing is left of the refusal: true; the process it made pays for a third the same way, and has the money back when that one goes: true; with the first two gone their ".into(),
+        " bytes stay out of the root while the third stands: true; they come back when it goes: true".into(),
         "intuence-kernel: kernel bound: after this proof the root is back at its size: true; the most of it the proofs before this one had paid out at once was ".into(),
     ]);
     markers
@@ -6345,7 +6349,7 @@ fn memory_markers() -> Vec<String> {
         "intuence-kernel: memory: two processes share an object by passing its handle, and each reads what the other wrote: true; protect to read-only refuses an increase and makes a write fault at the mapping: true; unmap makes a read fault there: true".into(),
         "intuence-kernel: memory: a fixed address over a mapping is refused, and the mapping keeps what was written to it: true; execute is refused: true; a handle without write maps nothing writable, and one without read maps nothing: true; two random placements are apart, page-aligned and in their region: true; closing the handle leaves the mapping working: true".into(),
         "intuence-kernel: memory: the quota refuses an object past its bound and takes one again once an object is closed; a closed object still mapped keeps its charge; a third mapping past the limit of two is refused: true; once the process has ended its account owes nothing: true".into(),
-        "intuence-kernel: memory: mapping into another process needs write on its handle, and with it the two share the frame: true; unmapping there needs it too, and the other's next read faults: true".into(),
+        "intuence-kernel: memory: a process that another one made is filled through a handle with write, and not through one without: true; once it runs, that handle maps, unmaps and protects nothing there, and it reads what it was given: true; it unmaps that itself, and its next read faults: true".into(),
         "intuence-kernel: memory: a hostile unmap loop is refused with should_wait once its budget is spent, changing nothing: true; it is served again once the budget refills: true".into(),
         "intuence-kernel: memory: a map whose address cannot be written to its caller leaves no page and no record, though the caller's budget pays for nothing: true; what taking it back cost is charged, and the caller's next unmap must wait: true".into(),
         "intuence-kernel: memory: a fixed run over a page of the program's own is refused whole, and the page stays: true; a mapping of an object's later pages maps those pages' frames: true; a run past the space's page tables is refused with limit and leaves no page and no record: true".into(),
@@ -6357,6 +6361,36 @@ fn memory_markers() -> Vec<String> {
         "intuence-kernel: memory: unmapping a page of a shared object from a space a thread is reading it in took ".into(),
         " us (QEMU, no budget); the thread then faulted at the page: true; the object stays mapped in its creator's space: true".into(),
         "intuence-kernel: memory: every process, object and mapping of the proof is gone: heap ".into(),
+    ]
+}
+
+/// The proof of a process that a program makes and starts (ADR-0005 K1 to K4; TASKS item 246;
+/// `ipc_proof::prove_process_launch`).
+fn program_launch_markers() -> Vec<String> {
+    vec![
+        "intuence-kernel: launch: a process_create leaves nothing of a child whose handle can't be told (fault): true, nor of one that gets no handle (limit): true; and a purse of one child's cost pays for exactly one: true".into(),
+        "intuence-kernel: launch: two starts in a row of a child without room for its handles were refused for that (limit): true; and a program could not start the child whose stack it had mapped (invalid_args) while its own handle, an unread message or its own mapping still reached the stack's object: true".into(),
+        "intuence-kernel: launch: a start was refused for one register: an entry point, a stack or a thread pointer outside the program's addresses, or a stack that isn't aligned (invalid_args), and a good thread pointer, which this version doesn't take (not_supported): true".into(),
+        "intuence-kernel: launch: with 16 of 16 contexts in CPU ".into(),
+        "'s queue, and 16 after them, 13 starts in a row were refused (limit): true; each handle still named its own channel, the binding was still armed, and the child was still its creator's to change and paid for as before: true; the queue was emptied: true".into(),
+        "intuence-kernel: launch: with room in the queue the child ran, its record at the place that the first of those starts had drawn: true; the record is read-only and names the child, its thread and both channels, each with its own rights: true; and it acts for its creator's principal, without the right to launch: true, nor to the keyboard, nor to the developer's calls: true".into(),
+        "intuence-kernel: launch: the creator lost the handles that it gave, the binding made through one of them was canceled, and its handle to the child could wait and nothing else: true; once the child was gone the purse was whole: true".into(),
+        "intuence-kernel: launch: a process that runs, one that has ended and the caller itself can't be started (invalid_args), and the caller's memory stayed its own: true; every program of the proof ended by itself: true".into(),
+        "intuence-kernel: launch: where a child waits for the kernel, one without room for the kernel's two loans was refused (limit) and was still its creator's to change: true; and the creator of a ready child had lost its handles to the channels, its say over the child and the right to launch: true".into(),
+        "intuence-kernel: launch: that right was for one child: a second one, over which the creator still had its full say, was refused its start (access_denied) and was still its creator's to change: true; and while the first was ready, the end of the kernel's wait for another creator found no child: true".into(),
+        "intuence-kernel: launch: the ready child's memory was closed to its creator: a map, an unmap and a protect by the kernel's own calls were ok before, and refused (access_denied) at its stack and at its record then: true; and the record's frame had held a pattern until just before: true, in try ".into(),
+        "intuence-kernel: launch: the ready child was at rest, with an empty record, after its creator had ended: true; then the kernel started it, and it ran with a record of its four handles: true".into(),
+        "intuence-kernel: launch: a ready child ended before anything ran in it, and its creator saw that and had its money back, when the kernel gave it up: true, when a loan failed: true, when its first thread was refused by a full queue: true, and when it was dropped: true".into(),
+        "intuence-kernel: launch: once the kernel had stopped waiting, a start was undone at its last step (access_denied): true; and the program could neither make nor start a child any more (access_denied), and the one that it had made was still its own: true".into(),
+        "intuence-kernel: launch: while a child's memory was closed for a start, its creator could not start it a second time (invalid_args), nor map, unmap or protect anything there (access_denied): true; once it was open again it could: true".into(),
+        "intuence-kernel: launch: while a mapping of the child was being changed, it could not be started (should_wait): true; after that it was, and it ran: true".into(),
+        "intuence-kernel: launch: two threads started one child at the same time, 16 times: each time one start was done and the child ran once: true".into(),
+        "intuence-kernel: launch: two threads each started a child where the kernel waits for one, 16 times: each time one child was ready, and the other was refused (access_denied) and still its creator's to change: true".into(),
+        "intuence-kernel: launch: one thread started a child while another mapped an object into it that a handle still reached, 16 times: each time one of the two was refused and the other done: true".into(),
+        "intuence-kernel: launch: while one thread passed the last handle to the stack's object on 16 times, by a copy and in a message, none of 16 starts by another was done (invalid_args): true; once the handle was closed the start was done, and the child ran: true".into(),
+        "intuence-kernel: launch: the comparison of a child's mappings with 1, 9 and 64 mappings took ".into(),
+        "intuence-kernel: launch: a whole start of the child with 1, 9 and 64 mappings took ".into(),
+        "intuence-kernel: launch: every process and object of the proof is gone: heap ".into(),
     ]
 }
 
@@ -8208,12 +8242,12 @@ const LITTLE_MEMORY_MIB: u32 = 96;
 /// did. With less, other checks' programs cannot be built either (96 MiB: "IPC and handles"; 108 MiB: the display's).
 const LITTLE_SPARSE_MIB: u32 = 112;
 
-/// The machine, in MiB, that TASKS item 264 took on `boot-sparse`'s 67-processor machine, where the checks need the
-/// most: the conservative size above 130 MiB, from which the memory objects' check passed in every boot (every check
-/// held there passed; scheduler fairness is not held there, ADR-0013 Amendment 2). `boot-little-memory`'s second, which
-/// must pass whole. A change that asks the checks for more memory fails it, and the kernel's
-/// [`framekernel::quota::CHECKS_NEED`] is then measured again. Even, as every machine's is.
-const LEAST_MEMORY_MIB: u32 = 136;
+/// `boot-little-memory`'s second machine, in MiB, which must pass whole: the smallest size of `boot-sparse`'s
+/// 67-processor machine, where the checks need the most, that leaves as much free as the kernel asks for
+/// ([`framekernel::quota::CHECKS_NEED`]; scheduler fairness is not held there, ADR-0013 Amendment 2). It was 136 until
+/// TASKS item 246, whose kernel's image is 160 KiB larger. Checks that take much more memory fail it, and so does an
+/// image that grows by about 2 MiB more: find out which before this size or the need changes. Even, as all sizes are.
+const LEAST_MEMORY_MIB: u32 = 138;
 
 /// `boot-little-memory`'s third machine, the plain one, in MiB: so little that the kernel's first tables may find no room
 /// (TASKS item 424). Whether they do depends on the memory map that QEMU's firmware leaves: with QEMU 11.2.0 they found
@@ -8295,14 +8329,19 @@ fn little_memory_scenario(scenario: &mut Scenario) {
     scenario.check = Some(check_little_memory);
 }
 
-/// The failure markers that a machine with too little memory for the checks prints, as QA's test E5 found at 96 MiB:
-/// the two memory lines, the checks whose programs the root cannot pay for, and the refusal that follows them.
+/// The failure markers that a machine with too little memory for the checks prints: the two memory lines (TASKS item
+/// 264, after QA's test E5 at 96 MiB), "memory objects", whose programs the root cannot pay for, the refusal that
+/// follows, and, since TASKS item 246, "programs started by programs". That check may only say that something of it
+/// could not be set up ([`launch_failed_unpaid`]).
 const LITTLE_MEMORY_FAILS: &[&str] = &[
     framekernel::bootproof::SHORT_MEMORY,
     framekernel::bootproof::TOO_LITTLE_MEMORY,
     "intuence-kernel: boot refused",
     ": memory failed",
+    LAUNCH_FAILED,
 ];
+/// How a line of "programs started by programs" ends that says that the check failed.
+const LAUNCH_FAILED: &str = ": launch failed";
 
 /// [`little_memory_scenario`]'s whole log: the console's lines intact, the begin lines in order, the machine's memory,
 /// and the record's two memory lines, the early one with the root's sizing's figures and the last one right after the
@@ -8316,12 +8355,30 @@ fn check_little_memory(done: &Completed, settings: &Settings) -> Result {
     little_memory_said(&done.serial)
 }
 
-/// [`check_little_memory`] but the kernel's lines whole: what the record says of the memory.
+/// Fails on a line that says that "programs started by programs" failed, unless it says that something of it could not
+/// be set up: that is how the check says that the root cannot pay for one of its programs. Any other failing line of
+/// that check is a wrong answer, with little memory too.
+fn launch_failed_unpaid(kernel: &[&str]) -> Result {
+    let unpaid = format!(" could not be set up{LAUNCH_FAILED}");
+    match kernel
+        .iter()
+        .find(|line| line.ends_with(LAUNCH_FAILED) && !line.ends_with(&unpaid))
+    {
+        Some(line) => Err(format!(
+            "the record has {line:?}, and with too little memory that check may only fail with a line that ends {unpaid:?}"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// [`check_little_memory`] but the kernel's lines whole: what the record says of the memory, and of the check whose
+/// programs it may not pay for ([`launch_failed_unpaid`]).
 fn little_memory_said(serial: &str) -> Result {
     let kernel: Vec<&str> = serial
         .lines()
         .filter(|l| l.starts_with("intuence-kernel: "))
         .collect();
+    launch_failed_unpaid(&kernel)?;
     let need = framekernel::quota::Shortfall::need_mib();
     let free_kib = memory_figure(
         serial,
@@ -12871,6 +12928,39 @@ mod pit_routed_tests {
                 "{early} {last} {after:?}"
             );
         }
+    }
+
+    /// TASKS item 246: on a machine with too little memory "programs started by programs" may fail only because
+    /// something of it could not be set up. Both failing lines are the kernel's own, of real starts on 2026-12-27: the
+    /// first on this machine with 112 MiB, the second with a planted fault on one with enough memory.
+    #[test]
+    fn with_little_memory_a_launch_only_fails_as_it_cannot_be_set_up() {
+        use super::{LAUNCH_FAILED, little_memory_said};
+        use framekernel::bootproof::{SHORT_MEMORY, TOO_LITTLE_MEMORY};
+        let need = framekernel::quota::Shortfall::need_mib();
+        let record = |launch: &str| {
+            format!(
+                "{SHORT_MEMORY}79 MiB free as they begin, and they need {need} MiB\n\
+                 intuence-kernel: kernel bound: the root holds 16348 KiB: 81884 KiB of free frames less a reserve of 65536 KiB kept for the kernel's own use; a second sizing is refused and changes nothing: true\n\
+                 {launch}\
+                 intuence-kernel: boot refused: memory objects failed; the kernel stops rather than run without it (ADR-0013)\n\
+                 {TOO_LITTLE_MEMORY}79 MiB free as the checks began, and they need {need} MiB\n"
+            )
+        };
+        let not_set_up = "intuence-kernel: launch: the launcher of a ready child could not be set up: launch failed\n";
+        assert_eq!(little_memory_said(&record("")), Ok(()));
+        assert_eq!(little_memory_said(&record(not_set_up)), Ok(()));
+        let wrong = "intuence-kernel: launch: a process_create leaves nothing of a child whose handle can't be told (fault): false, nor of one that gets no handle (limit): true; and a purse of one child's cost pays for exactly one: false: launch failed";
+        for launch in [
+            format!("{wrong}\n"),
+            format!("{not_set_up}{wrong}\n"),
+            format!("{wrong}\n{not_set_up}"),
+        ] {
+            let said = little_memory_said(&record(&launch)).expect_err(&launch);
+            assert!(said.contains(&format!("{wrong:?}")), "{said}");
+        }
+        // The words are the ones that fail every other boot, so this machine's list takes the right ones out.
+        assert!(super::boot_failures().contains(&LAUNCH_FAILED));
     }
 
     /// TASKS item 261: `boot-other-card`'s two machines, without a card and with Intel's e1000, keep none of the

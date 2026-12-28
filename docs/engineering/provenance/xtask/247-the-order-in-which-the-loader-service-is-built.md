@@ -8,7 +8,7 @@
 - **Toolchain requirements:** unchanged.
 - **Code review:** the coordinating session (an AI session) read the plan and every commit; no independent review yet. No person has reviewed it.
 - **Licensing status:** unchanged.
-- **Test evidence:** 2026-12-28, on a Mac: all of xtask's 1,551 host tests passed, and seven planted faults were caught there. The gate that builds everything twice passed, and refused its two faults. `boot-test` passed its 25 scenarios in QEMU, with an emulated processor, and refused two more faults. `cargo xtask check` as a whole has not run.
+- **Test evidence:** 2026-12-28, on a Mac: all of xtask's 1,551 host tests passed, and seven planted faults were caught there. The gate that builds everything twice passed, and refused its two faults. `boot-test` passed its 25 scenarios in QEMU, with an emulated processor, and refused two more faults. The whole `cargo xtask check` passed, and so did every other boot command and `package-test`.
 - **Known external firmware/data dependencies:** none.
 - **Open-source references consulted (§3):** none.
 
@@ -48,6 +48,13 @@ A boot has to say its lines in their order, so the failing line is asked for whe
 - **The boots,** in QEMU with an emulated processor: `boot-test` passed its 25 scenarios. It refused a program with one mapping too many, and a boot in which another check fails behind this one. The build refused an alpha's kernel with the service in it.
 - **Size:** the ordinary kernel grows by 19 pages in memory, from 767 to 786.
 
-The host tests and the gate that builds everything twice ran before the kernel got its last two additions: the launch proof's new part, and the time of giving a program up. The boots and the size are of the kernel with both.
+The planted faults of the host tests and of the gate that builds everything twice ran before the kernel got its last two additions: the launch proof's new part, and the time of giving a program up. The boots and the size are of the kernel with both.
 
-`cargo xtask check` as a whole, `package-test`, `boot-alpha`, `boot-random` and `boot-matrix` haven't run with this item yet.
+**Then the whole set ran on the finished code,** on the same day, 04:34Z to 06:36Z:
+
+- **`cargo xtask check`:** 5,520 tests passed and none failed. 36 more run only when they are asked for. Those host tests and that gate are in it.
+- **The other boot commands:** `boot-alpha` (7 boots), `boot-random` (2), `boot-legacy-free` (1), `boot-other-network` (11), `boot-stack-overflow` (2), `boot-typed-keys` (5) and `boot-panic` (7) passed.
+- **`boot-matrix`:** 324 boots passed. In eight of them the check has to fail, and did: the six that a bench loader starts, and two in which the kernel can't keep the boot loader's memory.
+- **`package-test`** passed. The package's kernel carries no Loader Service.
+
+Kani and GitHub's jobs haven't run with this item yet.

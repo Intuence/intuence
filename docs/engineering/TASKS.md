@@ -1365,7 +1365,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The note on the two forms of the right to launch** was accepted by the Founder session on 2026-12-23 (owner items 440 and 615), as a dated note to ADR-0005's Amendment 13. Two things are conditions of the build: the creator's money is settled after the last step of a start, and a child keeps the place that was drawn for its start record.
     - **The question in whose name a launched program acts** is TASKS item 432.
     - **Done 2026-12-27.** A program that has the right can make a process, map memory into it and start it. From the start on, only the child changes its own memory. After a start that failed the creator still has the handles that it gave, and the child can be started again.
-    - **Two forms of the right:** in one the child's first thread starts, and in the other the child stands ready until the kernel starts it or gives it up. Only the kernel gives the right, and today only the boot proof's own launchers have it. The Loader Service is TASKS item 247's.
+    - **Two forms of the right:** in one the child's first thread starts, and in the other the child stands ready until the kernel starts it or gives it up. Only the kernel gives the right. The boot proof's own launchers have it, and since TASKS item 247 the Loader Service.
     - **Who pays:** the creator, before the child is made. The boot proof shows that a purse of one child's cost pays for exactly one.
     - **What stays unpaid:** one small kernel object for each program that the kernel starts in the second form. No program can ask for one. And the object of a child's thread, about 512 bytes, for as long as a handle to it outlives the child's payment (`THREAT_MODEL_SYSCALLS.md` O11; TASKS item 470).
     - **Before any other program gets `process.launch`, the comparison of the mappings is looked at again, with CL67's measured time for a step.** TASKS item 470 is done by then as well.
@@ -1402,17 +1402,18 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The program on the boot medium is a new one,** `file-program`. It looks at itself in nine ways, its own code over the edge of a page among them, and ends with a number that says what was right.
     - **The kernel ends the service's wait at one point.** No return stands between the opening of the place for a program and that point (`run_service` in `framekernel/src/first_file/run.rs`).
     - **Measured in QEMU on a Mac with an emulated processor, 2026-12-28.** No physical computer has run any of this (§74), and no person has reviewed it.
+      - The whole `cargo xtask check` passed, and so did `package-test` and every boot command, `boot-matrix` with its 324 boots among them. xtask's entry has the list. Kani and GitHub's jobs haven't run with this item yet.
       - `boot-test` passed its 25 scenarios. The check passed on 1, 2 and 4 processors, and 16 of 17 planted faults were caught in a start. The one that a start can't show is named in the kernel's entry.
-      - The longest of 24 runs of the service took 17,625 µs. The bound is ten seconds.
+      - The longest of 124 runs of the service took 17,941 µs, on a machine with 65 processors. The bound is ten seconds.
       - The check adds 0.70 s to a start.
       - With 138 MiB of memory 107,624 KiB were free at the least, 1,128 KiB more than 104 MiB.
-      - Giving a program up before it has run took 83 µs in the middle of 11 starts and 89 µs at the most. That is this one program on an emulated processor, and no bound.
+      - Giving a program up before it has run took 83 µs in the middle of 11 starts and 89 µs at the most. In 50 more starts it was 96 µs at the most. That is this one program on an emulated processor, and no bound.
     - **A creator that its own child holds** is a new part of the launch proof (ADR-0013). The child gets a channel in whose queue lies a handle to its creator, and the creator has ended when the kernel gives the child up. Two planted faults leave the end of the kernel's wait out, and both were caught. The kernel's entry names them.
     - **The service's budget for unmapping** is 48 units at once and 1 a second (`THREAT_MODEL_SYSCALLS.md`, row M8).
     - **What stays unpaid:** the place for a program, at most one for each run of the service, so two in a start. None is left when the heap is compared.
     - **The gate's two tables:** whoever lets the kernel link a new crate adds it to `KERNEL_LEAVES` and to `LAYERS` in `developer-tools/xtask/src/unsafety.rs`, before that crate's first turn.
     - **The alpha's kernel doesn't carry the service** until its package has a program file (TASKS item 275). There the check says that it had nothing to test.
-    - **Still open:** how much of the kernel's stack it takes to give a program up. The boot flow can measure a stack only before any thread exists.
+    - **Still open:** how much of the kernel's stack it takes to give a program up, and how long that takes for the largest program. The boot flow can measure a stack only before any thread exists. It is TASKS item 471.
 
 248. **A6: the first signed `.program` and its boot proof (exit test M6-2). Numbered by the coordinating session on 2026-12-03; after TASKS item 247.**
     - **What:** the program runs in ring 3. A bad signature, a changed page and an unlisted root are each refused, each planted and each seen by the proof. The signing key is a development key, and the proof's lines say so.
@@ -5441,6 +5442,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **To show, for both launch paths:** a child sends its thread's handle away and ends. Its creator's purse is whole only once the last handle to the thread has gone: once with the handle in another program's table, and once in a message that nobody has read. The object holds the account and not the process, whose own table can hold its thread.
     - **Planted fault, red:** the object without its account, and the purse is whole too early.
     - **With it:** the interface's text of `process_create` names the thread's handle among what keeps the money.
+471. **The kernel gives a program up with interrupts off: how much of its stack that takes, and for how long (low; lane A; `THREAT_MODEL_SYSCALLS.md` O2). Numbered by the coordinating session on 2026-12-28 at the Founder session's word (owner items 440 and 615).**
+    - **Why.** The check "program from its file" gives its second program up in the boot flow, with interrupts off. TASKS item 247 measured the time for that one program on an emulated processor, which is no bound. The stack isn't measured.
+    - **It owes three things:**
+      - the stack's share, measured. A kernel thread's figure is good enough, since it is the same call. The text then says that it doesn't tell how much of the boot flow's stack was in use before;
+      - the time for the largest program that the limits allow;
+      - the same two figures with the longest chain of launchers that the limits allow.
+    - **When: before the first of these two.** A program runs that isn't built from this repository. Or a program is given up with interrupts off anywhere but in a boot check.
+    - **The third point is due before the first of three:** these two, or a program that was itself started by a program gets the right to launch.
+    - **Its plan goes to the Founder session first.**
 
 ## Waiting on the owner
 

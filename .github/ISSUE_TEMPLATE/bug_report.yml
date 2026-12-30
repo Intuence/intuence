@@ -21,8 +21,11 @@ body:
     id: steps
     attributes:
       label: How to reproduce it
-      description: The exact commands, from a clean checkout.
+      description: >-
+        With a test version: the start file that you opened, and what you did then.
+        With the source: the exact commands, from a clean checkout.
       placeholder: |
+        With the source, for example:
         1. git checkout <commit>
         2. cargo xtask boot-test
     validations:
@@ -31,7 +34,9 @@ body:
     id: revision
     attributes:
       label: Source revision
-      description: The commit you ran, from `git rev-parse HEAD`.
+      description: >-
+        With a test version from a ZIP file: the long number after "commit" in the second line of its MANIFEST.txt.
+        With the source: what `git rev-parse HEAD` prints.
     validations:
       required: true
   - type: dropdown
@@ -51,7 +56,7 @@ body:
       label: Environment details
       description: |
         - the host's operating system;
-        - `rustc -vV`;
+        - with the source, `rustc -vV`;
         - the QEMU version;
         - on a physical machine, its processor and firmware version.
   - type: textarea

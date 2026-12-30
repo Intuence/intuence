@@ -16,6 +16,7 @@
 //! never the project's repository: it has no remote and is never pushed, and a package built from
 //! it names the copy's commit, not the project's, and is never published.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -45,8 +46,12 @@ pub struct Plant {
     pub edits: &'static [Edit],
 }
 
+/// Where the kernel's source is, from the checkout's top.
+const KERNEL: &str = "framekernel/src";
 const TALLY: &str = "framekernel/src/bootproof.rs";
-const RECORD: &str = "    pub fn record(&mut self, proof: Proof, passed: bool) {\n";
+/// Since TASKS item 430 a check gives an answer in place of a yes or no. Seven plants edit at this line, and
+/// had no place from then until TASKS item 472.
+const RECORD: &str = "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n";
 const ALPHA: &str = "framekernel/src/alpha.rs";
 /// At the top of `alpha::begin` since TASKS item 264, which sets it on every screen.
 const HOST: &str = "    let _ = HOST.set(Host::of(cpu::cpuid));\n";
@@ -62,8 +67,12 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
-                "        let passed = passed && !matches!(proof, Proof::Raster); // QA plant fail-one\n"
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        let answer = if matches!(proof, Proof::Raster) {\n",
+                "            Answer::Failed // QA plant fail-one\n",
+                "        } else {\n",
+                "            answer.into()\n",
+                "        };\n"
             ),
         }],
     },
@@ -75,13 +84,16 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
-                "        let passed = passed // QA plant fail-seven\n",
-                "            && !matches!(\n",
-                "                proof,\n",
-                "                Proof::IsolationExample | Proof::MessagesExample | Proof::Raster | Proof::Vfs\n",
-                "                    | Proof::Tcp | Proof::Sysfs | Proof::TimerQueue\n",
-                "            );\n"
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        let answer = if matches!(\n",
+                "            proof,\n",
+                "            Proof::IsolationExample | Proof::MessagesExample | Proof::Raster | Proof::Vfs\n",
+                "                | Proof::Tcp | Proof::Sysfs | Proof::TimerQueue\n",
+                "        ) {\n",
+                "            Answer::Failed // QA plant fail-seven\n",
+                "        } else {\n",
+                "            answer.into()\n",
+                "        };\n"
             ),
         }],
     },
@@ -93,8 +105,12 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
-                "        let passed = passed && !matches!(proof, Proof::IsolationExample); // QA plant fail-isolation\n"
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        let answer = if matches!(proof, Proof::IsolationExample) {\n",
+                "            Answer::Failed // QA plant fail-isolation\n",
+                "        } else {\n",
+                "            answer.into()\n",
+                "        };\n"
             ),
         }],
     },
@@ -106,8 +122,12 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
-                "        let passed = passed && !matches!(proof, Proof::MessagesExample); // QA plant fail-messages\n"
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        let answer = if matches!(proof, Proof::MessagesExample) {\n",
+                "            Answer::Failed // QA plant fail-messages\n",
+                "        } else {\n",
+                "            answer.into()\n",
+                "        };\n"
             ),
         }],
     },
@@ -119,7 +139,7 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
                 "        assert!(!matches!(proof, Proof::Fairness), \"QA plant panic-starting\");\n"
             ),
         }],
@@ -145,7 +165,7 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
                 "        if matches!(proof, Proof::Raster) {\n",
                 "            // QA plant never-ending. The condition is hidden from the compiler, or it\n",
                 "            // drops all that follows the check, and the package tool refuses the image.\n",
@@ -174,8 +194,12 @@ pub const PLANTS: &[Plant] = &[
             file: TALLY,
             anchor: RECORD,
             with: concat!(
-                "    pub fn record(&mut self, proof: Proof, passed: bool) {\n",
-                "        let passed = passed && !matches!(proof, Proof::IoApicRemapped); // QA plant remapped-fails\n"
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        let answer = if matches!(proof, Proof::IoApicRemapped) {\n",
+                "            Answer::Failed // QA plant remapped-fails\n",
+                "        } else {\n",
+                "            answer.into()\n",
+                "        };\n"
             ),
         }],
     },
@@ -228,17 +252,65 @@ pub fn apply_all(root: &Path, names: &[String]) -> Result<Vec<PathBuf>> {
     Ok(files.into_iter().map(|(p, _)| p).collect())
 }
 
-/// For each plant, whether its anchors are found exactly once in the checkout at `root`: a line
-/// a plant, and an error if any is not.
+/// Each path into a type that `code` names, such as `Proof::Raster`: two names in a row, the first with a
+/// capital letter. A comment's words don't count.
+fn paths(code: &str) -> BTreeSet<String> {
+    code.lines()
+        .filter_map(|line| line.split("//").next())
+        .flat_map(|line| line.split(|c: char| !(c.is_ascii_alphanumeric() || "_:".contains(c))))
+        .flat_map(|word| {
+            let names: Vec<&str> = word.split("::").collect();
+            names
+                .windows(2)
+                .filter(|pair| pair[0].starts_with(|c: char| c.is_ascii_uppercase()))
+                .map(|pair| pair.join("::"))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The [`paths`] of every Rust file below `folder`.
+fn paths_below(folder: &Path) -> Result<BTreeSet<String>> {
+    let mut found = BTreeSet::new();
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            found.append(&mut paths_below(&path)?);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.append(&mut paths(&std::fs::read_to_string(&path)?));
+        }
+    }
+    Ok(found)
+}
+
+/// For each plant, whether it has its place in the checkout at `root`: a line a plant, and an error if any
+/// has none.
+///
+/// Its anchors must be found exactly once, and each path into a type that its lines name, such as
+/// `Proof::Raster`, must stand somewhere in the kernel's code (TASKS item 472). A check that is renamed leaves
+/// the anchor where it was, and the planted copy then doesn't build. A static or a function that a plant's
+/// lines name is not looked for: today each such name stands in the plant's own anchor or in `core`. Whether
+/// the copy builds, and whether the fault does what it says, only a build and a start can show.
 pub fn check(root: &Path) -> Result<Vec<String>> {
+    let kernel = paths_below(&root.join(KERNEL))?;
     let mut lines = Vec::new();
     let mut refused = 0;
     for plant in PLANTS {
         let mut verdict = format!("{}: anchors found once", plant.name);
         for edit in plant.edits {
             let text = std::fs::read_to_string(root.join(edit.file))?;
+            let gone: Vec<String> = paths(edit.with).difference(&kernel).cloned().collect();
             if let Err(e) = apply(plant, edit, &text) {
                 verdict = e.0;
+                refused += 1;
+                break;
+            }
+            if !gone.is_empty() {
+                verdict = format!(
+                    "plant {}: its lines name {}, which the kernel's code doesn't",
+                    plant.name,
+                    gone.join(" and ")
+                );
                 refused += 1;
                 break;
             }
@@ -566,6 +638,119 @@ mod tests {
                 .0
                 .contains("2 times")
         );
+    }
+
+    /// TASKS item 472: seven plants had no place in the kernel for three days, and nothing said so. Each
+    /// has one in the kernel of this very checkout, so a change of the kernel that takes one away is red in
+    /// the same change.
+    ///
+    /// The kernel's checks have names in two forms. This looks for the one in the code, such as
+    /// `Proof::Raster`, as a whole, and not for the words that a page shows. It can't see that a path stands
+    /// only in a piece of text or in code that isn't built.
+    #[test]
+    fn every_planted_fault_has_its_place_in_this_checkout_s_kernel() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let lines = check(&root).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(lines, all_placed());
+    }
+
+    /// What `check` says where every plant has its place.
+    fn all_placed() -> Vec<String> {
+        PLANTS
+            .iter()
+            .map(|plant| format!("{}: anchors found once", plant.name))
+            .collect()
+    }
+
+    /// The plants that edit where a check's answer is recorded.
+    const SEVEN: [&str; 7] = [
+        "fail-one",
+        "fail-seven",
+        "fail-isolation",
+        "fail-messages",
+        "panic-starting",
+        "never-ending",
+        "remapped-fails",
+    ];
+
+    /// The names that the plants need, written by hand, as a kernel's code would have them.
+    const NAMES: &str = "\
+        fn answers() -> [Answer; 1] { [Answer::Failed] }\n\
+        const A: [Proof; 4] = [Proof::Raster, Proof::Vfs, Proof::Tcp, Proof::Sysfs];\n\
+        const B: Proof = crate::bootproof::Proof::TimerQueue;\n\
+        fn others(proof: Proof) -> bool {\n\
+            matches!(proof, Proof::IsolationExample | Proof::MessagesExample)\n\
+                || proof == Proof::Fairness || proof==Proof::IoApicRemapped\n\
+        }\n\
+        const HOST: Host = Host::Kvm;\n";
+
+    /// What `check` says of a made-up kernel whose tally is `tally`, with `names` in a file of a folder below.
+    fn checked(tally: &str, names: &str) -> std::result::Result<Vec<String>, Vec<String>> {
+        let root = crate::system::temporary("plant-check").unwrap();
+        let below = root.join(KERNEL).join("below");
+        std::fs::create_dir_all(&below).unwrap();
+        std::fs::write(root.join(TALLY), tally).unwrap();
+        let alpha = format!("fn begin() {{\n{HOST}{RECORDED}}}\n");
+        std::fs::write(root.join(ALPHA), alpha).unwrap();
+        std::fs::write(below.join("names.rs"), names).unwrap();
+        let said = check(&root).map_err(|e| e.0.lines().map(str::to_owned).collect());
+        std::fs::remove_dir_all(&root).unwrap();
+        said
+    }
+
+    /// `all_placed`, with the words `says` for each plant of `names`.
+    fn without(names: &[&str], says: &str) -> Vec<String> {
+        PLANTS
+            .iter()
+            .zip(all_placed())
+            .map(|(plant, placed)| {
+                if names.contains(&plant.name) {
+                    format!("plant {}: {says}", plant.name)
+                } else {
+                    placed
+                }
+            })
+            .collect()
+    }
+
+    /// The controls of the test above, through the same function: a kernel with everything in its place, and
+    /// one for each way in which a plant loses it.
+    #[test]
+    fn a_plant_without_its_place_is_named_and_one_with_it_is_not() {
+        let once = format!("impl Tally {{\n{RECORD}    }}\n}}\n");
+        assert_eq!(checked(&once, NAMES), Ok(all_placed()));
+
+        // The anchor's words stand twice, or they are gone, as on the days before TASKS item 472.
+        let found =
+            |n: u32| format!("its anchor in {TALLY} is found {n} times, not once: it refuses");
+        let twice = format!("{once}{once}");
+        assert_eq!(checked(&twice, NAMES), Err(without(&SEVEN, &found(2))));
+        let gone = once.replace("answer: impl Into<Answer>", "passed: bool");
+        assert_ne!(gone, once);
+        assert_eq!(checked(&gone, NAMES), Err(without(&SEVEN, &found(0))));
+
+        // A name is gone from the code, and what is left of it doesn't count: a comment, the same word in
+        // another type, and a longer word that begins with it.
+        for (name, plants) in [
+            ("Proof::Tcp", &["fail-seven"][..]),
+            ("Host::Kvm", &["kvm"]),
+            (
+                "Answer::Failed",
+                &[
+                    "fail-one",
+                    "fail-seven",
+                    "fail-isolation",
+                    "fail-messages",
+                    "remapped-fails",
+                ],
+            ),
+        ] {
+            let (_, word) = name.split_once("::").unwrap();
+            let left = format!("Other::{word} + {name}s; // Once it was {name}.\n");
+            let names = NAMES.replace(name, "Proof::Vfs") + &left;
+            let says = format!("its lines name {name}, which the kernel's code doesn't");
+            assert_eq!(checked(&once, &names), Err(without(plants, &says)));
+        }
     }
 
     #[test]

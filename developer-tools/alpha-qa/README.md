@@ -390,7 +390,11 @@ over several rows, but never across a blank line.
 `alpha-qa plant --source <clean checkout> --into <new folder> <names>` copies the checkout's
 commit with `git archive`, applies the plants named, and writes `QA-PLANTS.txt`. Build that copy
 with `cargo xtask package`, and run the `faults` group on its file with the same `--plant`.
-`alpha-qa plant --check <checkout>` says whether every anchor stands exactly once.
+`alpha-qa plant --check <checkout>` says whether each plant has its place: every anchor stands
+exactly once, and every path into a type that the plant's lines name, such as `Proof::Raster`,
+stands in the kernel's code. A host test asks the same of its own checkout, so a change of the
+kernel that takes a plant's place away fails in that change (TASKS item 472). Neither shows that a
+planted copy builds, nor that its fault is seen: that takes a build and a start.
 
 `cargo xtask package` builds only a checkout whose tracked files are those of its commit, and it
 names that commit as the package's source. So `plant` makes the copy a repository of its own,
@@ -445,7 +449,7 @@ is for QA alone, and is never published.
 | `fail-one` | E6 | the rasterizer's check fails |
 | `fail-seven` | E6 | seven checks fail, the two examples among them |
 | `fail-isolation`, `fail-messages` | E6 | one example's check fails |
-| `remapped-fails` | E6 | the remapped interrupt's check fails |
+| `remapped-fails` | D3 | the remapped interrupt's check fails |
 | `panic-starting` | E7 | a panic while page 1 is up |
 | `panic-page-two` | E7 | a panic once the last page is up |
 | `never-ending` | E11 | the rasterizer's check never ends |

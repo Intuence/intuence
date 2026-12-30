@@ -396,8 +396,14 @@ fn intuence_core(generated: &Generated, target: Option<&Path>) -> Result {
 }
 
 /// Builds `system.core` and every carried program for ring 3 and describes each for the kernel.
-/// Returns the directory the kernel's builds name in [`CARRIED_ENV`].
+/// Returns the directory the kernel's builds name in [`CARRIED_ENV`]. It is for a kernel that carries
+/// the Loader Service; [`with_programs`] asks the kernel's own build.
 pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
+    programs_for(target, true)
+}
+
+/// [`programs`], for a kernel that carries the Loader Service only if `service` says so.
+fn programs_for(target: Option<&Path>, service: bool) -> Result<PathBuf> {
     let generated = generate(target)?;
     intuence_core(&generated, target)?;
     // Each program is linked against `system.core`: the library is one more input of its link,
@@ -440,7 +446,7 @@ pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
         let elf = linked(target, program);
         describe_program(&elf, program.name, &generated.exports(), &out)?;
     }
-    loader::build(target, &generated.exports(), &out)?;
+    loader::build(target, &generated.exports(), &out, service)?;
     Ok(out)
 }
 
@@ -574,12 +580,14 @@ fn write_carried(carried: &carried::Carried, name: &str, out: &Path) -> Result {
 }
 
 /// Gives `command`, a build or clippy of the kernel for its own target, the carried programs:
-/// builds and describes them first.
+/// builds and describes them first. The kernel's flags must be on `command` by then: they say whether
+/// this kernel carries the Loader Service.
 pub(crate) fn with_programs<'a>(
     command: &'a mut Command,
     target: Option<&Path>,
 ) -> Result<&'a mut Command> {
-    let carried = programs(target)?;
+    let service = crate::toolchain::carries_the_loader_service(command);
+    let carried = programs_for(target, service)?;
     Ok(command.env(CARRIED_ENV, carried))
 }
 

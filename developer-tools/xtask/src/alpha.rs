@@ -193,8 +193,12 @@ pub(crate) fn boot(base: &Settings) -> Result {
 pub(crate) fn build_unsigned() -> Result<std::path::PathBuf> {
     let unsigned =
         stack_overflow::build_unsigned_with(&target(), &toolchain::alpha_config()?, MARKER)?;
-    vnbf_pack::loader::check_no_service(&read_file(&unsigned)?)
-        .map_err(|e| format!("the alpha's kernel, {}: {e}", unsigned.display()))?;
+    vnbf_pack::loader::check_no_service(&read_file(&unsigned)?).map_err(|e| {
+        format!(
+            "the alpha's kernel, {}: {e}, since its build signed no program for one",
+            unsigned.display()
+        )
+    })?;
     Ok(unsigned)
 }
 

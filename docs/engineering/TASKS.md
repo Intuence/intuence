@@ -1402,7 +1402,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The program on the boot medium is a new one,** `file-program`. It looks at itself in nine ways, its own code over the edge of a page among them, and ends with a number that says what was right.
     - **The kernel ends the service's wait at one point.** No return stands between the opening of the place for a program and that point (`run_service` in `framekernel/src/first_file/run.rs`).
     - **Measured in QEMU on a Mac with an emulated processor, 2026-12-28.** No physical computer has run any of this (§74), and no person has reviewed it.
-      - The whole `cargo xtask check` passed, and so did `package-test` and every boot command, `boot-matrix` with its 324 boots among them. xtask's entry has the list. Kani and GitHub's jobs haven't run with this item yet.
+      - The whole `cargo xtask check` passed, and so did `package-test` and every boot command, `boot-matrix` with its 324 boots among them. xtask's entry has the list.
+      - On GitHub, Kani's and Verus's proofs passed on 2026-12-28 (run 52246862543), and so did every other job that ran, but one: the package's build failed on Windows (run 52246862589). GitHub had no Mac for the package's job there. The build was mended on 2026-12-30, and all of these jobs run again with the mend.
       - `boot-test` passed its 25 scenarios. The check passed on 1, 2 and 4 processors, and 16 of 17 planted faults were caught in a start. The one that a start can't show is named in the kernel's entry.
       - The longest of 124 runs of the service took 17,941 µs, on a machine with 65 processors. The bound is ten seconds.
       - The check adds 0.70 s to a start.
@@ -1412,7 +1413,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The service's budget for unmapping** is 48 units at once and 1 a second (`THREAT_MODEL_SYSCALLS.md`, row M8).
     - **What stays unpaid:** the place for a program, at most one for each run of the service, so two in a start. None is left when the heap is compared.
     - **The gate's two tables:** whoever lets the kernel link a new crate adds it to `KERNEL_LEAVES` and to `LAYERS` in `developer-tools/xtask/src/unsafety.rs`, before that crate's first turn.
-    - **The alpha's kernel doesn't carry the service** until its package has a program file (TASKS item 275). There the check says that it had nothing to test.
+    - **The alpha's kernel doesn't carry the service** until its package has a program file (TASKS item 275). There the check says that it had nothing to test. Since 2026-12-30 the build of such a kernel doesn't sign the program either: that takes random bytes from `/dev/urandom`, and so the package's build failed on Windows. xtask's entry says more. TASKS item 275 gives that kernel the service. How the package's program is signed then is for the plan of TASKS item 275.
+    - **A limit on Windows:** an ordinary kernel can't be built there until TASKS item 275 decides how. Its build signs the program for the Loader Service's planner, and xtask has no source of random numbers on Windows. Before this item only its signing needed one, by the code; no job has built such a kernel on Windows. The alpha's kernel isn't touched by this.
     - **Still open:** how much of the kernel's stack it takes to give a program up, and how long that takes for the largest program. The boot flow can measure a stack only before any thread exists. It is TASKS item 471.
 
 248. **A6: the first signed `.program` and its boot proof (exit test M6-2). Numbered by the coordinating session on 2026-12-03; after TASKS item 247.**

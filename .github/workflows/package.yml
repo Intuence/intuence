@@ -61,6 +61,7 @@ on:
       - developer-tools/xtask/src/package_test/**
       - developer-tools/xtask/src/process_tree.rs
       - developer-tools/xtask/src/ring3.rs
+      - developer-tools/xtask/src/ring3/**
       - developer-tools/xtask/src/second_monitor.rs
       - developer-tools/xtask/src/serial.rs
       - developer-tools/xtask/src/settings.rs
@@ -141,6 +142,7 @@ on:
       - developer-tools/xtask/src/package_test/**
       - developer-tools/xtask/src/process_tree.rs
       - developer-tools/xtask/src/ring3.rs
+      - developer-tools/xtask/src/ring3/**
       - developer-tools/xtask/src/second_monitor.rs
       - developer-tools/xtask/src/serial.rs
       - developer-tools/xtask/src/settings.rs

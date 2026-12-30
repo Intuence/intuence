@@ -28,7 +28,7 @@ use vnbf_format::signature::Role;
 use vnbf_format::{Image, ParseOptions};
 use vnbf_pack::exe;
 use vnbf_pack::sign::{sign_program, sign_to_be_refused};
-use vnbf_pack::{HostKey, SignOptions, Signer as _};
+use vnbf_pack::{HostKey, SignError, SignOptions, Signer as _};
 
 use crate::settings::Settings;
 use crate::{OsRandom, Result, Scenario, TEST_SIGNING_TIME, read_file, repo_root, ring3};
@@ -177,8 +177,19 @@ fn make() -> Result<Images> {
 
 /// `packed`, a program's image, signed as the medium's program is.
 pub(crate) fn sign(packed: &[u8]) -> Result<Vec<u8>> {
-    sign_program(packed, &test_key()?, ID, &sign_options()?)
-        .map_err(|e| format!("vnbf-pack sign-program: {e}"))
+    sign_program(packed, &test_key()?, ID, &sign_options()?).map_err(|e| not_signed(&e))
+}
+
+/// Why the program wasn't signed. Where the system gave no random bytes, its own words name only a file that
+/// isn't there, so this says what they were for.
+fn not_signed(error: &SignError) -> String {
+    let said = format!("vnbf-pack sign-program: {error}");
+    match error {
+        SignError::Random(_) => format!(
+            "{said}: signing the program needs random numbers from /dev/urandom, and this computer gave none (Windows has no such file)"
+        ),
+        _ => said,
+    }
 }
 
 /// Writes the signed image into `directory`, the medium's `\EFI\INTUENCE`.
@@ -547,6 +558,22 @@ mod tests {
     #[test]
     fn the_key_is_the_loaders() {
         assert!(test_key().unwrap().is_test_key());
+    }
+
+    /// Without random bytes the build says what it needed them for, and not only that a file isn't there. Any other
+    /// refusal has its own words alone.
+    #[test]
+    fn a_build_without_random_numbers_says_what_they_were_for() {
+        let system = "The system cannot find the path specified. (os error 3)";
+        let said = not_signed(&SignError::Random(system.into()));
+        for words in [system, "random numbers from /dev/urandom", "Windows"] {
+            assert!(said.contains(words), "{said}");
+        }
+        let another = not_signed(&SignError::Id);
+        assert_eq!(
+            another,
+            format!("vnbf-pack sign-program: {}", SignError::Id)
+        );
     }
 
     /// Where the first marker of `scenario` that begins with `text` stands.

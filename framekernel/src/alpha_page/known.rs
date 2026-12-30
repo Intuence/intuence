@@ -29,7 +29,7 @@
 
 use intuence_frame::speculation::{Lack, Plan};
 
-use crate::bootproof::{Proof, Tally};
+use crate::bootproof::{EXPECTED_EMPTY_IN_THE_ALPHA, Proof, Tally};
 
 /// CPUID leaf 1, ECX: a hypervisor runs this processor.
 const HYPERVISOR: u32 = 1 << 31;
@@ -241,14 +241,21 @@ impl Known {
     }
 
     /// Whether one X is expected among the checks `row`, of which `tally` has those that ended: one failed, or
-    /// will, as expected, and none failed otherwise. A check that could not be measured has no X (TASKS item 278).
+    /// will, as expected, and none failed otherwise. A check that could not be measured has no X (TASKS item 278), nor
+    /// one that had nothing to test and is expected to. One that should have had something is a reason not to expect
+    /// anything (TASKS item 430).
     #[must_use]
     pub fn expects_in(self, row: impl IntoIterator<Item = Proof>, tally: Tally) -> bool {
         let mut one = false;
         for proof in row {
             if !tally.ran(proof) {
                 one |= self.foretells(proof);
-            } else if !tally.passed(proof) && !tally.unmeasured(proof) {
+            } else if !tally.passed(proof)
+                && !tally.unmeasured(proof)
+                && tally
+                    .expected_empty(proof, EXPECTED_EMPTY_IN_THE_ALPHA)
+                    .is_none()
+            {
                 if !self.expects(proof) {
                     return false;
                 }
@@ -273,6 +280,7 @@ mod tests {
     use intuence_frame::speculation::Reported;
 
     use super::*;
+    use crate::bootproof::{Answer, Why};
 
     const HOSTS: [Host; 4] = [Host::Nobody, Host::Kvm, Host::Software, Host::Other];
     const CONTROLS: [Controls; 6] = [
@@ -545,6 +553,42 @@ mod tests {
         // No failure is nothing to explain.
         assert!(!software.explains(of(&[], Proof::ALL)) && !kvm.explains(Tally::new()));
         assert!(!Known::NOTHING.explains(of(&[speculation], Proof::ALL)));
+    }
+
+    /// The note beside a row (TASKS item 430): a check of that row that is expected to have nothing to test leaves it,
+    /// and one that should have had something takes it away, as another failure does.
+    #[test]
+    fn a_check_with_nothing_to_test_takes_the_note_only_where_it_is_not_expected() {
+        let software = Known {
+            host: Host::Software,
+            controls: Controls::None,
+            filter: Filter::Otherwise,
+        };
+        let row = [Proof::SpeculationControls, Proof::Ibpb, Proof::Keyboard];
+        let ended = |guard: Answer, keyboard: Answer| {
+            let mut tally = Tally::new();
+            tally.record(Proof::SpeculationControls, false);
+            tally.record(Proof::Ibpb, guard);
+            tally.record(Proof::Keyboard, keyboard);
+            tally
+        };
+        let missing = Answer::NothingToTest(Why::Missing);
+        let did_not_work = Answer::NothingToTest(Why::DidNotWork);
+        for (guard, keyboard, noted) in [
+            (Answer::Passed, Answer::Passed, true),
+            (missing, Answer::Passed, true),
+            (missing, missing, true),
+            (did_not_work, Answer::Passed, false),
+            (missing, did_not_work, false),
+            (Answer::Failed, missing, false),
+        ] {
+            let tally = ended(guard, keyboard);
+            assert_eq!(
+                software.expects_in(row, tally),
+                noted,
+                "{guard:?}, {keyboard:?}"
+            );
+        }
     }
 
     /// What KVM does with the interrupts that the filter has to stop, and each way in which something else would

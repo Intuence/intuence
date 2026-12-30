@@ -233,6 +233,9 @@ pub struct Texts {
     pub unmeasured: String,
     /// What is said under them, a row each.
     pub unmeasured_text: Vec<String>,
+    /// How each line of the record begins that names a check which had nothing to test, with its reason (TASKS item
+    /// 430). There can be any number of them, and a good result can have some.
+    pub empty: String,
     /// How each line of the record begins that names a check which could not check what it is for, with its reason
     /// (TASKS item 429). Two checks can come to that, the network card's and the keyboard's: `start.cmd` reads the first
     /// such line and the last.
@@ -322,6 +325,8 @@ fn fill(template: &str, texts: &Texts) -> String {
         ("@UNMEASURED_SAY@", say(&unmeasured_rows)),
         ("@CMD_UNMEASURED@", batch_echo(&unmeasured_rows)),
         ("@UNMEASURED_LENGTH@", texts.unmeasured.len().to_string()),
+        ("@EMPTY@", texts.empty.clone()),
+        ("@EMPTY_LENGTH@", texts.empty.len().to_string()),
         ("@UNCHECKED@", texts.unchecked.clone()),
         ("@UNCHECKED_LENGTH@", texts.unchecked.len().to_string()),
         ("@KEYS_CAME@", texts.keys_came.clone()),
@@ -671,6 +676,7 @@ mod tests {
             too_little_free: " MiB free as the checks began, and they need ".into(),
             unmeasured: "kernel: not measured: ".into(),
             unmeasured_text: vec!["It was not measured.".into(), "Try it's 100% again.".into()],
+            empty: "kernel: nothing to test: ".into(),
             unchecked: "kernel: not checked: ".into(),
             keys_came: "the keys (they came)".into(),
             again: "Start again.".into(),
@@ -1087,6 +1093,69 @@ goto stopped
         for part in order {
             rest = rest.split_once(part).unwrap_or_else(|| panic!("{part}")).1;
         }
+    }
+
+    /// TASKS item 430, `start.cmd`'s side: each check that had nothing to test has a row with its reason, behind the
+    /// failed ones and before the parts that did not work. There can be any number, so each is found behind the one
+    /// before, by its number in the record and before the record's last line. The record's lines are read with delayed
+    /// expansion off, and one is touched only under it, through the filter.
+    fn the_checks_with_nothing_to_test_have_their_rows(script: &str) -> Result<(), String> {
+        let mut rest = script;
+        for piece in [
+            "\nif defined failed echo(  FAILED: !failed!\n:judged\ncall :nothing_to_test\nif defined parts set ",
+            "\n:nothing_to_test\nsetlocal DisableDelayedExpansion\nset \"from=0\"\n:next_empty\nset \"at=\"\nset \"empty=\"\nfor /f \"tokens=1* delims=:\" %%a in ('^\"\"%system%\\findstr.exe\" /n /b /l /c:\"kernel: nothing to test: \" intuence-log.txt^\"') do if not defined at if %%a gtr %from% if %%a lss %until% set \"at=%%a\" & set \"empty=%%b\"\nif not defined at goto no_more_empty\nset /a from=at >nul\nsetlocal EnableDelayedExpansion\nset \"said=!empty:~25!\"\ncall :printable said 8191\necho(  Nothing to test: !said!\nendlocal\ngoto next_empty\n:no_more_empty\nendlocal\nexit /b\n",
+        ] {
+            once(script, piece)?;
+            rest = rest
+                .split_once(piece)
+                .ok_or_else(|| format!("{piece:?} is not in its place"))?
+                .1;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_windows_file_names_each_check_that_had_nothing_to_test() {
+        assert_eq!(texts().empty.len(), 25);
+        holds_and_catches(
+            the_checks_with_nothing_to_test_have_their_rows,
+            &[
+                ("no row at all", planted("call :nothing_to_test\n", "")),
+                ("the first row alone", planted("goto next_empty\n", "")),
+                (
+                    "the same row again and again",
+                    planted("if %%a gtr %from% ", ""),
+                ),
+                (
+                    "a line of a program's behind the last one",
+                    planted(
+                        "if %%a gtr %from% if %%a lss %until% set",
+                        "if %%a gtr %from% set",
+                    ),
+                ),
+                (
+                    "the record's lines read under delayed expansion",
+                    planted(
+                        "setlocal DisableDelayedExpansion\nset \"from=0\"\n",
+                        "set \"from=0\"\n",
+                    ),
+                ),
+                (
+                    "a row that has not been through the filter",
+                    planted(
+                        "call :printable said 8191\necho(  Nothing to test",
+                        "echo(  Nothing to test",
+                    ),
+                ),
+            ],
+        );
+    }
+
+    /// The same in `start.sh`, whose own tests run it (`tests/start_script.rs`).
+    #[test]
+    fn start_sh_names_each_check_that_had_nothing_to_test() {
+        let piece = "|| say \"  FAILED: $failed\"\n    # The checks that had nothing to test, a row each with its reason (TASKS item 430).\n    each_before 'kernel: nothing to test: ' | while IFS= read -r empty; do\n        say \"  Nothing to test: $empty\"\n    done\n    parts=$(said_before ";
+        assert_eq!(text("start.sh").matches(piece).count(), 1);
     }
 
     /// TASKS item 429, `start.cmd`'s side: each check that could not check what it is for has a row, after the checks not

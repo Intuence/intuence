@@ -26,6 +26,7 @@
 #![forbid(unsafe_code)]
 
 use crate::alpha_page::Picture;
+use crate::bootproof::{Proof, Tally};
 use crate::paging::PAGE;
 
 /// The program's exit code once it has drawn, said so and was let go (`tests/kernel/first-frame`), copied.
@@ -103,6 +104,14 @@ pub struct Seen {
     pub screen: Screen,
     /// The console had the screen again in time, without the kernel having to take it.
     pub back: bool,
+}
+
+/// Whether the picture is tried after a boot whose checks came to `proofs`: the check "first frame" passed, or it had
+/// nothing to test. In that case there is no screen that a frame can be drawn on, and the try finds that out and says
+/// "not tested". After a failure, or where the check did not run, nothing is drawn (TASKS item 430).
+#[must_use]
+pub const fn is_tried(proofs: Tally) -> bool {
+    proofs.passed(Proof::FirstFrame) || proofs.empty(Proof::FirstFrame).is_some()
 }
 
 /// What the picture came to: see the module's text.

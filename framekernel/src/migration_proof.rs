@@ -182,8 +182,8 @@
 //! capacity phase is unchanged: its thread is movable and not declared for balancing, so no idle
 //! processor takes it.
 //!
-//! On fewer than two processors taking part, each proof says so on its line and counts as passed
-//! (ADR-0013 R6's convention). Nothing here prints an address (ADR-0004 Amendment 2, A6).
+//! On fewer than two processors taking part, each proof says so on its line and has nothing to test
+//! (ADR-0013 Amendment 6). Nothing here prints an address (ADR-0004 Amendment 2, A6).
 #![forbid(unsafe_code)]
 
 use alloc::sync::Arc;

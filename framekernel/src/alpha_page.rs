@@ -14,7 +14,10 @@ use core::fmt::{self, Write};
 
 use intuence_version::{PUBLIC_NAME, STAGE, Stage, VERSION};
 
-use crate::bootproof::{Consequence, NOT_CHECKED, NOT_MEASURED, Proof, Tally};
+use crate::bootproof::{
+    Consequence, EXPECTED_EMPTY_IN_THE_ALPHA, ExpectedEmpty, NOT_CHECKED, NOT_MEASURED, NOT_YET,
+    NOTHING_TO_TEST, Proof, Tally, Why,
+};
 use crate::quota::Shortfall;
 
 mod known;
@@ -211,6 +214,54 @@ fn write_wrapped(page: &mut Page, next: &str, sentence: &Sentence) -> fmt::Resul
     Ok(())
 }
 
+/// Writes `names` after `first`, which ends without a blank, with commas between them. A row breaks only after a comma,
+/// never inside a name, and goes on in a row that is set in (the HCI Architect's words for TASKS item 430).
+fn write_names<'a>(
+    page: &mut Page,
+    first: &str,
+    names: impl Iterator<Item = &'a str>,
+) -> fmt::Result {
+    page.write_str(first)?;
+    let mut names = names.peekable();
+    while let Some(name) = names.next() {
+        let comma = if names.peek().is_some() { "," } else { "" };
+        let gap = if with_name(page.column, name, comma).is_some() {
+            " "
+        } else {
+            "\n    "
+        };
+        write!(page, "{gap}{name}{comma}")?;
+    }
+    page.write_str("\n")
+}
+
+/// Where a row that has come to `column` ends with a blank, `name` and `comma` behind that, or `None` if it has no room
+/// for them.
+const fn with_name(column: usize, name: &str, comma: &str) -> Option<usize> {
+    let end = column
+        .saturating_add(1)
+        .saturating_add(name.len())
+        .saturating_add(comma.len());
+    if end > COLUMNS { None } else { Some(end) }
+}
+
+/// How many rows [`write_names`] takes for `names` after `first`.
+fn rows_of_names<'a>(first: &str, names: impl Iterator<Item = &'a str>) -> usize {
+    /// Where a row that is set in stands before the last of its four blanks, which is the one before the name.
+    const SET_IN: usize = 3;
+    let mut names = names.peekable();
+    let mut rows = 1_usize;
+    let mut column = first.len();
+    while let Some(name) = names.next() {
+        let comma = if names.peek().is_some() { "," } else { "" };
+        column = with_name(column, name, comma).unwrap_or_else(|| {
+            rows = rows.saturating_add(1);
+            with_name(SET_IN, name, comma).unwrap_or(COLUMNS)
+        });
+    }
+    rows
+}
+
 /// The longest version that the first row has room for in a build that is no alpha, with two blanks before it. The
 /// alpha's kernel is not compiled with a longer one (`crate::alpha`).
 pub const LONGEST_VERSION: usize = 33;
@@ -261,29 +312,43 @@ const FULL_SCREEN: &str =
 /// row empty, and it goes when the wait ends.
 pub const LET_GO: &str = "  Please let go of all keys for a moment. The start goes on by itself.";
 
-/// The mark of `proof`, which ran: a dot if it passed, [`UNMEASURED_MARK`] if it could not be measured (TASKS item
-/// 278) or could not check what it is for (TASKS items 288 and 429), and an X if it failed.
+/// The checks that may have nothing to test in the alpha, which both pages and the record go by. They name the alpha's
+/// own list, whatever build this is, since `cargo xtask` and the host tests draw the pages in one that is not the
+/// alpha's (TASKS item 430).
+const LISTED: &[ExpectedEmpty] = EXPECTED_EMPTY_IN_THE_ALPHA;
+
+/// The mark of `proof`, which ran: a dot if it passed, [`EMPTY_MARK`] if it had nothing to test and is expected to
+/// (TASKS item 430), [`UNMEASURED_MARK`] if it had nothing to test and is not, or could not be measured (TASKS item
+/// 278), or could not check what it is for (TASKS items 288 and 429), and an X if it failed.
 fn mark(tally: Tally, proof: Proof) -> &'static str {
     if tally.passed(proof) {
         "."
-    } else if tally.unmeasured(proof) || tally.unchecked(proof) {
+    } else if tally.expected_empty(proof, LISTED).is_some() {
+        EMPTY_MARK
+    } else if tally.empty(proof).is_some() || tally.unmeasured(proof) || tally.unchecked(proof) {
         UNMEASURED_MARK
     } else {
         "X"
     }
 }
 
-/// The first page's mark of a check that could not be measured, or could not check what it is for: neither a dot nor
-/// an X. The page has no row for the legend of another mark (the HCI Architect's words for TASKS item 288).
+/// The first page's mark of a check that could not be measured, or could not check what it is for, or had nothing to
+/// test where it should have had something: neither a dot nor an X. The page has no row for the legend of another mark
+/// (the HCI Architect's words for TASKS item 288), and all of them send the person to the result.
 pub const UNMEASURED_MARK: &str = "?";
+
+/// The first page's mark of a check that is expected to have nothing to test, and had nothing: no fault (the HCI
+/// Architect's words for TASKS item 430).
+pub const EMPTY_MARK: &str = "-";
 
 /// Where a row's marks begin, and the column that the note beside them has.
 const MARKS: usize = 23;
 const NOTE: usize = 41;
 
-/// The first page, as it is once `tally` holds what it holds: the limits, a dot or an X for each check that has
+/// The first page, as it is once `tally` holds what it holds: the limits, a mark for each check that has
 /// ended, and a note beside each row in which `known` says that one fails here without a fault, as long as no
-/// other has failed there and no check has ended not checked (owner item 513).
+/// other has failed there, no check has ended not checked (owner item 513), and none had nothing to test that should
+/// have had something (TASKS item 430).
 ///
 /// # Errors
 ///
@@ -304,13 +369,14 @@ pub fn write_first(page: &mut Page, tally: Tally, known: Known) -> fmt::Result {
   To leave at any time, close this window.
 {FULL_SCREEN}
 
-  Running {} checks. A dot means passed. An X means FAILED: see the result.
-  A {UNMEASURED_MARK} means not measured or not checked: see the result.",
+  Running {} checks. A dot means passed. A dash means nothing to test.
+  An X means FAILED. A {UNMEASURED_MARK} means not measured or not checked. See the result.",
         Proof::ALL.len()
     )?;
-    // Once a check has ended not checked, the note goes from every row and the X stays: the start was not on the
-    // machine that the note speaks of (owner item 513).
-    let unchecked = tally.unchecked_ones().next().is_some();
+    // Once a check has ended not checked, or without a thing to test that it should have had, the note goes from every
+    // row and the X stays: the start was not on the machine that the note speaks of (owner item 513; TASKS item 430).
+    let unlike = tally.unchecked_ones().next().is_some()
+        || tally.unexpected_empty_ones(LISTED).next().is_some();
     for (at, &(_, name)) in PARTS.iter().enumerate() {
         write!(page, "  {} {name:<width$}", at + 1, width = MARKS - 4)?;
         let of_row = || {
@@ -322,7 +388,7 @@ pub fn write_first(page: &mut Page, tally: Tally, known: Known) -> fmt::Result {
         for proof in of_row().filter(|&proof| tally.ran(proof)) {
             page.write_str(mark(tally, proof))?;
         }
-        if !unchecked && known.expects_in(of_row(), tally) {
+        if !unlike && known.expects_in(of_row(), tally) {
             let gap = NOTE.saturating_sub(page.column);
             write!(page, "{:gap$}One X is expected in this row.", "")?;
         }
@@ -386,9 +452,9 @@ pub struct Found {
     pub memory: Option<Shortfall>,
 }
 
-/// What the package's machine always has beside what the last page has rows for. On a machine without one of them its
-/// checks pass, as they had nothing to test (ADR-0013 R6). The list of those checks, and what became of each, is in
-/// TASKS item 253's entry, its sixth part.
+/// What the package's machine always has beside what the last page has rows for. On a machine without one of them, a
+/// check that needs it has nothing to test, or leaves out a part and passes with the rest (ADR-0013 R6). The list of
+/// those checks, and what became of each, is in TASKS item 253's entry, its sixth part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Others {
     /// An IOMMU holds every device to the memory it was given, and their interrupts go through its filter, those of
@@ -442,9 +508,10 @@ const NOT_QEMUS_NETWORK: &str = "Not checked. Not QEMU's own network, so it sent
 const WENT_ON_WITHOUT: &str = "FAILED. <name> went on without it.";
 const SHOWED_WRONG: &str = "FAILED. It did not show what it should. The system went on.";
 
-/// What `proof` came to: its text if it passed, `failed`, or that it did not run.
+/// What `proof` came to: its text if it passed, `failed`, or that it did not run. The disk's and the network card's
+/// texts say themselves that there was none, so a check that had nothing to test has its text too (TASKS item 430).
 fn answer(tally: Tally, proof: Proof, worked: &'static str, failed: &'static str) -> &'static str {
-    if tally.passed(proof) {
+    if tally.passed(proof) || tally.empty(proof).is_some() {
         worked
     } else if tally.ran(proof) {
         failed
@@ -464,13 +531,22 @@ const FAILURES: usize = 6;
 struct GiveWay {
     /// 1. The empty row between the failure list and the record's row.
     gap: bool,
-    /// 2. The rows under NOT MEASURED, which the start files print anyway.
+    /// 2. The rows under NOT MEASURED and the one under NOTHING TO TEST, which the start files say anyway.
     unmeasured_text: bool,
-    /// 3. The text under a failure marked "(expected here)". The mark stays.
+    /// 3. The rows of the checks that are expected to have nothing to test for a time (TASKS item 430). No tester's
+    ///    package has them, and the start files name them.
+    not_yet: bool,
+    /// 4. The row of the check that is expected to have nothing to test for good, which the start files name too.
+    expected_empty: bool,
+    /// 5. The text under a failure marked "(expected here)". The mark stays.
     expected_texts: bool,
-    /// 4. The text under a failure that is not expected.
+    /// 6. The text under a failure that is not expected.
     other_texts: bool,
-    /// 5. The most failures named, the others folded into "And N more FAILED".
+    /// 7. The most checks named under NOTHING TO TEST, the others folded into "and N more". Only a machine that lacks
+    ///    many things comes to this, and there the rows on leaving and "NEVER" would be lost without it. It comes
+    ///    before the failures' names, since a failure says more than the tenth thing that such a machine lacks.
+    empty_names: usize,
+    /// 8. The most failures named, the others folded into "And N more FAILED".
     names: usize,
 }
 
@@ -479,8 +555,11 @@ impl GiveWay {
     const NOTHING: Self = Self {
         gap: false,
         unmeasured_text: false,
+        not_yet: false,
+        expected_empty: false,
         expected_texts: false,
         other_texts: false,
+        empty_names: usize::MAX,
         names: usize::MAX,
     };
 
@@ -491,15 +570,45 @@ impl GiveWay {
             next.gap = true;
         } else if !self.unmeasured_text {
             next.unmeasured_text = true;
+        } else if !self.not_yet {
+            next.not_yet = true;
+        } else if !self.expected_empty {
+            next.expected_empty = true;
         } else if !self.expected_texts {
             next.expected_texts = true;
         } else if !self.other_texts {
             next.other_texts = true;
+        } else if let Some(fewer) = self.fewer_empty_names(tally) {
+            next.empty_names = fewer;
         } else {
             next.names = named(tally, self).checked_sub(1)?;
         }
         Some(next)
     }
+
+    /// One name less under NOTHING TO TEST, or `None` where no more of them fold: one stays, whatever else goes. The row
+    /// that counts the others takes a row itself, so names that need no more than two rows never fold: the page would
+    /// lose them and win nothing.
+    fn fewer_empty_names(self, tally: Tally) -> Option<usize> {
+        if rows_of_names(EMPTY_NAMES, unexpected_empty_names(tally)) <= 2 {
+            return None;
+        }
+        unexpected_empty_names(tally)
+            .count()
+            .min(self.empty_names)
+            .checked_sub(1)
+            .filter(|&left| left != 0)
+    }
+}
+
+/// What the row begins with that names the checks which should have had something to test (TASKS item 430).
+const EMPTY_NAMES: &str = "  NOTHING TO TEST:";
+
+/// The names on that row, in boot order.
+fn unexpected_empty_names(tally: Tally) -> impl Iterator<Item = &'static str> {
+    tally
+        .unexpected_empty_ones(LISTED)
+        .map(|(proof, _)| proof.name())
 }
 
 /// The rows that a last page's text may take: all but the screen's last, as on the first page.
@@ -675,6 +784,7 @@ fn failures(
             count - named
         )?;
     }
+    nothing_to_test(page, tally, give)?;
     if unmeasured != 0 {
         page.write_str("  NOT MEASURED: ")?;
         for (at, proof) in tally.unmeasured_ones().enumerate() {
@@ -707,6 +817,54 @@ fn failures(
     Ok(())
 }
 
+/// The checks that had nothing to test, in the HCI Architect's words (TASKS item 430): first those that should have had
+/// something, in capitals, since they need attention, then the expected ones with their reason. The reason of the ones
+/// that are expected for a time stands in front, since it is true of each of them.
+fn nothing_to_test(page: &mut Page, tally: Tally, give: GiveWay) -> fmt::Result {
+    let unexpected = unexpected_empty_names(tally).count();
+    if unexpected != 0 {
+        let names = unexpected_empty_names(tally).take(give.empty_names);
+        write_names(page, EMPTY_NAMES, names)?;
+        if give.empty_names < unexpected {
+            let more = unexpected - give.empty_names;
+            writeln!(
+                page,
+                "    and {more} more. The end of the full record names them all."
+            )?;
+        }
+        if !give.unmeasured_text {
+            write_rows(page, "    ", "    ", MISSING_TEXT)?;
+        }
+    }
+    let expected = |for_a_time: bool| {
+        LISTED.iter().filter(move |row| {
+            row.until.is_some() == for_a_time && tally.expected_empty(row.proof, LISTED).is_some()
+        })
+    };
+    if !give.expected_empty {
+        for row in expected(false) {
+            writeln!(
+                page,
+                "  Nothing to test: {} ({})",
+                row.proof.name(),
+                row.words
+            )?;
+        }
+    }
+    if !give.not_yet && expected(true).next().is_some() {
+        page.write_str("  Nothing to test (")?;
+        page.write_str(NOT_YET)?;
+        write_names(page, "):", expected(true).map(|row| row.proof.name()))?;
+    }
+    Ok(())
+}
+
+/// What the last page says under the checks that had nothing to test where they should have had something (TASKS item
+/// 430, in the HCI Architect's words). One row serves all the names, so it speaks of both reasons. The record tells them
+/// apart ([`why_empty`]).
+pub const MISSING_TEXT: &str =
+    "What this needs is missing or did not work. This machine should have it.";
+
 /// How the record's line begins that has the last page's result ([`write_recorded`]).
 pub const RECORDED: &str = "intuence-kernel: alpha: RESULT: ";
 
@@ -726,6 +884,35 @@ pub const RECORDED_UNMEASURED: &str = "intuence-kernel: alpha: not measured: ";
 /// How the record's line begins that names a check that could not check what it is for, and says why
 /// ([`why_unchecked`]): a line for each ([`write_recorded`]; TASKS item 429). The start files print them.
 pub const RECORDED_UNCHECKED: &str = "intuence-kernel: alpha: not checked: ";
+
+/// How the record's line begins that names a check that had nothing to test, and says why in brackets: a line for each,
+/// with one beginning for the expected ones and the others ([`write_recorded`]; TASKS item 430). The start files print
+/// them.
+pub const RECORDED_EMPTY: &str = "intuence-kernel: alpha: nothing to test: ";
+
+/// What stands in those brackets for a check that should have had something to test, where the kernel has read that a
+/// thing is not there.
+pub const SOMETHING_MISSING: &str = "something it needs is missing";
+
+/// The same where the thing is there and did not work, or the kernel cannot know which of the two it was.
+pub const SOMETHING_DID_NOT_WORK: &str = "something it needs did not work";
+
+/// What stands in those brackets for `proof`, which had nothing to test because of `why` (ADR-0013 Amendment 6 asks for
+/// both reasons, word for word). One that the list expects for this very reason has the words of its row there
+/// (`bootproof::EXPECTED_EMPTY_IN_THE_ALPHA`).
+#[must_use]
+pub fn why_empty(proof: Proof, why: Why) -> &'static str {
+    LISTED
+        .iter()
+        .find(|row| row.proof == proof && row.why == why)
+        .map_or(
+            match why {
+                Why::Missing => SOMETHING_MISSING,
+                Why::DidNotWork => SOMETHING_DID_NOT_WORK,
+            },
+            |row| row.words,
+        )
+}
 
 /// The record's line for a person who may have pressed a key, where the result ends with [`AGAIN`] (TASKS item 429, in
 /// the HCI Architect's words). It begins with "if" because the kernel does not know who sent the keys, nor whether this
@@ -779,9 +966,10 @@ pub fn is_good(result: &str) -> bool {
 }
 
 /// The last page's result as a line of the record: the same sentence, by the same function, for a person who has no
-/// window to read it in, or none any more. Under it each failure's row ([`RECORDED_FAILED`]), the parts that did not
-/// work ([`RECORDED_PARTS`]), and the checks not measured and not checked. The start files print the result, the parts
-/// and the checks not checked.
+/// window to read it in, or none any more. Under it each failure's row ([`RECORDED_FAILED`]), each check that had
+/// nothing to test ([`RECORDED_EMPTY`]), the parts that did not work ([`RECORDED_PARTS`]), and the checks not measured
+/// and not checked. The start files print the result, the parts, the checks that had nothing to test and those not
+/// checked.
 ///
 /// # Errors
 ///
@@ -814,6 +1002,10 @@ pub fn write_recorded(
         }
         out.write_str("\n")?;
     }
+    for (proof, why) in tally.empty_ones() {
+        let words = why_empty(proof, why);
+        writeln!(out, "{RECORDED_EMPTY}{} ({words})", proof.name())?;
+    }
     let mut before = RECORDED_PARTS;
     for part in not_worked(tally, found) {
         write!(out, "{before}{part}")?;
@@ -843,9 +1035,9 @@ pub fn write_recorded(
     Ok(())
 }
 
-/// The parts that failed or were not tested: a check passes on a machine that has nothing for it to test (ADR-0013 R6),
-/// and the picture comes after the verdict, so the tally alone does not say it. The package's machine has them all, so
-/// there it is a fault.
+/// The parts that failed or were not tested. The tally alone does not say it: the disk can be one that nothing may be
+/// written to, some of the parts are no check's own, and the picture comes after the verdict. The package's machine has
+/// them all, so there it is a fault.
 fn not_worked(tally: Tally, found: Found) -> impl Iterator<Item = &'static str> {
     [
         (
@@ -872,10 +1064,12 @@ fn not_worked(tally: Tally, found: Found) -> impl Iterator<Item = &'static str> 
 /// A fact that was never collected leaves `known` expecting nothing. Another failure, or a check that could not be
 /// measured, takes no mark away. A check that could not check what it is for does: the network card's comes to that on a
 /// network that is not QEMU's own, and then the package's whole machine was not there (TASKS item 288). The keyboard's
-/// does not, where it is all that is wrong ([`starts_again`]; TASKS item 429).
+/// does not, where it is all that is wrong ([`starts_again`]; TASKS item 429). A check that had nothing to test, and
+/// should have had something, takes them away too: the whole machine was not there either (TASKS item 430).
 fn marked_by(tally: Tally, found: Found, known: Known) -> Option<Host> {
     let whole = not_worked(tally, found).next().is_none()
         && tally.unchecked_ones().next().is_none()
+        && tally.unexpected_empty_ones(LISTED).next().is_none()
         && Proof::ALL.iter().all(|&proof| tally.ran(proof));
     (whole || starts_again(tally, found, known)).then_some(known.host)
 }
@@ -888,6 +1082,7 @@ fn starts_again(tally: Tally, found: Found, known: Known) -> bool {
     unchecked.next() == Some(Proof::Keyboard)
         && unchecked.next().is_none()
         && tally.unmeasured_ones().next().is_none()
+        && tally.unexpected_empty_ones(LISTED).next().is_none()
         && not_worked(tally, found).next().is_none()
         && Proof::ALL.iter().all(|&proof| tally.ran(proof))
         && tally.failures().all(|proof| known.expects(proof))
@@ -898,14 +1093,26 @@ fn expected_here(proof: Proof, tally: Tally, found: Found, known: Known) -> Opti
     marked_by(tally, found, known).filter(|_| known.expects(proof))
 }
 
-/// The machine by which every failure there was is expected, if one explains them all and everything else worked:
-/// a check that could not be measured did not (TASKS item 278), nor one that could not check what it is for (TASKS item
-/// 288). Only then is the result a good one.
-fn expected_by(tally: Tally, found: Found, known: Known) -> Option<Host> {
-    let worked = not_worked(tally, found).next().is_none()
+/// Whether every check ran, and whatever did not pass is expected here: each failure by the machine that this is, and
+/// each check that had nothing to test by the list (TASKS item 430). Everything else worked: a check that could not be
+/// measured did not (TASKS item 278), nor one that could not check what it is for (TASKS item 288). Only then is the
+/// result a good one.
+fn as_expected(tally: Tally, found: Found, known: Known) -> bool {
+    let nothing_failed =
+        tally.failures().next().is_none() && Proof::ALL.iter().all(|&proof| tally.ran(proof));
+    not_worked(tally, found).next().is_none()
         && tally.unmeasured_ones().next().is_none()
-        && tally.unchecked_ones().next().is_none();
-    (worked && known.explains(tally)).then_some(known.host)
+        && tally.unchecked_ones().next().is_none()
+        && tally.unexpected_empty_ones(LISTED).next().is_none()
+        && (nothing_failed || known.explains(tally))
+}
+
+/// Whether the result says in brackets which of the checks with nothing to test are expected here. Beside a check not
+/// checked, or one that did not run, it does not, as for the failures, since the sentence would take a third row (the
+/// HCI Architect's words for TASKS item 430).
+fn names_the_expected_empty(tally: Tally, found: Found, known: Known) -> bool {
+    Proof::ALL.iter().all(|&proof| tally.ran(proof))
+        && (tally.unchecked_ones().next().is_none() || starts_again(tally, found, known))
 }
 
 /// The result in one sentence: how many checks passed, and what a person is to think of the others, or of the parts
@@ -914,28 +1121,33 @@ fn expected_by(tally: Tally, found: Found, known: Known) -> Option<Host> {
 /// A check that could not be measured is counted apart, never as passed, and asks for a report (TASKS item 278). So is
 /// one that could not check what it is for, after those, and before those that did not run (TASKS item 288). If that is
 /// the keyboard's, and nothing else is wrong, the result asks for a new start instead (TASKS item 429).
+///
+/// A check that had nothing to test is counted apart too, after the failed ones and never as passed (TASKS item 430). It
+/// asks for a report unless the list expects it.
 fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt::Result {
     let total = Proof::ALL.len();
     let ran = Proof::ALL.iter().filter(|&&p| tally.ran(p)).count();
+    // Counted one by one, and never as what the others leave.
+    let passed = Proof::ALL.iter().filter(|&&p| tally.passed(p)).count();
     let failed = tally.failures().count();
+    let empty = tally.empty_ones().count();
+    let unexpected = tally.unexpected_empty_ones(LISTED).count();
     let unmeasured = tally.unmeasured_ones().count();
     let unchecked = tally.unchecked_ones().count();
-    if failed == 0 && unmeasured == 0 && unchecked == 0 && ran == total {
-        write!(out, "all {total} checks ")?;
-        return out.write_str(if found.picture == Picture::Failed {
-            concat!("passed, but the picture FAILED. ", report!())
-        } else if not_worked(tally, found).next().is_some() {
-            concat!("passed, but a part was not tested. ", report!())
-        } else {
-            "passed."
-        });
+    // How it ends if a part did not work, where no check is a reason to report.
+    let but = if found.picture == Picture::Failed {
+        Some(concat!(", but the picture FAILED. ", report!()))
+    } else if not_worked(tally, found).next().is_some() {
+        Some(concat!(", but a part was not tested. ", report!()))
+    } else {
+        None
+    };
+    if passed == total {
+        write!(out, "all {total} checks passed")?;
+        return out.write_str(but.unwrap_or("."));
     }
-    write!(
-        out,
-        "{} of {total} checks passed. ",
-        ran - failed - unmeasured - unchecked
-    )?;
-    let good = expected_by(tally, found, known).is_some();
+    write!(out, "{passed} of {total} checks passed. ")?;
+    let good = as_expected(tally, found, known);
     // The failures that this machine expects, named in brackets where the result asks for a report (TASKS item 282).
     let expected = tally
         .failures()
@@ -951,6 +1163,18 @@ fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt
         }
         comma = ", ";
     }
+    if empty != 0 {
+        let joined = if good && failed != 0 { " and " } else { comma };
+        write!(out, "{joined}{empty} had {NOTHING_TO_TEST}")?;
+        if !good && names_the_expected_empty(tally, found, known) {
+            if unexpected == 0 {
+                out.write_str(" (expected here)")?;
+            } else if unexpected != empty {
+                write!(out, " ({} of them expected here)", empty - unexpected)?;
+            }
+        }
+        comma = ", ";
+    }
     if unmeasured != 0 {
         write!(out, "{comma}{unmeasured} {NOT_MEASURED}")?;
         comma = ", ";
@@ -962,12 +1186,15 @@ fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt
     if ran != total {
         write!(out, "{comma}{} did not run", total - ran)?;
     }
+    // Every check that did not pass had nothing to test, as expected.
+    let only_expected_empty = passed + empty == total && unexpected == 0;
     out.write_str(if good {
         ", as expected here."
     } else if starts_again(tally, found, known) {
         concat!(". ", again!())
     } else {
-        concat!(". ", report!())
+        but.filter(|_| only_expected_empty)
+            .unwrap_or(concat!(". ", report!()))
     })
 }
 
@@ -1013,7 +1240,6 @@ fn write_last_as(
     known: Known,
     give: GiveWay,
 ) -> fmt::Result {
-    let expected_by = expected_by(tally, found, known);
     title(page, STAGE, VERSION)?;
     page.write_str("  RESULT: ")?;
     let mut sentence = Sentence::new();
@@ -1023,12 +1249,19 @@ fn write_last_as(
         page,
         "\n\n  {PUBLIC_NAME} has started, checked itself and finished."
     )?;
-    let disk = match found.disk {
+    // A check that had nothing to test found no such device, whatever else is said of it (TASKS item 430).
+    let had_one = |proof| tally.empty(proof).is_none();
+    let disk = if had_one(Proof::Nvme) {
+        found.disk
+    } else {
+        Disk::None
+    };
+    let disk = match disk {
         Disk::Written => "Worked. Test data was written to a virtual disk and read back.",
         Disk::ReadOnly => "Read only. It is not a prepared test disk, so nothing was written.",
         Disk::None => "Not tested. No disk of a kind it knows was found.",
     };
-    let network = if found.network_card {
+    let network = if found.network_card && had_one(Proof::NetworkCard) {
         "Worked. It got a small file, from QEMU and not the internet."
     } else {
         "Not tested. No network card of a kind it knows was found."
@@ -1091,6 +1324,7 @@ fn write_last_as(
         page.write_str("\n")?;
     }
     let list = tally.failures().next().is_some()
+        || tally.empty_ones().next().is_some()
         || tally.unmeasured_ones().next().is_some()
         || tally.unchecked_ones().next().is_some();
     if list {
@@ -1104,9 +1338,12 @@ fn write_last_as(
         page,
         "  The full record is in {LOG_FILE}, in the folder you unpacked."
     )?;
-    if expected_by.is_some() || starts_again(tally, found, known) {
+    // Whether the record says so is the verdict's own rule. An expected check with nothing to test is no reason for it
+    // (TASKS item 430).
+    let degraded = tally.is_degraded(LISTED);
+    if degraded && (as_expected(tally, found, known) || starts_again(tally, found, known)) {
         page.write_str("  It calls this result \"degraded\", because not every check passed.\n")?;
-    } else if Proof::ALL.iter().any(|&proof| !tally.passed(proof)) {
+    } else if degraded {
         page.write_str(
             "  It calls this result \"degraded\". START-HERE.txt says how to report it.\n",
         )?;

@@ -41,6 +41,11 @@ pub const BEGINS_BETWEEN: &str = "; ";
 /// the last page's row, then ". " and its text where it has one. Above 1280 by 800, where the
 /// pages are not shown, these rows say why the result is what it is (D9).
 pub const FAILED_ROW: &str = "alpha: FAILED: ";
+/// The line of a check that had nothing to test, after [`KERNEL`], one a check, under the result
+/// (TASKS item 430): the check's name, then the reason in brackets.
+pub const EMPTY_ROW: &str = "alpha: nothing to test: ";
+/// How a result counts the checks that had nothing to test, after their number.
+pub const HAD_NOTHING: &str = " had nothing to test";
 /// The mark of a failure that this machine expects, at the end of its row.
 pub const EXPECTED_MARK: &str = " (expected here)";
 /// How a result ends whose every failure is expected on this machine.
@@ -61,6 +66,9 @@ pub struct Verdict {
     pub not_measured: Vec<String>,
     /// The names of checks that could not check what they are for.
     pub not_checked: Vec<String>,
+    /// The names of checks that ran and had nothing to test (TASKS item 430). They are not among
+    /// those that passed.
+    pub empty: Vec<String>,
     /// The names of checks that failed, each with what is withheld in brackets, as given.
     pub failed: Vec<String>,
 }
@@ -70,6 +78,19 @@ impl Verdict {
     #[must_use]
     pub fn total(&self) -> u32 {
         self.ran + self.did_not_run
+    }
+
+    /// How many checks that ran it names as not passed.
+    #[must_use]
+    pub fn named(&self) -> usize {
+        self.not_measured.len() + self.not_checked.len() + self.empty.len() + self.failed.len()
+    }
+
+    /// Whether those that passed and those that it names make up all that ran, so that no check is
+    /// counted twice and none is left out.
+    #[must_use]
+    pub fn adds_up(&self) -> bool {
+        self.passed as usize + self.named() == self.ran as usize
     }
 
     /// Reads the words after "boot verdict: ".
@@ -94,6 +115,8 @@ impl Verdict {
                 verdict.not_measured = names(list);
             } else if let Some(list) = part.strip_prefix("not checked: ") {
                 verdict.not_checked = names(list);
+            } else if let Some(list) = part.strip_prefix("nothing to test: ") {
+                verdict.empty = names(list);
             } else {
                 // Any other part is a form this reader does not know.
                 verdict.failed = names(part.strip_prefix("failed: ")?);
@@ -135,6 +158,35 @@ impl<'a> FailedRow<'a> {
             name: row.split(" (").next().unwrap_or(row),
             expected: row.ends_with(EXPECTED_MARK),
             text: text.filter(|t| !t.trim().is_empty()),
+        }
+    }
+}
+
+/// The record's line of one check that had nothing to test ([`EMPTY_ROW`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmptyRow<'a> {
+    /// The check's name, as the verdict gives it.
+    pub name: &'a str,
+    /// The reason in brackets, or none if the line doesn't end with one.
+    pub why: Option<&'a str>,
+}
+
+impl<'a> EmptyRow<'a> {
+    /// Reads the words after [`EMPTY_ROW`].
+    #[must_use]
+    pub fn parse(words: &'a str) -> Self {
+        let row = words
+            .strip_suffix(')')
+            .and_then(|rest| rest.rsplit_once(" ("));
+        match row {
+            Some((name, why)) => Self {
+                name,
+                why: Some(why).filter(|why| !why.trim().is_empty()),
+            },
+            None => Self {
+                name: words,
+                why: None,
+            },
         }
     }
 }
@@ -250,10 +302,20 @@ impl Record {
             .collect()
     }
 
+    /// The line of each check that had nothing to test ([`EMPTY_ROW`]), in the record's order.
+    #[must_use]
+    pub fn empty_rows(&self) -> Vec<EmptyRow<'_>> {
+        self.kernel()
+            .filter_map(|line| line.strip_prefix(EMPTY_ROW))
+            .map(EmptyRow::parse)
+            .collect()
+    }
+
     /// Why the result is what it is, as the record says it where no page is shown (TASKS item
-    /// 264; D9 above 1280 by 800): a result that asks for no report, and one row for each check
-    /// the verdict names as failed, each marked expected here and with its text. The words that
-    /// say so, or what does not read so. Any other form is refused.
+    /// 264; D9 above 1280 by 800): a result that asks for no report, one row for each check the
+    /// verdict names as failed, each marked expected here and with its text, and one line with its
+    /// reason for each that had nothing to test (TASKS item 430). The words that say so, or what
+    /// does not read so. Any other form is refused.
     pub fn reason(&self) -> std::result::Result<String, String> {
         let result = self.result().ok_or("the record has no result")?;
         let verdict = self
@@ -261,7 +323,9 @@ impl Record {
             .ok_or("the record has no verdict that reads")?;
         let rows = self.failed_rows();
         let failed = verdict.failed_names();
-        if failed.is_empty() && rows.is_empty() {
+        let (empty, empty_rows) = (&verdict.empty, self.empty_rows());
+        let none_failed = failed.is_empty() && rows.is_empty();
+        if none_failed && empty.is_empty() && empty_rows.is_empty() {
             return if result.starts_with("all ") && result.ends_with(" checks passed.") {
                 Ok(format!("the result \"{result}\", and no check failed"))
             } else {
@@ -297,11 +361,43 @@ impl Record {
                 ));
             }
         }
-        let names: Vec<&str> = rows.iter().map(|row| row.name).collect();
-        Ok(format!(
-            "the result \"{result}\", and a row with its text for each failed check, expected here: {}",
-            names.join(", ")
-        ))
+        for name in empty {
+            let found = empty_rows.iter().filter(|row| row.name == name).count();
+            if found != 1 {
+                return Err(format!(
+                    "\"{name}\", which had nothing to test by the verdict, has {found} lines in the record, not 1"
+                ));
+            }
+        }
+        for row in &empty_rows {
+            if !empty.iter().any(|name| name == row.name) {
+                return Err(format!(
+                    "a line says that \"{}\" had nothing to test, and the verdict does not",
+                    row.name
+                ));
+            }
+            if row.why.is_none() {
+                return Err(format!(
+                    "the line for \"{}\", which had nothing to test, gives no reason",
+                    row.name
+                ));
+            }
+        }
+        let mut words = format!("the result \"{result}\"");
+        if !none_failed {
+            let names: Vec<&str> = rows.iter().map(|row| row.name).collect();
+            words += &format!(
+                ", and a row with its text for each failed check, expected here: {}",
+                names.join(", ")
+            );
+        }
+        if !empty.is_empty() {
+            words += &format!(
+                ", and a line with its reason for each check that had nothing to test: {}",
+                empty.join(", ")
+            );
+        }
+        Ok(words)
     }
 
     /// The lines of a panic: from its first line to the end.
@@ -431,6 +527,67 @@ mod tests {
         assert_eq!(Verdict::parse("1 of 2 proofs passed; something else"), None);
     }
 
+    /// TASKS item 430: the checks that had nothing to test stand in a list of their own, before
+    /// the failed ones, and are among neither those nor the ones that passed.
+    #[test]
+    fn reads_the_checks_with_nothing_to_test_apart() {
+        let one = Verdict::parse(
+            "degraded: 86 of 88 proofs passed; nothing to test: IBPB at each change of process; \
+             failed: speculation controls",
+        )
+        .unwrap();
+        assert_eq!(one.empty, ["IBPB at each change of process"]);
+        assert_eq!(one.failed, ["speculation controls"]);
+        assert_eq!((one.passed, one.ran, one.named()), (86, 88, 2));
+        assert!(one.degraded && one.adds_up());
+        // Every part at once, in the verdict's order, and two names in one list.
+        let every = Verdict::parse(
+            "degraded: 76 of 82 proofs passed; 6 did not run; not measured: wait timing; \
+             not checked: network card; nothing to test: i8042, keyboard; failed: NVMe (no \
+             storage), display",
+        )
+        .unwrap();
+        assert_eq!(every.empty, ["i8042", "keyboard"]);
+        assert_eq!((every.named(), every.total()), (6, 88));
+        assert!(every.adds_up());
+        // Alone it isn't called degraded.
+        let alone = Verdict::parse("87 of 88 proofs passed; nothing to test: i8042").unwrap();
+        assert!(!alone.degraded && alone.adds_up());
+        // Counted as passed too, or left out: then the numbers don't make up what ran.
+        for wrong in [
+            "88 of 88 proofs passed; nothing to test: i8042",
+            "87 of 88 proofs passed",
+            "86 of 88 proofs passed; nothing to test: i8042",
+        ] {
+            assert!(!Verdict::parse(wrong).unwrap().adds_up(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn reads_the_line_of_a_check_with_nothing_to_test() {
+        let record = Record::parse(
+            b"intuence-kernel: alpha: nothing to test: i8042 (not in this package yet)\n\
+              intuence-kernel: user mode: write: alpha: nothing to test: a program's (words)\n\
+              intuence-kernel: alpha: nothing to test: a name (with brackets) (no such guard here)\n\
+              intuence-kernel: alpha: nothing to test: keyboard\n\
+              intuence-kernel: alpha: nothing to test: display ( )\n",
+        );
+        let rows: Vec<_> = record
+            .empty_rows()
+            .iter()
+            .map(|r| (r.name, r.why))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("i8042", Some("not in this package yet")),
+                ("a name (with brackets)", Some("no such guard here")),
+                ("keyboard", None),
+                ("display", None),
+            ]
+        );
+    }
+
     #[test]
     fn takes_away_terminal_codes_and_returns() {
         let record = Record::parse(
@@ -535,6 +692,56 @@ mod tests {
             with_rows(good, verdict, &[row, row]),
             with_rows("all 87 checks passed.", "87 of 87 proofs passed", &[row]),
             Record::parse(b"intuence-kernel: alpha: RESULT: all 87 checks passed.\n"),
+        ];
+        for (at, record) in refused.iter().enumerate() {
+            assert!(record.reason().is_err(), "{at}: {:?}", record.reason());
+        }
+    }
+
+    /// TASKS item 430: above 1280 by 800 the record says too which checks had nothing to test, one
+    /// line each with its reason, beside a failure and without one.
+    #[test]
+    fn a_reason_names_the_checks_with_nothing_to_test() {
+        const LINE: &str = "intuence-kernel: alpha: nothing to test: IBPB at each change of process (no such guard here)\n";
+        let row = "speculation controls (expected here). QEMU's software processor has none.";
+        let record = |verdict: &str, result: &str, rows: &[&str], lines: &str| {
+            let text = with_rows(result, verdict, rows).text() + lines;
+            Record::parse(text.as_bytes())
+        };
+        let empty = "nothing to test: IBPB at each change of process";
+        let beside =
+            format!("degraded: 82 of 84 proofs passed; {empty}; failed: speculation controls");
+        let both = "82 of 84 checks passed. 1 FAILED and 1 had nothing to test, as expected here.";
+        let words = record(&beside, both, &[row], LINE).reason().unwrap();
+        assert!(
+            words.contains("expected here: speculation controls, and"),
+            "{words}"
+        );
+        assert!(
+            words.ends_with("nothing to test: IBPB at each change of process"),
+            "{words}"
+        );
+        let alone = format!("83 of 84 proofs passed; {empty}");
+        let one = "83 of 84 checks passed. 1 had nothing to test, as expected here.";
+        let words = record(&alone, one, &[], LINE).reason().unwrap();
+        assert!(!words.contains("failed check"), "{words}");
+        // Refused: no line; two; one without its reason; one for a check that the verdict doesn't
+        // name, beside its own or alone; a result that asks for a report, or says that all passed.
+        let other = LINE.replace("IBPB at each change of process", "i8042");
+        let all = "all 84 checks passed.";
+        let refused = [
+            record(&beside, both, &[row], ""),
+            record(&beside, both, &[row], &LINE.repeat(2)),
+            record(&alone, one, &[], &LINE.replace(" (no such guard here)", "")),
+            record(&alone, one, &[], &(LINE.to_owned() + &other)),
+            record("84 of 84 proofs passed", all, &[], LINE),
+            record(
+                &alone,
+                "83 of 84 checks passed. 1 had nothing to test. Please report it.",
+                &[],
+                LINE,
+            ),
+            record(&alone, all, &[], LINE),
         ];
         for (at, record) in refused.iter().enumerate() {
             assert!(record.reason().is_err(), "{at}: {:?}", record.reason());

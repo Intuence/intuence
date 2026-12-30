@@ -49,11 +49,14 @@ use alpha_package::machine::{Processor, arguments};
 use framekernel::alpha_page::{
     self, Controls, Disk, Filter, Found, Host, Known, Others, Page, Picture,
 };
-use framekernel::bootproof::{Proof, Tally};
+use framekernel::bootproof::{
+    Answer, EXPECTED_EMPTY_IN_THE_ALPHA, NOTHING_TO_TEST, Proof, Tally, Why,
+};
 use framekernel::raster::{
     FIRST_FRAME_CRC, FIRST_FRAME_HEIGHT, FIRST_FRAME_WIDTH, Surface, first_frame,
 };
 
+use crate::empty_checks::{self, Accepted, Machine};
 use crate::settings::Settings;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, Look, Looks, NOT_CHECKED, NOT_MEASURED, Result,
@@ -272,13 +275,16 @@ fn on_a_large_screen(settings: &Settings) -> Scenario {
 /// `settings`, and that is a good result: on QEMU's software processor, the one failure it expects, with its row.
 fn the_record_says_why(done: &Completed, settings: &Settings) -> Result {
     check_kernel_log(done, settings)?;
-    let record = record(&done.serial, settings.accel, WORKED)?;
+    let empty = empty_checks::check(&done.serial, &has(settings))?;
+    let record = record(&done.serial, settings.accel, WORKED, &empty)?;
     if let Some(line) = record
         .lines()
         .find(|line| !done.serial.lines().any(|had| had == *line))
     {
         return Err(format!("the record lacks {line:?}"));
     }
+    // The lines above were made here by the kernel's own writer, so a fault of that writer's is in both (TASKS item 430).
+    empty.has_the_reasons_of(&done.serial)?;
     let result = recorded(&done.serial)?;
     if !alpha_page::is_good(result) {
         return Err(format!(
@@ -467,7 +473,10 @@ fn check(done: &Completed, settings: &Settings) -> Result {
             DURING.len()
         ));
     };
-    let tally = tally(&done.serial)?;
+    // The reasons are the machine's list's from here on, and no longer the record's as in the look at the last page while
+    // the boot ran: so a page with a wrong one is refused, whatever the record says (TASKS item 430).
+    let empty = empty_checks::check(&done.serial, &has(settings))?;
+    let tally = tally(&done.serial, Some(&empty))?;
     let [(_, early_accepts), (_, late_accepts), _] = DURING;
     early_accepts(early).map_err(|e| format!("the first page, early: {e}"))?;
     late_accepts(late).map_err(|e| format!("the first page, later: {e}"))?;
@@ -484,6 +493,9 @@ fn check(done: &Completed, settings: &Settings) -> Result {
     check_picture(picture)?;
     let last = done.screen.as_ref().ok_or("no screen dump was taken")?;
     check_last(last, tally, known)?;
+    // A record that alone has a wrong reason comes this far. The look at the last page refused that page while the boot
+    // ran, but such a look only waits: what it says is dropped (TASKS item 430).
+    empty.has_the_reasons_of(&done.serial)?;
     let shown = screen::page_rows(last)?;
     if is_unnamed(settings) {
         asks_for_a_report(&shown)?;
@@ -502,15 +514,37 @@ fn same_result(serial: &str, shown: &[String]) -> Result {
             "the last page names no part that did not work, and the record says {line:?}"
         ));
     }
-    let mut rows = shown
-        .iter()
-        .filter_map(|row| row.strip_prefix("  RESULT: "));
-    match (rows.next(), rows.next()) {
-        (Some(row), None) if row == recorded => Ok(()),
-        row => Err(format!(
-            "the record's result is {recorded:?}, and the last page's {row:?}"
-        )),
+    let (_, result) = shown_result(shown)?;
+    if result != recorded {
+        return Err(format!(
+            "the record's result is {recorded:?}, and the last page's {result:?}"
+        ));
     }
+    Ok(())
+}
+
+/// The result on the last page `shown`, in one line, and the rows that it takes: one too long for its row goes on in the
+/// next, behind the same margin. Fails unless the page has exactly one.
+fn shown_result(shown: &[String]) -> Result<(std::ops::Range<usize>, String)> {
+    let begins = |row: &String| row.starts_with("  RESULT: ");
+    let (Some(at), 1) = (
+        shown.iter().position(begins),
+        shown.iter().filter(|row| begins(row)).count(),
+    ) else {
+        return Err("the last page has no result, or more than one".into());
+    };
+    let more = shown[at + 1..]
+        .iter()
+        .take_while(|row| row.starts_with("          "))
+        .count();
+    let rows = at..at + 1 + more;
+    let words: Vec<&str> = shown[rows.clone()].iter().map(|row| row.trim()).collect();
+    let result = words.join(" ");
+    let result = result
+        .strip_prefix("RESULT: ")
+        .unwrap_or(&result)
+        .to_string();
+    Ok((rows, result))
 }
 
 /// The last page's result, as the record has it: in one line, before the last line of all.
@@ -526,16 +560,17 @@ pub(crate) fn recorded(serial: &str) -> Result<&str> {
 }
 
 /// The result of the package's own start with `accel`, whose record is `serial` and whose disk, network card and
-/// picture came to what is `found`, where each failure there was is one of that machine's own.
-pub(crate) fn result(serial: &str, accel: Accel, found: Found) -> Result<String> {
-    recorded(&record(serial, accel, found)?).map(String::from)
+/// picture came to what is `found`, where each failure there was is one of that machine's own. The checks that had
+/// nothing to test are `empty`, which only the check of the machine's own list gives (TASKS item 430).
+pub(crate) fn result(serial: &str, accel: Accel, found: Found, empty: &Accepted) -> Result<String> {
+    recorded(&record(serial, accel, found, empty)?).map(String::from)
 }
 
 /// The lines that the kernel writes after the verdict in `serial`, on the machine that [`result`] says: the result, each
-/// failure's row (TASKS item 264), the parts that did not work, the checks not measured, and a row for each check not
-/// checked (TASKS item 429).
-pub(crate) fn record(serial: &str, accel: Accel, found: Found) -> Result<String> {
-    let tally = tally(serial)?;
+/// failure's row (TASKS item 264), a row for each check with nothing to test (TASKS item 430), the parts that did not
+/// work, the checks not measured, and a row for each check not checked (TASKS item 429).
+pub(crate) fn record(serial: &str, accel: Accel, found: Found, empty: &Accepted) -> Result<String> {
+    let tally = tally(serial, Some(empty))?;
     let mut lines = String::new();
     alpha_page::write_recorded(&mut lines, tally, found, known(accel, tally))
         .map_err(|e| format!("the result: {e}"))?;
@@ -603,15 +638,28 @@ fn is_unnamed(settings: &Settings) -> bool {
     settings.cpu_lacks("tcg-cpuid") || settings.cpu_lacks("kvm")
 }
 
-/// Fails unless the last page, `rows`, asks for a report and calls nothing expected. The other tests ask the
-/// kernel's own rule what the page must say. This one does not.
+/// Fails unless the last page, `rows`, asks for a report and calls no failure expected. The other tests ask the
+/// kernel's own rule what the page must say. This one does not. The checks with nothing to test are expected on every
+/// machine of this kernel's, whoever it says that it is, and the result may say so of them alone (TASKS item 430).
 fn asks_for_a_report(rows: &[String]) -> Result {
-    if let Some(row) = rows.iter().find(|row| row.contains("expected")) {
+    let (at, result) = shown_result(rows)?;
+    let of_failures = result.replacen(
+        &format!("{NOTHING_TO_TEST} (expected here)"),
+        NOTHING_TO_TEST,
+        1,
+    );
+    let others = rows.iter().enumerate().filter(|(n, _)| !at.contains(n));
+    if let Some(row) = others
+        .map(|(_, row)| row.as_str())
+        .chain([of_failures.as_str()])
+        .find(|row| row.contains("expected"))
+    {
         return Err(format!("the last page calls a failure expected: {row:?}"));
     }
-    let asks = |row: &String| row.starts_with("  RESULT: ") && row.ends_with(alpha_page::REPORT);
-    if !rows.iter().any(asks) {
-        return Err("the last page does not ask for a report".into());
+    if !result.ends_with(alpha_page::REPORT) {
+        return Err(format!(
+            "the last page does not ask for a report: {result:?}"
+        ));
     }
     Ok(())
 }
@@ -638,15 +686,20 @@ pub(crate) fn known(accel: Accel, tally: Tally) -> Known {
 }
 
 /// What a whole boot's checks came to, by its verdict: those it names as failed, those it names as not measured
-/// (TASKS item 278) or as not checked (TASKS item 288), and the rest passed.
-fn tally(serial: &str) -> Result<Tally> {
+/// (TASKS item 278), as not checked (TASKS item 288) or as having had nothing to test (TASKS item 430), and the rest
+/// passed. The verdict has no reasons. They are those of `empty`, the machine's own list, and for a check that it does
+/// not name, or without a list, the record's own. The machine's check refuses each start with such a name, so whoever
+/// asks without a list has it asked in the same start.
+fn tally(serial: &str, empty: Option<&Accepted>) -> Result<Tally> {
     let failed = verdict_failed_beyond(serial, &[])?;
     let unmeasured = verdict_unmeasured(serial);
     let unchecked = verdict_unchecked(serial);
+    let nothing = empty_checks::named(serial);
     if let Some(name) = failed
         .iter()
         .chain(&unmeasured)
         .chain(&unchecked)
+        .chain(&nothing)
         .find(|name| Proof::ALL.iter().all(|proof| proof.name() != **name))
     {
         return Err(format!("the verdict names {name:?}, which is no check"));
@@ -657,11 +710,26 @@ fn tally(serial: &str) -> Result<Tally> {
             tally.record_unmeasured(proof);
         } else if unchecked.contains(&proof.name()) {
             tally.record_unchecked(proof);
+        } else if nothing.contains(&proof.name()) {
+            let why = match empty.and_then(|empty| empty.why(proof)) {
+                Some(why) => why,
+                None => empty_checks::recorded_why(serial, proof)?,
+            };
+            tally.record(proof, Answer::NothingToTest(why));
         } else {
             tally.record(proof, !failed.contains(&proof.name()));
         }
     }
     Ok(tally)
+}
+
+/// What the machine of [`scenario`] and [`on_a_large_screen`] has, under the settings `settings`: the package's machine
+/// with a program on its medium (TASKS item 430).
+pub(crate) fn has(settings: &Settings) -> Machine {
+    Machine {
+        guard: empty_checks::guard(settings.accel, &settings.cpu, true),
+        ..Machine::ALPHA
+    }
 }
 
 /// The checks that the verdict in `serial` names as not measured (TASKS item 278): its list after
@@ -677,7 +745,7 @@ fn verdict_unchecked(serial: &str) -> Vec<&str> {
 }
 
 /// The verdict's list after "; `words`: ", up to the next "; ".
-fn verdict_list<'a>(serial: &'a str, words: &str) -> Vec<&'a str> {
+pub(crate) fn verdict_list<'a>(serial: &'a str, words: &str) -> Vec<&'a str> {
     let list = format!("; {words}: ");
     serial
         .lines()
@@ -710,8 +778,8 @@ fn same_rows(shown: &[String], expected: &[String]) -> Result {
     })
 }
 
-/// The marks of the first page that is on the screen, one for each check that has ended: a dot, an X, or the mark of one
-/// that was not measured (TASKS item 278). Fails unless the whole page is what the kernel writes for exactly those
+/// The marks of the first page that is on the screen, one for each check that has ended: a dot, an X, the mark of one
+/// that was not measured (TASKS item 278), or that of one that is expected to have nothing to test (TASKS item 430). Fails unless the whole page is what the kernel writes for exactly those
 /// checks, the first of their table, on a machine that is `known`, so a page that is half drawn, or lacks a mark
 /// between two others, is none.
 fn marks(shown: &[String], known: Known) -> Result<Vec<char>> {
@@ -728,9 +796,18 @@ fn marks(shown: &[String], known: Known) -> Result<Vec<char>> {
     let mut tally = Tally::new();
     for (&proof, &mark) in Proof::ALL.iter().zip(&marks) {
         // A check not measured has a mark of its own (TASKS item 278), and one not checked the same (TASKS item 288):
-        // the first page is drawn alike for both.
+        // the first page is drawn alike for both. One that is expected to have nothing to test has another, for the one
+        // reason that the alpha's list has (TASKS item 430). A check without a reason there can't have that mark.
         if alpha_page::UNMEASURED_MARK.starts_with(mark) {
             tally.record_unmeasured(proof);
+        } else if alpha_page::EMPTY_MARK.starts_with(mark) {
+            let why = expected_why(proof).ok_or_else(|| {
+                format!(
+                    "the page says that {} is expected to have nothing to test, and it is on no list",
+                    proof.name()
+                )
+            })?;
+            tally.record(proof, Answer::NothingToTest(why));
         } else {
             tally.record(proof, mark == '.');
         }
@@ -740,6 +817,14 @@ fn marks(shown: &[String], known: Known) -> Result<Vec<char>> {
         &rows(|page| alpha_page::write_first(page, tally, known))?,
     )?;
     Ok(marks)
+}
+
+/// The reason for which the alpha's kernel expects `proof` to have nothing to test, if it does (TASKS item 430).
+fn expected_why(proof: Proof) -> Option<Why> {
+    let row = EXPECTED_EMPTY_IN_THE_ALPHA
+        .iter()
+        .find(|row| row.proof == proof);
+    row.map(|row| row.why)
 }
 
 /// Whether the first page is on the screen with the marks of `ENDED` checks at least, as one of the machines has it
@@ -769,12 +854,16 @@ fn check_first(image: &screen::Image, tally: Tally, known: Known) -> Result<usiz
     for (&proof, &mark) in Proof::ALL.iter().zip(&marks) {
         let said = match mark {
             '.' => "passed",
+            _ if alpha_page::EMPTY_MARK.starts_with(mark) => "had nothing to test, as expected",
             _ if alpha_page::UNMEASURED_MARK.starts_with(mark) => "was not measured or not checked",
             _ => "failed",
         };
+        let nothing = tally.empty(proof);
         let verdict = if tally.passed(proof) {
             "passed"
-        } else if tally.unmeasured(proof) || tally.unchecked(proof) {
+        } else if nothing.is_some() && nothing == expected_why(proof) {
+            "had nothing to test, as expected"
+        } else if nothing.is_some() || tally.unmeasured(proof) || tally.unchecked(proof) {
             "was not measured or not checked"
         } else {
             "failed"
@@ -790,9 +879,10 @@ fn check_first(image: &screen::Image, tally: Tally, known: Known) -> Result<usiz
 }
 
 /// The last page, for the boot's verdict, as one of the machines has it that there are: which one it is, is for
-/// [`check_last`].
+/// [`check_last`]. This look has no settings, so it cannot know the machine's list, and takes the reason of each check
+/// with nothing to test from the record. [`check`] draws the page again with the list's reasons (TASKS item 430).
 fn shows_last(image: &screen::Image, serial: &str) -> Result {
-    let tally = tally(serial)?;
+    let tally = tally(serial, None)?;
     check_last(image, tally, known(Accel::Tcg, tally)).or_else(|e| {
         check_last(image, tally, known(Accel::Kvm, tally))
             .or(check_last(image, tally, Known::NOTHING))
@@ -871,7 +961,7 @@ mod tests {
             verdict_failed_beyond(&both, &[]).unwrap(),
             ["speculation controls"]
         );
-        let read = tally(&both).unwrap();
+        let read = tally(&both, None).unwrap();
         assert!(read.unmeasured(Proof::WaitTiming) && !read.passed(Proof::WaitTiming));
         assert!(!read.passed(Proof::SpeculationControls));
         assert!(!read.unmeasured(Proof::SpeculationControls));
@@ -889,7 +979,7 @@ mod tests {
         let none = serial("degraded: 85 of 86 proofs passed; failed: speculation controls");
         assert!(verdict_unmeasured(&none).is_empty());
         let wrong = serial("degraded: 85 of 86 proofs passed; not measured: no such check");
-        assert!(tally(&wrong).is_err());
+        assert!(tally(&wrong, None).is_err());
     }
 
     /// TASKS item 288: the verdict's list of checks not checked, read apart from those not measured and those failed.
@@ -907,7 +997,7 @@ mod tests {
             verdict_failed_beyond(&all, &[]).unwrap(),
             ["speculation controls"]
         );
-        let read = tally(&all).unwrap();
+        let read = tally(&all, None).unwrap();
         assert!(read.unchecked(Proof::NetworkCard) && !read.passed(Proof::NetworkCard));
         assert!(!read.unmeasured(Proof::NetworkCard));
         assert!(read.unmeasured(Proof::WaitTiming) && !read.unchecked(Proof::WaitTiming));
@@ -924,11 +1014,11 @@ mod tests {
         assert_eq!(verdict_unchecked(&alone), ["network card"]);
         assert!(verdict_unmeasured(&alone).is_empty());
         assert!(verdict_failed_beyond(&alone, &[]).unwrap().is_empty());
-        assert!(!tally(&alone).unwrap().passed(Proof::NetworkCard));
+        assert!(!tally(&alone, None).unwrap().passed(Proof::NetworkCard));
         let none = serial("degraded: 85 of 86 proofs passed; not measured: wait timing");
         assert!(verdict_unchecked(&none).is_empty());
         let wrong = serial("degraded: 85 of 86 proofs passed; not checked: no such check");
-        assert!(tally(&wrong).is_err());
+        assert!(tally(&wrong, None).is_err());
     }
 
     /// A screen dump of `width` by `height` pixels, each of `colour`.
@@ -1163,16 +1253,12 @@ mod tests {
             "{} of {total} checks passed. 1 FAILED. Please report it.",
             total - 1
         );
-        assert_eq!(
-            result(&serial("speculation controls", &[]), Accel::Tcg, WORKED),
-            Ok(one.clone())
-        );
-        assert_eq!(
-            result(&serial(both, &[]), Accel::Kvm, WORKED),
-            Ok(two.clone())
-        );
+        let none = empty_checks::none_empty();
+        let result = |failed: &str, accel| result(&serial(failed, &[]), accel, WORKED, &none);
+        assert_eq!(result("speculation controls", Accel::Tcg), Ok(one.clone()));
+        assert_eq!(result(both, Accel::Kvm), Ok(two.clone()));
         // With the software processor the filter's check does not fail.
-        assert_ne!(result(&serial(both, &[]), Accel::Tcg, WORKED), Ok(two));
+        assert_ne!(result(both, Accel::Tcg), Ok(two));
         let page = [String::new(), format!("  RESULT: {one}"), "  Disk".into()];
         let log = |results: &[&str]| serial("speculation controls", results);
         assert_eq!(same_result(&log(&[&one]), &page), Ok(()));
@@ -1233,7 +1319,8 @@ mod tests {
                 "{BOOT_VERDICT}degraded: {} of {total} proofs passed; {lists}\n",
                 total - count
             );
-            let lines = record(&verdict, Accel::Tcg, WORKED).expect(&lists);
+            let none = empty_checks::none_empty();
+            let lines = record(&verdict, Accel::Tcg, WORKED, &none).expect(&lists);
             let result = recorded(&lines).expect(&lists);
             assert!(result.ends_with(ends), "{lists}: {result}");
             assert!(!alpha_page::is_good(result), "{lists}: {result}");
@@ -1250,8 +1337,138 @@ mod tests {
             picture: Picture::Failed,
             ..WORKED
         };
-        let result = result(&verdict, Accel::Tcg, found).expect("a result");
+        let none = empty_checks::none_empty();
+        let result = result(&verdict, Accel::Tcg, found, &none).expect("a result");
         assert!(result.ends_with(REPORT), "{result}");
+    }
+
+    /// The whole boot of `boot-alpha` on QEMU's software processor as the kernel's own writers have it (TASKS item 430):
+    /// its tally, its log and the image of its last page. `why` is the keyboard's reason, whose true one is that it is
+    /// missing.
+    fn whole_boot(why: Why, known: Known) -> (Tally, String, screen::Image) {
+        let mut tally = Tally::new();
+        for &proof in Proof::ALL {
+            let answer = match proof {
+                Proof::SpeculationControls => Answer::Failed,
+                Proof::Ibpb | Proof::I8042 | Proof::FirstFile => {
+                    Answer::NothingToTest(Why::Missing)
+                }
+                Proof::Keyboard => Answer::NothingToTest(why),
+                _ => Answer::Passed,
+            };
+            tally.record(proof, answer);
+        }
+        let mut log = format!("{}\n", empty_checks::LACKS);
+        tally.write_verdict(&mut log).unwrap();
+        alpha_page::write_recorded(&mut log, tally, WORKED, known).unwrap();
+        let last = image(&page(|p| alpha_page::write_last(p, tally, WORKED, known)));
+        (tally, log, last)
+    }
+
+    /// TASKS item 430: a boot whose checks had nothing to test is read back with each reason, by the machine's list and
+    /// by the record. A wrong reason in the record passes the look at the last page while the boot runs, which has no
+    /// list, and is found once the list is there.
+    #[test]
+    fn a_boot_with_nothing_to_test_is_read_back_with_its_reasons() {
+        let software = known(Accel::Tcg, until(Proof::ALL.len()));
+        let machine = has(&Settings::default().of_the_package());
+        assert_eq!(machine, Machine::ALPHA);
+        let (whole, log, last) = whole_boot(Why::Missing, software);
+        let empty = empty_checks::check(&log, &machine).unwrap();
+        for list in [Some(&empty), None] {
+            assert_eq!(tally(&log, list), Ok(whole));
+        }
+        assert_eq!(shows_last(&last, &log), Ok(()));
+        assert_eq!(check_last(&last, whole, software), Ok(()));
+        let shown = screen::page_rows(&last).unwrap();
+        // Its result takes two rows, and the record has it in one.
+        assert_eq!(shown_result(&shown).unwrap().0.len(), 2);
+        assert_eq!(same_result(&log, &shown), Ok(()));
+        let more = [shown.clone(), shown.clone()].concat();
+        assert!(same_result(&log, &more).is_err());
+        assert_eq!(
+            record(&log, Accel::Tcg, WORKED, &empty),
+            Ok(log[log.find(alpha_page::RECORDED).unwrap()..].to_string())
+        );
+        // The first page has a dash for each, and says it of no other check.
+        let first = |tally| image(&page(|p| alpha_page::write_first(p, tally, software)));
+        let total = Proof::ALL.len();
+        assert_eq!(check_first(&first(whole), whole, software), Ok(total));
+        let problem = check_first(&first(whole), until(total), software).unwrap_err();
+        assert!(
+            problem.contains("had nothing to test, as expected, and the verdict that it passed"),
+            "{problem}"
+        );
+        assert!(check_first(&first(until(total)), whole, software).is_err());
+
+        // The control: the keyboard's reason is another, in the record and on the page. The verdict is the same but for
+        // its "degraded", so the machine's list accepts the names, and only the list's reason finds it.
+        let (other, log, last) = whole_boot(Why::DidNotWork, software);
+        assert_ne!(other, whole);
+        assert_eq!(shows_last(&last, &log), Ok(()));
+        let empty = empty_checks::check(&log, &machine).unwrap();
+        assert_eq!(tally(&log, None), Ok(other));
+        let by_the_list = tally(&log, Some(&empty)).unwrap();
+        assert_eq!(by_the_list, whole);
+        assert!(check_last(&last, by_the_list, software).is_err());
+        let record = record(&log, Accel::Tcg, WORKED, &empty).unwrap();
+        assert!(record.lines().any(|line| !log.contains(line)), "{record}");
+    }
+
+    /// TASKS item 430: a record that is wrong in one reason alone. The page and the result are right, so all that
+    /// [`check`] asks of them passes, and only the record's reasons, held against the list's, are refused. The look at
+    /// the last page refuses it too, but the boot goes on without that.
+    #[test]
+    fn a_record_that_alone_has_a_wrong_reason_is_refused() {
+        let software = known(Accel::Tcg, until(Proof::ALL.len()));
+        let machine = has(&Settings::default().of_the_package());
+        let (whole, log, last) = whole_boot(Why::Missing, software);
+        let right = "IBPB at each change of process (no such guard here)";
+        assert_eq!(log.matches(right).count(), 1, "{log}");
+        let wrong = log.replace(
+            right,
+            "IBPB at each change of process (something it needs did not work)",
+        );
+        let empty = empty_checks::check(&wrong, &machine).unwrap();
+        assert_eq!(tally(&wrong, Some(&empty)), Ok(whole));
+        assert_eq!(check_last(&last, whole, software), Ok(()));
+        let shown = screen::page_rows(&last).unwrap();
+        assert_eq!(same_result(&wrong, &shown), Ok(()));
+        assert!(shows_last(&last, &wrong).is_err());
+        assert_eq!(
+            empty.has_the_reasons_of(&wrong),
+            Err("the record's reason for IBPB at each change of process is not the one of this machine's list (TASKS item 430): did not work, and not missing".into())
+        );
+        assert_eq!(empty.has_the_reasons_of(&log), Ok(()));
+    }
+
+    /// Under a hypervisor that does not say who it is, the checks with nothing to test stay expected, and the failure is
+    /// not (TASKS item 430). The page is accepted with the first mark, and refused with the second.
+    #[test]
+    fn a_nameless_machine_s_page_marks_only_what_had_nothing_to_test() {
+        let (_, _, page) = whole_boot(Why::Missing, Known::NOTHING);
+        let shown = screen::page_rows(&page).unwrap();
+        let (_, result) = shown_result(&shown).unwrap();
+        assert!(
+            result.ends_with(" 1 FAILED, 4 had nothing to test (expected here). Please report it."),
+            "{result}"
+        );
+        assert_eq!(asks_for_a_report(&shown), Ok(()));
+        let change = |from: &str, to: &str| -> Vec<String> {
+            let changed: Vec<String> = shown.iter().map(|row| row.replace(from, to)).collect();
+            assert_ne!(changed, shown, "{from}");
+            changed
+        };
+        for wrong in [
+            change("1 FAILED,", "1 FAILED (expected here),"),
+            change(
+                "  FAILED: speculation controls",
+                "  FAILED: speculation controls (expected here)",
+            ),
+            change("report it.", "read it."),
+        ] {
+            assert!(asks_for_a_report(&wrong).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]

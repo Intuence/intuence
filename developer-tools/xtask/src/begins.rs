@@ -5,13 +5,15 @@
 //! [`check`] holds them to the proof table (`framekernel/src/bootproof.rs`), whose order is the order the kernel runs
 //! the checks in: each name is a check's, each check is named once and after every check before it in the table, and
 //! every line comes before the verdict or the refusal. With a verdict, every check that ran has its line: no fewer
-//! names than the verdict counts as run, and each check it names as failed, not measured or not checked among them. A
-//! check that did not run may be missing, as one whose run stopped before it may be named.
+//! names than the verdict counts as run, and each check it names as failed, not measured, not checked or with nothing to
+//! test among them. A check that did not run may be missing, as one whose run stopped before it may be named.
 //!
 //! What it cannot see: a line written after its own check's work but before the next check's line looks in the record
 //! like one written before it. Only a boot whose check never ends shows that (TASKS item 264's control C264-1).
 
-use framekernel::bootproof::{BEGINS, BEGINS_BETWEEN, NOT_CHECKED, NOT_MEASURED, Proof};
+use framekernel::bootproof::{
+    BEGINS, BEGINS_BETWEEN, NOT_CHECKED, NOT_MEASURED, NOTHING_TO_TEST, Proof,
+};
 
 use crate::{BOOT_VERDICT, Result};
 
@@ -79,6 +81,7 @@ pub(crate) fn check(serial: &str) -> Result {
     let lists = [
         format!("; {NOT_MEASURED}: "),
         format!("; {NOT_CHECKED}: "),
+        format!("; {NOTHING_TO_TEST}: "),
         "; failed: ".to_string(),
     ];
     for name in lists.iter().flat_map(|words| named(words)) {
@@ -190,6 +193,21 @@ mod tests {
             err.contains("\"TLB shootdown\", and no begin line does"),
             "{err}"
         );
+        // The same for each list of the verdict's, whichever stands behind it (TASKS item 430). In the first, the check has
+        // its line.
+        for words in [NOT_MEASURED, NOT_CHECKED, NOTHING_TO_TEST] {
+            let rest = format!(
+                "; 1 did not run; {words}: NVMe, TLB shootdown; failed: {}",
+                Proof::Ibpb.name()
+            );
+            let named = verdict(total - 4, total - 1, &rest);
+            assert_eq!(check(&record(&of(&runs), &named)), Ok(()), "{words}");
+            let err = check(&record(&of(&without), &named)).unwrap_err();
+            assert!(
+                err.contains("\"TLB shootdown\", and no begin line does"),
+                "{words}: {err}"
+            );
+        }
     }
 
     #[test]

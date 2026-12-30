@@ -32,7 +32,7 @@ use intuence_frame::userspace::MAX_TABLES;
 use intuence_loader_outcome::{PROGRAM, SERVICE};
 
 use super::{Differs, Mapped, NotRun, Service, Stop, Why, held_to, left};
-use crate::bootproof::Proof;
+use crate::bootproof::{self, Answer, Proof};
 use crate::cit::{self, NoImage};
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, rdtsc, without_interrupts};
@@ -87,8 +87,9 @@ fn say(com1: &mut Console, right: bool, words: fmt::Arguments<'_>) {
     };
 }
 
-/// Runs the check on processor `cpu`, the caller's own. Whether it passed.
-pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> bool {
+/// Runs the check on processor `cpu`, the caller's own. A kernel that carries no Loader Service has nothing to test
+/// (ADR-0013 Amendment 6; TASKS item 430).
+pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
     let Some(service) = FILE_LOADER else {
         say(
             com1,
@@ -97,14 +98,13 @@ pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> bool {
                 "this kernel carries no Loader Service yet, so nothing was started, and there is nothing to prove"
             ),
         );
-        // Until a check can say that it had nothing to test, this counts as passed (TASKS item 430).
-        return true;
+        return Answer::NothingToTest(bootproof::Why::Missing);
     };
     let image = match the_file() {
         Ok(image) => image,
         Err(why) => {
             say(com1, false, format_args!("{why}"));
-            return false;
+            return Answer::Failed;
         }
     };
     // Settled first, so that only this check moves the counts (TASKS item 67).
@@ -113,7 +113,7 @@ pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> bool {
     let (before, money_before) = counts();
     if !both_runs(com1, (service, image), cpu, tsc_hz) {
         // It has failed already, and what a process still holds that has not ended says nothing more.
-        return false;
+        return Answer::Failed;
     }
     ipc::reap_closed();
     let settled_after = sched::settle(tsc_hz);
@@ -134,7 +134,7 @@ pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> bool {
             now.since(&before)
         ),
     );
-    back
+    back.into()
 }
 
 /// The one file that the boot loader verified.

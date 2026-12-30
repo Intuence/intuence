@@ -3,8 +3,42 @@
 //! the module's table, written down here one by one.
 
 use super::*;
+use crate::bootproof::{Answer, Why};
 extern crate std;
 use std::vec::Vec;
+
+/// All seven ways in which the check "first frame" can end, and in which of them the picture is tried (TASKS item 430):
+/// after a pass, and where that check had nothing to test, for either reason. The try then says "not tested".
+#[test]
+fn the_picture_is_tried_after_a_pass_and_where_there_was_nothing_to_test() {
+    let frame = Proof::FirstFrame;
+    let answered = |answer: Answer| {
+        let mut tally = Tally::new();
+        tally.record(frame, answer);
+        tally
+    };
+    let mut unmeasured = Tally::new();
+    unmeasured.record_unmeasured(frame);
+    let mut unchecked = Tally::new();
+    unchecked.record_unchecked(frame);
+    for (tally, tried) in [
+        (answered(Answer::Passed), true),
+        (answered(Answer::NothingToTest(Why::Missing)), true),
+        (answered(Answer::NothingToTest(Why::DidNotWork)), true),
+        (answered(Answer::Failed), false),
+        (unmeasured, false),
+        (unchecked, false),
+        (Tally::new(), false),
+    ] {
+        assert_eq!(is_tried(tally), tried, "{tally:?}");
+    }
+    // No other check decides it.
+    let mut others = Tally::new();
+    for &proof in Proof::ALL.iter().filter(|&&proof| proof != frame) {
+        others.record(proof, true);
+    }
+    assert!(!is_tried(others));
+}
 
 /// Where the screen was mapped, and its pages: 1280 by 800, four bytes each.
 const AT: u64 = 0x7000_0000;

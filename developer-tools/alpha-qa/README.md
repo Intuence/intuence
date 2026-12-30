@@ -29,6 +29,21 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   another alpha, or a release, no first row is right until the page shows that build. The results
   name the version and the row expected.
 - It reads `intuence-log.txt`, and holds the pages against it.
+- **A check that had nothing to test is no pass** (TASKS item 430). The tool has its own list of
+  those that may, [`src/empty.rs`](src/empty.rs): one for good, and four for a time, which no
+  package for testers may have. It is written from the change's plan, the package's machine and the
+  screens' page, and never copied from the kernel's list or from xtask's, so that a wrong name on
+  one of them shows. In every start whose pages are read, "D4, nothing to test" holds the record
+  against it: exactly the list's checks, each with its reason, and none counted as passed. The
+  same checks must stand on the two pages, as a dash on page 1 and in a row of the last page, or
+  have given way there as the screens' page allows. A record without any such list is refused,
+  unless the screens' page that the tool was given has no word for one either, as Alpha 1's.
+  Under KVM the tool can't know whether the computer's processor has the guard that the one lasting
+  name is for, so there it takes the record's word on that name. **On a machine that lacks a part**
+  (E1, E2, and the timer's starts) other checks may have nothing to test as well. Then each has one
+  of the two reasons that the screens' page has for it, the verdict says "degraded", and the last
+  page names them in capitals. A check of the list with any other reason than the list's own counts
+  as one of these too.
 - A last page counts once it stands still: two readings in a row the same, or one taken after
   the record has its last line, which the kernel writes only once it has drawn that page. QEMU's
   picture can be taken while a page is being drawn, with rows half there.
@@ -240,9 +255,10 @@ every group ([`src/status.rs`](src/status.rs)):
 - **What a start came to** is worked out from its record and its terminal alone. Only then is its
   status looked at. A result counts only if the kernel wrote it before the boot's last line.
 - **A result that asks for nothing** is held against the record too: a verdict that reads,
-  nothing not measured, not checked or not run, no part that did not work, and the mark "expected
-  here" for each check that failed. If the record or the terminal says something else, no status
-  is right, and the start is FAILED.
+  nothing not measured, not checked or not run, no part that did not work, the mark "expected
+  here" for each check that failed, and one line with its reason for each that had nothing to
+  test, which this tool's own list must have. The result's numbers must be the verdict's. If the
+  record or the terminal says something else, no status is right, and the start is FAILED.
 - **"Stopped." and 130 belong together.** The start file says it where somebody told it to stop:
   Control and C, Control and \, any answer but Enter at a full screen's question, or the signals
   HUP and TERM. If it says so and nobody told it, or beside a result, no status is right. If this
@@ -420,10 +436,22 @@ for both, whole and once: a plant changes only the tally, not the programs (TASK
 
 E11 reads TASKS item 264's begin lines (`intuence-kernel: begins: `, with a run's names joined by
 "; "): the last must name the rasterizer alone. D9 above 1280 by 800 reads item 264's reason in
-the record: a result that ends ", as expected here.", and one `alpha: FAILED: ` row for each
-check the verdict names as failed, marked "(expected here)" and with its text. Both forms are
-taken from item 264's records, and no real start of a package built with item 264 has been read
-by this tool yet.
+the record: a result that ends ", as expected here.", one `alpha: FAILED: ` row for each check the
+verdict names as failed, marked "(expected here)" and with its text, and one
+`alpha: nothing to test: ` line with a reason for each that it names as having had nothing to test
+(TASKS item 430). The first two forms are taken from item 264's records and the third from the
+kernel's own tests. All three stood in the record of a real start on 2026-12-30, which was a
+development build's at 1280 by 800.
+
+### The saved pages
+
+`tests/real_run.rs` reads pages and a record that a real start once showed. **Each is held against
+the screens' page of its own day.** Those of Alpha 1's day are held against
+[`tests/fixtures/alpha-1-screens.txt`](tests/fixtures/alpha-1-screens.txt), which is
+`docs/design/ALPHA_SCREENS.md` at Alpha 1's commit, byte for byte. Those of a development build of
+2026-12-30 with TASKS item 430 in it are held against the repository's own, and get a copy of it as
+it was once it changes in a row that they show. No saved page is changed when the screens' page
+changes.
 
 ## For a person
 

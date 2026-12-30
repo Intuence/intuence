@@ -56,7 +56,7 @@ pub(crate) const ONE_LISTED: &str = "intuence-kernel: code integrity: 1 in the t
 pub(crate) const NONE_LISTED: &str = "intuence-kernel: code integrity: 0 in the table, in ";
 /// The kernel's line where the sealed images' proof has no program to map
 /// (`ipc_proof::prove_sealed_image`).
-pub(crate) const NO_IMAGE: &str = "intuence-kernel: sealed image: the boot loader verified no program, so there is no image to map, and nothing to prove";
+pub(crate) const NO_IMAGE: &str = "intuence-kernel: sealed image: the boot loader handed over no program, or the kernel refused it, so there is no image to map, and nothing to prove";
 /// The starts of the lines that only a boot with a program says: a boot without one fails at each.
 pub(crate) const WITH_A_PROGRAM: [&str; 2] = [VERIFIED, "intuence-kernel: code integrity: image "];
 

@@ -36,7 +36,7 @@
 //! `boot-alpha`'s.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -55,11 +55,12 @@ use alpha_package::launcher::{
 use alpha_package::machine::MEMORY_MIB;
 use alpha_package::manifest;
 use framekernel::alpha_page::{
-    self, Disk, Found, Others, RECORDED_PARTS, RECORDED_UNCHECKED, RECORDED_UNMEASURED,
-    UNMEASURED_TEXT,
+    self, Disk, Found, Others, RECORDED_EMPTY, RECORDED_PARTS, RECORDED_UNCHECKED,
+    RECORDED_UNMEASURED, UNMEASURED_TEXT,
 };
-use framekernel::bootproof::{self, Consequence, Proof};
+use framekernel::bootproof::{self, Consequence, EXPECTED_EMPTY_IN_THE_ALPHA, Proof};
 
+use crate::empty_checks::{self, Accepted, Machine};
 use crate::package::{self, Package};
 use crate::process_tree::{self, Running};
 #[cfg(unix)]
@@ -724,10 +725,12 @@ fn planted_records() -> Vec<PlantedRecord> {
     vec![
         planted(
             "1",
-            "result, failures, parts, checks not measured and check not checked",
+            "result, failures, two checks with nothing to test, parts, checks not measured and check not checked",
             &[
                 format!("{}{s}", texts.result),
                 format!("{}1 of 2 proofs passed; failed: {s}", texts.verdict),
+                format!("{}{s}", texts.empty),
+                format!("{}b {s}", texts.empty),
                 format!("{}{s}", texts.parts),
                 format!("{}{s}", texts.unmeasured),
                 format!("{}{s}", texts.unchecked),
@@ -736,6 +739,8 @@ fn planted_records() -> Vec<PlantedRecord> {
             vec![
                 format!("\n  {}\n", shown(s)),
                 format!("\n  FAILED: {}\n", shown(s)),
+                format!("\n  Nothing to test: {}\n", shown(s)),
+                format!("\n  Nothing to test: b {}\n", shown(s)),
                 format!("\n  Did not work, or was not tested: {}\n", shown(s)),
                 format!("\n  NOT MEASURED: {}\n", shown(s)),
                 format!("\n  Not checked: {}\n", shown(s)),
@@ -1273,12 +1278,14 @@ fn carries_a_time(line: &str) -> bool {
 }
 
 /// The lines of the record `log` that say what its checks came to: the kernel's verdict, and the alpha page's result,
-/// its failures, the parts that did not work and the checks not measured and not checked, in their order.
+/// its failures, the checks with nothing to test (TASKS item 430), the parts that did not work and the checks not
+/// measured and not checked, in their order.
 fn verdict_lines(log: &str) -> Vec<&str> {
     let verdict = package::texts().verdict;
     let begins = [
         alpha_page::RECORDED,
         alpha_page::RECORDED_FAILED,
+        RECORDED_EMPTY,
         RECORDED_PARTS,
         RECORDED_UNMEASURED,
         RECORDED_UNCHECKED,
@@ -1320,7 +1327,7 @@ const DIFFERENCES_SHOWN: usize = 40;
 
 /// What one start's checks came to, as the lines of its record that say it have it ([`verdict_lines`]): the kernel's
 /// verdict, and the alpha's failure rows and parts, which [`came_to`] has checked against the alpha's result and its
-/// checks not measured and not checked (TASKS item 389).
+/// checks with nothing to test, not measured and not checked (TASKS item 389).
 #[derive(Debug)]
 struct CameTo<'a> {
     /// The checks the verdict counts: those that ran, and those that did not.
@@ -1333,6 +1340,8 @@ struct CameTo<'a> {
     unmeasured: BTreeSet<&'static str>,
     /// The checks that could not check what they are for (TASKS item 288).
     unchecked: BTreeSet<&'static str>,
+    /// The checks that had nothing to test, each with its reason in the record's words (TASKS item 430).
+    empty: BTreeMap<&'static str, &'static str>,
     /// The alpha's failure rows and its line of the parts that did not work, in their order.
     rows: Vec<&'a str>,
 }
@@ -1364,11 +1373,36 @@ fn unchecked_named(row: &str) -> Option<&'static str> {
     })
 }
 
-/// The words before each of a verdict's lists, in the order [`came_to`] keeps them: the checks not measured, those not
-/// checked, and those that failed.
-const KINDS: [&str; 3] = [bootproof::NOT_MEASURED, bootproof::NOT_CHECKED, "failed"];
+/// The check that `row` of the record names as having had nothing to test, with its reason in brackets
+/// ([`RECORDED_EMPTY`]): one that the kernel's own table has for that check, in the kernel's words (TASKS item 430).
+fn empty_named(row: &str) -> Option<(&'static str, &'static str)> {
+    empty_checks::recordable()
+        .map(|(proof, _, words)| (proof.name(), words))
+        .find(|(name, words)| row == format!("{name} ({words})"))
+}
 
-/// What a verdict begins with where anything did not pass.
+/// Whether the alpha's own list expects the check `name` to have nothing to test for the reason that the record gives in
+/// `words`. With any other reason than the list's own the verdict must say "degraded", whatever the words are (TASKS item
+/// 430; the Founder session's rule of 2026-12-30).
+fn listed_for(name: &str, words: &str) -> bool {
+    EXPECTED_EMPTY_IN_THE_ALPHA
+        .iter()
+        .any(|row| row.proof.name() == name && row.words == words)
+}
+
+/// The words before each of a verdict's lists, in the order [`came_to`] keeps them: the checks not measured, those not
+/// checked, those that had nothing to test, and those that failed.
+const KINDS: [&str; 4] = [
+    bootproof::NOT_MEASURED,
+    bootproof::NOT_CHECKED,
+    bootproof::NOTHING_TO_TEST,
+    FAILED_KIND,
+];
+
+/// The words before the verdict's list of the checks that failed, each with what it withdraws.
+const FAILED_KIND: &str = "failed";
+
+/// What a verdict begins with where anything did not pass, but for a check that is expected to have nothing to test.
 const DEGRADED: &str = "degraded: ";
 
 /// `text` as a number, if it is digits alone, as the kernel writes its counts.
@@ -1386,7 +1420,17 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
     let (mut kernel, mut result, mut unmeasured_row) = (None, None, None);
     let mut alpha_rows = Vec::new();
     let mut unchecked_rows = BTreeSet::new();
+    let mut empty_rows = BTreeMap::new();
     for line in verdict_lines(log) {
+        // A line for each check that had nothing to test, with its reason (TASKS item 430).
+        if let Some(row) = line.strip_prefix(RECORDED_EMPTY) {
+            let (name, words) = empty_named(row)
+                .ok_or_else(|| format!("no such check with this reason: {line}"))?;
+            if empty_rows.insert(name, words).is_some() {
+                return Err(format!("the record has this line twice: {line}"));
+            }
+            continue;
+        }
         // A line for each check that could not check what it is for, with its reason (TASKS item 429).
         if let Some(row) = line.strip_prefix(RECORDED_UNCHECKED) {
             let name = unchecked_named(row)
@@ -1423,7 +1467,7 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
         return Err(unparsed());
     };
     let mut not_run = None;
-    let mut lists: [Option<BTreeSet<&'static str>>; 3] = [None, None, None];
+    let mut lists: [Option<BTreeSet<&'static str>>; KINDS.len()] = [None, None, None, None];
     if !lists_text.is_empty() {
         let lists_text = lists_text.strip_prefix("; ").ok_or_else(unparsed)?;
         for list in lists_text.split("; ") {
@@ -1438,7 +1482,7 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
             let at = KINDS.iter().position(|&k| k == kind).ok_or_else(unparsed)?;
             let mut names = BTreeSet::new();
             for item in items.split(", ") {
-                let Some(name) = check_named(item, at == 2) else {
+                let Some(name) = check_named(item, kind == FAILED_KIND) else {
                     return Err(format!("no such check in the verdict: {item:?}"));
                 };
                 if !names.insert(name) {
@@ -1450,15 +1494,22 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
             }
         }
     }
-    let [unmeasured, unchecked, failed] = lists.map(Option::unwrap_or_default);
+    let kinds = lists.map(Option::unwrap_or_default);
+    // The four lists name each check once at most.
+    let named: BTreeSet<&str> = kinds.iter().flatten().copied().collect();
+    let counted: usize = kinds.iter().map(BTreeSet::len).sum();
+    let [unmeasured, unchecked, empty, failed] = kinds;
     let not_run = not_run.unwrap_or(0);
-    let clean = not_run == 0 && failed.is_empty() && unmeasured.is_empty() && unchecked.is_empty();
-    if degraded == clean
-        || passed + failed.len() + unmeasured.len() + unchecked.len() != ran
-        || !failed.is_disjoint(&unmeasured)
-        || !failed.is_disjoint(&unchecked)
-        || !unmeasured.is_disjoint(&unchecked)
-    {
+    // A check that the alpha's own list expects to have nothing to test, for that very reason, makes no verdict a
+    // degraded one. Every other one does.
+    let clean = not_run == 0
+        && failed.is_empty()
+        && unmeasured.is_empty()
+        && unchecked.is_empty()
+        && empty_rows
+            .iter()
+            .all(|(name, words)| listed_for(name, words));
+    if degraded == clean || passed + counted != ran || named.len() != counted {
         return Err(format!("the kernel's verdict does not add up: {kernel}"));
     }
     let total = ran + not_run;
@@ -1467,7 +1518,7 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
         .ok_or("the record has no result of the alpha's")?
         .strip_prefix(alpha_page::RECORDED)
         .unwrap_or_default();
-    let counted = if passed == total {
+    let begins = if passed == total {
         format!("all {total} checks ")
     } else {
         format!("{passed} of {total} checks passed. ")
@@ -1479,7 +1530,8 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
             result.contains(&format!(" {} {words}", checks.len()))
         }
     };
-    if !result.starts_with(&counted)
+    if !result.starts_with(&begins)
+        || !counts(&empty, &format!("had {}", bootproof::NOTHING_TO_TEST))
         || !counts(&unmeasured, bootproof::NOT_MEASURED)
         || !counts(&unchecked, bootproof::NOT_CHECKED)
     {
@@ -1497,9 +1549,13 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
         .iter()
         .filter(|row| row.starts_with(alpha_page::RECORDED_FAILED))
         .count();
-    if row_names != unmeasured || unchecked_rows != unchecked || failure_rows != failed.len() {
+    if row_names != unmeasured
+        || unchecked_rows != unchecked
+        || !empty_rows.keys().eq(&empty)
+        || failure_rows != failed.len()
+    {
         return Err(format!(
-            "the alpha's rows do not name what the kernel's verdict does: {alpha_rows:?}, {unmeasured_row:?} and not checked {unchecked_rows:?}, against {kernel}"
+            "the alpha's rows do not name what the kernel's verdict does: {alpha_rows:?}, nothing to test {empty_rows:?}, {unmeasured_row:?} and not checked {unchecked_rows:?}, against {kernel}"
         ));
     }
     Ok(CameTo {
@@ -1508,20 +1564,32 @@ fn came_to(log: &str) -> Result<CameTo<'_>> {
         failed,
         unmeasured,
         unchecked,
+        empty: empty_rows,
         rows: alpha_rows,
     })
 }
 
+/// A start as it is compared with another: its name, its record, and the list of its machine's by which the record was
+/// judged. Without that list no start is compared (TASKS item 430).
+type Judged<'a> = (&'a str, &'a str, &'a Accepted);
+
 /// TASKS item 389, as the Founder session narrowed it (owner item 441, 2026-12-19, after the package's run on CI's
 /// 3-processor macOS runner, where the start from QEMU's template could not measure CPU accounting): whether the start
-/// `b` came to what the start `a` came to, each a name and its record ([`came_to`]). It did if, and only if, their
-/// verdicts count the same checks, the same that did not run, the same failed and the same not checked, the alpha's
-/// failure rows and parts are the same, and every other difference is a check not measured in one and passed in the
-/// other: each such check is given back, with the start that lost it. Where there is none, their lines that say what
-/// the checks came to must be the same, as before the rule was narrowed. A check not measured in one and failed or not
-/// checked in the other is a difference, and so is a record that does not parse.
-fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
-    let ((a_name, a_log), (b_name, b_log)) = (a, b);
+/// `b` came to what the start `a` came to ([`came_to`]). It did if, and only if, their
+/// verdicts count the same checks, the same that did not run, the same failed, the same not checked and the same with
+/// nothing to test for the same reasons (TASKS item 430), the alpha's failure rows and parts are the same, and every
+/// other difference is a check not measured in one and passed in the other: each such check is given back, with the
+/// start that lost it. Where there is none, their lines that say what the checks came to must be the same, as before the
+/// rule was narrowed. A check not measured in one and failed, not checked or empty in the other is a difference, and so
+/// is a record that does not parse.
+///
+/// Before that, each record must be one that the list beside it was made for ([`Accepted::is_of`]). [`came_to`] takes a
+/// check with nothing to test on any machine, so two starts with the same one too many would be alike.
+fn alike(a: Judged<'_>, b: Judged<'_>) -> Result<Vec<String>> {
+    for (name, log, empty) in [a, b] {
+        empty.is_of(log).map_err(|e| format!("{name}: {e}"))?;
+    }
+    let ((a_name, a_log, _), (b_name, b_log, _)) = (a, b);
     let a_came = came_to(a_log).map_err(|e| format!("{a_name}: {e}"))?;
     let b_came = came_to(b_log).map_err(|e| format!("{b_name}: {e}"))?;
     if (a_came.total, a_came.not_run) != (b_came.total, b_came.not_run) {
@@ -1546,6 +1614,11 @@ fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
                     "{check} was not measured in {name}, and not checked in {other_name}"
                 ));
             }
+            if other.empty.contains_key(check) {
+                return Err(format!(
+                    "{check} was not measured in {name}, and had nothing to test in {other_name}"
+                ));
+            }
             if came.not_run != 0 {
                 return Err(format!(
                     "{check} was not measured in {name}, and checks did not run in {other_name}"
@@ -1568,6 +1641,12 @@ fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
             a_came.unchecked, b_came.unchecked
         ));
     }
+    if a_came.empty != b_came.empty {
+        return Err(format!(
+            "{a_name} had nothing to test for {:?}, and {b_name} for {:?}",
+            a_came.empty, b_came.empty
+        ));
+    }
     if a_came.rows != b_came.rows {
         return Err(format!(
             "their failure rows or parts differ: {:?}, against {:?}",
@@ -1581,14 +1660,14 @@ fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
     Ok(lost)
 }
 
-/// TASKS item 389, the Founder session's rule: the start `b` behaves as the start `a` did, on the same QEMU and package,
-/// each a name and its record. What their checks came to must be alike ([`alike`]), or this fails: the same checks, with
+/// TASKS item 389, the Founder session's rule: the start `b` behaves as the start `a` did, on the same QEMU and package.
+/// What their checks came to must be alike ([`alike`]), or this fails: the same checks, with
 /// the same results, but for a check not measured in one and passed in the other, which is printed, as information,
 /// with the start that lost it. Their other lines are compared once each that carries a time ([`carries_a_time`]) is
 /// set aside: as lists, so that each line that one record has more often than the other is printed, as information, and
 /// fails nothing.
-fn behaves_alike(a: (&str, &str), b: (&str, &str)) -> Result {
-    let ((a_name, a_log), (b_name, b_log)) = (a, b);
+fn behaves_alike(a: Judged<'_>, b: Judged<'_>) -> Result {
+    let ((a_name, a_log, _), (b_name, b_log, _)) = (a, b);
     let lost = alike(a, b).map_err(|e| {
         format!(
             "{b_name} did not come to what {a_name} came to: {e}: {:?}, against {:?}",
@@ -2133,6 +2212,15 @@ impl Tester<'_> {
         .of_the_package()
     }
 
+    /// What the package's machine has, with the QEMU and the processor that the start file took (TASKS item 430).
+    fn has(&self, chosen: &Chosen) -> Machine {
+        let (cpu, tested) = (self.machine(chosen).cpu, chosen.version == TESTED);
+        Machine {
+            guard: empty_checks::guard(chosen.accel, &cpu, tested),
+            ..Machine::PACKAGE
+        }
+    }
+
     /// A start that has ended by itself, judged whole.
     fn whole(&self, start: &Start, status: ExitStatus) -> Result<Finished> {
         let (words, log) = (start.words(), start.log());
@@ -2162,6 +2250,8 @@ impl Tester<'_> {
         if !failed.is_empty() {
             return Err(format!("these checks failed: {}", failed.join(", ")));
         }
+        // With every QEMU: what the package's machine lacks is the same under each (TASKS item 430).
+        let empty = empty_checks::judge(&log, &self.has(&chosen))?;
         self.note_unmeasured(&log)?;
         if chosen.version == TESTED {
             let done = Completed {
@@ -2185,9 +2275,10 @@ impl Tester<'_> {
         right_time(&log, start.since, turns::now())?;
         let after = read_file(&self.folder.join(RUN_FOLDER).join("test-disk.img"))?;
         disk::check_writes(disk::Variant::Marked, &after, true)?;
-        tells(&words, &log, chosen.accel, alpha::WORKED)?;
+        tells(&words, &log, chosen.accel, alpha::WORKED, &empty)?;
         Ok(Finished {
             log,
+            empty,
             accel: chosen.accel,
             version: chosen.version,
         })
@@ -2295,13 +2386,20 @@ impl Tester<'_> {
             println!("{}", timer_said(&log));
             ended_as_its_result(status, &log)?;
             has_no_stop(&log)?;
-            let accel = chosen(&words)
-                .ok_or("the start file did not say which processor it took")?
-                .accel;
+            let chosen =
+                chosen(&words).ok_or("the start file did not say which processor it took")?;
+            let accel = chosen.accel;
             let failed = failed_beyond(&log, accel)?;
             if !failed.is_empty() {
                 return Err(format!("these checks failed: {}", failed.join(", ")));
             }
+            let machine = Machine {
+                disk: false,
+                iommu: false,
+                second_processor: false,
+                ..self.has(&chosen)
+            };
+            let empty = empty_checks::judge(&log, &machine)?;
             self.note_unmeasured(&log)?;
             let parts = line(&log, RECORDED_PARTS).and_then(|l| l.strip_prefix(RECORDED_PARTS));
             if parts != Some(MISSING) {
@@ -2316,7 +2414,7 @@ impl Tester<'_> {
                 },
                 ..alpha::WORKED
             };
-            tells(&words, &log, accel, less)?;
+            tells(&words, &log, accel, less, &empty)?;
             let result = alpha::recorded(&log)?;
             if !result.ends_with(alpha_page::REPORT) {
                 return Err(format!("the result asks for no report: {result:?}"));
@@ -2466,7 +2564,7 @@ impl Tester<'_> {
         } else {
             Vec::new()
         };
-        let mut logs = Vec::new();
+        let mut starts = Vec::new();
         self.with_start_file(&changes, || {
             for which in ["first", "second"] {
                 println!(
@@ -2480,7 +2578,7 @@ impl Tester<'_> {
                     ));
                 }
                 println!("xtask: package-test: it took {took}");
-                logs.push(finished.log);
+                starts.push(finished);
                 // What the firmware wrote to its store, and every other file, before the copy is changed below.
                 self.leaves_no_host_path(&format!("the {which} start from the empty store"))?;
                 let copy = self.folder.join(RUN_FOLDER).join(FIRMWARE_VARIABLES);
@@ -2489,17 +2587,17 @@ impl Tester<'_> {
             }
             Ok(())
         })?;
-        let [one, two]: [String; 2] = logs
+        let [one, two]: [Finished; 2] = starts
             .try_into()
             .map_err(|_| "two starts from the store, and not their two records")?;
         behaves_alike(
-            ("the first start from the empty store", &one),
-            ("the second, from a fresh copy", &two),
+            ("the first start from the empty store", &one.log, &one.empty),
+            ("the second, from a fresh copy", &two.log, &two.empty),
         )?;
         if has_template {
             behaves_alike(
-                ("the start from QEMU's template", &first.log),
-                ("the start from the empty store", &one),
+                ("the start from QEMU's template", &first.log, &first.empty),
+                ("the start from the empty store", &one.log, &one.empty),
             )?;
         } else {
             println!(
@@ -4187,6 +4285,8 @@ struct Chosen {
 /// A start that finished.
 struct Finished {
     log: String,
+    /// The list that this very record was judged by ([`empty_checks::judge`]; TASKS item 430).
+    empty: Accepted,
     accel: Accel,
     version: String,
 }
@@ -4205,14 +4305,20 @@ fn chosen(words: &str) -> Option<Chosen> {
 }
 
 /// Fails unless the start file's `words` end with what the kernel said in `log`, whose result is the one of a machine
-/// with `accel` that is `found` so.
-fn tells(words: &str, log: &str, accel: Accel, found: Found) -> Result {
-    let (result, expected) = (alpha::recorded(log)?, alpha::result(log, accel, found)?);
+/// with `accel` that is `found` so, and on which the checks of `empty` had nothing to test. `empty` is the same start's:
+/// a check that the machine's list does not name was refused before there was one. The start file repeats the record's
+/// reasons as they stand there, so those are held against the list's first (TASKS item 430).
+fn tells(words: &str, log: &str, accel: Accel, found: Found, empty: &Accepted) -> Result {
+    let (result, expected) = (
+        alpha::recorded(log)?,
+        alpha::result(log, accel, found, empty)?,
+    );
     if result != expected {
         return Err(format!(
             "the kernel's result is {result:?}, and not {expected:?}"
         ));
     }
+    empty.has_the_reasons_of(log)?;
     let told = told(log)?;
     if !words.contains(&told) {
         return Err(format!("the start file did not say {told:?}"));
@@ -4350,8 +4456,9 @@ fn without_a_window(result: &str) -> String {
 }
 
 /// What the start file must say at the end of a start whose record is `log`: the kernel's own result, the checks that
-/// failed, the parts that did not work, and the checks not measured and not checked. A late timer is no fault by itself,
-/// and so it must be told of where the result is a good one, and must not be under any other.
+/// failed, those that had nothing to test, each with its reason (TASKS item 430), the parts that did not work, and the
+/// checks not measured and not checked. A late timer is no fault by itself, and so it must be told of where the result is
+/// a good one, and must not be under any other.
 fn told(log: &str) -> Result<String> {
     let result = alpha::recorded(log)?;
     let shown = without_a_window(result);
@@ -4359,6 +4466,12 @@ fn told(log: &str) -> Result<String> {
     let verdict = line(log, BOOT_VERDICT).ok_or("the log has no verdict")?;
     if let Some((_, names)) = verdict.split_once("; failed: ") {
         told += &format!("  FAILED: {names}\n");
+    }
+    for row in log
+        .lines()
+        .filter_map(|line| line.strip_prefix(RECORDED_EMPTY))
+    {
+        told += &format!("  Nothing to test: {row}\n");
     }
     if let Some(parts) = line(log, RECORDED_PARTS).and_then(|l| l.strip_prefix(RECORDED_PARTS)) {
         told += &format!("  Did not work, or was not tested: {parts}\n");
@@ -4506,7 +4619,7 @@ mod paths;
 #[cfg(test)]
 mod tests {
     use framekernel::alpha_page::Picture;
-    use framekernel::bootproof::{Proof, Tally};
+    use framekernel::bootproof::{Answer, Proof, Tally, Why};
     use framekernel::preemption_window::{
         Holders, HoldersLine, Part, Seen, Shares, ThrownAway, WindowLine,
     };
@@ -4850,6 +4963,22 @@ mod tests {
         assert_eq!(crate::package::texts().timer_wrong, crate::TIMER_WRONG);
     }
 
+    /// The marker of a start without a program is the kernel's own line, whole (TASKS item 430). The test of the
+    /// package's start asks for the constant alone, so without this one only a real start would show other words.
+    #[test]
+    fn the_line_of_a_start_without_a_program_is_the_kernel_s() {
+        let proof = include_str!("../../../framekernel/src/ipc_proof/sealed_image.rs");
+        let line = first_program::NO_IMAGE;
+        assert_eq!(proof.matches(&format!("\"{line}\"")).count(), 1);
+        // And what it gives as the reason are the words of the kernel's table.
+        let row = bootproof::CAN_BE_EMPTY
+            .iter()
+            .find(|row| row.proof == Proof::SealedImage)
+            .expect("its row");
+        let why = row.words(Why::DidNotWork).expect("its words");
+        assert!(line.contains(&format!(": {why}, so ")), "{line}");
+    }
+
     /// The words [`chosen`] reads are the start file's.
     #[test]
     fn the_start_file_says_what_is_read() {
@@ -4872,6 +5001,7 @@ mod tests {
             too_little_free: "f".into(),
             unmeasured: "u".into(),
             unmeasured_text: vec!["w".into()],
+            empty: "n".into(),
             unchecked: "c".into(),
             keys_came: "k".into(),
             again: "g".into(),
@@ -5248,14 +5378,14 @@ mod tests {
                 "{words}"
             );
             assert!(!words.contains(alpha_page::AGAIN), "{words}");
-            assert_eq!(tells(&words, &log, Accel::Tcg, alpha::WORKED), Ok(()));
+            assert_eq!(tells_whole(&words, &log), Ok(()));
             // The controls: the kernel's own ending is not what such a start says, nor is it without the rows; and the
             // row on the fault is heard by itself.
             for wrong in [
                 words.replace(alpha_page::REPORT, alpha_page::AGAIN),
                 words.replace(rows, ""),
             ] {
-                let refused = tells(&wrong, &log, Accel::Tcg, alpha::WORKED).unwrap_err();
+                let refused = tells_whole(&wrong, &log).unwrap_err();
                 assert!(refused.contains("did not say"), "{refused}");
             }
             let alone = "    That is a fault. Please keep intuence-log.txt and report it.";
@@ -5858,18 +5988,20 @@ mod tests {
             "{BOOT_VERDICT}degraded: {} of {total} proofs passed; failed: speculation controls\n",
             total - 1
         );
-        let result = alpha::result(&log, Accel::Tcg, no_disk).unwrap();
+        let none = empty_checks::none_empty();
+        let result = alpha::result(&log, Accel::Tcg, no_disk, &none).unwrap();
         assert!(result.ends_with(alpha_page::REPORT), "{result}");
         log += &format!("{}{result}\n{RECORDED_PARTS}disk\n", alpha_page::RECORDED);
         let words = told(&log).unwrap();
-        assert_eq!(tells(&words, &log, Accel::Tcg, no_disk), Ok(()));
+        let tells = |words: &str| tells(words, &log, Accel::Tcg, no_disk, &none);
+        assert_eq!(tells(&words), Ok(()));
         for (before, after) in [
             ("Is it busy?\n", ""),
             ("", "\n  That is no fault.\n"),
             ("", "\nNormal."),
         ] {
             let more = format!("{before}{words}{after}");
-            assert!(tells(&more, &log, Accel::Tcg, no_disk).is_err(), "{more}");
+            assert!(tells(&more).is_err(), "{more}");
         }
         assert_eq!(calming("Its default is usable.\nIts business"), [""; 0]);
     }
@@ -5890,12 +6022,316 @@ mod tests {
 
     /// A record of the whole machine under the software processor whose kernel came to `tally`: a line before it, the
     /// kernel's verdict as the kernel's own writer makes it (`Tally::write_verdict`), and the alpha's lines that the
-    /// kernel writes beside it ([`alpha::record`]).
+    /// kernel writes beside it ([`alpha::record`]). That writer goes by its own build's list, and this build's has IBPB
+    /// alone, so "degraded" goes where the alpha's list would not have it (TASKS item 430).
     fn record_from(tally: Tally) -> String {
         let mut log = String::from("intuence-kernel: before it\n");
         tally.write_verdict(&mut log).unwrap();
-        let record = alpha::record(&log, Accel::Tcg, alpha::WORKED).unwrap();
+        if !tally.is_degraded(EXPECTED_EMPTY_IN_THE_ALPHA) {
+            log = log.replace(DEGRADED, "");
+        }
+        let empty = empty_checks::of_tally(tally);
+        let record = alpha::record(&log, Accel::Tcg, alpha::WORKED, &empty).unwrap();
         log + &record
+    }
+
+    /// [`tells`] for a start of the whole machine under the software processor in which no check had nothing to test.
+    fn tells_whole(words: &str, log: &str) -> Result {
+        let none = empty_checks::none_empty();
+        tells(words, log, Accel::Tcg, alpha::WORKED, &none)
+    }
+
+    /// [`super::alike`] of two records, a name beside each, by the list that the record names itself: whether a record is
+    /// held against its machine's has a test of its own ([`no_start_is_compared_without_the_list_it_was_judged_by`]).
+    fn alike(a: (&str, &str), b: (&str, &str)) -> Result<Vec<String>> {
+        let own = [a.1, b.1].map(empty_checks::of_record);
+        super::alike((a.0, a.1, &own[0]), (b.0, b.1, &own[1]))
+    }
+
+    /// [`super::behaves_alike`] in the same way.
+    fn behaves_alike(a: (&str, &str), b: (&str, &str)) -> Result {
+        let own = [a.1, b.1].map(empty_checks::of_record);
+        super::behaves_alike((a.0, a.1, &own[0]), (b.0, b.1, &own[1]))
+    }
+
+    /// The tally of a start of the package's: the checks in `failed` failed, and those of the machine's list had nothing
+    /// to test (TASKS item 430).
+    fn of_the_package(failed: &[Proof]) -> Tally {
+        let mut tally = Tally::new();
+        for &proof in Proof::ALL {
+            let row = EXPECTED_EMPTY_IN_THE_ALPHA
+                .iter()
+                .find(|row| row.proof == proof);
+            match row {
+                Some(row) => tally.record(proof, Answer::NothingToTest(row.why)),
+                None => tally.record(proof, !failed.contains(&proof)),
+            }
+        }
+        tally
+    }
+
+    /// TASKS item 430: the start file names each check with nothing to test on a row of its own, with its reason, behind
+    /// the failed ones. The result calls them expected and is a good one, so nothing that stands there is heard. A row
+    /// left out and one with another reason are refused. The words cannot show a check that this machine should have had
+    /// something to test for: over the same record, the machine's own list refuses that ([`empty_checks::check`]), which
+    /// each start is asked before its words are.
+    #[test]
+    fn a_check_with_nothing_to_test_is_told_of_with_its_reason() {
+        let tally = of_the_package(&[Proof::SpeculationControls]);
+        let (log, empty) = (record_from(tally), empty_checks::of_tally(tally));
+        let result = alpha::recorded(&log).unwrap();
+        assert!(
+            result.ends_with(" 1 FAILED and 5 had nothing to test, as expected here."),
+            "{result}"
+        );
+        assert!(alpha_page::is_good(result));
+        let words = told(&log).unwrap();
+        let rows = "  FAILED: speculation controls\n  Nothing to test: sealed image (not in this package yet)\n  Nothing to test: IBPB at each change of process (no such guard here)\n  Nothing to test: i8042 (not in this package yet)\n  Nothing to test: keyboard (not in this package yet)\n  Nothing to test: program from its file (not in this package yet)\nThe full record is in ";
+        assert!(words.ends_with(rows), "{words}");
+        let tells =
+            |words: &str, empty: &Accepted| tells(words, &log, Accel::Tcg, alpha::WORKED, empty);
+        assert_eq!(tells(&words, &empty), Ok(()));
+        for wrong in [
+            words.replace(
+                "  Nothing to test: keyboard (not in this package yet)\n",
+                "",
+            ),
+            words.replace("keyboard (not in", "keyboard (no longer in"),
+        ] {
+            let refused = tells(&wrong, &empty).unwrap_err();
+            assert!(refused.contains("did not say"), "{refused}");
+        }
+        // The package's own machine is the one that this record is of. One with a program has one name less on its list, and
+        // the one of `boot-test` has IBPB alone.
+        let whole = format!("{}\n{log}", empty_checks::LACKS);
+        assert_eq!(empty_checks::check(&whole, &Machine::PACKAGE), Ok(empty));
+        for (machine, beyond) in [
+            (Machine::ALPHA, "sealed image"),
+            (
+                Machine::WHOLE,
+                "sealed image, i8042, keyboard, program from its file",
+            ),
+        ] {
+            let refused = empty_checks::check(&whole, &machine).unwrap_err();
+            let said = format!("too many: {beyond}; missing: none; ");
+            assert!(refused.contains(&said), "{refused}");
+        }
+
+        // One more, which the alpha's list does not have: the result asks for a report, marks the five, and no longer
+        // calls the failure expected. Its reason is the record's one for any such check, and no word of it is a calming
+        // one.
+        let mut more = tally;
+        more.record(Proof::Iommu, Answer::NothingToTest(Why::Missing));
+        let (log, empty) = (record_from(more), empty_checks::of_tally(more));
+        let result = alpha::recorded(&log).unwrap();
+        assert!(
+            result.ends_with(
+                " 1 FAILED, 6 had nothing to test (5 of them expected here). Please report it."
+            ),
+            "{result}"
+        );
+        let words = told(&log).unwrap();
+        let row = format!(
+            "  Nothing to test: {} (something it needs is missing)\n",
+            Proof::Iommu.name()
+        );
+        assert!(words.contains(&row), "{words}");
+        assert_eq!(heard(&words, result), [""; 0]);
+        let judged = super::tells(&words, &log, Accel::Tcg, alpha::WORKED, &empty);
+        assert_eq!(judged, Ok(()));
+    }
+
+    /// TASKS item 430: a record that is wrong in one reason alone. Its result is the right one, and the start file repeats
+    /// the wrong reason, so its words are those of the record. Only the list's reason, held against the record's, finds
+    /// it.
+    #[test]
+    fn a_wrong_reason_in_the_record_is_refused_though_the_start_file_repeats_it() {
+        let tally = of_the_package(&[Proof::SpeculationControls]);
+        let (log, empty) = (record_from(tally), empty_checks::of_tally(tally));
+        let wrong = log.replace(
+            "keyboard (not in this package yet)",
+            "keyboard (something it needs did not work)",
+        );
+        assert_ne!(wrong, log);
+        assert_eq!(alpha::recorded(&wrong), alpha::recorded(&log));
+        assert_eq!(empty.is_of(&wrong), Ok(()));
+        let words = told(&wrong).unwrap();
+        let row = "  Nothing to test: keyboard (something it needs did not work)\n";
+        assert!(words.contains(row), "{words}");
+        assert_eq!(
+            tells(&words, &wrong, Accel::Tcg, alpha::WORKED, &empty),
+            Err("the record's reason for keyboard is not the one of this machine's list (TASKS item 430): did not work, and not missing".into())
+        );
+        let words = told(&log).unwrap();
+        assert_eq!(
+            tells(&words, &log, Accel::Tcg, alpha::WORKED, &empty),
+            Ok(())
+        );
+    }
+
+    /// TASKS item 430: what [`came_to`] reads of the checks with nothing to test, and what it refuses: a record without
+    /// one of the rows, with one twice, with a reason that the check's row cannot have or with a check that never has
+    /// nothing to test, and a result that counts them otherwise. Two starts that differ in one are not alike.
+    #[test]
+    fn the_checks_with_nothing_to_test_are_read_from_the_record() {
+        let record = record_from(of_the_package(&[Proof::SpeculationControls]));
+        let came = came_to(&record).expect(&record);
+        let expected: BTreeMap<_, _> = EXPECTED_EMPTY_IN_THE_ALPHA
+            .iter()
+            .map(|row| (row.proof.name(), row.words))
+            .collect();
+        assert_eq!(came.empty, expected, "{record}");
+        assert_eq!(came.failed, BTreeSet::from(["speculation controls"]));
+        let line = format!("{RECORDED_EMPTY}keyboard (not in this package yet)\n");
+        assert_eq!(record.matches(&line).count(), 1, "{record}");
+        for (what, broken) in [
+            ("no row", record.replace(&line, "")),
+            ("one row twice", record.replace(&line, &line.repeat(2))),
+            (
+                "a reason of no row's",
+                record.replace(&line, &line.replace("not in this", "not on this")),
+            ),
+            (
+                "a check that always has something to test",
+                record.replace(
+                    &line,
+                    &line.replace("keyboard", Proof::FrameAllocator.name()),
+                ),
+            ),
+            (
+                "another count",
+                record.replace(" 5 had nothing to test", " 4 had nothing to test"),
+            ),
+        ] {
+            assert_ne!(broken, record, "{what}");
+            assert!(came_to(&broken).is_err(), "{what}: {broken}");
+        }
+        // Where nothing but IBPB is empty, no verdict is a degraded one. For another check it is.
+        let mut clean = tally_where(&[], &[]);
+        clean.record(Proof::Ibpb, Answer::NothingToTest(Why::Missing));
+        let guard = record_from(clean);
+        assert!(!guard.contains(DEGRADED), "{guard}");
+        assert!(came_to(&guard).is_ok(), "{guard}");
+        let mut unexpected = clean;
+        unexpected.record(Proof::Iommu, Answer::NothingToTest(Why::Missing));
+        let other = record_from(unexpected);
+        assert!(
+            other.contains(DEGRADED) && came_to(&other).is_ok(),
+            "{other}"
+        );
+        assert!(came_to(&other.replace(DEGRADED, "")).is_err());
+        // The right result and a clean verdict, where a row of the alpha's own list has another reason than the list's.
+        // One that the kernel can write asks for a degraded verdict, and one that it can't is no reason at all.
+        let five = record_from(of_the_package(&[]));
+        assert!(!five.contains(DEGRADED), "{five}");
+        assert!(came_to(&five).is_ok(), "{five}");
+        for (check, listed) in [
+            (Proof::Ibpb, "no such guard here"),
+            (Proof::Keyboard, "not in this package yet"),
+        ] {
+            let row = |words: &str| format!("{RECORDED_EMPTY}{} ({words})\n", check.name());
+            for (words, refuses) in [
+                ("something it needs did not work", "does not add up"),
+                (
+                    "something it needs is missing",
+                    "no such check with this reason",
+                ),
+            ] {
+                let turned = five.replace(&row(listed), &row(words));
+                assert_ne!(turned, five, "{check:?}");
+                let refused = came_to(&turned).unwrap_err();
+                assert!(refused.contains(refuses), "{check:?}, {words}: {refused}");
+            }
+        }
+
+        // Two starts are alike only where the same checks had nothing to test. One not measured in the other is no
+        // exception.
+        assert_eq!(alike(("a", &guard), ("b", &guard)), Ok(vec![]));
+        let passed = record_from(tally_where(&[], &[]));
+        for (one, two) in [(&guard, &passed), (&passed, &guard), (&guard, &other)] {
+            let differs = alike(("a", one), ("b", two)).unwrap_err();
+            assert!(differs.contains(" had nothing to test for "), "{differs}");
+        }
+    }
+
+    /// TASKS item 430: every check that can have nothing to test, with each reason that the kernel's own table has for it,
+    /// goes through the kernel's writer and both readers here. Only the alpha's own list's reasons leave the verdict
+    /// clean, and a verdict that begins otherwise is refused with each of them.
+    #[test]
+    fn each_reason_is_read_back_as_the_kernel_writes_it() {
+        let mut told = [0; 3];
+        for row in bootproof::CAN_BE_EMPTY {
+            for why in [Why::Missing, Why::DidNotWork] {
+                if row.words(why).is_none() {
+                    continue;
+                }
+                let listed = EXPECTED_EMPTY_IN_THE_ALPHA
+                    .iter()
+                    .find(|one| one.proof == row.proof && one.why == why);
+                let (kind, words) = match (listed, why) {
+                    (Some(one), _) => (0, one.words),
+                    (None, Why::Missing) => (1, "something it needs is missing"),
+                    (None, Why::DidNotWork) => (2, "something it needs did not work"),
+                };
+                let mut tally = tally_where(&[], &[]);
+                tally.record(row.proof, Answer::NothingToTest(why));
+                let record = record_from(tally);
+                let came = came_to(&record).expect(&record);
+                let read = BTreeMap::from([(row.proof.name(), words)]);
+                assert_eq!(came.empty, read, "{record}");
+                let read = empty_checks::recorded_why(&record, row.proof);
+                assert_eq!(read, Ok(why), "{record}");
+                assert_eq!(record.contains(DEGRADED), listed.is_none(), "{record}");
+                let turned = if listed.is_some() {
+                    record.replacen("boot verdict: ", "boot verdict: degraded: ", 1)
+                } else {
+                    record.replace(DEGRADED, "")
+                };
+                assert_ne!(turned, record);
+                let refused = came_to(&turned).unwrap_err();
+                assert!(refused.contains("does not add up"), "{refused}");
+                told[kind] += 1;
+            }
+        }
+        assert_eq!(told[0], EXPECTED_EMPTY_IN_THE_ALPHA.len());
+        assert!(told.iter().all(|&count| count > 1), "{told:?}");
+    }
+
+    /// TASKS item 430, the Founder session's condition of 2026-12-30: no start of the package's is compared with another
+    /// unless its record was judged by its machine's list. In both starts here the IOMMU's check had nothing to test,
+    /// though the package's machine has an IOMMU. The two are the same, so the comparison alone would call them alike.
+    #[test]
+    fn no_start_is_compared_without_the_list_it_was_judged_by() {
+        let listed = record_from(of_the_package(&[]));
+        let judged = |log: &str| {
+            empty_checks::check(
+                &format!("{}\n{log}", empty_checks::LACKS),
+                &Machine::PACKAGE,
+            )
+        };
+        let package = judged(&listed).expect(&listed);
+        let start = ("a start", listed.as_str(), &package);
+        assert_eq!(super::alike(start, start), Ok(vec![]));
+
+        let mut more = of_the_package(&[]);
+        more.record(Proof::Iommu, Answer::NothingToTest(Why::Missing));
+        let record = record_from(more);
+        // The judge refuses each of the two, so the package's list can stand beside them only by a mistake.
+        assert!(judged(&record).is_err(), "{record}");
+        assert_eq!(alike(("a", &record), ("b", &record)), Ok(vec![]));
+        let own = empty_checks::of_tally(more);
+        for (a, b, refuses) in [
+            (&package, &package, "a"),
+            (&package, &own, "a"),
+            (&own, &package, "b"),
+        ] {
+            let refused = super::alike(("a", &record, a), ("b", &record, b)).unwrap_err();
+            let words =
+                format!("{refuses}: this record was not judged by the list that stands beside it");
+            assert!(refused.starts_with(&words), "{refused}");
+            let name = format!("{:?}", Proof::Iommu.name());
+            assert_eq!(refused.matches(&name).count(), 1, "{refused}");
+        }
     }
 
     /// TASKS item 389, as the Founder session narrowed it (owner item 441): a check not measured in one start and passed
@@ -6014,6 +6450,23 @@ mod tests {
                 assert_eq!((came.total, came.not_run), (total, 0), "{record}");
             }
         }
+        // Each that can have nothing to test, for each reason it can have, with a line of its own (TASKS item 430).
+        for row in bootproof::CAN_BE_EMPTY {
+            for why in [Why::Missing, Why::DidNotWork] {
+                if row.words(why).is_none() {
+                    continue;
+                }
+                let mut tally = tally_where(&[], &[]);
+                tally.record(row.proof, Answer::NothingToTest(why));
+                let record = record_from(tally);
+                let came = came_to(&record).expect(&record);
+                assert!(
+                    came.empty.keys().eq([&row.proof.name()]) && came.failed.is_empty(),
+                    "{record}"
+                );
+                assert_eq!((came.total, came.not_run), (total, 0), "{record}");
+            }
+        }
         // The two that can be not checked, alone and both, each with a line of its own (TASKS item 429). A record that
         // lacks one of the lines, has it twice, gives another reason or counts otherwise is refused.
         let two = [Proof::Keyboard, Proof::NetworkCard];
@@ -6045,9 +6498,10 @@ mod tests {
     /// expected there, with `verdict`, and its log: as `tells` reads them.
     fn whole_machine(verdict: &str, unmeasured: Option<&str>) -> (String, String, String) {
         let mut log = format!("{BOOT_VERDICT}{verdict}\n");
-        let result = alpha::result(&log, Accel::Tcg, alpha::WORKED).unwrap();
+        let none = empty_checks::none_empty();
+        let result = alpha::result(&log, Accel::Tcg, alpha::WORKED, &none).unwrap();
         // The record as the kernel writes it, with a row for each failure (TASKS item 264).
-        log += &alpha::record(&log, Accel::Tcg, alpha::WORKED).unwrap();
+        log += &alpha::record(&log, Accel::Tcg, alpha::WORKED, &none).unwrap();
         let unmeasured_line = unmeasured.map(|names| format!("{RECORDED_UNMEASURED}{names}\n"));
         assert_eq!(
             unmeasured_line.is_some_and(|line| log.contains(&line)),
@@ -6087,9 +6541,10 @@ mod tests {
             words.contains("\n  FAILED: speculation controls, CPU accounting\n"),
             "{words}"
         );
-        assert_eq!(tells(&words, &log, Accel::Tcg, alpha::WORKED), Ok(()));
+        assert_eq!(tells_whole(&words, &log), Ok(()));
         assert_eq!(heard(&words, &result), [""; 0]);
         let markers = crate::boot_failures();
+        let none = empty_checks::none_empty();
         for &proof in Proof::ALL {
             for accel in [Accel::Tcg, Accel::Kvm] {
                 let one = format!(
@@ -6097,7 +6552,7 @@ mod tests {
                     total - 1,
                     proof.name()
                 );
-                let record = alpha::record(&one, accel, alpha::WORKED).unwrap();
+                let record = alpha::record(&one, accel, alpha::WORKED, &none).unwrap();
                 let row = record
                     .lines()
                     .find(|line| line.starts_with(alpha_page::RECORDED_FAILED))
@@ -6148,7 +6603,7 @@ mod tests {
             // The words hold "expected", and only in the mark.
             assert_eq!(calming(&words), [format!("  {result}").as_str()], "{words}");
             assert_eq!(heard(&words, &result), [""; 0], "{words}");
-            assert_eq!(tells(&words, &log, Accel::Tcg, alpha::WORKED), Ok(()));
+            assert_eq!(tells_whole(&words, &log), Ok(()));
         }
     }
 
@@ -6162,7 +6617,7 @@ mod tests {
             total - 2
         );
         let (words, log, _) = whole_machine(&verdict, Some("CPU accounting"));
-        assert_eq!(tells(&words, &log, Accel::Tcg, alpha::WORKED), Ok(()));
+        assert_eq!(tells_whole(&words, &log), Ok(()));
         for (before, after) in [
             ("Is it busy?\n", ""),
             ("", "\n  That is no fault.\n"),
@@ -6172,7 +6627,7 @@ mod tests {
             ("", "\n  1 FAILED (2 expected here)\n"),
         ] {
             let more = format!("{before}{words}{after}");
-            let refused = tells(&more, &log, Accel::Tcg, alpha::WORKED).unwrap_err();
+            let refused = tells_whole(&more, &log).unwrap_err();
             assert!(refused.contains("and beside it stands"), "{refused}");
         }
         // On the result's own line, a bracket in another form is no mark: "expected" is heard in it.
@@ -6223,19 +6678,27 @@ mod tests {
     #[test]
     fn the_start_files_know_the_good_results() {
         let total = Proof::ALL.len();
+        let none = empty_checks::none_empty();
+        let result = |log: &str| alpha::result(log, Accel::Tcg, alpha::WORKED, &none);
         let log = |passed, failed| {
             let verdict = format!("{BOOT_VERDICT}degraded: {passed} of {total} proofs passed");
-            alpha::result(&(verdict + failed + "\n"), Accel::Tcg, alpha::WORKED).unwrap()
+            result(&(verdict + failed + "\n")).unwrap()
         };
         let texts = package::texts();
         let all = format!("{BOOT_VERDICT}{total} of {total} proofs passed\n");
-        let all = alpha::result(&all, Accel::Tcg, alpha::WORKED);
-        assert_eq!(all, Ok(texts.passed));
+        assert_eq!(result(&all), Ok(texts.passed));
         let one = log(total - 1, "; failed: speculation controls");
         assert!(one.ends_with(&texts.expected), "{one}");
         assert!(alpha_page::is_good(&one));
         let other = log(total - 1, "; failed: rasterizer");
         assert!(!alpha_page::is_good(&other), "{other}");
+        // The package's own result, in which checks had nothing to test, ends as the other good one does (TASKS item
+        // 430), and so does one in which nothing failed beside them.
+        for failed in [&[Proof::SpeculationControls][..], &[]] {
+            let record = record_from(of_the_package(failed));
+            let result = alpha::recorded(&record).unwrap();
+            assert!(result.ends_with(&texts.expected), "{result}");
+        }
     }
 
     /// Both start files can be made to start a machine that lacks three parts, and nothing else of them changes.
@@ -6260,6 +6723,7 @@ mod tests {
             too_little_free: framekernel::bootproof::TOO_LITTLE_FREE.into(),
             unmeasured: "u".into(),
             unmeasured_text: vec!["w".into()],
+            empty: "n".into(),
             unchecked: "c".into(),
             keys_came: "k".into(),
             again: "g".into(),

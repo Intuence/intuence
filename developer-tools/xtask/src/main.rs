@@ -27,6 +27,7 @@ mod disk;
 mod doctests;
 mod documents;
 mod early_stop;
+mod empty_checks;
 mod emulator;
 mod evidence;
 mod expected_warning;
@@ -2063,7 +2064,9 @@ fn no_generator_markers(scenario: &mut Scenario, machine: &Machine, settings: &S
         "; no random value for a transaction ID or port; consistent false: virtio-net failed"
             .into(),
         "intuence-kernel: boot verdict: degraded: ".into(),
-        "; 11 did not run; failed: ".into(),
+        // Between the two stand the checks with nothing to test, which are judged by name ([`check_empty`]).
+        "; 11 did not run; nothing to test: ".into(),
+        "; failed: ".into(),
         "random-number generator (no randomness)".into(),
         HALT_LINE.into(),
     ]);
@@ -4162,6 +4165,60 @@ fn every_proof_checked(serial: &str) -> Result {
         Some(line) => Err(not_checked(line)),
         None => Ok(()),
     }
+}
+
+/// What the machine of `settings` has of the parts without which a check has nothing to test (ADR-0013 Amendment 6, N2;
+/// TASKS item 430). What a scenario takes away on top of its settings, [`machine_of`] knows.
+fn parts_of(settings: &Settings) -> empty_checks::Machine {
+    // The kernel refuses its tables there, and the program that the loader handed over with them.
+    let read = settings.shape != Shape::KernelRefused;
+    empty_checks::Machine {
+        second_processor: machine(settings).cpus() > 1,
+        i8042: !settings.machine_lacks("i8042"),
+        pit: !settings.machine_lacks("pit"),
+        network_card: settings.network_card == NetworkCard::Virtio,
+        program: read,
+        // The alpha's kernel is the package's, and carries none until TASKS item 275.
+        loader_service: !settings.package,
+        randomness: !(settings.cpu_lacks("rdrand") && settings.cpu_lacks("rdseed")),
+        tables: read,
+        guard: empty_checks::guard(settings.accel, &settings.cpu, true),
+        ..empty_checks::Machine::WHOLE
+    }
+}
+
+/// The kernel's line on the first frame where it has no screen to lend. A scenario that asks for it has a machine
+/// without one ([`machine_of`]).
+const NO_SCREEN: &str = "intuence-kernel: first frame: not supported: the console has no screen; there is nothing to prove";
+
+/// The machine of `scenario` under `settings` ([`parts_of`]), without what the scenario itself takes away: the program,
+/// where the loader reads none, the medium has none or the kernel does not keep it, and the screen. No setting says any of
+/// that, but the scenario's markers do: each such scenario asks for the kernel's line on it, and fails without the line.
+fn machine_of(scenario: &Scenario, settings: &Settings) -> empty_checks::Machine {
+    let asks = |words: &str| scenario.markers.iter().any(|marker| marker.contains(words));
+    let parts = parts_of(settings);
+    empty_checks::Machine {
+        program: parts.program
+            && !asks(first_program::NONE_LISTED)
+            && !asks(first_program::NOT_THERE)
+            && !asks(first_program::NOT_KEPT),
+        screen: parts.screen && !asks(NO_SCREEN),
+        ..parts
+    }
+}
+
+/// Holds the checks that the verdict in `serial` names as having had nothing to test to the machine that `scenario`
+/// started (TASKS item 430): exactly those of its list, no more and no fewer. [`run_scenario_reading`] asks it of every
+/// start, whatever check of its own the start has.
+///
+/// A start that ends before the verdict's line is whole has no such list. Nor has one that is read from the screen alone
+/// ([`Capture::Screen`]), whose `serial` is empty.
+fn check_empty(serial: &str, scenario: &Scenario, settings: &Settings) -> Result {
+    let whole = |line: &str| line.starts_with(BOOT_VERDICT) && line.ends_with('\n');
+    if serial.split_inclusive('\n').any(whole) {
+        empty_checks::judge(serial, &machine_of(scenario, settings))?;
+    }
+    Ok(())
 }
 
 /// [`check_kernel_log`] but for what the loader and the kernel say of the first program, for a
@@ -7616,7 +7673,7 @@ fn console_scenarios() -> Vec<Scenario> {
                 &format!("intuence-kernel: console: {NO_SPCR}"),
                 // TASKS item 239: nothing to lend, and said so, with no proof claimed.
                 "intuence-kernel: display: not supported: the console has no screen; it is lent to nobody, and there is nothing to prove",
-                "intuence-kernel: first frame: not supported: the console has no screen; there is nothing to prove",
+                NO_SCREEN,
             ]),
             Some(|_| Ok(vec!["-vga".into(), "none".into()])),
             None,
@@ -11097,7 +11154,8 @@ fn run_scenario_reading(
             scenario
                 .check
                 .map_or(Ok(()), |check| check(&done, settings))
-        });
+        })
+        .and_then(|()| check_empty(&done.serial, scenario, settings));
     // TASKS item 171: the NVMe test disk's bytes, and the controller's serial number, judged on
     // every boot whatever its markers said, so that a write outside the marked partition is named
     // beside a marker that failed (the review's R171-1).
@@ -11439,6 +11497,157 @@ mod disk_scenario_tests {
     }
 }
 
+/// What each start's machine has, by which the checks with nothing to test are judged (TASKS item 430).
+#[cfg(test)]
+mod machine_parts_tests {
+    use super::*;
+    use empty_checks::Machine as Parts;
+
+    const IBPB_ALONE: &str = "; nothing to test: IBPB at each change of process";
+    const AND_THE_IMAGE: &str = "; nothing to test: sealed image, IBPB at each change of process";
+
+    /// A start from a medium that has no program for this kernel, for the reason `why`.
+    fn without_the_program(settings: &Settings, why: &str) -> Scenario {
+        let mut scenario = boot_scenario(settings);
+        first_program::has_to_fail(&mut scenario, why, BOOT_VERDICT);
+        scenario
+    }
+
+    /// What each setting takes away from the machine, and nothing else.
+    #[test]
+    fn the_parts_of_a_machine_are_what_its_settings_say() {
+        let whole = Parts::WHOLE;
+        let with = |change: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::default();
+            change(&mut settings);
+            parts_of(&settings)
+        };
+        assert_eq!(with(&|_| {}), whole);
+        for (changed, wanted) in [
+            (
+                with(&|s| s.topology = Topology::Plain(1)),
+                Parts {
+                    second_processor: false,
+                    ..whole
+                },
+            ),
+            (with(&|s| s.topology = Topology::X2apic), whole),
+            (
+                with(&|s| s.machine = "pit=off,i8042=off".into()),
+                Parts {
+                    pit: false,
+                    i8042: false,
+                    ..whole
+                },
+            ),
+            (
+                with(&|s| s.network_card = NetworkCard::E1000),
+                Parts {
+                    network_card: false,
+                    ..whole
+                },
+            ),
+            (
+                with(&|s| s.network_card = NetworkCard::Absent),
+                Parts {
+                    network_card: false,
+                    ..whole
+                },
+            ),
+            (
+                with(&|s| s.cpu = "max,-rdrand,-rdseed".into()),
+                Parts {
+                    randomness: false,
+                    ..whole
+                },
+            ),
+            // One of the two instructions is enough.
+            (with(&|s| s.cpu = "max,-rdrand".into()), whole),
+            (with(&|s| s.cpu = "max,-rdseed".into()), whole),
+            (
+                with(&|s| s.shape = Shape::KernelRefused),
+                Parts {
+                    program: false,
+                    tables: false,
+                    ..whole
+                },
+            ),
+            // The kernel reads every other table there.
+            (with(&|s| s.shape = Shape::SpcrRefused), whole),
+        ] {
+            assert_eq!(changed, wanted);
+        }
+        let package = parts_of(&Settings::default().of_the_package());
+        assert_eq!(package, Parts::ALPHA);
+    }
+
+    /// What a scenario takes away that no setting says: the program and the screen.
+    #[test]
+    fn a_start_s_markers_say_what_else_its_machine_lacks() {
+        let settings = Settings::default();
+        let whole = Parts::WHOLE;
+        assert_eq!(machine_of(&boot_scenario(&settings), &settings), whole);
+        for why in [first_program::NOT_THERE, first_program::NOT_KEPT] {
+            let parts = machine_of(&without_the_program(&settings, why), &settings);
+            let wanted = Parts {
+                program: false,
+                ..whole
+            };
+            assert_eq!(parts, wanted, "{why}");
+        }
+        // The kernel's table of images is empty where the medium has no program.
+        let mut left_out = boot_scenario(&settings);
+        first_program::left_out(&mut left_out, &settings);
+        assert!(!machine_of(&left_out, &settings).program);
+        // One of the console's starts has no screen.
+        let dark: Vec<&str> = console_scenarios()
+            .iter()
+            .filter(|scenario| !machine_of(scenario, &settings).screen)
+            .map(|scenario| scenario.label)
+            .collect();
+        assert_eq!(dark, ["console: no display"]);
+        // The refused machine asks for the refused program's line, and its settings say no less.
+        let refused = Settings {
+            shape: Shape::KernelRefused,
+            memory: Memory::gib(64),
+            ..Settings::default()
+        };
+        assert_eq!(
+            machine_of(&boot_scenario(&refused), &refused),
+            parts_of(&refused)
+        );
+    }
+
+    /// A whole verdict is held to its own machine: one name more or one fewer fails, and what is right on one machine is
+    /// wrong on another.
+    #[test]
+    fn a_start_s_verdict_names_what_its_own_machine_lacks() {
+        let settings = Settings::default();
+        let plain = boot_scenario(&settings);
+        let bare = without_the_program(&settings, first_program::NOT_THERE);
+        let log = |names: &str| {
+            format!(
+                "{}\n{BOOT_VERDICT}87 of 89 proofs passed{names}; failed: speculation controls\n",
+                empty_checks::LACKS
+            )
+        };
+        for (scenario, right, wrong) in [
+            (&plain, IBPB_ALONE, ["", AND_THE_IMAGE]),
+            (&bare, AND_THE_IMAGE, ["", IBPB_ALONE]),
+        ] {
+            check_empty(&log(right), scenario, &settings).unwrap();
+            for names in wrong {
+                let e = check_empty(&log(names), scenario, &settings).unwrap_err();
+                assert!(e.contains("TASKS item 430"), "{e}");
+            }
+        }
+        // No verdict, or one that the end of the start cut short: there is nothing to judge.
+        for unjudged in ["", log("").trim_end()] {
+            check_empty(unjudged, &plain, &settings).unwrap();
+        }
+    }
+}
+
 #[cfg(test)]
 mod rented_scenario_tests {
     use super::*;
@@ -11547,6 +11756,10 @@ mod rented_scenario_tests {
         assert!(runs[2..].iter().all(|r| r.settings.iommu == Iommu::Amd));
     }
 
+    /// What the refused machine's verdict says of the checks that had nothing to test, with the words before and after
+    /// the list (TASKS item 430). A guess until its first real start: the names and their order follow the kernel's source.
+    const REFUSED_NOTHING_TO_TEST: &str = "; nothing to test: sealed image, thread migration: integrity, thread migration: delivery, load balancing, affinity, scheduling classes, IBPB at each change of process, keyboard; failed: ";
+
     /// The refused machine's verdict has to name each check that can't know whether its table is
     /// missing (TASKS item 430). `BEFORE` is a real line, from a boot of `main` before that item.
     /// The three names are put in here by hand: their places and their form are the kernel's table's,
@@ -11590,6 +11803,15 @@ mod rented_scenario_tests {
             let refusal = refused_verdict_fails_what_it_must(&with(&others)).unwrap_err();
             assert!(refusal.contains(&format!("[{left_out:?}]")), "{refusal}");
         }
+        // As the kernel writes it since TASKS item 430, with the checks that had nothing to test before the failed ones.
+        let listed = whole.replacen("; failed: ", REFUSED_NOTHING_TO_TEST, 1);
+        assert_ne!(listed, whole);
+        refused_verdict_fails_what_it_must(&listed).unwrap();
+        assert!(
+            verdict_failed_beyond(&listed, REFUSED_VERDICT_FAILED)
+                .unwrap()
+                .is_empty()
+        );
         // Another line that says such a name is no verdict.
         let elsewhere = format!("intuence-kernel: numa: NUMA affinities: numa failed\n{BEFORE}");
         assert!(refused_verdict_fails_what_it_must(&elsewhere).is_err());
@@ -11661,6 +11883,20 @@ mod rented_scenario_tests {
             first_after_markers: None,
         };
         check_refused_boot(&done(&record), &settings).unwrap();
+        // With the checks that had nothing to test, which are this machine's own (TASKS item 430).
+        let listed = record
+            .replacen("; failed: ", REFUSED_NOTHING_TO_TEST, 1)
+            .replacen(
+                BOOT_VERDICT,
+                &format!("{}\n{BOOT_VERDICT}", empty_checks::LACKS),
+                1,
+            );
+        assert_eq!(
+            verdict_so_far(&listed, &listed, &scenario.failures, &markers),
+            Some(Ok(()))
+        );
+        check_refused_boot(&done(&listed), &settings).unwrap();
+        check_empty(&listed, &scenario, &settings).unwrap();
         for proof in REFUSED_VERDICT_HAS_TO_FAIL {
             let without = record.replacen(&format!("{proof}, "), "", 1);
             assert_ne!(without, record, "{proof}");
@@ -12665,10 +12901,12 @@ mod pit_routed_tests {
         use super::{Accel, NOT_MEASURED, boot_failures, qemu_boot_failures, slow_host_shown};
         let wait = "intuence-kernel: wait queues: timed waits: ticks lost 7 and 2, boot flow away 0 per mille, run 8 of 8 (after a stalled run): wait timing not measured";
         let verdict = "intuence-kernel: boot verdict: degraded: 84 of 86 proofs passed; not measured: wait timing; failed: speculation controls";
+        // The same with the checks that had nothing to test (TASKS item 430).
+        let listed = "intuence-kernel: boot verdict: degraded: 83 of 86 proofs passed; not measured: wait timing; nothing to test: IBPB at each change of process; failed: speculation controls";
         let marker = "intuence-kernel: boot verdict: ";
         let failures = boot_failures();
         for accel in [Accel::Tcg, Accel::Kvm] {
-            for line in [wait, verdict] {
+            for line in [wait, verdict, listed] {
                 let text = format!("{line}\n{marker}\n");
                 let judged = verdict_so_far(&accel.judged(&text), &text, &failures, &[marker]);
                 assert!(
@@ -12807,10 +13045,12 @@ mod pit_routed_tests {
         let card = not_qemus_line(2, 2);
         assert!(card.ends_with(": virtio-net not checked"), "{card}");
         let verdict = "intuence-kernel: boot verdict: degraded: 85 of 86 proofs passed; not checked: network card";
+        // The same with the checks that had nothing to test (TASKS item 430).
+        let listed = "intuence-kernel: boot verdict: degraded: 84 of 86 proofs passed; not checked: network card; nothing to test: IBPB at each change of process";
         let marker = "intuence-kernel: boot verdict: ";
         let failures = boot_failures();
         for accel in [Accel::Tcg, Accel::Kvm] {
-            for line in [card.as_str(), verdict] {
+            for line in [card.as_str(), verdict, listed] {
                 let text = format!("{line}\n{marker}\n");
                 let judged = verdict_so_far(&accel.judged(&text), &text, &failures, &[marker]);
                 assert!(
@@ -12826,7 +13066,7 @@ mod pit_routed_tests {
             );
         }
         assert!(qemu_boot_failures().contains(&NOT_CHECKED));
-        for line in [card.as_str(), verdict] {
+        for line in [card.as_str(), verdict, listed] {
             let log = format!("before\n{line}\nafter\n");
             let e = every_proof_checked(&log).unwrap_err();
             assert!(e.contains("TASKS item 288") && e.contains(line), "{e}");
@@ -13264,6 +13504,10 @@ mod pit_routed_tests {
                 ),
                 format!(
                     "degraded: 83 of 86 proofs passed; not measured: wait timing; not checked: {name}; failed: speculation controls"
+                ),
+                // With the list of the checks that had nothing to test (TASKS item 430).
+                format!(
+                    "degraded: 86 of 89 proofs passed; not checked: {name}; nothing to test: IBPB at each change of process; failed: speculation controls"
                 ),
             ] {
                 assert_eq!(judged(&good), Ok(()), "{good}");

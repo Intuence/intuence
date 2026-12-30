@@ -5,8 +5,8 @@
 //! every other platform's AML to the user-mode ACPI service. So the proof first reads the DSDT's
 //! header, checked by `intuence-acpi-tables`, and runs only if its OEM ID and OEM table ID are
 //! QEMU's ([`QEMU_DSDT`]). On any other firmware it prints one line, with the IDs escaped
-//! ([`Escaped`]), runs no AML and passes, as ADR-0013 R6 counts a proof whose subject is absent
-//! (the coordinating session's ruling on the review of B3, B3-2).
+//! ([`Escaped`]), runs no AML and has nothing to test (the coordinating session's ruling on the
+//! review of B3, B3-2; ADR-0013 Amendment 6).
 //!
 //! On QEMU's tables, the DSDT, then every SSDT and PSDT the XSDT lists, in its order and each
 //! address once, are loaded into `intuence-aml` against [`BootHost`]: a host that refuses every

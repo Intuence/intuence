@@ -46,9 +46,9 @@
 //! - **Interrupts were on** at every comparison that a touch had made in this boot ([`sealed::masked`]).
 //! - **Costs,** as figures that judge nothing (CL66).
 //!
-//! A machine whose boot loader verified no program says so, and has nothing to prove. If the proof
-//! fails, nothing more is mapped executable from an image in that boot ([`cit::withhold`];
-//! ADR-0013 R2).
+//! A machine whose boot loader handed over no program, or whose kernel refused it, says so, and has
+//! nothing to prove. If the proof fails, nothing more is mapped executable from an image in that boot
+//! ([`cit::withhold`]; ADR-0013 R2).
 #![forbid(unsafe_code)]
 
 use alloc::vec::Vec;
@@ -994,7 +994,7 @@ pub(crate) fn prove_sealed_image(
     let Some(image) = cit::table().and_then(|table| table.sealed().next()) else {
         let _ = writeln!(
             com1,
-            "intuence-kernel: sealed image: the boot loader verified no program, so there is no image to map, and nothing to prove"
+            "intuence-kernel: sealed image: the boot loader handed over no program, or the kernel refused it, so there is no image to map, and nothing to prove"
         );
         return Answer::NothingToTest(Why::DidNotWork);
     };

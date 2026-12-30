@@ -884,6 +884,10 @@ if finished; then
     say "" "@NAME@ started, checked itself and finished. Its result:" "  $shown"
     failed=${verdict#*; failed: }
     [ -z "$result" ] || [ "$failed" = "$verdict" ] || say "  FAILED: $failed"
+    # The checks that had nothing to test, a row each with its reason (TASKS item 430).
+    each_before '@EMPTY@' | while IFS= read -r empty; do
+        say "  Nothing to test: $empty"
+    done
     parts=$(said_before '@PARTS@')
     [ -z "$parts" ] || say "  Did not work, or was not tested: $parts"
     # The checks that could not be measured, which are not counted as passed (TASKS item 278).
@@ -904,7 +908,7 @@ if finished; then
         *'@AGAIN@') say @AGAIN_SAY@ ;;
         esac
     done
-    # Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
+    # Two results are good, and only they give the status 0: every check passed, or whatever did not was expected here. Any
     # other gives 1, so one that asks for a report or for a new start, one that is not whole, none at all, and one that a
     # later system brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it
     # is said only under those two.

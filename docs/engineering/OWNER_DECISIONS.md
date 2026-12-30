@@ -5092,3 +5092,30 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions"), §4 and §5; items 440, 615, 630, 642 and 647. Your words are quoted. The points under them are the two sessions' reading of them, and you can narrow or widen it. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### The Sponsors page's new text (item 649): your answers, 2026-12-30
+
+| # | Question | Answer |
+|---|---|---|
+| 649, answered | Shall I draft a new text for your Sponsors page and show it to you first? | **"Yes, draft it"** |
+| 649, answered again with the whole text in front of you | Shall I put this text on your public Sponsors page? | **"Yes, publish it"** |
+
+- **What changed:** the introduction and the description of the goal. The Founder session published them and then read the public page without a sign-in. It has the approved text, word for word.
+- **What the text says:** what Alpha 1 does and what it can't do yet, that AI coding agents write almost all of the code and no person has reviewed it line by line, what comes next, what the support pays for and in which order, and that a sponsorship buys no feature, no date and no say in decisions.
+- **What didn't change:** the goal of 10 sponsors, the short line at the top and the free choice of the amount.
+- **It is looked at again** on the day Alpha 2 comes out.
+- **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §85; items 440, 466 and 615. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Signed commits wait until Alpha 2 is published (item 650): your answer, 2026-12-30
+
+| # | Question | Answer |
+|---|---|---|
+| 650, answered | Shall I guide you through […] now? | **"After Alpha 2"** |
+
+- **What the question concerned:** the further step of item 591, whose text is held back. One clause of the question is left out here for that reason.
+- **What it decides:** signed commits (TASKS item 410) wait with it until Alpha 2 is published. Nobody asks you before then, and nothing changes until then.
+- **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
+- **Checked against:** `CLAUDE.md` 7.13 §60; items 440, 591 and 608. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 410; the list of items without rows in `docs/requirements/README.md`.

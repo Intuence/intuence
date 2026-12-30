@@ -4489,6 +4489,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **No history is rewritten,** on `main` or on any pushed branch, to add signatures.
     - **Facts at `769b6ab7`:** `main` has 4,191 commits. 289 carry a signature, all made by GitHub, and there is no tag.
     - **Until the plan of TASKS item 410 is accepted,** nobody changes a Git setting for signing.
+    - *A dated note (2026-12-30):* planned, after Alpha 2, by the owner's word of 2026-12-30 (owner item 650). Until then nobody changes a Git setting for signing.
 411. **Whether the kernel's timing checks suit a host with 3 processors (low; CLAUDE.md §72; ADR-0013; TASKS items 278 and 394). Numbered by the coordinating session on 2026-12-22 at the Founder session's word (owner item 440); lane A, after Alpha 1, plan first.**
     - **This is TASKS item 394's first question, taken over whole,** with its findings. What item 394 built (owner item 576) is something else, and does not answer it.
     - **The finding:** on GitHub's macOS runner, with 3 processors, wait timing often goes unmeasured, and CPU accounting at times. Item 394's entry lists the runs. In its macOS trial (run 50961957620), two of the first three jobs had one start of three with wait timing not measured (jobs 157326300658 and 157326300749).
@@ -5759,6 +5760,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 462 | completed | PR 660, merge `ec5cc2bf` |
 | 439 | completed | PR 671, merge `fb7e2a2d` |
 | 246 | completed | PR 676, merge `0244dcaa` |
+| 247 | completed | PR 680, merge `5b5ace08` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

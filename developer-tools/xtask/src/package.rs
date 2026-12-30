@@ -20,6 +20,7 @@ use alpha_package::launcher::{Stops, Texts};
 use alpha_package::manifest::{self, Identity};
 use alpha_package::notices::{NOTICES, Notice};
 use alpha_package::zip::Entry;
+use framekernel::bootproof::{EXPECTED_EMPTY, EXPECTED_EMPTY_IN_THE_ALPHA, ExpectedEmpty};
 use intuence_version::Stage;
 
 use crate::settings::Settings;
@@ -193,6 +194,7 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
             .lines()
             .map(String::from)
             .collect(),
+        empty: framekernel::alpha_page::RECORDED_EMPTY.into(),
         unchecked: framekernel::alpha_page::RECORDED_UNCHECKED.into(),
         // As the record has it after that: the check's name, and its reason behind it.
         keys_came: format!(
@@ -263,6 +265,7 @@ pub(crate) fn build() -> Result<Package> {
     let commit = commit(&root)?;
     // Before anything is built, since a release has no names yet.
     let names = Names::of(intuence_version::STAGE, intuence_version::VERSION, &commit)?;
+    lacks_nothing_for_a_time(intuence_version::STAGE, EXPECTED_EMPTY_IN_THE_ALPHA)?;
     let toolchain = toolchain::toolchain()?;
     for notice in NOTICES {
         check_notice(notice, &toolchain.sysroot)?;
@@ -308,6 +311,36 @@ pub(crate) fn build() -> Result<Package> {
     );
     println!("xtask: package: SHA-256 {}", package.zip);
     Ok(package)
+}
+
+/// Fails for a build that is `stage`, where that is an alpha or a release, unless `list` names exactly what every build
+/// expects to have nothing to test (ADR-0013 Amendment 6, N4's dated note; TASKS item 430). `list` is the alpha's
+/// kernel's own. A name that stands there for a time says of the package that it lacks something, and no tester is given
+/// such a package. A development build's is made, so that `package-test` can start it.
+fn lacks_nothing_for_a_time(stage: Stage, list: &[ExpectedEmpty]) -> Result {
+    match stage {
+        Stage::NotAnAlpha => return Ok(()),
+        Stage::Alpha(_) | Stage::Release => {}
+    }
+    if list == EXPECTED_EMPTY {
+        return Ok(());
+    }
+    let more: Vec<String> = list
+        .iter()
+        .filter(|row| !EXPECTED_EMPTY.contains(row))
+        .map(|row| match row.until {
+            Some(item) => format!("{} (until TASKS item {item})", row.proof.name()),
+            None => row.proof.name().into(),
+        })
+        .collect();
+    Err(format!(
+        "no package for testers is built while the alpha's kernel expects other checks to have nothing to test than every build does (TASKS item 430): {}",
+        if more.is_empty() {
+            "its list lacks one of every build's".into()
+        } else {
+            more.join(", ")
+        }
+    ))
 }
 
 /// The package of `parts` under `names`, and its ZIP file's bytes, which nothing has written yet.
@@ -1159,10 +1192,10 @@ mod tests {
     ];
 
     /// The rows with a value that has no limit, "N" for the system's name: a path, the person's own option, a group's
-    /// name, the lines of the program that checks the files, what a processor lacks, the checks that failed, one that
-    /// could not check what it is for, with its reason, and the record's result. Each such value is a row of its own or
-    /// ends one.
-    const OPEN_ROWS: [&str; 24] = [
+    /// name, the lines of the program that checks the files, what a processor lacks, the checks that failed, one that had
+    /// nothing to test and one that could not check what it is for, each with its reason, and the record's result. Each
+    /// such value is a row of its own or ends one.
+    const OPEN_ROWS: [&str; 26] = [
         "It does not know the option \"$option\".",
         "$(printf '%s\\n' \"$checked\" | grep -v ': OK$')",
         "  %~2",
@@ -1181,6 +1214,8 @@ mod tests {
         "  !said!",
         "  FAILED: $failed",
         "  FAILED: !failed!",
+        "  Nothing to test: $empty",
+        "  Nothing to test: !said!",
         "  Did not work, or was not tested: $parts",
         "  Did not work, or was not tested: !parts!",
         "  NOT MEASURED: $unmeasured",
@@ -1718,6 +1753,44 @@ mod tests {
                 Names::of(Stage::of(pre), version, COMMIT).is_ok(),
                 "{version}"
             );
+        }
+    }
+
+    /// TASKS item 430: no package is built for testers, an alpha's or a release's, whose kernel's list names more than
+    /// IBPB, or less. The refusal names each check that is there for a time, and its item. A development build's package
+    /// is built with any list.
+    #[test]
+    fn no_package_for_testers_lacks_something_for_a_time() {
+        use framekernel::bootproof::{NOT_YET, Proof, Why};
+
+        assert_eq!(
+            EXPECTED_EMPTY
+                .iter()
+                .map(|row| row.proof)
+                .collect::<Vec<_>>(),
+            [Proof::Ibpb]
+        );
+        let for_a_time = ExpectedEmpty {
+            proof: Proof::Keyboard,
+            why: Why::Missing,
+            words: NOT_YET,
+            until: Some(444),
+        };
+        let more = [EXPECTED_EMPTY, &[for_a_time]].concat();
+        for stage in [Stage::Alpha(2), Stage::Release] {
+            assert_eq!(lacks_nothing_for_a_time(stage, EXPECTED_EMPTY), Ok(()));
+            let refused = lacks_nothing_for_a_time(stage, &more).unwrap_err();
+            assert!(
+                refused.ends_with(": keyboard (until TASKS item 444)"),
+                "{refused}"
+            );
+            // One name for another, and none at all.
+            for list in [&more[1..], &[]] {
+                assert!(lacks_nothing_for_a_time(stage, list).is_err());
+            }
+        }
+        for list in [EXPECTED_EMPTY, &more, &[]] {
+            assert_eq!(lacks_nothing_for_a_time(Stage::NotAnAlpha, list), Ok(()));
         }
     }
 

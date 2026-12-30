@@ -18,7 +18,8 @@
 //! file made quit or gave up on (TASKS item 443). This is looked at in every start, whatever its
 //! test is for.
 
-use crate::record::{self, FailedRow, KERNEL, Record, Verdict};
+use crate::empty;
+use crate::record::{self, EmptyRow, FailedRow, KERNEL, Record, Verdict};
 use crate::report::Outcome;
 use crate::start::{self, Answer, Plan, Seen};
 use crate::system::Reach;
@@ -39,7 +40,8 @@ const REQUESTS: [&str; 3] = ["report it", "start it again", "try again"];
 /// What a start came to, each a case of the rule with the one status that it must end with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Case {
-    /// A whole result: every check passed, or each that failed is expected on this machine.
+    /// A whole result: every check passed, or each that failed or had nothing to test is expected
+    /// on this machine.
     Good,
     /// The same, and then Control and C, or Control and \.
     GoodThenLeft,
@@ -307,14 +309,14 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
             Err("its record has a result that its terminal doesn't give".to_owned())
         };
     }
-    if !asks_for_nothing(result) {
+    let Some(good) = asks_for_nothing(result) else {
         return Ok(if shown.left {
             Case::OtherThenLeft
         } else {
             Case::Other
         });
-    }
-    if let Some(why) = against(before) {
+    };
+    if let Some(why) = against(before, good) {
         return Err(format!(
             "its result asks for nothing, and its record has {why}"
         ));
@@ -347,40 +349,68 @@ fn first<'a>(lines: &'a [String], prefix: &str) -> Option<&'a str> {
     kernel(lines).find_map(|line| line.strip_prefix(prefix))
 }
 
-/// Whether `result` is one of the two sentences that ask for nothing, whole: "all 87 checks
-/// passed." and "86 of 87 checks passed. 1 FAILED, as expected here.". A sentence that this tool
-/// doesn't know asks for something.
+/// The numbers of a result that asks for nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Good {
+    passed: u32,
+    all: u32,
+    failed: usize,
+    /// Checks that had nothing to test (TASKS item 430).
+    empty: usize,
+}
+
+/// The numbers of `result` if it is one of the sentences that ask for nothing, whole: "all 87
+/// checks passed.", or one that counts what did not pass, all of it expected: "86 of 87 checks
+/// passed. 1 FAILED, as expected here.", "… 1 had nothing to test, as expected here." and "… 1
+/// FAILED and 1 had nothing to test, as expected here.". A sentence that this tool doesn't know
+/// asks for something.
 ///
 /// **Three places say which results are good, and they change in one step:** this function, the
 /// start files (`'@PASSED@' | *'@EXPECTED@'`), and the kernel's `alpha_page::is_good`. The two
 /// others go by how a result ends, so at once they take any new sentence that ends with "as
 /// expected here." for a good one. This function wants the whole sentence, so it asks for the
-/// status 1 there until it knows it. TASKS item 430 brings such a sentence, for checks that had
-/// nothing to test. The test
+/// status 1 there until it knows it. The test
 /// `the_kernel_the_start_files_and_this_tool_know_the_same_good_results` fails if one of the three
 /// changes alone.
-fn asks_for_nothing(result: &str) -> bool {
-    let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+fn asks_for_nothing(result: &str) -> Option<Good> {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let number = |text: &str| text.parse::<u32>().ok().filter(|_| digits(text));
     if let Some(all) = result
         .strip_prefix("all ")
         .and_then(|rest| rest.strip_suffix(" checks passed."))
     {
-        return number(all);
+        let all = number(all)?;
+        return Some(Good {
+            passed: all,
+            all,
+            failed: 0,
+            empty: 0,
+        });
     }
-    let Some((counts, failed)) = result.split_once(" checks passed. ") else {
-        return false;
+    let (counts, others) = result.split_once(" checks passed. ")?;
+    let (passed, all) = counts.split_once(" of ")?;
+    let others = others.strip_suffix(record::AS_EXPECTED)?;
+    let failed = |text: &str| number(text.strip_suffix(" FAILED")?);
+    let empty = |text: &str| number(text.strip_suffix(record::HAD_NOTHING)?);
+    let (failed, empty) = match others.split_once(" and ") {
+        Some((one, other)) => (failed(one)?, empty(other)?),
+        None => match failed(others) {
+            Some(failed) => (failed, 0),
+            None => (0, empty(others)?),
+        },
     };
-    counts
-        .split_once(" of ")
-        .is_some_and(|(passed, all)| number(passed) && number(all))
-        && failed
-            .strip_suffix(" FAILED, as expected here.")
-            .is_some_and(number)
+    Some(Good {
+        passed: number(passed)?,
+        all: number(all)?,
+        failed: failed as usize,
+        empty: empty as usize,
+    })
 }
 
 /// What the record has before the boot's last line that no result may pass over in silence, or
-/// `None`. It is read from the verdict and the rows, never from the result's own sentence.
-fn against(before: &[String]) -> Option<String> {
+/// `None`. It is read from the verdict and the rows. Last of all the numbers of the result's own
+/// sentence, `good`, must be the verdict's.
+fn against(before: &[String], good: Good) -> Option<String> {
     let Some(verdict) = first(before, record::VERDICT).and_then(Verdict::parse) else {
         return Some("no verdict that reads".to_owned());
     };
@@ -393,9 +423,10 @@ fn against(before: &[String]) -> Option<String> {
     if !verdict.not_checked.is_empty() {
         return Some("a check that could not check what it is for".to_owned());
     }
-    let failed = verdict.ran.checked_sub(verdict.passed);
-    if failed != u32::try_from(verdict.failed.len()).ok() {
-        return Some("a verdict that doesn't name each check that failed".to_owned());
+    if !verdict.adds_up() {
+        return Some(
+            "a verdict that doesn't name each check that failed or had nothing to test".to_owned(),
+        );
     }
     if let Some(parts) = first(before, record::PARTS) {
         return Some(format!(
@@ -408,11 +439,42 @@ fn against(before: &[String]) -> Option<String> {
         .filter(|row| row.expected)
         .map(|row| row.name)
         .collect();
-    verdict
+    if let Some(name) = verdict
         .failed_names()
         .into_iter()
         .find(|name| !expected.contains(name))
-        .map(|name| format!("a failed check without the mark that it is expected: {name}"))
+    {
+        return Some(format!(
+            "a failed check without the mark that it is expected: {name}"
+        ));
+    }
+    // Each check that had nothing to test must be on this tool's own list, with the list's reason
+    // in its line (TASKS item 430). Whether the package is for testers isn't asked here: `groups`
+    // holds each record against the list for its package ([`empty::problems`]).
+    for name in &verdict.empty {
+        let entry = match empty::allowed(name, false) {
+            Ok(entry) => entry,
+            Err(why) => return Some(format!("a check that no list expects: {why}")),
+        };
+        let reasons: Vec<Option<&str>> = kernel(before)
+            .filter_map(|line| line.strip_prefix(record::EMPTY_ROW))
+            .map(EmptyRow::parse)
+            .filter(|row| row.name == name)
+            .map(|row| row.why)
+            .collect();
+        if reasons != [Some(entry.words)] {
+            return Some(format!(
+                "a check that had nothing to test without its one reason: {name}"
+            ));
+        }
+    }
+    let its = Good {
+        passed: verdict.passed,
+        all: verdict.total(),
+        failed: verdict.failed.len(),
+        empty: verdict.empty.len(),
+    };
+    (good != its).then(|| "a verdict with other numbers than its result".to_owned())
 }
 
 /// Every start of a run with its status, for the rows at the run's end.
@@ -533,6 +595,15 @@ mod tests {
     const ONE_FAILED: &str =
         "boot verdict: degraded: 86 of 87 proofs passed; failed: speculation controls";
     const MARKED: &str = "alpha: FAILED: speculation controls (expected here). A text.";
+    // TASKS item 430: a check that had nothing to test, alone and beside a failure.
+    const EMPTY_EXPECTED: &str = "86 of 87 checks passed. 1 had nothing to test, as expected here.";
+    const BOTH_EXPECTED: &str =
+        "85 of 87 checks passed. 1 FAILED and 1 had nothing to test, as expected here.";
+    const ONE_EMPTY: &str =
+        "boot verdict: 86 of 87 proofs passed; nothing to test: IBPB at each change of process";
+    const FAILED_AND_EMPTY: &str = "boot verdict: degraded: 85 of 87 proofs passed; nothing to test: IBPB at each change of process; failed: speculation controls";
+    const GUARD: &str =
+        "alpha: nothing to test: IBPB at each change of process (no such guard here)";
     const PANICKED: &str = "panic: panicked at framekernel/src/x.rs:10:5:";
 
     /// A record of the kernel's `lines`, with the boot's last line where a line is "end".
@@ -739,6 +810,31 @@ mod tests {
                     "boot verdict: degraded: 85 of 87 proofs passed; failed: speculation controls, display",
                     "85 of 87 checks passed. 2 FAILED (1 of them expected here). Please report it.",
                     &["alpha: FAILED: display", MARKED],
+                ),
+                Case::Other,
+                (1, 0),
+            ),
+            whole(
+                "a check that had nothing to test, as expected here",
+                HEADLESS,
+                (ONE_EMPTY, EMPTY_EXPECTED, &[GUARD]),
+                Case::Good,
+                (0, 0),
+            ),
+            whole(
+                "the same beside a failure that is expected too",
+                WINDOW,
+                (FAILED_AND_EMPTY, BOTH_EXPECTED, &[MARKED, GUARD]),
+                Case::Good,
+                (0, 0),
+            ),
+            whole(
+                "a check that should have had something to test",
+                HEADLESS,
+                (
+                    "boot verdict: degraded: 86 of 87 proofs passed; nothing to test: NVMe",
+                    "86 of 87 checks passed. 1 had nothing to test. Please report it.",
+                    &["alpha: nothing to test: NVMe (something it needs is missing)"],
                 ),
                 Case::Other,
                 (1, 0),
@@ -1120,6 +1216,7 @@ mod tests {
             [
                 "one failure that nobody expected",
                 "an expected failure beside one that nobody expected",
+                "a check that should have had something to test",
                 "a check not measured",
                 "a check that could not check what it is for",
                 "keys that kept coming, in a window",
@@ -1328,6 +1425,63 @@ mod tests {
         }
     }
 
+    /// TASKS item 430: the same for a result that calls a check with nothing to test expected. This
+    /// tool's own list must have the check and its reason, and the numbers must be the verdict's.
+    #[test]
+    fn a_check_with_nothing_to_test_is_held_against_the_list_and_the_verdict() {
+        let numbers = "other numbers than its result";
+        let other = GUARD.replace("IBPB at each change of process", "NUMA affinities");
+        let reason = GUARD.replace("no such guard here", "something it needs did not work");
+        for (verdict, sentence, others, why) in [
+            // Not on the list, whatever its line says.
+            (
+                "boot verdict: 86 of 87 proofs passed; nothing to test: NUMA affinities",
+                EMPTY_EXPECTED,
+                &[other.as_str()][..],
+                "\"NUMA affinities\" had nothing to test, and it isn't on QA's list",
+            ),
+            // On it, without its line, with two, and with another reason.
+            (
+                ONE_EMPTY,
+                EMPTY_EXPECTED,
+                &[],
+                "without its one reason: IBPB",
+            ),
+            (
+                ONE_EMPTY,
+                EMPTY_EXPECTED,
+                &[GUARD, GUARD],
+                "without its one reason: IBPB",
+            ),
+            (
+                ONE_EMPTY,
+                EMPTY_EXPECTED,
+                &[&reason],
+                "without its one reason: IBPB",
+            ),
+            // Counted as passed too: by the verdict, by the result, and by both.
+            (
+                "boot verdict: 87 of 87 proofs passed; nothing to test: IBPB at each change of process",
+                EMPTY_EXPECTED,
+                &[GUARD],
+                "failed or had nothing to test",
+            ),
+            (ONE_EMPTY, ALL_PASSED, &[GUARD], numbers),
+            (
+                ONE_EMPTY,
+                "87 of 87 checks passed. 1 had nothing to test, as expected here.",
+                &[GUARD],
+                numbers,
+            ),
+            (ALL_87, EMPTY_EXPECTED, &[], numbers),
+            // Named by the verdict, and called a failure or left out by the result.
+            (ONE_EMPTY, EXPECTED, &[GUARD], numbers),
+            (FAILED_AND_EMPTY, EXPECTED, &[MARKED, GUARD], numbers),
+        ] {
+            fits_nothing(&finished(verdict, sentence, others), &gives(sentence), why);
+        }
+    }
+
     #[test]
     fn the_result_is_the_kernels_first_before_the_boots_last_line() {
         let (asks, good) = (result(REPORT), result(EXPECTED));
@@ -1363,11 +1517,42 @@ mod tests {
     }
 
     #[test]
-    fn only_two_whole_sentences_ask_for_nothing() {
-        for good in [ALL_PASSED, EXPECTED, "all 1 checks passed."] {
-            assert!(asks_for_nothing(good), "{good}");
+    fn only_whole_sentences_of_four_forms_ask_for_nothing() {
+        for (good, passed, all, failed, empty) in [
+            (ALL_PASSED, 87, 87, 0, 0),
+            (EXPECTED, 86, 87, 1, 0),
+            ("all 1 checks passed.", 1, 1, 0, 0),
+            (EMPTY_EXPECTED, 86, 87, 0, 1),
+            (BOTH_EXPECTED, 85, 87, 1, 1),
+            (
+                "76 of 88 checks passed. 2 FAILED and 10 had nothing to test, as expected here.",
+                76,
+                88,
+                2,
+                10,
+            ),
+        ] {
+            let numbers = Good {
+                passed,
+                all,
+                failed,
+                empty,
+            };
+            assert_eq!(asks_for_nothing(good), Some(numbers), "{good}");
         }
         for other in [
+            "86 of 87 checks passed. 1 had nothing to test. Please report it.",
+            "86 of 87 checks passed. 1 had nothing to test (expected here), but the picture FAILED. Please report it.",
+            "86 of 87 checks passed. 1 had nothing to test, as expected here. Please report it.",
+            "86 of 87 checks passed. One had nothing to test, as expected here.",
+            "86 of 87 checks passed.  had nothing to test, as expected here.",
+            "86 of 87 checks passed. 1 had nothing to test, 1 not measured, as expected here.",
+            "86 of 87 checks passed, 1 had nothing to test, as expected here.",
+            "85 of 87 checks passed. 1 FAILED, 1 had nothing to test, as expected here.",
+            "85 of 87 checks passed. 1 had nothing to test and 1 FAILED, as expected here.",
+            "85 of 87 checks passed. 1 FAILED and 1 FAILED, as expected here.",
+            "85 of 87 checks passed. 1 FAILED (expected here), 1 had nothing to test (expected here). Please report it.",
+            "all 87 checks passed. 1 had nothing to test, as expected here.",
             "",
             REPORT,
             AGAIN,
@@ -1385,7 +1570,35 @@ mod tests {
             "86 of 87 checks passed. 1 FAILED, as expected here. Please report it.",
             "as expected here.",
         ] {
-            assert!(!asks_for_nothing(other), "{other}");
+            assert_eq!(asks_for_nothing(other), None, "{other}");
+        }
+    }
+
+    /// TASKS item 430: the results that the screens' page has for it. Exactly those that say "as
+    /// expected here." at their end ask for nothing.
+    #[test]
+    fn the_screens_pages_own_results_are_told_apart() {
+        let page = file("docs/design/ALPHA_SCREENS.md");
+        let (_, from) = page
+            .split_once("\n### A check that had nothing to test (TASKS item 430)\n")
+            .expect("the page has the section");
+        let (section, _) = from.split_once("\n### ").expect("another section after it");
+        let results: Vec<&str> = section
+            .lines()
+            .filter(|row| row.starts_with("| "))
+            .filter_map(|row| row.split('`').nth(1))
+            .filter(|words| words.contains(" checks passed"))
+            .collect();
+        assert_eq!(results.len(), 13, "{results:#?}");
+        let good: Vec<&str> = results
+            .iter()
+            .copied()
+            .filter(|result| asks_for_nothing(result).is_some())
+            .collect();
+        assert_eq!(good.len(), 4, "{good:#?}");
+        for result in results {
+            let ends = result.ends_with(record::AS_EXPECTED);
+            assert_eq!(good.contains(&result), ends, "{result}");
         }
     }
 
@@ -1420,15 +1633,21 @@ mod tests {
         assert_eq!(
             pieces,
             [
-                "all {total} checks ",
-                "passed, but the picture FAILED. ",
-                "passed, but a part was not tested. ",
-                "passed.",
-                "{} of {total} checks passed. ",
+                ", but the picture FAILED. ",
+                ", but a part was not tested. ",
+                "all {total} checks passed",
+                ".",
+                "{passed} of {total} checks passed. ",
                 "",
                 "{failed} FAILED",
                 " (expected here)",
                 " ({expected} of them expected here)",
+                ", ",
+                // The checks that had nothing to test (TASKS item 430).
+                " and ",
+                "{joined}{empty} had {NOTHING_TO_TEST}",
+                " (expected here)",
+                " ({} of them expected here)",
                 ", ",
                 "{comma}{unmeasured} {NOT_MEASURED}",
                 ", ",
@@ -1456,10 +1675,16 @@ mod tests {
                 format!("86 of 87 checks passed. 1 not checked. {words}"),
                 format!("86 of 87 checks passed. 1 FAILED, as expected here. {words}"),
                 format!("all 87 checks passed. {words}"),
+                format!("86 of 87 checks passed. 1 had nothing to test. {words}"),
+                format!("86 of 87 checks passed. 1 had nothing to test, as expected here. {words}"),
             ] {
-                assert!(!asks_for_nothing(&result), "{result}");
+                assert_eq!(asks_for_nothing(&result), None, "{result}");
             }
         }
+        // What stands in the place of {NOTHING_TO_TEST}, which this tool has in one piece.
+        let named = "\npub const NOTHING_TO_TEST: &str = \"nothing to test\";\n";
+        assert!(file("framekernel/src/bootproof.rs").contains(named));
+        assert_eq!(record::HAD_NOTHING, " had nothing to test");
         // What the kernel takes for good.
         assert!(kernel.contains("\npub const EXPECTED: &str = \"as expected here.\";\n"));
         assert_eq!(
@@ -1490,20 +1715,43 @@ mod tests {
                 "if not \"!result:~@RESULT_LENGTH@!\"==\"@PASSED@\" goto told",
             ]
         );
-        // What this tool takes for good: the kernel's own two, and not its two others that begin
-        // like them.
-        let every = |end: &str| format!("{}{end}", pieces[0].replace("{total}", "87"));
-        assert!(asks_for_nothing(&every(pieces[3])));
-        for end in [pieces[1], pieces[2]] {
+        // What this tool takes for good: the kernel's own, and not its two others that begin like
+        // the one where every check passed.
+        let every = |end: &str| format!("{}{end}", pieces[2].replace("{total}", "87"));
+        assert!(asks_for_nothing(&every(pieces[3])).is_some());
+        for end in [pieces[0], pieces[1]] {
             let result = every(end) + "Please report it.";
-            assert!(!asks_for_nothing(&result), "{result}");
+            assert_eq!(asks_for_nothing(&result), None, "{result}");
         }
-        // The last pages that the kernel's own tests hold it to.
+        // The same made of the pieces for what did not pass: all of it expected, or one of the
+        // brackets behind a number, which stand only where the result asks for something.
+        let some = pieces[4].replace("{passed}", "80").replace("{total}", "87");
+        let failed = pieces[6].replace("{failed}", "2");
+        let empty = pieces[11]
+            .replace("{empty}", "5")
+            .replace("{NOTHING_TO_TEST}", "nothing to test");
+        let alone = empty.replace("{joined}", "");
+        let both = failed.clone() + &empty.replace("{joined}", pieces[10]);
+        let end = pieces[20];
+        assert_eq!(end, record::AS_EXPECTED);
+        for did_not in [&failed, &alone, &both] {
+            let result = format!("{some}{did_not}{end}");
+            assert!(asks_for_nothing(&result).is_some(), "{result}");
+            for bracket in [pieces[12].to_owned(), pieces[13].replace("{}", "1")] {
+                let result = format!("{some}{did_not}{bracket}{end}");
+                assert_eq!(asks_for_nothing(&result), None, "{result}");
+            }
+        }
+        // The last pages that the kernel's own tests hold it to. A result longer than its row goes
+        // on in the next one, under its first letter.
         for (page, good) in [("last", true), ("last-kvm", true), ("last-report", false)] {
             let page = file(&format!("framekernel/src/alpha_page/{page}.txt"));
-            let result = page.lines().find_map(|row| row.strip_prefix("  RESULT: "));
-            let result = result.expect("a last page has its result");
-            assert_eq!(asks_for_nothing(result), good, "{result}");
+            let (_, from) = page
+                .split_once("  RESULT: ")
+                .expect("a last page has its result");
+            let (result, _) = from.split_once("\n\n").expect("an empty row after it");
+            let result = result.replace("\n          ", " ");
+            assert_eq!(asks_for_nothing(&result).is_some(), good, "{result}");
         }
     }
 

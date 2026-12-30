@@ -1,4 +1,5 @@
 use super::*;
+use crate::bootproof::{Answer, CAN_BE_EMPTY};
 
 /// The pages as `docs/design/ALPHA_SCREENS.md` shows them: on QEMU's software processor, what is different under
 /// KVM, and what is different where a failure is not expected. `cargo xtask limits-gate` holds the files to the
@@ -121,6 +122,36 @@ fn all_but(failed: &[Proof]) -> Tally {
         tally.record(proof, !failed.contains(&proof));
     }
     tally
+}
+
+/// `tally` where each of `proofs` had nothing to test, for the reason beside it, where it had passed (TASKS item 430).
+fn nothing_for(mut tally: Tally, proofs: &[(Proof, Why)]) -> Tally {
+    for &(proof, why) in proofs {
+        if tally.passed(proof) {
+            tally.record(proof, Answer::NothingToTest(why));
+        }
+    }
+    tally
+}
+
+/// The one check that is expected to have nothing to test for good.
+const GUARD: (Proof, Why) = (Proof::Ibpb, Why::Missing);
+
+/// What the package's machine without its disk has nothing for.
+const NO_DISK: [(Proof, Why); 2] = [
+    (Proof::Nvme, Why::Missing),
+    (Proof::IommuDevices, Why::Missing),
+];
+
+/// All that is expected to have nothing to test, for good and for a time.
+fn listed() -> Vec<(Proof, Why)> {
+    LISTED.iter().map(|row| (row.proof, row.why)).collect()
+}
+
+/// The everyday start on QEMU's software processor once the package has all that the checks test: one expected
+/// failure, and the guard that it does not offer.
+fn everyday() -> Tally {
+    nothing_for(all_but(&[Proof::SpeculationControls]), &[GUARD])
 }
 
 /// What the package's own machine comes to.
@@ -320,8 +351,11 @@ fn the_note_stands_beside_no_other_x() {
 
 #[test]
 fn the_last_page_is_the_documents() {
-    let tally = all_but(&[Proof::SpeculationControls]);
-    assert_eq!(text(&last_on(tally, WORKED, SOFTWARE)), shown(LAST));
+    // Nothing gives way on the everyday page, which has as many rows as a page may have.
+    let (whole, drawn, give) = as_drawn(everyday(), WORKED, SOFTWARE, LAST_ROWS);
+    assert_eq!(text(&whole), shown(LAST));
+    assert_eq!((whole.rows(), give), (24, GiveWay::NOTHING));
+    assert_eq!(drawn, whole);
     let tally = all_but(&[Proof::SpeculationControls, Proof::IoApicRemapped]);
     assert_eq!(text(&last_on(tally, WORKED, KVM)), shown(LAST_KVM));
 }
@@ -369,6 +403,11 @@ fn a_failure_that_is_not_expected_is_to_be_reported() {
             page.contains(&format!("\n\n{failure}\n\n{record}")),
             "{page}"
         );
+        // Every check of this boot had something to test, and the everyday page's guard had nothing (TASKS item 430).
+        assert!(!page.contains("Nothing to test"), "{page}");
+        let everyday = shown(LAST);
+        let guard = "  Nothing to test: IBPB at each change of process (no such guard here)\n";
+        assert_eq!(everyday.matches(guard).count(), 1, "{everyday}");
         // Everything else is the page's of a boot that has an explanation.
         let rest = |page: &str| -> Vec<String> {
             let rows = page.lines().filter(|row| !row.starts_with("    "));
@@ -377,7 +416,7 @@ fn a_failure_that_is_not_expected_is_to_be_reported() {
                 .map(Into::into)
                 .collect()
         };
-        assert_eq!(rest(&page), rest(&shown(LAST)));
+        assert_eq!(rest(&page), rest(&everyday.replace(guard, "")));
     }
     // One failure more: the one that is expected keeps its mark, the other has none, and the result asks for a report
     // (TASKS item 282).
@@ -667,6 +706,21 @@ fn results(tally: Tally, found: Found, known: Known) -> [String; 2] {
         let rest = &failed[line][row.len()..];
         assert!(rest.is_empty() || rest.starts_with(". "), "{record}");
         at = line + 1;
+    }
+    // Each check that had nothing to test has a line of its own right under those, with its reason (TASKS item 430).
+    for (proof, why) in tally.empty_ones() {
+        let words = match (proof, why) {
+            (Proof::Ibpb, Why::Missing) => "no such guard here",
+            (Proof::I8042 | Proof::Keyboard | Proof::FirstFile, Why::Missing)
+            | (Proof::SealedImage, Why::DidNotWork) => "not in this package yet",
+            (_, Why::Missing) => "something it needs is missing",
+            (_, Why::DidNotWork) => "something it needs did not work",
+        };
+        let line = lines
+            .next()
+            .and_then(|line| line.strip_prefix(RECORDED_EMPTY));
+        let said = format!("{} ({words})", proof.name());
+        assert_eq!(line, Some(said.as_str()), "{record}");
     }
     let parts = ["Disk", "Network", "Picture"].map(|name| {
         let mut rows = page.lines().filter(|row| {
@@ -1013,6 +1067,538 @@ fn the_record_has_the_last_pages_result() {
     }
 }
 
+/// The result counts a check that had nothing to test apart, never as passed, in each form that the HCI Architect's
+/// words have for TASKS item 430. It asks for a report unless the list expects it.
+#[test]
+fn a_check_with_nothing_to_test_is_counted_apart_in_the_result() {
+    let failed_picture = Found {
+        picture: Picture::Failed,
+        ..WORKED
+    };
+    let only_read = Found {
+        disk: Disk::ReadOnly,
+        ..WORKED
+    };
+    let no_disk = Found {
+        disk: Disk::None,
+        ..WORKED
+    };
+    let none = all_but(&[]);
+    let both = all_but(&[Proof::SpeculationControls, Proof::IoApicRemapped]);
+    // The last twelve checks did not run.
+    let mut short = Tally::new();
+    for &proof in &Proof::ALL[..Proof::ALL.len() - 12] {
+        short.record(proof, proof != Proof::SpeculationControls);
+    }
+    let short = nothing_for(short, &[GUARD]);
+    for (tally, found, known, result) in [
+        (
+            everyday(),
+            WORKED,
+            SOFTWARE,
+            "82 of 84 checks passed. 1 FAILED and 1 had nothing to test, as expected here.",
+        ),
+        (
+            nothing_for(none, &[GUARD]),
+            WORKED,
+            SOFTWARE,
+            "83 of 84 checks passed. 1 had nothing to test, as expected here.",
+        ),
+        (
+            nothing_for(none, &listed()),
+            WORKED,
+            Known::NOTHING,
+            "79 of 84 checks passed. 5 had nothing to test, as expected here.",
+        ),
+        (
+            nothing_for(both, &[GUARD]),
+            WORKED,
+            KVM,
+            "81 of 84 checks passed. 2 FAILED and 1 had nothing to test, as expected here.",
+        ),
+        (
+            unmeasured(everyday()),
+            WORKED,
+            SOFTWARE,
+            "81 of 84 checks passed. 1 FAILED (expected here), 1 had nothing to test (expected here), 1 not measured. Please report it.",
+        ),
+        (
+            nothing_for(none, &[(Proof::Numa, Why::Missing)]),
+            WORKED,
+            KVM,
+            "83 of 84 checks passed. 1 had nothing to test. Please report it.",
+        ),
+        (
+            nothing_for(none, &NO_DISK),
+            no_disk,
+            KVM,
+            "82 of 84 checks passed. 2 had nothing to test. Please report it.",
+        ),
+        (
+            nothing_for(everyday(), &NO_DISK),
+            no_disk,
+            SOFTWARE,
+            "80 of 84 checks passed. 1 FAILED, 3 had nothing to test (1 of them expected here). Please report it.",
+        ),
+        (
+            unchecked(everyday()),
+            WORKED,
+            SOFTWARE,
+            "81 of 84 checks passed. 1 FAILED, 1 had nothing to test, 1 not checked. Please report it.",
+        ),
+        (
+            short,
+            WORKED,
+            SOFTWARE,
+            "70 of 84 checks passed. 1 FAILED, 1 had nothing to test, 12 did not run. Please report it.",
+        ),
+        (
+            nothing_for(none, &[GUARD]),
+            failed_picture,
+            SOFTWARE,
+            "83 of 84 checks passed. 1 had nothing to test (expected here), but the picture FAILED. Please report it.",
+        ),
+        (
+            nothing_for(none, &[GUARD]),
+            only_read,
+            SOFTWARE,
+            "83 of 84 checks passed. 1 had nothing to test (expected here), but a part was not tested. Please report it.",
+        ),
+        (
+            keys_kept_coming(everyday()),
+            WORKED,
+            SOFTWARE,
+            "81 of 84 checks passed. 1 FAILED (expected here), 1 had nothing to test (expected here), 1 not checked. Please start it again.",
+        ),
+        // The keyboard's check for the other reason that it can give, which no list has.
+        (
+            nothing_for(none, &[(Proof::Keyboard, Why::DidNotWork)]),
+            WORKED,
+            SOFTWARE,
+            "83 of 84 checks passed. 1 had nothing to test. Please report it.",
+        ),
+    ] {
+        let result = shown(result);
+        assert_eq!(
+            results(tally, found, known),
+            [result.clone(), result.clone()]
+        );
+        assert_eq!(
+            is_good(&result),
+            result.ends_with("as expected here."),
+            "{result}"
+        );
+        // It takes two rows at most, and the page keeps its last one.
+        let page = last_on(tally, found, known);
+        assert!(!page.lost() && page.rows() <= LAST_ROWS, "{}", text(&page));
+        let rows = text(&page)
+            .lines()
+            .skip(2)
+            .take_while(|row| !row.is_empty())
+            .count();
+        assert!(rows <= 2, "{}", text(&page));
+    }
+}
+
+/// The rows on the last page (TASKS item 430): the checks that should have had something to test first, in capitals and
+/// with a row that says why, then the expected ones, each with its reason. They stand after FAILED and before NOT
+/// MEASURED. Beside expected ones alone nothing is called degraded, and nobody is asked for a report.
+#[test]
+fn the_last_page_names_what_had_nothing_to_test() {
+    let page = text(&last(nothing_for(all_but(&[]), &listed()), WORKED));
+    assert!(
+        page.contains(
+            "\n\n  Nothing to test: IBPB at each change of process (no such guard here)
+  Nothing to test (not in this package yet): i8042, keyboard, sealed image,
+    program from its file
+
+  The full record is in intuence-log.txt, in the folder you unpacked.
+  To leave, close this window."
+        ),
+        "{page}"
+    );
+    for absent in ["degraded", "FAILED", "NOTHING TO TEST", "report"] {
+        assert!(!page.contains(absent), "{absent}: {page}");
+    }
+    // One name of those that are expected for a time: the reason stands in front all the same.
+    let one = text(&last(
+        nothing_for(all_but(&[]), &[(Proof::FirstFile, Why::Missing)]),
+        WORKED,
+    ));
+    assert!(
+        one.contains("\n\n  Nothing to test (not in this package yet): program from its file\n\n"),
+        "{one}"
+    );
+    let tally = nothing_for(
+        all_but(&[Proof::Raster]),
+        &[
+            GUARD,
+            (Proof::Numa, Why::Missing),
+            (Proof::Keyboard, Why::DidNotWork),
+        ],
+    );
+    // The page has one row to spare, so nothing gives way, and the row that says why is there.
+    let (whole, drawn, give) = as_drawn(tally, WORKED, Known::NOTHING, LAST_ROWS);
+    assert_eq!(whole.rows(), 23, "{}", text(&whole));
+    assert_eq!(give, GiveWay::NOTHING);
+    assert_eq!(drawn, whole);
+    let full = text(&drawn);
+    assert!(
+        full.contains(
+            "\n\n  FAILED: rasterizer
+  NOTHING TO TEST: NUMA affinities, keyboard
+    What this needs is missing or did not work. This machine should have it.
+  Nothing to test: IBPB at each change of process (no such guard here)
+
+  The full record is in intuence-log.txt, in the folder you unpacked.\n"
+        ),
+        "{full}"
+    );
+    // One check that was not measured, with its text, makes it too long: the empty row gives way, and then the rows that
+    // say why, but no name.
+    let (whole, drawn, give) = as_drawn(unmeasured(tally), WORKED, Known::NOTHING, LAST_ROWS);
+    assert_eq!(whole.rows(), 26, "{}", text(&whole));
+    assert_eq!(drawn.rows(), 22, "{}", text(&drawn));
+    assert_eq!(
+        give,
+        GiveWay {
+            gap: true,
+            unmeasured_text: true,
+            ..GiveWay::NOTHING
+        }
+    );
+    let longer = text(&drawn);
+    assert!(
+        longer.contains(
+            "\n\n  FAILED: rasterizer
+  NOTHING TO TEST: NUMA affinities, keyboard
+  Nothing to test: IBPB at each change of process (no such guard here)
+  NOT MEASURED: wait timing
+  The full record is in intuence-log.txt, in the folder you unpacked.\n"
+        ),
+        "{longer}"
+    );
+    for page in [&full, &longer] {
+        assert!(
+            page.contains(
+                "\n  It calls this result \"degraded\". START-HERE.txt says how to report it.\n"
+            ),
+            "{page}"
+        );
+    }
+}
+
+/// A machine without the screen, the disk or the network card that the checks need (TASKS item 430): each row says that
+/// it was not tested, and never that it worked or failed, whatever the machine is said to have had.
+#[test]
+fn a_part_with_nothing_to_test_is_never_said_to_have_worked() {
+    let tally = nothing_for(
+        all_but(&[]),
+        &[
+            (Proof::Display, Why::DidNotWork),
+            (Proof::FirstFrame, Why::DidNotWork),
+            (Proof::Nvme, Why::Missing),
+            (Proof::NetworkCard, Why::Missing),
+        ],
+    );
+    let found = Found {
+        picture: Picture::NotTested,
+        ..WORKED
+    };
+    let page = text(&last(tally, found));
+    for row in [
+        "  Disk       Not tested. No disk of a kind it knows was found.",
+        "  Network    Not tested. No network card of a kind it knows was found.",
+        "  Picture    Not tested. It has no screen that this picture can be drawn on.",
+        "  NOTHING TO TEST: display, first frame, NVMe, network card",
+    ] {
+        assert!(page.contains(&format!("\n{row}\n")), "{row}: {page}");
+    }
+    let [shown, _] = results(tally, found, Known::NOTHING);
+    assert!(
+        shown.ends_with(" 4 had nothing to test. Please report it."),
+        "{shown}"
+    );
+}
+
+/// The package's everyday page while four checks are expected to have nothing to test for a time: their rows give way,
+/// and the page keeps the row of the one that is on the list for good, and all of the failure's text.
+#[test]
+fn the_rows_of_what_the_package_lacks_for_a_time_give_way_first() {
+    let tally = nothing_for(everyday(), &listed());
+    let (whole, drawn, give) = as_drawn(tally, WORKED, SOFTWARE, LAST_ROWS);
+    assert_eq!(whole.rows(), 26, "{}", text(&whole));
+    assert_eq!(drawn.rows(), 23, "{}", text(&drawn));
+    assert_eq!(
+        give,
+        GiveWay {
+            gap: true,
+            unmeasured_text: true,
+            not_yet: true,
+            ..GiveWay::NOTHING
+        }
+    );
+    let drawn = text(&drawn);
+    let rows: String = SPECULATION_SOFTWARE
+        .lines()
+        .map(|row| format!("    {row}\n"))
+        .collect();
+    let block = format!(
+        "  FAILED: speculation controls (expected here)\n{rows}  Nothing to test: IBPB at each change of process (no such guard here)\n  The full record is in "
+    );
+    assert!(drawn.contains(&block), "{drawn}");
+    // One step more, and the other row goes too, before any text under a failure.
+    let (_, less, give) = as_drawn(tally, WORKED, SOFTWARE, 22);
+    assert!(give.expected_empty && !give.expected_texts, "{give:?}");
+    let less = text(&less);
+    assert!(
+        less.contains(&rows) && !less.contains("Nothing to test"),
+        "{less}"
+    );
+    // The result counts them all the same.
+    assert!(less.contains("5 had nothing to test"), "{less}");
+}
+
+/// What a machine that lacks nearly everything has nothing for: each check that can have nothing to test, because
+/// something did not work wherever it can say so.
+fn nearly_everything() -> Vec<(Proof, Why)> {
+    CAN_BE_EMPTY
+        .iter()
+        .map(|row| match row.did_not_work {
+            Some(_) => (row.proof, Why::DidNotWork),
+            None => (row.proof, Why::Missing),
+        })
+        .collect()
+}
+
+/// A machine that lacks nearly everything: the names of what had nothing to test fold, and the rows on leaving and the
+/// last one stay. So does the first failure's name, whether it is the only one or one of many. Every check that can have
+/// nothing to test, beside failures and a check not measured.
+#[test]
+fn the_page_of_a_machine_that_lacks_nearly_everything_keeps_its_last_rows() {
+    let empty = nearly_everything();
+    let failed: Vec<Proof> = Proof::ALL
+        .iter()
+        .copied()
+        .filter(|proof| empty.iter().all(|(one, _)| one != proof))
+        .filter(|&proof| proof != Proof::WaitTiming)
+        .collect();
+    let nothing = Found {
+        disk: Disk::None,
+        network_card: false,
+        picture: Picture::NotTested,
+        others: NO_OTHERS,
+        memory: None,
+    };
+    let mut folded = false;
+    for failed in [&failed[..], &failed[..1], &[]] {
+        let tally = unmeasured(nothing_for(all_but(failed), &empty));
+        for known in [Known::NOTHING, SOFTWARE, KVM] {
+            let page = last_on(tally, nothing, known);
+            assert!(!page.lost() && page.rows() <= LAST_ROWS, "{}", text(&page));
+            let page = text(&page);
+            assert!(
+                page.contains("\n  NOTHING TO TEST: I/O APIC routing"),
+                "{page}"
+            );
+            if let Some(first) = failed.first() {
+                assert!(
+                    page.contains(&format!("\n  FAILED: {}", first.name())),
+                    "{page}"
+                );
+            }
+            assert!(
+                page.ends_with("  NEVER use this version for real data.\n"),
+                "{page}"
+            );
+            folded |= page.contains(" more. The end of the full record names them all.\n");
+            results(tally, nothing, known);
+        }
+    }
+    assert!(folded, "no page came to step 7");
+}
+
+/// Step 7 (TASKS item 430): the names under NOTHING TO TEST fold one by one before the first failure's name does, and
+/// one stays. Names that need no more than two rows never fold: the row that counts the others would take what the page
+/// wins.
+#[test]
+fn the_names_of_what_had_nothing_to_test_fold_before_the_failures_names() {
+    // Every step to the last one that there is, and how many names are left under NOTHING TO TEST after each.
+    let steps = |tally: Tally| {
+        let mut left = Vec::new();
+        let mut give = GiveWay::NOTHING;
+        while let Some(next) = give.next(tally) {
+            if next.empty_names != give.empty_names {
+                assert_eq!(next.names, usize::MAX, "a failure's name went first");
+                left.push(next.empty_names);
+            }
+            give = next;
+        }
+        assert_eq!(give.names, 0);
+        left
+    };
+    let failed = all_but(&[Proof::Raster, Proof::SpeculationControls]);
+    let many = nothing_for(failed, &nearly_everything());
+    let count = unexpected_empty_names(many).count();
+    assert!(rows_of_names(EMPTY_NAMES, unexpected_empty_names(many)) > 2);
+    assert_eq!(steps(many), (1..count).rev().collect::<Vec<_>>());
+    let (_, least, _) = as_drawn(many, WORKED, Known::NOTHING, 1);
+    let least = text(&least);
+    let rows = format!(
+        "  And 2 more FAILED. The end of the full record names them all.\n  NOTHING TO TEST: I/O APIC routing\n    and {} more. The end of the full record names them all.\n",
+        count - 1
+    );
+    assert!(least.contains(&rows), "{least}");
+
+    let few = nothing_for(
+        failed,
+        &[
+            (Proof::Numa, Why::Missing),
+            (Proof::Keyboard, Why::DidNotWork),
+        ],
+    );
+    assert_eq!(steps(few), [0; 0]);
+    let (_, least, _) = as_drawn(few, WORKED, Known::NOTHING, 1);
+    let least = text(&least);
+    assert!(
+        least.contains(
+            "  And 2 more FAILED. The end of the full record names them all.\n  NOTHING TO TEST: NUMA affinities, keyboard\n  The full record is in "
+        ),
+        "{least}"
+    );
+
+    // The border itself, on a machine with one processor and no screen: seven names fill two rows and stay, and the
+    // eighth needs a third row, so they fold down to one.
+    let border = [
+        (Proof::MigrationIntegrity, Why::Missing),
+        (Proof::MigrationDelivery, Why::Missing),
+        (Proof::LoadBalancing, Why::Missing),
+        (Proof::Affinity, Why::Missing),
+        (Proof::Classes, Why::Missing),
+        (Proof::Display, Why::DidNotWork),
+        (Proof::FirstFrame, Why::DidNotWork),
+        (Proof::Ibpb, Why::DidNotWork),
+    ];
+    for (names, rows, left) in [(7, 2, &[][..]), (8, 3, &[7, 6, 5, 4, 3, 2, 1][..])] {
+        let tally = nothing_for(failed, &border[..names]);
+        assert_eq!(unexpected_empty_names(tally).count(), names);
+        let needed = rows_of_names(EMPTY_NAMES, unexpected_empty_names(tally));
+        assert_eq!(needed, rows, "{names} names are no longer at the border");
+        assert_eq!(steps(tally), left, "{names} names in {rows} rows");
+    }
+}
+
+/// The rows that names need are counted as they are drawn: any of the checks that can have nothing to test which follow
+/// each other in the table, and longer ones that end right at a row's last column and one before and behind it.
+#[test]
+fn the_rows_of_names_are_counted_as_they_are_drawn() {
+    let counted = |names: &[&str]| {
+        let mut page = Page::new();
+        write_names(&mut page, EMPTY_NAMES, names.iter().copied()).unwrap();
+        assert!(!page.lost(), "{names:?}");
+        let rows = rows_of_names(EMPTY_NAMES, names.iter().copied());
+        assert_eq!(page.rows(), rows, "{}", text(&page));
+        rows
+    };
+    let names: Vec<&str> = CAN_BE_EMPTY.iter().map(|row| row.proof.name()).collect();
+    for from in 0..names.len() {
+        for to in from + 1..=names.len() {
+            counted(&names[from..to]);
+        }
+    }
+    assert!(counted(&names) > 2);
+    // A row has 80 columns: 18 for its beginning, a blank, and the name.
+    let long = "x".repeat(COLUMNS);
+    for (length, rows) in [(60, 1), (61, 1), (62, 2)] {
+        assert_eq!(counted(&[&long[..length]]), rows, "{length}");
+        // With a comma behind it, it needs one more.
+        let two = counted(&[&long[..length], &long[..70]]);
+        assert_eq!(two, if length < 61 { 2 } else { 3 }, "{length}");
+    }
+}
+
+/// Why each check had nothing to test, in the record's words, for each reason that the kernel's own table has for it:
+/// something that it needs is missing, or did not work. Only a check that the list expects for that very reason has the
+/// list's words (ADR-0013 Amendment 6; TASKS item 430).
+#[test]
+fn the_record_tells_what_is_missing_from_what_did_not_work() {
+    let mut told = [0; 2];
+    for row in CAN_BE_EMPTY {
+        for (at, (why, words)) in [
+            (Why::Missing, "something it needs is missing"),
+            (Why::DidNotWork, "something it needs did not work"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if row.words(why).is_none() {
+                continue;
+            }
+            let one = (row.proof, why);
+            let tally = nothing_for(all_but(&[]), &[one]);
+            let mut record = String::new();
+            write_recorded(&mut record, tally, WORKED, Known::NOTHING).unwrap();
+            let line = format!(
+                "\nintuence-kernel: alpha: nothing to test: {} ({words})\n",
+                row.proof.name()
+            );
+            let expected = listed().contains(&one);
+            assert_eq!(record.contains(&line), !expected, "{record}");
+            told[at] += usize::from(!expected);
+        }
+    }
+    assert!(told.iter().all(|&count| count > 1), "{told:?}");
+}
+
+/// The first page's marks (TASKS item 430): a dash for a check that is expected to have nothing to test, and a question
+/// mark for one that should have had something. With one of those every note goes, since the package's whole machine was
+/// not there.
+#[test]
+fn a_dash_is_a_check_that_is_expected_to_have_nothing_to_test() {
+    let marks = |page: &Page, mark: &str| -> Vec<usize> {
+        progress(page)
+            .iter()
+            .map(|row| {
+                let marks = row.get(MARKS..).unwrap_or_default();
+                marks.split(' ').next().unwrap().matches(mark).count()
+            })
+            .collect()
+    };
+    let noted = |page: &Page| text(page).contains("One X is expected in this row.");
+    let page = first_on(nothing_for(everyday(), &listed()), SOFTWARE);
+    // The five are all in the row "Programs".
+    assert_eq!(
+        marks(&page, EMPTY_MARK),
+        [0, 0, 0, 5, 0, 0],
+        "{}",
+        text(&page)
+    );
+    assert_eq!(marks(&page, UNMEASURED_MARK), [0; 6]);
+    assert_eq!(marks(&page, "X"), [0, 0, 1, 0, 0, 0]);
+    assert!(noted(&page), "{}", text(&page));
+    let page = first_on(nothing_for(everyday(), &NO_DISK), SOFTWARE);
+    assert_eq!(
+        marks(&page, EMPTY_MARK),
+        [0, 0, 0, 1, 0, 0],
+        "{}",
+        text(&page)
+    );
+    assert_eq!(marks(&page, UNMEASURED_MARK), [0, 0, 0, 0, 2, 0]);
+    assert!(!noted(&page), "{}", text(&page));
+    // Each check that can have nothing to test, for each of its reasons, has one of the two marks and never a dot.
+    for row in CAN_BE_EMPTY {
+        for why in [Why::Missing, Why::DidNotWork] {
+            if row.words(why).is_none() {
+                continue;
+            }
+            let tally = nothing_for(all_but(&[]), &[(row.proof, why)]);
+            let expected = listed().contains(&(row.proof, why));
+            let sign = if expected { "-" } else { "?" };
+            assert_eq!(mark(tally, row.proof), sign, "{:?}, {why:?}", row.proof);
+        }
+    }
+}
+
 /// Another hypervisor, which offers what a machine under KVM does.
 const KVM_ELSEWHERE: Known = Known {
     host: Host::Other,
@@ -1329,6 +1915,24 @@ fn every_page_of_every_boot_fits() {
         tallies.extend(kept_coming);
         tallies.extend(unchecked);
         tallies.push(keys_kept_coming(self::unchecked(all_but(&[]))));
+        // Where checks had nothing to test (TASKS item 430): the expected ones, the disk's beside them, and each that can
+        // come to it, for each of its reasons, alone and beside the failure that has the longest text.
+        for tally in [all_but(&[]), all_but(&[Proof::SpeculationControls])] {
+            for empty in [nothing_for(tally, &[GUARD]), nothing_for(tally, &listed())] {
+                tallies.push(empty);
+                tallies.push(nothing_for(empty, &NO_DISK));
+                tallies.push(self::unmeasured(empty));
+                tallies.push(self::unchecked(empty));
+                tallies.push(keys_kept_coming(empty));
+            }
+            for row in CAN_BE_EMPTY {
+                for why in [Why::Missing, Why::DidNotWork] {
+                    if row.words(why).is_some() {
+                        tallies.push(nothing_for(tally, &[(row.proof, why)]));
+                    }
+                }
+            }
+        }
         for tally in tallies {
             for known in every {
                 let page = last_on(tally, found, known);
@@ -1516,9 +2120,12 @@ fn a_check_not_checked_is_never_passed_and_asks_for_a_report() {
     );
     assert!(!marks[4].contains('X'), "{}", text(&first));
     let page = text(&first);
+    let running =
+        format!("  Running {total} checks. A dot means passed. A dash means nothing to test.");
     for row in [
         "  click does anything yet. Its network check runs only on QEMU's own network.",
-        "  A ? means not measured or not checked: see the result.",
+        running.as_str(),
+        "  An X means FAILED. A ? means not measured or not checked. See the result.",
     ] {
         assert!(page.lines().any(|line| line == row), "{row:?}: {page}");
     }
@@ -1791,6 +2398,9 @@ fn what_to_do_after_keys_kept_coming_never_gives_way() {
             GiveWay {
                 gap: true,
                 unmeasured_text: true,
+                // Two steps that this page has no row for (TASKS item 430).
+                not_yet: true,
+                expected_empty: true,
                 expected_texts: true,
                 ..GiveWay::NOTHING
             }
@@ -1909,22 +2519,25 @@ fn then_the_rows_under_not_measured() {
     assert!(drawn.contains(&block), "{drawn}");
 }
 
-/// Steps 3 and 4: the texts under failures marked "(expected here)" go before those under the others, and the marks
-/// stay. Step 4 in fewer rows than a page has, since no boot's page reaches it in 24. Step 3 is reached in 24 since
-/// TASKS item 282, by KVM's filter expected beside "speculation controls" not expected.
+/// Steps 5 and 6: the texts under failures marked "(expected here)" go before those under the others, and the marks
+/// stay. Step 6 in fewer rows than a page has, since no boot's page reaches it in 24. Step 5 is reached in 24 since
+/// TASKS item 282, by KVM's filter expected beside "speculation controls" not expected. Steps 3 and 4 take nothing from
+/// these pages, whose checks all had something to test (TASKS item 430).
 #[test]
 fn then_the_texts_of_the_expected_failures_and_then_of_the_others() {
     let both = all_but(&[Proof::SpeculationControls, Proof::IoApicRemapped]);
     let (whole, drawn, give) = as_drawn(both, WORKED, KVM, 22);
     assert_eq!(whole.rows(), 24, "{}", text(&whole));
     assert_eq!(drawn.rows(), 19, "{}", text(&drawn));
-    let third = GiveWay {
+    let fifth = GiveWay {
         gap: true,
         unmeasured_text: true,
+        not_yet: true,
+        expected_empty: true,
         expected_texts: true,
         ..GiveWay::NOTHING
     };
-    assert_eq!(give, third);
+    assert_eq!(give, fifth);
     let drawn = text(&drawn);
     assert!(
         drawn.contains("  FAILED: remapped I/O APIC (expected here)\n  FAILED: speculation controls (expected here)\n  The full record is in "),
@@ -1938,7 +2551,7 @@ fn then_the_texts_of_the_expected_failures_and_then_of_the_others() {
     let (whole, drawn, give) = as_drawn(both, WORKED, offers_all, LAST_ROWS);
     assert_eq!(whole.rows(), 26, "{}", text(&whole));
     assert_eq!(drawn.rows(), 23, "{}", text(&drawn));
-    assert_eq!(give, third);
+    assert_eq!(give, fifth);
     let drawn = text(&drawn);
     assert!(
         drawn.contains("  FAILED: remapped I/O APIC (expected here)\n  FAILED: speculation controls\n    These guards"),
@@ -1951,7 +2564,7 @@ fn then_the_texts_of_the_expected_failures_and_then_of_the_others() {
         give,
         GiveWay {
             other_texts: true,
-            ..third
+            ..fifth
         }
     );
     let drawn = text(&drawn);
@@ -1963,7 +2576,7 @@ fn then_the_texts_of_the_expected_failures_and_then_of_the_others() {
     );
 }
 
-/// Step 5, and what never gives way: the names fold into "And N more FAILED", one by one, and nothing else of the page
+/// Step 8, and what never gives way: the names fold into "And N more FAILED", one by one, and nothing else of the page
 /// goes, however few rows there are.
 #[test]
 fn then_the_names_and_nothing_else() {
@@ -2102,23 +2715,40 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
         unmeasured_text: true,
         ..step_1
     };
+    // Steps 3 and 4 are for checks with nothing to test, which none of these boots has (TASKS item 430).
     let step_3 = GiveWay {
-        expected_texts: true,
+        not_yet: true,
         ..step_2
     };
     let step_4 = GiveWay {
-        other_texts: true,
+        expected_empty: true,
         ..step_3
     };
-    let steps = [GiveWay::NOTHING, step_1, step_2, step_3, step_4];
+    let step_5 = GiveWay {
+        expected_texts: true,
+        ..step_4
+    };
+    let step_6 = GiveWay {
+        other_texts: true,
+        ..step_5
+    };
+    let steps = [
+        GiveWay::NOTHING,
+        step_1,
+        step_2,
+        step_3,
+        step_4,
+        step_5,
+        step_6,
+    ];
     // Each machine on a thread of its own: there are some millions of pages, each drawn twice.
-    let counts: Vec<[usize; 6]> = std::thread::scope(|scope| {
+    let counts: Vec<[usize; 8]> = std::thread::scope(|scope| {
         let each: Vec<_> = knowns
             .iter()
             .map(|&known| {
                 let (tallies, founds) = (&tallies, &founds);
                 scope.spawn(move || {
-                    let mut counts = [0; 6];
+                    let mut counts = [0; 8];
                     for &found in founds {
                         for &tally in tallies {
                             let (whole, drawn, give) = as_drawn(tally, found, known, LAST_ROWS);
@@ -2143,7 +2773,7 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
             .collect();
         each.into_iter().map(|one| one.join().unwrap()).collect()
     });
-    let counts = counts.iter().fold([0; 6], |mut sum, each| {
+    let counts = counts.iter().fold([0; 8], |mut sum, each| {
         for (sum, each) in sum.iter_mut().zip(each) {
             *sum += each;
         }
@@ -2151,13 +2781,13 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
     });
     let pages: usize = counts.iter().sum();
     println!(
-        "{pages} pages: {counts:?} fit as they are, gave way at steps 1 to 4, and folded names"
+        "{pages} pages: {counts:?} fit as they are, gave way at steps 1 to 6, and folded names"
     );
     assert_eq!(pages, knowns.len() * founds.len() * tallies.len());
     assert_eq!(pages, 3_400_056);
-    // Step 3's are the eight of KVM's filter expected beside "speculation controls" not expected: the boot's two
+    // Step 5's are the eight of KVM's filter expected beside "speculation controls" not expected: the boot's two
     // failures, in four of the tallies, on KVM whose processors offer every control or a wrong mix of them.
-    assert_eq!(counts, [3_373_777, 21_501, 4_770, 8, 0, 0]);
+    assert_eq!(counts, [3_373_777, 21_501, 4_770, 0, 0, 8, 0, 0]);
 }
 
 /// The result follows each failure that this machine expects (TASKS item 282, in the HCI Architect's words): the four

@@ -1099,7 +1099,7 @@ fn tables_that_are_not_qemus_run_nothing_and_pass() {
 }
 
 /// B3-13: the IDs decide before any checksum. Other IDs on a DSDT whose checksum is wrong: the
-/// proof does not run, and passes; the census, which checks every table, reports the checksum.
+/// proof has nothing to test; the census, which checks every table, reports the checksum.
 #[test]
 fn other_ids_with_a_bad_checksum_are_not_run() {
     let mut dsdt = table(b"DSDT", 2, &[name("XTRA", one())]);

@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::empty;
 use crate::host_checks::{self, Personal};
 use crate::keys::Sent;
 use crate::leftover;
@@ -2017,13 +2018,17 @@ fn pages(
 ) -> Result<()> {
     let first = seen.first.as_ref().map(|s| cx.screens.check_first(&s.rows));
     let last = seen.last.as_ref().map(|s| cx.screens.check_last(&s.rows));
+    // The record alone, so also for a start whose last page no reading fell on.
+    let software = !seen.command_line.iter().any(|a| a.contains("accel=kvm"));
+    let (passed, words) = nothing_to_test(&cx.screens, &seen.record, software);
+    cx.check(&format!("D4, nothing to test{label}"), passed, words)?;
     match &first {
         Some(Ok(marks)) => cx.add(
             &format!("D1{label}"),
             Outcome::Passed,
             format!(
-                "page 1, letter by letter: the same words; {} dots, {} X, {} ?",
-                marks.dots, marks.xs, marks.queries
+                "page 1, letter by letter: the same words; {} dots, {} X, {} ?, {} -",
+                marks.dots, marks.xs, marks.queries, marks.dashes
             ),
         )?,
         Some(Err(p)) => cx.add(&format!("D1{label}"), Outcome::Failed, p.join("; "))?,
@@ -2080,7 +2085,8 @@ fn pages(
         )?,
     }
     if let (Some(Ok(marks)), Some(Ok(page))) = (&first, &last) {
-        let problems = against_record(&seen.record, page);
+        let testers = cx.screens.for_testers();
+        let problems = against_record(&seen.record, page, testers);
         cx.check(
             &format!("D4{label}"),
             problems.is_empty(),
@@ -2094,7 +2100,7 @@ fn pages(
             },
         )?;
         let rows = seen.first.as_ref().map_or(&[][..], |s| &s.rows[..]);
-        let (outcome, words) = page_one_marks(&seen.record, rows, marks);
+        let (outcome, words) = page_one_marks(&seen.record, rows, marks, testers);
         cx.add(&format!("D4, page 1's marks{label}"), outcome, words)?;
         let (passed, words) = d5(&seen.record, &page.rows, want);
         cx.check(&format!("D5{label}"), passed, words)?;
@@ -2115,6 +2121,53 @@ fn pages(
     Ok(())
 }
 
+/// D4 for the checks that had nothing to test (TASKS item 430): the record of an ordinary start
+/// must name exactly those of this tool's own list, and count none of them as passed. `software`
+/// says that the start had QEMU's software processor.
+///
+/// Whether its system knows such checks at all is asked of the screens' page that the tool was
+/// given. With today's, a record without any list is refused. With the page of Alpha 1's day,
+/// which has no word for them, a record that names one is.
+fn nothing_to_test(screens: &Screens, record: &Record, software: bool) -> (bool, String) {
+    let problems = if screens.tells_nothing_apart() {
+        empty::problems(record, screens.for_testers(), software)
+    } else {
+        let named = record.verdict().map(|v| v.empty).unwrap_or_default();
+        let mut names: Vec<&str> = record.empty_rows().iter().map(|row| row.name).collect();
+        names.extend(named.iter().map(String::as_str));
+        if names.is_empty() {
+            return (
+                true,
+                "the screens' page has no word for such checks, and the record names none".into(),
+            );
+        }
+        vec![format!(
+            "the screens' page has no word for checks that had nothing to test, and the record names {names:?}"
+        )]
+    };
+    if !problems.is_empty() {
+        return (false, problems.join("; "));
+    }
+    let rows = record.empty_rows();
+    let each: Vec<String> = rows
+        .iter()
+        .map(|row| format!("{} ({})", row.name, row.why.unwrap_or_default()))
+        .collect();
+    let guard = if software {
+        ""
+    } else {
+        ". With the computer's own processor, whether IBPB's check had anything to test is taken from the record"
+    };
+    (
+        true,
+        format!(
+            "the record names {}, each once with its reason, and counts none as passed: {}{guard}",
+            each.len(),
+            each.join(", ")
+        ),
+    )
+}
+
 /// The order in which the last page lists the failed checks: the verdict's, which is the boot's,
 /// with "speculation controls" last, as the screens' page has it ("Each failure").
 fn page_order(failed: &[String]) -> Vec<&str> {
@@ -2125,8 +2178,111 @@ fn page_order(failed: &[String]) -> Vec<&str> {
     rest.into_iter().chain(last).collect()
 }
 
-/// D4: the last page against the record.
-fn against_record(record: &Record, page: &Last) -> Vec<String> {
+/// D4: the last page's rows on checks that had nothing to test, against the record (TASKS item
+/// 430). Each check that a row names is one of the verdict's, and it is called expected exactly
+/// where it is ([`empty::expected`]). One that no row names has given way, which only an expected
+/// one may do, only on a page that is full, and only where no row for a time stands.
+fn nothing_against_record(record: &Record, page: &Last, testers: bool) -> Vec<String> {
+    let mut problems = empty::unfit(record);
+    let named = record.verdict().map(|v| v.empty).unwrap_or_default();
+    let mut shown: Vec<&str> = Vec::new();
+    for row in &page.nothing {
+        for name in &row.names {
+            if shown.contains(&name.as_str()) {
+                problems.push(format!("the page names {name:?} twice"));
+            }
+            shown.push(name);
+            if !named.contains(name) {
+                problems.push(format!(
+                    "the page says that {name:?} had nothing to test, and the record's verdict doesn't"
+                ));
+            } else if row.why.is_some() != empty::expected(record, name, testers) {
+                let (page, record) = if row.why.is_some() {
+                    ("expected", "not expected")
+                } else {
+                    ("not expected", "expected")
+                };
+                problems.push(format!(
+                    "{name:?} had nothing to test: the page has that as {page}, and by the record and QA's list it is {record}"
+                ));
+            }
+        }
+    }
+    // Those that should have had something are named, or counted under the ones that are.
+    let more: usize = page.nothing.iter().map(|row| row.more).sum();
+    let mut folded = 0;
+    let for_a_time = page
+        .nothing
+        .iter()
+        .any(|row| row.form == screens::Form::ForATime);
+    for name in &named {
+        if shown.contains(&name.as_str()) {
+            continue;
+        }
+        let here = empty::expected(record, name, testers);
+        let why = match (page.full, here) {
+            (false, _) => "the page is not full",
+            // The row of those that are expected for a time goes whole, and before the one for
+            // good. So where it stands, every expected one is named.
+            (true, true) if for_a_time => {
+                "the rows of those that are expected for a time give way before it"
+            }
+            (true, true) => continue,
+            (true, false) if more > 0 => {
+                folded += 1;
+                continue;
+            }
+            (true, false) => "only an expected one may give way whole",
+        };
+        problems.push(format!(
+            "{name:?} had nothing to test by the record, and no row of the page names it, though {why}"
+        ));
+    }
+    if folded != more {
+        problems.push(format!(
+            "the page counts {more} more that should have had something to test, and by the record they are {folded}"
+        ));
+    }
+    // Names that need no more than two rows never fold: the row that counts them would take what
+    // the page wins by it.
+    let unexpected: Vec<&str> = named
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !empty::expected(record, name, testers))
+        .collect();
+    if more > 0 && screens::rows_for(&unexpected) < 3 {
+        problems.push("the page folds names that need no more than two rows".to_owned());
+    }
+    problems
+}
+
+/// The last page of a start that has no row of its own for D3 and D4 (E1, E2 and the timer's), if
+/// it reads and says of the checks that had nothing to test what the record says (TASKS item 430),
+/// or what is wrong with it. The screens' page of a time before has no word for them, and its
+/// starts are held to nothing here.
+fn last_page(
+    screens: &Screens,
+    rows: Option<&[String]>,
+    record: &Record,
+) -> std::result::Result<Last, Vec<String>> {
+    let Some(rows) = rows else {
+        return Err(vec!["no last page was read".to_owned()]);
+    };
+    let page = screens.check_last(rows)?;
+    let problems = if screens.tells_nothing_apart() {
+        nothing_against_record(record, &page, screens.for_testers())
+    } else {
+        Vec::new()
+    };
+    if problems.is_empty() {
+        Ok(page)
+    } else {
+        Err(problems)
+    }
+}
+
+/// D4: the last page against the record. `testers` says that the package is for testers.
+fn against_record(record: &Record, page: &Last, testers: bool) -> Vec<String> {
     let mut problems = Vec::new();
     let Some(verdict) = record.verdict() else {
         return vec!["the record has no verdict that reads".to_owned()];
@@ -2151,6 +2307,12 @@ fn against_record(record: &Record, page: &Last) -> Vec<String> {
             verdict.failed
         ));
     }
+    problems.extend(nothing_against_record(record, page, testers));
+    // Checks that had nothing to test, as expected, don't make a boot "degraded", so where they
+    // are all that didn't pass, the page has no row with that word.
+    if !verdict.degraded && page.closing.iter().any(|row| row.contains("\"degraded\"")) {
+        problems.push("the page calls the result \"degraded\", and the record doesn't".to_owned());
+    }
     let failed = verdict.failed_names();
     let row = |name: &str| {
         page.rows
@@ -2166,10 +2328,12 @@ fn against_record(record: &Record, page: &Last) -> Vec<String> {
         ("Network", "network card"),
     ] {
         let worked = row(name).is_some_and(|t| t.starts_with("Worked."));
-        let passed = !failed.contains(&check) && !verdict.not_checked.iter().any(|c| c == check);
+        let passed = !failed.contains(&check)
+            && !verdict.not_checked.iter().any(|c| c == check)
+            && !verdict.empty.iter().any(|c| c == check);
         if worked && !passed {
             problems.push(format!(
-                "{name} says Worked, but the record has {check:?} as failed or not checked"
+                "{name} says Worked, but the record has {check:?} as failed, not checked or with nothing to test"
             ));
         }
     }
@@ -2185,11 +2349,17 @@ fn against_record(record: &Record, page: &Last) -> Vec<String> {
 
 /// D4's other half: page 1's marks against the record. Page 1 gives the number of checks; its
 /// dots are those that passed, its Xs those that failed, its ? those not measured or not checked,
-/// and with those that did not run they make that number. Page 1 is read last a moment before
-/// the picture takes the screen, so its last marks can come between two readings: then what was
-/// read is held against the record as far as it goes, and the clause that they add up is "not
-/// run", never passed.
-fn page_one_marks(record: &Record, rows: &[String], marks: &screens::Marks) -> (Outcome, String) {
+/// and with those that did not run they make that number. A check that had nothing to test is a
+/// dash if that is expected in this package, and a ? if not (TASKS item 430); `testers` says that
+/// the package is for testers. Page 1 is read last a moment before the picture takes the screen,
+/// so its last marks can come between two readings: then what was read is held against the record
+/// as far as it goes, and the clause that they add up is "not run", never passed.
+fn page_one_marks(
+    record: &Record,
+    rows: &[String],
+    marks: &screens::Marks,
+    testers: bool,
+) -> (Outcome, String) {
     let Some(verdict) = record.verdict() else {
         return (
             Outcome::Failed,
@@ -2204,14 +2374,22 @@ fn page_one_marks(record: &Record, rows: &[String], marks: &screens::Marks) -> (
             .parse::<u32>()
             .ok()
     });
-    let queries = verdict.not_measured.len() + verdict.not_checked.len();
+    let dashes = verdict
+        .empty
+        .iter()
+        .filter(|name| empty::expected(record, name, testers))
+        .count();
+    let unexpected = verdict.empty.len() - dashes;
+    let queries = verdict.not_measured.len() + verdict.not_checked.len() + unexpected;
     let read = format!(
-        "page 1 read last with {} dots, {} X and {} ?; the record has {} passed, {} failed, {queries} not measured or checked, {} that did not run, of {}; page 1 gives {}",
+        "page 1 read last with {} dots, {} X, {} ? and {} -; the record has {} passed, {} failed, {} not measured or checked, {dashes} with nothing to test as expected, {unexpected} with nothing to test that should have had something, {} that did not run, of {}; page 1 gives {}",
         marks.dots,
         marks.xs,
         marks.queries,
+        marks.dashes,
         verdict.passed,
         verdict.failed.len(),
+        queries - unexpected,
         verdict.did_not_run,
         verdict.total(),
         given.map_or("no number".to_owned(), |n| n.to_string())
@@ -2219,14 +2397,20 @@ fn page_one_marks(record: &Record, rows: &[String], marks: &screens::Marks) -> (
     if given != Some(verdict.total()) {
         return (Outcome::Failed, read);
     }
-    let exact = (marks.dots, marks.xs, marks.queries)
-        == (verdict.passed as usize, verdict.failed.len(), queries);
+    let exact = (marks.dots, marks.xs, marks.queries, marks.dashes)
+        == (
+            verdict.passed as usize,
+            verdict.failed.len(),
+            queries,
+            dashes,
+        );
     let within = marks.dots <= verdict.passed as usize
         && marks.xs <= verdict.failed.len()
-        && marks.queries <= queries;
+        && marks.queries <= queries
+        && marks.dashes <= dashes;
     if exact {
         (Outcome::Passed, read)
-    } else if within {
+    } else if within && marks.total() <= verdict.ran as usize {
         let missing = verdict.ran as usize - marks.total();
         (
             Outcome::NotRun,
@@ -2361,10 +2545,11 @@ fn status_row(
     words: &str,
     word: &str,
 ) -> Result<()> {
-    let last = seen
-        .last
-        .as_ref()
-        .and_then(|s| cx.screens.check_last(&s.rows).ok());
+    let rows = seen.last.as_ref().map(|s| s.rows.as_slice());
+    let (last, wrong) = match last_page(&cx.screens, rows, &seen.record) {
+        Ok(last) => (Some(last), String::new()),
+        Err(problems) => (None, format!("; {}", problems.join("; "))),
+    };
     let row = last.as_ref().and_then(|l| {
         l.rows
             .iter()
@@ -2379,7 +2564,7 @@ fn status_row(
         test,
         row.as_deref() == Some(words) && report && named,
         format!(
-            "{name}: {:?}; the result {:?}; the record and the terminal {} {word:?}",
+            "{name}: {:?}; the result {:?}; the record and the terminal {} {word:?}{wrong}",
             row.unwrap_or_default(),
             last.map(|l| l.result).unwrap_or_default(),
             if named { "name" } else { "do not both name" }
@@ -2462,10 +2647,8 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
                     ""
                 }
             );
-            let reads = seen
-                .last
-                .as_ref()
-                .is_some_and(|s| cx.screens.check_last(&s.rows).is_ok());
+            let rows = seen.last.as_ref().map(|s| s.rows.as_slice());
+            let reads = last_page(&cx.screens, rows, &seen.record).is_ok();
             // As unheld, only the speculation controls may fail on QEMU's software processor
             // (as E2 holds): the last page alone does not tell "1 FAILED" from "2 FAILED" where
             // the result asks for a report.
@@ -3920,14 +4103,14 @@ mod tests {
                 .iter()
                 .map(|h| ((*h).to_owned(), Vec::new()))
                 .collect(),
-            closing: Vec::new(),
+            ..Last::default()
         };
         let as_the_page_has_it = page(&[
             "FAILED: rasterizer",
             "FAILED: speculation controls (expected here)",
         ]);
         assert_eq!(
-            against_record(&record, &as_the_page_has_it),
+            against_record(&record, &as_the_page_has_it, true),
             Vec::<String>::new()
         );
         // Controls: the boot's order on the page breaks the page's rule, and a row for a check
@@ -3936,12 +4119,393 @@ mod tests {
             "FAILED: speculation controls (expected here)",
             "FAILED: rasterizer",
         ]);
-        assert_eq!(against_record(&record, &in_boot_order).len(), 1);
+        assert_eq!(against_record(&record, &in_boot_order, true).len(), 1);
         let another = page(&[
             "FAILED: NVMe",
             "FAILED: speculation controls (expected here)",
         ]);
-        assert_eq!(against_record(&record, &another).len(), 1);
+        assert_eq!(against_record(&record, &another, true).len(), 1);
+    }
+
+    const GUARD: (&str, &str) = ("IBPB at each change of process", "no such guard here");
+    const KEYBOARD: (&str, &str) = ("keyboard", "not in this package yet");
+    const NUMA: (&str, &str) = ("NUMA affinities", "something it needs is missing");
+
+    /// A record of 88 checks of which `empty` had nothing to test, each with its line, and the
+    /// others passed. It is called degraded where one of them should have had something, and its
+    /// result says then how many are expected here.
+    fn nothing_for(empty: &[(&str, &str)]) -> Record {
+        let names: Vec<&str> = empty.iter().map(|(name, _)| *name).collect();
+        let passed = 88 - empty.len();
+        let fault = |why: &str| empty::UNEXPECTED.contains(&why);
+        let here = empty.iter().filter(|(_, why)| !fault(why)).count();
+        let (degraded, end) = match here {
+            0 => ("degraded: ", ". Please report it.".to_owned()),
+            here if here < empty.len() => (
+                "degraded: ",
+                format!(" ({here} of them expected here). Please report it."),
+            ),
+            _ => ("", ", as expected here.".to_owned()),
+        };
+        let mut text = format!(
+            "intuence-kernel: boot verdict: {degraded}{passed} of 88 proofs passed; nothing to test: {}\n\
+             intuence-kernel: alpha: the picture: worked\n\
+             intuence-kernel: alpha: RESULT: {passed} of 88 checks passed. {} had nothing to test{end}\n",
+            names.join(", "),
+            empty.len()
+        );
+        for (name, why) in empty {
+            text.push_str(&format!(
+                "intuence-kernel: alpha: nothing to test: {name} ({why})\n"
+            ));
+        }
+        Record::parse(text.as_bytes())
+    }
+
+    /// The last page of that record with a row for each of `rows`: the check, and whether the row
+    /// calls it expected.
+    fn page_of(record: &Record, rows: &[(&str, bool)]) -> Last {
+        Last {
+            result: record.result().unwrap().to_owned(),
+            rows: vec![("Picture".to_owned(), "Worked. A picture.".to_owned())],
+            nothing: rows
+                .iter()
+                .map(|(name, expected)| screens::Nothing {
+                    form: match (*name, *expected) {
+                        (_, false) => screens::Form::Unexpected,
+                        (name, true) if name == GUARD.0 => screens::Form::ForGood,
+                        (_, true) => screens::Form::ForATime,
+                    },
+                    names: vec![(*name).to_owned()],
+                    why: expected.then(|| "a reason".to_owned()),
+                    ..screens::Nothing::default()
+                })
+                .collect(),
+            ..Last::default()
+        }
+    }
+
+    /// TASKS item 430: each row on a check that had nothing to test is held against the record, and
+    /// so is a row that isn't there.
+    #[test]
+    fn d4_holds_the_checks_with_nothing_to_test_against_the_record() {
+        let record = nothing_for(&[GUARD, KEYBOARD, NUMA]);
+        let right = [(GUARD.0, true), (KEYBOARD.0, true), (NUMA.0, false)];
+        assert_eq!(
+            against_record(&record, &page_of(&record, &right), false),
+            Vec::<String>::new()
+        );
+        // In a package for testers nobody may expect the keyboard to have nothing.
+        let problems = against_record(&record, &page_of(&record, &right), true);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0]
+                .starts_with("\"keyboard\" had nothing to test: the page has that as expected")
+        );
+        // Each called the other way, one named twice, and one that the record doesn't have.
+        for at in 0..3 {
+            let mut rows = right;
+            rows[at].1 = !rows[at].1;
+            let problems = against_record(&record, &page_of(&record, &rows), false);
+            assert_eq!(problems.len(), 1, "{at}: {problems:?}");
+            assert!(problems[0].starts_with(&format!("{:?} had nothing to test: ", rows[at].0)));
+        }
+        for (more, why) in [
+            ((GUARD.0, true), "twice"),
+            (("NVMe", false), "and the record's verdict doesn't"),
+        ] {
+            let rows = [&right[..], &[more]].concat();
+            let problems = against_record(&record, &page_of(&record, &rows), false);
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].contains(why), "{problems:?}");
+        }
+        // A row that isn't there may only have given way: on a full page, and an expected one.
+        // The one for good goes after those for a time.
+        for (left, full, why) in [
+            (&[1, 2][..], false, Some("the page is not full")),
+            (
+                &[1, 2],
+                true,
+                Some("the rows of those that are expected for a time give way before it"),
+            ),
+            (&[0, 2], true, None),
+            (&[2], true, None),
+            (
+                &[0, 1],
+                true,
+                Some("only an expected one may give way whole"),
+            ),
+        ] {
+            let rows: Vec<_> = left.iter().map(|at| right[*at]).collect();
+            let mut page = page_of(&record, &rows);
+            page.full = full;
+            let problems = against_record(&record, &page, false);
+            assert_eq!(problems.len(), usize::from(why.is_some()), "{problems:?}");
+            assert!(
+                why.is_none_or(|why| problems[0].ends_with(why)),
+                "{problems:?}"
+            );
+        }
+    }
+
+    /// The row of those that are expected for a time goes whole (the screens' page, "What gives
+    /// way on a full last page"). So a full page has all of them or none.
+    #[test]
+    fn d4_refuses_a_row_for_a_time_that_names_only_some() {
+        let four = ["i8042", "keyboard", "sealed image", "program from its file"];
+        let mut empty = vec![GUARD];
+        empty.extend(four.map(|name| (name, KEYBOARD.1)));
+        let record = nothing_for(&empty);
+        let with = |names: &[&str]| {
+            let mut page = page_of(&record, &[(GUARD.0, true)]);
+            page.full = true;
+            if !names.is_empty() {
+                page.nothing.push(screens::Nothing {
+                    form: screens::Form::ForATime,
+                    names: names.iter().map(|name| (*name).to_owned()).collect(),
+                    why: Some(KEYBOARD.1.to_owned()),
+                    ..screens::Nothing::default()
+                });
+            }
+            against_record(&record, &page, false)
+        };
+        assert_eq!(with(&four), Vec::<String>::new());
+        assert_eq!(with(&[]), Vec::<String>::new());
+        let problems = with(&["i8042"]);
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        for (problem, name) in problems.iter().zip(&four[1..]) {
+            assert!(
+                problem.starts_with(&format!(
+                    "{name:?} had nothing to test by the record, and no row of the page names it"
+                )),
+                "{problems:?}"
+            );
+        }
+    }
+
+    /// TASKS item 430: on a full page the names of the checks that should have had something fold
+    /// into a number, and it is the record's.
+    #[test]
+    fn d4_counts_the_names_that_are_folded_away() {
+        let more = [
+            NUMA,
+            ("NVMe", "something it needs is missing"),
+            (
+                "IOMMU proofs through NVMe",
+                "something it needs did not work",
+            ),
+            ("remapped I/O APIC", "something it needs is missing"),
+            ("speculation controls", "something it needs is missing"),
+            ("network card", "something it needs is missing"),
+            ("block device", "something it needs is missing"),
+            ("clock source", "something it needs is missing"),
+        ];
+        let record = nothing_for(&more);
+        for (counted, full, right) in [
+            (7, true, true),
+            (6, true, false),
+            (8, true, false),
+            (0, true, false),
+            (7, false, false),
+        ] {
+            let mut page = page_of(&record, &[(NUMA.0, false)]);
+            page.nothing[0].more = counted;
+            page.full = full;
+            let problems = against_record(&record, &page, true);
+            assert_eq!(problems.is_empty(), right, "{counted} {full}: {problems:?}");
+        }
+        // Every name is there, and the page counts more all the same.
+        let mut page = page_of(&record, &more.map(|(name, _)| (name, false)));
+        assert_eq!(against_record(&record, &page, true), Vec::<String>::new());
+        page.nothing[0].more = 1;
+        assert_eq!(against_record(&record, &page, true).len(), 1);
+    }
+
+    /// TASKS item 430: names that need no more than two rows never fold. The first four here fill
+    /// both rows to the last column. With one letter more in either row they need a third.
+    #[test]
+    fn d4_refuses_a_fold_that_wins_no_row() {
+        for (second, fourth, rows) in [(29, 37, 2), (29, 38, 3), (30, 37, 3)] {
+            let names = [("a", 29), ("b", second), ("c", 37), ("d", fourth)]
+                .map(|(letter, length)| letter.repeat(length));
+            let names = names.each_ref().map(String::as_str);
+            assert_eq!(screens::rows_for(&names), rows, "{second} and {fourth}");
+            let record = nothing_for(&names.map(|name| (name, empty::UNEXPECTED[0])));
+            let mut page = page_of(&record, &[(names[0], false)]);
+            page.nothing[0].more = 3;
+            page.full = true;
+            let refused: &[&str] = match rows {
+                2 => &["the page folds names that need no more than two rows"],
+                _ => &[],
+            };
+            let problems = against_record(&record, &page, true);
+            assert_eq!(problems, refused, "folded out of {rows} rows");
+            // With every name there, the same page passes.
+            let page = page_of(&record, &names.map(|name| (name, false)));
+            assert_eq!(against_record(&record, &page, true), Vec::<String>::new());
+        }
+    }
+
+    /// TASKS item 430: the last page of a start on a machine without a disk, as E1's, is read by
+    /// the screens' page and held against the record.
+    #[test]
+    fn a_last_page_of_another_machine_is_held_against_its_record() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let document = std::fs::read_to_string(root.join(screens::DOCUMENT)).unwrap();
+        let mut screens = Screens::parse(&document).unwrap();
+        screens.expect_version("0.1.0-alpha.1");
+        let empty = [
+            GUARD,
+            ("NVMe", "something it needs is missing"),
+            (
+                "IOMMU proofs through NVMe",
+                "something it needs did not work",
+            ),
+        ];
+        let page = |record: &Record| -> Vec<String> {
+            let block = document.split("### In case (a)").nth(1).unwrap();
+            let block = block.split("```text\n").nth(1).unwrap();
+            let block = block.split("\n```").next().unwrap();
+            let result = format!("  RESULT: {}", record.result().unwrap());
+            let (first, second) = result.split_at(result[..80].rfind(' ').unwrap());
+            let mut rows = vec![
+                block.lines().next().unwrap().to_owned(),
+                String::new(),
+                first.to_owned(),
+                format!("          {}", second.trim_start()),
+            ];
+            let mut others = block.lines().skip(4).map(str::to_owned).collect::<Vec<_>>();
+            others.retain(|row| !row.starts_with("  Nothing to test: "));
+            let failed = others.iter().position(|r| r.starts_with("  FAILED: "));
+            let failed = failed.expect("case (a) has a failure");
+            let end = failed + others[failed..].iter().position(String::is_empty).unwrap();
+            others.splice(
+                failed..end,
+                [
+                    "  NOTHING TO TEST: NVMe, IOMMU proofs through NVMe".to_owned(),
+                    "    What this needs is missing or did not work. This machine should have it."
+                        .to_owned(),
+                    "  Nothing to test: IBPB at each change of process (no such guard here)"
+                        .to_owned(),
+                ],
+            );
+            others.retain(|row| !row.starts_with("  Disk "));
+            let network = others.iter().position(|r| r.starts_with("  Network "));
+            others.insert(
+                network.unwrap(),
+                "  Disk       Not tested. No disk of a kind it knows was found.".to_owned(),
+            );
+            rows.extend(others);
+            rows
+        };
+        let right = nothing_for(&empty);
+        let rows = page(&right);
+        let read = last_page(&screens, Some(&rows), &right);
+        assert_eq!(read.map(|page| page.nothing.len()), Ok(2), "{rows:#?}");
+        // The same page with a record that calls another check empty, or the boot a clean one.
+        for (old, new) in [
+            ("nothing to test: NVMe (", "nothing to test: NVM ("),
+            ("degraded: ", ""),
+        ] {
+            let text = right.text();
+            assert!(text.contains(old));
+            let other = Record::parse(text.replace(old, new).as_bytes());
+            assert!(last_page(&screens, Some(&rows), &other).is_err(), "{old}");
+        }
+        assert!(last_page(&screens, None, &right).is_err());
+    }
+
+    /// TASKS item 430: a disk whose check had nothing to test can't have worked, and a result that
+    /// the record doesn't call degraded isn't called so on the page.
+    #[test]
+    fn d4_knows_that_nothing_to_test_is_no_pass_and_no_fault() {
+        let record = nothing_for(&[GUARD, ("NVMe", "something it needs is missing")]);
+        let mut page = page_of(&record, &[(GUARD.0, true), ("NVMe", false)]);
+        for (disk, wrong) in [("Not tested. No disk.", 0), ("Worked. A disk.", 1)] {
+            page.rows.truncate(1);
+            page.rows.push(("Disk".to_owned(), disk.to_owned()));
+            let problems = against_record(&record, &page, true);
+            assert_eq!(problems.len(), wrong, "{problems:?}");
+            assert!(problems.iter().all(|p| p.starts_with("Disk says Worked")));
+        }
+        let record = nothing_for(&[GUARD]);
+        let mut page = page_of(&record, &[(GUARD.0, true)]);
+        assert_eq!(against_record(&record, &page, true), Vec::<String>::new());
+        page.closing = vec!["  It calls this result \"degraded\".".to_owned()];
+        assert_eq!(against_record(&record, &page, true).len(), 1);
+    }
+
+    /// TASKS item 430: a check that had nothing to test is a dash where that is expected in this
+    /// package, a ? where not, and never a dot.
+    #[test]
+    fn d4_counts_a_dash_for_each_expected_check_with_nothing_to_test() {
+        let record = nothing_for(&[GUARD, KEYBOARD, NUMA]);
+        let rows = ["  Running 88 checks.".to_owned()];
+        let of = |dots, dashes, queries, testers| {
+            let marks = screens::Marks {
+                dots,
+                dashes,
+                queries,
+                ..screens::Marks::default()
+            };
+            page_one_marks(&record, &rows, &marks, testers).0
+        };
+        assert_eq!(of(85, 2, 1, false), Outcome::Passed);
+        assert_eq!(of(85, 1, 2, true), Outcome::Passed);
+        for (dots, dashes, queries) in [(86, 1, 1), (85, 3, 0), (85, 1, 2), (88, 0, 0)] {
+            assert_eq!(of(dots, dashes, queries, false), Outcome::Failed);
+        }
+        // Read before the last marks came, a dash among them. One dash too many is no such thing.
+        assert_eq!(of(80, 2, 1, false), Outcome::NotRun);
+        assert_eq!(of(85, 1, 1, false), Outcome::NotRun);
+        assert_eq!(of(85, 3, 1, false), Outcome::Failed);
+    }
+
+    /// TASKS item 430: the record of each ordinary start is held against this tool's own list. A
+    /// record without any list is refused where the screens' page has a word for such checks, and
+    /// one with a list where it has none, as the page of Alpha 1's day.
+    #[test]
+    fn d4_holds_the_record_against_the_list_for_its_day() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let page = std::fs::read_to_string(root.join(screens::DOCUMENT)).unwrap();
+        let mut today = Screens::parse(&page).unwrap();
+        today.expect_version("0.1.0-alpha.1");
+        let before = Screens::parse(include_str!("../tests/fixtures/alpha-1-screens.txt")).unwrap();
+        let old = Record::parse(include_bytes!("../tests/fixtures/record.txt"));
+        let new = nothing_for(&[GUARD]);
+        for (screens, record, passes, says) in [
+            (&today, &new, true, "names 1, each once with its reason"),
+            (
+                &today,
+                &old,
+                false,
+                "\"IBPB at each change of process\" isn't named",
+            ),
+            (&before, &old, true, "has no word for such checks"),
+            (&before, &new, false, "and the record names [\"IBPB"),
+        ] {
+            let (passed, words) = nothing_to_test(screens, record, true);
+            assert_eq!(passed, passes, "{words}");
+            assert!(words.contains(says), "{words}");
+        }
+        // The keyboard may have nothing to test in a package that is not for testers.
+        let dev = nothing_for(&[
+            GUARD,
+            KEYBOARD,
+            ("i8042", KEYBOARD.1),
+            ("sealed image", KEYBOARD.1),
+            ("program from its file", KEYBOARD.1),
+        ]);
+        assert!(!nothing_to_test(&today, &dev, true).0);
+        today.expect_version("0.1.0-alpha.1.dev");
+        let (passed, words) = nothing_to_test(&today, &dev, true);
+        assert!(passed, "{words}");
+        // With the computer's own processor the guard may be there, and the words say so.
+        let (passed, words) = nothing_to_test(&today, &dev, false);
+        assert!(
+            passed && words.contains("the computer's own processor"),
+            "{words}"
+        );
     }
 
     #[test]

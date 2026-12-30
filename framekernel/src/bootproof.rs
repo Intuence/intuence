@@ -207,6 +207,11 @@ pub const NOT_MEASURED: &str = "not measured";
 /// on another network, or that type during the keyboard's proof, expect them.
 pub const NOT_CHECKED: &str = "not checked";
 
+/// The words that say a proof ran and had nothing to test (ADR-0013 Amendment 6; TASKS item 430): the boot verdict's
+/// list of such proofs and the alpha's record have them. It is never a pass, and never a failure. `cargo xtask` holds
+/// each boot's list against the one that its machine must have.
+pub const NOTHING_TO_TEST: &str = "nothing to test";
+
 /// Why a proof that ran had nothing to test (ADR-0013 Amendment 6; TASKS item 430).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -382,6 +387,11 @@ pub const CAN_BE_EMPTY: &[CanBeEmpty] = &[
         ),
     },
     CanBeEmpty {
+        proof: Proof::FirstFile,
+        missing: Some("this kernel carries no Loader Service"),
+        did_not_work: None,
+    },
+    CanBeEmpty {
         proof: Proof::Nvme,
         missing: Some("there is no NVMe controller"),
         did_not_work: None,
@@ -418,6 +428,73 @@ fn can_say(proof: Proof, why: Why) -> bool {
         .iter()
         .any(|row| row.proof == proof && row.words(why).is_some())
 }
+
+/// A proof that may have nothing to test without a fault, for one reason alone (ADR-0013 Amendment 6, E2; TASKS item
+/// 430). For any other reason it is as little expected as a proof that no list names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpectedEmpty {
+    /// The proof.
+    pub proof: Proof,
+    /// The one reason.
+    pub why: Why,
+    /// The reason in the words of the alpha's last page and its record, without the brackets.
+    pub words: &'static str,
+    /// The TASKS item that takes it off the list, or `None` if it stays.
+    pub until: Option<u16>,
+}
+
+/// The one proof that every build's list has. Its reason is every online processor's own record, and never the proof's
+/// result.
+const IBPB: ExpectedEmpty = ExpectedEmpty {
+    proof: Proof::Ibpb,
+    why: Why::Missing,
+    words: "no such guard here",
+    until: None,
+};
+
+/// What the alpha's page says of a proof that is on its list for a time.
+pub const NOT_YET: &str = "not in this package yet";
+
+/// The proofs that may have nothing to test in every build but the alpha's (ADR-0013 Amendment 6, E2).
+pub const EXPECTED_EMPTY: &[ExpectedEmpty] = &[IBPB];
+
+/// The same for the alpha's kernel, in the order that its page names them. Four more for a time, as long as its package
+/// lacks what they test (Amendment 6, N4's dated note; owner items 440 and 615). The command that builds a package for
+/// testers refuses while there is more than the one.
+pub const EXPECTED_EMPTY_IN_THE_ALPHA: &[ExpectedEmpty] = &[
+    IBPB,
+    ExpectedEmpty {
+        proof: Proof::I8042,
+        why: Why::Missing,
+        words: NOT_YET,
+        until: Some(444),
+    },
+    ExpectedEmpty {
+        proof: Proof::Keyboard,
+        why: Why::Missing,
+        words: NOT_YET,
+        until: Some(444),
+    },
+    ExpectedEmpty {
+        proof: Proof::SealedImage,
+        why: Why::DidNotWork,
+        words: NOT_YET,
+        until: Some(275),
+    },
+    ExpectedEmpty {
+        proof: Proof::FirstFile,
+        why: Why::Missing,
+        words: NOT_YET,
+        until: Some(275),
+    },
+];
+
+/// This build's list, which its verdict goes by. The alpha's pages name [`EXPECTED_EMPTY_IN_THE_ALPHA`] themselves,
+/// since `cargo xtask` draws them again in a build that is not the alpha's.
+#[cfg(intuence_alpha)]
+const EXPECTED_HERE: &[ExpectedEmpty] = EXPECTED_EMPTY_IN_THE_ALPHA;
+#[cfg(not(intuence_alpha))]
+const EXPECTED_HERE: &[ExpectedEmpty] = EXPECTED_EMPTY;
 
 /// How the line begins that a run of checks writes before it starts (TASKS item 264). The names of the checks that the
 /// run decides follow, as the verdict and the alpha's last page give them, in the table's order and joined by
@@ -569,10 +646,9 @@ impl Tally {
     /// Records that `proof` ran, and its answer: an [`Answer`], or a `bool` from a proof that passes or fails. A
     /// failure stays recorded.
     ///
-    /// A proof that had nothing to test still counts as passed, and why it had nothing is kept beside that
-    /// ([`Tally::empty`]; ADR-0013 Amendment 6, whose second half takes it out of the count; TASKS item 430). It is a
-    /// failure if [`CAN_BE_EMPTY`] does not name the proof with that reason: that can only be a mistake of the
-    /// kernel's own, and it shows at the first boot.
+    /// A proof that had nothing to test has neither passed nor failed, and why it had nothing is kept
+    /// ([`Tally::empty`]; ADR-0013 Amendment 6; TASKS item 430). It is a failure if [`CAN_BE_EMPTY`] does not name the
+    /// proof with that reason: that can only be a mistake of the kernel's own, and it shows at the first boot.
     pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {
         let bit = 1u128 << (proof as u32);
         self.ran |= bit;
@@ -586,7 +662,7 @@ impl Tally {
             }
             Answer::Failed | Answer::NothingToTest(_) => self.failed |= bit,
         }
-        // The alpha's first page has a dot or an X for it (TASKS item 255).
+        // The alpha's first page has a mark for it (TASKS items 255 and 430).
         #[cfg(intuence_alpha)]
         crate::alpha::recorded(*self);
     }
@@ -612,11 +688,14 @@ impl Tally {
         crate::alpha::recorded(*self);
     }
 
-    /// Whether `proof` ran, and passed.
+    /// Whether `proof` ran, and passed: it tested something, and that holds. One that had nothing to test has not
+    /// (ADR-0013 Amendment 6; TASKS item 430).
     #[must_use]
     pub const fn passed(self, proof: Proof) -> bool {
         let bit = 1u128 << (proof as u32);
-        self.ran & bit != 0 && (self.failed | self.unmeasured | self.unchecked) & bit == 0
+        let otherwise =
+            self.failed | self.unmeasured | self.unchecked | self.missing | self.did_not_work;
+        self.ran & bit != 0 && otherwise & bit == 0
     }
 
     /// Whether `proof` ran and could not be measured, and did not fail.
@@ -654,7 +733,7 @@ impl Tally {
     #[must_use]
     pub const fn empty(self, proof: Proof) -> Option<Why> {
         let bit = 1u128 << (proof as u32);
-        if !self.passed(proof) {
+        if (self.failed | self.unmeasured | self.unchecked) & bit != 0 {
             None
         } else if self.did_not_work & bit != 0 {
             Some(Why::DidNotWork)
@@ -663,6 +742,31 @@ impl Tally {
         } else {
             None
         }
+    }
+
+    /// The proofs that had nothing to test, in boot order, each with its reason.
+    pub(crate) fn empty_ones(self) -> impl Iterator<Item = (Proof, Why)> {
+        Proof::ALL
+            .iter()
+            .filter_map(move |&p| self.empty(p).map(|why| (p, why)))
+    }
+
+    /// The row of `list` by which it is expected that `proof` had nothing to test, if that is what it came to and the
+    /// list has it with this very reason.
+    #[must_use]
+    pub fn expected_empty(self, proof: Proof, list: &[ExpectedEmpty]) -> Option<&ExpectedEmpty> {
+        let why = self.empty(proof)?;
+        list.iter().find(|row| row.proof == proof && row.why == why)
+    }
+
+    /// The proofs that had nothing to test and should have had something, by `list`: in boot order, each with its
+    /// reason.
+    pub(crate) fn unexpected_empty_ones(
+        self,
+        list: &[ExpectedEmpty],
+    ) -> impl Iterator<Item = (Proof, Why)> {
+        self.empty_ones()
+            .filter(move |&(p, _)| self.expected_empty(p, list).is_none())
     }
 
     /// Whether `proof` ran, whatever it found.
@@ -709,32 +813,47 @@ impl Tally {
         )
     }
 
+    /// Whether the verdict says "degraded": a proof did not run, or came to anything but a pass, but for one that had
+    /// nothing to test and is expected to, by `list`. The alpha's last page asks this too.
+    #[must_use]
+    pub fn is_degraded(self, list: &[ExpectedEmpty]) -> bool {
+        Proof::ALL
+            .iter()
+            .any(|&p| !self.passed(p) && self.expected_empty(p, list).is_none())
+    }
+
     /// Prints what the boot's proofs found, after the last of them. It claims only what the
     /// tally recorded.
     ///
     /// The proofs that could not be measured are listed before the failed ones, and those that could not check what
-    /// they are for between the two, so that the failed are still all that follows "failed: ". A proof recorded as
-    /// both is counted once, as not measured.
+    /// they are for and those that had nothing to test between the two, so that the failed are still all that follows
+    /// "failed: ". A proof recorded as both of the first two is counted once, as not measured.
+    ///
+    /// Every proof that had nothing to test is named. "Degraded" is said for one that this build's list does not
+    /// expect, and never for one that it does (ADR-0013 Amendment 6; TASKS item 430).
     pub fn write_verdict<W: Write>(self, out: &mut W) -> fmt::Result {
+        self.write_verdict_by(out, EXPECTED_HERE)
+    }
+
+    /// [`Tally::write_verdict`] by `list`: a host test asks it with both builds' lists.
+    fn write_verdict_by<W: Write>(self, out: &mut W, list: &[ExpectedEmpty]) -> fmt::Result {
         let ran = self.ran.count_ones();
         let failed = self.failed.count_ones();
-        let unmeasured = (self.unmeasured & !self.failed).count_ones();
-        let unchecked = (self.unchecked & !self.unmeasured & !self.failed).count_ones();
+        // Counted one by one, and never as what the others leave, so that no proof counts as passed because a list
+        // forgot it.
+        let passed = Proof::ALL.iter().filter(|&&p| self.passed(p)).count();
         let skipped = Proof::ALL.len() as u32 - ran;
         write!(out, "{PREFIX}boot verdict: ")?;
-        if failed != 0 || skipped != 0 || unmeasured != 0 || unchecked != 0 {
+        if self.is_degraded(list) {
             out.write_str("degraded: ")?;
         }
-        write!(
-            out,
-            "{} of {ran} proofs passed",
-            ran - failed - unmeasured - unchecked
-        )?;
+        write!(out, "{passed} of {ran} proofs passed")?;
         if skipped != 0 {
             write!(out, "; {skipped} did not run")?;
         }
         write_list(out, NOT_MEASURED, self.unmeasured_ones())?;
         write_list(out, NOT_CHECKED, self.unchecked_ones())?;
+        write_list(out, NOTHING_TO_TEST, self.empty_ones().map(|(p, _)| p))?;
         if failed != 0 {
             out.write_str("; failed: ")?;
             for (i, proof) in self.failures().enumerate() {
@@ -915,6 +1034,15 @@ mod tests {
     fn verdict(tally: Tally) -> String {
         let mut out = String::new();
         tally.write_verdict(&mut out).unwrap();
+        out
+    }
+
+    /// The two builds' lists.
+    const LISTS: [&[ExpectedEmpty]; 2] = [EXPECTED_EMPTY, EXPECTED_EMPTY_IN_THE_ALPHA];
+
+    fn verdict_by(tally: Tally, list: &[ExpectedEmpty]) -> String {
+        let mut out = String::new();
+        tally.write_verdict_by(&mut out, list).unwrap();
         out
     }
 
@@ -1217,7 +1345,7 @@ mod tests {
         );
     }
 
-    /// The 21 proofs that can have nothing to test, and which of the two reasons each can give: written here again, so
+    /// The 22 proofs that can have nothing to test, and which of the two reasons each can give: written here again, so
     /// that a row that changes has to change in both places (ADR-0013 Amendment 6; TASKS item 430).
     const EMPTY: &[(Proof, bool, bool)] = &[
         (Proof::IoApic, true, true),
@@ -1236,6 +1364,7 @@ mod tests {
         (Proof::Ibpb, true, true),
         (Proof::I8042, true, false),
         (Proof::Keyboard, true, true),
+        (Proof::FirstFile, true, false),
         (Proof::Nvme, true, false),
         (Proof::NetworkCard, true, false),
         (Proof::IommuDevices, true, true),
@@ -1276,7 +1405,7 @@ mod tests {
     }
 
     #[test]
-    fn a_proof_with_nothing_to_test_counts_as_passed_and_keeps_its_reason() {
+    fn a_proof_with_nothing_to_test_has_neither_passed_nor_failed_and_keeps_its_reason() {
         for &proof in Proof::ALL {
             let row = EMPTY.iter().find(|row| row.0 == proof);
             for why in REASONS {
@@ -1288,20 +1417,26 @@ mod tests {
                 assert_eq!(tally.empty(proof), None);
                 tally.record(proof, Answer::NothingToTest(why));
                 if listed {
-                    assert!(tally.passed(proof), "{proof:?}, {why:?}");
+                    assert!(tally.ran(proof), "{proof:?}, {why:?}");
+                    assert!(!tally.passed(proof), "{proof:?}, {why:?}");
                     assert_eq!(tally.empty(proof), Some(why), "{proof:?}");
                     assert_eq!(tally.failures().count(), 0);
                     assert!(!tally.must_stop());
-                    // The verdict is what it was before the kernel kept the reason.
-                    assert_eq!(verdict(tally), verdict(passed_all()));
+                    // The verdict names it with one pass less, and says "degraded" unless the list expects it.
+                    for list in LISTS {
+                        let expected = list.iter().any(|row| row.proof == proof && row.why == why);
+                        assert_eq!(tally.expected_empty(proof, list).is_some(), expected);
+                        assert_eq!(
+                            verdict_by(tally, list),
+                            format!(
+                                "intuence-kernel: boot verdict: {}88 of 89 proofs passed; nothing to test: {}\n",
+                                if expected { "" } else { "degraded: " },
+                                proof.name()
+                            )
+                        );
+                    }
                     // No other proof has one, and a failure recorded for this one stays one.
-                    assert_eq!(
-                        Proof::ALL
-                            .iter()
-                            .filter(|&&p| tally.empty(p).is_some())
-                            .count(),
-                        1
-                    );
+                    assert_eq!(tally.empty_ones().collect::<Vec<_>>(), [(proof, why)]);
                     tally.record(proof, false);
                     assert_eq!(tally.empty(proof), None, "{proof:?}");
                     assert!(!tally.passed(proof), "{proof:?}");
@@ -1314,6 +1449,101 @@ mod tests {
                     assert_eq!(tally.must_stop(), REFUSING.contains(&proof));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn each_build_s_list_of_expected_empty_proofs_is_exactly_this() {
+        // Written here again, so that no name, reason or item gets onto a list or off it in one place alone (ADR-0013
+        // Amendment 6, E2; owner items 440 and 615; TASKS item 430).
+        let rows = |list: &[ExpectedEmpty]| -> Vec<_> {
+            list.iter()
+                .map(|row| (row.proof, row.why, row.words, row.until))
+                .collect()
+        };
+        let guard = (Proof::Ibpb, Why::Missing, "no such guard here", None);
+        assert_eq!(rows(EXPECTED_EMPTY), [guard]);
+        let not_yet = "not in this package yet";
+        assert_eq!(
+            rows(EXPECTED_EMPTY_IN_THE_ALPHA),
+            [
+                guard,
+                (Proof::I8042, Why::Missing, not_yet, Some(444)),
+                (Proof::Keyboard, Why::Missing, not_yet, Some(444)),
+                (Proof::SealedImage, Why::DidNotWork, not_yet, Some(275)),
+                (Proof::FirstFile, Why::Missing, not_yet, Some(275)),
+            ]
+        );
+        // This host's build isn't the alpha's.
+        assert_eq!(EXPECTED_HERE, EXPECTED_EMPTY);
+        for row in LISTS.into_iter().flatten() {
+            assert!(can_say(row.proof, row.why), "{:?} never says so", row.proof);
+        }
+    }
+
+    #[test]
+    fn a_proof_on_a_list_is_expected_for_its_one_reason_alone() {
+        // The keyboard's proof can give both reasons, and only one is on the alpha's list.
+        let mut tally = passed_all();
+        tally.record(Proof::Keyboard, Answer::NothingToTest(Why::DidNotWork));
+        for list in LISTS {
+            assert_eq!(tally.expected_empty(Proof::Keyboard, list), None);
+            assert_eq!(
+                tally.unexpected_empty_ones(list).collect::<Vec<_>>(),
+                [(Proof::Keyboard, Why::DidNotWork)]
+            );
+        }
+        // One that passed, or did not run, is on no list's account.
+        for list in LISTS {
+            assert_eq!(passed_all().expected_empty(Proof::Ibpb, list), None);
+            assert_eq!(Tally::new().expected_empty(Proof::Ibpb, list), None);
+        }
+    }
+
+    #[test]
+    fn the_verdict_names_what_had_nothing_to_test_right_before_what_failed() {
+        // The start files take all that follows "; failed: " as the names of failed proofs.
+        let mut tally = passed_all();
+        for row in EXPECTED_EMPTY_IN_THE_ALPHA {
+            tally.record(row.proof, Answer::NothingToTest(row.why));
+        }
+        assert_eq!(
+            verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
+            "intuence-kernel: boot verdict: 84 of 89 proofs passed; nothing to test: sealed image, IBPB at each change of process, i8042, keyboard, program from its file\n"
+        );
+        assert_eq!(
+            verdict_by(tally, EXPECTED_EMPTY),
+            "intuence-kernel: boot verdict: degraded: 84 of 89 proofs passed; nothing to test: sealed image, IBPB at each change of process, i8042, keyboard, program from its file\n"
+        );
+        tally.record_unmeasured(Proof::WaitTiming);
+        tally.record_unchecked(Proof::NetworkCard);
+        tally.record(Proof::SpeculationControls, false);
+        assert_eq!(
+            verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
+            "intuence-kernel: boot verdict: degraded: 81 of 89 proofs passed; not measured: wait timing; not checked: network card; nothing to test: sealed image, IBPB at each change of process, i8042, keyboard, program from its file; failed: speculation controls\n"
+        );
+        // A failure recorded for one of them stays one, and the verdict has it once.
+        tally.record(Proof::I8042, false);
+        assert_eq!(
+            verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
+            "intuence-kernel: boot verdict: degraded: 81 of 89 proofs passed; not measured: wait timing; not checked: network card; nothing to test: sealed image, IBPB at each change of process, keyboard, program from its file; failed: speculation controls, i8042\n"
+        );
+    }
+
+    #[test]
+    fn no_word_for_nothing_to_test_is_one_that_fails_a_boot() {
+        // `cargo xtask` fails a gating boot on these two wherever they stand in the verdict.
+        let fails = |words: &str| words.contains(NOT_MEASURED) || words.contains(NOT_CHECKED);
+        assert!(fails("degraded: 0 of 1 proofs passed; not measured: x"));
+        assert!(!fails(NOTHING_TO_TEST));
+        for row in CAN_BE_EMPTY {
+            assert!(!fails(row.proof.name()), "{:?}", row.proof);
+            for words in REASONS.iter().filter_map(|&why| row.words(why)) {
+                assert!(!fails(words), "{words}");
+            }
+        }
+        for row in LISTS.into_iter().flatten() {
+            assert!(!fails(row.words), "{}", row.words);
         }
     }
 

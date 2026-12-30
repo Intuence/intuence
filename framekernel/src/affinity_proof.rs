@@ -45,7 +45,7 @@
 //! the heap, the free frames and the stacks back where they were, no interned set still held
 //! (A5), and the machine settled before and after.
 //!
-//! **Not run, and passed,** where fewer than two processors take part in moves, and where moves are
+//! **Nothing to test** (ADR-0013 Amendment 6) where fewer than two processors take part in moves, and where moves are
 //! withdrawn (pinned mode, S20): no thread moves there, so none runs outside its hard affinity,
 //! and a Withdraw proof's failure does not become this one's (the review's F2).
 //!

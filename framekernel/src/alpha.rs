@@ -173,7 +173,7 @@ pub(crate) fn filter(other: bool, stopped: [Stopped; 2]) {
     let _ = FILTER.set(Filter::of(other, stopped));
 }
 
-/// A check has ended, and `tally` holds what it came to: its dot is on the first page. Until all processors have
+/// A check has ended, and `tally` holds what it came to: its mark is on the first page. Until all processors have
 /// started, the boot processor stands for them: it has recorded its controls before the first check ends.
 pub(crate) fn recorded(tally: Tally) {
     first_page(tally, false);
@@ -199,8 +199,8 @@ pub(crate) fn network(found: Network) {
 }
 
 /// What else of the package's machine was there for the checks, once they have all ended, on a machine whose disk came
-/// to `disk`. Each is asked of what the check itself went by, since every one of them passes where it had nothing to
-/// test.
+/// to `disk`. Each is asked of what the check itself went by, since a check that leaves out a part passes with the
+/// others, and the tally doesn't say which part that was.
 fn others(disk: Disk, rsdp: u64) -> Others {
     let interrupted = |cpu| {
         let taken = crate::storage::CPU_INTERRUPTS.get(cpu);
@@ -217,9 +217,9 @@ fn others(disk: Disk, rsdp: u64) -> Others {
     }
 }
 
-/// Whether the firmware at `rsdp` gives every table without which a check passes untested and which the package's
-/// machine has: SRAT and SLIT with its two nodes of memory, the HPET's, an ACPI PM timer and a CMOS clock in the FADT,
-/// and code that the interpreter ran.
+/// Whether the firmware at `rsdp` gives every table without which a check has nothing to test, or leaves out a part, and
+/// which the package's machine has: SRAT and SLIT with its two nodes of memory, the HPET's, an ACPI PM timer and a CMOS
+/// clock in the FADT, and code that the interpreter ran.
 fn firmware_tables(rsdp: u64) -> bool {
     let table = |signature| firmware::acpi_table(rsdp, signature);
     let fadt = table(b"FACP").ok().and_then(|t| acpi::parse_fadt(t).ok());

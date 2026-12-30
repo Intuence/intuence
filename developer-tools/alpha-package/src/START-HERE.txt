@@ -61,9 +61,10 @@ How to start it
      result comes there too.
      A start takes half a minute to a minute on the Mac it was measured on, an
      Apple M1 Max, and longer on a slower computer. Each check that passed is a
-     dot, and one that failed is an X. One X is normal, and on Linux, with KVM,
-     there can be two. The first page says where, and the last page says which
-     and why. If the last page says "Please report it", please do.
+     dot, and one that failed is an X. A dash is a check that had nothing to
+     test, which is no fault. One X is normal, and on Linux, with KVM, there
+     can be two. The first page says where, and the last page says which and
+     why. If the last page says "Please report it", please do.
 
   sh start.sh --full-screen  on a Mac, over the whole screen. It first says how
                              to leave.

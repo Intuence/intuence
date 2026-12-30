@@ -629,9 +629,9 @@ pub(crate) fn show(
     proofs: crate::bootproof::Tally,
 ) -> Picture {
     let tsc_hz = crate::time::tsc_hz();
-    let passed = proofs.passed(crate::bootproof::Proof::FirstFrame);
-    let started = passed && sched::start_boot_processor(flow);
-    let picture = if !passed {
+    let tried = picture::is_tried(proofs);
+    let started = tried && sched::start_boot_processor(flow);
+    let picture = if !tried {
         Picture::NotRun
     } else if started {
         shown(com1, tsc_hz)

@@ -240,6 +240,7 @@ mod tests {
                 too_little_free: " MiB free as the checks began, and they need ".into(),
                 unmeasured: "not measured: ".into(),
                 unmeasured_text: vec!["It was not measured.".into()],
+                empty: "nothing to test: ".into(),
                 unchecked: "not checked: ".into(),
                 keys_came: "the keys (they came)".into(),
                 again: "Start again.".into(),

@@ -18,7 +18,7 @@
 //! - **The Refuse case.** A process that never runs is asked for Interactive above its ceiling,
 //!   Normal (refused), and for Normal (admitted) ([`Process::admit_class`]).
 //!
-//! On fewer than two processors taking part it says so and passes (ADR-0013 R6's convention).
+//! On fewer than two processors taking part it says so and has nothing to test (ADR-0013 Amendment 6).
 //! Nothing here prints an address.
 #![forbid(unsafe_code)]
 

@@ -150,8 +150,9 @@
 //! (`pull::PERIODIC`'s `hot_taken`; S10: "periodic pulls take threads that are not"), and that the
 //! migration proofs gave the periodic pull back (`pull::periodic_withheld`, R99-4).
 //!
-//! With fewer than two processors taking part, or with moves withdrawn, it says so and passes. A
-//! failure ends its line ": scheduler failed", as the migration proofs' do; no machine forgives it.
+//! With fewer than two processors taking part it says so, and has nothing to test (ADR-0013 Amendment 6).
+//! With moves withdrawn beside two of them it has failed. A failure ends its line ": scheduler failed",
+//! as the migration proofs' do; no machine forgives it.
 #![forbid(unsafe_code)]
 
 use alloc::sync::Arc;

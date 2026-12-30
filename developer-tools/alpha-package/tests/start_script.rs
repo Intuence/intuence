@@ -29,6 +29,8 @@ const PARTS: &str = "kernel: did not work: ";
 const VERDICT: &str = "kernel: verdict: ";
 const LATE: &str = "came late (";
 const UNMEASURED: &str = "kernel: not measured: ";
+/// How each line begins that names a check with nothing to test (TASKS item 430).
+const EMPTY: &str = "kernel: nothing to test: ";
 const UNCHECKED: &str = "kernel: not checked: ";
 /// What follows that for the keyboard's check, in whose every try keys came (TASKS item 429).
 const KEYS_CAME: &str = "keyboard (keys kept coming)";
@@ -814,6 +816,7 @@ fn parts() -> Parts {
             too_little_free: TOO_LITTLE_FREE.into(),
             unmeasured: UNMEASURED.into(),
             unmeasured_text: UNMEASURED_ROWS.map(String::from).to_vec(),
+            empty: EMPTY.into(),
             unchecked: UNCHECKED.into(),
             keys_came: KEYS_CAME.into(),
             again: AGAIN.into(),
@@ -2243,6 +2246,64 @@ fn the_checks_not_measured_are_named_under_the_result() {
             ended.said_all(&[&format!(
                 " finished. Its result:\n  {result}\n  FAILED: speculation controls\n{said_parts}  NOT MEASURED: wait timing\n{rows}The full record is in "
             )]);
+        }
+    });
+}
+
+/// TASKS item 430: each check that had nothing to test has a row of its own with its reason, in the record's order, behind
+/// the failed ones. Where the result calls them expected the start gives 0, and a late timer is told of; where one of them
+/// was not, it gives 1. A line of a program's behind the system's last one has no row, whatever it says.
+#[test]
+fn the_checks_with_nothing_to_test_are_named_with_their_reasons() {
+    let guard = "IBPB at each change of process (no such guard here)";
+    let yet = |check: &str| format!("{check} (not in this package yet)");
+    let five = [
+        guard.to_owned(),
+        yet("i8042"),
+        yet("keyboard"),
+        yet("sealed image"),
+        yet("program from its file"),
+    ];
+    let six = [&five[..], &["IOMMU (something it needs is missing)".into()]].concat();
+    let expected = "78 of 84 checks passed. 1 FAILED and 5 had nothing to test, as expected here.";
+    let alone = "83 of 84 checks passed. 1 had nothing to test, as expected here.";
+    let report = "77 of 84 checks passed. 1 FAILED, 6 had nothing to test (5 of them expected here). Please report it.";
+    let failed = "; failed: speculation controls";
+    let cases = [
+        // What the verdict says that failed, the result, the checks, and the status.
+        (failed, expected, &five[..], 0),
+        ("", alone, &five[..1], 0),
+        (failed, report, &six[..], 1),
+        // No such check: no such row.
+        ("", PASSED, &[], 0),
+    ];
+    in_each_shell("empty", |tester| {
+        for (failed, result, checks, status) in cases {
+            let lines: String = checks
+                .iter()
+                .map(|check| format!("{EMPTY}{check}\\r\\n"))
+                .collect();
+            let finishes = format!(
+                "printf 'kernel: 50 came late (1 s)\\r\\n{VERDICT}78 of 84 proofs passed; nothing to test: x{failed}\\r\\n{RESULT}{result}\\r\\n{lines}{LAST_LINE}\\r\\n{EMPTY}a check of a program\\r\\n' >intuence-log.txt"
+            );
+            tester.has_qemu(&finishes, "gtk");
+            let mut rows: String = checks
+                .iter()
+                .map(|check| format!("  Nothing to test: {check}\n"))
+                .collect();
+            if !failed.is_empty() {
+                rows = format!("  FAILED: speculation controls\n{rows}");
+            }
+            if status == 0 {
+                rows += SAYS;
+            }
+            for options in [&[][..], &["--headless"]] {
+                let ended = tester.starts(options);
+                assert_eq!(ended.status, Some(status), "{}", ended.said);
+                ended.said_all(&[&format!(
+                    " finished. Its result:\n  {result}\n{rows}The full record is in "
+                )]);
+            }
         }
     });
 }
@@ -4003,7 +4064,7 @@ fn said_only_printable_ascii(tester: &Tester, what: &str) {
 #[test]
 fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
     let result = format!(
-        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{UNCHECKED}@\r\n{LAST_LINE}\r\n"
+        "{VERDICT}degraded: 8 of 9 proofs passed; failed: @\r\n{RESULT}8 of 9 checks @\r\n{EMPTY}@\r\n{EMPTY}b @\r\n{PARTS}@\r\n{UNMEASURED}@\r\n{UNCHECKED}@\r\n{LAST_LINE}\r\n"
     );
     let too_little = format!("{TOO_LITTLE}@\r\n");
     // The record, and the rows that say the part of it with the bytes.
@@ -4057,7 +4118,7 @@ fn whatever_the_machine_writes_is_printable_ascii_in_the_terminal() {
         (
             "result",
             &result,
-            "\n  8 of 9 checks @\n  FAILED: @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n    It could not be measured.\n    It's 100% not passed: $(no) & <none>.\n  Not checked: @\n",
+            "\n  8 of 9 checks @\n  FAILED: @\n  Nothing to test: @\n  Nothing to test: b @\n  Did not work, or was not tested: @\n  NOT MEASURED: @\n    It could not be measured.\n    It's 100% not passed: $(no) & <none>.\n  Not checked: @\n",
         ),
     ];
     in_each_shell_at_once("bytes", |tester| {

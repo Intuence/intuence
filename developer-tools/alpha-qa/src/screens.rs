@@ -11,8 +11,12 @@
 //! The first row of both pages says which alpha the build is, or that it is none and its version.
 //! It must be the one of the package's own version, letter for letter
 //! ([`Screens::expect_version`], TASKS item 403).
+//!
+//! A check that had nothing to test has a mark of its own on page 1, and a row of its own on the
+//! last page (TASKS item 430). Their words are the screens' page's. Which checks may stand there
+//! as expected is this tool's own list ([`empty::LIST`]).
 
-use crate::{Result, error};
+use crate::{Result, empty, error};
 
 /// The screens' page, from the repository's root. It is read when the tool runs and never
 /// compiled in: the merge rule (TASKS item 229) keeps documents out of programs, since a change to
@@ -31,6 +35,37 @@ const NO_TITLE: &str = "the screens' page shows no first row for the package's v
 const NOTE: &str = "One X is expected in this row.";
 /// What the last page's result row begins with.
 const RESULT: &str = "  RESULT: ";
+/// What page 1's legend says of a dash, where checks with nothing to test have a mark of their own
+/// (TASKS item 430). A page without these words is of the time before.
+const DASH: &str = "A dash means nothing to test.";
+/// How a row of the last page begins that names checks which had nothing to test, as expected.
+const NOTHING: &str = "  Nothing to test";
+/// How the row begins of those that should have had something.
+const NOTHING_UNEXPECTED: &str = "  NOTHING TO TEST: ";
+/// How the row under it ends that says how many more there are, where not all are named.
+const FOLDED: &str = " more. The end of the full record names them all.";
+/// How many columns a page has, by the screens' page ("Size").
+const COLUMNS: usize = 80;
+
+/// How many rows of the last page the checks `names` take after "NOTHING TO TEST: ", with none of
+/// them folded away. A row breaks only after a comma, and the next one is set in by four columns.
+#[must_use]
+pub fn rows_for(names: &[&str]) -> usize {
+    let mut rows = 1;
+    let mut used = NOTHING_UNEXPECTED.len();
+    for (at, name) in names.iter().enumerate() {
+        let name = name.len() + usize::from(at + 1 < names.len());
+        if at == 0 {
+            used += name;
+        } else if used + 1 + name <= COLUMNS {
+            used += 1 + name;
+        } else {
+            rows += 1;
+            used = 4 + name;
+        }
+    }
+    rows
+}
 
 /// Which page a screen holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +91,12 @@ pub struct Screens {
     cases: [Vec<String>; 3],
     /// The whole page, for words a row may have where the blocks show other ones.
     text: String,
+    /// The row under the checks that should have had something to test, as the page's own block has
+    /// it, or none where the page has no such block.
+    needs: Option<String>,
+    /// Whether the package is for testers, which may leave fewer checks without a test
+    /// ([`empty::allowed`]). Until a version is given, it counts as one.
+    testers: bool,
 }
 
 /// The marks of page 1's progress rows.
@@ -65,8 +106,10 @@ pub struct Marks {
     pub dots: usize,
     /// Checks that failed.
     pub xs: usize,
-    /// Checks not measured or not checked.
+    /// Checks not measured or not checked, and those that should have had something to test.
     pub queries: usize,
+    /// Checks that had nothing to test, as expected.
+    pub dashes: usize,
     /// Rows that have the note beside them.
     pub notes: usize,
 }
@@ -75,7 +118,73 @@ impl Marks {
     /// Every mark.
     #[must_use]
     pub fn total(&self) -> usize {
-        self.dots + self.xs + self.queries
+        self.dots + self.xs + self.queries + self.dashes
+    }
+}
+
+/// The three rows of the last page about checks that had nothing to test, in the page's order.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Form {
+    /// In capitals: they should have had something.
+    #[default]
+    Unexpected,
+    /// One that is expected for good, with its reason behind it.
+    ForGood,
+    /// Those that are expected for a time, with their reason in front of them.
+    ForATime,
+}
+
+/// One row of the last page about checks that had nothing to test.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Nothing {
+    /// Which of the three it is.
+    pub form: Form,
+    /// The checks that it names.
+    pub names: Vec<String>,
+    /// How many more the row under it counts without their names.
+    pub more: usize,
+    /// The reason in its brackets, where it calls them expected, or none where it doesn't.
+    pub why: Option<String>,
+    /// The rows of its text.
+    pub text: Vec<String>,
+}
+
+impl Nothing {
+    /// Reads `row`, whole, and gives the words of it that must stand on the screens' page: the
+    /// whole row where the reason stands behind the names, and the row up to its names where the
+    /// reason stands in front of them or there is none. `None` if it is no such row.
+    fn read(row: &str) -> Option<(Self, String)> {
+        let of = |form: Form, names: &str, why: Option<&str>| Self {
+            form,
+            names: names.split(", ").map(str::to_owned).collect(),
+            why: why.map(str::to_owned),
+            ..Self::default()
+        };
+        if let Some(names) = row.strip_prefix(NOTHING_UNEXPECTED) {
+            let read = of(Form::Unexpected, names, None);
+            return Some((read, NOTHING_UNEXPECTED.to_owned()));
+        }
+        let rest = row.strip_prefix(NOTHING)?;
+        if let Some(rest) = rest.strip_prefix(": ") {
+            let (names, why) = rest.strip_suffix(')')?.rsplit_once(" (")?;
+            Some((of(Form::ForGood, names, Some(why)), row.to_owned()))
+        } else {
+            let (why, names) = rest.strip_prefix(" (")?.split_once("): ")?;
+            let read = of(Form::ForATime, names, Some(why));
+            Some((read, format!("{NOTHING} ({why}): ")))
+        }
+    }
+
+    /// Takes the row under the names that counts more of them out of its text.
+    fn unfold(&mut self) {
+        let more = self.text.first().and_then(|row| {
+            let number = row.strip_prefix("and ")?.strip_suffix(FOLDED)?;
+            number.parse::<usize>().ok().filter(|more| *more > 0)
+        });
+        if let Some(more) = more {
+            self.more = more;
+            self.text.remove(0);
+        }
     }
 }
 
@@ -88,8 +197,13 @@ pub struct Last {
     pub rows: Vec<(String, String)>,
     /// Each failure's first row, without its margin, and the rows of its text.
     pub failures: Vec<(String, Vec<String>)>,
+    /// Each row about checks that had nothing to test.
+    pub nothing: Vec<Nothing>,
     /// The rows after the failures.
     pub closing: Vec<String>,
+    /// Whether no empty row stands before those: the first thing to give way where the page would
+    /// be too long. Where it still stands, nothing gave way.
+    pub full: bool,
 }
 
 /// Which page `rows` hold.
@@ -105,6 +219,19 @@ pub fn kind(rows: &[String]) -> Kind {
     } else {
         Kind::Other
     }
+}
+
+/// 1 if the result of the last page `rows` is longer than its row and goes on in the next one,
+/// under its first letter (the screens' page, on the four new results), or 0.
+fn wrapped(rows: &[String]) -> usize {
+    let under = " ".repeat(RESULT.len());
+    usize::from(
+        rows.get(2).is_some_and(|r| r.starts_with(RESULT))
+            && rows.get(3).is_some_and(|r| {
+                r.strip_prefix(under.as_str())
+                    .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(' '))
+            }),
+    )
 }
 
 impl Screens {
@@ -148,6 +275,13 @@ impl Screens {
                 block("### In case (c)")?,
             ],
             text: text.to_owned(),
+            needs: text
+                .lines()
+                .skip_while(|row| !row.starts_with(NOTHING_UNEXPECTED))
+                .nth(1)
+                .and_then(|row| row.strip_prefix("    "))
+                .map(str::to_owned),
+            testers: true,
         };
         if screens.first.len() != FIRST_FIXED + 6 {
             return error(format!(
@@ -169,8 +303,10 @@ impl Screens {
     /// Takes the first row that a package of `version` must show: the blocks' own for the alpha
     /// that they show, and for a build that is no alpha its row, with that version at its end, in
     /// the same column. No row is right for another alpha, for a release or without a version, so
-    /// each page of such a package fails until the screens' page shows that build.
+    /// each page of such a package fails until the screens' page shows that build. The version also
+    /// says whether the package is for testers ([`empty::for_testers`]).
     pub fn expect_version(&mut self, version: &str) {
+        self.testers = empty::for_testers(version);
         let pre = version.split_once('-').map(|(_, pre)| pre);
         let another_alpha = pre
             .and_then(|pre| pre.strip_prefix("alpha."))
@@ -191,6 +327,20 @@ impl Screens {
     #[must_use]
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
+    }
+
+    /// Whether the package is for testers.
+    #[must_use]
+    pub fn for_testers(&self) -> bool {
+        self.testers
+    }
+
+    /// Whether this screens' page gives checks with nothing to test a mark of their own, so that
+    /// its system names them in the verdict and doesn't count them as passed (TASKS item 430). The
+    /// page of Alpha 1's day doesn't.
+    #[must_use]
+    pub fn tells_nothing_apart(&self) -> bool {
+        self.first.iter().any(|row| row.contains(DASH))
     }
 
     /// What is wrong with the first row `seen` of either page, if anything is.
@@ -215,6 +365,12 @@ impl Screens {
         let column = self.first[FIRST_FIXED]
             .find(['.', 'X'])
             .unwrap_or(self.first[FIRST_FIXED].len());
+        // A dash is a mark only where the page's own legend says what it means.
+        let signs: &[char] = if self.tells_nothing_apart() {
+            &['.', 'X', '?', '-']
+        } else {
+            &['.', 'X', '?']
+        };
         let mut marks = Marks::default();
         for (i, template) in self.first.iter().enumerate().skip(FIRST_FIXED) {
             let name = template.get(..column).unwrap_or(template).trim_end();
@@ -227,11 +383,12 @@ impl Screens {
                 problems.push(format!("row {}: {seen:?}, not the row {name:?}", i + 1));
                 continue;
             }
-            let after = rest.trim_start_matches(['.', 'X', '?']);
+            let after = rest.trim_start_matches(signs);
             for mark in rest[..rest.len() - after.len()].chars() {
                 match mark {
                     '.' => marks.dots += 1,
                     'X' => marks.xs += 1,
+                    '-' => marks.dashes += 1,
                     _ => marks.queries += 1,
                 }
             }
@@ -258,17 +415,10 @@ impl Screens {
     pub fn check_last(&self, rows: &[String]) -> std::result::Result<Last, Vec<String>> {
         let mut problems = Vec::new();
         let (a, mut last) = (&self.cases[0], Last::default());
-        // A result longer than its row goes on in the next one, under its first letter (the
-        // screens' page, on the four new results). The rows after it then stand one lower: `at`
-        // gives the row on the screen of the page's row `i`, as case (a) numbers it.
-        let under = " ".repeat(RESULT.len());
-        let wrap = usize::from(
-            rows.get(2).is_some_and(|r| r.starts_with(RESULT))
-                && rows.get(3).is_some_and(|r| {
-                    r.strip_prefix(under.as_str())
-                        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(' '))
-                }),
-        );
+        // Under a result in two rows ([`wrapped`]) every row stands one lower. Rows are numbered
+        // here as on a page whose result has one row: `at` gives the row on the screen for that
+        // number, and `below` the row of case (a), whose own result may take two rows as well.
+        let (wrap, below) = (wrapped(rows), wrapped(a));
         let at = |i: usize| if i >= 3 { i + wrap } else { i };
         let row = |i: usize| rows.get(at(i)).map_or("", String::as_str);
         problems.extend(self.title_problem(row(0)));
@@ -288,13 +438,14 @@ impl Screens {
             Some(result) => last.result = result.to_owned(),
             None => problems.push(format!("row 3: {:?}, not the result", row(2))),
         }
-        if row(4) != a[4] {
-            problems.push(format!("row {}: {:?}, not {:?}", at(4) + 1, row(4), a[4]));
+        let started = a.get(4 + below).map_or("", String::as_str);
+        if row(4) != started {
+            problems.push(format!("row {}: {:?}, not {started:?}", at(4) + 1, row(4)));
         }
         // The status rows: their names in the order of case (a), each with its words, the
         // picture's row only if the build has one.
         let mut i = 5;
-        for template in a.iter().skip(5).take_while(|t| !t.is_empty()) {
+        for template in a.iter().skip(5 + below).take_while(|t| !t.is_empty()) {
             let name = template.trim_start().split(' ').next().unwrap_or("");
             let column = template.len() - template.trim_start().len() + name.len();
             let text_at = column + template[column..].len() - template[column..].trim_start().len();
@@ -325,23 +476,53 @@ impl Screens {
             ));
         }
         i += 1;
-        // The failures, each with the rows of its text, then an empty row.
+        // The failures, and the rows on checks that had nothing to test, each with the rows of its
+        // text, then an empty row.
+        let mut place = 0;
         while row(i).starts_with("  ") && !row(i).starts_with("    ") && !self.closes(row(i)) {
             let head = row(i)[2..].to_owned();
-            let named = ["FAILED: ", "NOT CHECKED: ", "NOT MEASURED: ", "And "]
-                .iter()
-                .any(|p| head.starts_with(p));
-            if !named {
+            let mut whole = row(i).to_owned();
+            let first = at(i) + 1;
+            if whole.starts_with(NOTHING) || whole.starts_with(NOTHING_UNEXPECTED) {
+                // Names that don't fit their row go on in the next one, behind a comma.
+                while whole.ends_with(',') {
+                    let Some(more) = row(i + 1).strip_prefix("    ") else {
+                        break;
+                    };
+                    whole = format!("{whole} {more}");
+                    i += 1;
+                }
+            }
+            let nothing = Nothing::read(&whole);
+            if let Some((read, words)) = &nothing {
+                for problem in self.nothing_problems(read, words) {
+                    problems.push(format!("row {first}: {problem}"));
+                }
+            } else {
+                let named = ["FAILED: ", "NOT CHECKED: ", "NOT MEASURED: ", "And "]
+                    .iter()
+                    .any(|p| head.starts_with(p));
+                if !named {
+                    problems.push(format!("row {first}: {whole:?}, not a failure's row"));
+                }
+            }
+            // The rows about checks that had nothing to test stand between the failures and what
+            // was not measured or not checked, each form at most once, in the page's order.
+            let its = match &nothing {
+                Some((read, _)) => 1 + read.form as usize,
+                None if head.starts_with("NOT ") => 4,
+                None => 0,
+            };
+            if nothing.is_some() && its <= place || its < place && its == 0 && place < 4 {
                 problems.push(format!(
-                    "row {}: {:?}, not a failure's row",
-                    at(i) + 1,
-                    row(i)
+                    "row {first}: {whole:?} is out of the page's order, or stands there twice"
                 ));
             }
+            place = place.max(its);
             i += 1;
             let mut text = Vec::new();
             while let Some(words) = row(i).strip_prefix("    ") {
-                if !self.has(words) {
+                if nothing.is_none() && !self.has(words) {
                     problems.push(format!(
                         "row {}: the words {words:?} are not on the screens' page",
                         at(i) + 1
@@ -350,9 +531,36 @@ impl Screens {
                 text.push(words.to_owned());
                 i += 1;
             }
-            last.failures.push((head, text));
+            if let Some((mut read, _)) = nothing {
+                read.text = text;
+                if read.form == Form::Unexpected {
+                    read.unfold();
+                }
+                let right = read.text.is_empty()
+                    || read.form == Form::Unexpected && self.needs.as_slice() == read.text;
+                if !right || read.more > 0 && !self.has(FOLDED) {
+                    problems.push(format!(
+                        "row {first}: under {whole:?} stands {:?}, which is not the screens' page's",
+                        read.text
+                    ));
+                }
+                last.nothing.push(read);
+            } else {
+                last.failures.push((head, text));
+            }
             if row(i).is_empty() {
                 i += 1;
+            }
+        }
+        last.full = !row(i - 1).is_empty();
+        // What only a full page may do: leave out the text, and name fewer than there are.
+        for read in &last.nothing {
+            let short = read.form == Form::Unexpected && read.text.is_empty();
+            if !last.full && (short || read.more > 0) {
+                problems.push(format!(
+                    "the rows on {:?} are cut short, on a page that has room for all of them",
+                    read.names
+                ));
             }
         }
         // The rows after the failures: case (a)'s, but for the row about "degraded", which may
@@ -405,6 +613,34 @@ impl Screens {
         } else {
             Err(problems)
         }
+    }
+
+    /// What is wrong with one row on checks that had nothing to test: `words` must stand on the
+    /// screens' page, and each check that it calls expected on this tool's own list, for this
+    /// package and with this reason.
+    fn nothing_problems(&self, row: &Nothing, words: &str) -> Vec<String> {
+        let mut problems = Vec::new();
+        if !self.has(words) {
+            problems.push(format!("the words {words:?} are not on the screens' page"));
+        }
+        if let Some(why) = &row.why {
+            for name in &row.names {
+                match empty::allowed(name, self.testers) {
+                    Ok(entry) if entry.words != why => problems.push(format!(
+                        "{name:?} has the reason {why:?}, and on QA's list {:?}",
+                        entry.words
+                    )),
+                    Ok(entry) if entry.until.is_some() != (row.form == Form::ForATime) => {
+                        problems.push(format!(
+                            "{name:?} has its reason on the wrong side of its name"
+                        ));
+                    }
+                    Ok(_) => {}
+                    Err(refused) => problems.push(refused),
+                }
+            }
+        }
+        problems
     }
 
     /// Whether `words` stand whole somewhere on the screens' page.
@@ -535,13 +771,29 @@ mod tests {
         let last = screens.check_last(&screens.cases[0]).unwrap();
         assert_eq!(
             last.result,
-            "83 of 84 checks passed. 1 FAILED, as expected here."
+            "82 of 84 checks passed. 1 FAILED and 1 had nothing to test, as expected here."
         );
         assert_eq!(last.rows.len(), 6);
         assert_eq!(last.failures.len(), 1);
         assert_eq!(last.failures[0].1.len(), 3);
+        let guard = Nothing {
+            form: Form::ForGood,
+            names: vec!["IBPB at each change of process".to_owned()],
+            why: Some("no such guard here".to_owned()),
+            ..Nothing::default()
+        };
+        assert_eq!(last.nothing, [guard]);
+        assert!(!last.full);
         let both = screens.check_last(&screens.cases[1]).unwrap();
         assert_eq!(both.failures.len(), 2);
+        assert_eq!(both.nothing, []);
+    }
+
+    /// The place of the row of `page` that begins with `begins`.
+    fn place(page: &[String], begins: &str) -> usize {
+        page.iter()
+            .position(|row| row.starts_with(begins))
+            .unwrap_or_else(|| panic!("no row begins with {begins:?}"))
     }
 
     #[test]
@@ -562,26 +814,32 @@ mod tests {
         first[20] = first[20].replace("....X", "....Y");
         assert!(screens.check_first(&first).is_err());
         let mut last = screens.cases[0].clone();
-        last[13] = "  FAILED: speculation controls (expected here)".to_owned();
-        last[14] =
+        let text = place(&last, "    QEMU's software processor");
+        last[text] =
             "    Its software processor has none of the guards that keep one program".to_owned();
-        assert!(screens.check_last(&last).is_err());
+        let problems = screens.check_last(&last).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("Its software processor"));
         let mut last = screens.cases[0].clone();
-        last.swap(20, 21);
-        assert!(screens.check_last(&last).is_err());
+        let never = place(&last, "  NEVER");
+        last.swap(never - 1, never);
+        let problems = screens.check_last(&last).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("in that order"));
     }
 
     #[test]
     fn other_words_pass_where_the_screens_page_gives_them() {
         let screens = Screens::parse(&document()).unwrap();
         let mut last = screens.cases[0].clone();
-        last[8] = "  Disk       Not tested. No disk of a kind it knows was found.".to_owned();
+        let disk = place(&last, "  Disk ");
+        last[disk] = "  Disk       Not tested. No disk of a kind it knows was found.".to_owned();
         let read = screens.check_last(&last).unwrap();
         assert_eq!(
             read.rows[3].1,
             "Not tested. No disk of a kind it knows was found."
         );
-        last[8] = "  Disk       Not tested. No disk was found.".to_owned();
+        last[disk] = "  Disk       Not tested. No disk was found.".to_owned();
         assert!(screens.check_last(&last).is_err());
     }
 
@@ -589,21 +847,274 @@ mod tests {
     fn a_result_longer_than_its_row_goes_on_in_the_next() {
         // The screens' page: the four new results are longer than their row, so each goes on in
         // the next. Report 6 (TASKS item 258) found five planted failures read as wrong pages.
+        // Case (a)'s own result takes two rows since TASKS item 430, and case (b)'s takes one.
         let screens = Screens::parse(&document()).unwrap();
-        let mut last = screens.cases[0].clone();
-        last[2] = "  RESULT: 85 of 87 checks passed. 2 FAILED (1 of them expected here). Please"
-            .to_owned();
-        last.insert(3, "          report it.".to_owned());
-        let read = screens.check_last(&last).unwrap();
-        assert_eq!(
-            read.result,
-            "85 of 87 checks passed. 2 FAILED (1 of them expected here). Please report it."
-        );
-        assert_eq!(read.rows.len(), 6);
+        let [two, one, _] = screens.cases.clone();
+        assert_eq!((wrapped(&two), wrapped(&one)), (1, 0));
+        for (mut last, rows) in [(two, 2), (one.clone(), 1)] {
+            last[2] =
+                "  RESULT: 85 of 87 checks passed. 2 FAILED (1 of them expected here). Please"
+                    .to_owned();
+            last.splice(3..2 + rows, ["          report it.".to_owned()]);
+            let read = screens.check_last(&last).unwrap();
+            assert_eq!(
+                read.result,
+                "85 of 87 checks passed. 2 FAILED (1 of them expected here). Please report it."
+            );
+            assert_eq!(read.rows.len(), 6);
+        }
         // A row that does not stand under the result is no part of it.
-        let mut last = screens.cases[0].clone();
+        let mut last = one;
         last.insert(3, "  report it.".to_owned());
         assert!(screens.check_last(&last).is_err());
+    }
+
+    /// TASKS item 430: a dash is a mark of page 1 where the page's legend says what it means, and
+    /// nowhere else. The page of Alpha 1's day has no such words.
+    #[test]
+    fn a_dash_is_a_mark_only_where_the_legend_has_it() {
+        let today = Screens::parse(&document()).unwrap();
+        let before = Screens::parse(include_str!("../tests/fixtures/alpha-1-screens.txt")).unwrap();
+        assert!(today.tells_nothing_apart() && !before.tells_nothing_apart());
+        for screens in [&today, &before] {
+            let mut first = screens.first.clone();
+            let programs = place(&first, "  4 Programs");
+            let dots = screens.check_first(&first).unwrap();
+            assert_eq!(dots.dashes, 0);
+            first[programs] = first[programs].replacen("....", ".--.", 1);
+            let read = screens.check_first(&first);
+            if !screens.tells_nothing_apart() {
+                assert_eq!(read.unwrap_err().len(), 1);
+                continue;
+            }
+            let read = read.unwrap();
+            assert_eq!((read.dashes, read.dots), (2, dots.dots - 2));
+            assert_eq!(read.total(), dots.total());
+        }
+    }
+
+    /// The rows of the screens' page's own block about checks that had nothing to test: the two for
+    /// those that should have had something, the one for good, and the two for a time.
+    fn every_form(page: &str) -> [String; 5] {
+        let mut rows = page
+            .lines()
+            .skip_while(|row| !row.starts_with(NOTHING_UNEXPECTED));
+        std::array::from_fn(|_| rows.next().unwrap().to_owned())
+    }
+
+    /// Case (a)'s page of `text` with `rows` in the place of its row about IBPB, as a package of
+    /// `version` would show it, held against that screens' page.
+    fn held(
+        text: &str,
+        version: &str,
+        rows: &[&str],
+    ) -> std::result::Result<Vec<Nothing>, Vec<String>> {
+        let mut screens = Screens::parse(text).unwrap();
+        screens.expect_version(version);
+        let mut last = screens.cases[0].clone();
+        last[0] = screens.title().unwrap().to_owned();
+        let at = place(&last, "  Nothing to test: IBPB");
+        last.splice(at..=at, rows.iter().map(|row| (*row).to_owned()));
+        screens.check_last(&last).map(|read| read.nothing)
+    }
+
+    const IBPB: &str = "  Nothing to test: IBPB at each change of process (no such guard here)";
+    const DEV: &str = "0.1.0-alpha.1.dev";
+    const ALPHA: &str = "0.1.0-alpha.1";
+
+    #[test]
+    fn the_row_of_a_check_with_nothing_to_test_is_the_pages_and_the_lists() {
+        let page = document();
+        for version in [ALPHA, DEV] {
+            assert_eq!(held(&page, version, &[IBPB]).unwrap().len(), 1);
+            // No such row at all is no fault of the page alone: the record says whether one is due.
+            assert_eq!(held(&page, version, &[]), Ok(Vec::new()));
+        }
+        // One letter; another check with the page's reason; and a reason that isn't its own.
+        for (row, what) in [
+            (IBPB.replace("change", "Change"), "isn't on QA's list"),
+            (
+                IBPB.replace("IBPB at each change of process", "NUMA affinities"),
+                "isn't on QA's list",
+            ),
+            (
+                IBPB.replace("no such guard here", "not in this package yet"),
+                "and on QA's list \"no such guard here\"",
+            ),
+        ] {
+            let problems = held(&page, ALPHA, &[&row]).unwrap_err();
+            assert_eq!(problems.len(), 2, "{problems:?}");
+            assert!(problems[0].contains("not on the screens' page"));
+            assert!(problems[1].contains(what), "{problems:?}");
+        }
+        // What only begins like such a row is none.
+        for row in [
+            "  Nothing to test: IBPB at each change of process",
+            "  Nothing to test, IBPB (no such guard here)",
+            "  Nothing to testify: IBPB (no such guard here)",
+        ] {
+            let problems = held(&page, ALPHA, &[row]).unwrap_err();
+            assert!(problems[0].contains("not a failure's row"), "{problems:?}");
+        }
+    }
+
+    #[test]
+    fn the_four_for_a_time_are_refused_in_a_package_for_testers() {
+        let rows = [
+            IBPB,
+            "  Nothing to test (not in this package yet): i8042, keyboard, sealed image,",
+            "    program from its file",
+        ];
+        let page = document();
+        assert_eq!(every_form(&page)[2..], rows);
+        let read = held(&page, DEV, &rows).unwrap();
+        assert_eq!(read.len(), 2);
+        assert_eq!(
+            read[1].names,
+            ["i8042", "keyboard", "sealed image", "program from its file"]
+        );
+        assert_eq!(read[1].text, Vec::<String>::new());
+        let problems = held(&page, ALPHA, &rows).unwrap_err();
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        for (problem, item) in problems.iter().zip([444, 444, 275, 275]) {
+            assert!(
+                problem.contains(&format!("TASKS item {item} ")),
+                "{problem}"
+            );
+        }
+        // Another name among them, in the first row and in the one that it goes on in.
+        for (a, b) in [
+            (rows[1].replace("keyboard", "NVMe"), rows[2].to_owned()),
+            (rows[1].to_owned(), "    NVMe".to_owned()),
+        ] {
+            let problems = held(&page, DEV, &[IBPB, &a, &b]).unwrap_err();
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].contains("\"NVMe\" had nothing to test"));
+        }
+        // The start files' form, which the screens' page has too, is no row of this page.
+        let started = "  Nothing to test: i8042 (not in this package yet)";
+        assert!(page.contains(started));
+        let problems = held(&page, DEV, &[started]).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("on the wrong side of its name"));
+    }
+
+    #[test]
+    fn a_form_that_the_screens_page_does_not_show_is_refused() {
+        let time = "  Nothing to test (not in this package yet): keyboard";
+        let every = document();
+        let [names, text, ..] = every_form(&every);
+        let should = [names.as_str(), text.as_str()];
+        assert_eq!(held(&every, DEV, &[time]).unwrap()[0].names, ["keyboard"]);
+        let read = held(&every, ALPHA, &should).unwrap();
+        assert_eq!(read[0].form, Form::Unexpected);
+        assert_eq!(read[0].names, ["NVMe", "IOMMU proofs through NVMe"]);
+        assert_eq!(read[0].why, None);
+        assert_eq!(
+            read[0].text,
+            ["What this needs is missing or did not work. This machine should have it."]
+        );
+        // Any name may stand there: whether it is one is the record's to say.
+        let other = names.replace("NVMe", "NUMA affinities");
+        assert_eq!(held(&every, ALPHA, &[&other, &text]).unwrap().len(), 1);
+        // Without either form on the page, each is refused. The first one's text goes with it.
+        let without = every
+            .replace("  Nothing to test (not in this package yet): ", "  (")
+            .replace("  NOTHING TO TEST: ", "  (");
+        assert_eq!(held(&without, DEV, &[time]).unwrap_err().len(), 1);
+        let problems = held(&without, ALPHA, &should).unwrap_err();
+        assert_eq!(problems.len(), 2, "neither is on the page: {problems:?}");
+        // Its text is the page's own for it, and no other sentence of the page.
+        for text in [
+            "    Another row.",
+            "    The computer had too much else to do at the time to measure this check.",
+        ] {
+            let problems = held(&every, ALPHA, &[&names, text]).unwrap_err();
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].contains("which is not the screens' page's"));
+        }
+        // The other two forms have no text.
+        let problems = held(&every, ALPHA, &[IBPB, &text]).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn the_rows_on_checks_with_nothing_to_test_have_one_order() {
+        let page = document();
+        let form = every_form(&page);
+        let [names, text, good, time, rest] = form.each_ref().map(String::as_str);
+        let failed = ["  FAILED: NVMe", "  NOT MEASURED: wait timing"];
+        let read = held(&page, DEV, &[names, text, good, time, rest, failed[1]]).unwrap();
+        assert!(read.is_sorted_by_key(|row| row.form));
+        assert_eq!(read.len(), 3);
+        for turned in [
+            &[good, names, text, time, rest][..],
+            &[names, text, time, rest, good],
+            &[time, rest, good],
+            &[names, text, names, text],
+            &[time, rest, time, rest],
+            &[failed[1], names, text],
+            &[good, failed[0]],
+        ] {
+            let problems = held(&page, DEV, turned).unwrap_err();
+            assert_eq!(problems.len(), 1, "{turned:?}: {problems:?}");
+            assert!(problems[0].contains("out of the page's order"));
+        }
+    }
+
+    /// The empty row before the row about the record is the first to give way. Only where it has
+    /// may the text go too, and the names fold.
+    #[test]
+    fn only_a_full_page_may_be_cut_short() {
+        let mut screens = Screens::parse(&document()).unwrap();
+        screens.expect_version(ALPHA);
+        let mut last = screens.cases[0].clone();
+        last[0] = screens.title().unwrap().to_owned();
+        let record = place(&last, "  The full record");
+        let mut full = last.clone();
+        full.remove(record - 1);
+        assert!(screens.check_last(&full).unwrap().full);
+        let [names, text, ..] = every_form(&document());
+        let fold = "    and 9 more. The end of the full record names them all.";
+        let at = place(&last, "  Nothing to test: IBPB");
+        for (rows, more, cut) in [
+            (&[names.as_str(), &text][..], 0, false),
+            (&[names.as_str()], 0, true),
+            (&[names.as_str(), fold, &text], 9, true),
+            (&[names.as_str(), fold], 9, true),
+        ] {
+            for page in [&last, &full] {
+                let mut page = page.clone();
+                page.splice(at..at, rows.iter().map(|row| (*row).to_owned()));
+                match screens.check_last(&page) {
+                    Ok(read) => {
+                        assert!(read.full || !cut, "{rows:?}");
+                        assert_eq!(read.nothing[0].more, more);
+                    }
+                    Err(problems) => {
+                        assert!(cut && page.len() == last.len() + rows.len(), "{problems:?}");
+                        assert_eq!(problems.len(), 1, "{problems:?}");
+                        assert!(problems[0].contains("a page that has room"));
+                    }
+                }
+            }
+        }
+        // A number that is none, and the row where nothing is folded.
+        for (row, under) in [
+            (
+                "    and no more. The end of the full record names them all.",
+                &names,
+            ),
+            (
+                "    and 0 more. The end of the full record names them all.",
+                &names,
+            ),
+            (fold, &IBPB.to_owned()),
+        ] {
+            let mut page = full.clone();
+            page.splice(at..=at, [under.clone(), row.to_owned()]);
+            assert!(screens.check_last(&page).is_err(), "{row}");
+        }
     }
 
     #[test]

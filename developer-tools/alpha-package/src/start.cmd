@@ -351,6 +351,7 @@ if "!failed!"=="!verdict!" set "failed="
 call :printable failed 8191
 if defined failed echo(  FAILED: !failed!
 :judged
+call :nothing_to_test
 if defined parts set "parts=!parts:~@PARTS_LENGTH@!"
 call :printable parts 8191
 if defined parts echo(  Did not work, or was not tested: !parts!
@@ -365,7 +366,7 @@ if "!other!"=="!unchecked!" set "other="
 call :not_checked unchecked
 call :not_checked other
 :checked
-rem Two results are good, and only they give the status 0: every check passed, or each that failed was expected to. Any
+rem Two results are good, and only they give the status 0: every check passed, or whatever did not was expected here. Any
 rem other leaves it 1, so one that asks for a report or for a new start, one that is not whole, none at all, and one that
 rem a later system brings (TASKS item 428). The kernel's timer came late, and it went on: that alone is no fault, and it
 rem is said only under those two. What ends as below has nothing left once all up to there is taken away.
@@ -748,6 +749,28 @@ if not "!had:~4!"=="" exit /b
 if not "!need:~4!"=="" exit /b
 set "figures=!had!%~2!need! MiB"
 for /f "delims=" %%l in ("!figures!") do if "!figures!!rest:*%%l=!"=="!rest!" set "form=%1"
+exit /b
+
+rem The checks that had nothing to test, a row each with its reason, by the record's lines before its last (TASKS item
+rem 430). There can be any number of them, so each is looked for behind the one before, by its number in the record. That
+rem is done with delayed expansion off, and the line is touched only under it, so that it is never read as a command.
+:nothing_to_test
+setlocal DisableDelayedExpansion
+set "from=0"
+:next_empty
+set "at="
+set "empty="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@EMPTY@" @LOG@^"') do if not defined at if %%a gtr %from% if %%a lss %until% set "at=%%a" & set "empty=%%b"
+if not defined at goto no_more_empty
+set /a from=at >nul
+setlocal EnableDelayedExpansion
+set "said=!empty:~@EMPTY_LENGTH@!"
+call :printable said 8191
+echo(  Nothing to test: !said!
+endlocal
+goto next_empty
+:no_more_empty
+endlocal
 exit /b
 
 rem A check that could not check what it is for, by the record's line in the variable %1, with its reason (TASKS item 429).

@@ -1,6 +1,7 @@
   Intuence Operating System, Alpha 1                  A development snapshot
 
-  RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.
+  RESULT: 82 of 84 checks passed. 1 FAILED and 1 had nothing to test, as
+          expected here.
 
   Intuence Operating System has started, checked itself and finished.
   Programs   Worked. Programs that broke a memory rule on purpose were ended.
@@ -14,6 +15,7 @@
     QEMU's software processor has none of the guards that keep one program
     from learning another's secrets by timing. So this check always fails on
     it, and programs are not fully protected from each other.
+  Nothing to test: IBPB at each change of process (no such guard here)
 
   The full record is in intuence-log.txt, in the folder you unpacked.
   It calls this result "degraded", because not every check passed.

@@ -1,0 +1,526 @@
+//! Which checks may have nothing to test in a start of the alpha's package, and why (TASKS item
+//! 430; ADR-0013's Amendment 6, N5).
+//!
+//! A check that ran and found nothing to test is not counted as passed. The kernel has a list of
+//! those that it expects, and its pages and its result go by that list. **This one is QA's own.**
+//! It was written from the plan of the change, from the package's machine and from the screens'
+//! page, and from neither the kernel's list nor xtask's. So a name too many or too few over there
+//! shows here, and so does one here.
+//!
+//! A name comes onto this list, or goes, with the reason for it, and never because a start had it.
+
+use crate::record::Record;
+
+/// One check that may have nothing to test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Empty {
+    /// The check's name, as the verdict gives it.
+    pub name: &'static str,
+    /// What the record and the last page say of it in brackets.
+    pub words: &'static str,
+    /// Why it finds nothing in the package's machine, in QA's own words.
+    pub why: &'static str,
+    /// The TASKS item that gives it something to test, or none if that never comes.
+    pub until: Option<u32>,
+    /// Whether that depends on the processor: QEMU's software processor never has what the check
+    /// is for, and a computer's own, under KVM, may have it.
+    pub by_processor: bool,
+}
+
+/// The list. The first name stays on it for good. The other four are there for a time: no package
+/// for testers may have one of them ([`allowed`]).
+pub const LIST: &[Empty] = &[
+    Empty {
+        name: "IBPB at each change of process",
+        words: "no such guard here",
+        why: "a processor with IBPB can be told to forget which way the last program's branches went; QEMU's software processor has no such order, so there is no use of it to look for",
+        until: None,
+        by_processor: true,
+    },
+    Empty {
+        name: "i8042",
+        words: "not in this package yet",
+        why: "the start file leaves the old keyboard controller out of the machine (i8042=off)",
+        until: Some(444),
+        by_processor: false,
+    },
+    Empty {
+        name: "keyboard",
+        words: "not in this package yet",
+        why: "the only keyboard the system can read hangs on that controller",
+        until: Some(444),
+        by_processor: false,
+    },
+    Empty {
+        name: "sealed image",
+        words: "not in this package yet",
+        why: "the package holds no signed program, so no image of one is ever mapped",
+        until: Some(275),
+        by_processor: false,
+    },
+    Empty {
+        name: "program from its file",
+        words: "not in this package yet",
+        why: "the package holds no program's file, and its system leaves out the service that would load one",
+        until: Some(275),
+        by_processor: false,
+    },
+];
+
+/// Whether a package of `version` is for testers. Only a version that ends in "dev" is not, so an
+/// alpha, a release, a form that nobody knows here and a package that names none all count as one,
+/// which is the stricter side.
+#[must_use]
+pub fn for_testers(version: &str) -> bool {
+    version.rsplit(['.', '-']).next() != Some("dev")
+}
+
+/// The list's entry for the check `name`, or why a package may not leave it without a test:
+/// `testers` says that the package is for testers.
+pub fn allowed(name: &str, testers: bool) -> Result<&'static Empty, String> {
+    let Some(entry) = LIST.iter().find(|entry| entry.name == name) else {
+        return Err(format!(
+            "{name:?} had nothing to test, and it isn't on QA's list"
+        ));
+    };
+    match entry.until {
+        Some(item) if testers => Err(format!(
+            "{name:?} had nothing to test, and no package for testers may leave it so: TASKS item {item} gives it something"
+        )),
+        _ => Ok(entry),
+    }
+}
+
+/// Whether the record gives `name` as a check that had nothing to test, with the one reason that
+/// the list has for it, in a package that may have it.
+#[must_use]
+pub fn expected(record: &Record, name: &str, testers: bool) -> bool {
+    let rows = record.empty_rows();
+    let mut its = rows.iter().filter(|row| row.name == name);
+    allowed(name, testers).is_ok_and(|entry| {
+        its.next().is_some_and(|row| row.why == Some(entry.words)) && its.next().is_none()
+    })
+}
+
+/// The reasons that a record may give where a check should have had something to test (the screens'
+/// page, "The record").
+pub const UNEXPECTED: [&str; 2] = [
+    "something it needs is missing",
+    "something it needs did not work",
+];
+
+/// What is wrong with the checks that had nothing to test in the record of any start, whatever its
+/// machine lacks, or nothing. Each has one line, with the list's reason for it or one of
+/// [`UNEXPECTED`], none is counted as passed, and the result has their number. **Only the list's
+/// own reason makes one expected.** With any other the verdict must say "degraded", and the result
+/// must not call it expected.
+#[must_use]
+pub fn unfit(record: &Record) -> Vec<String> {
+    let Some(verdict) = record.verdict() else {
+        return vec!["the record has no verdict that reads".to_owned()];
+    };
+    let mut problems = Vec::new();
+    if !verdict.adds_up() {
+        problems.push(format!(
+            "of {} checks that ran, the verdict counts {} as passed and names {} that did not",
+            verdict.ran,
+            verdict.passed,
+            verdict.named()
+        ));
+    }
+    let said = record.result().unwrap_or_default();
+    let rows = record.empty_rows();
+    let mut unexpected = Vec::new();
+    for (at, name) in verdict.empty.iter().enumerate() {
+        if verdict.empty[..at].contains(name) {
+            problems.push(format!("the verdict names {name:?} twice"));
+            continue;
+        }
+        let whys: Vec<_> = rows.iter().filter(|r| r.name == name).collect();
+        let [row] = whys[..] else {
+            problems.push(format!(
+                "{name:?} had nothing to test, and has {} lines in the record, not 1",
+                whys.len()
+            ));
+            continue;
+        };
+        // For testers or not: whether the list may have it there is `allowed`'s to say.
+        if expected(record, name, false) {
+            continue;
+        }
+        unexpected.push(name.as_str());
+        if !row.why.is_some_and(|why| UNEXPECTED.contains(&why)) {
+            problems.push(format!(
+                "{name:?} had nothing to test for the reason {:?}, which is neither QA's list's for it nor one of {UNEXPECTED:?}",
+                row.why.unwrap_or_default()
+            ));
+        }
+    }
+    if !unexpected.is_empty() && !verdict.degraded {
+        problems.push(format!(
+            "{unexpected:?} should have had something to test, and the verdict doesn't say \"degraded\""
+        ));
+    }
+    if !unexpected.is_empty() && said.ends_with(crate::record::AS_EXPECTED) {
+        problems.push(format!(
+            "{unexpected:?} should have had something to test, and the result calls all of it expected: {said:?}"
+        ));
+    }
+    for row in &rows {
+        if !verdict.empty.iter().any(|name| name == row.name) {
+            problems.push(format!(
+                "a line says that {:?} had nothing to test, and the verdict doesn't name it",
+                row.name
+            ));
+        }
+    }
+    let fits = match verdict.empty.len() {
+        0 => !said.contains(crate::record::HAD_NOTHING),
+        count => said.contains(&format!(" {count}{}", crate::record::HAD_NOTHING)),
+    };
+    if !fits {
+        problems.push(format!(
+            "the verdict names {} checks that had nothing to test, and the result is {said:?}",
+            verdict.empty.len()
+        ));
+    }
+    problems
+}
+
+/// What is wrong with the checks that had nothing to test in one start of the package's ordinary
+/// machine, or nothing. Besides what every record must hold to ([`unfit`]), it must name exactly
+/// the list's, each with the list's reason. `testers` says that the package is for testers, and
+/// `software` that the start had QEMU's software processor.
+#[must_use]
+pub fn problems(record: &Record, testers: bool, software: bool) -> Vec<String> {
+    let mut problems = unfit(record);
+    let Some(verdict) = record.verdict() else {
+        return problems;
+    };
+    for name in &verdict.empty {
+        match allowed(name, testers) {
+            Ok(entry) if !expected(record, name, testers) => problems.push(format!(
+                "{name:?} must have one line with the reason {:?}",
+                entry.words
+            )),
+            Ok(_) => {}
+            Err(why) => problems.push(why),
+        }
+    }
+    for entry in LIST {
+        let must = !(testers && entry.until.is_some()) && (software || !entry.by_processor);
+        if must && !verdict.empty.iter().any(|name| name == entry.name) {
+            problems.push(format!(
+                "{:?} isn't named among the checks that had nothing to test, and it can have had nothing: {}",
+                entry.name, entry.why
+            ));
+        }
+    }
+    problems
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IBPB: &str = "IBPB at each change of process";
+    const YET: &str = "not in this package yet";
+    const GUARD: &str = "no such guard here";
+
+    /// A record whose verdict and result have `empty` as checks that had nothing to test, each with
+    /// its line, beside one failure, of 88 checks.
+    fn record(empty: &[(&str, &str)]) -> Record {
+        let names: Vec<&str> = empty.iter().map(|(name, _)| *name).collect();
+        let passed = 87 - empty.len();
+        let list = if empty.is_empty() {
+            String::new()
+        } else {
+            format!("; nothing to test: {}", names.join(", "))
+        };
+        // As the screens' page has it: a failure isn't called expected beside one that should have
+        // had something to test, and the result asks for a report.
+        let fault = |why: &str| UNEXPECTED.contains(&why);
+        let here = empty.iter().filter(|(_, why)| !fault(why)).count();
+        let had = match (empty.len(), here) {
+            (0, _) => ", as expected here.".to_owned(),
+            (all, here) if all == here => {
+                format!(" and {all} had nothing to test, as expected here.")
+            }
+            (all, 0) => format!(", {all} had nothing to test. Please report it."),
+            (all, here) => format!(
+                ", {all} had nothing to test ({here} of them expected here). Please report it."
+            ),
+        };
+        let mut text = format!(
+            "intuence-kernel: boot verdict: degraded: {passed} of 88 proofs passed{list}; failed: speculation controls\n\
+             intuence-kernel: alpha: RESULT: {passed} of 88 checks passed. 1 FAILED{had}\n"
+        );
+        for (name, why) in empty {
+            text.push_str(&format!(
+                "intuence-kernel: alpha: nothing to test: {name} ({why})\n"
+            ));
+        }
+        Record::parse(text.as_bytes())
+    }
+
+    /// All five, as today's package has them.
+    fn five() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (IBPB, GUARD),
+            ("i8042", YET),
+            ("keyboard", YET),
+            ("sealed image", YET),
+            ("program from its file", YET),
+        ]
+    }
+
+    fn whys(record: &Record, testers: bool, software: bool) -> String {
+        problems(record, testers, software).join("; ")
+    }
+
+    /// `text` in the place of `old`, which must be there.
+    fn changed(record: &Record, old: &str, text: &str) -> Record {
+        let before = record.text();
+        assert!(before.contains(old), "{old:?} is not in {before}");
+        Record::parse(before.replace(old, text).as_bytes())
+    }
+
+    #[test]
+    fn the_list_has_one_name_for_good_and_four_for_a_time() {
+        let names: Vec<_> = LIST.iter().map(|e| (e.name, e.words, e.until)).collect();
+        assert_eq!(
+            names,
+            [
+                (IBPB, GUARD, None),
+                ("i8042", YET, Some(444)),
+                ("keyboard", YET, Some(444)),
+                ("sealed image", YET, Some(275)),
+                ("program from its file", YET, Some(275)),
+            ]
+        );
+        for entry in LIST {
+            // Each has a reason of its own, which says more than the page's words.
+            assert!(entry.why.len() > entry.words.len() + 20, "{}", entry.name);
+            assert_eq!(entry.by_processor, entry.until.is_none(), "{}", entry.name);
+        }
+    }
+
+    #[test]
+    fn only_a_dev_version_is_not_for_testers() {
+        for dev in ["0.1.0-dev", "0.1.0-alpha.1.dev", "0.1.0-alpha.12.dev"] {
+            assert!(!for_testers(dev), "{dev}");
+        }
+        for testers in [
+            "0.1.0-alpha.1",
+            "0.1.0-alpha.2",
+            "0.1.0",
+            "0.1.0-beta.1",
+            "0.1.0-devel",
+            "",
+        ] {
+            assert!(for_testers(testers), "{testers:?}");
+        }
+    }
+
+    #[test]
+    fn todays_five_pass_in_a_package_that_is_not_for_testers() {
+        assert_eq!(whys(&record(&five()), false, true), "");
+        // Another order is no fault: which check comes first is the boot's.
+        let mut turned = five();
+        turned.reverse();
+        assert_eq!(whys(&record(&turned), false, true), "");
+    }
+
+    #[test]
+    fn a_testers_package_may_have_the_one_alone() {
+        assert_eq!(whys(&record(&[(IBPB, GUARD)]), true, true), "");
+        for (name, item) in [
+            ("i8042", 444),
+            ("keyboard", 444),
+            ("sealed image", 275),
+            ("program from its file", 275),
+        ] {
+            let why = whys(&record(&[(IBPB, GUARD), (name, YET)]), true, true);
+            assert_eq!(
+                why,
+                format!(
+                    "{name:?} had nothing to test, and no package for testers may leave it so: TASKS item {item} gives it something"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn a_check_that_is_not_on_the_list_is_refused() {
+        for why in UNEXPECTED {
+            let mut six = five();
+            six.push(("NUMA affinities", why));
+            assert_eq!(
+                whys(&record(&six), false, true),
+                "\"NUMA affinities\" had nothing to test, and it isn't on QA's list"
+            );
+            // On a machine that lacks it, that is as it must be.
+            assert_eq!(unfit(&record(&six)), Vec::<String>::new());
+        }
+        // Also where the record gives it words of the list, on any machine.
+        for why in [YET, GUARD] {
+            let mut six = five();
+            six.push(("NUMA affinities", why));
+            assert!(whys(&record(&six), false, true).contains("isn't on QA's list"));
+            let any = unfit(&record(&six)).join("; ");
+            assert!(
+                any.contains("neither QA's list's for it nor one of"),
+                "{any}"
+            );
+            assert!(any.contains("the result calls all of it expected"), "{any}");
+        }
+    }
+
+    /// A check of the list with another reason than the list's is never a clean one: the verdict
+    /// must say "degraded", and the result may not call it expected. On any machine.
+    #[test]
+    fn a_reason_that_is_not_the_lists_makes_the_boot_degraded() {
+        for (name, own) in five() {
+            for why in UNEXPECTED {
+                let mut turned = five();
+                turned.retain(|(other, _)| *other != name);
+                turned.push((name, why));
+                let fits = record(&turned);
+                assert_eq!(unfit(&fits), Vec::<String>::new(), "{name}: {why}");
+                // Not in an ordinary start, where the list's own reason is the only one.
+                let ordinary = whys(&fits, false, true);
+                assert_eq!(
+                    ordinary,
+                    format!("{name:?} must have one line with the reason {own:?}")
+                );
+                let clean = changed(&fits, "degraded: ", "");
+                let any = unfit(&clean).join("; ");
+                assert_eq!(
+                    any,
+                    format!(
+                        "[{name:?}] should have had something to test, and the verdict doesn't say \"degraded\""
+                    )
+                );
+                let called = changed(
+                    &fits,
+                    ", 5 had nothing to test (4 of them expected here). Please report it.",
+                    " and 5 had nothing to test, as expected here.",
+                );
+                let any = unfit(&called).join("; ");
+                assert!(
+                    any.contains("the result calls all of it expected"),
+                    "{name:?} called expected: {any:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_check_that_is_missing_is_refused() {
+        for left_out in 0..5 {
+            let mut four = five();
+            let (name, _) = four.remove(left_out);
+            let why = whys(&record(&four), false, true);
+            assert!(
+                why.starts_with(&format!("{name:?} isn't named")),
+                "{name:?} left out: {why:?}"
+            );
+            assert!(!why.contains("; \""), "one alone: {why}");
+        }
+    }
+
+    #[test]
+    fn a_record_without_any_list_is_refused() {
+        // Of a package for testers, one name is missing, and of another one all five.
+        let none = record(&[]);
+        assert_eq!(problems(&none, true, true).len(), 1);
+        assert_eq!(problems(&none, false, true).len(), 5);
+        assert!(whys(&Record::default(), true, true).contains("no verdict that reads"));
+    }
+
+    #[test]
+    fn a_check_counted_as_passed_is_refused() {
+        let five = record(&five());
+        // The verdict alone, the result alone, and both.
+        let verdict = changed(&five, "82 of 88 proofs", "83 of 88 proofs");
+        assert!(
+            whys(&verdict, false, true)
+                .contains("of 88 checks that ran, the verdict counts 83 as passed and names 6"),
+        );
+        let result = changed(&five, "and 5 had nothing", "and 4 had nothing");
+        assert!(whys(&result, false, true).contains("names 5 checks that had nothing to test"));
+        // Counted, and not named: then its name is missing.
+        let hidden = changed(&verdict, "keyboard, ", "");
+        assert!(whys(&hidden, false, true).contains("\"keyboard\" isn't named"));
+        // Named by nobody but the result.
+        let none = changed(
+            &record(&[]),
+            "1 FAILED,",
+            "1 FAILED and 1 had nothing to test,",
+        );
+        assert!(whys(&none, true, true).contains("names 0 checks that had nothing to test"));
+    }
+
+    #[test]
+    fn each_has_one_line_with_the_lists_reason() {
+        let five = record(&five());
+        let line = "intuence-kernel: alpha: nothing to test: keyboard (not in this package yet)\n";
+        for (text, any_start) in [
+            (String::new(), "has 0 lines in the record, not 1"),
+            (line.repeat(2), "has 2 lines in the record, not 1"),
+            (
+                line.replace(YET, UNEXPECTED[1]),
+                "the result calls all of it expected",
+            ),
+            (line.replace(YET, GUARD), "nor one of"),
+            (
+                line.replace(" (not in this package yet)", ""),
+                "for the reason \"\"",
+            ),
+        ] {
+            let record = changed(&five, line, &text);
+            let any = unfit(&record).join("; ");
+            assert!(any.contains(any_start), "{any_start}: {any}");
+            let why = whys(&record, false, true);
+            assert!(
+                why.contains("\"keyboard\" must have one line with the reason \"not in this"),
+                "{any_start}: {why}"
+            );
+        }
+        // A line that the verdict knows nothing of, and a name that stands twice.
+        let more = changed(
+            &five,
+            line,
+            &(line.to_owned() + &line.replace("keyboard", "NVMe")),
+        );
+        assert!(whys(&more, false, true).starts_with("a line says that \"NVMe\""));
+        let twice = changed(&five, "i8042, keyboard,", "i8042, i8042, keyboard,");
+        assert!(whys(&twice, false, true).contains("the verdict names \"i8042\" twice"));
+    }
+
+    #[test]
+    fn a_computers_own_processor_may_have_the_guard() {
+        // Under KVM the check may have had a guard to test, or none. The others don't depend on it.
+        let without: Vec<_> = five().split_off(1);
+        assert_eq!(whys(&record(&without), false, false), "");
+        assert_eq!(whys(&record(&five()), false, false), "");
+        assert_eq!(whys(&record(&[]), true, false), "");
+        assert!(whys(&record(&without), false, true).contains("isn't named"));
+        assert_eq!(problems(&record(&[]), false, false).len(), 4);
+    }
+
+    #[test]
+    fn expected_goes_by_the_name_the_reason_and_the_package() {
+        let five = record(&five());
+        assert!(expected(&five, "keyboard", false));
+        assert!(!expected(&five, "keyboard", true));
+        assert!(expected(&five, IBPB, true));
+        assert!(!expected(&five, "NVMe", false));
+        let other = changed(
+            &five,
+            "keyboard (not in this package yet)",
+            "keyboard (something it needs did not work)",
+        );
+        assert!(!expected(&other, "keyboard", false));
+    }
+}

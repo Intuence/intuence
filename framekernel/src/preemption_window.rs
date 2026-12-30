@@ -18,6 +18,10 @@
 //! And how the window ends where the boot processor's timer dies while it waits (TASKS item 404): the boot flow
 //! polls by its own clock ([`Looks`]), a worker there gives up after its own time ([`OwnTime`]), and the line says
 //! since when no tick has come.
+//!
+//! And what a window that is thrown away had (TASKS item 461). Where the computer's own stalls held it up it is
+//! measured again, and fairness is judged on the last one alone. One line for each such window says how uneven its
+//! workers were ([`ThrownAway`]), and judges nothing either.
 #![forbid(unsafe_code)]
 
 use core::fmt;
@@ -168,8 +172,22 @@ const fn rest_of(boot: bool) -> &'static str {
 pub const SHOWN_FIRST: usize = 16;
 /// And how many beyond them are shown because their workers are further apart than 1.5 to 1.
 pub const SHOWN_UNEVEN: usize = 16;
+/// And how many beyond both are shown because their share failed. In a boot of 2026-12-26 with 65 processors the
+/// last of four such came when the 16 uneven ones were used up, and nothing said how its window had been.
+pub const SHOWN_FAILED: usize = 8;
 /// The most processors for which it is shown who had each tick.
 pub const SHOWN_HOLDERS: usize = 16;
+
+/// How far apart a processor's two workers are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spread {
+    /// 1.5 to 1 at the most.
+    Even,
+    /// Further, and the check of the shares let it pass.
+    Uneven,
+    /// The check didn't: further than 2 to 1, or one of them never ran.
+    Failed,
+}
 
 /// Which lines one processor gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,27 +205,36 @@ pub struct Shown {
     /// The processors so far, and of them the uneven ones: further apart than 1.5 to 1.
     all: usize,
     uneven: usize,
-    /// The uneven ones shown beyond the first [`SHOWN_FIRST`], and those with who had each tick.
+    /// The uneven ones shown beyond the first [`SHOWN_FIRST`], the failed ones shown beyond those, and the ones
+    /// with who had each tick.
     beyond: usize,
+    failed: usize,
     holders: usize,
-    /// Those not shown, and of them the uneven ones.
+    /// Those not shown, of them the uneven ones, and of those the failed ones.
     left: usize,
     left_uneven: usize,
+    left_failed: usize,
 }
 
 impl Shown {
-    /// Which lines the next processor gets, whose workers are `uneven` or not.
-    pub fn next(&mut self, uneven: bool) -> Show {
+    /// Which lines the next processor gets, whose workers are so far apart.
+    pub fn next(&mut self, spread: Spread) -> Show {
         let one_more = |count: &mut usize| *count = count.saturating_add(1);
+        let (uneven, failed) = (spread != Spread::Even, spread == Spread::Failed);
         let first = self.all < SHOWN_FIRST;
-        let window = first || (uneven && self.beyond < SHOWN_UNEVEN);
+        let beyond = !first && uneven && self.beyond < SHOWN_UNEVEN;
+        let last = !first && !beyond && failed && self.failed < SHOWN_FAILED;
+        let window = first || beyond || last;
         let holders = uneven && window && self.holders < SHOWN_HOLDERS;
         one_more(&mut self.all);
         if uneven {
             one_more(&mut self.uneven);
         }
-        if window && !first {
+        if beyond {
             one_more(&mut self.beyond);
+        }
+        if last {
+            one_more(&mut self.failed);
         }
         if holders {
             one_more(&mut self.holders);
@@ -216,6 +243,9 @@ impl Shown {
             one_more(&mut self.left);
             if uneven {
                 one_more(&mut self.left_uneven);
+            }
+            if failed {
+                one_more(&mut self.left_failed);
             }
         }
         Show { window, holders }
@@ -228,8 +258,9 @@ impl Shown {
     }
 }
 
-/// How many processors are not shown, and how many of those were uneven, so that nothing is left out without a
-/// word.
+/// How many processors are not shown, how many of those were uneven and how many had a share that failed, so that
+/// nothing is left out without a word. It names the last by the check's bound: this line judges nothing, and
+/// "failed" is a word that a boot stops on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LeftOut(Shown);
 
@@ -238,8 +269,13 @@ impl fmt::Display for LeftOut {
         let Self(shown) = self;
         write!(
             f,
-            "windows: {} of {} processors are not shown, {} of them with workers further apart than 1.5 to 1; who had each tick is shown for {} of {} such processors",
-            shown.left, shown.all, shown.left_uneven, shown.holders, shown.uneven
+            "windows: {} of {} processors are not shown, {} of them with workers further apart than 1.5 to 1 and {} further apart than 2 to 1; who had each tick is shown for {} of {} uneven processors",
+            shown.left,
+            shown.all,
+            shown.left_uneven,
+            shown.left_failed,
+            shown.holders,
+            shown.uneven
         )
     }
 }
@@ -485,6 +521,132 @@ impl fmt::Display for ShortOfTicks {
             "CPU {} took {} of {} ticks, none in the last {} ms",
             self.cpu, self.ticks, self.wanted, self.silent_ms
         )
+    }
+}
+
+/// Whether `a` and `b` are further apart than 2 to 1: exactly where the fairness check, in `sched::prove`, does not
+/// call two workers' counts fair. So a count of zero is beyond it, and two of them are.
+#[must_use]
+pub const fn beyond_two_to_one(a: u64, b: u64) -> bool {
+    let (low, high) = if a < b { (a, b) } else { (b, a) };
+    // In 128 bits, where the product can't overflow.
+    low == 0 || high as u128 > low as u128 * 2
+}
+
+/// One processor of a window that is thrown away: its workers' numbers, what the two counted of their own time, by
+/// which fairness is judged, and what its [`WindowLine`] would have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub cpu: usize,
+    pub workers: [usize; 2],
+    pub counts: [u64; 2],
+    /// `None` where a worker had ended before the window did.
+    pub shares: Option<Shares>,
+    pub ticks: u64,
+    /// In TSC ticks.
+    pub longest: u64,
+}
+
+impl Seen {
+    /// Whether its two counts are further apart than those of `other`, as ratios. Nothing is further apart than two
+    /// counts of which one is zero, or both are.
+    const fn further_apart(&self, other: &Self) -> bool {
+        let (low, high) = self.low_and_high();
+        let (other_low, other_high) = other.low_and_high();
+        if low == 0 || other_low == 0 {
+            return low == 0 && other_low != 0;
+        }
+        // In 128 bits, where neither product can overflow.
+        high as u128 * other_low as u128 > other_high as u128 * low as u128
+    }
+
+    const fn low_and_high(&self) -> (u64, u64) {
+        let [a, b] = self.counts;
+        if a < b { (a, b) } else { (b, a) }
+    }
+}
+
+/// What a window that is thrown away had (TASKS item 461), gathered one processor after the other in the proof's
+/// order: the one whose workers' counts are furthest apart, the first of them in a tie, and how many processors there
+/// are of each kind that the line counts. The same few words for a machine of any size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThrownAway {
+    worst: Option<Seen>,
+    all: usize,
+    beyond: usize,
+    turns_apart: usize,
+    without_account: usize,
+}
+
+impl ThrownAway {
+    /// Takes the next processor in.
+    pub fn add(&mut self, seen: Seen) {
+        let count = |kind: &mut usize, is: bool| *kind = kind.saturating_add(usize::from(is));
+        let [a, b] = seen.counts;
+        count(&mut self.all, true);
+        count(&mut self.beyond, beyond_two_to_one(a, b));
+        // Without an account nothing is known of the turns: neither that they are apart nor that they aren't.
+        match seen.shares {
+            Some(Shares {
+                workers: [a, b], ..
+            }) => count(&mut self.turns_apart, a.turns.abs_diff(b.turns) > 1),
+            None => count(&mut self.without_account, true),
+        }
+        if self.worst.is_none_or(|worst| seen.further_apart(&worst)) {
+            self.worst = Some(seen);
+        }
+    }
+
+    /// The line on run `attempt`'s window, with a TSC that runs at `tsc_hz`; `None` without any processor, which no
+    /// machine has.
+    #[must_use]
+    pub fn line(self, attempt: u32, tsc_hz: u64) -> Option<ThrownAwayLine> {
+        self.worst.map(|worst| ThrownAwayLine {
+            window: self,
+            worst,
+            attempt,
+            tsc_hz,
+        })
+    }
+}
+
+/// What the kernel says of a window that is thrown away. It is a figure and no verdict, and no word of it is one that
+/// a reader of the kernel's record takes for a failure (held in `xtask`'s `thrown_windows.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThrownAwayLine {
+    window: ThrownAway,
+    worst: Seen,
+    attempt: u32,
+    tsc_hz: u64,
+}
+
+impl fmt::Display for ThrownAwayLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { window, worst, .. } = self;
+        let ([a, b], [count_a, count_b]) = (worst.workers, worst.counts);
+        write!(
+            f,
+            "thrown away, run {}: CPU {} is the most uneven of {}, its workers {a} and {b} with {count_a} and {count_b} by their own counts, ",
+            self.attempt, worst.cpu, window.all
+        )?;
+        match worst.shares {
+            Some(Shares {
+                workers: [a, b], ..
+            }) => write!(f, "{} and {} turns", a.turns, b.turns)?,
+            None => f.write_str("its account ended with a worker")?,
+        }
+        write!(
+            f,
+            ", {}, the longest gap {} ms; beyond 2 to 1: {}; turns more than one apart: {}",
+            Ticks(worst.ticks),
+            millis(worst.longest, self.tsc_hz),
+            window.beyond,
+            window.turns_apart
+        )?;
+        if window.without_account > 0 {
+            write!(f, "; without an account: {}", window.without_account)?;
+        }
+        Ok(())
     }
 }
 
@@ -753,13 +915,13 @@ mod tests {
         );
     }
 
-    /// A machine whose processors, in the proof's order, are uneven or not: the places of those whose window is
+    /// A machine whose processors, in the proof's order, came out like this: the places of those whose window is
     /// shown, of those with who had each tick, and the line on what is left out.
-    fn shown(uneven: &[bool]) -> (Vec<usize>, Vec<usize>, Option<String>) {
+    fn shown(spreads: &[Spread]) -> (Vec<usize>, Vec<usize>, Option<String>) {
         let mut shown = Shown::default();
         let (mut windows, mut holders) = (Vec::new(), Vec::new());
-        for (place, &uneven) in uneven.iter().enumerate() {
-            let show = shown.next(uneven);
+        for (place, &spread) in spreads.iter().enumerate() {
+            let show = shown.next(spread);
             assert!(
                 show.window || !show.holders,
                 "{place}: who had each tick, without the window"
@@ -782,23 +944,23 @@ mod tests {
     fn a_large_machine_shows_its_first_sixteen_and_sixteen_uneven_ones_more() {
         let places = |range: core::ops::Range<usize>| range.collect::<Vec<_>>();
         // 288 processors, all even: the first 16, and a word on the rest.
-        let (windows, holders, left) = shown(&[false; 288]);
+        let (windows, holders, left) = shown(&[Spread::Even; 288]);
         assert_eq!((windows, holders), (places(0..16), Vec::new()));
         assert_eq!(
             left.unwrap(),
-            "windows: 272 of 288 processors are not shown, 0 of them with workers further apart than 1.5 to 1; who had each tick is shown for 0 of 0 such processors"
+            "windows: 272 of 288 processors are not shown, 0 of them with workers further apart than 1.5 to 1 and 0 further apart than 2 to 1; who had each tick is shown for 0 of 0 uneven processors"
         );
         // All uneven: 16 more, and who had each tick of the first 16.
-        let (windows, holders, left) = shown(&[true; 288]);
+        let (windows, holders, left) = shown(&[Spread::Uneven; 288]);
         assert_eq!((windows, holders), (places(0..32), places(0..16)));
         assert_eq!(
             left.unwrap(),
-            "windows: 256 of 288 processors are not shown, 256 of them with workers further apart than 1.5 to 1; who had each tick is shown for 16 of 288 such processors"
+            "windows: 256 of 288 processors are not shown, 256 of them with workers further apart than 1.5 to 1 and 0 further apart than 2 to 1; who had each tick is shown for 16 of 288 uneven processors"
         );
         // Uneven far beyond the first 16 alone: both lines, and the even ones between them have none.
-        let mut uneven = [false; 288];
+        let mut uneven = [Spread::Even; 288];
         for place in [16, 100, 287] {
-            uneven[place] = true;
+            uneven[place] = Spread::Uneven;
         }
         let (windows, holders, left) = shown(&uneven);
         assert_eq!(windows, [places(0..16), [16, 100, 287].to_vec()].concat());
@@ -809,22 +971,81 @@ mod tests {
         );
     }
 
+    /// A boot of 2026-12-26 on 65 processors: four shares failed, and the last of them came when the 16 uneven
+    /// ones were used up. The places are that boot's, but for the four from 48 on: it said how many uneven ones it
+    /// left out, and not which.
+    #[test]
+    fn a_share_that_failed_is_shown_after_the_uneven_ones_are_used_up() {
+        let mut spreads = [Spread::Even; 65];
+        for place in [
+            1, 12, 13, 15, 20, 24, 25, 26, 27, 33, 34, 37, 38, 39, 40, 41, 46, 47, 48, 49, 50, 51,
+            60, 61, 64,
+        ] {
+            spreads[place] = Spread::Uneven;
+        }
+        for place in [17, 21, 43, 53] {
+            spreads[place] = Spread::Failed;
+        }
+        let (windows, holders, left) = shown(&spreads);
+        assert_eq!(
+            windows[16..],
+            [
+                17, 20, 21, 24, 25, 26, 27, 33, 34, 37, 38, 39, 40, 41, 43, 46, 53
+            ]
+        );
+        assert_eq!(
+            holders,
+            [
+                1, 12, 13, 15, 17, 20, 21, 24, 25, 26, 27, 33, 34, 37, 38, 39
+            ]
+        );
+        assert_eq!(
+            left.unwrap(),
+            "windows: 32 of 65 processors are not shown, 8 of them with workers further apart than 1.5 to 1 and 0 further apart than 2 to 1; who had each tick is shown for 16 of 29 uneven processors"
+        );
+    }
+
+    #[test]
+    fn eight_shares_that_failed_are_shown_beyond_the_uneven_ones_and_the_rest_is_counted() {
+        let (windows, holders, left) = shown(&[Spread::Failed; 288]);
+        assert_eq!(windows, (0..40).collect::<Vec<_>>());
+        assert_eq!(holders, (0..16).collect::<Vec<_>>());
+        assert_eq!(
+            left.unwrap(),
+            "windows: 248 of 288 processors are not shown, 248 of them with workers further apart than 1.5 to 1 and 248 further apart than 2 to 1; who had each tick is shown for 16 of 288 uneven processors"
+        );
+        // One alone takes a place of the uneven ones, so all eight are left for later ones.
+        let mut spreads = [Spread::Uneven; 288];
+        spreads[16] = Spread::Failed;
+        spreads[100..110].fill(Spread::Failed);
+        let (windows, _, left) = shown(&spreads);
+        assert_eq!(windows, (0..32).chain(100..108).collect::<Vec<_>>());
+        assert!(
+            left.unwrap()
+                .contains(" 248 of them with workers further apart than 1.5 to 1 and 2 further ")
+        );
+    }
+
     #[test]
     fn a_small_machine_shows_every_processor_and_says_nothing_of_a_rest() {
         for count in [1, 2, 16] {
             let every: Vec<usize> = (0..count).collect();
-            for uneven in [false, true] {
-                let holders = if uneven { every.clone() } else { Vec::new() };
-                let uneven = alloc::vec![uneven; count];
-                assert_eq!(shown(&uneven), (every.clone(), holders, None));
+            for spread in [Spread::Even, Spread::Uneven, Spread::Failed] {
+                let holders = if spread == Spread::Even {
+                    Vec::new()
+                } else {
+                    every.clone()
+                };
+                let spreads = alloc::vec![spread; count];
+                assert_eq!(shown(&spreads), (every.clone(), holders, None));
             }
         }
         // 20 uneven ones are all shown, but not who had each tick of them all: that is said too.
-        let (windows, holders, left) = shown(&[true; 20]);
+        let (windows, holders, left) = shown(&[Spread::Uneven; 20]);
         assert_eq!((windows.len(), holders.len()), (20, 16));
         assert_eq!(
             left.unwrap(),
-            "windows: 0 of 20 processors are not shown, 0 of them with workers further apart than 1.5 to 1; who had each tick is shown for 16 of 20 such processors"
+            "windows: 0 of 20 processors are not shown, 0 of them with workers further apart than 1.5 to 1 and 0 further apart than 2 to 1; who had each tick is shown for 16 of 20 uneven processors"
         );
     }
 
@@ -1048,9 +1269,131 @@ mod tests {
         assert!(longest.len() <= 160, "{}: {longest}", longest.len());
     }
 
+    /// The processor at `place` of a window that is thrown away, with its workers' own counts, and their turns if
+    /// there is an account of them.
+    fn seen(place: usize, counts: [u64; 2], turns: Option<[u64; 2]>) -> Seen {
+        let part = |turns| Part { turns, ran: 0 };
+        Seen {
+            cpu: place,
+            workers: [2 * place, 2 * place + 1],
+            counts,
+            shares: turns.map(|turns| Shares {
+                workers: turns.map(part),
+                rest: Part::default(),
+            }),
+            ticks: 51,
+            longest: 30 * MS,
+        }
+    }
+
+    /// A window of processors with these counts, in the proof's order, and with equal turns.
+    fn thrown_away(counts: &[[u64; 2]]) -> ThrownAway {
+        let mut window = ThrownAway::default();
+        for (place, &counts) in counts.iter().enumerate() {
+            window.add(seen(place, counts, Some([17, 17])));
+        }
+        window
+    }
+
+    #[test]
+    fn the_most_uneven_processor_is_shown_wherever_it_stands() {
+        const MOST: u64 = u64::MAX;
+        let worst = |counts: &[[u64; 2]]| thrown_away(counts).worst.unwrap().cpu;
+        assert_eq!(worst(&[[7, 9]]), 0);
+        // By the ratio, whichever worker has more, and not by the difference.
+        assert_eq!(worst(&[[500, 900], [30, 10], [10, 29]]), 1);
+        assert_eq!(worst(&[[500, 900], [10, 29], [30, 10]]), 2);
+        // The first one in a tie, of equal ratios too.
+        assert_eq!(worst(&[[200, 100], [1, 2], [300, 600]]), 0);
+        assert_eq!(worst(&[[5, 5]; 288]), 0);
+        // Nothing is further apart than a pair with a zero in it, and among those the first one stays.
+        assert_eq!(worst(&[[1, MOST], [9, 0]]), 1);
+        assert_eq!(worst(&[[1, MOST], [0, 0], [0, 1]]), 1);
+        assert_eq!(worst(&[[1, MOST], [0, 1], [0, 0]]), 1);
+        assert_eq!(worst(&[[0, 0], [1, MOST]]), 0);
+        // Two ratios whose products don't fit in 64 bits.
+        assert_eq!(worst(&[[MOST, MOST / 2 + 1], [MOST, MOST / 2]]), 1);
+        // A large machine, the one at its beginning, in it and at its end.
+        for place in [0, 1, 143, 287] {
+            let mut counts = [[557, 556]; 288];
+            counts[place] = [557, 171];
+            assert_eq!(worst(&counts), place);
+        }
+        assert_eq!(ThrownAway::default().line(1, HZ), None);
+    }
+
+    #[test]
+    fn beyond_two_to_one_begins_where_the_fairness_check_s_bound_ends() {
+        // The check's own words, in `sched::prove`. Whoever changes them comes here, and changes both.
+        let bound = "let fair = lo > 0 && lo * 2 >= hi;";
+        assert_eq!(include_str!("sched.rs").matches(bound).count(), 1);
+        let fair = |lo: u64, hi: u64| lo > 0 && lo * 2 >= hi;
+        for (lo, hi) in [
+            (0, 0),
+            (0, 1),
+            (1, 1),
+            (1, 2),
+            (1, 3),
+            (171, 342),
+            (171, 343),
+            (u64::MAX / 2, u64::MAX - 1),
+            (u64::MAX / 2, u64::MAX),
+        ] {
+            assert_eq!(beyond_two_to_one(lo, hi), !fair(lo, hi), "{lo} and {hi}");
+            assert_eq!(beyond_two_to_one(hi, lo), !fair(lo, hi), "{hi} and {lo}");
+        }
+        // To the count: exactly 2 to 1 is within the bound, and one more is beyond it.
+        assert!(!beyond_two_to_one(171, 342) && beyond_two_to_one(171, 343));
+        // Where the check's own product would not fit.
+        assert!(!beyond_two_to_one(u64::MAX, u64::MAX));
+        let window = thrown_away(&[[171, 342], [343, 171], [0, 5], [9, 9]]);
+        assert_eq!((window.all, window.beyond), (4, 2));
+    }
+
+    #[test]
+    fn turns_are_apart_from_two_on_and_unknown_without_an_account() {
+        let mut window = ThrownAway::default();
+        let turns = [
+            Some([17, 17]),
+            Some([17, 18]),
+            Some([18, 17]),
+            Some([17, 19]),
+            Some([25, 17]),
+            None,
+        ];
+        for (place, turns) in turns.into_iter().enumerate() {
+            window.add(seen(place, [9, 9], turns));
+        }
+        assert_eq!((window.all, window.turns_apart), (6, 2));
+        assert_eq!(window.without_account, 1);
+    }
+
+    #[test]
+    fn the_line_on_a_window_that_is_thrown_away_has_the_words_that_xtask_reads() {
+        let line = |window: ThrownAway, attempt| window.line(attempt, HZ).unwrap().to_string();
+        let window = thrown_away(&[[340_000_000, 339_000_000], [557_012_000, 171_034_000]]);
+        assert_eq!(
+            line(window, 1),
+            "thrown away, run 1: CPU 1 is the most uneven of 2, its workers 2 and 3 with 557012000 and 171034000 by their own counts, 17 and 17 turns, 51 ticks, the longest gap 30 ms; beyond 2 to 1: 1; turns more than one apart: 0"
+        );
+        // One without an account stands among the others, and is counted.
+        let mut window = window;
+        window.add(seen(2, [340_000_000, 338_000_000], None));
+        assert_eq!(
+            line(window, 31),
+            "thrown away, run 31: CPU 1 is the most uneven of 3, its workers 2 and 3 with 557012000 and 171034000 by their own counts, 17 and 17 turns, 51 ticks, the longest gap 30 ms; beyond 2 to 1: 1; turns more than one apart: 0; without an account: 1"
+        );
+        // Or it is the most uneven one itself: then its turns aren't known, and the line says why.
+        window.add(seen(3, [900_000_000, 1], None));
+        assert_eq!(
+            line(window, 2),
+            "thrown away, run 2: CPU 3 is the most uneven of 4, its workers 6 and 7 with 900000000 and 1 by their own counts, its account ended with a worker, 51 ticks, the longest gap 30 ms; beyond 2 to 1: 2; turns more than one apart: 0; without an account: 2"
+        );
+    }
+
     #[test]
     fn each_line_is_whole_at_its_largest_figures() {
-        // The console sends a line longer than its buffer in parts and cuts none. This holds how long the two can
+        // The console sends a line longer than its buffer in parts and cuts none. This holds how long the three can
         // get, so that whoever changes their words sees it.
         let most = Part {
             turns: u64::MAX,
@@ -1076,5 +1419,25 @@ mod tests {
         let line = holders_line(64, 10 * HZ);
         assert_eq!(line.len(), 666, "{line}");
         assert_eq!(line.matches(" 10000").count(), 64, "{line}");
+        // And the one on a window that is thrown away.
+        let line = ThrownAway {
+            worst: Some(Seen {
+                cpu: usize::MAX,
+                workers: [usize::MAX; 2],
+                counts: [u64::MAX; 2],
+                shares: Some(shares),
+                ticks: u64::MAX,
+                longest: u64::MAX,
+            }),
+            all: usize::MAX,
+            beyond: usize::MAX,
+            turns_apart: usize::MAX,
+            without_account: usize::MAX,
+        }
+        .line(u32::MAX, 0)
+        .unwrap()
+        .to_string();
+        assert_eq!(line.len(), 476, "{line}");
+        assert!(line.contains(" ms; beyond 2 to 1: "), "{line}");
     }
 }

@@ -54,8 +54,8 @@ use crate::{core_image, memory, sched};
 /// The check's name, as the boot's last lines have it.
 const NAME: &str = Proof::FirstFile.name();
 
-/// How long the kernel waits for the service, and for the program after it, in seconds. **Not measured yet:**
-/// the figure follows from the longest wait that is seen on every machine that `cargo xtask` starts.
+/// How long the kernel waits for the service, and for the program after it, in seconds. The longest of 124 runs of the
+/// service took 17,941 µs, with 65 emulated processors in QEMU (TASKS item 247). No physical computer has run it yet.
 const PATIENCE: u64 = 10;
 
 /// What the program ends with if all that it was given is right (`RIGHT` in

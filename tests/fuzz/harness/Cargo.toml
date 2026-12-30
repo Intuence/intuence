@@ -34,3 +34,6 @@ intuence-outline = { path = "../../../ui/rendering/outline" }
 made-fonts = { path = "../../made-fonts" }
 # Intuence UI's text engine, which counts its work for the target `text_engine` (TASKS item 441).
 intuence-typography = { path = "../../../ui/typography", features = ["count-work"] }
+# The planner of the service that starts programs, and what a start can come to (TASKS item 247).
+intuence-loader-outcome = { path = "../../../runtime/program/outcome" }
+intuence-loader-plan = { path = "../../../runtime/program/plan" }

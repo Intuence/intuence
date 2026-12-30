@@ -42,6 +42,7 @@ dependencies = [
  "intuence-boot-info",
  "intuence-directory",
  "intuence-frame",
+ "intuence-loader-outcome",
  "intuence-paging",
  "intuence-rendering",
  "intuence-spcr",
@@ -153,6 +154,8 @@ dependencies = [
  "intuence-boot-uefi",
  "intuence-crypto",
  "intuence-font",
+ "intuence-loader-outcome",
+ "intuence-loader-plan",
  "intuence-outline",
  "intuence-spcr",
  "intuence-typography",
@@ -160,6 +163,18 @@ dependencies = [
  "vnbf-format",
  "vnbf-merkle",
  "vnbf-verify",
+]
+
+[[package]]
+name = "intuence-loader-outcome"
+version = "0.0.0"
+
+[[package]]
+name = "intuence-loader-plan"
+version = "0.0.0"
+dependencies = [
+ "intuence-loader-outcome",
+ "vnbf-format",
 ]
 
 [[package]]

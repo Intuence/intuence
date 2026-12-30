@@ -924,6 +924,86 @@ impl Process {
         self.account.paid.give_back(left);
     }
 
+    /// Whether this process, in which nothing has run, is held to exactly `limits`.
+    ///
+    /// Each is compared with what the kernel really holds the process to: the count, the table, the budget or
+    /// the purse. `limits` is taken apart field by field, so a new limit doesn't compile here until somebody
+    /// has said where it is held. The right to be lent the keyboard is no limit, so no caller can ask for it
+    /// here: whoever has it holds more than any `limits` say.
+    ///
+    /// # Errors
+    ///
+    /// The name of the first one that differs.
+    pub(crate) fn is_held_to(&self, limits: &Limits) -> Result<(), &'static str> {
+        let Limits {
+            handles,
+            channels,
+            message_bytes,
+            debug_calls,
+            memory:
+                MemoryLimits {
+                    committed,
+                    mappings,
+                    changes,
+                },
+            objects:
+                ObjectLimits {
+                    events,
+                    ports,
+                    bindings,
+                    bindings_per_port,
+                },
+            threads,
+            children,
+        } = *limits;
+        let account = &*self.account;
+        let objects = account.objects();
+        // One lock at a time.
+        let table = without_interrupts(|| {
+            let table = self.handles.lock();
+            table.len().saturating_add(table.free_slots())
+        });
+        let maps = without_interrupts(|| self.mappings.lock().limit());
+        let budget = without_interrupts(|| *self.changes.lock());
+        let held = [
+            ("handles", table == handles),
+            ("channels", account.channels.max() == channels),
+            (
+                "bytes in messages",
+                account.max_queued_bytes == message_bytes,
+            ),
+            ("developer's calls", self.debug_calls == debug_calls),
+            ("the keyboard", !self.may_hold_keyboard()),
+            ("memory", account.max_committed == committed),
+            ("mappings", maps == mappings),
+            ("changes to mappings", budget == Budget::new(changes)),
+            ("events", objects.events.max() == events),
+            ("ports", objects.ports.max() == ports),
+            ("bindings", objects.bindings.max() == bindings),
+            (
+                "bindings for each port",
+                objects.bindings_per_port == bindings_per_port,
+            ),
+            ("threads", self.threads == threads),
+            (
+                "money for processes of its own",
+                account.children.size() == children,
+            ),
+        ];
+        match held.iter().find(|(_, same)| !same) {
+            Some(&(name, _)) => Err(name),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether no thread has been started in it, and it has not ended.
+    pub(crate) fn is_at_rest(&self) -> bool {
+        without_interrupts(|| {
+            let life = self.lifecycle.lock();
+            !life.ended && life.unreaped == 0 && life.latest.is_none()
+        })
+    }
+
     /// This process's ID.
     pub(crate) const fn id(&self) -> u64 {
         self.id

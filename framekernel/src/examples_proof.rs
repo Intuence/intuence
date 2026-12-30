@@ -99,6 +99,7 @@ fn run(
             directory: None,
             display: None,
             keyboard: None,
+            image: None,
             args: &[b"B"],
             env: &[],
         };
@@ -115,6 +116,7 @@ fn run(
             directory: None,
             display: None,
             keyboard: None,
+            image: None,
             args: &[b"A"],
             env: &[],
         };

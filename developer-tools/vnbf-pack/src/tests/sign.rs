@@ -303,6 +303,11 @@ fn fresh(seed: u64) -> (NewKey, HostKey) {
     (new, signer)
 }
 
+/// The program's image `image`, signed with a key that nobody trusts, for the tests of what comes after.
+pub(super) fn signed_program(image: &[u8]) -> Vec<u8> {
+    sign_program(image, &fresh(9).1, "intuence-first", &OPTIONS).expect("it is signed")
+}
+
 #[test]
 fn host_key_signatures_verify_end_to_end() {
     let (new, signer) = fresh(1);

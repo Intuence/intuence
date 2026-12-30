@@ -12,6 +12,8 @@
 //!   compiles in (task S4-1; the note to VNBF §8.3).
 //! - [`corelib`] lays `system.core` out for the kernel the same way, and refuses an image that
 //!   is anything but the generated system-call stubs (task S4-2; ADR-0011 L2 to L7).
+//! - [`loader`] writes into the Loader Service what it has to know of its one program, and looks for
+//!   it in the finished kernel (errata EX3; TASKS item 247).
 //! - [`relr`] encodes and decodes RELR relocations (§6.1).
 //! - [`vcbor`] writes canonical VCBOR-1 (§5).
 //! - [`krn`] and [`exe`] build the sections, lay out the container (errata C1–C4, C7, C10, C12,
@@ -55,6 +57,7 @@ pub mod elf;
 pub mod exe;
 mod image;
 pub mod krn;
+pub mod loader;
 pub mod relr;
 pub mod sign;
 pub mod toolchain;

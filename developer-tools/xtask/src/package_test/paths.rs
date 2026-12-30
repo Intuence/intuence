@@ -105,6 +105,10 @@ const BUILD: &[(&str, &str)] = &[
         "builds the programs the kernel carries",
     ),
     (
+        "developer-tools/xtask/src/ring3/",
+        "the same, for the Loader Service and its program, and whether that one is signed",
+    ),
+    (
         "developer-tools/xtask/src/interfaces.rs",
         "compiles system.kernel's definition for them",
     ),

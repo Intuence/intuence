@@ -39,7 +39,7 @@
 //! (`audit`); that a finding exists stays public (FZ6).
 //!
 //! **The seeds** are written by the harness's own writers, its examples `seeds`, `seeds_acpi`,
-//! `seeds_devices`, `seeds_network`, `seeds_fonts` and `seeds_text`
+//! `seeds_devices`, `seeds_network`, `seeds_fonts`, `seeds_text` and `seeds_programs`
 //! (`tests/fuzz/harness/examples/`), each run by hand:
 //! `cargo run --manifest-path tests/fuzz/Cargo.toml -p intuence-fuzz-harness --example <name>
 //! -- tests/fuzz/seeds`. They are committed.
@@ -121,7 +121,7 @@ struct Target {
 }
 
 /// Every target but the smoke targets, in the order CI lists them.
-const TARGETS: [Target; 27] = [
+const TARGETS: [Target; 28] = [
     target("vnbf_image", 128 * 1024),
     target("vnbf_image_built", 64 * 1024),
     target("loader_place", 128 * 1024),
@@ -187,6 +187,9 @@ const TARGETS: [Target; 27] = [
         dict: Some("dicts/text_engine.dict"),
         control: None,
     },
+    // The Loader Service's planner (TASKS item 247): the choices that write a program, or import
+    // slots with any bytes as the file. A seed has at most 40 KiB of file and 193 bytes before it.
+    target("loader_plan", 64 * 1024),
 ];
 
 const fn target(name: &'static str, max_len: usize) -> Target {

@@ -570,6 +570,20 @@ pub extern "sysv64" fn kernel_main(entry: Entry, #[cfg(intuence_bench)] crumbs: 
             Some(answer) => proofs.record(Proof::Keyboard, answer),
             None => proofs.record_unchecked(Proof::Keyboard),
         }
+        // The program that the boot medium has as a file (VNBF §8.3; TASKS item 247). Like every launch it
+        // needs randomness, for the places that both programs go to; without it the check is left out, as
+        // the examples above are (ADR-0016 R8).
+        if random {
+            bootproof::begins(&mut com1, &[Proof::FirstFile]);
+            let started = crate::first_file::prove(&mut com1, here.index(), tsc_hz);
+            proofs.record(Proof::FirstFile, started);
+        } else {
+            let _ = writeln!(
+                com1,
+                "intuence-kernel: {}: randomness is withheld, so the program did not run",
+                Proof::FirstFile.name()
+            );
+        }
         // M5 groundwork: PCI Express enumeration through the ACPI MCFG.
         bootproof::begins(&mut com1, &[Proof::Pcie]);
         if let Some(q) = quiesced.as_mut()

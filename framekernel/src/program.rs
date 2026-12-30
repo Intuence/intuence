@@ -358,6 +358,35 @@ include!(concat!(
     env!("INTUENCE_CARRIED_PROGRAMS"),
     "/example_messages.rs"
 ));
+#[cfg(all(target_os = "none", not(intuence_alpha)))]
+include!(concat!(
+    env!("INTUENCE_CARRIED_PROGRAMS"),
+    "/loader_service.rs"
+));
+
+/// The Loader Service, which makes the program from the boot medium's file ready (VNBF §8.3; TASKS item 247).
+///
+/// **The alpha's kernel has none** until its package has the file (TASKS item 275). This one constant
+/// decides both: whether a kernel carries the service, and whether the check "program from its file" has
+/// anything to test (the Founder session's condition, 2026-12-26). So a kernel with the service and without a
+/// file fails that check, and one without the service can't pass it by a run that never was.
+#[cfg(all(target_os = "none", not(intuence_alpha)))]
+pub(crate) const FILE_LOADER: Option<&Carried> = Some(&LOADER_SERVICE);
+/// None yet: see the other build's.
+#[cfg(all(target_os = "none", intuence_alpha))]
+pub(crate) const FILE_LOADER: Option<&Carried> = None;
+
+/// Pages of the Loader Service's stack, as many as every carried program has. Its limits are in
+/// `intuence_loader_outcome`, where it has the program's from as well.
+#[cfg(target_os = "none")]
+pub(crate) const FILE_LOADER_STACK: u64 = 8;
+
+// What it binds of `system.core` (ADR-0011 L3).
+#[cfg(all(target_os = "none", not(intuence_alpha)))]
+const _: () = assert!(
+    !LOADER_SERVICE.imports.is_empty(),
+    "the Loader Service imports nothing from system.core"
+);
 
 // The SDK's examples (TASKS item 256) reach the kernel through `system.core`, so each was linked
 // against it.

@@ -1535,3 +1535,98 @@ fn krn_entry_must_point_into_executable_code() {
     let krn = KrnManifest::decode(image.manifest().unwrap().stored).unwrap();
     assert_eq!(krn.check_against(&image), Err(ManifestError::NotKrn));
 }
+
+// ------------------------------------------------------------------ an image known by its digest
+
+/// The header of `img`, and what its digest field says.
+fn header_of(img: &[u8]) -> ([u8; 128], [u8; 64]) {
+    let bytes = *img.first_chunk::<128>().unwrap();
+    (bytes, bytes[48..112].try_into().unwrap())
+}
+
+#[test]
+fn a_known_image_s_header_reads_as_the_image_s_own() {
+    for b in [Builder::kernel(), smallest(Profile::Exe as u16)] {
+        let img = b.build();
+        let whole = *parse(&img).unwrap().header();
+        let (bytes, digest) = header_of(&img);
+        assert_eq!(digest, whole.content_digest);
+        assert_eq!(Header::parse_known(&bytes, &digest), Ok(whole));
+        assert_eq!(whole.signed_file_len(), Some(img.len() as u64));
+    }
+}
+
+/// Each of the digest's 512 bits counts, in the file and in what is known alike.
+#[test]
+fn another_digest_is_another_image() {
+    let (bytes, digest) = header_of(&Builder::kernel().build());
+    for bit in 0..512 {
+        let mut other = digest;
+        other[bit / 8] ^= 1 << (bit % 8);
+        let refused = Err(KnownError::Another);
+        assert_eq!(Header::parse_known(&bytes, &other), refused, "{bit}");
+        let mut file = bytes;
+        file[48..112].copy_from_slice(&other);
+        assert_eq!(Header::parse_known(&file, &digest), refused, "{bit}");
+        assert!(Header::parse_known(&file, &other).is_ok(), "{bit}");
+    }
+}
+
+/// The digest comes first: what the rest of another image's header says is not even refused for
+/// itself. With the known digest, each broken rule has the name that `Image::parse` gives it.
+#[test]
+fn the_digest_is_compared_before_anything_else_is_read() {
+    let (mut refused, mut short) = (0, 0);
+    for (name, img, _, _) in header_cases() {
+        // A file that ends inside its header has none to hand over.
+        if img.len() < 128 {
+            short += 1;
+            continue;
+        }
+        let (bytes, digest) = header_of(&img);
+        let alone = Header::parse(&bytes).map_err(KnownError::Header);
+        refused += usize::from(alone.is_err());
+        assert_eq!(Header::parse_known(&bytes, &digest), alone, "{name}");
+        let mut other = digest;
+        other[63] ^= 1;
+        assert_eq!(
+            Header::parse_known(&bytes, &other),
+            Err(KnownError::Another),
+            "{name}"
+        );
+    }
+    assert_eq!(short, 1, "files that end inside their header");
+    assert!(
+        refused >= 10,
+        "{refused} headers were refused for themselves"
+    );
+    let mut bytes = [0xFF; 128];
+    let digest = [0x5C; 64];
+    assert_eq!(
+        Header::parse_known(&bytes, &digest),
+        Err(KnownError::Another)
+    );
+    bytes[48..112].copy_from_slice(&digest);
+    assert_eq!(
+        Header::parse_known(&bytes, &digest),
+        Err(KnownError::Header(Error::BadMagic))
+    );
+}
+
+#[test]
+fn a_header_says_how_long_a_signed_file_is_and_nothing_for_an_unsigned_one() {
+    let img = Builder::kernel().unsigned().build();
+    let header = *Image::parse(&img, dev()).unwrap().header();
+    assert_eq!(header.signed_file_len(), None);
+    // The digest leaves both fields out, so a header can say a length that no file has.
+    let far = |offset, size| {
+        let signed = Header {
+            signature_block_offset: offset,
+            signature_block_size: size,
+            ..header
+        };
+        signed.signed_file_len()
+    };
+    assert_eq!(far(u64::MAX - 7, 7), Some(u64::MAX));
+    assert_eq!(far(u64::MAX - 7, 8), None);
+}

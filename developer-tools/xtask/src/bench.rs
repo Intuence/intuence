@@ -36,7 +36,8 @@ use crate::settings::Settings;
 use crate::{
     Capture, Completed, KERNEL_WRITES_COM2, LOADER_NAMES_COM2, Loader, QemuArgs, Result, SPCR_PORT,
     Scenario, TAKEN_BYTES, TAKEN_OVER_LINE, cargo, check_spcr_console, console_markers,
-    qemu_boot_failures, read_file, repo_root, run_scenario, run_step, serial, toolchain,
+    first_program, qemu_boot_failures, read_file, repo_root, run_scenario, run_step, serial,
+    toolchain,
 };
 
 /// The text every bench image holds and no other image may (F2): the start of the bench lines'
@@ -1648,36 +1649,45 @@ fn scenario(
     }
 }
 
+/// A boot in which the bench loader starts the kernel, which finds its breadcrumbs. `first` is the loader's
+/// line on the call.
+///
+/// A bench loader is built without the code that reads the medium's program file, so the kernel's table has
+/// no program, and the check on that file has to fail there (TASKS item 247).
+fn with_crumbs(
+    label: &'static str,
+    loader: Loader,
+    first: &str,
+    qemu_args: QemuArgs,
+    check: crate::Check,
+) -> Scenario {
+    let mut markers = [first, AFTER_CALL, CRUMBS].map(String::from).to_vec();
+    markers.extend(kernel_markers(SAID_PORT));
+    let mut scenario = scenario(label, loader, markers, qemu_args, check, None);
+    // Of all that comes after that check, these boots ask for the kernel's last line alone.
+    first_program::has_to_fail(&mut scenario, first_program::NOT_THERE, crate::HALT_LINE);
+    scenario
+}
+
 /// The thirty-six scenarios of [`boot`]: TASKS item 112's four, TASKS item 116's three, TASKS
 /// item 121's nine, TASKS item 128's six of the minimal mode, TASKS item 131's nine of the
 /// bisection mode, and TASKS item 133's five of the kernel-entry mode.
 fn scenarios() -> Vec<Scenario> {
-    let with_crumbs = |first: &str| {
-        let mut m = vec![
-            first.to_string(),
-            AFTER_CALL.to_string(),
-            CRUMBS.to_string(),
-        ];
-        m.extend(kernel_markers(SAID_PORT));
-        m
-    };
     let lines = |lines: &[&str]| lines.iter().map(ToString::to_string).collect::<Vec<_>>();
     vec![
-        scenario(
+        with_crumbs(
             "bench: the firmware's key",
             Loader::Bench,
-            with_crumbs(EXITED),
+            EXITED,
             spcr_kernel,
             check_first_call,
-            None,
         ),
-        scenario(
+        with_crumbs(
             "bench: a stale key once, the retry",
             Loader::Bench,
-            with_crumbs(RETRY),
+            RETRY,
             stale_once,
             check_retry,
-            None,
         ),
         scenario(
             "bench: a stale key twice, the halt",
@@ -1943,21 +1953,19 @@ fn scenarios() -> Vec<Scenario> {
         ),
         // TASKS item 133: the kernel-entry mode, as rental I would run it and against the switches
         // that would make the full mode reset.
-        scenario(
+        with_crumbs(
             "bench: kernel, no switch, the bench kernel entered with its breadcrumbs",
             Loader::BenchKernel,
-            with_crumbs(EXITED),
+            EXITED,
             spcr,
             check_kernel_first_call,
-            None,
         ),
-        scenario(
+        with_crumbs(
             "bench: kernel, a stale key once, the bench kernel entered after the retry",
             Loader::BenchKernel,
-            with_crumbs(RETRY),
+            RETRY,
             kernel_stale_once,
             check_kernel_retry,
-            None,
         ),
         scenario(
             "bench: kernel, a stale key twice, Amendment 2's line and the halt, no reset",
@@ -1967,21 +1975,19 @@ fn scenarios() -> Vec<Scenario> {
             check_kernel_halt,
             Some(QUIET),
         ),
-        scenario(
+        with_crumbs(
             "bench: kernel, BENCH-AFTER fadt ignored, the bench kernel entered",
             Loader::BenchKernel,
-            with_crumbs(EXITED),
+            EXITED,
             spcr_fadt,
             check_kernel_after_ignored,
-            None,
         ),
-        scenario(
+        with_crumbs(
             "bench: kernel, BENCH-FCH first, no control, the bench kernel entered",
             Loader::BenchKernel,
-            with_crumbs(EXITED),
+            EXITED,
             fch_first,
             check_kernel_fch_first,
-            None,
         ),
     ]
 }
@@ -3208,6 +3214,49 @@ mod tests {
     /// The line after the call that begins `start`, as the loader writes it.
     fn after_call(start: &str) -> String {
         format!("{start}IER 0x00, LCR 0x03, MCR 0x00, divisor 0x0001{WRITTEN_BACK}")
+    }
+
+    /// Exactly the six boots in which a bench loader starts the kernel ask that its check on the program's
+    /// file fails, for the reason that there is no program. In every other the check's failing words end the
+    /// boot, under the normal loader too, which reads the file. The words of no other check are let through.
+    #[test]
+    fn the_program_is_missing_where_a_bench_loader_starts_the_kernel() {
+        let line = format!(
+            "intuence-kernel: {}: {}{}",
+            first_program::NAME,
+            first_program::NOT_THERE,
+            first_program::FAILED
+        );
+        let mut without = Vec::new();
+        for scenario in scenarios() {
+            let asked = scenario.markers.contains(&line);
+            for failure in qemu_boot_failures() {
+                assert_eq!(
+                    scenario.failures.contains(&failure),
+                    !(asked && failure == first_program::FAILED),
+                    "{}: {failure:?}",
+                    scenario.label
+                );
+            }
+            if asked {
+                assert!(scenario.markers.contains(&CRUMBS.to_string()));
+                assert_eq!(scenario.markers.last().unwrap(), crate::HALT_LINE);
+                without.push(scenario.label);
+            } else {
+                assert!(!scenario.markers.contains(&CRUMBS.to_string()));
+            }
+        }
+        assert_eq!(
+            without,
+            [
+                "bench: the firmware's key",
+                "bench: a stale key once, the retry",
+                "bench: kernel, no switch, the bench kernel entered with its breadcrumbs",
+                "bench: kernel, a stale key once, the bench kernel entered after the retry",
+                "bench: kernel, BENCH-AFTER fadt ignored, the bench kernel entered",
+                "bench: kernel, BENCH-FCH first, no control, the bench kernel entered",
+            ]
+        );
     }
 
     /// The scenario that met the firmware's own retry in CI (run 47014715914): what it expects,

@@ -25,6 +25,7 @@ pub(crate) const ON_EVERY_MACHINE: &[&str] = &[
 /// Those it boots only when it is run by itself, besides [`typed_keys::LABELS`].
 pub(crate) const BY_ITSELF: &[&str] = &[
     "no program file",
+    "another good program",
     "program file too large",
     "program file that is no image",
     "kernel in the program's place",

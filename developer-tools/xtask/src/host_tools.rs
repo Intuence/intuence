@@ -268,8 +268,8 @@ const LIBRARIES: &[&str] = &[
 ];
 
 /// Each library's dependencies, as its manifest may name them (the review of 2026-11-14, finding
-/// F11): first-party crates only, each a `no_std` library that ships in the loader or the kernel,
-/// or `vnbf-sign`, which G2 reads itself. A library that gains any other, in its normal, build or
+/// F11): first-party crates only, each a `no_std` library that ships in the loader, the kernel or the
+/// Loader Service, or `vnbf-sign`, which G2 reads itself. A library that gains any other, in its normal, build or
 /// target-specific dependencies, is refused until this list says why it may.
 const LIBRARY_DEPENDENCIES: &[(&str, &[&str])] = &[
     ("developer-tools/alpha-package", &["intuence-crypto"]),
@@ -281,6 +281,10 @@ const LIBRARY_DEPENDENCIES: &[(&str, &[&str])] = &[
             "vnbf-sign",
             "vnbf-verify",
             "intuence-crypto",
+            // What the Loader Service decides with, and what it says of a failure: the build asks the
+            // service's own code whether it will take a program (TASKS item 247).
+            "intuence-loader-outcome",
+            "intuence-loader-plan",
             "intuence-version",
         ],
     ),

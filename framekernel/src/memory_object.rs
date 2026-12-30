@@ -141,8 +141,8 @@ impl MemoryObject {
     }
 
     /// `image`, which nothing writes: nothing is allocated, zeroed or charged for it (K5). No call
-    /// makes one. Until the Loader Service exists, only a boot proof does (TASKS item 247); the gate on
-    /// listed names holds that.
+    /// makes one. A launch does, for the service that is to start that image (`launch::Given`), and so does
+    /// a boot proof; the gate on listed names holds that.
     pub(crate) const fn of_sealed_image(image: &'static SealedImage) -> Self {
         Self(Backing::Sealed(image))
     }
@@ -181,6 +181,14 @@ impl MemoryObject {
         match self.0 {
             Backing::Frames { .. } | Backing::Sealed(_) => None,
             Backing::Display { memory, .. } => Some(memory),
+        }
+    }
+
+    /// The verified image, if it stands for one.
+    pub(crate) const fn sealed_image(&self) -> Option<&'static SealedImage> {
+        match self.0 {
+            Backing::Frames { .. } | Backing::Display { .. } => None,
+            Backing::Sealed(image) => Some(image),
         }
     }
 

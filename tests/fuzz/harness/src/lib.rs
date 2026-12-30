@@ -32,6 +32,9 @@
 //! - **Intuence UI's text engine** (TASKS item 441): [`text::exercise`] asks its six calls on
 //!   letters and line breaks about any bytes, at any place, as both kinds of words, and counts what
 //!   each costs.
+//! - **The planner of the service that starts programs** (TASKS item 247): [`vnbf::program::exercise`]
+//!   asks it where each page of a program goes, for programs written from the fuzzer's choices and for
+//!   any bytes, and works out every page a second way.
 //!
 //! Written for Intuence Operating System from `docs/spec/VNBF.md`, ACPI 6.6 chapter 20 and the crates' public
 //! interfaces. No other project's harnesses or grammars were read (CLAUDE.md §3). The device

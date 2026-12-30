@@ -1365,7 +1365,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The note on the two forms of the right to launch** was accepted by the Founder session on 2026-12-23 (owner items 440 and 615), as a dated note to ADR-0005's Amendment 13. Two things are conditions of the build: the creator's money is settled after the last step of a start, and a child keeps the place that was drawn for its start record.
     - **The question in whose name a launched program acts** is TASKS item 432.
     - **Done 2026-12-27.** A program that has the right can make a process, map memory into it and start it. From the start on, only the child changes its own memory. After a start that failed the creator still has the handles that it gave, and the child can be started again.
-    - **Two forms of the right:** in one the child's first thread starts, and in the other the child stands ready until the kernel starts it or gives it up. Only the kernel gives the right, and today only the boot proof's own launchers have it. The Loader Service is TASKS item 247's.
+    - **Two forms of the right:** in one the child's first thread starts, and in the other the child stands ready until the kernel starts it or gives it up. Only the kernel gives the right. The boot proof's own launchers have it, and since TASKS item 247 the Loader Service.
     - **Who pays:** the creator, before the child is made. The boot proof shows that a purse of one child's cost pays for exactly one.
     - **What stays unpaid:** one small kernel object for each program that the kernel starts in the second form. No program can ask for one. And the object of a child's thread, about 512 bytes, for as long as a handle to it outlives the child's payment (`THREAT_MODEL_SYSCALLS.md` O11; TASKS item 470).
     - **Before any other program gets `process.launch`, the comparison of the mappings is looked at again, with CL67's measured time for a step.** TASKS item 470 is done by then as well.
@@ -1398,6 +1398,24 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
 
 247. **A5: the Loader Service, as a carried program (VNBF §8.3; ADR-0005 Amendment 13; VNBF errata EX1 and EX3). Numbered by the coordinating session on 2026-12-03; after TASKS items 245 and 246.**
     - **What:** VNBF §8.3's steps for one image. It carries no verifier and holds no `cit.grant`.
+    - **What it does, as built on 2026-12-28:** the ordinary kernel carries the service and starts it at each boot with the one file that the boot loader verified. The service lays that program out in a new process and makes it ready. The kernel compares the program's limits, its handles and each of its pages, and then lets it run. The check is "program from its file" (ADR-0013). It does all this twice, and gives the second program up before anything has run in it, to see that it lies at other addresses.
+    - **The program on the boot medium is a new one,** `file-program`. It looks at itself in nine ways, its own code over the edge of a page among them, and ends with a number that says what was right.
+    - **The kernel ends the service's wait at one point.** No return stands between the opening of the place for a program and that point (`run_service` in `framekernel/src/first_file/run.rs`).
+    - **Measured in QEMU on a Mac with an emulated processor, 2026-12-28.** No physical computer has run any of this (§74), and no person has reviewed it.
+      - The whole `cargo xtask check` passed, and so did `package-test` and every boot command, `boot-matrix` with its 324 boots among them. xtask's entry has the list.
+      - On GitHub, Kani's and Verus's proofs passed on 2026-12-28 (run 52246862543), and so did every other job that ran, but one: the package's build failed on Windows (run 52246862589). GitHub had no Mac for the package's job there. The build was mended on 2026-12-30, and all of these jobs run again with the mend.
+      - `boot-test` passed its 25 scenarios. The check passed on 1, 2 and 4 processors, and 16 of 17 planted faults were caught in a start. The one that a start can't show is named in the kernel's entry.
+      - The longest of 124 runs of the service took 17,941 µs, on a machine with 65 processors. The bound is ten seconds.
+      - The check adds 0.70 s to a start.
+      - With 138 MiB of memory 107,624 KiB were free at the least, 1,128 KiB more than 104 MiB.
+      - Giving a program up before it has run took 83 µs in the middle of 11 starts and 89 µs at the most. In 50 more starts it was 96 µs at the most. That is this one program on an emulated processor, and no bound.
+    - **A creator that its own child holds** is a new part of the launch proof (ADR-0013). The child gets a channel in whose queue lies a handle to its creator, and the creator has ended when the kernel gives the child up. Two planted faults leave the end of the kernel's wait out, and both were caught. The kernel's entry names them.
+    - **The service's budget for unmapping** is 48 units at once and 1 a second (`THREAT_MODEL_SYSCALLS.md`, row M8).
+    - **What stays unpaid:** the place for a program, at most one for each run of the service, so two in a start. None is left when the heap is compared.
+    - **The gate's two tables:** whoever lets the kernel link a new crate adds it to `KERNEL_LEAVES` and to `LAYERS` in `developer-tools/xtask/src/unsafety.rs`, before that crate's first turn.
+    - **The alpha's kernel doesn't carry the service** until its package has a program file (TASKS item 275). There the check says that it had nothing to test. Since 2026-12-30 the build of such a kernel doesn't sign the program either: that takes random bytes from `/dev/urandom`, and so the package's build failed on Windows. xtask's entry says more. TASKS item 275 gives that kernel the service. How the package's program is signed then is for the plan of TASKS item 275.
+    - **A limit on Windows:** an ordinary kernel can't be built there until TASKS item 275 decides how. Its build signs the program for the Loader Service's planner, and xtask has no source of random numbers on Windows. Before this item only its signing needed one, by the code; no job has built such a kernel on Windows. The alpha's kernel isn't touched by this.
+    - **Still open:** how much of the kernel's stack it takes to give a program up, and how long that takes for the largest program. The boot flow can measure a stack only before any thread exists. It is TASKS item 471.
 
 248. **A6: the first signed `.program` and its boot proof (exit test M6-2). Numbered by the coordinating session on 2026-12-03; after TASKS item 247.**
     - **What:** the program runs in ring 3. A bad signature, a changed page and an unlisted root are each refused, each planted and each seen by the proof. The signing key is a development key, and the proof's lines say so.
@@ -2973,6 +2991,19 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - lane B's, before 09:30Z: it read lists of lane B's own.
       - **The app itself refused two of lane A's commands that day.** One would have deleted folders. It wasn't sent again, and since then such a refusal waits for the Founder session's word, a trial's too. The other deleted nothing and was refused for its shell syntax. It was sent once more in plain syntax, as the app says.
       - **Slips of that day, each told by the session that made it:** six `cd` into folders of notes, four of the coordinating session's and one each of lane A's and lane B's, with nothing written there; a search of lane A's over a whole folder of tests, which opened files that are closed to it and printed no line of them; and a search of lane B's in the findings' register for one row, without asking first.
+      - **Four more refusals by form, each before the command ran and with nothing read:**
+        - two of the coordinating session's on 2026-12-27: at about 15:08Z a `find` with a search behind it, over logs of a proof run; and between 16:36Z and 16:39Z a command that wrote a commit's message and named the main file for `git add`;
+        - two of lane A's: on 2026-12-27 at about 19:14Z it asked git for the numbers of commits that touch the main file; and on 2026-12-28 between 03:38:45Z and 03:39:10Z a loop that waited for a turn's log, with a pattern in its condition. The second names no file of xtask's.
+      - **A refusal on 2026-12-28 at about 01:23Z, by form too:** lane A's program would have written control patches for the main files of two other programs, both open to it. The hook looks at the short name, which they share with xtask's. Nothing ran.
+      - **The form for such files since then, for every lane** (the Founder session, owner items 440 and 615): the change is made with the app's own edit tool in a clone, then `git diff -- PATH` stands alone, with one whole path. The patches are pinned by their hashes, the script that applies them names no source file, and the coordinating session looks at the file that each patch names before the first start.
+      - **Slips of lane A's: the main file's name, spelled so that the hook didn't see it.** Its commands went over its own record of the session, over lists of files or over patches. None of them opened the file. It happened on three days:
+        - on 2026-12-26 at 04:42Z it listed its own calls on that file. The command printed the tool, the place and the window of lines; of what a read had shown, the length alone; and of an edit's answer the first 90 letters;
+        - at 07:38Z that day another command picked out its own edits in that file, and printed their old and new text: 74 lines, of TASKS item 438;
+        - on 2026-12-27 at 05:50Z it listed its calls again, with the time, the tool, the window and the length of the old text;
+        - on 2026-12-28 between 00:53Z and 01:01Z there were six. Two wrote programs that leave the file out. One listed patches by their hashes and skipped it, and one listed names of files, counts and times. One printed windows of lines and the marks of errors. The sixth printed the old and new text of one of its own edits, 335 letters.
+      - **What the coordinating session found in that record on 2026-12-28:** nothing closed was printed, as far as its script could find. That isn't the same as "nothing was": a spelling that nobody thought of isn't found. It had read one of the programs in two versions before, and hadn't objected. The only text of the file that came out is lane A's own edits, made at the time from windows which the guard had opened.
+      - **Lane A's own account, as its word:** it told of the third day by itself. It knew of no other time than the two that the coordinating session named, and hadn't remembered those. Its context had been summarized since, "so my memory is no proof".
+      - **The rule since then, for every lane** (the Founder session, 2026-12-28): a name that the hook looks for is written in plain letters or not at all. If the hook refuses a script that names the file only to leave it out, that is a stop, and nobody finds another spelling. An older filter of the coordinating session's for logs had that form as well, an old form that nobody had questioned, and it isn't used any more. Until the Founder session has looked again, lane A makes no look-up, edit or search that concerns the file, and the coordinating session makes the lines of TASKS item 247 there through the guard.
 355. **TASKS item 339's reader knows a Windows function only by its `.seh_proc` line (low; CLAUDE.md §59; TASKS items 339 and 347). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane A's finding 8A in item 347's first-run stop; lane A, right after item 347 lands, before item 350's plan.**
     - **What was seen.** On `x86_64-pc-windows-msvc` the reader counts nine unwinding funclets as functions. That is why its line there says 21 functions, where the other targets' say 13. It also files one leaf that has no `.seh_proc` line under the previous function's name. No result changes today: that leaf holds no overflow reference.
     - **Why it matters.** A core overflow placed in such a leaf would carry the previous function's name. If that function is in a library pin's list, the overflow would pass: a narrow fail-open.
@@ -5413,6 +5444,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **To show, for both launch paths:** a child sends its thread's handle away and ends. Its creator's purse is whole only once the last handle to the thread has gone: once with the handle in another program's table, and once in a message that nobody has read. The object holds the account and not the process, whose own table can hold its thread.
     - **Planted fault, red:** the object without its account, and the purse is whole too early.
     - **With it:** the interface's text of `process_create` names the thread's handle among what keeps the money.
+471. **The kernel gives a program up with interrupts off: how much of its stack that takes, and for how long (low; lane A; `THREAT_MODEL_SYSCALLS.md` O2). Numbered by the coordinating session on 2026-12-28 at the Founder session's word (owner items 440 and 615).**
+    - **Why.** The check "program from its file" gives its second program up in the boot flow, with interrupts off. TASKS item 247 measured the time for that one program on an emulated processor, which is no bound. The stack isn't measured.
+    - **It owes three things:**
+      - the stack's share, measured. A kernel thread's figure is good enough, since it is the same call. The text then says that it doesn't tell how much of the boot flow's stack was in use before;
+      - the time for the largest program that the limits allow;
+      - the same two figures with the longest chain of launchers that the limits allow.
+    - **When: before the first of these two.** A program runs that isn't built from this repository. Or a program is given up with interrupts off anywhere but in a boot check.
+    - **The third point is due before the first of three:** these two, or a program that was itself started by a program gets the right to launch.
+    - **Its plan goes to the Founder session first.**
 
 ## Waiting on the owner
 
@@ -5702,6 +5742,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 455 | completed | PR 646, merge `c922a8d8` |
 | 462 | completed | PR 660, merge `ec5cc2bf` |
 | 439 | completed | PR 671, merge `fb7e2a2d` |
+| 246 | completed | PR 676, merge `0244dcaa` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

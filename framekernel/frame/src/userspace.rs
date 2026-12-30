@@ -1042,6 +1042,15 @@ pub struct DisplayPast {
     pub refused: bool,
 }
 
+/// How much is mapped in one space ([`UserSpace::extent`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Extent {
+    /// Its pages, whoever mapped them. A page of a sealed image counts before its first touch, too.
+    pub pages: usize,
+    /// The frames that its page tables take, the top-level one among them: [`MAX_TABLES`] at the most.
+    pub tables: usize,
+}
+
 impl core::fmt::Debug for UserSpace {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("UserSpace")
@@ -1722,6 +1731,14 @@ impl UserSpace {
     /// (`intuence_paging::AddressSpace::pat_entry`). For the boot proofs: entry 1 is write-combining.
     pub fn pat_entry(&self, virt: u64) -> Option<u8> {
         self.with_state(|s| s.space.pat_entry(&s.tables, virt))
+    }
+
+    /// How many pages this space maps, and what its page tables take.
+    pub fn extent(&self) -> Extent {
+        self.with_state(|s| Extent {
+            pages: s.mapped.len(),
+            tables: s.tables.frames.len(),
+        })
     }
 
     /// Whether this space is the one loaded on the calling processor (its CR3 holds this root).

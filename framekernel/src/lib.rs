@@ -164,6 +164,7 @@ pub mod dhcp;
 pub mod dns;
 pub mod editbuffer;
 pub mod fbconsole;
+pub mod first_file;
 pub mod font;
 pub mod glob;
 pub mod gpt;

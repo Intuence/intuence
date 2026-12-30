@@ -234,6 +234,7 @@ pub(super) fn start(
         directory: None,
         display: None,
         keyboard: None,
+        image: None,
         args: &args,
         env: &[],
     };
@@ -1091,6 +1092,7 @@ pub(crate) fn prove_entry_flags(
             directory: None,
             display: None,
             keyboard: None,
+            image: None,
             args: &[b"flags"],
             env: &[],
         };

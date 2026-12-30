@@ -447,6 +447,19 @@ fn kernel_flag_config(flags: &str) -> Result<Vec<String>> {
     Ok(config)
 }
 
+/// Whether the kernel that `build` makes carries the Loader Service. The alpha's flag decides that in the kernel
+/// (`FILE_LOADER` in `framekernel/src/program.rs`), so it is that flag which is looked for here, on the command
+/// that gives it to the kernel's compiler. Nothing else is asked, the host least of all (TASKS item 247).
+pub(crate) fn carries_the_loader_service(build: &Command) -> bool {
+    let entry = format!("target.{KERNEL_TARGET}.rustflags=");
+    // With its quotes: a longer name is another flag.
+    let flag = format!(r#""--cfg","{}""#, crate::alpha::CFG);
+    !build
+        .get_args()
+        .filter_map(|argument| argument.to_str())
+        .any(|argument| argument.starts_with(&entry) && argument.contains(&flag))
+}
+
 /// The same for a ring-3 build, whose target is the userspace triple. Given after
 /// `.cargo/userspace.toml`, it is joined to that file's flags. It is not part of
 /// [`image_config`]: on CI the userspace triple is the host's own.
@@ -1166,5 +1179,91 @@ mod tests {
             sought.iter().any(|path| path.what == "the checkout"),
             "{sought:?}"
         );
+    }
+
+    /// A kernel's build with the arguments `config`, as `build_kernel_with` puts them on its command.
+    fn kernel_build(config: Vec<String>) -> Command {
+        let mut build = Command::new("cargo");
+        build
+            .args(["build", "--release", "--target", KERNEL_TARGET])
+            .args(config);
+        build
+    }
+
+    /// For which kernels the build signs the medium's program: for each that carries the Loader Service, and for
+    /// no other. The alpha's two carry none, so the package is built without a random byte from the system,
+    /// which one of its hosts can't give (TASKS item 247).
+    ///
+    /// The list is written by hand, and it is held to this file: a new function here that gives a build its
+    /// arguments, and that nobody has put on the list, fails the test. A flag that another file gives a kernel
+    /// is not seen here. The search of `bench.rs` for each flag's name is what refuses that.
+    #[test]
+    fn only_a_kernel_with_the_loader_service_has_the_program_signed() {
+        let map = Path::new("/w/intuence-boot.map");
+        let builds = [
+            ("image_config", image_config(), true),
+            ("bench_config", bench_config(), true),
+            ("bench_minimal_config", bench_minimal_config(), true),
+            ("bench_bisect_config", bench_bisect_config(), true),
+            ("bench_kernel_config", bench_kernel_config(), true),
+            ("real_computer_config", real_computer_config(), true),
+            (
+                "stack_measure_config",
+                stack_measure_config(true, map),
+                true,
+            ),
+            ("stack_overflow_config", stack_overflow_config(), true),
+            ("panic_boot_config", panic_boot_config(), true),
+            ("alpha_config", alpha_config(), false),
+            ("late_ap_config", late_ap_config(), true),
+            ("silent_cpu_config", silent_cpu_config(), true),
+            ("typed_keys_config", typed_keys_config(), true),
+            ("alpha_panic_config", alpha_panic_config(), false),
+            // Of a ring-3 build. It is here because it stands in this file like the others.
+            ("userspace_config", userspace_config(), true),
+        ];
+        let named: Vec<&str> = builds.iter().map(|&(name, ..)| name).collect();
+        for (name, config, carries) in builds {
+            let build = kernel_build(config.expect("the pinned toolchain is installed"));
+            assert_eq!(carries_the_loader_service(&build), carries, "{name}");
+        }
+        let source = String::from_utf8(
+            read_file(&repo_root().join("developer-tools/xtask/src/toolchain.rs"))
+                .expect("this file is in the repository"),
+        )
+        .expect("this file is text");
+        let given: Vec<&str> = source
+            .lines()
+            .filter(|line| line.ends_with("-> Result<Vec<String>> {"))
+            .filter_map(|line| line.strip_prefix("pub(crate) fn "))
+            .filter_map(|line| line.split_once('(').map(|(name, _)| name))
+            .collect();
+        assert_eq!(given, named, "the functions of this file, in their order");
+    }
+
+    /// The flag is looked for as a whole, and for the kernel's target alone.
+    #[test]
+    fn a_flag_with_a_longer_name_or_for_another_target_is_not_the_alphas() {
+        for (target, flags, carries) in [
+            (KERNEL_TARGET, r#"["--cfg","intuence_alpha"]"#, false),
+            (
+                KERNEL_TARGET,
+                r#"["--cfg","intuence_panic_boot","--cfg","intuence_alpha"]"#,
+                false,
+            ),
+            (KERNEL_TARGET, r#"["--cfg","intuence_alpha_two"]"#, true),
+            (KERNEL_TARGET, r#"["--cfg","not_intuence_alpha"]"#, true),
+            (UEFI_TARGET, r#"["--cfg","intuence_alpha"]"#, true),
+        ] {
+            let build = kernel_build(entries_for(&[target], flags));
+            assert_eq!(
+                carries_the_loader_service(&build),
+                carries,
+                "{target} {flags}"
+            );
+        }
+        let mut build = kernel_build(Vec::new());
+        build.args(["--target-dir", "/w/intuence_alpha"]);
+        assert!(carries_the_loader_service(&build), "a folder's name");
     }
 }

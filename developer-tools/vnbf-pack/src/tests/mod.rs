@@ -9,6 +9,7 @@ mod elf_writer;
 mod encodings;
 mod exe;
 mod imports;
+mod loader;
 mod reject;
 mod sign;
 

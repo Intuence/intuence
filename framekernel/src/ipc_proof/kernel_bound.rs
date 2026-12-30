@@ -330,6 +330,7 @@ fn paid_to_the_byte(
                     directory: None,
                     display: None,
                     keyboard: None,
+                    image: None,
                     args: &args,
                     env: &[],
                 };

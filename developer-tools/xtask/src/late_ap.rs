@@ -12,9 +12,10 @@
 //! **One boot of nine processors** has every place where a processor may be late, and uses the start-up
 //! slots up: CPU 1 in the park drill's loop, CPU 2 in real mode until two others are online, CPU 3 there
 //! until the last start-up is over, and CPU 7, all set up, at its answer. CPUs 4 to 6 come online, and for
-//! CPU 8 no slot is left. It is judged on its lines in order ([`markers`]), on no other start-up having failed, and on its verdict:
-//! every proof passed but that all the enabled processors are online, and the speculation controls, which no
-//! boot under QEMU passes ([`check_text`]). Under KVM the verdict may also name the proofs failed by lines
+//! CPU 8 no slot is left. It is judged on its lines in order ([`scenario`]), on no other start-up having failed, and on its verdict:
+//! every proof passed but that all the enabled processors are online, the speculation controls, which no
+//! boot under QEMU passes, and the program from its file ([`check_text`]). The last of the three has to fail,
+//! and with the reason that the kernel did not keep the program's memory (TASKS item 247). Under KVM the verdict may also name the proofs failed by lines
 //! that every boot under KVM lets pass ([`crate::kvm_forgiven_proof`]), where this boot printed such a line,
 //! and nothing else: under TCG none. Under `-no-reboot` a processor that faults with no IDT ends QEMU,
 //! and with it the boot. `boot-matrix` runs it.
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use crate::settings::{Settings, Topology};
 use crate::{
-    Accel, BOOT_VERDICT, Capture, Completed, HALT_LINE, Loader, Result, Scenario,
+    Accel, BOOT_VERDICT, Capture, Completed, HALT_LINE, Loader, Result, Scenario, first_program,
     kvm_forgiven_proof, qemu_boot_failures, run_scenario_reading, stack_overflow, toolchain,
     verdict_failed_beyond,
 };
@@ -89,9 +90,19 @@ const ONLINE: u32 = CPUS - LATE.len() as u32 - 1;
 /// What ends the line of a start-up that failed.
 const START_FAILED: &str = ": AP start-up failed";
 
+/// What the kernel says of each late processor right before its verdict, and long after the check on the
+/// program's file.
+const STOPPED: &str = ", given up on at its start-up, came late, and stopped by itself; it took NMI (vector 2) and stayed halted";
+
 /// The proofs that do not pass: the late processors are not online, and the speculation controls fail
-/// under QEMU on every machine (decision item 154).
-const MAY_FAIL: &[&str] = &["application processors", "speculation controls"];
+/// under QEMU on every machine (decision item 154). A late processor may still run the firmware's code, so the
+/// kernel doesn't take the loader's memory back. It doesn't keep the program's image either, which lies there,
+/// and then no program can be started from its file (TASKS item 247).
+const MAY_FAIL: &[&str] = &[
+    "application processors",
+    "speculation controls",
+    first_program::NAME,
+];
 
 /// The late processors' records in the kernel's image (`intuence_frame::smp::GIVEN_UP`), by a part of
 /// the symbol's name that no other symbol has.
@@ -352,7 +363,7 @@ fn scenario() -> Scenario {
     // Five start-ups must fail, and `check_text` counts them.
     failures.retain(|f| *f != START_FAILED);
     failures.push("late processor boot failed");
-    Scenario {
+    let mut scenario = Scenario {
         label: "processors that are late on 9 processors",
         loader: Loader::Verifying,
         markers: markers(),
@@ -365,7 +376,9 @@ fn scenario() -> Scenario {
         quiet: None,
         picture: None,
         built: Some(target()),
-    }
+    };
+    first_program::has_to_fail(&mut scenario, first_program::NOT_KEPT, STOPPED);
+    scenario
 }
 
 /// The lines the boot must print, in order.
@@ -404,12 +417,7 @@ fn markers() -> Vec<String> {
     markers.push(format!(
         "intuence-kernel: late processor boot (TASKS item 276): the boot processor sent an NMI to each of the {late} processors that stopped by themselves; {late} took it on the held tables and recorded vector 2 and nothing else"
     ));
-    markers.extend(LATE.map(|index| {
-        format!(
-            "{}, given up on at its start-up, came late, and stopped by itself; it took NMI (vector 2) and stayed halted",
-            cpu(index)
-        )
-    }));
+    markers.extend(LATE.map(|index| cpu(index) + STOPPED));
     markers.extend([BOOT_VERDICT.to_string(), HALT_LINE.to_string()]);
     markers
 }
@@ -467,7 +475,7 @@ mod tests {
             log += &format!("intuence-kernel: CPU {i} (APIC ID {i}): no answer{START_FAILED}\n");
         }
         log + BOOT_VERDICT
-            + "degraded: 98 of 100 proofs passed; failed: application processors (fewer processors), speculation controls\n"
+            + "degraded: 97 of 100 proofs passed; failed: application processors (fewer processors), speculation controls, program from its file\n"
     }
 
     /// Where the records were in a boot of 2026-12-06.
@@ -594,13 +602,86 @@ mod tests {
         assert_eq!(check_text(&log(), Accel::Tcg), Ok(()));
     }
 
+    /// What the kernel says here of the program's file (TASKS item 247).
+    const REFUSED: &str = "intuence-kernel: program from its file: the boot loader handed over a program, and the kernel refused it: its memory was not kept: program from its file failed";
+
+    /// Lines of a real boot, of 2026-12-26 on QEMU's own processor: every one that [`markers`] asks for,
+    /// whole and in its order, with the checks before and behind the one on the program's file. That kernel
+    /// hadn't that check yet. These came before the place where it is.
+    const BEFORE_THE_CHECK: [&str; 15] = [
+        "intuence-kernel: SMP: 4 start-up slots, each a page of code and one of data below 640 KiB, at 0x10000, 0x12000, 0x14000, 0x16000: 8 frames kept for good, with 4 of page tables",
+        "intuence-kernel: page protection: the tables other processors start on map 4 code pages to be read and executed, 4 data pages to be read and written, nothing else in their lower half, and the kernel half as it is, where the code pages are read-only",
+        "intuence-kernel: SMP: park drill: CPU 1 (APIC ID 1) ran a counting loop from the trampoline (count 16 at INIT); its count moved 13 in the 35 us that the boot processor watched it, until it moved or 10 s had passed (TASKS item 380): parked false; the INIT did not stop it, so it was told to stop, and is given up on with its start-up slot: AP start-up failed",
+        "intuence-kernel: CPU 2 (APIC ID 2): no answer within 200 ms: given up on, with its start-up slot, and sent INIT: AP start-up failed",
+        "intuence-kernel: CPU 3 (APIC ID 3): no answer within 200 ms: given up on, with its start-up slot, and sent INIT: AP start-up failed",
+        "intuence-kernel: CPU 4 (APIC ID 4) online after 12453 us: own GDT, TSS and IDT, x2APIC",
+        "intuence-kernel: CPU 5 (APIC ID 5) online after 10157 us: own GDT, TSS and IDT, x2APIC",
+        "intuence-kernel: CPU 6 (APIC ID 6) online after 10113 us: own GDT, TSS and IDT, x2APIC",
+        "intuence-kernel: CPU 7 (APIC ID 7): no answer within 200 ms: given up on, with its start-up slot, and sent INIT: AP start-up failed",
+        "intuence-kernel: CPU 8 (APIC ID 8): no start-up slot is left, since each has a processor that was given up on: never sent INIT, stays in firmware: AP start-up failed",
+        "intuence-kernel: SMP: 4 of 9 enabled processors online; the kernel's own tables map none of the start-up pages: true",
+        "intuence-kernel: SMP: application processors started one at a time (ADR-0008 C7, Amendment 1 D8): 6 in 686 ms, 114476 us each on average; 0 never sent INIT for want of memory; start-up slots: 4 retired, each with a processor that was given up on",
+        "intuence-kernel: late processor boot (TASKS item 250): 4 processors were given up on and no INIT reached them: CPU 1 in the park drill's loop, CPU 2 and CPU 3 before they had read their start-up data, CPU 7 at its answer; 3 of them had stopped by themselves while CPU 3 was still held, and 4 have now that it was let go on; the first three have set up nothing: true; 4 processors are online",
+        "intuence-kernel: late processor boot (TASKS item 276): the boot processor sent an NMI to each of the 4 processors that stopped by themselves; 4 took it on the held tables and recorded vector 2 and nothing else",
+        "intuence-kernel: keyboard: every launched process and all they held are gone: heap 244800 bytes (was 244800), 114411 free frames (was 114411); 0 bytes from the controller, tried again 0 times",
+    ];
+
+    /// The lines of [`BEFORE_THE_CHECK`]'s boot that came behind it, but for the last two.
+    const BEHIND_THE_CHECK: [&str; 5] = [
+        "intuence-kernel: begins: PCIe enumeration",
+        "intuence-kernel: CPU 1 (APIC ID 1), given up on at its start-up, came late, and stopped by itself; it took NMI (vector 2) and stayed halted",
+        "intuence-kernel: CPU 2 (APIC ID 2), given up on at its start-up, came late, and stopped by itself; it took NMI (vector 2) and stayed halted",
+        "intuence-kernel: CPU 3 (APIC ID 3), given up on at its start-up, came late, and stopped by itself; it took NMI (vector 2) and stayed halted",
+        "intuence-kernel: CPU 7 (APIC ID 7), given up on at its start-up, came late, and stopped by itself; it took NMI (vector 2) and stayed halted",
+    ];
+
+    /// Its last two.
+    const LAST: [&str; 2] = [
+        "intuence-kernel: boot verdict: degraded: 85 of 87 proofs passed; failed: application processors (fewer processors), speculation controls",
+        "intuence-kernel: M1 entry complete; halting",
+    ];
+
+    /// The whole list of markers, against a real boot's lines with the refusal put in where the kernel prints
+    /// it. The controls: with the refusal behind the late processors' lines, or without it, the boot isn't
+    /// done, and would run into its time limit.
+    #[test]
+    fn a_real_boots_lines_come_in_the_order_of_the_markers() {
+        let scenario = scenario();
+        let markers: Vec<&str> = scenario.markers.iter().map(String::as_str).collect();
+        let judged = |parts: &[&[&str]]| {
+            let text = parts.concat().join("\n") + "\n";
+            crate::verdict_so_far(&text, &text, &scenario.failures, &markers)
+        };
+        let (before, behind) = (&BEFORE_THE_CHECK[..], &BEHIND_THE_CHECK[..]);
+        let good = judged(&[before, &[REFUSED], behind, &LAST]);
+        assert_eq!(good, Some(Ok(())));
+        assert_eq!(judged(&[before, behind, &[REFUSED], &LAST]), None);
+        assert_eq!(judged(&[before, behind, &LAST]), None);
+    }
+
+    /// The check on the program's file has to fail with its reason (TASKS item 247). A program that started
+    /// all the same doesn't have that line. Every other check that fails ends the boot.
+    #[test]
+    fn the_program_is_refused_since_its_memory_was_not_kept() {
+        let scenario = scenario();
+        let asked = scenario.markers.iter().filter(|m| *m == REFUSED);
+        assert_eq!(asked.count(), 1);
+        for failure in qemu_boot_failures() {
+            assert_eq!(
+                scenario.failures.contains(&failure),
+                ![START_FAILED, first_program::FAILED].contains(&failure),
+                "{failure:?}"
+            );
+        }
+    }
+
     /// TASKS item 278: a verdict that lists a check not measured is read apart, so this check names nothing failed
     /// for it, and the boot fails on the words all the same, as every boot of ours does.
     #[test]
     fn a_check_not_measured_fails_the_late_boot_on_its_words() {
         let log = log().replace(
-            "98 of 100 proofs passed; failed: ",
-            "97 of 100 proofs passed; not measured: wait timing; failed: ",
+            "97 of 100 proofs passed; failed: ",
+            "96 of 100 proofs passed; not measured: wait timing; failed: ",
         );
         assert_eq!(check_text(&log, Accel::Tcg), Ok(()));
         let failures = scenario().failures;
@@ -652,8 +733,8 @@ mod tests {
     /// [`log`] as a boot under KVM ends it: KVM's line, and its proof among those failed.
     fn kvm_log() -> String {
         format!("{KVM_NOT_PRESENT}\n{}", log()).replace(
-            "speculation controls\n",
-            "speculation controls, remapped I/O APIC\n",
+            "speculation controls, program from its file\n",
+            "speculation controls, program from its file, remapped I/O APIC\n",
         )
     }
 

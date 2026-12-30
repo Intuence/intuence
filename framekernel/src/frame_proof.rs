@@ -220,6 +220,7 @@ fn launch<'a>(
         directory: None,
         display: lend.map(|_| &to_child as &LendDisplay<'_>),
         keyboard: None,
+        image: None,
         args: &[],
         env: &[],
     };

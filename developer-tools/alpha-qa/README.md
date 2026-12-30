@@ -29,6 +29,25 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   another alpha, or a release, no first row is right until the page shows that build. The results
   name the version and the row expected.
 - It reads `intuence-log.txt`, and holds the pages against it.
+- **A record that an older start left counts as none** (TASKS item 474). A start that is refused
+  before any machine runs leaves the older one's record in the folder. The tool goes by the date: a
+  record counts where it is dated at or after the moment at which the start began. That is right
+  even where a file system's dates are coarse, since that moment is itself the date of a file in
+  the same folder, and `now_by_files` waits until an older record is dated earlier. For an older one the
+  results have a line with both times, and no `record-<start>.txt` is kept. Four rows that a record
+  without a line would satisfy ask for more since then. E9 needs the record's last line. "E2, no
+  check failed for it" needs a verdict that reads, and so does "D4, nothing to test" with a screens'
+  page of Alpha 1's day. D9 on a screen without pages is "not run" only where a screen of QEMU's
+  was read.
+- **It says for each start how long its end took,** in a note that no row judges and that has no limit
+  (TASKS items 473 and 474): from the start file's last line until `run/process` was gone, and until
+  the tool saw the end. Both are read from the files' dates at once, since no copy keeps them. The
+  tool looks at a running start four times a second, so the second time can be up to 250 ms too long.
+  Where one of them can't be measured, the note says why.
+- **A picture of the screen that could not be taken** is told of once it is known what followed
+  (TASKS item 474): a later one could be taken, or none could until the start ended. QEMU's monitor
+  can go some milliseconds before QEMU does, so the second is usual at the end of a start. The words
+  name no cause, and every row judges what it judged before.
 - **A check that had nothing to test is no pass** (TASKS item 430). The tool has its own list of
   those that may, [`src/empty.rs`](src/empty.rs): one for good, and two for a time, which no
   package for testers may have. Two more were on it until TASKS item 275 gave the package its first
@@ -83,7 +102,9 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   and takes that file's date (TASKS item 352). If the start before's record is dated at or after
   it, it writes the file again until it is dated later, and after 3 s it does not start, with
   both times in its error. A limit: if the computer's clock steps back between that moment and
-  the record's writing, the record is dated before it and does not count as this start's.
+  the record's writing, the record is dated before it and does not count as this start's. Since
+  TASKS item 474 that holds for the whole record, and not only while the start runs: each row
+  that asks its record for something then fails, and the line on the older record gives both times.
 
 ## What it never does
 
@@ -119,7 +140,7 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   of `START-HERE.txt` gives (`developer-tools/alpha-package/src/START-HERE.txt`, read from the
   folder the tool runs in): a user name can stand in the name of a GitHub organisation.
 - **C7.** Results go to `--out`, which must be outside every worktree. Beside each start's
-  terminal words, `terminal-<start>.txt`, it keeps that start's record, `record-<start>.txt`.
+  terminal words, `terminal-<start>.txt`, it keeps that start's own record, `record-<start>.txt`.
   Neither `results.txt` nor the pictures and records it keeps are ever committed.
 - It opens no network port and uses no network. It writes nothing outside `--out`,
   `--into` and the system's temporary folder, where its own folders begin with `alpha-qa-` and

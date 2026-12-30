@@ -298,7 +298,7 @@ impl Context<'_> {
             &terminal,
             &self.run.out,
         )?;
-        keep_record(&at.folder, &at.top, label)?;
+        keep_record(&seen, &at.top, label)?;
         for trouble in &seen.trouble {
             self.note(&format!("start {label}: {trouble}"))?;
         }
@@ -324,8 +324,10 @@ impl Context<'_> {
 
     /// Holds the start `label` against what is asked of every start, for the rows at the run's end:
     /// its status against the rule, which the results say at once (TASKS item 428), and every byte
-    /// that it printed (H4).
+    /// that it printed (H4). Every start comes here, so its note on how long its end took does too: a look,
+    /// which no row judges (TASKS items 473 and 474).
     fn hold(&mut self, label: &str, plan: &Plan, seen: &Seen) -> Result<()> {
+        self.note(&format!("start {label}: {}", seen.end))?;
         let judged = status::judge(&Shown::of(plan, seen), End::of(seen, &self.control_c));
         self.note(&format!("start {label}: {}", judged.words))?;
         self.statuses.add(label, judged);
@@ -1257,7 +1259,7 @@ fn d9(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             let lines = seen
                 .final_screen
                 .as_ref()
-                .map_or(0, |s| s.rows.iter().filter(|r| !r.is_empty()).count());
+                .map(|s| s.rows.iter().filter(|r| !r.is_empty()).count());
             let (outcome, words) =
                 d9_small(lines, seen.first_page.is_some(), seen.record.lines.len());
             cx.add(&test, outcome, words)?;
@@ -1352,9 +1354,22 @@ fn e1_e2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
         "Not tested. No network card of a kind it knows was found.",
         "network",
     )?;
-    let failed = seen.record.verdict().map(|v| v.failed).unwrap_or_default();
-    cx.check(
-        "E2, no check failed for it",
+    let (passed, words) = none_failed_for_it(&seen.record);
+    cx.check("E2, no check failed for it", passed, words)?;
+    Ok(())
+}
+
+/// E2's second row: no check failed for want of a network card. The verdict has to say so. Without one that
+/// reads, there is no list of failures to be empty (TASKS item 474).
+fn none_failed_for_it(record: &Record) -> (bool, String) {
+    let Some(verdict) = record.verdict() else {
+        return (
+            false,
+            "the record has no verdict that reads, so it says nothing of failures".to_owned(),
+        );
+    };
+    let failed = verdict.failed;
+    (
         failed.iter().all(|f| f.starts_with("speculation controls")),
         format!(
             "failed: {}",
@@ -1364,8 +1379,7 @@ fn e1_e2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
                 failed.join(", ")
             }
         ),
-    )?;
-    Ok(())
+    )
 }
 
 fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
@@ -1520,8 +1534,8 @@ fn typing_group(cx: &mut Context<'_>) -> Result<()> {
             "not typed, since the package has a part of them: words {there:?} of the list"
         ))?;
     }
-    let (nobody, _) = start_and_type(cx, &at, Typed::quiet(LINES), "typing-nobody")?;
-    words.after(record_bytes(&at));
+    let (nobody, seen) = start_and_type(cx, &at, Typed::quiet(LINES), "typing-nobody")?;
+    words.after(seen.record_bytes().to_vec());
     if let Some(stop) = &nobody.stop {
         let why = format!("a start in which nobody types came no further: {stop}");
         cx.add(J9, Outcome::NotRun, why.clone())?;
@@ -1593,7 +1607,7 @@ fn word_start(
         words.of_the_list()?
     };
     let (gave, seen) = start_and_type(cx, &at, typed(&word)?, label)?;
-    words.after(record_bytes(&at));
+    words.after(seen.record_bytes().to_vec());
     let page = match gave.page_with_the_word() {
         None => None,
         Some(_) => {
@@ -1651,11 +1665,6 @@ fn start_and_type(
 /// Where the page of this number is kept, counted from 1 in the order in which they stood.
 fn page_file(at: &Unpacked, label: &str, number: usize) -> PathBuf {
     at.top.join(format!("page-{label}-{number}.ppm"))
-}
-
-/// The record in the package's folder, byte for byte, or nothing.
-fn record_bytes(at: &Unpacked) -> Vec<u8> {
-    std::fs::read(at.folder.join("intuence-log.txt")).unwrap_or_default()
 }
 
 fn faults_group(cx: &mut Context<'_>) -> Result<()> {
@@ -2127,14 +2136,20 @@ fn pages(
 ///
 /// Whether its system knows such checks at all is asked of the screens' page that the tool was
 /// given. With today's, a record without any list is refused. With the page of Alpha 1's day,
-/// which has no word for them, a record that names one is.
+/// which has no word for them, a record that names one is, and so is one without a verdict that
+/// reads: it names none, whatever its checks had (TASKS item 474).
 fn nothing_to_test(screens: &Screens, record: &Record, software: bool) -> (bool, String) {
     let problems = if screens.tells_nothing_apart() {
         empty::problems(record, screens.for_testers(), software)
     } else {
-        let named = record.verdict().map(|v| v.empty).unwrap_or_default();
+        let Some(verdict) = record.verdict() else {
+            return (
+                false,
+                "the record has no verdict that reads, so it says nothing of such checks".into(),
+            );
+        };
         let mut names: Vec<&str> = record.empty_rows().iter().map(|row| row.name).collect();
-        names.extend(named.iter().map(String::as_str));
+        names.extend(verdict.empty.iter().map(String::as_str));
         if names.is_empty() {
             return (
                 true,
@@ -2425,8 +2440,8 @@ fn page_one_marks(
 
 /// E8 and E9 for one start's record.
 fn record_checks(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
-    let raw = std::fs::read(seen.folder.join("intuence-log.txt")).unwrap_or_default();
-    let plain = std::str::from_utf8(&raw).is_ok() && !raw.contains(&0);
+    let raw = seen.record_bytes();
+    let plain = std::str::from_utf8(raw).is_ok() && !raw.contains(&0);
     let identity = seen.record.identity().map(str::to_owned);
     cx.check(
         "E8",
@@ -2438,16 +2453,30 @@ fn record_checks(cx: &mut Context<'_>, seen: &Seen) -> Result<()> {
         ),
     )?;
     let found = cx.personal.found_in(&seen.record.text());
-    let kinds = cx.personal.kinds().join(", ");
-    cx.check(
-        "E9",
-        found.is_empty(),
-        if found.is_empty() {
-            format!("none of the kinds of value looked for ({kinds})")
-        } else {
-            format!("the record holds: {}", found.join(", "))
-        },
-    )
+    let (passed, words) = no_value_in(&seen.record, &found, &cx.personal.kinds());
+    cx.check("E9", passed, words)
+}
+
+/// E9 for a record in which values of the kinds `found` stand, of all the `kinds` looked for. A record without
+/// its last line isn't whole, so what isn't found in it says nothing (TASKS item 474).
+fn no_value_in(record: &Record, found: &[&str], kinds: &[&str]) -> (bool, String) {
+    if !found.is_empty() {
+        return (false, format!("the record holds: {}", found.join(", ")));
+    }
+    let kinds = kinds.join(", ");
+    if record.finished() {
+        (
+            true,
+            format!("none of the kinds of value looked for ({kinds})"),
+        )
+    } else {
+        (
+            false,
+            format!(
+                "the record has no last line, so that none of the kinds looked for ({kinds}) is in it says nothing"
+            ),
+        )
+    }
 }
 
 /// H2's second half, a look that is not judged yet: what QEMU itself had open while page 1 was up.
@@ -3425,7 +3454,18 @@ fn manifest_flip(text: &str) -> Option<usize> {
 /// came, and how many lines the record has. A screen that stays black while the record stays
 /// empty is QEMU's firmware giving nothing at that size, so the package was never reached: not
 /// run, and no failure of the package (report 6, TASKS item 258: 640 by 360).
-fn d9_small(lines: usize, page: bool, record_lines: usize) -> (Outcome, String) {
+///
+/// `lines` is `None` where no screen of QEMU's was read. Then nothing says that its firmware ran, so that
+/// is a failure and not "not run": the start may have been refused before any machine (TASKS item 474).
+fn d9_small(lines: Option<usize>, page: bool, record_lines: usize) -> (Outcome, String) {
+    let Some(lines) = lines else {
+        return (
+            Outcome::Failed,
+            format!(
+                "no screen of QEMU's was read, and the record of this start has {record_lines} lines"
+            ),
+        );
+    };
     if lines == 0 && !page && record_lines == 0 {
         return (
             Outcome::NotRun,
@@ -3442,17 +3482,17 @@ fn d9_small(lines: usize, page: bool, record_lines: usize) -> (Outcome, String) 
     )
 }
 
-/// Keeps the record that a start in `folder` left, beside its terminal's words in `top`, as
+/// Keeps the record that the start `seen` left, beside its terminal's words in `top`, as
 /// `record-<label>.txt`. Starts share a folder, and each moves the record before it aside, so
 /// without this only the last two of a group are left (report 6, TASKS item 258). `top` lies in
-/// the results' folder (C7). A start that wrote no record keeps nothing.
-fn keep_record(folder: &Path, top: &Path, label: &str) -> Result<Option<PathBuf>> {
-    let record = folder.join("intuence-log.txt");
-    if !record.is_file() {
+/// the results' folder (C7). A start that wrote no record of its own keeps nothing, also where an
+/// older start's stands in its folder (TASKS item 474).
+fn keep_record(seen: &Seen, top: &Path, label: &str) -> Result<Option<PathBuf>> {
+    let Some(bytes) = &seen.own_record else {
         return Ok(None);
-    }
+    };
     let kept = top.join(format!("record-{label}.txt"));
-    std::fs::copy(&record, &kept)?;
+    std::fs::write(&kept, bytes)?;
     Ok(Some(kept))
 }
 
@@ -4065,10 +4105,78 @@ mod tests {
     fn d9_is_not_run_where_the_firmware_gives_nothing() {
         // Report 6 (TASKS item 258): at 640 by 360, QEMU's firmware left the screen black and
         // wrote no line in 150 s, so the package was never reached; the tool counted a failure.
-        assert_eq!(d9_small(0, false, 0).0, Outcome::NotRun);
-        assert_eq!(d9_small(8, false, 520).0, Outcome::Passed);
-        assert_eq!(d9_small(0, false, 520).0, Outcome::Failed);
-        assert_eq!(d9_small(25, true, 520).0, Outcome::Failed);
+        assert_eq!(d9_small(Some(0), false, 0).0, Outcome::NotRun);
+        assert_eq!(d9_small(Some(8), false, 520).0, Outcome::Passed);
+        assert_eq!(d9_small(Some(0), false, 520).0, Outcome::Failed);
+        assert_eq!(d9_small(Some(25), true, 520).0, Outcome::Failed);
+    }
+
+    /// TASKS item 474: since an older start's record counts as none, each row that a record without a line
+    /// would satisfy asks for more. Each passes with a right record, as before.
+    #[test]
+    fn a_row_says_nothing_good_of_a_record_that_is_not_there() {
+        let none = Record::default();
+        let verdict = |words: &str| {
+            Record::parse(format!("{}{}{words}\n", record::KERNEL, record::VERDICT).as_bytes())
+        };
+
+        // E9. Values were looked for in a whole record alone.
+        let kinds = ["user name", "home folder"];
+        let whole = Record::parse(record::LAST.as_bytes());
+        let (passed, words) = no_value_in(&none, &[], &kinds);
+        assert!(!passed && words.contains("no last line"), "{words}");
+        let (passed, words) = no_value_in(&whole, &[], &kinds);
+        assert!(
+            passed && words.contains("(user name, home folder)"),
+            "{words}"
+        );
+        for record in [&none, &whole] {
+            let (passed, words) = no_value_in(record, &["user name"], &kinds);
+            assert_eq!(
+                (passed, words.as_str()),
+                (false, "the record holds: user name")
+            );
+        }
+
+        // E2. The verdict says what failed, and no verdict says nothing.
+        let (passed, words) = none_failed_for_it(&none);
+        assert!(
+            !passed && words.contains("no verdict that reads"),
+            "{words}"
+        );
+        for (record, passes, says) in [
+            ("89 of 89 proofs passed", true, "failed: none"),
+            (
+                "degraded: 88 of 89 proofs passed; failed: speculation controls",
+                true,
+                "failed: speculation controls",
+            ),
+            (
+                "degraded: 88 of 89 proofs passed; failed: network card",
+                false,
+                "failed: network card",
+            ),
+        ] {
+            let said = none_failed_for_it(&verdict(record));
+            assert_eq!(said, (passes, says.to_owned()));
+        }
+
+        // D4 on the checks that had nothing to test, with the screens' page of Alpha 1's day.
+        let page = include_str!("../tests/fixtures/alpha-1-screens.txt");
+        let before = Screens::parse(page).unwrap();
+        let (passed, words) = nothing_to_test(&before, &none, true);
+        assert!(
+            !passed && words.contains("no verdict that reads"),
+            "{words}"
+        );
+        let (passed, words) = nothing_to_test(&before, &verdict("87 of 87 proofs passed"), true);
+        assert!(passed && words.contains("the record names none"), "{words}");
+
+        // D9. Without a screen of QEMU's, nothing says that its firmware ran.
+        let (outcome, words) = d9_small(None, false, 0);
+        assert_eq!(outcome, Outcome::Failed, "{words}");
+        assert!(!words.contains("firmware"), "{words}");
+        assert_eq!(d9_small(None, false, 520).0, Outcome::Failed);
     }
 
     #[test]
@@ -4560,20 +4668,27 @@ mod tests {
         let _ = std::fs::remove_dir_all(&top);
         let folder = top.join("package");
         std::fs::create_dir_all(&folder).unwrap();
-        assert_eq!(keep_record(&folder, &top, "e5-64-headless").unwrap(), None);
+        let of = |own: Option<&str>| Seen {
+            folder: folder.clone(),
+            own_record: own.map(|text| text.as_bytes().to_vec()),
+            ..Seen::default()
+        };
+        let label = "e5-64-headless";
+        let file = top.join("record-e5-64-headless.txt");
+        assert_eq!(keep_record(&of(None), &top, label).unwrap(), None);
+        // An older start's record in the folder is not saved a second time, as this one's (TASKS item 474).
         std::fs::write(
             folder.join("intuence-log.txt"),
-            "intuence-kernel: one line\n",
+            "intuence-kernel: an older start's\n",
         )
         .unwrap();
-        let kept = keep_record(&folder, &top, "e5-64-headless")
-            .unwrap()
-            .unwrap();
-        assert_eq!(kept, top.join("record-e5-64-headless.txt"));
-        assert_eq!(
-            std::fs::read_to_string(&kept).unwrap(),
-            "intuence-kernel: one line\n"
-        );
+        assert_eq!(keep_record(&of(None), &top, label).unwrap(), None);
+        assert!(!file.exists());
+        for own in ["intuence-kernel: one line\n", ""] {
+            let kept = keep_record(&of(Some(own)), &top, label).unwrap();
+            assert_eq!(kept.as_deref(), Some(file.as_path()));
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), own);
+        }
         std::fs::remove_dir_all(&top).unwrap();
     }
 

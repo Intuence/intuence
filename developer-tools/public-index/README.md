@@ -26,6 +26,13 @@ browser.
 - **Nothing from anywhere else.** No page loads a script, a font, an image or a stylesheet from another
   address, and none holds a script, an inline style or a form. There is no analytics and no tracker
   (CLAUDE.md §61). Links to GitHub are ordinary links, which the reader chooses to follow.
+- **Links that hold at any address** (TASKS item 344). A page names its stylesheet, its icon, its images and
+  the other pages by the way from itself, such as `../../tree/docs/`. So the site looks right below
+  `/intuence/` and at a domain's root alike. The canonical addresses, `og:url`, `og:image` and the sitemap's
+  addresses have to be full ones, and come from `BASE_URL`. The page for a wrong address is served at any
+  depth, where no such way holds. Until the site is at a domain of its own, that page asks for its
+  stylesheet and its icon at both places, one of which is there, and its links are full addresses. Of two
+  icons that fit alike a browser takes the last (HTML Standard, link type `icon`), so today's place stands last.
 - **The architecture diagrams** (TASKS item 377) are `docs/assets/architecture-layers.svg` and
   `docs/assets/architecture-startup.svg`, published as the repository has them and kept nowhere else:
   `files.json` names them beside the brand's two images. The home page shows both, with their alt text,
@@ -85,8 +92,8 @@ version or requirement-completion claim.
 - An approved file over 2 MiB does not stop the site. Its page says that it is too large to show, and
   links to its plain text on GitHub at the same revision. `docs/engineering/TASKS.md` passed 2 MiB on
   2026-12-04, and until this rule existed the whole site stayed at the revision before it.
-- Two images are published, and `files.json` names the committed file of each: the wordmark and the
-  tab icon. Each must be a regular file, at most 256 KiB, and begin with its own format's bytes.
+- Four images are published, and `files.json` names the committed file of each: the wordmark, the tab
+  icon and the two architecture diagrams. Each must be a regular file, at most 256 KiB, and begin with its own format's bytes.
 - The allowlist and filters reduce risk; pattern matching cannot prove that text
   has no secret. Review approved content changes before merging. A refusal stops
   deployment; it does not remove the previously published site. If a secret was
@@ -134,7 +141,10 @@ that every page carries the policy first and loads only the site's own styleshee
 no script, inline style, frame or form, even when a file's own text holds them; that the stylesheet names
 no other address, keeps to its size, and moves only for a reader who has not asked for less motion; the
 contrast of every pair of colours, with a control that fails; the way down to a file and a folder, with
-names escaped; and the home page's weight, with a build over its budget warned and still published.
+names escaped; and the home page's weight, with a build over its budget warned and still published. Two more
+(TASKS item 344) serve the built site on this computer alone, at 127.0.0.1, once below `/intuence/` and once at
+the root. The first follows every link, stylesheet, icon and image from the home page, and asks for wrong
+addresses at two depths. The second is its control: a site with full addresses, which has to fail.
 
 The Pages setting must use **GitHub Actions**. The existing CI and raw Markdown
 `docs/` tree are preserved. The public-index workflow runs on every `main` push,
@@ -187,6 +197,10 @@ The design of 2026-12-14 (TASKS item 357): a Claude session (the Founder session
 request. Original CSS and markup, written for this site from the standards below; no framework,
 template or other site's stylesheet was copied, and no dependency was added. The header's mark is the
 project's own icon (`assets/branding/intuence-icon.svg`), drawn as markup. No person has reviewed it.
+
+The links that hold at any address, and their tests (TASKS item 344), 2026-12-30: a Claude session (lane
+C2). Original code with the standard library alone. No source was copied, and no dependency was added. No
+person has reviewed it.
 
 The first Pages build and its retry on 2026-11-24 passed the eight original tests
 but stopped at GitHub's anonymous API rate limit (HTTP 403). The fallback above

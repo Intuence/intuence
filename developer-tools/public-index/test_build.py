@@ -1,17 +1,22 @@
 """Exercise publication boundaries with real committed Git blobs and hostile input."""
 
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import hashlib
 import html
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler
 import importlib.util
 import io
 import json
+import mimetypes
 from pathlib import Path
+from socketserver import ThreadingTCPServer
 import subprocess
 import tempfile
+from threading import Thread
 import unittest
 from unittest.mock import patch
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 from urllib.error import HTTPError
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -64,6 +69,7 @@ class Resources(HTMLParser):
         self.sheets = []
         self.icons = []
         self.policies = []
+        self.links = []
 
     def handle_starttag(self, tag, attrs):
         data = dict(attrs)
@@ -77,6 +83,84 @@ class Resources(HTMLParser):
             self.icons.append(data.get("href"))
         if tag == "meta" and data.get("http-equiv") == "Content-Security-Policy":
             self.policies.append((len(self.tags) - 1, data.get("content")))
+        if tag == "a" or tag == "link" and data.get("rel") == "sitemap":
+            self.links.append(data.get("href"))
+
+
+# The other hosts that a page's links may lead to. What a page loads by itself may name none.
+ELSEWHERE = {"github.com", "raw.githubusercontent.com"}
+
+
+@contextmanager
+def served(output, place):
+    """The built site on this computer alone, below `place`, as a host of static pages serves it: a folder by its
+    index.html, and 404.html, with status 404, for anything that is not there. Gives the host's name and a function
+    that asks it for a path."""
+    files = {file.relative_to(output).as_posix(): file.read_bytes() for file in output.rglob("*") if file.is_file()}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked = unquote(urlsplit(self.path).path)
+            name = asked.removeprefix(place) + ("index.html" if asked.endswith("/") else "")
+            there = asked.startswith(place) and name in files
+            name = name if there else "404.html"
+            self.send_response(200 if there else 404)
+            self.send_header("Content-Type", mimetypes.guess_type(name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(files[name])))
+            self.end_headers()
+            self.wfile.write(files[name])
+
+        def log_message(self, *args):
+            pass
+
+    # Not http.server's own server, which asks for the computer's name in the network.
+    with ThreadingTCPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        host = f"127.0.0.1:{server.server_address[1]}"
+
+        def ask(path):
+            connection = HTTPConnection(host, timeout=30)
+            try:
+                connection.request("GET", path)
+                answer = connection.getresponse()
+                return answer.status, answer.read()
+            finally:
+                connection.close()
+
+        try:
+            yield host, ask
+        finally:
+            server.shutdown()
+
+
+def browse(output, place):
+    """Goes through the site served below `place`, from its home page on: what each page loads, and each of its links.
+    Gives the paths that were there, below `place`, and what was wrong, in words."""
+    there, wrong, asked = set(), [], set()
+    with served(output, place) as (host, ask):
+        pending = [(place, "the test")]
+        while pending:
+            path, named = pending.pop()
+            if path in asked:
+                continue
+            asked.add(path)
+            status, body = ask(path)
+            if status != 200:
+                wrong.append(f"{path} is not there, named by {named}")
+                continue
+            there.add(unquote(path.removeprefix(place)))
+            if not path.endswith(("/", ".html")):
+                continue
+            page = Resources()
+            page.feed(body.decode("utf-8"))
+            loads = page.sheets + page.icons + page.sources
+            for way in loads + page.links:
+                to = urlsplit(urljoin(f"http://{host}{path}", way))
+                if to.netloc == host:
+                    pending.append((to.path, f"{path} as {way}"))
+                elif way in loads or to.netloc not in ELSEWHERE:
+                    wrong.append(f"{path} names {way}, on another host")
+    return there, wrong
 
 
 def contrast(one, other):
@@ -161,13 +245,57 @@ class BuildTest(unittest.TestCase):
                 self.assertEqual(parsed.tags.count("img"), 3 if url == builder.BASE_URL else 0, url)
                 self.assertNotIn('name="robots" content="noindex"', local.read_text())
                 self.assertIn('rel="canonical" href="' + url + '"', local.read_text())
-                pending.extend(link for link in parsed.links if link.startswith(builder.BASE_URL) and not link.endswith(("sitemap.xml", "intuence-icon.png", builder.STYLE_NAME)))
+                links = [urljoin(url, link) for link in parsed.links]
+                pending.extend(link for link in links if link.startswith(builder.BASE_URL) and not link.endswith(("sitemap.xml", "intuence-icon.png", builder.STYLE_NAME)))
         sitemap = ET.parse(self.output / "sitemap.xml")
         urls = {node.text for node in sitemap.findall(".//{*}loc")}
         self.assertEqual(urls, seen)
         self.assertEqual(len(urls), 4)
         self.assertTrue(all(urlsplit(url).hostname == "intuence.github.io" for url in urls))
         self.assertIn("noindex", (self.output / "404.html").read_text())
+
+    def test_the_site_holds_together_at_todays_place_and_at_a_domains_root(self):
+        """TASKS item 344: the built site is served below /intuence/ and at the root, on a host that is not its own. From
+        the home page each page, stylesheet, icon and image is there, and nothing names another host but GitHub's. A
+        wrong address, at any depth, gets a page whose stylesheet is there too."""
+        self.write("README.md", "public")
+        self.write("docs/a space & ü.md", "A public specification")
+        self.commit(["README.md", "docs/a space & ü.md"])
+        self.build()
+        built = {file.relative_to(self.output).as_posix() for file in self.output.rglob("*") if file.is_file()}
+        wanted = {name.removesuffix("index.html") for name in built - {"404.html", ".nojekyll"}}
+        self.assertEqual(len(wanted), 10)  # Four pages, four images, the stylesheet and the sitemap.
+        for place in ["/intuence/", "/"]:
+            with self.subTest(place=place):
+                there, wrong = browse(self.output, place)
+                self.assertEqual(wrong, [])
+                self.assertEqual(there, wanted)
+            # No way such as "../" holds at every depth, and a bare name holds at the first one alone.
+            for address in ["nothing-here", "files/docs/nothing/here.html"]:
+                with self.subTest(place=place, address=address), served(self.output, place) as (host, ask):
+                    status, body = ask(place + address)
+                    self.assertEqual(status, 404)
+                    lost = Resources()
+                    lost.feed(body.decode("utf-8"))
+                    ways = [urlsplit(urljoin(f"http://{host}{place}{address}", sheet)) for sheet in lost.sheets]
+                    answers = [ask(way.path) for way in ways if way.netloc == host]
+                    self.assertEqual(answers.count((200, builder.STYLE.encode())), 1, lost.sheets)
+                    # Its links are full addresses until the site has moved.
+                    self.assertIn(builder.BASE_URL, lost.links)
+                    self.assertTrue(all(way.startswith((builder.BASE_URL, "https://github.com/", "#")) for way in lost.links), lost.links)
+
+    def test_pages_with_full_addresses_do_not_hold_together_on_another_host(self):
+        """The control of the test above: with full addresses, as they were until TASKS item 344, the home page's
+        stylesheet is on another host, and no other page is reached."""
+        self.write("README.md", "public")
+        self.commit(["README.md"])
+        with patch.object(builder, "link", lambda at, to: builder.BASE_URL + to):
+            self.build()
+        for place in ["/intuence/", "/"]:
+            with self.subTest(place=place):
+                there, wrong = browse(self.output, place)
+                self.assertIn(f"{place} names {builder.BASE_URL}{builder.STYLE_NAME}, on another host", wrong)
+                self.assertNotIn("files/README.md.html", there)
 
     def test_one_address_stands_in_the_builder_the_list_and_the_workflow(self):
         # The repository's own files. After a move to another address, one that was forgotten stops the
@@ -317,9 +445,14 @@ class BuildTest(unittest.TestCase):
                 self.assertLess(parsed.policies[0][0], parsed.tags.index("link"))
                 self.assertEqual(parsed.tags[parsed.policies[0][0] - 1], "meta")  # only the charset comes first
                 # One stylesheet and one icon, both the site's own; every image is the site's own.
-                self.assertEqual(parsed.sheets, [builder.BASE_URL + builder.STYLE_NAME])
-                self.assertEqual(parsed.icons, [builder.BASE_URL + "intuence-icon.png"])
-                self.assertTrue(all(source.startswith(builder.BASE_URL) for source in parsed.sources), parsed.sources)
+                # The page for a wrong address asks for both at its host's root too, until the site has moved (TASKS item 344).
+                # Today's place stands last there: of two icons that fit alike a browser takes the last.
+                name = file.relative_to(self.output).as_posix()
+                at = builder.BASE_URL + quote(name)
+                roots = ([urljoin(builder.BASE_URL, "/")] if name == "404.html" else []) + [builder.BASE_URL]
+                self.assertEqual([urljoin(at, sheet) for sheet in parsed.sheets], [root + builder.STYLE_NAME for root in roots])
+                self.assertEqual([urljoin(at, icon) for icon in parsed.icons], [root + "intuence-icon.png" for root in roots])
+                self.assertTrue(all(urljoin(at, source).startswith(builder.BASE_URL) for source in parsed.sources), parsed.sources)
         for word in ["unsafe", "data:", "blob:", "*", "http"]:
             self.assertNotIn(word, builder.CSP)
         for directive in ["default-src 'none'", "style-src 'self'", "img-src 'self'", "base-uri 'none'", "form-action 'none'"]:
@@ -362,9 +495,9 @@ class BuildTest(unittest.TestCase):
         self.build()
         esc = html.escape
         shown = (self.output / "files/docs/a & b/deep.md.html").read_text()
-        trail = (f'<nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="{builder.BASE_URL}#files">All files</a></li>'
-                 f'<li><a href="{esc(builder.tree_url("docs"))}">docs</a></li>'
-                 f'<li><a href="{esc(builder.tree_url("docs/a & b"))}">a &amp; b</a></li>')
+        trail = ('<nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="../../../#files">All files</a></li>'
+                 f'<li><a href="{esc("../../../" + builder.tree_at("docs"))}">docs</a></li>'
+                 f'<li><a href="{esc("../../../" + builder.tree_at("docs/a & b"))}">a &amp; b</a></li>')
         self.assertIn(trail + '<li aria-current="page">deep.md</li></ol></nav><h1>deep.md</h1>', shown)
         self.assertIn("<span>1 line</span><span>8 bytes</span>", shown)
         self.assertIn("<span>3 lines</span><span>2.0 KiB</span>", (self.output / "files/docs/a & b/long.md.html").read_text())
@@ -404,11 +537,11 @@ class BuildTest(unittest.TestCase):
         for name, words in [("architecture-layers.svg", "The layers of Intuence Operating System"),
                             ("architecture-startup.svg", "How Intuence Operating System starts up")]:
             with self.subTest(image=name):
-                image = parsed.images[builder.BASE_URL + name]
+                image = parsed.images[name]
                 self.assertTrue(image["alt"].startswith(words), image["alt"])
                 self.assertTrue(image.get("width") and image.get("height"))
         self.assertIn(builder.GITHUB + "/blob/main/docs/ARCHITECTURE.md", parsed.links)
-        self.assertIn(builder.BASE_URL + "#architecture", parsed.links)
+        self.assertIn("#architecture", parsed.links)
         # Each claim on the page has a source that the docstring's list names, and the diagrams' page is in that list.
         sources = " ".join(builder.home_page.__doc__.split()).split("Each claim in it is one that ", 1)[1].split(" makes", 1)[0]
         self.assertIn("docs/ARCHITECTURE.md", sources)

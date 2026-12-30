@@ -5,8 +5,8 @@
 //! 2. The program is packed as an EXE image. The boot medium gets this very image, signed.
 //! 3. The service's own planner lays the image out. If the service would refuse it, the build stops here and
 //!    says why. Otherwise it says what the program costs the service, beside what it may cost. The planner takes
-//!    a signed file alone, so the image is signed for it. For a kernel that carries no service, the alpha's, the
-//!    build signs nothing and says so: a signature takes random bytes, and one host of the package has none.
+//!    a signed file alone, so the image is signed for it, as the boot medium's is. That takes fixed bytes, for the
+//!    test keys only, so a host that gives no random numbers builds this too (TASKS item 275).
 //! 4. What the service has to know of the image is written into it: the content digest, the release of
 //!    `system.core` and the import slots (`vnbf_pack::loader`).
 //! 5. The service is described for the kernel, like each program that the kernel carries.
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use vnbf_pack::carried;
 use vnbf_pack::corelib::{self, CoreLib, Listing};
 use vnbf_pack::exe::{self, ExeOptions, PackedExe, Stack};
-use vnbf_pack::loader::{self, Abi, Known, Plan};
+use vnbf_pack::loader::{self, Abi, Known, LoaderError, Plan, PlanError};
 
 use super::{
     CarriedFile, CarriedKind, Program, USERSPACE_CONFIG, core_linked, linked, read_listing,
@@ -79,12 +79,17 @@ fn failed(what: &str, error: &dyn core::fmt::Display) -> String {
     format!("vnbf-pack: {what}: {error}")
 }
 
-/// Packs the program with `stack`. It has been linked, and so has `system.core`, whose exports are listed in
-/// `exports`.
-fn packed(target: Option<&Path>, exports: &Path, stack: Stack) -> Result<(PackedExe, Listing)> {
+/// Packs the program with `stack` and the declared `cpu_features`, of which a real one has none. It has been
+/// linked, and so has `system.core`, whose exports are listed in `exports`.
+fn packed(
+    target: Option<&Path>,
+    exports: &Path,
+    stack: Stack,
+    cpu_features: u64,
+) -> Result<(PackedExe, Listing)> {
     let listing = read_listing(exports)?;
     let options = ExeOptions {
-        cpu_features: 0,
+        cpu_features,
         flags: String::from_utf8(read_file(&repo_root().join(USERSPACE_CONFIG))?)
             .map_err(|_| format!("{USERSPACE_CONFIG} is not UTF-8"))?,
         toolchain: crate::toolchain::toolchain()?.krn.clone(),
@@ -99,7 +104,7 @@ fn packed(target: Option<&Path>, exports: &Path, stack: Stack) -> Result<(Packed
 /// Packs the program and works out what its service is told. The same input gives the same bytes, so this
 /// can be asked again after the build.
 fn made(target: Option<&Path>, exports: &Path) -> Result<Made> {
-    let (image, listing) = packed(target, exports, STACK)?;
+    let (image, listing) = packed(target, exports, STACK, 0)?;
     let core = corelib::describe(&read_file(&core_linked(target))?, &listing)
         .map_err(|e| failed("system.core", &e))?;
     let known = loader::known(&image.bytes, &image.imports, &core)
@@ -119,47 +124,29 @@ fn planned(made: &Made, signed: &[u8], words: fn(&Plan<'_>) -> String) -> Result
         .map_err(|e| failed(FILE_PROGRAM.package, &e))
 }
 
-/// The program's file as the planner takes it, signed by `sign`. That signature goes nowhere else, so where
-/// `service` says that the kernel carries no Loader Service, `sign` isn't called and there is no file.
-fn signed_for(service: bool, sign: impl FnOnce() -> Result<Vec<u8>>) -> Result<Option<Vec<u8>>> {
-    service.then(sign).transpose()
-}
-
-/// The build's line on the program: what `look` says of the signed file, or that there is none because the
-/// kernel carries no Loader Service. A kernel with the service and no signed file is refused, and so is a file
-/// that was signed for a kernel without one.
+/// The build's line on the program: the figures that `look` gives for the file that `sign` made. If the program
+/// can't be signed, or `look` refuses the file, that is the build's end.
 fn line(
-    service: bool,
-    signed: Option<&[u8]>,
+    sign: impl FnOnce() -> Result<Vec<u8>>,
     look: impl FnOnce(&[u8]) -> Result<String>,
 ) -> Result<String> {
-    let program = FILE_PROGRAM.package;
-    match (service, signed) {
-        (true, Some(signed)) => {
-            look(signed).map(|figures| format!("the Loader Service takes {program}: {figures}"))
-        }
-        (false, None) => Ok(format!(
-            "{program} isn't signed: this kernel carries no Loader Service"
-        )),
-        (true, None) => Err(format!(
-            "this kernel carries the Loader Service, and {program} isn't signed, so nothing says whether the service takes it"
-        )),
-        (false, Some(_)) => Err(format!(
-            "this kernel carries no Loader Service, and {program} was signed all the same"
-        )),
-    }
+    let signed = sign()?;
+    let figures = look(&signed)?;
+    Ok(format!(
+        "the Loader Service takes {}: {figures}",
+        FILE_PROGRAM.package
+    ))
 }
 
 /// Packs the program, and describes a service that knows it into `out`. Both have been linked, and so has
-/// `system.core`, whose exports are listed in `exports`. `service` says whether the kernel that this build is
-/// for carries the service.
-pub(super) fn build(target: Option<&Path>, exports: &Path, out: &Path, service: bool) -> Result {
+/// `system.core`, whose exports are listed in `exports`.
+pub(super) fn build(target: Option<&Path>, exports: &Path, out: &Path) -> Result {
     let made = made(target, exports)?;
     write_if_changed(&image_path(target), &made.image)?;
-    let signed = signed_for(service, || crate::first_program::sign(&made.image))?;
-    let line = line(service, signed.as_deref(), |file| {
-        planned(&made, file, loader::figures)
-    })?;
+    let line = line(
+        || crate::first_program::sign(&made.image),
+        |file| planned(&made, file, loader::figures),
+    )?;
     println!("vnbf-pack: {line}");
     let elf = read_file(&linked(target, &SERVICE))?;
     let mut service = carried::describe_program(&elf, Some(&made.listing))
@@ -196,7 +183,61 @@ pub(super) fn another(target: Option<&Path>, exports: &Path) -> Result<Vec<u8>> 
         reserve: STACK.reserve - 0x1000,
         ..STACK
     };
-    Ok(packed(target, exports, stack)?.0.bytes)
+    Ok(packed(target, exports, stack, 0)?.0.bytes)
+}
+
+/// The processor feature that [`with_a_feature`]'s program declares: the first of VNBF's registry. No program
+/// of ours needs one.
+const FEATURE: u64 = 1;
+
+/// [`FILE_PROGRAM`] with a declared processor feature, and `kernel`, this build's linked kernel, whose Loader
+/// Service knows that program in place of the good one (TASKS item 248).
+///
+/// The build makes no such kernel, because the planner refuses the program here already. So the service in it
+/// is told of the program behind the planner's back, or it would refuse the file as another one, and never
+/// come to what the program declares. Not one other byte of the kernel changes.
+///
+/// # Errors
+///
+/// The planner takes the program, or gives another reason: then the boot would show nothing.
+pub(super) fn with_a_feature(
+    target: Option<&Path>,
+    exports: &Path,
+    kernel: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    let made = made(target, exports)?;
+    let (image, _) = packed(target, exports, STACK, FEATURE)?;
+    let known = loader::known(&image.bytes, &image.imports, &made.core)
+        .map_err(|e| failed(FILE_PROGRAM.package, &e))?;
+    let signed = crate::first_program::sign(&image.bytes)?;
+    match loader::plan(&signed, &known, &made.core, ABI) {
+        Err(LoaderError::Plan(PlanError::CpuFeatures(FEATURE))) => {}
+        Err(other) => return Err(failed("a program with a processor feature", &other)),
+        Ok(_) => {
+            return Err(
+                "vnbf-pack: the planner takes a program that needs a processor feature".into(),
+            );
+        }
+    }
+    let kernel = told_of(kernel, &made.known, &known)?;
+    Ok((image.bytes, kernel))
+}
+
+/// `kernel`, whose Loader Service was told `old`, with `new` in its place.
+fn told_of(kernel: &[u8], old: &Known, new: &Known) -> Result<Vec<u8>> {
+    let held = |kernel: &[u8], known| {
+        loader::check_kernel(kernel, known).map_err(|e| failed("the linked kernel", &e))
+    };
+    held(kernel, old)?;
+    let (before, after) = (old.write(), new.write());
+    let at = kernel
+        .windows(before.len())
+        .position(|there| there == before.as_slice())
+        .ok_or("vnbf-pack: the linked kernel has no such block")?;
+    let mut kernel = kernel.to_vec();
+    kernel[at..at + after.len()].copy_from_slice(&after);
+    held(&kernel, new)?;
+    Ok(kernel)
 }
 
 /// The program's image, as a file that one build wrote.
@@ -213,54 +254,61 @@ pub(super) fn image_file(target: Option<&Path>) -> CarriedFile {
 mod tests {
     use super::*;
 
-    /// What a host without random bytes says when it is asked to sign.
-    const NO_BYTES: &str = "no randomness";
-
-    fn no_bytes() -> Result<Vec<u8>> {
-        Err(NO_BYTES.into())
-    }
-
-    /// For a kernel without the Loader Service nothing asks for a signature, so a host that can't make one
-    /// builds the package. `toolchain.rs` has the test on which kernels those are.
+    /// A kernel's service is told of another program in one place, and no other byte changes. A kernel that
+    /// was told of a third program, that has the block twice or that has none is refused, and so is one that has
+    /// the new program's digest in a second place.
     #[test]
-    fn a_kernel_without_the_service_is_built_where_nothing_can_be_signed() {
-        assert_eq!(signed_for(false, no_bytes), Ok(None));
-        let mut looked = false;
-        let said = line(false, None, |_| {
-            looked = true;
-            Ok(String::new())
-        });
-        assert_eq!(
-            said.as_deref(),
-            Ok("file-program isn't signed: this kernel carries no Loader Service")
+    fn a_service_is_told_of_another_program_in_one_place() {
+        let known = |byte| Known::new([byte; 64], [9; 32], &[]).unwrap();
+        let (old, new) = (known(1), known(2));
+        let kernel = |blocks: &[&Known]| {
+            let mut bytes = vec![0xCC; 100];
+            for block in blocks {
+                bytes.extend(block.write());
+                bytes.extend([0xDD; 50]);
+            }
+            bytes
+        };
+        assert_eq!(told_of(&kernel(&[&old]), &old, &new), Ok(kernel(&[&new])));
+        for wrong in [vec![], vec![&new], vec![&old, &old], vec![&old, &new]] {
+            assert!(told_of(&kernel(&wrong), &old, &new).is_err());
+        }
+        // Those are refused before anything is written. This one is right for the old program, and has the new
+        // one's digest outside the block, so only the look at the finished kernel can refuse it.
+        let mut twice = kernel(&[&old]);
+        twice.extend([2; 64]);
+        assert_eq!(loader::check_kernel(&twice, &old), Ok(()));
+        let refused = told_of(&twice, &old, &new).expect_err("the new digest is there twice");
+        assert!(
+            refused.contains("the program's digest 2 times"),
+            "{refused}"
         );
-        assert!(!looked, "there is no file to look at");
-        // The control: with the service the same host can't.
-        assert_eq!(signed_for(true, no_bytes), Err(NO_BYTES.into()));
     }
 
-    /// A kernel with the service has its program signed and looked at, and what the look says goes into the line
-    /// or ends the build. Without a signed file the build ends too.
+    /// A kernel with the service has its program signed and looked at, and the look is at the very file that was
+    /// signed. The build has three ends: the line carries the figures of the look, the program can't be signed,
+    /// and then nothing is looked at, or the look refuses the file.
     #[test]
     fn a_kernel_with_the_service_is_refused_without_a_signed_program() {
-        let file = signed_for(true, || Ok(vec![7])).expect("this one signs");
-        assert_eq!(file.as_deref(), Some(&[7][..]));
+        let signs = || Ok(vec![7]);
         let figures = |file: &[u8]| Ok(format!("{file:?}"));
         assert_eq!(
-            line(true, file.as_deref(), figures).as_deref(),
+            line(signs, figures).as_deref(),
             Ok("the Loader Service takes file-program: [7]")
         );
-        let refused = line(true, file.as_deref(), |_| Err("another program".into()));
+
+        let mut looked = false;
+        let unsigned = line(
+            || Err("no signature".into()),
+            |file| {
+                looked = true;
+                figures(file)
+            },
+        );
+        assert_eq!(unsigned, Err("no signature".into()));
+        assert!(!looked, "there is no file to look at");
+
+        let refused = line(signs, |_| Err("another program".into()));
         assert_eq!(refused, Err("another program".into()));
-        let missing = line(true, None, figures).expect_err("a service and no signature");
-        assert!(
-            missing.contains("carries the Loader Service, and file-program isn't signed"),
-            "{missing}"
-        );
-        let too_much = line(false, file.as_deref(), figures).expect_err("signed for nothing");
-        assert!(
-            too_much.contains("carries no Loader Service, and file-program was signed"),
-            "{too_much}"
-        );
     }
 }

@@ -5,13 +5,16 @@
 //! line's, and its tests are in `tests/rustc_kernel.rs` (ADR-0011 Amendment 4, T1).
 
 use std::cell::Cell;
+use std::collections::BTreeSet;
+use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
 use intuence_crypto::Sha512;
-use vnbf_format::signature::{Role, SignatureBlock};
+use vnbf_format::signature::{Entry, Role, SignatureBlock};
 use vnbf_format::{Image, ParseOptions};
 use vnbf_verify::{
     BlockError, PublicKey, TrustedKey, VerifyError, key_id, verify_entry, verify_krn_block,
@@ -21,20 +24,21 @@ use vnbf_verify::{
 use super::elf_writer::TestElf;
 use super::{exe, options};
 use crate::krn;
-use crate::sign::testing::{attach_block, block_bytes, statement_bytes};
+use crate::sign::testing::{attach_block, block_bytes, of_two_labels, statement_bytes};
 use crate::sign::{
     HostKey, KEY_FILE_BYTES, NewKey, PublicKeys, Random, RandomError, SelfCheckError, SignError,
     SignOptions, Signatures, Signer, new_key, new_test_key, sign_krn, sign_program,
     sign_to_be_refused,
 };
 
-const OPTIONS: SignOptions = SignOptions {
+pub(super) const OPTIONS: SignOptions = SignOptions {
     claimed_signing_time: 1_794_000_000,
 };
 
 /// The public texts of the two TEST-ONLY keys of `boot/uefi/trust`.
 const KERNEL_TEST_KEY: &str = "TEST-ONLY system-kernel key 1: the test trust store holds it";
-const PROGRAM_TEST_KEY: &str = "TEST-ONLY system-boot-program key 1: the test trust store holds it";
+pub(super) const PROGRAM_TEST_KEY: &str =
+    "TEST-ONLY system-boot-program key 1: the test trust store holds it";
 
 fn unhex(s: &str) -> Vec<u8> {
     (0..s.len())
@@ -662,6 +666,232 @@ fn randomness_that_fails_stops_keygen_and_signing() {
     // The same key with randomness that works signs.
     let working = HostKey::from_test_seed("a label", Box::new(Counter(3)));
     assert!(sign_krn(&image, &working, &OPTIONS).is_ok());
+}
+
+/// The two TEST-ONLY keys sign with the fixed bytes: twice the same file, which the loader's check takes. No
+/// other key does, and the signing step itself says so, whatever was built with the key: not another test
+/// key, and none with one half of a TEST-ONLY key and another half, the other TEST-ONLY key's among them.
+#[test]
+fn the_fixed_bytes_are_for_the_two_test_keys_alone() {
+    let (kernel, program) = (unsigned_image(), exe::unsigned());
+    for (label, role) in [
+        (KERNEL_TEST_KEY, Role::Kernel),
+        (PROGRAM_TEST_KEY, Role::BootProgram),
+    ] {
+        let signed = || {
+            let key = HostKey::from_test_seed_with_fixed_bytes(label);
+            match role {
+                Role::Kernel => sign_krn(&kernel, &key, &OPTIONS),
+                _ => sign_program(&program, &key, "intuence-first", &OPTIONS),
+            }
+            .unwrap()
+        };
+        let file = signed();
+        assert_eq!(file, signed(), "{role:?}");
+
+        let keys = new_test_key(label).public;
+        let store = store_for(role, &keys);
+        let parsed = Image::parse(&file, ParseOptions::default()).unwrap();
+        let (block, digest) = (
+            parsed.signature_block().unwrap(),
+            parsed.header().content_digest,
+        );
+        let checked = match role {
+            Role::Kernel => verify_krn_block(block, &store, &digest),
+            _ => verify_program_block(block, &store, &digest),
+        };
+        assert_eq!(checked, Ok(keys.key_id()), "{role:?}");
+    }
+
+    let other = "TEST-ONLY system-kernel key 2: no trust store holds it";
+    for (ed25519, mldsa87) in [
+        (other, other),
+        (KERNEL_TEST_KEY, other),
+        (other, KERNEL_TEST_KEY),
+        (PROGRAM_TEST_KEY, other),
+        (other, PROGRAM_TEST_KEY),
+        (KERNEL_TEST_KEY, PROGRAM_TEST_KEY),
+        (PROGRAM_TEST_KEY, KERNEL_TEST_KEY),
+    ] {
+        let key = of_two_labels(ed25519, mldsa87);
+        assert_eq!(
+            key.sign(b"a statement", b"a context"),
+            Err(SignError::NotTestKey),
+            "{ed25519:?} and {mldsa87:?}"
+        );
+        assert_eq!(
+            sign_krn(&kernel, &key, &OPTIONS),
+            Err(SignError::NotTestKey)
+        );
+    }
+    let another = HostKey::from_test_seed_with_fixed_bytes(other);
+    assert_eq!(
+        sign_krn(&kernel, &another, &OPTIONS),
+        Err(SignError::NotTestKey)
+    );
+    // The control: that same key signs with bytes of its caller's.
+    let another = HostKey::from_test_seed(other, Box::new(Counter(11)));
+    assert!(sign_krn(&kernel, &another, &OPTIONS).is_ok());
+}
+
+/// A source of random numbers that fails, or that fills nothing, never leads to the fixed bytes: not with
+/// the two keys that may sign with them, and not with another one.
+#[test]
+fn a_failing_source_never_leads_to_the_fixed_bytes() {
+    for label in [KERNEL_TEST_KEY, PROGRAM_TEST_KEY, "a label"] {
+        let asked = Rc::new(Cell::new(0));
+        for (random, says) in [
+            (
+                Box::new(Failing(asked.clone())) as Box<dyn Random>,
+                "broken",
+            ),
+            (Box::new(Lazy) as Box<dyn Random>, "zero"),
+        ] {
+            let refused = HostKey::from_test_seed(label, random).sign(b"a statement", b"");
+            assert!(
+                matches!(&refused, Err(SignError::Random(why)) if why.contains(says)),
+                "{label:?}: {refused:?}"
+            );
+        }
+        assert_eq!(asked.get(), 1, "{label:?}: it was asked, and once");
+    }
+}
+
+/// The system's generator, asked as the command line and `xtask` ask it.
+struct System;
+
+impl Random for System {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), RandomError> {
+        fs::File::open("/dev/urandom")
+            .and_then(|mut file| file.read_exact(out))
+            .map_err(|e| RandomError(e.to_string()))
+    }
+}
+
+/// Signing with the fixed bytes asks the system for no random byte, so a host that gives none can build the
+/// package (TASKS item 275). That the signature is the same each time doesn't show it: a signing step that asks,
+/// and then throws the bytes away, gives the same one, and stops on such a host.
+///
+/// So both test keys sign here in a process that can't open a file any more, the system's generator among them.
+/// The process is this test once more, started by a shell that lowers the limit on open files. On Windows the
+/// generator has no such file, so there it refuses anyway.
+#[test]
+fn the_fixed_bytes_need_nothing_of_the_system() {
+    const INSIDE: &str = "VNBF_PACK_TEST_WITHOUT_FILES";
+    let (kernel, program) = (unsigned_image(), exe::unsigned());
+    let with_the_system = || {
+        let key = HostKey::from_test_seed(KERNEL_TEST_KEY, Box::new(System));
+        sign_krn(&kernel, &key, &OPTIONS).map(|_| ())
+    };
+
+    if env::var_os(INSIDE).is_none() {
+        if cfg!(unix) {
+            assert_eq!(with_the_system(), Ok(()), "outside, the generator answers");
+        }
+        let this = env::current_exe().unwrap();
+        let mut process = if cfg!(unix) {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", "ulimit -n 64 && exec \"$0\" \"$@\""]);
+            shell.arg(this);
+            shell
+        } else {
+            Command::new(this)
+        };
+        let ended = process
+            .args([
+                "--exact",
+                "tests::sign::the_fixed_bytes_need_nothing_of_the_system",
+            ])
+            .env(INSIDE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ended.stdout);
+        // One test ran: a name that no test has any more would pass with none.
+        assert!(
+            ended.status.success() && said.contains(" 1 passed;"),
+            "{said}{}",
+            String::from_utf8_lossy(&ended.stderr)
+        );
+        return;
+    }
+
+    let mut held = Vec::new();
+    while let Ok(file) = fs::File::open("/dev/null") {
+        held.push(file);
+        assert!(held.len() < 1000, "the limit on open files isn't lowered");
+    }
+    // The control: a key that does ask is refused here.
+    let refused = with_the_system();
+    assert!(matches!(refused, Err(SignError::Random(_))), "{refused:?}");
+    let key = HostKey::from_test_seed_with_fixed_bytes(KERNEL_TEST_KEY);
+    let signed = sign_krn(&kernel, &key, &OPTIONS).map(|_| ());
+    assert_eq!(signed, Ok(()));
+    let key = HostKey::from_test_seed_with_fixed_bytes(PROGRAM_TEST_KEY);
+    let signed = sign_program(&program, &key, "intuence-first", &OPTIONS).map(|_| ());
+    assert_eq!(signed, Ok(()));
+    drop(held);
+}
+
+/// The loader's verifier takes the signatures that a key makes of one content with many byte strings, and
+/// refuses each with one bit changed, in either half. The strings are worked out from a counter, so each run
+/// on each host has the same ones. With them the bits move over the whole of both signatures.
+///
+/// In the boots, the two keys always sign with the same bytes, so a verifier that is wrong for some
+/// signatures alone would show here.
+#[test]
+fn the_verifier_takes_many_signatures_of_one_content_and_none_with_a_changed_bit() {
+    const STRINGS: usize = 64;
+    let flipped = |part: &[u8], bit: usize| {
+        let mut part = part.to_vec();
+        part[bit / 8] ^= 1 << (bit % 8);
+        part
+    };
+    let image = unsigned_image();
+    for (label, role) in [
+        (KERNEL_TEST_KEY, Role::Kernel),
+        (PROGRAM_TEST_KEY, Role::BootProgram),
+    ] {
+        let key = HostKey::from_test_seed(label, Box::new(Counter(5000)));
+        let store = store_for(role, key.public_keys());
+        let mut seen = BTreeSet::new();
+        for n in 0..STRINGS {
+            let signed = sign_to_be_refused(&image, &key, role, &OPTIONS).unwrap();
+            let parsed = Image::parse(&signed, ParseOptions::default()).unwrap();
+            let (digest, profile) = (
+                parsed.header().content_digest,
+                parsed.header().profile as u64,
+            );
+            let block = SignatureBlock::parse(parsed.signature_block().unwrap()).unwrap();
+            let entry = block.entries().next().unwrap();
+            let verified = |entry: &Entry<'_>| verify_entry(entry, &store[0].key, &digest, profile);
+            assert_eq!(verified(entry), Ok(()), "{role:?}, string {n}");
+            assert!(
+                seen.insert(entry.sig_mldsa.to_vec()),
+                "{role:?}, string {n}: the signature of an earlier one"
+            );
+
+            let step = entry.sig_mldsa.len() * 8 / STRINGS;
+            let changed = flipped(entry.sig_mldsa, n * step + n % 8);
+            let refused = verified(&Entry {
+                sig_mldsa: &changed,
+                ..*entry
+            });
+            assert!(
+                matches!(refused, Err(VerifyError::MlDsa(_))),
+                "{role:?}, string {n}: {refused:?}"
+            );
+            let changed = flipped(entry.sig_ed25519, n * 8 + n % 8);
+            let refused = verified(&Entry {
+                sig_ed25519: &changed,
+                ..*entry
+            });
+            assert!(
+                matches!(refused, Err(VerifyError::Ed25519(_))),
+                "{role:?}, string {n}: {refused:?}"
+            );
+        }
+        assert_eq!(seen.len(), STRINGS);
+    }
 }
 
 // ---------------------------------------------------------------- OpenSSL, as an outside check

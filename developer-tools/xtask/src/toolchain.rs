@@ -447,19 +447,6 @@ fn kernel_flag_config(flags: &str) -> Result<Vec<String>> {
     Ok(config)
 }
 
-/// Whether the kernel that `build` makes carries the Loader Service. The alpha's flag decides that in the kernel
-/// (`FILE_LOADER` in `framekernel/src/program.rs`), so it is that flag which is looked for here, on the command
-/// that gives it to the kernel's compiler. Nothing else is asked, the host least of all (TASKS item 247).
-pub(crate) fn carries_the_loader_service(build: &Command) -> bool {
-    let entry = format!("target.{KERNEL_TARGET}.rustflags=");
-    // With its quotes: a longer name is another flag.
-    let flag = format!(r#""--cfg","{}""#, crate::alpha::CFG);
-    !build
-        .get_args()
-        .filter_map(|argument| argument.to_str())
-        .any(|argument| argument.starts_with(&entry) && argument.contains(&flag))
-}
-
 /// The same for a ring-3 build, whose target is the userspace triple. Given after
 /// `.cargo/userspace.toml`, it is joined to that file's flags. It is not part of
 /// [`image_config`]: on CI the userspace triple is the host's own.
@@ -1181,51 +1168,114 @@ mod tests {
         );
     }
 
-    /// A kernel's build with the arguments `config`, as `build_kernel_with` puts them on its command.
-    fn kernel_build(config: Vec<String>) -> Command {
-        let mut build = Command::new("cargo");
-        build
-            .args(["build", "--release", "--target", KERNEL_TARGET])
-            .args(config);
-        build
+    /// The flags that the arguments `config` give with `--cfg` to the compiler for `target`, in their order, with
+    /// a space between two.
+    fn cfgs(config: &[String], target: &str) -> String {
+        let entry = format!("target.{target}.rustflags=");
+        config
+            .iter()
+            .filter(|argument| argument.starts_with(&entry))
+            .flat_map(|argument| argument.split(r#""--cfg",""#).skip(1))
+            .filter_map(|rest| rest.split('"').next())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
-    /// For which kernels the build signs the medium's program: for each that carries the Loader Service, and for
-    /// no other. The alpha's two carry none, so the package is built without a random byte from the system,
-    /// which one of its hosts can't give (TASKS item 247).
+    /// Which `--cfg` flags each function of this file gives the loader's compiler, and which the kernel's. So a
+    /// build that loses its flag, or gets another one's, fails the test.
     ///
     /// The list is written by hand, and it is held to this file: a new function here that gives a build its
     /// arguments, and that nobody has put on the list, fails the test. A flag that another file gives a kernel
     /// is not seen here. The search of `bench.rs` for each flag's name is what refuses that.
     #[test]
-    fn only_a_kernel_with_the_loader_service_has_the_program_signed() {
+    fn each_build_gets_the_flags_on_this_list_and_no_other() {
         let map = Path::new("/w/intuence-boot.map");
+        // The function, what it gives, and then the flags: the loader's, and the kernel's.
         let builds = [
-            ("image_config", image_config(), true),
-            ("bench_config", bench_config(), true),
-            ("bench_minimal_config", bench_minimal_config(), true),
-            ("bench_bisect_config", bench_bisect_config(), true),
-            ("bench_kernel_config", bench_kernel_config(), true),
-            ("real_computer_config", real_computer_config(), true),
+            ("image_config", image_config(), "", ""),
+            (
+                "bench_config",
+                bench_config(),
+                "intuence_bench",
+                "intuence_bench",
+            ),
+            (
+                "bench_minimal_config",
+                bench_minimal_config(),
+                "intuence_bench intuence_bench_minimal",
+                "",
+            ),
+            (
+                "bench_bisect_config",
+                bench_bisect_config(),
+                "intuence_bench intuence_bench_bisect",
+                "",
+            ),
+            (
+                "bench_kernel_config",
+                bench_kernel_config(),
+                "intuence_bench intuence_bench_kernel",
+                "",
+            ),
+            (
+                "real_computer_config",
+                real_computer_config(),
+                "intuence_real_computer",
+                "",
+            ),
             (
                 "stack_measure_config",
                 stack_measure_config(true, map),
-                true,
+                "intuence_bench intuence_stack_measure",
+                "",
             ),
-            ("stack_overflow_config", stack_overflow_config(), true),
-            ("panic_boot_config", panic_boot_config(), true),
-            ("alpha_config", alpha_config(), false),
-            ("late_ap_config", late_ap_config(), true),
-            ("silent_cpu_config", silent_cpu_config(), true),
-            ("typed_keys_config", typed_keys_config(), true),
-            ("alpha_panic_config", alpha_panic_config(), false),
+            (
+                "stack_overflow_config",
+                stack_overflow_config(),
+                "",
+                "intuence_stack_overflow",
+            ),
+            (
+                "panic_boot_config",
+                panic_boot_config(),
+                "",
+                "intuence_panic_boot",
+            ),
+            ("alpha_config", alpha_config(), "", "intuence_alpha"),
+            ("late_ap_config", late_ap_config(), "", "intuence_late_ap"),
+            (
+                "silent_cpu_config",
+                silent_cpu_config(),
+                "",
+                "intuence_silent_cpu",
+            ),
+            (
+                "typed_keys_config",
+                typed_keys_config(),
+                "",
+                "intuence_typed_keys",
+            ),
+            (
+                "alpha_panic_config",
+                alpha_panic_config(),
+                "",
+                "intuence_alpha intuence_panic_boot",
+            ),
             // Of a ring-3 build. It is here because it stands in this file like the others.
-            ("userspace_config", userspace_config(), true),
+            ("userspace_config", userspace_config(), "", ""),
         ];
         let named: Vec<&str> = builds.iter().map(|&(name, ..)| name).collect();
-        for (name, config, carries) in builds {
-            let build = kernel_build(config.expect("the pinned toolchain is installed"));
-            assert_eq!(carries_the_loader_service(&build), carries, "{name}");
+        for (name, config, loader, kernel) in builds {
+            let config = config.expect("the pinned toolchain is installed");
+            assert_eq!(cfgs(&config, UEFI_TARGET), loader, "{name}: the loader");
+            assert_eq!(cfgs(&config, KERNEL_TARGET), kernel, "{name}: the kernel");
+            // Those are all: none is written in another form, and none is for another target.
+            let all: usize = config
+                .iter()
+                .map(|argument| argument.matches("--cfg").count())
+                .sum();
+            let listed = format!("{loader} {kernel}").split_whitespace().count();
+            assert_eq!(all, listed, "{name}: a flag that the list lacks");
         }
         let source = String::from_utf8(
             read_file(&repo_root().join("developer-tools/xtask/src/toolchain.rs"))
@@ -1239,31 +1289,5 @@ mod tests {
             .filter_map(|line| line.split_once('(').map(|(name, _)| name))
             .collect();
         assert_eq!(given, named, "the functions of this file, in their order");
-    }
-
-    /// The flag is looked for as a whole, and for the kernel's target alone.
-    #[test]
-    fn a_flag_with_a_longer_name_or_for_another_target_is_not_the_alphas() {
-        for (target, flags, carries) in [
-            (KERNEL_TARGET, r#"["--cfg","intuence_alpha"]"#, false),
-            (
-                KERNEL_TARGET,
-                r#"["--cfg","intuence_panic_boot","--cfg","intuence_alpha"]"#,
-                false,
-            ),
-            (KERNEL_TARGET, r#"["--cfg","intuence_alpha_two"]"#, true),
-            (KERNEL_TARGET, r#"["--cfg","not_intuence_alpha"]"#, true),
-            (UEFI_TARGET, r#"["--cfg","intuence_alpha"]"#, true),
-        ] {
-            let build = kernel_build(entries_for(&[target], flags));
-            assert_eq!(
-                carries_the_loader_service(&build),
-                carries,
-                "{target} {flags}"
-            );
-        }
-        let mut build = kernel_build(Vec::new());
-        build.args(["--target-dir", "/w/intuence_alpha"]);
-        assert!(carries_the_loader_service(&build), "a folder's name");
     }
 }

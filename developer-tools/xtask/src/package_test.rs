@@ -2231,11 +2231,7 @@ impl Tester<'_> {
             .judge(start)?
             .ok_or("the start file did not say which QEMU and processor it took")?;
         let scenario = scenario(&self.machine(&chosen), &chosen.version);
-        verdict.unwrap_or_else(|| {
-            let markers: Vec<&str> = scenario.markers.iter().map(String::as_str).collect();
-            let missing = serial::first_missing(&log, &markers).unwrap_or("(none)");
-            Err(format!("first missing marker {missing:?}"))
-        })?;
+        at_its_end(verdict, &log, &scenario)?;
         if let Some(line) = stack_window_lines(&log).first() {
             return Err(format!(
                 "the log names an address of a kernel stack: {line:?}"
@@ -2263,9 +2259,9 @@ impl Tester<'_> {
                 quiet_before_exit: None,
                 first_after_markers: None,
             };
-            // The lines of the program that the package leaves out, held to their empty form.
             check_kernel_lines(&done, &self.machine(&chosen))?;
-            first_program::check_none_listed(&log, &log)?;
+            // What the loader and the kernel say of the program's file, held to the file itself (TASKS item 275).
+            first_program::check_listed(&log, &log)?;
         } else {
             println!(
                 "xtask: package-test: QEMU {} is not {TESTED}, so the kernel's log was held to its verdict, the network's results, the program's picture and the last line alone",
@@ -4039,8 +4035,11 @@ impl Start {
 /// The boot that a start must be, on `machine` with this version of QEMU.
 fn scenario(machine: &Settings, version: &str) -> Scenario {
     let mut scenario = alpha::scenario(machine);
-    // The package holds no program file, where every boot test's medium has one (`first_program`).
-    first_program::left_out(&mut scenario, machine);
+    // The package has the program's file, and its check "sealed image" an image to test. A start in which the loader
+    // gave the kernel none has failed, whatever the reason and with every QEMU (the Chief Security Architect's
+    // condition for TASKS item 275). It is the first in the list: the check on the program's file fails later in the
+    // same start, and this is why.
+    scenario.failures.insert(0, first_program::NO_IMAGE);
     // The machine has this computer's clock, which `right_time` reads.
     swap_marker(
         &mut scenario,
@@ -4061,6 +4060,16 @@ fn scenario(machine: &Settings, version: &str) -> Scenario {
         .failures
         .retain(|failure| *failure != LATE_TIMER && *failure != NOT_MEASURED);
     scenario
+}
+
+/// What a start that has ended came to: `verdict`, or, where it has come to none, that its record `log` lacks a line
+/// that `scenario` asks for, and which one is the first.
+fn at_its_end(verdict: Option<Result>, log: &str, scenario: &Scenario) -> Result {
+    verdict.unwrap_or_else(|| {
+        let markers: Vec<&str> = scenario.markers.iter().map(String::as_str).collect();
+        let missing = serial::first_missing(log, &markers).unwrap_or("(none)");
+        Err(format!("first missing marker {missing:?}"))
+    })
 }
 
 /// The checks that a tester's start may leave not measured (TASKS item 394; ADR-0013): those whose own rule in the
@@ -4634,8 +4643,8 @@ mod tests {
         alpha::scenario(&base.of_the_package())
     }
 
-    /// A start is held to every failure that a boot test is, but for a timer that came late, and
-    /// to the lines of a program that the package does not hold.
+    /// A start is held to every failure that a boot test is, but for a timer that came late, and to the line of a start
+    /// that had no program.
     #[test]
     fn a_late_timer_alone_is_let_through() {
         for accel in [Accel::Tcg, Accel::Kvm] {
@@ -4653,7 +4662,8 @@ mod tests {
                 // A check not checked stays a failure here too: a network that is not QEMU's own (TASKS item 288, owner
                 // item 496's N1), and keys that nobody sent (TASKS item 429, ADR-0013 Amendment 7's N1).
                 assert!(start.contains(&crate::NOT_CHECKED));
-                start.retain(|f| !first_program::WITH_A_PROGRAM.contains(f));
+                assert!(!boot.contains(&first_program::NO_IMAGE));
+                start.retain(|f| *f != first_program::NO_IMAGE);
                 start.push(LATE_TIMER);
                 start.push(NOT_MEASURED);
                 start.sort_unstable();
@@ -4765,51 +4775,184 @@ mod tests {
         }
     }
 
-    /// The package holds no program file (`first_program` says why): a start asks for the loader's
-    /// line that it is absent, the kernel's empty table and the sealed images' proof with nothing to
-    /// prove, and fails where the loader or the kernel says that it listed one. `boot-alpha` boots
-    /// from a medium that has the program, and asks for it still.
+    /// The package has the program's file (TASKS item 275). So a start asks for what `boot-alpha` asks for: that the
+    /// loader verified it and the kernel listed it, each line that the check "sealed image" says when it had an image,
+    /// and the one run of the program. With every QEMU it fails at the line that there was none, and none of the lines
+    /// that it asks for is that line.
     #[test]
-    fn the_package_s_start_asks_for_no_program() {
-        let asks = |markers: &[String], line: &str| markers.iter().any(|m| m.starts_with(line));
+    fn the_package_s_start_asks_for_its_program() {
+        let sealed = [
+            "intuence-kernel: sealed image: a map of its ",
+            "intuence-kernel: code integrity: page ",
+        ];
         for accel in [Accel::Tcg, Accel::Kvm] {
             let machine = Settings {
                 accel,
                 ..Settings::default()
             }
             .of_the_package();
-            let boot = alpha::scenario(&machine).markers;
             for version in [TESTED, "8.2.2"] {
                 let start = scenario(&machine, version);
                 assert_eq!(
                     start.markers.iter().find(|m| m.starts_with("xtask: ")),
                     None
                 );
-                for line in [
-                    first_program::VERIFIED,
-                    first_program::COST,
-                    first_program::LISTED,
-                    first_program::ONE_LISTED,
-                    "intuence-kernel: sealed image: a map of its ",
-                    "intuence-kernel: code integrity: page ",
-                ] {
-                    assert!(!asks(&start.markers, line), "{version}: {line:?}");
-                    assert!(asks(&boot, line), "{line:?}");
-                }
-                for line in first_program::WITH_A_PROGRAM {
-                    assert!(start.failures.contains(&line), "{version}: {line:?}");
-                }
+                assert!(
+                    start.failures.contains(&first_program::NO_IMAGE),
+                    "{version}"
+                );
+                let none = |m: &&String| first_program::NO_IMAGE.starts_with(m.as_str());
+                assert_eq!(start.markers.iter().find(none), None, "{version}");
             }
             let start = scenario(&machine, TESTED).markers;
-            let at = |line: &str| start.iter().position(|m| m.starts_with(line)).unwrap();
-            let absent = format!("{}absent", first_program::NO_PROGRAM);
-            assert!(start.contains(&absent));
-            assert!(at(&absent) < at(crate::HANDOVER_LINE));
-            assert!(at(crate::HANDOVER_LINE) < at(first_program::NONE_LISTED));
-            assert!(at(first_program::NONE_LISTED) < at(crate::BOOT_STEPS_LINE));
-            assert!(start.iter().any(|m| m == first_program::NO_IMAGE));
-            let sealed = |m: &&String| m.starts_with("intuence-kernel: sealed image: ");
-            assert_eq!(start.iter().filter(sealed).count(), 1);
+            let at = |line: &str| start.iter().position(|m| m.starts_with(line));
+            let of_the_file = [
+                first_program::VERIFIED,
+                first_program::COST,
+                crate::HANDOVER_LINE,
+                first_program::LISTED,
+                first_program::ONE_LISTED,
+                crate::BOOT_STEPS_LINE,
+            ];
+            let places: Vec<_> = of_the_file.iter().map(|line| at(line)).collect();
+            assert!(places.iter().all(Option::is_some), "{places:?}");
+            assert!(places.is_sorted(), "{places:?}");
+            for line in sealed {
+                assert!(at(line).is_some(), "{line:?}");
+            }
+            // Each line that begins with the name of one of the two checks is asked for as the alpha's boot does.
+            let of_the_checks = |markers: &[String]| -> Vec<String> {
+                let names = [Proof::SealedImage, Proof::FirstFile]
+                    .map(|proof| format!("intuence-kernel: {}: ", proof.name()));
+                let named = markers
+                    .iter()
+                    .filter(|m| names.iter().any(|name| m.starts_with(name)));
+                named.cloned().collect()
+            };
+            let asked = of_the_checks(&start);
+            assert_eq!(asked, of_the_checks(&alpha::scenario(&machine).markers));
+            let gone =
+                "intuence-kernel: program from its file: all that the one run made is gone: ";
+            assert_eq!(asked.last().map(String::as_str), Some(gone));
+        }
+    }
+
+    /// TASKS item 275, the Chief Security Architect's sixth fault: the package's start is held to each line that the check
+    /// "sealed image" says when it had an image. They stand here by hand, in the kernel's words and in its order, and
+    /// the record is what a good start of `boot-alpha` has to say. So this fails if the package's start asks for the
+    /// lines of a start without a program, and if one of the eleven is no longer asked for.
+    #[test]
+    fn a_start_without_one_of_sealed_image_s_lines_is_refused() {
+        const LINES: [&str; 11] = [
+            "sealed image: a map of its ",
+            "sealed image: it was refused a change of the mapping to be written: ",
+            "sealed image: what it sent of the first ",
+            "sealed image: it called a ret in page ",
+            " ns once it is in, each with the proof's own loop, over ",
+            "sealed image: through handles with every right it was not mapped writable, here or in another process, nor executable but for the ",
+            "sealed image: of pages mapped to be read, a write of one that was not in ended its thread: ",
+            "sealed image: with the list of hashes moved by one, under the listed root, a read of a page ended its thread with an integrity fault: ",
+            " pages were each unmapped as soon as the comparison of them had begun: nothing was left in, and a program that came too late faulted, ",
+            "sealed image: two threads had its first page read without pause while it was mapped and unmapped, every other time once both had read it and otherwise at once: ",
+            " comparisons that a touch had made in this boot, ",
+        ];
+        const ROUTED: &str = " PIT interrupts routed through the I/O APIC in ";
+        // KVM lets the interrupts of these two lines through, so a start under it expects both to end as failed. They are
+        // from a record under KVM (run 47278680600). The start asks for them in pieces, one behind the other.
+        const MISSING: &str = "intuence-kernel: I/O APIC: IRTE 5 not present: 10 interrupts arrived in 100 ms; fault recorded: none; IRTE restored, 5 interrupts arrived on CPU 1 (APIC ID 1) again: true; consistent false: I/O APIC failed";
+        const SOURCE: &str = "intuence-kernel: I/O APIC: IRTE 5 checking source ID 0xff01 instead of 0xff00: 10 interrupts arrived in 100 ms; fault recorded: none; IRTE restored, 5 interrupts arrived on CPU 1 (APIC ID 1) again: true; consistent false: I/O APIC failed";
+        // A line that ends as they do and is neither.
+        const OTHER: &str = "intuence-kernel: I/O APIC: remapped: 3 PIT interrupts arrived on CPU 1 (APIC ID 1) through IRTE 5 in 2000 ms, 0 on other CPUs; fault recorded: none; consistent false: I/O APIC failed";
+        const PIECES: [&str; 7] = [
+            " not present: ",
+            "; fault recorded: none; IRTE restored, ",
+            " again: true; consistent false: I/O APIC failed",
+            "intuence-kernel: I/O APIC: IRTE ",
+            " checking source ID 0xff01 instead of 0xff00: ",
+            "; fault recorded: none; IRTE restored, ",
+            " again: true; consistent false: I/O APIC failed",
+        ];
+        for accel in [Accel::Tcg, Accel::Kvm] {
+            let machine = Settings {
+                accel,
+                ..Settings::default()
+            }
+            .of_the_package();
+            let start = scenario(&machine, TESTED);
+            let judged = |record: &[String]| {
+                let log = record.join("\n") + "\n";
+                let markers: Vec<&str> = start.markers.iter().map(String::as_str).collect();
+                // As a real start is judged: the two lines under KVM are taken out before a failure is looked for.
+                let looked_at = accel.judged(&log);
+                let verdict = crate::verdict_so_far(&looked_at, &log, &start.failures, &markers);
+                at_its_end(verdict, &log, &start)
+            };
+            let mut good = alpha::scenario(&machine).markers;
+            assert!(!good.iter().any(|line| line == first_program::NO_IMAGE));
+            // The start asks for the middle of this one line, and the judge then reads the line whole. So the record
+            // has all of it, as the kernel prints it. Three starts of ours printed this time on 2026-12-30.
+            let middles: Vec<usize> = (0..good.len()).filter(|&at| good[at] == ROUTED).collect();
+            assert_eq!(middles.len(), 1, "{accel:?}: {ROUTED:?}");
+            good[middles[0]] = format!("intuence-kernel: I/O APIC: 20{ROUTED}203 ms");
+            match accel {
+                // Only a whole line is taken out, so the record has both of them whole, in the place of their pieces.
+                Accel::Kvm => {
+                    let begins: Vec<usize> = (0..good.len())
+                        .filter(|&at| good[at] == PIECES[0])
+                        .collect();
+                    assert_eq!(begins.len(), 1, "{:?}", PIECES[0]);
+                    let pieces = begins[0]..begins[0] + PIECES.len();
+                    assert_eq!(good[pieces.clone()], PIECES);
+                    drop(good.splice(pieces, [MISSING, SOURCE].map(String::from)));
+                }
+                Accel::Tcg => {
+                    let failed = good.iter().find(|line| line.contains(": I/O APIC failed"));
+                    assert_eq!(failed, None);
+                }
+            }
+            assert_eq!(judged(&good), Ok(()), "{accel:?}");
+
+            if accel == Accel::Kvm {
+                // The two lines are let through only as they are. The judge of a running start refuses one of them that is
+                // cut in two, though each piece that the start asks for is still there, and it refuses any other line that
+                // ends so.
+                let refused: Result =
+                    Err(r#"the serial output contains ": I/O APIC failed""#.into());
+                let at = good.iter().position(|line| line == MISSING).unwrap();
+                let (begin, end) = MISSING.split_at(MISSING.find(" again: true").unwrap());
+                let mut cut = good.clone();
+                cut[at] = end.into();
+                cut.insert(at, begin.into());
+                assert_eq!(judged(&cut), refused);
+                let mut beside = good.clone();
+                beside.insert(at, OTHER.into());
+                assert_eq!(judged(&beside), refused);
+                // It looks at each line by itself, so it lets one of the two through twice. What refuses that, once the
+                // start has ended, is `failed_beyond`: it wants exactly these two.
+                let twice = format!(
+                    "{MISSING}\n{SOURCE}\n{MISSING}\n{BOOT_VERDICT}degraded: 83 of 84 proofs passed; failed: {KVM_LACKS}\n"
+                );
+                assert_eq!(failed_beyond(&twice, accel), Ok(vec![KVM_LACKS]));
+            }
+
+            let mut before = 0;
+            for words in LINES {
+                let places: Vec<usize> = (0..good.len())
+                    .filter(|&at| good[at].contains(words))
+                    .collect();
+                assert_eq!(places.len(), 1, "{accel:?}: {words:?}");
+                assert!(places[0] > before, "{accel:?}: {words:?}");
+                before = places[0];
+                let mut less = good.clone();
+                let gone = less.remove(before);
+                let refused = judged(&less).expect_err(words);
+                assert_eq!(refused, format!("first missing marker {gone:?}"));
+            }
+
+            // The line that there was no image is refused by itself, beside every line that the start asks for.
+            let mut more = good.clone();
+            more.insert(before, first_program::NO_IMAGE.into());
+            assert!(judged(&more).is_err(), "{accel:?}");
         }
     }
 
@@ -6081,12 +6224,12 @@ mod tests {
         let (log, empty) = (record_from(tally), empty_checks::of_tally(tally));
         let result = alpha::recorded(&log).unwrap();
         assert!(
-            result.ends_with(" 1 FAILED and 5 had nothing to test, as expected here."),
+            result.ends_with(" 1 FAILED and 3 had nothing to test, as expected here."),
             "{result}"
         );
         assert!(alpha_page::is_good(result));
         let words = told(&log).unwrap();
-        let rows = "  FAILED: speculation controls\n  Nothing to test: sealed image (not in this package yet)\n  Nothing to test: IBPB at each change of process (no such guard here)\n  Nothing to test: i8042 (not in this package yet)\n  Nothing to test: keyboard (not in this package yet)\n  Nothing to test: program from its file (not in this package yet)\nThe full record is in ";
+        let rows = "  FAILED: speculation controls\n  Nothing to test: IBPB at each change of process (no such guard here)\n  Nothing to test: i8042 (not in this package yet)\n  Nothing to test: keyboard (not in this package yet)\nThe full record is in ";
         assert!(words.ends_with(rows), "{words}");
         let tells =
             |words: &str, empty: &Accepted| tells(words, &log, Accel::Tcg, alpha::WORKED, empty);
@@ -6101,23 +6244,19 @@ mod tests {
             let refused = tells(&wrong, &empty).unwrap_err();
             assert!(refused.contains("did not say"), "{refused}");
         }
-        // The package's own machine is the one that this record is of. One with a program has one name less on its list, and
-        // the one of `boot-test` has IBPB alone.
+        // The package's own machine is the one that this record is of, and `boot-alpha`'s has the same list since TASKS
+        // item 275. The one of `boot-test` has IBPB alone.
         let whole = format!("{}\n{log}", empty_checks::LACKS);
-        assert_eq!(empty_checks::check(&whole, &Machine::PACKAGE), Ok(empty));
-        for (machine, beyond) in [
-            (Machine::ALPHA, "sealed image"),
-            (
-                Machine::WHOLE,
-                "sealed image, i8042, keyboard, program from its file",
-            ),
-        ] {
-            let refused = empty_checks::check(&whole, &machine).unwrap_err();
-            let said = format!("too many: {beyond}; missing: none; ");
-            assert!(refused.contains(&said), "{refused}");
+        for machine in [Machine::PACKAGE, Machine::ALPHA] {
+            assert_eq!(empty_checks::check(&whole, &machine).as_ref(), Ok(&empty));
         }
+        let refused = empty_checks::check(&whole, &Machine::WHOLE).unwrap_err();
+        assert!(
+            refused.contains("too many: i8042, keyboard; missing: none; "),
+            "{refused}"
+        );
 
-        // One more, which the alpha's list does not have: the result asks for a report, marks the five, and no longer
+        // One more, which the alpha's list does not have: the result asks for a report, marks the three, and no longer
         // calls the failure expected. Its reason is the record's one for any such check, and no word of it is a calming
         // one.
         let mut more = tally;
@@ -6126,7 +6265,7 @@ mod tests {
         let result = alpha::recorded(&log).unwrap();
         assert!(
             result.ends_with(
-                " 1 FAILED, 6 had nothing to test (5 of them expected here). Please report it."
+                " 1 FAILED, 4 had nothing to test (3 of them expected here). Please report it."
             ),
             "{result}"
         );
@@ -6200,7 +6339,7 @@ mod tests {
             ),
             (
                 "another count",
-                record.replace(" 5 had nothing to test", " 4 had nothing to test"),
+                record.replace(" 3 had nothing to test", " 2 had nothing to test"),
             ),
         ] {
             assert_ne!(broken, record, "{what}");
@@ -6222,9 +6361,9 @@ mod tests {
         assert!(came_to(&other.replace(DEGRADED, "")).is_err());
         // The right result and a clean verdict, where a row of the alpha's own list has another reason than the list's.
         // One that the kernel can write asks for a degraded verdict, and one that it can't is no reason at all.
-        let five = record_from(of_the_package(&[]));
-        assert!(!five.contains(DEGRADED), "{five}");
-        assert!(came_to(&five).is_ok(), "{five}");
+        let listed_alone = record_from(of_the_package(&[]));
+        assert!(!listed_alone.contains(DEGRADED), "{listed_alone}");
+        assert!(came_to(&listed_alone).is_ok(), "{listed_alone}");
         for (check, listed) in [
             (Proof::Ibpb, "no such guard here"),
             (Proof::Keyboard, "not in this package yet"),
@@ -6237,8 +6376,8 @@ mod tests {
                     "no such check with this reason",
                 ),
             ] {
-                let turned = five.replace(&row(listed), &row(words));
-                assert_ne!(turned, five, "{check:?}");
+                let turned = listed_alone.replace(&row(listed), &row(words));
+                assert_ne!(turned, listed_alone, "{check:?}");
                 let refused = came_to(&turned).unwrap_err();
                 assert!(refused.contains(refuses), "{check:?}, {words}: {refused}");
             }

@@ -4178,8 +4178,6 @@ fn parts_of(settings: &Settings) -> empty_checks::Machine {
         pit: !settings.machine_lacks("pit"),
         network_card: settings.network_card == NetworkCard::Virtio,
         program: read,
-        // The alpha's kernel is the package's, and carries none until TASKS item 275.
-        loader_service: !settings.package,
         randomness: !(settings.cpu_lacks("rdrand") && settings.cpu_lacks("rdseed")),
         tables: read,
         guard: empty_checks::guard(settings.accel, &settings.cpu, true),
@@ -10687,11 +10685,19 @@ fn boot_test_scenarios(
 /// item 61), with the line they said before the machine (`machine_line`), which a failed boot's
 /// evidence names (TASKS item 165).
 fn boot_test(settings: &Settings, machine_line: Option<&str>) -> Result {
-    let krn_path = pack_kernel(&build_kernel()?)?;
+    let linked = build_kernel()?;
+    let krn_path = pack_kernel(&linked)?;
     // The boots of a program file that is wrong are `boot-test`'s own (TASKS item 245): they ask
     // nothing of the machine, so `boot-matrix` does not repeat them on each of its own.
     let by_itself = machine_line.is_none();
-    let scenarios = boot_test_scenarios(&krn_path, settings, by_itself)?;
+    // One of them has a kernel of its own, made from the linked one before anything else is built (TASKS item 248).
+    let feature = if by_itself {
+        Some(first_program::with_a_feature(&linked)?)
+    } else {
+        None
+    };
+    let mut scenarios = boot_test_scenarios(&krn_path, settings, by_itself)?;
+    scenarios.extend(feature);
     let made: Vec<&str> = scenarios.iter().map(|(s, _)| s.label).collect();
     boot_scenarios::check(&made, by_itself, &settings.only)?;
     let chosen = select_scenarios(&scenarios, &settings.only)?;
@@ -11595,10 +11601,17 @@ mod machine_parts_tests {
             };
             assert_eq!(parts, wanted, "{why}");
         }
-        // The kernel's table of images is empty where the medium has no program.
-        let mut left_out = boot_scenario(&settings);
-        first_program::left_out(&mut left_out, &settings);
-        assert!(!machine_of(&left_out, &settings).program);
+        // The kernel's table of images is empty where the loader handed over no program.
+        let mut none_listed = boot_scenario(&settings);
+        swap_markers(
+            &mut none_listed,
+            &[
+                first_program::LISTED.into(),
+                first_program::ONE_LISTED.into(),
+            ],
+            vec![first_program::NONE_LISTED.into()],
+        );
+        assert!(!machine_of(&none_listed, &settings).program);
         // One of the console's starts has no screen.
         let dark: Vec<&str> = console_scenarios()
             .iter()

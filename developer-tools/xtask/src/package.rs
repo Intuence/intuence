@@ -6,10 +6,12 @@
 //! nothing and gives the file to nobody: publishing is the owner's word alone.
 //! `cargo xtask package-test` starts the package as a tester would (`package_test`).
 //!
-//! **The same bytes from every host.** The loader and the kernel are (`reproducible`). The kernel's
+//! **The same bytes on Linux and macOS.** The loader and the kernel are (`reproducible`). The kernel's
 //! signature normally is not, because ML-DSA signs with fresh randomness. Here it signs with fixed
-//! bytes in their place ([`FixedHedge`]). That weakens nothing: the key is the test key, whose
-//! private half anyone can derive (`TEST_KEY_TRUSTED`).
+//! bytes, for the test keys only (`HostKey::from_test_seed_with_fixed_bytes`). That weakens nothing:
+//! the key is the test key, whose private half anyone can derive (`TEST_KEY_TRUSTED`), and the signing
+//! step refuses the fixed bytes for any key but the two test keys. Windows' own build differs, for the
+//! two reasons in TASKS item 294.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,8 +30,8 @@ use crate::{
     BOOT_VERDICT, EXCEPTION_NAMED, HALT_LINE, LATE_TIMER, LOADER_PREFIX, Loader, Result,
     STOP_BASELINE, STOP_EXCEPTION, STOP_LOADER_BASELINE, STOP_LOADER_PANIC, STOP_PANIC,
     STOP_REFUSED, STOP_REJECTED, STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, disk,
-    documents, lay_out_boot_partition, read_file, repo_root, sign_kernel, system, target_dir,
-    test_keys, toolchain, write_atomically,
+    documents, first_program, lay_out_boot_partition, read_file, repo_root, sign_kernel, system,
+    target_dir, test_keys, toolchain, write_atomically,
 };
 
 /// The name of the system in the package's file name and manifest.
@@ -388,27 +390,19 @@ fn check_notice(notice: &Notice, sysroot: &Path) -> Result {
     ))
 }
 
-/// The boot partition's files: the loader that starts signed kernels alone, and the kernel that
-/// shows its pages to a person (`alpha`).
+/// The boot partition's files: the loader that starts signed kernels alone, the kernel that shows its
+/// pages to a person (`alpha`), and the program that this kernel starts once from its file, the one that
+/// every boot test's medium has (`first_program`; TASKS item 275).
 fn boot_partition() -> Result<Vec<Entry>> {
     // The check that the loader trusts the test key, as every boot test makes it.
     test_keys()?;
-    let key = vnbf_pack::HostKey::from_test_seed(TEST_KEY_TRUSTED, Box::new(FixedHedge));
+    let key = vnbf_pack::HostKey::from_test_seed_with_fixed_bytes(TEST_KEY_TRUSTED);
     let kernel = sign_kernel(&alpha::build_unsigned()?, &key, "KERNEL.package.VNBF")?;
     let esp = target_dir().join("package").join("boot");
     // The machine's shape does not matter here: only the boot tests' planted tables do.
     lay_out_boot_partition(&esp, &kernel, Loader::Verifying, &Settings::default())?;
+    first_program::put(&esp.join("EFI").join("INTUENCE"))?;
     files_below(&esp)
-}
-
-/// Fixed bytes where ML-DSA signs with random ones (FIPS 204's `rnd`). For the test key alone.
-struct FixedHedge;
-
-impl vnbf_pack::Random for FixedHedge {
-    fn fill(&mut self, out: &mut [u8]) -> std::result::Result<(), vnbf_pack::RandomError> {
-        out.fill(0xA5);
-        Ok(())
-    }
 }
 
 fn file(name: &str, path: &Path) -> Result<Entry> {
@@ -1580,8 +1574,9 @@ mod tests {
     }
 
     /// What [`build`] would put together, from the package's own texts and every other file named as it names it, each
-    /// empty: the boot partition's from `BOOT_FILES`, by which `lay_out_boot_partition` writes them, the network's from
-    /// [`NETWORK_FILES`] and the licences from [`LICENCES`] (TASKS item 389).
+    /// empty: the boot partition's from `BOOT_FILES`, by which `lay_out_boot_partition` writes them, and the program that
+    /// [`boot_partition`] puts beside the kernel (TASKS item 275), the network's from [`NETWORK_FILES`] and the licences
+    /// from [`LICENCES`] (TASKS item 389).
     fn parts() -> Parts {
         let empty = |name: String| Entry {
             name,
@@ -1598,6 +1593,7 @@ mod tests {
             boot: crate::BOOT_FILES
                 .iter()
                 .map(|path| empty(path.join("/")))
+                .chain([empty(format!("EFI/INTUENCE/{}", first_program::FILE))])
                 .collect(),
             test_disk: Vec::new(),
             network: NETWORK_FILES
@@ -1799,7 +1795,8 @@ mod tests {
     /// fit under the [`floor`] too, in place of 389's margin of 0 (the Founder session's word, owner items 440 and
     /// 441). Since TASKS item 403 it must also fit, at every version, under the longest folder that a build has: `dev`'s,
     /// which ends with the label. It prints the smallest room left under each, and the name that has it: the kernel's on
-    /// 2026-12-22, with 8 bytes for `dev`, 24 for `alpha-1` and 2 for the floor. Its controls are
+    /// 2026-12-22, with 8 bytes for `dev`, 24 for `alpha-1` and 2 for the floor. Since TASKS item 275 it is the
+    /// program's, which is 2 bytes longer, so no file beside it may have a longer name. Its controls are
     /// [`today_s_store_names_are_refused`] and
     /// [`the_floor_refuses_what_the_zip_would_still_write`].
     #[test]

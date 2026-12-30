@@ -68,7 +68,7 @@ pub(crate) struct Machine {
     pub(crate) iommu: bool,
     /// A program that the boot loader hands over, and that the kernel does not refuse.
     pub(crate) program: bool,
-    /// A Loader Service in the kernel's build. The alpha's carries none until TASKS item 275.
+    /// A Loader Service in the kernel's build. Every kernel has one since TASKS item 275.
     pub(crate) loader_service: bool,
     /// An instruction for random numbers.
     pub(crate) randomness: bool,
@@ -96,18 +96,14 @@ impl Machine {
     };
 
     /// The package's machine and its kernel, on a medium that has a program, as `boot-alpha` starts them: no i8042 until
-    /// TASKS item 444, and no Loader Service until TASKS item 275.
+    /// TASKS item 444.
     pub(crate) const ALPHA: Self = Self {
         i8042: false,
-        loader_service: false,
         ..Self::WHOLE
     };
 
-    /// The package as a tester has it: [`Self::ALPHA`] without a program file, until TASKS item 275.
-    pub(crate) const PACKAGE: Self = Self {
-        program: false,
-        ..Self::ALPHA
-    };
+    /// The package as a tester has it: the same, since it has the program's file (TASKS item 275).
+    pub(crate) const PACKAGE: Self = Self::ALPHA;
 
     /// Why the check `proof` has nothing to test on this machine, if it has nothing, where its processors offer IBPB or
     /// do not, as `ibpb` says. Where two parts are missing, the reason is the one that the check comes to first.
@@ -525,7 +521,7 @@ mod tests {
         let service = (Proof::FirstFile, Missing);
         let program = (Proof::SealedImage, DidNotWork);
         let whole = Machine::WHOLE;
-        let machines: [(&str, Machine, List); 12] = [
+        let machines: [(&str, Machine, List); 13] = [
             ("boot-test", whole, vec![]),
             (
                 "one processor",
@@ -597,15 +593,15 @@ mod tests {
                 vec![program],
             ),
             (
-                "boot-alpha",
-                Machine::ALPHA,
-                [no_keyboard.clone(), vec![service]].concat(),
+                "no Loader Service",
+                Machine {
+                    loader_service: false,
+                    ..whole
+                },
+                vec![service],
             ),
-            (
-                "the package",
-                Machine::PACKAGE,
-                [no_keyboard.clone(), vec![service, program]].concat(),
-            ),
+            ("boot-alpha", Machine::ALPHA, no_keyboard.clone()),
+            ("the package", Machine::PACKAGE, no_keyboard.clone()),
             (
                 "the package without disk, IOMMU and second processor",
                 Machine {
@@ -614,14 +610,7 @@ mod tests {
                     second_processor: false,
                     ..Machine::PACKAGE
                 },
-                [
-                    no_keyboard,
-                    vec![service, program],
-                    no_disk,
-                    no_iommu,
-                    all(&FIVE, Missing),
-                ]
-                .concat(),
+                [no_keyboard.clone(), no_disk, no_iommu, all(&FIVE, Missing)].concat(),
             ),
             (
                 "the package on a processor with IBPB",
@@ -629,17 +618,12 @@ mod tests {
                     guard: Guard::Said,
                     ..Machine::PACKAGE
                 },
-                vec![
-                    (Proof::I8042, Missing),
-                    (Proof::Keyboard, Missing),
-                    service,
-                    program,
-                ],
+                no_keyboard,
             ),
         ];
         let counts = machines.each_ref().map(|(_, _, list)| list.len() + 1);
-        // The package's own is five, and fifteen without the three parts: the fourteen of before TASKS item 247, and its.
-        assert_eq!(counts, [1, 6, 2, 5, 2, 4, 8, 2, 4, 5, 15, 5]);
+        // The package's own is three, and thirteen without the three parts.
+        assert_eq!(counts, [1, 6, 2, 5, 2, 4, 8, 2, 2, 3, 3, 13, 3]);
         for (name, machine, list) in machines {
             // In the order of the table, which is the verdict's.
             let sorted = |mut list: List| {
@@ -837,7 +821,17 @@ mod tests {
         assert!(check(&log, &Machine::PACKAGE).is_err());
         assert_eq!(
             said(&log, &Machine::PACKAGE),
-            "xtask: nothing to test on this machine, by its list: sealed image (did not work), IBPB at each change of process (missing), i8042 (missing), keyboard (missing), program from its file (missing); IBPB, by the kernel's line: not offered; the firmware's table: DSDT rev 1, 8341 bytes, OEM \"BOCHS \", \"BXPC    \""
+            "xtask: nothing to test on this machine, by its list: IBPB at each change of process (missing), i8042 (missing), keyboard (missing); IBPB, by the kernel's line: not offered; the firmware's table: DSDT rev 1, 8341 bytes, OEM \"BOCHS \", \"BXPC    \""
+        );
+        // The other reason, on a machine of the package's kernel without a program.
+        let no_program = Machine {
+            program: false,
+            ..Machine::PACKAGE
+        };
+        let other = said(&log, &no_program);
+        assert!(
+            other.contains("by its list: sealed image (did not work), IBPB at each change of process (missing), i8042 (missing), keyboard (missing); "),
+            "{other}"
         );
         let offers = said(OFFERS, &Machine::WHOLE);
         assert!(
@@ -849,9 +843,10 @@ mod tests {
     }
 
     /// TASKS item 430: each reason of the record is held against the list's, for `boot-alpha`'s machine, the package's, and
-    /// the package's without three of its parts. One that is turned into the other reason is refused: with both reasons
-    /// where the check can have that one, and as none where it can't. So is a record without one of the rows, one with a
-    /// row twice, and one with a row for a check that the machine's list does not have.
+    /// the package's without three of its parts, without a program and without a Loader Service. One that is turned into
+    /// the other reason is refused: with both reasons where the check can have that one, and as none where it can't. So is
+    /// a record without one of the rows, one with a row twice, and one with a row for a check that the machine's list does
+    /// not have. The checks whose reason was turned stand at the end by name, so that none of them drops out unseen.
     #[test]
     fn each_reason_of_the_record_is_held_against_the_list_s() {
         let less = Machine {
@@ -860,8 +855,25 @@ mod tests {
             second_processor: false,
             ..Machine::PACKAGE
         };
+        // `boot-test` really starts our own kernel without the program's file.
+        let no_program = Machine {
+            program: false,
+            ..Machine::PACKAGE
+        };
+        // No kernel of ours is without a Loader Service any more (TASKS item 275). This one is here for its reason alone.
+        let no_service = Machine {
+            loader_service: false,
+            ..Machine::PACKAGE
+        };
         let mut with_both = 0;
-        for (machine, rows) in [(Machine::ALPHA, 4), (Machine::PACKAGE, 5), (less, 15)] {
+        let mut checks: Vec<Proof> = Vec::new();
+        for (machine, rows) in [
+            (Machine::ALPHA, 3),
+            (Machine::PACKAGE, 3),
+            (less, 13),
+            (no_program, 4),
+            (no_service, 4),
+        ] {
             let verdict = record(LACKS, &machine.list(false));
             let empty = check(&verdict, &machine).expect("the machine's own list");
             assert_eq!(empty.list.len(), rows);
@@ -895,6 +907,9 @@ mod tests {
                 };
                 let turned = refused(&row(other));
                 assert!(turned.starts_with(&says), "{turned}");
+                if !checks.contains(&proof) {
+                    checks.push(proof);
+                }
                 let says = format!("the record does not say why {name} had nothing to test");
                 assert_eq!(refused(""), says);
                 // This row twice, and behind it one that the kernel can write, for a check that is not on the list.
@@ -912,8 +927,30 @@ mod tests {
             }
         }
         // IBPB and the keyboard on each, and without the three parts also the five checks that need a second processor,
-        // the IOMMU's through NVMe and the remapped I/O APIC.
-        assert_eq!(with_both, 2 + 2 + 9);
+        // the IOMMU's through NVMe and the remapped I/O APIC. "Sealed image" and "program from its file" have one reason.
+        assert_eq!(with_both, 2 + 2 + 9 + 2 + 2);
+        // Written by hand, in the order of the kernel's table.
+        checks.sort_by_key(|&proof| proof as usize);
+        assert_eq!(
+            checks,
+            [
+                Proof::Iommu,
+                Proof::SealedImage,
+                Proof::MigrationIntegrity,
+                Proof::MigrationDelivery,
+                Proof::LoadBalancing,
+                Proof::Affinity,
+                Proof::Classes,
+                Proof::Ibpb,
+                Proof::I8042,
+                Proof::Keyboard,
+                Proof::FirstFile,
+                Proof::Nvme,
+                Proof::IommuDevices,
+                Proof::IoApicRemapped,
+                Proof::BusMastering,
+            ]
+        );
     }
 
     /// The record's own reason, which the look at the last page during a start goes by, and which is held against the
@@ -941,6 +978,9 @@ mod tests {
             (Proof::Display, did_not_work, Why::DidNotWork),
             (Proof::Ibpb, did_not_work, Why::DidNotWork),
             (Proof::Keyboard, did_not_work, Why::DidNotWork),
+            // On the alpha's list until TASKS item 275, with words of their own.
+            (Proof::SealedImage, did_not_work, Why::DidNotWork),
+            (Proof::FirstFile, missing, Why::Missing),
         ] {
             let log = row(proof, words);
             assert_eq!(recorded_why(&log, proof), Ok(why), "{proof:?}");
@@ -950,7 +990,7 @@ mod tests {
         for (log, proof) in [
             (row(Proof::I8042, missing), Proof::I8042),
             (row(Proof::Ibpb, missing), Proof::Ibpb),
-            (row(Proof::SealedImage, did_not_work), Proof::SealedImage),
+            (row(Proof::Keyboard, missing), Proof::Keyboard),
             (row(Proof::SealedImage, missing), Proof::SealedImage),
             (row(Proof::Nvme, did_not_work), Proof::Nvme),
             (row(Proof::Display, missing), Proof::Display),

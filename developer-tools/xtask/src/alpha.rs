@@ -106,8 +106,16 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         "the boot processor's scheduler, started once more",
     ),
     (
-        "framekernel/src/program.rs",
-        "that it carries no Loader Service yet",
+        "framekernel/src/first_file/run.rs",
+        "that it runs the program from its file once",
+    ),
+    (
+        "framekernel/src/ipc_proof.rs",
+        "that no image is lent to runs that it has not",
+    ),
+    (
+        "framekernel/src/ipc_proof/sealed_image.rs",
+        "that no image is lent to runs that it has not",
     ),
     (
         "developer-tools/xtask/src/toolchain.rs",
@@ -190,18 +198,16 @@ pub(crate) fn boot(base: &Settings) -> Result {
 }
 
 /// Builds and packs the kernel with the flag, and returns where the unsigned image is. Fails
-/// unless it holds [`MARKER`] (F2's control), or if it holds what a Loader Service knows: this kernel
-/// carries none until the package has a program file (TASKS items 247 and 275). The package signs it itself
+/// unless it holds [`MARKER`] (F2's control), its Loader Service knows the program that every medium has, and
+/// it has no code for the runs that only our own boots make (TASKS item 275). The package signs it itself
 /// (`package`).
 pub(crate) fn build_unsigned() -> Result<std::path::PathBuf> {
     let unsigned =
         stack_overflow::build_unsigned_with(&target(), &toolchain::alpha_config()?, MARKER)?;
-    vnbf_pack::loader::check_no_service(&read_file(&unsigned)?).map_err(|e| {
-        format!(
-            "the alpha's kernel, {}: {e}, since its build signed no program for one",
-            unsigned.display()
-        )
-    })?;
+    let image = read_file(&unsigned)?;
+    let what = "the alpha's kernel";
+    first_program::check_known(what, &image)?;
+    first_program::check_runs(what, &image, false)?;
     Ok(unsigned)
 }
 
@@ -211,11 +217,11 @@ fn build() -> Result<Vec<u8>> {
     crate::sign_kernel(&build_unsigned()?, &trusted, "KERNEL.alpha.VNBF")
 }
 
-/// The kernel's boot, with what this build adds between the verdict and the last line. It carries no Loader
-/// Service until the package has a program file (TASKS item 275), and its check on that file says so.
+/// The kernel's boot, with what this build adds between the verdict and the last line. It starts the program from
+/// its file once, where our other boots go on to more runs (TASKS item 275).
 pub(crate) fn scenario(settings: &Settings) -> Scenario {
     let mut scenario = boot_scenario(settings);
-    first_program::without_a_service(&mut scenario);
+    first_program::of_one_run(&mut scenario);
     let halt = scenario.markers.iter().rposition(|m| m == HALT_LINE);
     let at = halt.unwrap_or(scenario.markers.len());
     scenario.markers.splice(
@@ -1075,14 +1081,18 @@ mod tests {
     fn the_boot_is_the_kernels_with_the_picture_before_its_last_line() {
         let settings = Settings::default();
         let (alpha, mut kernel) = (scenario(&settings), boot_scenario(&settings));
-        // Its check on the program's file has one line of its own, in the place of the others.
+        // Its check on the program's file has the lines of the one run, the first of ours, and one that says that all of
+        // it is gone, in the place of all of ours.
         let started = first_program::started_markers();
         assert!(kernel.markers.windows(started.len()).any(|m| m == started));
-        assert!(started.iter().all(|line| !alpha.markers.contains(line)));
+        let (first, more) = started.split_at(5);
+        assert!(alpha.markers.windows(first.len()).any(|m| m == first));
+        assert!(more.iter().all(|line| !alpha.markers.contains(line)));
         let all = kernel.markers.len();
-        first_program::without_a_service(&mut kernel);
+        first_program::of_one_run(&mut kernel);
+        assert_eq!(alpha.failures, kernel.failures);
         let n = kernel.markers.len();
-        assert_eq!(n, all - started.len() + 1);
+        assert_eq!(n, all - more.len() + 1);
         assert_eq!(alpha.markers.len(), n + 4);
         assert_eq!(alpha.markers[..n - 1], kernel.markers[..n - 1]);
         assert_eq!(alpha.markers.last(), kernel.markers.last());
@@ -1350,9 +1360,7 @@ mod tests {
         for &proof in Proof::ALL {
             let answer = match proof {
                 Proof::SpeculationControls => Answer::Failed,
-                Proof::Ibpb | Proof::I8042 | Proof::FirstFile => {
-                    Answer::NothingToTest(Why::Missing)
-                }
+                Proof::Ibpb | Proof::I8042 => Answer::NothingToTest(Why::Missing),
                 Proof::Keyboard => Answer::NothingToTest(why),
                 _ => Answer::Passed,
             };
@@ -1450,7 +1458,7 @@ mod tests {
         let shown = screen::page_rows(&page).unwrap();
         let (_, result) = shown_result(&shown).unwrap();
         assert!(
-            result.ends_with(" 1 FAILED, 4 had nothing to test (expected here). Please report it."),
+            result.ends_with(" 1 FAILED, 3 had nothing to test (expected here). Please report it."),
             "{result}"
         );
         assert_eq!(asks_for_a_report(&shown), Ok(()));

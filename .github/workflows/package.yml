@@ -294,6 +294,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The document gate asks this of each job with a `cargo test` (developer-tools/xtask/src/documents.rs).
+          fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
       - name: Install Homebrew's QEMU, as START-HERE.txt says
@@ -304,6 +306,10 @@ jobs:
       - name: Start the package as a tester would
         id: package
         run: bash .github/ci/package-test.sh
+      # TASKS item 275: `cargo xtask check` has these tests, and CI runs it on Linux alone. One of them signs with this
+      # system's random numbers, and one gives the loader's verifier many signatures, here on another processor.
+      - name: The tests of the library that signs
+        run: cargo test --locked --package vnbf-pack --lib
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 
@@ -348,6 +354,15 @@ jobs:
         run: cargo test --locked --package pseudo-console --test ctrl_c -- --nocapture
       - name: A typed Ctrl+C ends a start of the package
         run: cargo --locked xtask package-ctrl-c
+      # TASKS item 275: the loader's verifier takes each of many signatures, on this host too. A name that no test has
+      # passes too, so the number of tests is asked for. The steps before it made `target`, which Git ignores.
+      - name: The loader's verifier
+        run: |
+          set -o pipefail
+          cargo test --locked --package vnbf-pack --lib -- --exact \
+            tests::sign::the_verifier_takes_many_signatures_of_one_content_and_none_with_a_changed_bit |
+            tee target/verifier.txt
+          grep -q '^test result: ok. 1 passed' target/verifier.txt
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 

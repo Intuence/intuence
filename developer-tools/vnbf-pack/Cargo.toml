@@ -7,8 +7,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-# `sign::sign_to_be_refused`: an image that a loader must refuse, signed with a TEST-ONLY key
-# (ADR-0002 Amendment 8, F2). For the boot tests and the loader's own tests; no command needs it.
+# What only the two TEST-ONLY keys of `boot/uefi/trust` may do. `sign::sign_to_be_refused`: an image
+# that a loader must refuse (ADR-0002 Amendment 8, F2). `HostKey::from_test_seed_with_fixed_bytes`: a
+# signature that is the same each time (TASKS item 275). For the builds that carry the test keys, the
+# boot tests and the loader's own tests; no command needs it.
 refused-images = []
 
 # Std plus first-party crates only; no third-party dependencies (CLAUDE.md §5).

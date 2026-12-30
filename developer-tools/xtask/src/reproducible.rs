@@ -19,7 +19,9 @@
 //! kernel carries the service, and the service holds the content digest of that program's image, so all
 //! three can only be the same bytes in the two builds together. Each build's kernel image is held to its own
 //! program ([`ring3::check_kernel`]), and a kernel that has a segment of the program itself is refused: the
-//! program reaches the kernel as a file alone.
+//! program reaches the kernel as a file alone. This kernel has to have the words of each run of the service that only
+//! our own boots make, too: that is the control of the look at the package's kernel, which may have none
+//! ([`first_program::check_runs`]; TASKS item 275).
 //!
 //! A copy of every file the gate read, from each of the two builds, is left under
 //! `target/xtask/reproducible/files/` ([`KEPT`]). CI's `check` job keeps that directory with
@@ -64,8 +66,8 @@ use std::time::Duration;
 
 use crate::ring3::{self, CarriedFile, CarriedKind};
 use crate::{
-    KERNEL_IMAGE, Loader, Result, build_kernel_in, build_loader_in, corestubs, image_inputs,
-    pack_kernel_to, read_file, target_dir, toolchain,
+    KERNEL_IMAGE, Loader, Result, build_kernel_in, build_loader_in, corestubs, first_program,
+    image_inputs, pack_kernel_to, read_file, target_dir, toolchain,
 };
 
 /// What the gate builds twice.
@@ -197,6 +199,8 @@ impl Image {
                 // This is the one kernel that the gate builds. The special ones are not looked at here.
                 let what = "the ordinary kernel's image";
                 ring3::check_kernel(Some(target), what, &image)?;
+                // The control of the look at the package's kernel, which may have none of these runs' words.
+                first_program::check_runs(what, &image, true)?;
                 println!(
                     "xtask: reproducible-build gate: {what} has one block of a Loader Service, which says what the build knows of the program on the boot medium, and that program's digest nowhere else"
                 );

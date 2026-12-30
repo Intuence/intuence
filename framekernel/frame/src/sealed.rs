@@ -106,10 +106,10 @@ impl SealedImage {
         })
     }
 
-    /// The same pages, to be checked against `page_hashes`, whose root is `root`: for the boot proof
-    /// alone. It needs images whose pages are not what their hashes say, when no image may be written;
-    /// one that the Code Integrity Table does not list; and ones of which no page was compared yet. Its
-    /// pages have been found neither right nor wrong, whatever `self`'s have.
+    /// The same pages, to be checked against `page_hashes`, whose root is `root`: for boot proofs alone, in
+    /// the files that the names gate lists. They need images whose pages are not what their hashes say, when
+    /// no image may be written; one that the Code Integrity Table does not list; and ones of which no page
+    /// was compared yet. Its pages have been found neither right nor wrong, whatever `self`'s have.
     ///
     /// # Errors
     ///

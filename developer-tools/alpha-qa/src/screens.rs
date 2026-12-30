@@ -894,8 +894,8 @@ mod tests {
     }
 
     /// The rows of the screens' page's own block about checks that had nothing to test: the two for
-    /// those that should have had something, the one for good, and the two for a time.
-    fn every_form(page: &str) -> [String; 5] {
+    /// those that should have had something, the one for good, and the one for a time.
+    fn every_form(page: &str) -> [String; 4] {
         let mut rows = page
             .lines()
             .skip_while(|row| !row.starts_with(NOTHING_UNEXPECTED));
@@ -919,6 +919,9 @@ mod tests {
     }
 
     const IBPB: &str = "  Nothing to test: IBPB at each change of process (no such guard here)";
+    /// The row for a time as it would be if its names needed two rows.
+    const TIME_FIRST: &str = "  Nothing to test (not in this package yet): i8042,";
+    const TIME_SECOND: &str = "    keyboard";
     const DEV: &str = "0.1.0-alpha.1.dev";
     const ALPHA: &str = "0.1.0-alpha.1";
 
@@ -959,37 +962,43 @@ mod tests {
     }
 
     #[test]
-    fn the_four_for_a_time_are_refused_in_a_package_for_testers() {
+    fn the_two_for_a_time_are_refused_in_a_package_for_testers() {
         let rows = [
             IBPB,
-            "  Nothing to test (not in this package yet): i8042, keyboard, sealed image,",
-            "    program from its file",
+            "  Nothing to test (not in this package yet): i8042, keyboard",
         ];
         let page = document();
         assert_eq!(every_form(&page)[2..], rows);
-        let read = held(&page, DEV, &rows).unwrap();
-        assert_eq!(read.len(), 2);
-        assert_eq!(
-            read[1].names,
-            ["i8042", "keyboard", "sealed image", "program from its file"]
-        );
-        assert_eq!(read[1].text, Vec::<String>::new());
-        let problems = held(&page, ALPHA, &rows).unwrap_err();
-        assert_eq!(problems.len(), 4, "{problems:?}");
-        for (problem, item) in problems.iter().zip([444, 444, 275, 275]) {
-            assert!(
-                problem.contains(&format!("TASKS item {item} ")),
-                "{problem}"
-            );
+        // Also where they stand in two rows, as names do that need more than one.
+        let split = [IBPB, TIME_FIRST, TIME_SECOND];
+        for rows in [&rows[..], &split] {
+            let read = held(&page, DEV, rows).unwrap();
+            assert_eq!(read.len(), 2);
+            assert_eq!(read[1].names, ["i8042", "keyboard"]);
+            assert_eq!(read[1].text, Vec::<String>::new());
+            let problems = held(&page, ALPHA, rows).unwrap_err();
+            assert_eq!(problems.len(), 2, "{problems:?}");
+            for problem in problems {
+                assert!(problem.contains("TASKS item 444 "), "{problem}");
+            }
         }
-        // Another name among them, in the first row and in the one that it goes on in.
-        for (a, b) in [
-            (rows[1].replace("keyboard", "NVMe"), rows[2].to_owned()),
-            (rows[1].to_owned(), "    NVMe".to_owned()),
-        ] {
-            let problems = held(&page, DEV, &[IBPB, &a, &b]).unwrap_err();
-            assert_eq!(problems.len(), 1, "{problems:?}");
-            assert!(problems[0].contains("\"NVMe\" had nothing to test"));
+        // Another name among them, in the first row and in the one that it goes on in. So also the
+        // two that were on the list until the package had a program's file (TASKS item 275).
+        for other in ["NVMe", "sealed image", "program from its file"] {
+            for (a, b) in [
+                (TIME_FIRST.replace("i8042", other), TIME_SECOND.to_owned()),
+                (TIME_FIRST.to_owned(), format!("    {other}")),
+                (format!("{},", rows[1]), format!("    {other}")),
+            ] {
+                let problems = held(&page, DEV, &[IBPB, &a, &b]).unwrap_err();
+                assert_eq!(problems.len(), 1, "{problems:?}");
+                assert!(
+                    problems[0].contains(&format!(
+                        "{other:?} had nothing to test, and it isn't on QA's list"
+                    )),
+                    "{problems:?}"
+                );
+            }
         }
         // The start files' form, which the screens' page has too, is no row of this page.
         let started = "  Nothing to test: i8042 (not in this package yet)";
@@ -1042,13 +1051,20 @@ mod tests {
     fn the_rows_on_checks_with_nothing_to_test_have_one_order() {
         let page = document();
         let form = every_form(&page);
-        let [names, text, good, time, rest] = form.each_ref().map(String::as_str);
+        let [names, text, good, whole] = form.each_ref().map(String::as_str);
         let failed = ["  FAILED: NVMe", "  NOT MEASURED: wait timing"];
-        let read = held(&page, DEV, &[names, text, good, time, rest, failed[1]]).unwrap();
-        assert!(read.is_sorted_by_key(|row| row.form));
-        assert_eq!(read.len(), 3);
+        let (time, rest) = (TIME_FIRST, TIME_SECOND);
+        for time in [&[whole][..], &[time, rest]] {
+            let rows = [&[names, text, good][..], time, &failed[1..]].concat();
+            let read = held(&page, DEV, &rows).unwrap();
+            assert!(read.is_sorted_by_key(|row| row.form));
+            assert_eq!(read.len(), 3);
+        }
         for turned in [
-            &[good, names, text, time, rest][..],
+            &[whole, good][..],
+            &[whole, whole],
+            &[whole, time, rest],
+            &[good, names, text, time, rest],
             &[names, text, time, rest, good],
             &[time, rest, good],
             &[names, text, names, text],

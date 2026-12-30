@@ -4252,9 +4252,9 @@ mod tests {
     /// way on a full last page"). So a full page has all of them or none.
     #[test]
     fn d4_refuses_a_row_for_a_time_that_names_only_some() {
-        let four = ["i8042", "keyboard", "sealed image", "program from its file"];
+        let both = ["i8042", "keyboard"];
         let mut empty = vec![GUARD];
-        empty.extend(four.map(|name| (name, KEYBOARD.1)));
+        empty.extend(both.map(|name| (name, KEYBOARD.1)));
         let record = nothing_for(&empty);
         let with = |names: &[&str]| {
             let mut page = page_of(&record, &[(GUARD.0, true)]);
@@ -4269,17 +4269,60 @@ mod tests {
             }
             against_record(&record, &page, false)
         };
-        assert_eq!(with(&four), Vec::<String>::new());
+        assert_eq!(with(&both), Vec::<String>::new());
         assert_eq!(with(&[]), Vec::<String>::new());
-        let problems = with(&["i8042"]);
-        assert_eq!(problems.len(), 3, "{problems:?}");
-        for (problem, name) in problems.iter().zip(&four[1..]) {
+        for (named, left_out) in [(both[0], both[1]), (both[1], both[0])] {
+            let problems = with(&[named]);
+            assert_eq!(problems.len(), 1, "{problems:?}");
             assert!(
-                problem.starts_with(&format!(
-                    "{name:?} had nothing to test by the record, and no row of the page names it"
+                problems[0].starts_with(&format!(
+                    "{left_out:?} had nothing to test by the record, and no row of the page names it"
                 )),
                 "{problems:?}"
             );
+        }
+    }
+
+    /// TASKS item 275: the package has a program's file, so its two checks have something to test.
+    /// Where one had nothing all the same, neither page may call that expected: page 1 has a ? for
+    /// it and no dash, and the last page names it in capitals.
+    #[test]
+    fn d4_has_no_check_of_a_programs_file_as_expected() {
+        for name in ["sealed image", "program from its file"] {
+            for why in [KEYBOARD.1, empty::UNEXPECTED[0], empty::UNEXPECTED[1]] {
+                let record = nothing_for(&[GUARD, (name, why)]);
+                for testers in [false, true] {
+                    let page = page_of(&record, &[(GUARD.0, true), (name, true)]);
+                    let problems = against_record(&record, &page, testers);
+                    assert!(
+                        problems.iter().any(|p| p.starts_with(&format!(
+                            "{name:?} had nothing to test: the page has that as expected"
+                        ))),
+                        "{name}, {why}: {problems:?}"
+                    );
+                    let marks = |dashes, queries| {
+                        let marks = screens::Marks {
+                            dots: 86,
+                            dashes,
+                            queries,
+                            ..screens::Marks::default()
+                        };
+                        page_one_marks(
+                            &record,
+                            &["  Running 88 checks.".to_owned()],
+                            &marks,
+                            testers,
+                        )
+                        .0
+                    };
+                    assert_eq!(marks(2, 0), Outcome::Failed);
+                    assert_eq!(marks(1, 1), Outcome::Passed);
+                }
+            }
+            // In capitals, and with a reason that is for such a check, the page is right.
+            let record = nothing_for(&[GUARD, (name, empty::UNEXPECTED[1])]);
+            let page = page_of(&record, &[(GUARD.0, true), (name, false)]);
+            assert_eq!(against_record(&record, &page, true), Vec::<String>::new());
         }
     }
 
@@ -4489,17 +4532,17 @@ mod tests {
             assert!(words.contains(says), "{words}");
         }
         // The keyboard may have nothing to test in a package that is not for testers.
-        let dev = nothing_for(&[
-            GUARD,
-            KEYBOARD,
-            ("i8042", KEYBOARD.1),
-            ("sealed image", KEYBOARD.1),
-            ("program from its file", KEYBOARD.1),
-        ]);
+        let dev = nothing_for(&[GUARD, KEYBOARD, ("i8042", KEYBOARD.1)]);
         assert!(!nothing_to_test(&today, &dev, true).0);
         today.expect_version("0.1.0-alpha.1.dev");
         let (passed, words) = nothing_to_test(&today, &dev, true);
         assert!(passed, "{words}");
+        // Not so the two that test a program's file, which the package has since TASKS item 275.
+        for name in ["sealed image", "program from its file"] {
+            let other = [GUARD, KEYBOARD, ("i8042", KEYBOARD.1), (name, KEYBOARD.1)];
+            let (passed, words) = nothing_to_test(&today, &nothing_for(&other), true);
+            assert!(!passed && words.contains(name), "{words}");
+        }
         // With the computer's own processor the guard may be there, and the words say so.
         let (passed, words) = nothing_to_test(&today, &dev, false);
         assert!(

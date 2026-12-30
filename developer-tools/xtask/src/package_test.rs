@@ -65,6 +65,7 @@ use crate::process_tree::{self, Running};
 #[cfg(unix)]
 use crate::second_monitor::SecondMonitor;
 use crate::settings::Settings;
+use crate::thrown_windows;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, IOAPIC_FAILED, LATE_TIMER, NOT_MEASURED,
     RTC_BASE_MARKER, Result, STOP_LOADER_BASELINE, STOP_REJECTED, Scenario, alpha,
@@ -122,9 +123,11 @@ const TIMER_LINE: &str = "intuence-kernel: APIC timer: ";
 
 /// How the lines begin that the start with one processor shows of its preemption window, whether it passed or not
 /// (TASKS item 402): how late the timer's ticks came, what the two workers counted, and the window's ticks and the
-/// turns by the scheduler's account. A slow computer's good start left none of them in a job's log before.
-const WINDOW_FIGURES: [&str; 3] = [
+/// turns by the scheduler's account. A slow computer's good start left none of them in a job's log before. And how
+/// uneven the workers were in each window that was thrown away (TASKS item 461).
+const WINDOW_FIGURES: [&str; 4] = [
     TIMER_LINE,
+    thrown_windows::LINE,
     "intuence-kernel: scheduler: CPU 0: workers ",
     "intuence-kernel: scheduler: CPU 0's window: ",
 ];
@@ -4504,7 +4507,9 @@ mod paths;
 mod tests {
     use framekernel::alpha_page::Picture;
     use framekernel::bootproof::{Proof, Tally};
-    use framekernel::preemption_window::{Holders, HoldersLine, Part, Shares, WindowLine};
+    use framekernel::preemption_window::{
+        Holders, HoldersLine, Part, Seen, Shares, ThrownAway, WindowLine,
+    };
 
     use super::*;
 
@@ -4545,7 +4550,8 @@ mod tests {
         }
     }
 
-    /// The start with one processor shows the kernel's own lines on its window, and no other processor's (TASKS item 402).
+    /// The start with one processor shows the kernel's own lines on its window, and no other processor's (TASKS item 402),
+    /// and those on the windows before it that were thrown away (TASKS item 461).
     #[test]
     fn the_window_s_figures_are_the_kernel_s_lines_in_their_order() {
         let shares = Shares {
@@ -4573,8 +4579,19 @@ mod tests {
             ticks: 2,
             tsc_hz: 1000,
         };
+        let mut thrown_away = ThrownAway::default();
+        thrown_away.add(Seen {
+            cpu: 0,
+            workers: [0, 1],
+            counts: [9, 8],
+            shares: Some(shares),
+            ticks: 51,
+            longest: 1,
+        });
+        let thrown_away = thrown_away.line(1, 1000).expect("a processor");
         let shown = [
             "intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 1434 ms".to_string(),
+            format!("intuence-kernel: scheduler: {thrown_away}"),
             "intuence-kernel: scheduler: CPU 0: workers 0 and 1 counted 9 and 8, 51 context switches"
                 .to_string(),
             window(0),

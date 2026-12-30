@@ -84,6 +84,7 @@ mod stack_overflow;
 mod supply_chain;
 mod system;
 mod targetcfg;
+mod thrown_windows;
 mod toolchain;
 mod tsa;
 mod turns;
@@ -4173,6 +4174,7 @@ fn check_kernel_lines(done: &Completed, settings: &Settings) -> Result {
     if settings.iommu == Iommu::Amd {
         amd_iommu::check(&done.serial, settings.memory.mib().into())?;
     }
+    thrown_windows::judge(&done.serial)?;
     check_memory(&done.serial, settings)
 }
 
@@ -4184,6 +4186,7 @@ fn check_rented_boot(done: &Completed, settings: &Settings) -> Result {
     console_lines_intact(&done.serial, machine(settings).cpus() as usize)?;
     long_lines_whole(&done.serial)?;
     unwaited_lines_whole(&done.serial)?;
+    thrown_windows::judge(&done.serial)?;
     check_memory(&done.serial, settings)?;
     // The loader's lines are on COM1, and the kernel's on the SPCR's UART.
     let com1 = serial::clean(done.com1.as_deref().unwrap_or("").as_bytes());
@@ -4520,6 +4523,7 @@ fn check_spcr_refused_boot(done: &Completed, settings: &Settings) -> Result {
         long_lines_whole(text).map_err(|e| format!("{name}: {e}"))?;
         unwaited_lines_whole(text).map_err(|e| format!("{name}: {e}"))?;
     }
+    thrown_windows::judge(&done.serial)?;
     check_memory(&done.serial, settings)?;
     check_both_uarts_kept(done, settings)?;
     let refused = done

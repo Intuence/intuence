@@ -30,8 +30,8 @@ use crate::runqueue::{
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, ThisCpu, rdtsc};
 use crate::preemption_window::{
-    Holders, HoldersLine, Looks, OwnTime, Part, Reading, RunHead, Shares, ShortOfTicks, Shown,
-    WindowLine, beyond_three_to_two, silent_for, tick_lost,
+    Holders, HoldersLine, Looks, OwnTime, Part, Reading, RunHead, Seen, Shares, ShortOfTicks,
+    Shown, Spread, ThrownAway, WindowLine, beyond_three_to_two, silent_for, tick_lost,
 };
 use crate::process::UserContext;
 use crate::slow_host::{MarginsLine, NotMeasuredLine, WeightsOutcome, WeightsRun, weights_outcome};
@@ -3694,15 +3694,16 @@ fn say_window(
 
 /// The line that shows what the window's last run had of processor `id`'s turns, the `i`th in the
 /// proof's order ([`WindowLine`]); and where its two workers are further apart than 1.5 to 1, by
-/// the scheduler's account or by their own counts (`uneven`), who had each of its ticks
-/// ([`HoldersLine`]). Whether it passed or not, but for as many processors as `shown` allows. **Both
-/// judge nothing:** the fairness check's bound and its verdict are as before (TASKS item 402).
+/// the scheduler's account or by their own counts (`spread`), who had each of its ticks
+/// ([`HoldersLine`]). Whether it passed or not, but for as many processors as `shown` allows, which
+/// has places of their own for those that failed (TASKS item 461). **Both judge nothing:** the
+/// fairness check's bound and its verdict are as before (TASKS item 402).
 fn say_shares(
     com1: &mut Console,
     run: &WindowRun,
     i: usize,
     id: CpuIndex,
-    uneven: bool,
+    spread: Spread,
     tsc_hz: u64,
     shown: &mut Shown,
 ) {
@@ -3711,7 +3712,10 @@ fn say_shares(
     else {
         return;
     };
-    let show = shown.next(uneven || shares.is_some_and(|shares| shares.uneven()));
+    let show = shown.next(match spread {
+        Spread::Even if shares.is_some_and(|shares| shares.uneven()) => Spread::Uneven,
+        spread => spread,
+    });
     let (cpu, boot) = (id.get(), id == CpuIndex::BOOT);
     let first = i.saturating_mul(2);
     let workers = [first, first.saturating_add(1)];
@@ -3739,6 +3743,37 @@ fn say_shares(
             ticks: watch.ticks,
             tsc_hz,
         };
+        let _ = writeln!(com1, "intuence-kernel: scheduler: {line}");
+    }
+}
+
+/// The line on run `attempt`'s window, which is thrown away and measured again: how uneven its
+/// workers were on the processor where they were furthest apart ([`ThrownAway`]; TASKS item 461).
+/// Called before the next run sets their counts to zero ([`respawn_workers`]), and only for a run
+/// whose workers have all exited, as [`window_again`] asks, so the counts stand still. **It judges
+/// nothing:** fairness is judged on the last window alone, as before.
+fn say_thrown_away(
+    com1: &mut Console,
+    run: &WindowRun,
+    cpus: &[CpuIndex],
+    attempt: u32,
+    tsc_hz: u64,
+) {
+    let mut window = ThrownAway::default();
+    let processors = cpus.iter().zip(&run.watches).zip(&run.shares);
+    for (i, ((&id, watch), &shares)) in processors.enumerate() {
+        let (count_a, count_b, _) = workers_on(i, id);
+        let first = i.saturating_mul(2);
+        window.add(Seen {
+            cpu: id.get(),
+            workers: [first, first.saturating_add(1)],
+            counts: [count_a, count_b],
+            shares,
+            ticks: watch.ticks,
+            longest: watch.longest,
+        });
+    }
+    if let Some(line) = window.line(attempt, tsc_hz) {
         let _ = writeln!(com1, "intuence-kernel: scheduler: {line}");
     }
 }
@@ -3928,6 +3963,7 @@ pub(crate) fn prove(
         if !again {
             break (run, verdict.0);
         }
+        say_thrown_away(com1, &run, cpus, attempts, tsc_hz);
         // Every worker of the run has exited: a pause with every other processor idle, so that an
         // episode of the host's stalls can pass before the next run. This flow polls through it.
         let pause = WINDOW_PAUSE_SECONDS.saturating_mul(tsc_hz);
@@ -3965,8 +4001,14 @@ pub(crate) fn prove(
             count(b),
             if passed { "" } else { ": scheduler failed" }
         );
-        let uneven = beyond_three_to_two(lo, hi);
-        say_shares(com1, &run, i, id, uneven, tsc_hz, &mut shown);
+        let spread = if !fair {
+            Spread::Failed
+        } else if beyond_three_to_two(lo, hi) {
+            Spread::Uneven
+        } else {
+            Spread::Even
+        };
+        say_shares(com1, &run, i, id, spread, tsc_hz, &mut shown);
     }
     if let Some(line) = shown.left_out() {
         let _ = writeln!(com1, "intuence-kernel: scheduler: {line}");

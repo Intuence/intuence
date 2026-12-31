@@ -5133,3 +5133,18 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It is text for agents.
 - **Checked against:** `CLAUDE.md` 7.13 §79 and §81; items 440, 615, 645 and 646. Given in the Founder session's chat and relayed by it; the coordinating session read your answer in that session's record. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 408, when it lands; the list of items without rows in `docs/requirements/README.md`.
+
+### Three unsigned parts of an Alpha 2 candidate at GitHub, for one day (item 652): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 652, answered | For Windows to test the exact Alpha 2 file before you publish it, GitHub would have to keep three unsigned parts of it for a short time, where anyone with a GitHub account could probably download them. May GitHub keep these three parts for up to one day, each time a finished Alpha 2 candidate is checked: "Yes, one day" or "No, keep nothing"? | **"Yes, one day"** |
+
+- **The three parts:** the boot loader, the kernel and the first program, each without a signature. No package and no other part of the system goes with them, only the licence and notice texts that they owe.
+- **Why:** a build on Windows makes a file with other bytes than Linux and macOS do (item 517). So for Alpha 1, Windows started the file that testers get only after it was public. With the three parts from Linux, a Windows job can make that very file, compare its SHA-256 and start it before.
+- **What it covers:** the candidates of Alpha 2 alone, for one day at most each time. It is an exception to TASKS item 253, by which GitHub keeps nothing of the package. For a later alpha you are asked again.
+- **The Founder session's conditions** (items 440 and 615): only a start by hand can turn it on, and no pull request and no push. The job gets no new right and no secret. The name of what is kept says that it is unsigned and not for testers.
+- **If it isn't ready in time,** Windows starts the public file right after the release, as with Alpha 1. That check stays in any case.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a check of a finished file.
+- **Checked against:** `CLAUDE.md` 7.13 §4, §60 and §76; items 440, 517, 615 and 623. Given in the Founder session's chat and relayed by it; the coordinating session read your answer in that session's record. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS items 253 and 275; the list of items without rows in `docs/requirements/README.md`.

@@ -325,6 +325,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 649 | none | "Yes, draft it" and "Yes, publish it", the owner's answers in the Founder session on 2026-12-30 on a new text for the public Sponsors page. A decision of publication, as item 466's. |
 | 650 | none | "After Alpha 2", the owner's answer in the Founder session on 2026-12-30 to "Shall I guide you through […] now?". Signed commits (TASKS item 410) wait until Alpha 2 is published. A way of working, which no row carries. |
 | 651 | none | "Yes, both", the owner's answer in the Founder session on 2026-12-30. `AGENTS.md` is changed as shown, and its list of folders may follow the repository's top folders without a new question. A way of working, which no row carries. |
+| 652 | none | "Yes, one day", the owner's answer in the Founder session on 2026-12-31. GitHub may keep three unsigned parts of an Alpha 2 candidate for one day, so that Windows tests the exact file before it is published. A step of the release's checks, which no row carries; TASKS items 253 and 275. |
 
 ## Scope changes
 

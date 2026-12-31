@@ -124,7 +124,7 @@ Note, 2026-12-06 (TASKS item 274, review finding R274-R3-5; owner item 480). The
 
 ### P1. One program, started from one place
 
-One named place in the kernel starts one signed program, after the verdict and the last line of the checks. No other program starts after it in that boot.
+One named place in the kernel starts one signed program, after the verdict and the last line of the checks. No other program starts after it in that boot. *(2026-12-31, TASKS item 444, decided by the Founder session under owner items 440 and 615: Alpha 2's package holds this one program and no other. The small program that the package starts since TASKS item 275 stays with the project's own test kernel, which no package holds. There it goes on running to its end in each start that finds its file as it was signed.)*
 
 - **It starts only if its own check has passed (P2), and the checks "display", "first frame", "keyboard" and "sealed image".** Its own check comes after these four. When it starts, every other process has ended, the picture's too.
 - **It starts only on a screen that shows the pages,** from 640 by 400 to 1280 by 800 pixels (ADR-0024, T12).
@@ -271,4 +271,4 @@ A stop's report prints registers. They could hold typed letters, up to 32 in fou
 
 **Alternatives.** Starting the program before the verdict: then the checks would share the machine with a program, and a person's typing would hold up the result. Making the program's end part of the verdict: then a start without a window would have no verdict. Leaving the start file as it is: then a program that never came would look like a good start. Letting the Loader Service start the program and pass the loans on: then the service that reads a file anybody can sign would hold the screen and the keys.
 
-**Migration.** None for programs. The number of checks goes up by one in the alpha's kernel, and with it the count on both pages. A script that reads the start file's status gets 1 where it got 0 before: for a check that failed unexpectedly or was not measured, and for a window that closed before the result.
+**Migration.** None for programs. The number of checks goes up by one in the alpha's kernel, and with it the count on both pages. *(2026-12-31: it stays the same. TASKS item 275 has already brought the check "program from its file" into that kernel, and P2's check takes its place with TASKS item 444.)* A script that reads the start file's status gets 1 where it got 0 before: for a check that failed unexpectedly or was not measured, and for a window that closed before the result.

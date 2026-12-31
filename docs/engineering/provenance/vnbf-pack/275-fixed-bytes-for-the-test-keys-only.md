@@ -1,4 +1,4 @@
-# TASKS item 275: fixed bytes in a signature, for the test keys only
+# TASKS items 275 and 248: fixed bytes in a signature, for the test keys only
 
 - **Files:** `src/sign.rs`, `src/tests/sign.rs`, `src/tests/loader.rs`, and a comment in `Cargo.toml`.
 - **Authoring agent or contributor:** lane A, a Claude Code session (Claude Opus 5.6), 2026-12-30.
@@ -44,4 +44,6 @@ It takes nothing from the two keys, because anyone can work out their private ha
 - **The twelfth** is a signing step that asks the system for random bytes and throws them away. `the_fixed_bytes_need_nothing_of_the_system` alone caught it.
 - **One of them turns another test red each time:** the verifier that refuses one signature in sixteen, since other tests sign with changing bytes. The test that has to catch it caught it each time.
 
-**What is not shown when this is written:** the new steps in GitHub's jobs.
+**What is not shown when this is written:** the new steps in GitHub's jobs. *(2026-12-31: shown. In run 52869103496 the macOS job passed all 158 tests of the library, and the Windows job the verifier's test.)*
+
+**TASKS item 248** landed in the same commit. It changes nothing of its own in this crate, so this entry answers for both items.

@@ -20,7 +20,7 @@
 
 **What the build does on the host that it didn't do before.** It signs one file more for the package. It also signs the program for the Loader Service's planner when it builds the package's kernel, as it did for our own kernels.
 
-- **On Linux and macOS** the bytes are meant to be the same, and GitHub's jobs compare them.
+- **On Linux and macOS** the bytes are meant to be the same, and GitHub's jobs compare them. *(2026-12-31: shown for the package with the program in it. GitHub's jobs on Linux and macOS made the same file, and Windows made another, in run 52869103496.)*
 - **On Windows** nothing asks for random numbers any more to build a kernel or the package. Windows' own build differs from the others in its bytes, for the two reasons in TASKS item 294 (owner item 517), and nobody is given a package built there.
 - It reads no device for that, and it starts no other program.
 
@@ -55,9 +55,10 @@
 
 - **The host tests:** xtask's 1,592 passed, and three more run only when they are asked for.
 - **Eleven planted faults,** each caught by the test that was forecast for it: the line that "sealed image" had no image is no failure; a wrong list for the package, and one for `boot-alpha`; the lines of "sealed image" not asked for, all of them and one; a failed signature, and a refusal of the planner, that don't end the build; a build without its flag, one with the flag of the alpha's kernel, and a build that isn't on the list; and the two machines taken out of the test of the record's reasons.
+- **One planted fault more,** which this entry had left out until 2026-12-31: the program's key signs with random bytes again. It ran in a turn of its own on 2026-12-30, and `the_key_signs_with_the_same_bytes_each_time` caught it. So xtask's host tests caught twelve.
 - **`boot-alpha`:** its seven boots passed.
 - **`package-test`:** passed, with the program in the package. No start was held to less.
 - **Two packages that a start has to refuse:** one without the program's file, and one with a bit of its signature changed. Each start failed first at the line that "sealed image" had no image, and the record has the boot loader's reason: the file is absent, or its Ed25519 signature doesn't verify.
 - **Two kernels that the build has to refuse:** with our own second run built into the package's kernel, and with the three wrong files. The build ended with the words that it had found, one for the second run and all three for the files.
 
-**What is not shown when this is written:** the package's build on Windows with the program in it, and the same bytes on Linux and macOS. GitHub's jobs for the package show both.
+**What is not shown when this is written:** the package's build on Windows with the program in it, and the same bytes on Linux and macOS. GitHub's jobs for the package show both. *(2026-12-31: shown for the package with the program in it. GitHub's jobs on Linux and macOS made the same file, and Windows made another, in run 52869103496.)*

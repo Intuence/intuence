@@ -3801,6 +3801,7 @@ and later the same day, in the same chat:
   > "Keep it"
 
   That is your confirmation of the change, since your settings are yours (item 440, part 4). Whether sessions already running take the new value without a restart is not yet confirmed: the Founder session confirms it from the size of the next compaction before anyone says it works.
+- *2026-12-31:* **you said it again, for every session: "Now onwards use 1M context to everyone".** It renews this item and has no number of its own. Minutes later you went further, which is item 653. The value for Claude Opus 5.6, the model of today's sessions, had been left to choose itself, and you had set it to 1,000,000 yourself. The Founder session set the last one that was left like that, Opus 5.5's again. It also saw that a session that was already running takes the value: two went past the size at which they had been condensed before. Given in the Founder session's chat and relayed by it.
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions") and §16; items 440, 532, 540 and 542. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
@@ -4837,6 +4838,7 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Then you ran it yourself, on 2026-12-24, and typed `yes` under exactly these five.** So the four new lines are approved, and `pseudo-console` as item 626 has it. One AI session had written the program and tried it on made-up files alone, and another had read it whole.
 - **What it made:** five commits, each with one entry, each on `main` `64cf55ff`: `1eab11d8` (`made-fonts`), `4b09438b` (`text-tables`), `b7be972c` (`intuence-loader-service`), `65e07f8f` (`typing-program`) and `dedc771a` (`pseudo-console`). The coordinating session checked them by numbers alone: each changes that one file, adds 1 line, or 9 for the last, and takes none away. No session opened the file.
 - **Each lands with the change that brings its part,** directly before it, and not alone.
+- *(2026-12-31: `intuence-loader-service` is on `main` since 2026-12-30, without your commit. The check doesn't count it in the figure, so your decision holds.)* Your commit was tried that day in a copy that goes nowhere: with it, the check refuses the project. So it isn't merged, and the one for `typing-program`, which is still to come, isn't either. Both commits stay as they are, and your decision holds for both parts: neither is to be counted.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §72; items 440, 615 and 626. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
 
@@ -5119,3 +5121,113 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
 - **Checked against:** `CLAUDE.md` 7.13 §60; items 440, 591 and 608. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 410; the list of items without rows in `docs/requirements/README.md`.
+
+### `AGENTS.md` and its list of folders (item 651): your answer, 2026-12-30
+
+| # | Question | Answer |
+|---|---|---|
+| 651, answered | May AGENTS.md be changed as I showed you (two new lines in its list of folders, eight places shortened), and may that list be kept up to date from now on without asking you again: "Yes, both", "Only the change" or "No"? | **"Yes, both"** |
+
+- **The change:** the list of folders in §9 gets two lines, for `tests/` and for `docs/`, `supply-chain/` and `assets/`. Eight other places are shorter, so that the file stays under its 12 KB. It lands with revision 7.14 of the directive (TASKS item 408), whose §81 points to that list.
+- **From now on** a line of that list may follow the repository's top folders, when one is added, goes or is renamed, without a new question to you.
+- **What it doesn't cover:** any other section or rule of `AGENTS.md`, and any shortening elsewhere in it. Those still go to you.
+- **The Founder session's own limits on it** (items 440 and 615): it reads such a line before the merge, and tells you afterwards.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is text for agents.
+- **Checked against:** `CLAUDE.md` 7.13 §79 and §81; items 440, 615, 645 and 646. Given in the Founder session's chat and relayed by it; the coordinating session read your answer in that session's record. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 408, when it lands; the list of items without rows in `docs/requirements/README.md`.
+
+### Three unsigned parts of an Alpha 2 candidate at GitHub, for one day (item 652): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 652, answered | For Windows to test the exact Alpha 2 file before you publish it, GitHub would have to keep three unsigned parts of it for a short time, where anyone with a GitHub account could probably download them. May GitHub keep these three parts for up to one day, each time a finished Alpha 2 candidate is checked: "Yes, one day" or "No, keep nothing"? | **"Yes, one day"** |
+
+- **The three parts:** the boot loader, the kernel and the first program, each without a signature. No package and no other part of the system goes with them, only the licence and notice texts that they owe.
+- **Why:** a build on Windows makes a file with other bytes than Linux and macOS do (item 517). So for Alpha 1, Windows started the file that testers get only after it was public. With the three parts from Linux, a Windows job can make that very file, compare its SHA-256 and start it before.
+- **What it covers:** the candidates of Alpha 2 alone, for one day at most each time. It is an exception to TASKS item 253, by which GitHub keeps nothing of the package. For a later alpha you are asked again.
+- **The Founder session's conditions** (items 440 and 615): only a start by hand can turn it on, and no pull request and no push. The job gets no new right and no secret. The name of what is kept says that it is unsigned and not for testers.
+- **If it isn't ready in time,** Windows starts the public file right after the release, as with Alpha 1. That check stays in any case.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is a check of a finished file.
+- **Checked against:** `CLAUDE.md` 7.13 §4, §60 and §76; items 440, 517, 615 and 623. Given in the Founder session's chat and relayed by it; the coordinating session read your answer in that session's record. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS items 253 and 275; the list of items without rows in `docs/requirements/README.md`.
+
+### Always the latest Opus, with the 1M context window (item 653): your words, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 653, your text | — (your instruction) | **"everyone must always use Opus latest model with 1M context window"** |
+
+- **What it adds to item 543:** that item asked for the 1M window and for no cheaper model. This one asks for the latest Opus as well, for every session and every subagent.
+- **Today** that is Claude Opus 5.6, and every working session has it with the 1M window, by the Founder session's own look.
+- **When a newer Opus comes out,** the Founder session moves every session and checks the window of each. No other session changes its own model or your settings.
+- **A subagent** inherits its session's model and is given none of its own. No agent type that is tied to another model is used. Where a tool offers only another model, the session does the work itself.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 440, 484, 543 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### A clearer progress page, before Alpha 2 (item 654): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 654, answered | "Can we improve progress.md?", you asked. The Founder session showed you five changes. Shall I have the progress page improved like this before Alpha 2 comes out? | **"Yes, before Alpha 2"** |
+
+- **The five:** a clearer start, one bar for the four states, what people can try today with a link to the plan, a short history, and long lists that fold away.
+- **What stays:** every number is counted from the requirements matrix by itself, and only "done" counts as finished.
+- **You see the new page before it goes public.** The Founder session brings it to you.
+- **When:** after the new version of `CLAUDE.md` (TASKS item 408), and never ahead of the work that Alpha 2 waits for.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 356, 357, 374, 440, 548 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.
+
+### A better README, with Alpha 2 (item 655): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 655, answered | "Can we improve README also?", you asked. The Founder session showed you what would change. Shall I prepare a better README now and publish it together with Alpha 2? | **"Yes, with Alpha 2"** |
+
+- **What you were shown:** the moving screens at the top, "Try it" in three short steps, why the system is different with a small honest table beside Windows, macOS and Linux, the state of each alpha, the parts for developers further down, and one line to your Sponsors page.
+- **What stays:** the clear warning that it is early and not for real use, that AI tools wrote almost all of the code, and that no person has checked it line by line.
+- **You see the whole text before it goes public.**
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615, 638 and 654. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.
+
+### The new progress page, as you saw it (item 656): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 656, answered | Is the new progress page good like this? | **"Yes, it's good"** |
+
+- **What you had seen:** a preview of its top, from the first line to "How the counts have changed", with that day's numbers, and the Founder session's description of the rest. You had not seen the whole page, nor the bar as GitHub shows it.
+- **What it covers:** the page is built as its plan and its text stand. Counts that move by themselves need no new word.
+- **When you see it again:** if the bar looks bad on GitHub, or if a part of the top changes.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615 and 654. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.
+
+### The new README, as you read it (item 657): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 657, answered | Is the new README good like this? | **"Yes, it's good"** |
+
+- **What you had read:** the whole third draft in a readable form, with its open places marked, and the table beside Windows, macOS and Linux. The Founder session had told you that it wants one line more, on those three names.
+- **What it covers:** that text, published right after Alpha 2. The marked places are filled from the published file, and the line on the names is added. Any other change of a sentence, a cell or a part goes back to the Founder session.
+- **The table was checked before you read it.** The Chief Researcher's session, an AI session, held each answer about another system against its makers' own pages, and looks once more right before it is published.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615 and 655. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.
+
+### Two words in the new README (items 658 and 659): your answers, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 658, answered | Shall the README say "command line" instead of "terminal"? | **"Yes, command line"** |
+| 659, answered | Shall the table say "Not yet" instead of "No"? | **"Yes, "Not yet""** |
+
+- **How item 658 came:** you had written to the Chief Researcher's session, "Don't use word terminal, call it Console, what do you say?" The Founder session then asked you the question above.
+- **What item 658 changes:** the word in the README, on the page with the answers behind its table, and in the guide for testers of Alpha 2.
+- **What item 659 changes:** our own answer to "For everyday use" in that table. Our two other "No" stay, on older programs and on older computers.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. They are words on pages.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615, 655 and 657. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.

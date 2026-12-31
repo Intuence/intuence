@@ -5606,6 +5606,20 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Next:** the same question on GitHub's own Linux, on a branch that is never merged. The file for it goes to the Founder session before anything of it runs.
     - **Until the cause is shown:** no mend in `start.sh`, no change of the test and no longer wait. Each red of exactly this test goes to the Founder session with its line, isn't repeated without its word, and is told of in the pull request where it happens.
     - **When:** its cause, or an answer in its place, comes before QA's whole list on Alpha 2 (owner item 622).
+476. **QA's tool doesn't know how a start with 64 MiB of memory ends now (medium; lane D; CLAUDE.md §72; TASKS items 258, 424 and 425; owner item 622). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
+    - **What was seen.** On 2026-12-31 a run of one group of `alpha-qa`, on the package of TASKS items 275 and 248, had two red rows: "E5, 64 MiB", with `--headless` and in a window. Both start the machine with 64 MiB, where the start file gives it 512 MiB. The other rows of the group were as forecast.
+    - **The start was right.** Its loader wrote "cannot allocate 1806 pages for the kernel", and the start file said that the loader could not get the memory it needs, with that line. The row asks for one of three phrases, and all three are for a start that ends in the kernel.
+    - **Why it ends there now:** most likely because TASKS item 275 made the kernel's image 77,848 bytes bigger. No run was made to show it.
+    - **`package-test` had seen the same change, and nobody noticed.** It starts with 64 MiB too, and prints how that start ended. With TASKS items 247 and 430 that was "early, before the system knew what it had for its checks". With item 275 it is "another, without the system's last word on its memory". It passes there, because it takes any reason for an ending that it can't name.
+    - **What, in QA's tool:** the row judges a start by the place where its record says that it ended, as the accepted list of QA's tests has it.
+      - There are four places: before anything of ours ran, in the loader, at the kernel's first tables, and at the kernel's measuring. The record shows exactly one of them, or the row fails.
+      - Each place has words of its own. In the loader's place the record has the loader's line on memory and no line of the kernel, and the terminal has the same line and the sentence on the memory.
+      - Each size is started twice: with the memory changed without the start file's knowledge, and with the number changed in the start file itself.
+    - **Planted faults:** a terminal without the sentence, a terminal that quotes another line, a record that ends in the loader for another reason, and a record with a line of the kernel behind the loader's line on memory.
+    - **What, in `package-test`,** as a commit of its own: it names the loader's ending and asks for the loader's sentence. An ending that it can't name fails.
+    - **Which size now reaches the kernel's first tables** isn't known, and is measured. If none does, that row is "not run", and the owner is asked.
+    - **From now on** the forecast of a change that makes the kernel's image bigger names how the start with 64 MiB ends.
+    - **When:** QA's tool before QA's whole list, and `package-test` before Alpha 2's file is built.
 
 ## Waiting on the owner
 

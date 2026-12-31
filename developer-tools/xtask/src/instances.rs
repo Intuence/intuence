@@ -50,6 +50,11 @@
 //!
 //! Nothing here demangles: the pinned toolchain's `llvm-tools` has no demangler for loose
 //! strings, and `xtask` has none. Messages name a function by its mangled name.
+//!
+//! # The programs that the kernels carry
+//!
+//! [`program_panics`] reads each program's ELF in the same way, by stricter rules of its own (TASKS
+//! item 448).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -60,6 +65,8 @@ use crate::{FREESTANDING_LIBS, KERNEL_PACKAGE, KERNEL_TARGET, Loader, Result, UE
 
 #[path = "kernel_stops.rs"]
 mod kernel_stops;
+#[path = "program_panics.rs"]
+mod program_panics;
 
 /// A place whose calls the check allows, each with its reason, and how many calls it must hold
 /// in each kernel (in a loader, none).
@@ -158,13 +165,26 @@ pub(crate) fn check() -> Result {
             refused.len()
         );
     }
-    if failures.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
+    // TASKS item 448: the programs that both kernels carry, which were built with them above. One that
+    // cannot be read is a failure beside the others, so that it hides none of them.
+    let programs = program_panics::failures().unwrap_or_else(|why| vec![why]);
+    let mut refused = Vec::new();
+    if !failures.is_empty() {
+        refused.push(format!(
             "no-panic check of the libraries' code in the kernel and the loader (TASKS item 337):\n  {}",
             failures.join("\n  ")
-        ))
+        ));
+    }
+    if !programs.is_empty() {
+        refused.push(format!(
+            "no-panic check of the programs that the kernels carry (TASKS item 448):\n  {}",
+            programs.join("\n  ")
+        ));
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(refused.join("\n"))
     }
 }
 
@@ -379,6 +399,16 @@ fn map_entries(map: &Path) -> [String; 2] {
 
 /// Each no-panic library's crate name and directory, relative to the workspace, ending in `/`.
 fn libraries() -> Result<Vec<(String, String)>> {
+    let folders = folders(FREESTANDING_LIBS)?;
+    Ok(folders
+        .into_iter()
+        .map(|(package, folder)| (package.replace('-', "_"), folder))
+        .collect())
+}
+
+/// Each of `names`, a package of the workspace, and its directory, relative to the workspace and
+/// ending in `/`, in the order of `names`.
+fn folders(names: &[&str]) -> Result<Vec<(String, String)>> {
     let metadata = crate::image_inputs::workspace_metadata()?;
     let json = Json::parse(&metadata).map_err(|e| format!("cargo metadata: {e}"))?;
     let root = json
@@ -390,22 +420,17 @@ fn libraries() -> Result<Vec<(String, String)>> {
         .and_then(Json::as_array)
         .ok_or("cargo metadata: no packages")?;
     let mut out = Vec::new();
-    for &library in FREESTANDING_LIBS {
+    for &name in names {
         let manifest = packages
             .iter()
-            .find(|p| p.get("name").and_then(Json::as_str) == Some(library))
+            .find(|p| p.get("name").and_then(Json::as_str) == Some(name))
             .and_then(|p| p.get("manifest_path").and_then(Json::as_str))
-            .ok_or_else(|| format!("cargo metadata: no package {library}"))?;
+            .ok_or_else(|| format!("cargo metadata: no package {name}"))?;
         let directory = Path::new(manifest)
             .parent()
             .and_then(|d| d.strip_prefix(root).ok())
-            .ok_or_else(|| {
-                format!("cargo metadata: {library}'s manifest is outside the workspace")
-            })?;
-        out.push((
-            library.replace('-', "_"),
-            format!("{}/", directory.display()),
-        ));
+            .ok_or_else(|| format!("cargo metadata: {name}'s manifest is outside the workspace"))?;
+        out.push((name.to_string(), format!("{}/", directory.display())));
     }
     Ok(out)
 }

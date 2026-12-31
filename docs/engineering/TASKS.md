@@ -5204,6 +5204,46 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Done when** each planted fault is caught as forecast, among them: a panic in a generic function that only a program uses, one in a small plain function, one in the runtime, one in a derived `Debug`, a place in `core` that is folded into the program's own code, one of the program's own, and an ELF without names. The whole `cargo xtask check` of before has to pass with the first four, which shows the gap.
     - **Alpha 2's file waits for it.** That a finished `.program` is the ELF that was read belongs to TASKS item 444.
     - **Where the idea comes from:** the HCI Architect session saw that a library's object holds none of its generic code (TASKS item 445), and lane A found the small functions, the runtime crates and the rule turned round.
+    - **As built** (lane A, 2026-12-23 to 2026-12-25; the coordinating session, 2026-12-30): `developer-tools/xtask/src/program_panics.rs`, which `cargo xtask check` calls.
+      - **What it reads:** each program that one of the two kernels carries, and the program on the boot medium, as the linker left them and before they are packed. That is eight programs. `system.core` isn't among them: `vnbf-pack` refuses it unless it is the generated stubs alone.
+      - **It fails closed.** It also refuses a call whose place can't be read, a place in the image that no call was found for, and panic code that nothing was found to call. Without these, an image that the reading can't follow would show no place, and would pass.
+      - **What the eight programs hold:** 16 places of their own, in 19 calls, all in the five programs of the closed list, and none of anybody else's.
+
+        | Program | Places of its own | Calls |
+        |---|---|---|
+        | `first-program` | 8 | 9 |
+        | `pin-program` | 2 | 2 |
+        | `example-isolation` | 1 | 2 |
+        | `example-messages` | 2 | 3 |
+        | `typed-keys` | 3 | 3 |
+        | `first-frame`, `intuence-loader-service`, `file-program` | 0 | 0 |
+      - **Mended in the code, and not listed:** `first-frame`, one word, and `file-program`, two places. `file-program` is our own first program from a file, and the one in the tester's package since TASKS item 275. It came with TASKS item 247 while this check waited for its landing, and the check found both places at its first look: one of the program's own, and one in `core` that is there because of its code. The Loader Service came with the same item and had none.
+    - **What was shown,** on one Mac with Rust 1.100.1. Each run compares what it finds with a forecast that was written before it, but for the first look at the two programs that came later:
+
+      | Day | What it shows |
+      |---|---|
+      | 2026-12-23 to 2026-12-25 | On `main` as TASKS items 413 and 450 left it: the places in the six programs of that day are those that had been worked out by hand, one by one, and eleven controls were caught as forecast. **The gap was shown, and that it is closed:** with the controls 1, 2a, 2b and 7 planted at once, the whole `cargo xtask check` of before passes, and with this item it stops at exactly these four, each by its place |
+      | 2026-12-30 | On `main` as TASKS item 430 left it: two places in `file-program` before its mend and none after it, none in the Loader Service, and the other six as before. The controls below, twelve now, were caught as forecast, with nothing refused before the first and after the last. On top of TASKS items 248 and 275 the check found the same again, without the controls |
+
+    - **What it doesn't show.** `check` ends at the first step that refuses, so the steps behind this one weren't reached with the faults planted. That they pass on the clean tree is the whole check's own result.
+    - **The planted controls:**
+
+      | Control | What was planted | What the check says |
+      |---|---|---|
+      | 1 | A sum that can overflow, in a generic function of `intuence-rendering` that only `first-frame` calls | The place in the library is refused |
+      | 2a | The same in a small plain function of that library | The place in the library is refused |
+      | 2b | The same in a function of the runtime | The place in the runtime is refused |
+      | 3a | `first-frame`'s one word as it was | Two places are refused: one in `core`, and one of the program's own |
+      | 10 | `file-program`'s two places as they were | Two places are refused: one in `core`, and one of the program's own |
+      | 4 | Two places of its own in `typed-keys`, a program on the list. One is in a closure that a library's function calls | Both are counted as its own, and nothing is refused |
+      | 4, strict | The same, with `typed-keys` off the list | Its five places are refused |
+      | 5 | `first-frame` without its names | Refused, since nothing could be checked |
+      | 6 | Two more names on the list: `first-frame`, and one that no program has | Both names are refused |
+      | 7 | A `Debug` that the compiler derives, for a type whose field adds | The place in the library is refused |
+      | 8 | The reading made blind to the place that a call passes | 40 refusals: 16 places without a call, 19 calls without a place, and the five names on the list |
+      | 9 | The reading made blind to the image's relocations | 17 refusals: 12 functions of panic code that nothing calls, and the five names on the list |
+    - **What changes with it:** `file-program`'s bytes, so its signature and its hashes too, and with them both kernels, which know it by its content, and the tester's package. The new hashes stand in the pull request.
+    - **It reads the file from which a `.program` is made,** and not the `.program` itself: that belongs to TASKS item 444. A program that is neither in a kernel nor on the boot medium isn't read. It says where a program of the closed list can panic, and not whether it ever does. No person has reviewed it.
 449. **The gate on `unsafe` notices a crate that nobody listed (medium; CLAUDE.md §13 and §14; ADR-0011 N6, N12 and N13; decision item 111). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); lane B or C2, plan first, after Alpha 2's urgent work.**
     - **Why:** the gate reads the crates that stand in its lists. For the kernel another list is held against what the kernel really links, so a new crate there is noticed. For the loader and for the programs nothing asks. A new crate with `unsafe` in it, linked by a program and forgotten in the lists, would leave every gate green.
     - **What stands today,** counted by a script on 2026-12-23: 30 crates end up in the kernel, the loader or a program, and 27 of them are in the lists. The other three are the loader itself, `boot/uefi`, whose `unsafe` is known and has been read, in 5 of its files, and VNBF's two crates `format` and `verify`, which forbid it and hold none. **No crate was forgotten.** What is missing is the gate that would notice the next one.

@@ -144,7 +144,7 @@ fn draw(display: Handle, own: Handle, launcher: Handle) -> Result<(), u64> {
     // The screen.
     let mut shown = Screen::map(own, display, screen.length).map_err(failed)?;
     let began = clock()?;
-    for (line, y) in frame.chunks_exact(width).zip(0..) {
+    for (line, y) in frame.chunks_exact(width).zip(0..lines) {
         shown.write(y * screen.line, line, screen.swapped);
     }
     shown.fence();

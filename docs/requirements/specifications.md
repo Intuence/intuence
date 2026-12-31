@@ -44,12 +44,12 @@ It cannot judge whether a requirement truly rests on a specification, or whether
 | SP-11 | Intel Virtualization Technology for Directed I/O (VT-d) | 5.20 | vendor | ADR-0007 | - | S32-06, S32-07, S32-09, S32-13, S35-11, A07-* | framekernel, intuence-frame |
 | SP-12 | AMD I/O Virtualization Technology (IOMMU), document 48882 | 3.11 | vendor | ADR-0007 | - | S32-06, S32-08, S32-09, S32-13, S35-11, A07-* | framekernel, intuence-frame |
 | SP-13 | USB4 | v2.0, November 2025 edition | standard | CLAUDE.md §17, §35 | S17-10 | S35-02, S35-03, S35-04, S35-05, S35-06, S35-07, S35-08, S35-09, S35-10, S35-11, S56-12 | - |
-| SP-14 | USB Type-C and USB Power Delivery | Power Delivery 3.3 version 1.0; Type-C: the relevant revisions | standard | CLAUDE.md §17, §35 | S17-11 | S35-01, S35-10, S67-11 | - |
+| SP-14 | USB Type-C and USB Power Delivery | 3.3 version 1.0; Type-C: the relevant revisions | standard | CLAUDE.md §17, §35 | S17-11 | S35-01, S35-10, S67-11 | - |
 | SP-15 | Thunderbolt | 4 and 5 (not public; Intel licence required) | vendor | CLAUDE.md §17, §35 | S17-12 | S35-12, S35-13, S35-14 | - |
 | SP-16 | Universal Serial Bus 2.0 and 3.2, and the xHCI host controller interface | not pinned yet | standard | CLAUDE.md §34 | - | S34-01, S34-02, S34-03, S34-04, S34-05, S34-06, S34-07, S34-08, S34-09, S34-15, S34-16 | - |
 | SP-17 | USB device classes: HID, Mass Storage, Audio, communications and video | not pinned yet | standard | CLAUDE.md §34, §55, §56 | - | S34-10, S34-11, S34-12, S34-13, S34-14, S55-07, S56-01, S56-02, S56-03, S56-04, S56-05, S56-06, S56-07, S56-08 | - |
 | SP-18 | Vulkan | 1.4 | standard | CLAUDE.md §17 | S17-13 | - | - |
-| SP-19 | DisplayPort and HDMI | HDMI 2.1; DisplayPort not pinned yet | standard | CLAUDE.md §36; ADR-0015 D7 | - | S35-06, S36-02, S36-03, S36-14, S56-11 | - |
+| SP-19 | DisplayPort and HDMI | 2.1; DisplayPort not pinned yet | standard | CLAUDE.md §36; ADR-0015 D7 | - | S35-06, S36-02, S36-03, S36-14, S56-11 | - |
 | SP-20 | Intel High Definition Audio | not pinned yet | vendor | CLAUDE.md §55 | - | S55-08 | - |
 | SP-21 | Unicode | 18.0 | standard | CLAUDE.md §17, §51 | S17-14 | S51-01, S51-02, S51-03, S51-04, S51-05, S51-06, S51-07, S51-08, S51-13, S51-17, S51-18 | intuence-typography, text-tables |
 | SP-22 | OpenType font format | 1.9.1, with its errata page | standard | CLAUDE.md §51; ADR-0024 | - | S51-09, S51-10, S51-11, S51-12 | intuence-font |

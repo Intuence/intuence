@@ -124,7 +124,7 @@ Note, 2026-12-06 (TASKS item 274, review finding R274-R3-5; owner item 480). The
 
 ### P1. One program, started from one place
 
-One named place in the kernel starts one signed program, after the verdict and the last line of the checks. No other program starts after it in that boot.
+One named place in the kernel starts one signed program, after the verdict and the last line of the checks. No other program starts after it in that boot. *(2026-12-31, TASKS item 444, decided by the Founder session under owner items 440 and 615: Alpha 2's package holds this one program and no other. The small program that the package starts since TASKS item 275 stays with the project's own test kernel, which no package holds. There it goes on running to its end in each start that finds its file as it was signed.)*
 
 - **It starts only if its own check has passed (P2), and the checks "display", "first frame", "keyboard" and "sealed image".** Its own check comes after these four. When it starts, every other process has ended, the picture's too.
 - **It starts only on a screen that shows the pages,** from 640 by 400 to 1280 by 800 pixels (ADR-0024, T12).

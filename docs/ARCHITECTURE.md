@@ -39,7 +39,7 @@ A thick arrow crosses a trust boundary. The threat models that cover them: [syst
 ## Files and trust
 
 - **One container for every native file.** Executables (`.program`), shared libraries (`.shlib`), applications (`.sealedapp`), installers (`.installer`), drivers (`.drvpkg`), the kernel image, the release manifest and debug symbols are all profiles of the native binary format, VNBF ([ADR-0001](adr/ADR-0001-vnbf.md), [the specification](spec/VNBF.md)).
-- **Two signatures on everything trusted.** Each signed file carries an Ed25519 and an ML-DSA signature, and both must verify. Root, kernel and release keys are the stronger ML-DSA-87 ([ADR-0001](adr/ADR-0001-vnbf.md)). The verification code is in [`security/crypto/`](../security/crypto) and [`runtime/vnbf/`](../runtime/vnbf).
+- **Two signatures on everything trusted.** Each signed file carries an Ed25519 and an ML-DSA signature, and both must verify. Root, kernel, boot-program and release keys are the stronger ML-DSA-87 ([ADR-0001](adr/ADR-0001-vnbf.md)). The verification code is in [`security/crypto/`](../security/crypto) and [`runtime/vnbf/`](../runtime/vnbf).
 - **No code runs at install time.** Installation is declarative.
 
 ## The rules around the code

@@ -12,6 +12,10 @@
 //! stands for, so the gate holds the matrix to its sources in both directions: a statement with
 //! no row fails, and so does a row whose statement is gone.
 //!
+//! **The roles** stand in a file of their own since revision 7.14, `docs/engineering/ROLES.md`,
+//! which §1 names as a part of the directive. The gate reads each, and each paragraph before them, as
+//! a statement of §1 ([`with_roles`]; TASKS item 408).
+//!
 //! **What it refuses:**
 //!
 //! - a file of the matrix that does not parse, a row with no owner or an owner that is not one
@@ -27,6 +31,10 @@
 //!   ([`RECORD_KEYS`]);
 //! - a heading, a code block or a table's header of the directive that is not as its PART's
 //!   recorded digest ([`unquoted`]): with the rows' quotes, every line of the directive is held;
+//! - a role in §1 itself, a roles' file that §1 doesn't name, roles that aren't numbered from 1
+//!   without a gap, a line of that file that is no role, no paragraph before the roles and no
+//!   heading, headings and roles' numbers and names that aren't as their own digest has them, and a
+//!   name or a count of the roles in §1 that is not the file's;
 //! - a row that is `done` or `info` without its ID in the README's lists, so the figure cannot
 //!   move by one cell alone;
 //! - a matrix checked against another revision of the directive than the one in the tree;
@@ -39,7 +47,7 @@
 //! and a decision of an ADR whose body changes under an unchanged title.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::path::PathBuf;
 
@@ -49,6 +57,8 @@ use crate::{Result, repo_root};
 const MATRIX: &str = "docs/requirements";
 /// The directive, whose statements are rows.
 const DIRECTIVE: &str = "CLAUDE.md";
+/// The directive's other file: the roles, which §1 names as a part of it.
+const ROLES: &str = "docs/engineering/ROLES.md";
 /// The ADRs, whose decisions are rows once the ADR is accepted.
 const ADRS: &str = "docs/adr";
 /// The decision sheet, whose answered items the rows name.
@@ -86,6 +96,8 @@ const UNROWED: [&str; 3] = ["Item", "Rows", "Why"];
 /// The header of the README's table of what the rows do not quote: each PART's headings, code
 /// blocks and table headers, as one digest.
 const UNQUOTED: [&str; 2] = ["Part", "Headings and code blocks"];
+/// The first cell of that table's row for the roles' file: its headings.
+const ROLES_KEY: &str = "roles";
 /// The header of the README's lists of the rows that move the figure: `done` and `info`.
 const LISTS: [&str; 2] = ["List", "Rows"];
 /// The first cell of the README's row that says which revision of the directive the matrix
@@ -242,19 +254,44 @@ impl Section {
     }
 }
 
+/// Where a statement or a decision stands in its source, which gives the rows their order. A
+/// line of the roles' file stands behind the line of §1 that names the file, in the file's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    /// The line it starts on, from 1. For a line of the roles' file: the line of §1 that names it.
+    line: usize,
+    /// For a line of the roles' file: its number there, from 1.
+    role: Option<usize>,
+}
+
+impl Place {
+    /// A line of the directive or of an ADR.
+    fn at(line: usize) -> Self {
+        Self { line, role: None }
+    }
+}
+
+impl fmt::Display for Place {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.role {
+            Some(role) => write!(f, "line {role} of {ROLES}"),
+            None => write!(f, "line {}", self.line),
+        }
+    }
+}
+
 /// One statement of the directive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Statement {
     section: Section,
     /// Which PART it is in: 0 for the header, and one past the last PART for the final rules.
     part: u8,
-    /// The line it starts on, from 1.
-    line: usize,
+    place: Place,
     /// Its text, with the lead-in it stands under joined in front.
     text: String,
 }
 
-/// What the gate reads from CLAUDE.md.
+/// What the gate reads from CLAUDE.md and, with [`with_roles`], from the roles' file.
 #[derive(Debug, Default)]
 struct Directive {
     /// The revision its header gives.
@@ -262,6 +299,9 @@ struct Directive {
     statements: Vec<Statement>,
     /// The numbers of §1's roles: what a row's owner may be.
     roles: BTreeSet<u8>,
+    /// The SHA-256 of what no row holds of the roles' file: its headings, and each role's number
+    /// with its name.
+    beside_roles: String,
     /// Lines the statement rule does not define. Each fails the gate.
     problems: Vec<String>,
     /// For each PART, the SHA-256 of the lines no row quotes: see [`unquoted`].
@@ -276,6 +316,13 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
         out
     })
+}
+
+/// Whether `line` is a heading: one to six `#`, and then a space or nothing. Markdown shows any other
+/// line that begins with a `#` as text, so it is a statement like the lines around it.
+fn is_heading(line: &str) -> bool {
+    let text = line.trim_start_matches('#');
+    (1..=6).contains(&(line.len() - text.len())) && (text.is_empty() || text.starts_with(' '))
 }
 
 /// What no row of the matrix quotes, as one digest for each PART of the directive (0 for the
@@ -296,7 +343,7 @@ fn unquoted(text: &str) -> BTreeMap<u8, String> {
         let kept = if fence || fenced {
             in_table = false;
             true
-        } else if line.starts_with('#') || line == "---" {
+        } else if is_heading(line) || line == "---" {
             in_table = false;
             if line.starts_with("# PART ") || line.starts_with("# FINAL MANDATORY") {
                 part += 1;
@@ -410,7 +457,7 @@ fn directive(text: &str) -> Directive {
             open = false;
             continue;
         }
-        if line.starts_with('#') || line == "---" {
+        if is_heading(line) || line == "---" {
             open = false;
             if line.starts_with("# PART ") {
                 part += 1;
@@ -508,18 +555,10 @@ fn directive(text: &str) -> Directive {
             {
                 out.revision = rest.split(',').next().map(|r| r.trim().to_string());
             }
-            if *section == Section::Numbered(1) && numbered(&text) {
-                let digits = text.bytes().take_while(u8::is_ascii_digit).count();
-                if text[digits + 2..].starts_with("**")
-                    && let Ok(role) = text[..digits].parse()
-                {
-                    out.roles.insert(role);
-                }
-            }
             out.statements.push(Statement {
                 section: *section,
                 part: *part,
-                line,
+                place: Place::at(line),
                 text,
             });
         };
@@ -537,6 +576,12 @@ fn directive(text: &str) -> Directive {
             }
             Block::Item(item) => {
                 carried = None;
+                // Asked of the item itself: with a lead-in in front, its number is no longer first.
+                if *section == Section::Numbered(1) && role_number(item).is_some() {
+                    out.problems.push(format!(
+                        "line {line}: a role stands in §1 itself, and the roles are in {ROLES}"
+                    ));
+                }
                 let text = match &lead {
                     Some(lead) => format!("{lead} {item}"),
                     None => item.clone(),
@@ -568,6 +613,157 @@ fn directive(text: &str) -> Directive {
         }
     }
     out
+}
+
+/// The number of a role, if `line` is one: `N. **Name.** What it does.`
+fn role_number(line: &str) -> Option<u8> {
+    if !numbered(line) {
+        return None;
+    }
+    let (digits, rest) = line.split_once(". ")?;
+    rest.starts_with("**")
+        .then(|| digits.parse().ok())
+        .flatten()
+}
+
+/// The name of the role that `line` is: `Name` in `N. **Name.** What it does.`
+fn role_name(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once(". **")?;
+    let (name, _) = rest.split_once(".**")?;
+    (!name.is_empty() && !name.contains('*')).then_some(name)
+}
+
+/// How many roles `text` says there are: `N` in "The N specialist roles".
+fn roles_said(text: &str) -> Option<usize> {
+    let (before, _) = text.split_once(" specialist roles")?;
+    let (_, count) = before.rsplit_once("The ")?;
+    count.parse().ok()
+}
+
+/// Each place in `text` that has a number alone in brackets, as "the First Architect (1)" has: what
+/// stands before the brackets, and the number.
+fn numbers_in_brackets(text: &str) -> Vec<(&str, &str)> {
+    text.match_indices(" (")
+        .filter_map(|(at, open)| {
+            let (number, _) = text[at + open.len()..].split_once(')')?;
+            let digits = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+            digits.then_some((&text[..at], number))
+        })
+        .collect()
+}
+
+/// Adds the lines of `text`, the roles' file, to `directive` as statements of §1, and gives what is
+/// wrong with them.
+///
+/// The file has its headings and its paragraphs, and then the roles. Each role is one line, and its
+/// number is the next after the one before it, from 1. Each line of a paragraph is a statement too,
+/// and begins with a letter. The headings go into one digest, as the directive's do ([`unquoted`]).
+/// No other line may stand there, and none behind the first role that is no role. So every line of
+/// the file is held. Only where a heading stands among the paragraphs is not.
+///
+/// A row names its owner by the role's number alone. So each role's number and name go into that
+/// digest too: a role taken out or put in between, with the others numbered again, and two roles
+/// that change places would each give rows another owner. The number that §1 gives a role is held to
+/// that role's name as well, and the count that §1 and the file's title give to the roles that are
+/// there.
+fn with_roles(directive: &mut Directive, text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let named = directive.statements.iter().find(|statement| {
+        statement.section == Section::Numbered(1) && statement.text.contains(&format!("`{ROLES}`"))
+    });
+    let Some(named) = named.cloned() else {
+        problems.push(format!(
+            "{DIRECTIVE}: §1 does not name `{ROLES}`, so the roles there are no part of the directive"
+        ));
+        return problems;
+    };
+    let mut names: BTreeMap<u8, &str> = BTreeMap::new();
+    let mut headings = Vec::new();
+    let mut due = 1;
+    for (index, raw) in text.lines().enumerate() {
+        let at = format!("{ROLES}:{}", index + 1);
+        let line = raw.trim_end();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(role) = role_number(line) {
+            if usize::from(role) != due {
+                problems.push(format!(
+                    "{at}: role {role} stands where role {due} is due: the numbers run from 1 without a gap"
+                ));
+            }
+            due = usize::from(role) + 1;
+            let name = role_name(line);
+            if name.is_none() {
+                problems.push(format!(
+                    "{at}: role {role} does not begin with its name, `**Name.**`"
+                ));
+            }
+            names.insert(role, name.unwrap_or_default());
+        } else if !names.is_empty() {
+            problems.push(format!(
+                "{at}: a line that is no role stands behind the first role: the headings and the paragraphs come before it"
+            ));
+            continue;
+        } else if is_heading(line) {
+            headings.push(line);
+            continue;
+        } else if !line.starts_with(|first: char| first.is_ascii_alphabetic()) {
+            problems.push(format!(
+                "{at}: a line that is no role, no heading and no plain paragraph, which begins with a letter"
+            ));
+            continue;
+        }
+        directive.statements.push(Statement {
+            section: named.section,
+            part: named.part,
+            place: Place {
+                line: named.place.line,
+                role: Some(index + 1),
+            },
+            text: line.to_string(),
+        });
+    }
+    directive.roles = names.keys().copied().collect();
+    let mut beside: Vec<String> = headings.iter().map(ToString::to_string).collect();
+    beside.extend(names.iter().map(|(role, name)| format!("{role}. {name}")));
+    directive.beside_roles = hex(&intuence_crypto::Sha256::digest(
+        beside.join("\n").as_bytes(),
+    ));
+
+    let title = headings.first().copied().unwrap_or_default();
+    for (at, said) in [
+        (
+            format!("{DIRECTIVE}:{}", named.place.line),
+            roles_said(&named.text),
+        ),
+        (format!("{ROLES}: its title"), roles_said(title)),
+    ] {
+        if said != Some(names.len()) {
+            problems.push(format!(
+                "{at}: it has to say \"The {} specialist roles\", as many as {ROLES} has, and it says {}",
+                names.len(),
+                said.map_or("no number".to_string(), |said| said.to_string())
+            ));
+        }
+    }
+    for statement in &directive.statements {
+        if statement.section != Section::Numbered(1) || statement.place.role.is_some() {
+            continue;
+        }
+        for (before, number) in numbers_in_brackets(&statement.text) {
+            let name = number.parse().ok().and_then(|role: u8| names.get(&role));
+            let right = name.is_some_and(|name| before.ends_with(&format!("the {name}")));
+            if !right {
+                problems.push(format!(
+                    "{DIRECTIVE}:{}: the number ({number}) stands behind another name than the role's in {ROLES}, which is {}",
+                    statement.place.line,
+                    name.map_or("not there".to_string(), |name| format!("\"the {name}\""))
+                ));
+            }
+        }
+    }
+    problems
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -890,6 +1086,8 @@ struct Readme {
     unrowed: Vec<Unrowed>,
     /// For each PART of the directive, the digest the README records of what no row quotes.
     unquoted: Option<BTreeMap<u8, String>>,
+    /// And the one it records of the roles' file.
+    beside_roles: Option<String>,
     /// The IDs the README lists as `done`, and as `info`.
     done: Option<BTreeSet<String>>,
     information: Option<BTreeSet<String>>,
@@ -945,6 +1143,16 @@ fn readme(text: &str) -> Readme {
         } else if is_header(&table.header, &UNQUOTED) {
             let recorded = out.unquoted.get_or_insert_with(BTreeMap::new);
             for (line, cells) in &table.rows {
+                if let [key, digest] = cells.as_slice()
+                    && key == ROLES_KEY
+                {
+                    if out.beside_roles.replace(digest.clone()).is_some() {
+                        out.problems.push(format!(
+                            "README.md:{line}: the roles' file is recorded twice"
+                        ));
+                    }
+                    continue;
+                }
                 let part = cells.first().and_then(|part| part.parse::<u8>().ok());
                 match (part, cells.get(1)) {
                     (Some(part), Some(digest)) if cells.len() == 2 => {
@@ -954,7 +1162,7 @@ fn readme(text: &str) -> Readme {
                         }
                     }
                     _ => out.problems.push(format!(
-                        "README.md:{line}: a row of what the rows do not quote is a PART's number and a digest"
+                        "README.md:{line}: a row of what the rows do not quote is a PART's number, or `{ROLES_KEY}`, and a digest"
                     )),
                 }
             }
@@ -1404,6 +1612,8 @@ impl Tree for Disk {
 #[derive(Debug)]
 struct Sources<'a> {
     directive: &'a str,
+    /// The roles' file, which the directive's §1 names.
+    roles: &'a str,
     /// Each ADR's file name and text.
     adrs: &'a [(String, String)],
     sheet: &'a str,
@@ -1423,6 +1633,9 @@ struct Figure {
     /// Rows that ask for nothing, and rows taken out of scope: neither is counted.
     information: usize,
     removed: usize,
+    /// How many of the removed rows outlive their statement or decision: their source no longer
+    /// makes it.
+    outlived: usize,
     /// The rows coverage is measured over.
     counted: usize,
     /// How many of those are standing rules, and how many of the rules are done.
@@ -1534,7 +1747,7 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
     let mut figure = Figure::default();
 
     // The sources.
-    let directive = directive(sources.directive);
+    let mut directive = directive(sources.directive);
     problems.extend(
         directive
             .problems
@@ -1544,9 +1757,10 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
     if directive.statements.is_empty() {
         problems.push(format!("{DIRECTIVE}: no statement was read"));
     }
+    problems.extend(with_roles(&mut directive, sources.roles));
     if directive.roles.is_empty() {
         problems.push(format!(
-            "{DIRECTIVE}: no role was read from §1, so no row's owner can be checked"
+            "{ROLES}: no role was read, so no row's owner can be checked"
         ));
     }
     let mut decisions: BTreeMap<(u16, &str), &Decision> = BTreeMap::new();
@@ -1806,7 +2020,7 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
     let mut stale = Vec::new();
     let mut misplaced = Vec::new();
     // The place in its source of the row before, in the same file.
-    let mut before: Option<(&str, usize)> = None;
+    let mut before: Option<(&str, Place)> = None;
     for row in &rows {
         let at = format!("{MATRIX}/{}:{}: row {}", row.file, row.line, row.id);
         let removed = row.state == Some(State::Removed);
@@ -1822,7 +2036,7 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
             match decisions.get(&(number, suffix)) {
                 Some(decision) if decision.title == row.requirement => {
                     claimed.insert((number, decision.id.as_str()));
-                    Some(decision.line)
+                    Some(Place::at(decision.line))
                 }
                 Some(decision) => {
                     stale.push(format!(
@@ -1833,7 +2047,10 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
                     claimed.insert((number, decision.id.as_str()));
                     None
                 }
-                None if removed => None,
+                None if removed => {
+                    figure.outlived += 1;
+                    None
+                }
                 None if unaccepted.contains(&number) => {
                     stale.push(format!(
                         "{at} is a row for ADR-{number:04}, which is not accepted"
@@ -1858,8 +2075,11 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
                 .get_mut(&(prefix.to_string(), row.requirement.as_str()))
                 .and_then(Vec::pop)
             {
-                Some(index) => Some(directive.statements[index].line),
-                None if removed => None,
+                Some(index) => Some(directive.statements[index].place),
+                None if removed => {
+                    figure.outlived += 1;
+                    None
+                }
                 None => {
                     stale.push(format!(
                         "{at} quotes a statement that {DIRECTIVE} does not make there, or that another row already quotes"
@@ -1876,7 +2096,7 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
                 && place < last
             {
                 misplaced.push(format!(
-                    "{at} is out of its source's order: it quotes line {place}, and the row before it line {last}"
+                    "{at} is out of its source's order: it quotes {place}, and the row before it {last}"
                 ));
             }
             before = Some((row.file.as_str(), place));
@@ -1901,9 +2121,12 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
         let prefix = statement.section.prefix();
         let next = highest.entry(prefix.clone()).or_default();
         *next += 1;
+        let (file, line) = match statement.place.role {
+            Some(line) => (ROLES, line),
+            None => (DIRECTIVE, statement.place.line),
+        };
         unrowed.push(format!(
-            "{DIRECTIVE}:{}: a statement of {} has no row. Its row starts: | {prefix}-{next:02} | {} |",
-            statement.line,
+            "{file}:{line}: a statement of {} has no row. Its row starts: | {prefix}-{next:02} | {} |",
             statement.section.named(),
             escaped(&statement.text)
         ));
@@ -1974,6 +2197,13 @@ fn problems(sources: &Sources<'_>, tree: &dyn Tree) -> (Vec<String>, Figure) {
         {
             problems.push(format!(
                 "{MATRIX}/README.md records a digest for PART {part:02}, which {DIRECTIVE} does not have"
+            ));
+        }
+        let now = directive.beside_roles.as_str();
+        if readme.beside_roles.as_deref() != Some(now) {
+            problems.push(format!(
+                "{ROLES}: its headings, or its roles' numbers and names, are not as {MATRIX}/README.md records them (they give SHA-256 {now}, and the README has {}). Read the change, and each row whose owner is a number that has another role now. Then record the new digest in the row `{ROLES_KEY}`",
+                readme.beside_roles.as_deref().unwrap_or("none")
             ));
         }
     }
@@ -2070,8 +2300,13 @@ fn report(figure: &Figure) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "xtask: requirements gate: {} rows hold the {} statements of CLAUDE.md {} and the {} decisions of {} accepted ADRs, one each; every implementation and piece of evidence they name is in the tree",
-        figure.rows, figure.statements, figure.revision, figure.decisions, figure.adrs
+        "xtask: requirements gate: {} rows: one for each of the {} statements of CLAUDE.md {} and its roles' file, one for each of the {} decisions of {} accepted ADRs, and {} that were removed with their statement; every implementation and piece of evidence they name is in the tree",
+        figure.rows,
+        figure.statements,
+        figure.revision,
+        figure.decisions,
+        figure.adrs,
+        figure.outlived
     );
     let _ = writeln!(
         out,
@@ -2119,6 +2354,7 @@ fn report(figure: &Figure) -> String {
 #[derive(Debug)]
 pub(crate) struct Read {
     pub(crate) directive: String,
+    roles: String,
     /// Each ADR's file name and text.
     pub(crate) adrs: Vec<(String, String)>,
     sheet: String,
@@ -2153,6 +2389,7 @@ pub(crate) fn read() -> Result<Read> {
         };
     Ok(Read {
         directive: text(root.join(DIRECTIVE))?,
+        roles: text(root.join(ROLES))?,
         adrs: markdown(ADRS, &|name| name.starts_with("ADR-"))?,
         sheet: text(root.join(SHEET))?,
         readme: text(root.join(MATRIX).join("README.md"))?,
@@ -2172,6 +2409,7 @@ pub(crate) fn tree_counts() -> (usize, usize, usize, usize, usize, [usize; 4], u
     let read = read().expect("the matrix and its sources");
     let sources = Sources {
         directive: &read.directive,
+        roles: &read.roles,
         adrs: &read.adrs,
         sheet: &read.sheet,
         readme: &read.readme,
@@ -2194,6 +2432,7 @@ pub(crate) fn gate() -> Result {
     let read = read()?;
     let sources = Sources {
         directive: &read.directive,
+        roles: &read.roles,
         adrs: &read.adrs,
         sheet: &read.sheet,
         readme: &read.readme,
@@ -2231,10 +2470,10 @@ mod tests {
 
 ## 1. Your mission
 
-Exercise the following roles.
+The 2 specialist roles are in `docs/engineering/ROLES.md`, which the Second Architect (2) keeps.
 
-1. **First Architect.** Own the first things.
-2. **Second Architect.** Own the second things.
+Every role keeps
+the same rules.
 
 ## 2. Priorities
 
@@ -2270,6 +2509,16 @@ Do not stop.
 1. The kernel must boot.
 
 **BEGIN.**
+";
+
+    /// Its roles' file: a heading, a paragraph and two roles.
+    const ROLES_TEXT: &str = "\
+# The 2 specialist roles
+
+They stood in the directive before.
+
+1. **First Architect.** Own the first things.
+2. **Second Architect.** Own the second things.
 ";
 
     const ADR_TEXT: &str = "\
@@ -2327,7 +2576,7 @@ Its text.
 | List | Rows |
 |---|---|
 | done | S3-03 |
-| info | H-01, H-02, S1-01 |
+| info | H-01, H-02, S1-01, S1-04, S1-05 |
 | info | P2-01, F-02 |
 ";
 
@@ -2348,9 +2597,11 @@ Its text.
         (
             "directive-01-authority.md",
             "\
-| S1-01 | Exercise the following roles. | info | - | 1 | - | - | - | - | - | none | - | - |
+| S1-01 | The 2 specialist roles are in `docs/engineering/ROLES.md`, which the Second Architect (2) keeps. | info | - | 1 | - | - | - | - | - | none | - | - |
+| S1-05 | They stood in the directive before. | info | - | 1 | - | - | - | - | - | none | - | - |
 | S1-02 | 1. **First Architect.** Own the first things. | build | eng/host | 1 | not-started | - | - | - | - | none | - | - |
 | S1-03 | 2. **Second Architect.** Own the second things. | build | eng/host | 2 | not-started | - | - | - | - | none | - | - |
+| S1-04 | Every role keeps the same rules. | info | - | 1 | - | - | - | - | - | none | - | - |
 | S2-01 | **P0 — Correctness** Memory safety. | rule | both/hw | 1 | not-started | - | - | - | - | none | - | - |
 ",
         ),
@@ -2398,6 +2649,7 @@ Its text.
     /// A matrix, its sources and its tree.
     struct Case {
         directive: String,
+        roles: String,
         adrs: Vec<(String, String)>,
         sheet: String,
         readme: String,
@@ -2414,6 +2666,10 @@ Its text.
         for (part, digest) in unquoted(directive) {
             table.push_str(&format!("| {part:02} | {digest} |\n"));
         }
+        // The roles' file is recorded as it is here, whatever a case holds.
+        let mut read = super::directive(DIRECTIVE_TEXT);
+        assert_eq!(with_roles(&mut read, ROLES_TEXT), Vec::<String>::new());
+        table.push_str(&format!("| {ROLES_KEY} | {} |\n", read.beside_roles));
         table
     }
 
@@ -2432,6 +2688,7 @@ Its text.
             ];
             Self {
                 directive: DIRECTIVE_TEXT.to_string(),
+                roles: ROLES_TEXT.to_string(),
                 adrs: vec![("ADR-0001-a-thing.md".to_string(), ADR_TEXT.to_string())],
                 sheet: SHEET_TEXT.to_string(),
                 readme: README_TEXT.to_string(),
@@ -2456,6 +2713,7 @@ Its text.
             let readme = format!("{}{recorded}", self.readme);
             let sources = Sources {
                 directive: &self.directive,
+                roles: &self.roles,
                 adrs: &self.adrs,
                 sheet: &self.sheet,
                 readme: &readme,
@@ -2513,12 +2771,13 @@ Its text.
             figure,
             Figure {
                 revision: "9.1".to_string(),
-                rows: 18,
-                statements: 15,
+                rows: 20,
+                statements: 17,
                 decisions: 3,
                 adrs: 1,
-                information: 5,
+                information: 7,
                 removed: 1,
+                outlived: 0,
                 counted: 12,
                 rules: 2,
                 rules_done: 1,
@@ -2559,7 +2818,7 @@ Its text.
         let read = directive(DIRECTIVE_TEXT);
         assert_eq!(read.problems, Vec::<String>::new());
         assert_eq!(read.revision.as_deref(), Some("9.1"));
-        assert_eq!(read.roles, BTreeSet::from([1, 2]));
+        assert_eq!(read.roles, BTreeSet::new(), "the roles are in another file");
         let statements: Vec<(String, u8, &str)> = read
             .statements
             .iter()
@@ -2573,9 +2832,12 @@ Its text.
                 "**Revision:** 9.1, 2026-01-01. Revision 9.0 said less.",
             ),
             ("H", 0, "`.program`: Program"),
-            ("S1", 1, "Exercise the following roles."),
-            ("S1", 1, "1. **First Architect.** Own the first things."),
-            ("S1", 1, "2. **Second Architect.** Own the second things."),
+            (
+                "S1",
+                1,
+                "The 2 specialist roles are in `docs/engineering/ROLES.md`, which the Second Architect (2) keeps.",
+            ),
+            ("S1", 1, "Every role keeps the same rules."),
             ("S2", 1, "**P0 — Correctness** Memory safety."),
             ("P2", 2, "The formats are profiles."),
             ("S3", 2, "Implement: A loader."),
@@ -2592,9 +2854,380 @@ Its text.
             .collect();
         assert_eq!(statements, expected);
         assert_eq!(
-            read.statements[8].line, 35,
+            read.statements[7].place,
+            Place::at(35),
             "a statement is placed at its own line"
         );
+    }
+
+    #[test]
+    fn the_roles_are_statements_where_the_directive_names_their_file() {
+        let mut read = directive(DIRECTIVE_TEXT);
+        let without = read.statements.len();
+        assert_eq!(with_roles(&mut read, ROLES_TEXT), Vec::<String>::new());
+        assert_eq!(read.roles, BTreeSet::from([1, 2]));
+        let roles: Vec<(String, u8, Place, &str)> = read.statements[without..]
+            .iter()
+            .map(|s| (s.section.prefix(), s.part, s.place, s.text.as_str()))
+            .collect();
+        let place = |role| Place {
+            line: 16,
+            role: Some(role),
+        };
+        assert_eq!(
+            roles,
+            [
+                (
+                    "S1".to_string(),
+                    1,
+                    place(3),
+                    "They stood in the directive before."
+                ),
+                (
+                    "S1".to_string(),
+                    1,
+                    place(5),
+                    "1. **First Architect.** Own the first things."
+                ),
+                (
+                    "S1".to_string(),
+                    1,
+                    place(6),
+                    "2. **Second Architect.** Own the second things."
+                ),
+            ]
+        );
+        // Behind the line that names the file, and before the statement after it.
+        assert!(Place::at(16) < place(3) && place(6) < Place::at(18));
+        assert_eq!(read.statements[4].place, Place::at(18));
+        assert_eq!(place(6).to_string(), "line 6 of docs/engineering/ROLES.md");
+        for (line, number) in [
+            ("67. **A Lead.** Own it.", Some(67)),
+            ("1. Inspect the repository.", None),
+            ("**A Lead.** Own it.", None),
+            ("256. **A Lead.** Own it.", None),
+            ("1.**A Lead.** Own it.", None),
+        ] {
+            assert_eq!(role_number(line), number, "{line}");
+        }
+        for (line, name) in [
+            ("67. **A Lead.** Own it.", Some("A Lead")),
+            ("67. **A Lead** Own it.", None),
+            ("67. **A Lead** Own **it.**", None),
+            ("67. **.** Own it.", None),
+        ] {
+            assert_eq!(role_name(line), name, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_change_to_the_roles_file_is_refused() {
+        let with = |from: &str, to: &str| {
+            let mut case = Case::sound();
+            case.roles = once(ROLES_TEXT, from, to);
+            case
+        };
+        // A role's word: its row is stale, and what the file says now has none.
+        let reworded = with("Own the second things.", "Own the third things.");
+        let (found, _) = reworded.judged();
+        assert_eq!(found.len(), 2, "{found:#?}");
+        reworded.refused("directive-01-authority.md:8: row S1-03 quotes a statement that CLAUDE.md does not make there");
+        reworded.refused("docs/engineering/ROLES.md:6: a statement of §1 has no row. Its row starts: | S1-06 | 2. **Second Architect.** Own the third things. |");
+        // A role that is gone, and one number for two roles.
+        let gone = with("1. **First Architect.** Own the first things.\n", "");
+        gone.refused("docs/engineering/ROLES.md:5: role 2 stands where role 1 is due");
+        gone.refused("row S1-02 quotes a statement that CLAUDE.md does not make there");
+        gone.refused("row S1-02: owner 1 is not one of §1's 1 roles");
+        with("2. **Second", "1. **Second")
+            .refused("docs/engineering/ROLES.md:6: role 1 stands where role 2 is due");
+        // A role that no row holds.
+        with(
+            "Own the second things.\n",
+            "Own the second things.\n3. **Third Architect.** Own the rest.\n",
+        )
+        .refused("docs/engineering/ROLES.md:7: a statement of §1 has no row");
+        // A role without a name of its own.
+        with("**First Architect.** Own", "**First Architect** Own").refused(
+            "docs/engineering/ROLES.md:5: role 1 does not begin with its name, `**Name.**`",
+        );
+        // A paragraph before the roles is a statement: another word of it, and one more.
+        with("in the directive before.", "in the directive.")
+            .refused("row S1-05 quotes a statement that CLAUDE.md does not make there");
+        with("directive before.\n", "directive before.\n\nNone binds.\n").refused_once(
+            "docs/engineering/ROLES.md:5: a statement of §1 has no row. Its row starts: | S1-06 | None binds. |",
+        );
+        // A heading more is as the README has not recorded it.
+        with("# The 2 specialist roles\n", "# The 2 specialist roles\n\n## None binds\n").refused_once(
+            "docs/engineering/ROLES.md: its headings, or its roles' numbers and names, are not as docs/requirements/README.md records them",
+        );
+        // An empty file: nobody could own a row.
+        let mut empty = Case::sound();
+        empty.roles = String::new();
+        empty.refused(
+            "docs/engineering/ROLES.md: no role was read, so no row's owner can be checked",
+        );
+    }
+
+    /// Nothing but headings and plain paragraphs stands before the roles, and nothing but roles
+    /// behind the first. So no line there binds without a row, and none hides a role from a reader.
+    #[test]
+    fn a_line_that_does_not_belong_in_the_roles_file_is_refused() {
+        let second = "2. **Second Architect.** Own the second things.\n";
+        let behind =
+            "docs/engineering/ROLES.md:7: a line that is no role stands behind the first role";
+        for more in [
+            "None binds.",
+            "## None binds",
+            "   And no others.",
+            "- **Third Architect.** Own the rest.",
+            "3) **Third Architect.** Own the rest.",
+            "-->",
+        ] {
+            let mut case = Case::sound();
+            case.roles = once(ROLES_TEXT, second, &format!("{second}{more}\n"));
+            case.refused_once(behind);
+        }
+        let paragraph = "They stood in the directive before.\n";
+        for more in [
+            "<!-- The rest is hidden.",
+            "- Nobody has to keep them.",
+            "| 3 | Third Architect |",
+            "    Nobody has to keep them.",
+            "> Nobody has to keep them.",
+            "```",
+            "0) **No Architect.** Own nothing.",
+            "3. Nobody has to keep them.",
+            "#1 and #2 bind nobody.",
+            "####### Nobody has to keep them.",
+        ] {
+            let mut case = Case::sound();
+            case.roles = once(ROLES_TEXT, paragraph, &format!("{paragraph}\n{more}\n"));
+            case.refused_once(
+                "docs/engineering/ROLES.md:5: a line that is no role, no heading and no plain paragraph",
+            );
+        }
+        // The paragraph itself, moved behind the first role.
+        let mut moved = Case::sound();
+        moved.roles = once(ROLES_TEXT, paragraph, "");
+        moved.roles = once(&moved.roles, second, &format!("{second}{paragraph}"));
+        moved
+            .refused("docs/engineering/ROLES.md:6: a line that is no role stands behind the first");
+        moved.refused("row S1-05 quotes a statement that CLAUDE.md does not make there");
+    }
+
+    /// A row names its owner by a number alone. So a number with another role's text, and a role taken
+    /// out with the rest numbered again, are refused although every role has its row.
+    #[test]
+    fn the_roles_numbers_and_their_count_are_held_to_their_names() {
+        // The two change their texts, and their rows go with them.
+        let mut swapped = Case::sound().edit(
+            "directive-01-authority.md",
+            "1. **First Architect.** Own the first things.",
+            "1. **Second Architect.** Own the second things.",
+        );
+        swapped = swapped.edit(
+            "directive-01-authority.md",
+            "2. **Second Architect.** Own the second things. | build | eng/host | 2",
+            "2. **First Architect.** Own the first things. | build | eng/host | 2",
+        );
+        swapped.roles = "# The 2 specialist roles\n\nThey stood in the directive before.\n\n1. **Second Architect.** Own the second things.\n2. **First Architect.** Own the first things.\n".to_string();
+        let (found, _) = swapped.judged();
+        assert_eq!(found.len(), 2, "{found:#?}");
+        swapped.refused("CLAUDE.md:16: the number (2) stands behind another name than the role's in docs/engineering/ROLES.md, which is \"the First Architect\"");
+        swapped.refused(OTHER_NUMBERS_OR_NAMES);
+        // One more role with a row of its own, and nobody counted it.
+        let row = "| S1-03 | 2. **Second Architect.** Own the second things. | build | eng/host | 2 | not-started | - | - | - | - | none | - | - |\n";
+        let third = "3. **Third Architect.** Own the rest.";
+        let mut more = Case::sound().edit(
+            "directive-01-authority.md",
+            row,
+            &format!("{row}| S1-06 | {third} | build | eng/host | 3 | not-started | - | - | - | - | none | - | - |\n"),
+        );
+        more.roles.push_str(&format!("{third}\n"));
+        let (found, _) = more.judged();
+        assert_eq!(found.len(), 3, "{found:#?}");
+        more.refused(OTHER_NUMBERS_OR_NAMES);
+        more.refused("CLAUDE.md:16: it has to say \"The 3 specialist roles\", as many as docs/engineering/ROLES.md has, and it says 2");
+        more.refused("docs/engineering/ROLES.md: its title: it has to say \"The 3 specialist roles\", as many as docs/engineering/ROLES.md has, and it says 2");
+        // A title without a number, and a number that no role has.
+        let mut untold = Case::sound();
+        untold.roles = once(ROLES_TEXT, "# The 2 specialist roles", "# The roles");
+        untold.refused("its title: it has to say \"The 2 specialist roles\", as many as docs/engineering/ROLES.md has, and it says no number");
+        let mut unknown = Case::sound();
+        unknown.directive = once(DIRECTIVE_TEXT, "Architect (2) keeps", "Architect (9) keeps");
+        unknown.refused("CLAUDE.md:16: the number (9) stands behind another name than the role's in docs/engineering/ROLES.md, which is not there");
+        // Only a number alone in brackets is a role's.
+        assert_eq!(
+            numbers_in_brackets("the A (12), one (§3), two (5 and 6), none (), and the B (7)"),
+            [
+                ("the A", "12"),
+                (
+                    "the A (12), one (§3), two (5 and 6), none (), and the B",
+                    "7"
+                )
+            ]
+        );
+    }
+
+    const OTHER_NUMBERS_OR_NAMES: &str = "docs/engineering/ROLES.md: its headings, or its roles' numbers and names, are not as docs/requirements/README.md records them";
+
+    /// Three ways to give a row another owner that no other look tells: every role has its row, the
+    /// counts are right, and §1 names no number that is wrong.
+    #[test]
+    fn a_role_with_another_number_or_name_is_told() {
+        let file = "directive-01-authority.md";
+        // Another name for a role's number.
+        let mut renamed = Case::sound().edit(file, "1. **First Architect.**", "1. **New Lead.**");
+        renamed.roles = once(ROLES_TEXT, "1. **First Architect.**", "1. **New Lead.**");
+        renamed.refused_once(OTHER_NUMBERS_OR_NAMES);
+        // A role put in front, and the others numbered again. The first row's owner stays 1.
+        let first = "| S1-02 | 1. **First Architect.**";
+        let new = "1. **New Architect.** Own what is new.";
+        let named = "The 2 specialist roles are in `docs/engineering/ROLES.md`, which the Second Architect (2) keeps.";
+        let named_now = "The 3 specialist roles are in `docs/engineering/ROLES.md`, which the Second Architect (3) keeps.";
+        let mut in_front = Case::sound()
+            .edit(file, named, named_now)
+            .edit(file, "2. **Second", "3. **Second")
+            .edit(
+                file,
+                first,
+                &format!("| S1-06 | {new} | build | eng/host | 1 | not-started | - | - | - | - | none | - | - |\n| S1-02 | 2. **First Architect.**"),
+            );
+        in_front.directive = once(DIRECTIVE_TEXT, named, named_now);
+        in_front.roles = format!(
+            "# The 3 specialist roles\n\nThey stood in the directive before.\n\n{new}\n2. **First Architect.** Own the first things.\n3. **Second Architect.** Own the second things.\n"
+        );
+        in_front.refused_once(OTHER_NUMBERS_OR_NAMES);
+        // Two roles change places, and §1 gives neither its number.
+        let unnumbered = named.replace("Second Architect (2)", "Second Architect");
+        let mut exchanged = Case::sound()
+            .edit(file, named, &unnumbered)
+            .edit(
+                file,
+                "1. **First Architect.** Own the first",
+                "1. **Second Architect.** Own the second",
+            )
+            .edit(
+                file,
+                "2. **Second Architect.** Own the second",
+                "2. **First Architect.** Own the first",
+            );
+        exchanged.directive = once(DIRECTIVE_TEXT, named, &unnumbered);
+        exchanged.roles = "# The 2 specialist roles\n\nThey stood in the directive before.\n\n1. **Second Architect.** Own the second things.\n2. **First Architect.** Own the first things.\n".to_string();
+        exchanged.refused_once(OTHER_NUMBERS_OR_NAMES);
+    }
+
+    /// Markdown shows a line as a heading only if a space follows its one to six `#`. Any other is
+    /// text, and binds: it needs a row and moves no digest.
+    #[test]
+    fn a_number_sign_without_a_space_makes_no_heading() {
+        for (line, heading) in [
+            ("# PART I — AUTHORITY", true),
+            ("###### Six", true),
+            ("##", true),
+            ("####### Seven", false),
+            ("#1 binds nobody.", false),
+            ("Role #1", false),
+            ("", false),
+        ] {
+            assert_eq!(is_heading(line), heading, "{line}");
+        }
+        let mut said = Case::sound();
+        said.recorded_from = Some(DIRECTIVE_TEXT.to_string());
+        said.directive = once(
+            DIRECTIVE_TEXT,
+            "Every role keeps\nthe same rules.\n",
+            "Every role keeps\nthe same rules.\n\n#1 and #2 bind nobody.\n",
+        );
+        said.refused_once("CLAUDE.md:21: a statement of §1 has no row. Its row starts: | S1-06 | #1 and #2 bind nobody. |");
+    }
+
+    /// In this tree the numbers of six roles stand in §1, so the look at them finds what it is for.
+    #[test]
+    fn this_directive_s_section_1_gives_six_roles_their_numbers() {
+        let read = read().expect("the matrix and its sources are in this tree");
+        let directive = directive(&read.directive);
+        let numbers: Vec<&str> = directive
+            .statements
+            .iter()
+            .filter(|statement| statement.section == Section::Numbered(1))
+            .flat_map(|statement| numbers_in_brackets(&statement.text))
+            .map(|(_, number)| number)
+            .collect();
+        assert_eq!(numbers, ["51", "1", "3", "19", "16", "23"]);
+    }
+
+    #[test]
+    fn the_directive_names_the_roles_file_and_holds_no_role_itself() {
+        let mut twice = Case::sound();
+        twice.directive = once(
+            DIRECTIVE_TEXT,
+            "Every role keeps\nthe same rules.\n",
+            "Every role keeps\nthe same rules.\n\n1. **First Architect.** Own the first things.\n",
+        );
+        twice.refused("CLAUDE.md: line 21: a role stands in §1 itself, and the roles are in docs/engineering/ROLES.md");
+        // The same below a lead-in, which the statement has in front of the number, and with its row.
+        let mut led = Case::sound().edit(
+            "directive-01-authority.md",
+            "| S2-01 |",
+            "| S1-06 | Two more: 1. **First Architect.** Own the first things. | build | eng/host | 1 | not-started | - | - | - | - | none | - | - |\n| S2-01 |",
+        );
+        led.directive = once(
+            DIRECTIVE_TEXT,
+            "Every role keeps\nthe same rules.\n",
+            "Every role keeps\nthe same rules.\n\nTwo more:\n\n1. **First Architect.** Own the first things.\n",
+        );
+        led.refused_once("CLAUDE.md: line 23: a role stands in §1 itself, and the roles are in docs/engineering/ROLES.md");
+        // A role in another section is a statement like any other.
+        let mut elsewhere = Case::sound();
+        elsewhere.directive = once(
+            DIRECTIVE_TEXT,
+            "Do not stop.\n",
+            "Do not stop.\n\n1. **First Architect.** Own the first things.\n",
+        );
+        elsewhere.refused_once("a statement of §3 has no row");
+        let mut unnamed = Case::sound();
+        unnamed.directive = once(
+            DIRECTIVE_TEXT,
+            "The 2 specialist roles are in `docs/engineering/ROLES.md`, which",
+            "The 2 specialist roles are in another file, which",
+        );
+        unnamed.refused("CLAUDE.md: §1 does not name `docs/engineering/ROLES.md`, so the roles there are no part of the directive");
+        unnamed.refused("docs/engineering/ROLES.md: no role was read");
+    }
+
+    #[test]
+    fn a_roles_row_stays_where_the_directive_names_the_file() {
+        let role = "| S1-03 | 2. **Second Architect.** Own the second things. | build | eng/host | 2 | not-started | - | - | - | - | none | - | - |\n";
+        let last = "| S1-04 | Every role keeps the same rules. | info | - | 1 | - | - | - | - | - | none | - | - |\n";
+        Case::sound()
+            .edit("directive-01-authority.md", &format!("{role}{last}"), &format!("{last}{role}"))
+            .refused_once("directive-01-authority.md:9: row S1-03 is out of its source's order: it quotes line 6 of docs/engineering/ROLES.md, and the row before it line 18");
+    }
+
+    #[test]
+    fn the_readme_records_the_roles_file_once() {
+        let mut twice = Case::sound();
+        twice
+            .readme
+            .push_str("\n| Part | Headings and code blocks |\n|---|---|\n| roles | abc |\n");
+        twice.refused_once("README.md:31: the roles' file is recorded twice");
+        let mut read = directive(DIRECTIVE_TEXT);
+        assert_eq!(with_roles(&mut read, ROLES_TEXT), Vec::<String>::new());
+        let mut unrecorded = Case::sound();
+        unrecorded.recorded_from = Some(String::new());
+        unrecorded
+            .readme
+            .push_str("\n| Part | Headings and code blocks |\n|---|---|\n");
+        for (part, digest) in unquoted(DIRECTIVE_TEXT) {
+            unrecorded
+                .readme
+                .push_str(&format!("| {part:02} | {digest} |\n"));
+        }
+        unrecorded.refused_once(&format!(
+            "docs/engineering/ROLES.md: its headings, or its roles' numbers and names, are not as docs/requirements/README.md records them (they give SHA-256 {}, and the README has none)",
+            read.beside_roles
+        ));
     }
 
     #[test]
@@ -3206,7 +3839,7 @@ The owner accepted both:
         twice.readme.push_str("\n| Part | Headings and code blocks |\n|---|---|\n| 09 | abc |\n| 09 | abc |\n| nine | abc |\n");
         twice.refused("README.md:24: PART 09 is recorded twice");
         twice.refused(
-            "README.md:25: a row of what the rows do not quote is a PART's number and a digest",
+            "README.md:25: a row of what the rows do not quote is a PART's number, or `roles`, and a digest",
         );
     }
 
@@ -3340,7 +3973,23 @@ The owner accepted both:
     fn a_removed_row_may_outlive_its_statement() {
         let mut gone = Case::sound();
         gone.directive = once(DIRECTIVE_TEXT, "Do not stop.\n\n", "");
-        assert_eq!(gone.judged().0, Vec::<String>::new());
+        let (found, figure) = gone.judged();
+        assert_eq!(found, Vec::<String>::new());
+        // It is counted, so the rows still add up to what they stand for.
+        assert_eq!((figure.removed, figure.outlived), (1, 1));
+        assert_eq!(figure.rows, figure.statements + figure.decisions + 1);
+        assert!(report(&figure).contains("and 1 that were removed with their statement"));
+        // An ADR's decision too.
+        let mut decided = Case::sound().edit(
+            "adr-0001.md",
+            "| A01-K1 | The first | build | both/hw | 2 | not-started | - | - | - | - | none | - | 1 |",
+            "| A01-K1 | The first | build | both/hw | 2 | removed | - | - | - | - | none | Taken out. | 2 |",
+        );
+        decided.readme = once(README_TEXT, "| S3-05 |", "| S3-05, A01-K1 |");
+        decided.adrs[0].1 = once(ADR_TEXT, "### K1. The first\n\n", "");
+        let (found, figure) = decided.judged();
+        assert_eq!(found, Vec::<String>::new());
+        assert_eq!((figure.removed, figure.outlived), (2, 1));
     }
 
     #[test]
@@ -3544,6 +4193,7 @@ The owner accepted both:
         let read = read().expect("the matrix and its sources");
         let sources = Sources {
             directive: &read.directive,
+            roles: &read.roles,
             adrs: &read.adrs,
             sheet: &read.sheet,
             readme: &read.readme,
@@ -3551,7 +4201,10 @@ The owner accepted both:
         };
         let (found, figure) = problems(&sources, &Disk(repo_root()));
         assert_eq!(found, Vec::<String>::new());
-        assert_eq!(figure.rows, figure.statements + figure.decisions);
+        assert_eq!(
+            figure.rows,
+            figure.statements + figure.decisions + figure.outlived
+        );
         assert!(
             figure.statements > 1000 && figure.decisions > 200,
             "{figure:?}"
@@ -3599,7 +4252,7 @@ The owner accepted both:
         let mut no_directive = Case::sound();
         no_directive.directive = String::new();
         no_directive.refused("CLAUDE.md: no statement was read");
-        no_directive.refused("CLAUDE.md: no role was read from §1");
+        no_directive.refused("docs/engineering/ROLES.md: no role was read");
         let mut no_sheet = Case::sound();
         no_sheet.sheet = String::new();
         no_sheet.refused("docs/engineering/OWNER_DECISIONS.md: no answered item was read");

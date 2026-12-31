@@ -4,7 +4,7 @@ CLAUDE.md §1 makes 100% coverage of approved requirements the completion target
 
 | | |
 |---|---|
-| Directive revision | 7.13 |
+| Directive revision | 7.14 |
 | Version | The matrix is versioned with the repository: a commit's matrix is checked against that commit's directive, ADRs and tree. |
 | The figure | Printed by `cargo xtask requirements-gate`, and not written here, so it cannot go stale. |
 | Evidence so far | Host tests, QEMU, and guests under KVM in CI. On a physical machine only the system's loader has run: three boots of a rented bench server on 2026-11-20, outside the declared scope (`docs/hardware/records/2026-11-20-latitude-m4-metal-small.md`). The kernel is not shown to have run there, and no row's evidence is that record (CLAUDE.md §74; decision item 233). |
@@ -22,6 +22,8 @@ One row for each statement of CLAUDE.md, and one for each decision of an accepte
 - a paragraph that is not a lead-in.
 
 A lead-in is a paragraph that ends with a colon. It is joined in front of each item of the list after it, or of the one paragraph after it: "Implement:" and "- Controller discovery." are the statement "Implement: Controller discovery." A paragraph that is only a bold label joins the paragraph after it. A lead-in with a code block after it is a statement by itself.
+
+**The 67 roles** are statements of §1 too. Since revision 7.14 they are in `docs/engineering/ROLES.md`, which §1 names: each numbered line there is one statement, and its row stands behind the row of the statement that names the file (item 606). Each line of a paragraph before the roles is a statement too. Beside its headings nothing else may stand in that file, and nothing at all but roles behind the first one.
 
 **A decision of an ADR** is a heading `### X1. Title` or `## Decision N: title`, a paragraph `**X1. Title.**` under "Decisions", a row `| X1 | … |` of a table with a `#` column and a "Decision" column, a numbered item under "Approved defaults", or an amendment that holds none of these. Only an ADR whose status is Accepted is read.
 
@@ -46,7 +48,7 @@ The specifications, the threat models and ADR-0013's list of boot proofs are cit
 | Requirement | The statement, whole, or the decision's title. A `\|` in it is written `\\|`. |
 | Kind | `build`: something to build or deliver. `rule`: a standing rule on how the work is done. `info`: the statement asks for nothing; its row is kept and not counted. |
 | Scope | The edition, then the environment its acceptance must be shown in: `both`, `desktop`, `server` or `eng` (the project's own process, tools and records), then `/`, then `host`, `emu`, `virt` or `hw`. `-` for an `info` row. |
-| Owner | The number of the one accountable role in CLAUDE.md §1. |
+| Owner | The number of the one accountable role in `docs/engineering/ROLES.md`. |
 | State | See "The states". `-` for an `info` row. |
 | Implementation | Paths from the repository's root, separated by `, `. Each must exist. |
 | Acceptance | What must pass for the row to be done. A row that is not started may have none (item 195). Many rows share one criterion today: see "Acceptance criteria". |
@@ -95,14 +97,14 @@ A row gets a criterion of its own when the task that will finish it writes its c
 
 ## What the rows do not quote
 
-A row quotes a statement. The directive's headings, its code blocks (§8's `rust-toolchain.toml` and §81's tree) and its tables' header rows are not statements, and no row quotes them. They are held another way, so that what a row is stays as item 191 decided it: for each PART the gate takes those lines in order, with the fences and the rules between sections, and compares their SHA-256 with the one recorded here. A change to a heading or a code block fails the gate until someone has read it against that PART's rows and recorded the new digest. `00` is the header and `21` the final rules. With the rows' quotes, this holds every line of the directive that is not blank.
+A row quotes a statement. The directive's headings, its code block (§8's `rust-toolchain.toml`) and its tables' header rows are not statements, and no row quotes them. They are held another way, so that what a row is stays as item 191 decided it: for each PART the gate takes those lines in order, with the fences and the rules between sections, and compares their SHA-256 with the one recorded here. A change to a heading or a code block fails the gate until someone has read it against that PART's rows and recorded the new digest. `00` is the header and `21` the final rules. With the rows' quotes, this holds every line of the directive that is not blank. `roles` is `docs/engineering/ROLES.md`: its headings, which are the only lines there that no row quotes, and then each role's number with its name. A row names its owner by that number alone, so whoever records a new digest there first reads each row whose owner is a number that has another role now.
 
 | Part | Headings and code blocks |
 |---|---|
-| 00 | d4b67878009282c3af37489faf9f98f7c10c28284c6170e6e20b83034ef6ab9c |
+| 00 | df89a344f9e241b8d9aa001f08310f1922240e25a97bb1a73d694d66cc823043 |
 | 01 | 9574396467ce88db554ffc3f9463d575fadd2d4a78e739c7e2f9c8ab2f8e252f |
 | 02 | 0fc357074d398a6a92b6df22615f45314c45c5218725249180c24150b0e8bf5f |
-| 03 | 76713115b3c951813643fc5187a8ffe9a1563bc3c4a2ba5b277837ead58ed7bb |
+| 03 | d7c7f44d2d90f2018eed6385aa39505b8a6cea9e4e9a2084e8d8b1144f3695b5 |
 | 04 | 0c31aadbb4e67324b30a914452e8fb910f3ae2910c0c95da512ec18a0d316935 |
 | 05 | 2140b77afe72fa01aa4932cdadae16700e20cbf334c88a583414f21558acbbc6 |
 | 06 | 0727dd4c05d1e5b9d06349d50ea10275424260949f1e0e5ede3f1f11c53db918 |
@@ -117,10 +119,11 @@ A row quotes a statement. The directive's headings, its code blocks (§8's `rust
 | 15 | 37f071277ab5a139f0bd8a81c41771dbf2e55211ea5c3ffab97d0e970ad295c8 |
 | 16 | ff95730353156b1a0c4288535e73052866023a6a4e6429980358a1cd61e75fc2 |
 | 17 | 3f01f61de978143238058df16eb60f850d0cb390330e486d2b0ddb154051c193 |
-| 18 | af0e96c63ae7f0bfaef4a84e4a42d28aca30db85f5307839391b2e79ae2ee372 |
+| 18 | d895a7c96a72d1ad68833da261c3c2806b6ee843bdffd477b5a49708b7ee694f |
 | 19 | 4bc703e94e3122c59df2beb2c93b9a2f0d02109d4d6874472255dcb036f5e5f4 |
 | 20 | 85e1453a710b02df34d8760c6d774d407ec4b617b87af3f798d0a69e5e685388 |
 | 21 | 6670da65798f7994914b091f524374f1eb2308d2fd8e26efadd7074ffe3caf45 |
+| roles | 8cc6a5f840e746332e3472c33f95fa0f2f0f4a4441145144c4b2a298160feee3 |
 
 ## The rows that move the figure
 
@@ -129,11 +132,11 @@ Two cells move the figure by themselves. A row marked `info` leaves the count, a
 | List | Rows |
 |---|---|
 | done | H-05 |
-| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S62-01, S62-16, S62-17, S72-08, S73-03, S79-04, S82-19, S84-07, S84-11, S84-12 |
+| done | S1-03, S5-01, S5-10, S6-01, S6-02, S6-03, S6-04, S6-05, S6-06, S6-07, S6-08, S6-09, S6-10, S6-11, S6-13, S6-17, S6-18, S6-19, S8-01, S8-02, S8-04, S8-06, S8-08, S9-11, S10-04, S10-06, S11-01, S11-02, S12-01, S13-01, S13-12, S13-14, S13-15, S17-03, S17-26, S18-16, S18-17, S59-03, S59-13, S62-01, S62-16, S62-17, S72-08, S73-03, S79-04, S82-19 |
 | done | F-01 |
 | done | A08-D5, A15-D8, A18-V2, A18-V3, A18-V5, A18-V8 |
 | info | H-01, H-02, H-03, H-04, H-09, H-10 |
-| info | S1-01, S1-02, S1-07, S1-75, S1-102, S4-01, S4-02, S4-03, S4-04, S4-05, S4-06, S4-07, S4-08, S4-09, S4-10, S4-11, S4-12, S4-13, S4-14, S4-15, S5-02, S7-01, S12-03, S14-12, S17-24, S49-30, S63-07, S71-12, S77-01, S79-01, S80-02, S82-18 |
+| info | S1-01, S1-02, S1-75, S1-102, S4-01, S4-02, S4-03, S4-04, S4-05, S4-06, S4-07, S4-08, S4-09, S4-10, S4-11, S4-12, S4-13, S4-14, S4-15, S5-02, S7-01, S12-03, S14-12, S17-24, S49-30, S63-07, S71-12, S77-01, S79-01, S80-02, S81-03, S82-18 |
 | info | P9-01 |
 | info | F-42 |
 | info | A03-K2, A05-F19, A05-G10, A06-F6, A09-H8, A11-N11, A12-C5, A12-C7, A13-R8, A16-Am2, A17-Z11 |
@@ -169,14 +172,12 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 431–436 | none | The product's name changes again after a trademark search: a chosen name subject to a lawyer's check, kept out of the repository until it is filed; the rename after the lawyer, with pull request 99 closed; `main` unfrozen for batch 13; how the name is written. Decisions of naming and process. CLAUDE.md's header carries the name, and changes with the rename's revision (item 432). |
 | 437 | none | Under KVM, a boot may pass when delivery's pulled phase saw no crossing, while each `boot-matrix` run still needs one (TASKS item 221). A rule of a test runner, which ADR-0013's delivery row and ADR-0020's note of 2026-11-25 describe and no requirement row carries. |
 | 438, 439, 441 | none | How the sessions work together, with a Founder session deciding on the owner's behalf within limits the owner confirmed (440, the owner's instruction; 438 and 439 decided by the Founder session under it); branch protection on `main`, the owner's setting, with `check` the one required check. The Founder session gives the word for merges to `main` (441, the owner's answer). Rules of process and a repository setting, which no statement of the directive or decision of an ADR carries. |
-| 442, 443, 444, 445 | none | How the sessions are run (442) and four funding decisions (443), decided by the Founder session under item 440; the authorship facts published (444) and the framekernel credit with VNBF §8's editorial fix (445), the owner's answers. Rules of process and publication, which no statement of the directive or decision of an ADR carries. |
+| 443, 444, 445 | none | Four funding decisions (443), decided by the Founder session under item 440; the authorship facts published (444) and the framekernel credit with VNBF §8's editorial fix (445), the owner's answers. Rules of process and publication, which no statement of the directive or decision of an ADR carries. |
 | 448 | none | What an EXE's manifest and sections hold, for the first program (VNBF erratum EX3), decided by the Founder session under item 440. An erratum to the format's specification, which rows S43-01 to S43-13 follow and no statement of the directive or decision of an ADR carries. |
 | 449 | none | The new name published in the README, which ends item 436's privacy, before the rename (item 432). A decision of publication, which no statement of the directive or decision of an ADR carries. |
 | 451 | none | The downloads for the similarity checks of TASKS item 224, allowed by the owner; no new report for the reserved-memory test crate, decided by the Founder session; and Asterinas's source not asked about until checks 1 to 5 are done. Rules of process, which rows S6-12 and S6-16 rest on and no new requirement carries. |
-| 452 | none | Three points of the program format that errata EX2 and EX3 left open: the suite of the role `system-boot-program`, an EXE's `build_id` checked, and the rules of nested maps (VNBF errata EX4 to EX6), decided by the Founder session under item 440. Errata to the format's specification, which rows S43-01 to S43-13 follow and no statement of the directive or decision of an ADR carries. |
 | 453 | none | The owner's signed statement of how the project was written, published as `docs/AUTHORSHIP.md`. A decision of publication, which no statement of the directive or decision of an ADR carries. |
 | 455 | none | The order of work, with a developer alpha first, and which documents-only pull requests need no word of their own (item 430 made more exact). A direction of the work, which no row carries. |
-| 456 | none | The owner's direction for the product, and two new roles: QA, held by lane D, and an HCI Architect (TASKS items 258 and 259). Their rows come with the next revision of the directive, whose text the owner accepts. |
 | 457 | none | Six answers on how people use the system: disk sharing, no start without installing, installing without sight, WCAG 2.2 AA as the aim, three languages, and a trial on paper. Aims for rows that exist (§21, §23, §50, §51, §72), which the roadmap's notes to M8 and M9 name. |
 | 458 | none | The reference files that the records missed, and Asterinas's framework directory, compared by the CTO session alone: the owner's answer, and an exception to item 94 for this check. A rule of process, as item 451's. |
 | 459 | none | The corrected statement of authorship and the seventh comparison report, signed by the owner. A decision of publication, as item 453's. |
@@ -215,7 +216,6 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 519 | none | Intuence is the product's name, adopted after the attorney's search of the Trademark Registry: the owner's words. A decision of naming, as item 515. |
 | 520 | none | An application for Intuence has been submitted to the registry: the owner's report. A record of a legal step, which no row carries. |
 | 521 | none | The name is public, and the rename runs as TASKS item 263 under item 432's contract: the owner's words. A decision of naming and of order, which no row carries. |
-| 522 | none | The product's full name is always Intuence Operating System, never shortened: the owner's words. A rule of naming, which no row carries. |
 | 524 | none | The repository's address becomes `vighnesha-os/intuence`, renamed by the owner on 2026-12-10, in two steps: the owner's words. A decision of naming, which no row carries. |
 | 531 | none | The public site says Intuence Operating System now, before the rename runs: the owner's words. Carried out by pull request 328. A decision about the public site, which no row carries. |
 | 532 | none | Until the weekly reset on 2026-12-16, no session checks usage before a step: the owner's words. A rule of working for one week, which no row carries. |
@@ -257,23 +257,18 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 574 | none | "Keep them off", the owner's answer in the Founder session on 2026-12-22 to "Keep usage credits switched off, or turn them back on?". A rule of working, which no row carries. |
 | 575 | none | "Yes, start it", the owner's answer in the Founder session on 2026-12-22 to "Should I start the design review now, or wait until after Alpha 1?". What came of it is in items 578 to 603 and in `docs/engineering/DESIGN_REVIEW_2026-12-22.md`. |
 | 577 | none | "Yes, change it", the owner's answer in the Founder session on 2026-12-22 to "Should I change it, yes or not yet?": from Alpha 1 on, an alpha's first page says its number. `docs/ALPHA_PLAN.md`; TASKS item 403. |
-| 578 | none | Accepted with "Accept all 18" (decision 1 of the review): what runs in the kernel, and how a driver runs. A design record comes back to the owner before Alpha 4's storage interface, and names the rows it changes. |
-| 579 | none | Accepted with "Accept all 18" (decision 2): two versions on an installed disk, going back, and recovery. Design record before M9. §20's rows follow with revision 7.14. |
 | 580 | none | Accepted with "Accept all 18" (decision 3): the project's signing keys. Design record before M9; it changes a passage of ADR-0002 and M9-8 in `docs/ROADMAP.md`. |
 | 581 | none | Accepted with "Accept all 18" (decision 4): memory beyond the first small version. Its first step comes right after Alpha 1, and its design record before M6. |
 | 582 | none | Accepted with "Accept all 18" (decision 5): how programs and services deal with each other. Before ADR-0005's step S4-4. |
 | 583 | none | Accepted with "Accept all 18" (decision 6): what is settled before the first public SDK. It changes the interface name in ADR-0011's L10. The rule on unknown values was built on 2026-12-26 (TASKS item 462). |
 | 584 | none | Accepted with "Accept all 18" (decision 7): the file format's open ends. Before the first public release. |
-| 585 | none | Accepted with "Accept all 18" (decision 8): the filesystem people's files will live on, with encryption. Research first, then two design records accepted together. §40's rows follow with revision 7.14. |
-| 586 | none | Accepted with "Accept all 18" (decision 9): the network stack gets a design record before any new network code, with IPv6 from the start. §18's row follows with revision 7.14. |
 | 587 | none | Accepted with "Accept all 18" (decision 10): setting up many machines at once. Design record before M9's screens. |
-| 588 | none | Accepted with "Accept all 18" (decision 11): attention, screen readers and typing methods. An amendment to ADR-0022. §52's rows follow with revision 7.14. |
 | 589 | none | Accepted with "Accept all 18" (decision 12): the desktop, in steps that can be finished. The rows that need a graphics driver move to M11; none has moved yet. Changed the same day by item 604. |
 | 590 | none | Accepted with "Accept all 18" (decision 13): one page, accepted by the owner, says what the first installable release promises about a person's files. Before M9. |
 | 591 | none | Accepted with "Accept all 18" (decision 14): guarding the project itself. A repository's settings and a way of working, which no row carries. |
 | 592 | none | Accepted with "Accept all 18" (decision 15): one exact QEMU and KVM machine declared as a scope of its own. Not declared yet; its declaration is a scope change and names its rows. |
 | 593 | none | Accepted with "Accept all 18" (decision 16): the order of the alphas. `docs/ALPHA_PLAN.md`; items 604 and 605. |
-| 594 | none | Accepted with "Accept all 18" (decision 17): revision 7.14 of `CLAUDE.md`. Item 606; TASKS item 408 changes the rows. |
+| 594 | none | Accepted with "Accept all 18" (decision 17): revision 7.14 of `CLAUDE.md`. Item 606, which the rows name; TASKS item 408. |
 | 595 | none | Accepted with "Accept all 18" (decision 18): item 70, on the size of pull requests, is retired. A rule of working, which no row carries. |
 | 596 | none | The Founder session's F1 (item 440): the run queue holds ready threads only. ADR-0020's S15 and B26 change with the code, after Alpha 1. |
 | 597 | none | The Founder session's F2 (item 440): rules for the design of text and controls, from their first line. `docs/AFTER_THE_ALPHA.md`. |
@@ -285,7 +280,6 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 603 | none | The Founder session's F8 (item 440): the owner's words recorded properly. How decisions are recorded, which no row carries. |
 | 604 | none | "Yes, move them", the owner's answer in the Founder session on 2026-12-22 to "Should I move Hindi and Telugu out of Alpha 3, or keep them there?". A decision of order: the alphas and the smallest desktop are in English only, and item 457's three languages at the first public release stand. `docs/ALPHA_PLAN.md`. |
 | 605 | none | "Yes, approve it", the owner's answer in the Founder session on 2026-12-22 to "Do you approve the new alpha plan, or would you like to change something?". `docs/ALPHA_PLAN.md`, PR 554. |
-| 606 | none | "Yes, accept 7.14", the owner's answer in the Founder session on 2026-12-22 to "Do you accept revision 7.14, or would you like to change something?". It lands with TASKS item 408, after Alpha 1's steps. Until then revision 7.13 binds. |
 | 607 | none | "Yes, add TLA+", the owner's answer in the Founder session on 2026-12-22 to "Should I add TLA+ now and leave Isabelle for later, or add both?". TASKS item 409. How designs are checked, which no row carries. |
 | 608 | none | "Yes, after Alpha 1", the owner's answer in the Founder session on 2026-12-22 to "Should we start signing right after Alpha 1, […] or would you rather start now?". TASKS item 410. A way of working, which no row carries. |
 | 609 | none | "Yes, documents only", the owner's answer in the Founder session on 2026-12-22 to "Should I turn on auto-merge for documents-only pull requests, starting with 554, or keep it off?". A repository's setting and a way of working, which no row carries. |
@@ -352,13 +346,17 @@ One line for each approved change to what the product covers (item 196): the dec
 | 301–307 | 2026-11-14 | ACPI 6.6 is implemented as everything it asks of the operating system on x86-64. Its content for Arm, RISC-V and LoongArch processors and the compilers for ASL and the data tables' language are out of scope; the firmware's AML runs in a user-mode service; and no ACPI row is done until a machine in the declared scope runs it (ADR-0019). | A19-* |
 | 316 | 2026-11-20 | ADR-0013 Amendment 3 ends. TASKS item 73 makes a reclaim whose shootdown stalls ask again instead of losing the stack, and the change that lands it (`c548658d`) removes `cargo xtask`'s report of lost stacks and its second run on the oversubscribed software-processor machines: a lost stack fails the boot on every machine (R8). | A13-Am3 |
 | 517 | 2026-12-09 | The images are the same bytes whatever Linux or macOS host builds them. Windows hosts are outside that, because Cargo 0.101.0 hashes each path package's folder as text with the host's separator into `-C metadata`, until a §15 toolchain upgrade shows that Cargo has changed (TASKS item 294). Release and tester images are built on Linux. | S75-05, S75-06, S75-07 |
+| 606 | 2026-12-22 | Revision 7.14 of the directive takes out two lists: §84's sixteen first steps, whose work other rows hold, and §85's fifteen fields of a report, in whose place stands one short form (row S85-17). No part of the system leaves the scope. | S84-01, S84-02, S84-03, S84-04, S84-05, S84-06, S84-07, S84-08, S84-09, S84-10, S84-11, S84-12, S84-13, S84-14, S84-15, S84-16, S85-01, S85-02, S85-03, S85-04, S85-05, S85-06, S85-07, S85-08, S85-09, S85-10, S85-11, S85-12, S85-13, S85-14, S85-15 |
 
 ## What the gate checks, and what it does not
 
 `cargo xtask requirements-gate` fails when:
 
 - a file here is not a table with the columns above, or a cell holds a value the column does not allow;
-- a row has no owner, or an owner that is not one of §1's roles;
+- a row has no owner, or an owner that is not one of the roles in `docs/engineering/ROLES.md`;
+- §1 does not name that file or holds a role itself, a role's number there is not the next one, or its headings, or its roles' numbers and names, are not as the digest `roles` records them;
+- that file holds a line that is no role, no heading and no plain paragraph before the roles;
+- §1 gives a role's number with another name than that file does, or §1 or the file's title says another count of roles than the file has;
 - an ID is used twice, or a row is in the wrong file or out of its source's order;
 - a statement or a decision has no row, or a row quotes what its source does not say;
 - a row's state lacks what the table of states asks for, or names an implementation or evidence that is not in the tree;
@@ -375,6 +373,7 @@ It does not check:
 - whether an owner, a scope, a kind, acceptance criteria or a state is the right judgement. The figure moves with the kind and the state, and there it rests on review that has not happened: the lists above make such a change a second, visible edit, and no more;
 - whether a row's criterion is its own: most are shared (see "Acceptance criteria");
 - whether evidence passes, where it ran, beyond a hardware record's form, and who reviewed a row;
+- whether the rows were read again when a role got another number. A role that is taken out, put in between or given another place turns the digest `roles` red, and the gate asks for that reading. It cannot see whether somebody did it before they recorded the new digest;
 - whether the body of an ADR's decision changed under an unchanged title. The owner accepted this limit as decision item 223: whoever changes an ADR's decision brings its row up to date by hand.
 
 ## Changing the matrix

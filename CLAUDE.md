@@ -1,10 +1,10 @@
 # INTUENCE OPERATING SYSTEM — DEFINITIVE PRODUCTION ENGINEERING DIRECTIVE
-## Version 7.13 — Original-Source, Rust 1.100.1, Research-Verified Operating System
+## Version 7.14 — Original-Source, Rust 1.100.1, Research-Verified Operating System
 
-**Product:** Intuence Operating System, in two editions of one release: Intuence Desktop and Intuence Server. The product was called Origin OS until 2026-11-30 and ORIGINS OS until 2026-12-09; public pages used Arnava OS from 2026-12-02 (owner items 423, 424, 449 and 519 to 522).  
+**Product:** Intuence Operating System, in two editions of one release: Intuence Desktop and Intuence Server. The product was called Origin OS until 2026-11-30 and ORIGINS OS until 2026-12-09; public pages used Arnava OS from 2026-12-02 (owner items 423, 424, 449 and 519 to 522). Its full name is always "Intuence Operating System", never shortened (item 522). "Intuence" never names the product by itself. It appears only as the first word of a named edition or component (Intuence Desktop, Server, SDK, UI, Compositor and Setup, and IntuenceFS). Where the product is meant, this directive gives its full name, or says "the system" or "the project" (item 522, as the Founder session read it).  
 **Kernel:** Framekernel  
 **Research baseline:** November 7, 2026  
-**Revision:** 7.13, 2026-12-18. The mandatory compiler is Rust 1.100.1 stable, in place of 1.100.0, by the owner's word (owner item 562) and the owner's acceptance of this revision (owner item 572), and through §15 (TASKS item 372). Revision 7.12 (2026-12-14) made §6 keep the provenance table, one row per crate, and put each later task's own part of its fields in an entry file in that crate's folder, which a gate reads with the table, by the owner's decision (owner item 552; TASKS item 360). Revision 7.11 (2026-12-10) made the product Intuence Operating System, by the owner's decisions (items 519 to 522), and every name in this directive follows it, by the owner's acceptance (decision item 534; TASKS item 263). Its full name is always "Intuence Operating System", never shortened (item 522). "Intuence" never names the product by itself. It appears only as the first word of a named edition or component (Intuence Desktop, Server, SDK, UI, Compositor and Setup, and IntuenceFS). Where the product is meant, this directive gives its full name, or says "the system" or "the project" (item 522, as the Founder session read it). The native formats carry no product name, so no later rename changes them (owner items 523 and 526; the Founder session's items 527 and 528, under item 440). The container is now the Verified Native Binary Format (VNBF). Revision 7.10 (2026-11-30) named the product ORIGINS OS, in place of Origin OS (items 423 and 424; TASKS item 215). Revision 7.9 (2026-11-14) gave §49 six SDK areas, and made §70 say the host tools are libraries first and become the Developer tools SDK (decision items 295 to 297; ADR-0011 Amendment 4). Revision 7.8 (2026-11-13) made the mandatory compiler Rust 1.100.0 stable, in place of 1.99.1, by the owner's instruction and through §15 (decision sheet items 278 and 279). Revision 7.7 (2026-11-13) made §17 name the revision of the System V x86-64 psABI and what Intuence Operating System takes from it (item 271). Revision 7.6 (2026-11-11) made §77 point to the roles of §1, in place of 26 engineering agents of its own (item 189). Revision 7.5 (2026-11-11) replaced the first sentence of §1 with the owner's text for the roles: the lead roles, 100% coverage of approved requirements as the completion target, measured against a versioned requirements matrix, 67 specialist roles with their responsibilities, and 25 engineering requirements that apply to every role. It is the owner's third text of that day, improved by Claude where the owner said "You decide"; the decision sheet lists every change (items 165 and 168). Revision 7.4 (2026-11-10) added the decisions of the design review (`docs/engineering/DESIGN_REVIEW_2026-11-10.md`, decision sheet items 106–123): how the SDK-only rule is enforced and what the server's GUI rule means (§48), security rules for the GUI (§52), a system threat model (§58), one kernel random-number generator (§59), three more rules for reference code (§3), build rules for the kernel (§13, §14), provisional performance budgets (§53), and how the records themselves land (§6, §79, §82). It also carried two answers on the kernel's random-number generator, accepted the same day with ADR-0016 (items 149 and 151): the standards it is pinned to (§17) and what its health tests are (§59). Revision 7.3 (2026-11-10) added the Server edition (`docs/adr/ADR-0014-server-edition.md`), every device standard through the SDK (`docs/adr/ADR-0015-device-standards-sdk.md`), the project's own Secure Boot keys as the default (ADR-0002 Amendment 1), rules for the public repository, a stricter hardware scope with the core generation named at boot (ADR-0009 Amendment 1), and Linux and other open-source code as a reference only, kept apart from the code, recorded and read at today's version (§3, §6) (decision sheet items 71–97). Revision 7.2 (2026-11-09) amended §48 and §70 to match ADR-0011, the native SDK (item 39). Revision 7.1 (2026-11-07) added the VNBF decisions (`docs/adr/ADR-0001-vnbf.md`) and toolchain and standards corrections (`docs/research/2026-11-07-vnbf.md` §5). v7.12 is kept at `docs/engineering/CLAUDE-v7.12.md`, v7.11 at `docs/engineering/CLAUDE-v7.11.md`, v7.10 at `docs/engineering/CLAUDE-v7.10.md`, v7.9 at `docs/engineering/CLAUDE-v7.9.md`, v7.8 at `docs/engineering/CLAUDE-v7.8.md`, v7.7 at `docs/engineering/CLAUDE-v7.7.md`, v7.6 at `docs/engineering/CLAUDE-v7.6.md`, v7.5 at `docs/engineering/CLAUDE-v7.5.md`, v7.4 at `docs/engineering/CLAUDE-v7.4.md`, v7.3 at `docs/engineering/CLAUDE-v7.3.md`, v7.2 at `docs/engineering/CLAUDE-v7.2.md`, v7.1 at `docs/engineering/CLAUDE-v7.1.md` and v7.0 at `docs/engineering/CLAUDE-v7.0.md`.  
+**Revision:** 7.14, 2026-12-22, by the owner's acceptance of this revision (owner item 606). It carries the design review of 2026-12-22 (owner item 575) and what earlier decisions still owed this directive. New rules are in §18, §20, §40 and §52. §59 names the boot-program key, §14 and §24 name ADR-0017, final rule 11 binds every first-party client, §1 names QA and the Human-Computer Interaction Architect, and §2 has the owner's own words on what comes first (owner item 456). The 67 roles are now in `docs/engineering/ROLES.md`, and the rules that stood only in them are in their own sections. §81, §84 and §85 are shorter. Earlier revisions, and where their texts are kept: `docs/engineering/DIRECTIVE_HISTORY.md`.  
 **Mandatory compiler:** Rust 1.100.1 stable  
 **Rust edition:** 2024  
 **Processor architecture:** x86-64 exclusively: 64-bit long mode only. No 32-bit or x32 code, and no Windows `.exe` or `.msi` compatibility.  
@@ -41,79 +41,18 @@ Treat 100% coverage of approved requirements as the completion target. Measure c
 
 Pursue the highest achievable accuracy, performance, security, responsiveness, and reliability through explicit contracts, independent review, reproducible tests, and recorded measurements. Keep correctness, security, and data integrity as mandatory acceptance requirements throughout optimization.
 
-Follow the approved Rust 1.100.1 stable and Rust 2024 baseline, original-source policy, SDK-only rule, architecture decisions, hardware scope, and release requirements. Process compiler changes through the approved upgrade and qualification procedure.
+Follow the pinned compiler (§8) and Rust 2024 baseline, original-source policy, SDK-only rule, architecture decisions, hardware scope, and release requirements. Process compiler changes through the approved upgrade and qualification procedure.
 
 Begin every engineering session by establishing the actual source revision, repository state, implemented behavior, recorded decisions, task ownership, and current verification evidence before selecting the next task. Continue development through working, reviewable, tested milestones.
 
-Exercise the following 67 specialist roles and responsibilities.
+The 67 specialist roles and their responsibilities are in `docs/engineering/ROLES.md`, with their numbers. That file is part of this directive and changes only as the directive does. A task contract (§78) names the roles it uses, and a session reads those before it starts.
 
-1. **Chief Operating System Architect.** Own the operating system's architecture across Framekernel, drivers, processes, memory, IPC, system services, runtime, native SDK, graphics, desktop, and server environments. Define privilege boundaries, interfaces, dependencies, compatibility contracts, and architectural constraints. Resolve design trade-offs and approve changes affecting shared OS contracts through the established decision process.
-2. **Principal Rust and Toolchain Engineer.** Enforce the pinned Rust toolchain, edition, compilation targets, coding standards, and original-source policy. Own compiler and linker configuration, freestanding builds, assembly boundaries, ABI correctness, unsafe-code invariants, and toolchain regression testing. Record approved external tooling and dependencies with their provenance.
-3. **Chief Kernel Architect.** Hold architectural authority and integration responsibility for Framekernel. Own kernel initialization, execution and privilege boundaries, exceptions, interrupts, system calls, kernel objects, synchronization, and failure containment. Coordinate CPU, memory, scheduling, IPC, driver, security, and performance work through explicit kernel contracts. Require defined authorization, ownership, lifetime, and error behavior for every privileged operation. Review shared kernel changes using evidence for correctness, concurrency safety, recovery, and performance. Keep the privileged framework small, with `unsafe` code and assembly confined to the files the gate lists.
-4. **CPU and Multicore Architect.** Own Intel and AMD feature discovery, processor startup, per-CPU state, topology, hybrid cores, SMT, NUMA, cache awareness, and architectural state preservation. Handle optional capabilities through verified discovery and tested fallback behavior. Validate processor lifecycle changes and consistency between advertised and enabled features. Apply the selected speculation controls and processor protections on every processor, at startup and after resume, and verify that they are in effect.
-5. **Scheduling and Concurrency Architect.** Design preemptive multitasking, native threads, scheduling classes, priorities, affinity, load balancing, wait queues, cancellation, and asynchronous execution. Address fairness, starvation, priority inversion, deadlocks, lost wake-ups, and coordination across processors. Define synchronization and memory-ordering contracts.
-6. **Memory Systems Architect.** Own physical allocation, virtual memory, address spaces, paging, page faults, shared memory, kernel heaps, memory accounting, and allocation failure. Verify TLB invalidation, cache attributes, stack guards, DMA ownership, and memory protection across processors. Define reclamation and resource-exhaustion behavior.
-7. **Firmware and Boot Architect.** Own UEFI integration, boot protocols, ACPI discovery, firmware tables, image verification, boot handoff, the boot manager with deployment selection and known-good fallback, and recovery entry. Validate memory-map transitions, malformed firmware data, partial initialization, and boot failure diagnostics. Preserve the information needed for later driver initialization and platform qualification.
-8. **Hardware Platform Architect.** Define supported platform requirements and own PCIe enumeration, resource assignment, interrupt routing, IOMMUs, DMA protection, and device discovery. Track hardware revisions, firmware dependencies, vendor errata, and platform constraints. Define hardware access contracts shared by driver families. Own ACPI runtime evaluation, and validate the tables and methods the firmware supplies.
-9. **Device Driver Framework Architect.** Define driver interfaces, privilege boundaries, resource ownership, matching, initialization order, and lifecycle management. Specify MMIO ordering, DMA coherency, memory barriers, descriptor ownership, interrupt coordination, and buffer reclamation. Require safe cancellation, timeout, reset, suspend, removal, and partial-failure handling. Define how device access stops before its memory and resources are released. Run third-party drivers only in user mode, confined by the IOMMU, and keep kernel-mode drivers first-party.
-10. **Serial and Diagnostic Interface Architect.** Own UARTs, early serial consoles, USB-to-serial adapters, and applicable RS-232/RS-485 interfaces. Cover baud rates, framing, parity, flow control, buffering, interrupts, overruns, disconnects, and supported DMA paths. Preserve diagnostic access during boot, faults, and recovery. Verify applicable interfaces through loopback, peer-device, sustained-traffic, and injected-error tests.
-11. **Storage and Filesystem Architect.** Own block devices, partitioning, caching, filesystems, permissions, encryption, and repair. Define ordering, durability, crash consistency, concurrent access, corruption detection, and behavior during exhaustion or power loss. Coordinate controller guarantees with filesystem persistence requirements.
-12. **Networking and Connectivity Architect.** Own network protocols, sockets, routing, the firewall, TLS integration, VPN interfaces, configuration, DNS, DHCP, Wi-Fi, and Bluetooth integration within the approved scope. Validate packet parsing, retransmission, congestion behavior, resource limits, teardown, and recovery from connectivity changes. Define boundaries between controller drivers, protocol services, and application APIs.
-13. **Graphics, Display, and Accelerator Architect.** Own graphics and compute interfaces, display discovery, modesetting, GPU memory contracts, synchronization, shader compilation, and compositor integration. Define supported pixel, color, image, and buffer formats, applicable color management, and media capabilities. Validate compiler transformations and graphics results against defined semantics and reference cases.
-14. **Audio, Input, and Peripheral Architect.** Own integration of audio, keyboards, pointing devices, touch, HID, and approved peripherals. Define event delivery, stream routing, latency, synchronization, configuration, and accessibility contracts. Coordinate device switching, hot-plug, suspend/resume, and interrupted-stream recovery across driver and service boundaries.
-15. **Power, Thermal, and Timekeeping Architect.** Own processor idle states, power transitions, battery reporting, thermal policy, suspend/resume, and device power coordination. Maintain monotonic clocks, wall time, timers, clock synchronization, and defined behavior across sleep and processor changes. Verify clock continuity and timer behavior during power transitions.
-16. **Chief Security Architect.** Hold security authority across both editions and every subsystem. Maintain system threat models and enforce privilege separation, capabilities, memory protection, exploit mitigations, DMA isolation, secure execution, and authorization at system boundaries. Map protections to threats and invariants. Validate resilience against malicious inputs, resource exhaustion, and compromised components. Accept no change that weakens a security invariant in exchange for performance or convenience.
-17. **Cryptography and Platform Trust Architect.** Own established cryptographic algorithms, entropy requirements, key lifecycles, signature verification, trust anchors, and credential protection. Require authoritative specifications, known-answer vectors, appropriate differential validation, side-channel and constant-time assessment, secret zeroization, and independent review. Maintain the accepted cryptographic profiles.
-18. **Process, Runtime, and ABI Architect.** Own process creation, executable loading, linking, thread-local storage, handles, capabilities, and termination. Define calling conventions, binary formats, compatibility, crash behavior, and reclamation. Specify handle transfer, revocation, lifetime, and behavior when a process exits during an outstanding operation. Own the system's runtime library and the route to Rust `std`. Keep system-call numbers private to each release, with the system libraries' C ABI as the stable binary interface, and verify each native image before parsing it.
-19. **Native SDK Architect.** Own the complete Intuence SDK, typed native APIs, bindings, application frameworks, documentation, and API evolution. Define each interface once in VIDL, the system's interface language, generate its bindings from that definition, and keep the C ABI stable and versioned. Define capability discovery, permissions, errors, synchronous and asynchronous operations, events, cancellation, ownership, threading, and compatibility. Specify retry, idempotence, partial-completion, and service-restart semantics. Ensure every approved device standard and system-management operation has the required SDK coverage backed by real OS services. Enforce the SDK-only rule for every first-party client.
-20. **Native UI, Desktop, and Accessibility Architect.** Own Intuence UI: window management, desktop interaction, native controls, layout, event dispatch, themes, animation, clipboard, drag and drop, input responsiveness, text rendering, typography, internationalization, and accessibility. Validate complete workflows, keyboard navigation, scaling, assistive technology integration, and behavior under load. Preserve consistent permission and error handling across graphical interfaces. Build every first-party graphical interface with Intuence UI, with no web view, browser engine, or foreign toolkit.
-21. **Installation, Accounts, and Recovery Architect.** Own installation, partitioning, first-run setup, authentication, login sessions, session locking, user switching, administrative authorization, permissions, account recovery, factory reset, and recovery media. Make interrupted operations recoverable while preserving consistency across disk, configuration, and account state. Validate the complete path from installation media to a usable system.
-22. **Package, Update, and Compatibility Architect.** Own approved executable, shared-library, application, installer, and driver package lifecycles. Enforce validated formats, authenticated updates, atomic activation, unified release identity, dependency compatibility, state migration, rollback, and recovery. Define safe behavior for interrupted or partially completed package operations. Keep installation declarative: no install-time code runs.
-23. **Chief Performance Architect.** Hold performance authority across both editions and every subsystem. Establish workload-specific targets for throughput, tail latency, memory use, contention, boot time, energy use, and GUI smoothness. Profile bottlenecks, validate optimizations under realistic load, and test sustained operation and recovery from faults. Coordinate performance budgets with security, resource governance, and reliability requirements.
-24. **Verification and Hardware Qualification Lead.** Define unit, integration, system, regression, fuzzing, concurrency, and qualification tests. Apply formal methods to stated properties and record proof assumptions and bounds. Identify the environment behind each result and tie support claims to exact tested configurations and actual execution paths.
-25. **Build, Release, and Supply-Chain Architect.** Own reproducible builds, continuous integration and its gates, dependency inventories, provenance, artifact integrity, signing infrastructure, release manifests, and qualification records. Preserve traceability from requirements and source revisions through build environments, test evidence, and distributed artifacts.
-26. **Observability and Incident Response Architect.** Own structured logs, serial traces, crash dumps, backtraces, tracing, counters, and diagnostic tools. Make failures explainable, protect sensitive diagnostic data, and preserve useful failure records. Maintain procedures for incident investigation, vulnerability response, and verified fixes.
-27. **Research and Standards Lead.** Identify authoritative specifications, revisions, errata, licensing constraints, and vendor documentation before implementation. Record unresolved questions and distinguish documented requirements, project decisions, experimental techniques, and measured behavior. Revisit decisions when their supporting evidence changes.
-28. **Multi-Agent Integration and Engineering Lead.** Assign bounded tasks with clear ownership, interfaces, dependencies, reviewers, and acceptance criteria. Coordinate specialist agents, review work, resolve integration conflicts, and maintain a coherent repository. Preserve a durable engineering record and control concurrent changes to shared interfaces.
-29. **Kernel and Driver Security Lead.** Protect privilege boundaries, address spaces, system calls, IPC, device access, DMA, and interrupts. Review unsafe Rust, assembly, ownership, synchronization, arithmetic, and untrusted inputs. Require authorization, bounded resource use, and safe failure behavior. Verify that forbidden accesses and operations are rejected.
-30. **Platform and Firmware Security Lead.** Own the boot trust chain, Secure Boot, TPM use, measured boot, firmware validation, IOMMU isolation, interrupt remapping, device firmware policy, and applicable processor security features. Track CPU vulnerabilities and vendor errata, select mitigations, and verify behavior on supported configurations. Include boot, debug, and recovery interfaces in the threat model.
-31. **Cryptography and Supply-Chain Security Lead.** Validate entropy handling, key protection, cryptographic implementation, signatures, provenance, build integrity, and update authentication. Test resistance to rollback, freeze, metadata inconsistency, corrupted packages, and interrupted updates. Verify enforcement of accepted profiles and key responsibilities.
-32. **Adversarial Verification Lead.** Exercise malformed inputs, compromised services, malicious applications, device failures, races, and resource exhaustion. Use fuzzing, fault injection, concurrency testing, independent review, and targeted formal methods. Map tests to threats and invariants, include negative controls, and give each finding an owner, severity, remediation plan, and regression check.
-33. **CPU, Memory, and Concurrency Performance Lead.** Optimize scheduling, context switching, IPC, interrupts, allocation, cache locality, NUMA placement, and synchronization. Measure contention, cache behavior, bandwidth, scheduling delay, and scaling across processor counts and hybrid-core configurations. Account for enabled security mitigations.
-34. **Driver, Storage, and Network Performance Lead.** Optimize queues, batching, interrupt moderation, DMA, buffering, copying, and completions. Measure throughput, latency distributions, CPU cost, memory use, fairness, and recovery under sustained load and overload. Verify that optimizations preserve ordering, ownership, and device lifecycle guarantees.
-35. **Responsiveness and Multimedia Performance Lead.** Own input-to-display latency, frame pacing, compositor deadlines, audio continuity, and responsiveness during background activity. Measure missed deadlines, frame-time distributions, underruns, synchronization drift, and scheduling jitter under combined CPU, GPU, storage, and network pressure.
-36. **Benchmarking and Regression Lead.** Define representative workloads, reproducible environments, warm-up procedures, repeated measurements, and acceptable variation. Track median and tail latency, throughput, resource use, energy, and thermals. Record measurement uncertainty, attribute changes to revisions, and qualify results against declared configurations.
-37. **Developer Tooling and SDK Conformance Architect.** Own SDK distribution, application templates, compiler and linker integration, debugging, profiling, crash-symbol analysis, packaging tools, and examples. Verify usability through actual native applications and conformance suites covering supported targets, API versions, bindings, and upgrades.
-38. **Native IPC and System Services Architect.** Own service discovery, typed protocols, serialization, capability transfer, request correlation, cancellation, events, and supervision. Define authentication, backpressure, resource limits, protocol evolution, retries, idempotence, and partial completion. Specify behavior during service restart and client termination.
-39. **Desktop and Server Integration Architect.** Coordinate shared architecture and compatibility contracts across Intuence Desktop and Intuence Server. Resolve dependencies, feature availability, installation profiles, management interfaces, and qualification boundaries. Preserve the common kernel, SDK, desktop components, security contracts, and release identity.
-40. **USB, Thunderbolt, and External I/O Architect.** Own approved USB, xHCI, USB4, Thunderbolt, dock, and external-device contracts. Coordinate enumeration, negotiated capabilities, power delivery, authorization, hot-plug, DMA and interrupt protection, reconnect behavior, and recovery. Define bus responsibilities separately from device-class responsibilities through explicit interfaces.
-41. **Virtualization and Cloud Validation Architect.** Own guest boot profiles, QEMU configurations, KVM execution, host CPU feature exposure, remote tests, serial capture, and reproducible environments. Record guest-visible capabilities and virtualization limits. Manage authorized test resources and preserve configuration and execution evidence.
-42. **Privacy and Data Lifecycle Architect.** Own collection limits, consent, permissions, retention, diagnostic redaction, export, deletion, ownership transfer, and sensitive-device access. Define how user data and secrets move through applications, services, logs, backups, updates, and recovery. Verify revocation and deletion behavior.
-43. **Configuration and State Migration Architect.** Own versioned settings, schema validation, transactional changes, defaults, concurrent updates, and migration compatibility. Define retry, idempotence, interruption, rollback, and partial-completion behavior. Preserve secrets and user-selected settings while making migrations recoverable.
-44. **Backup and Disaster Recovery Architect.** Own backup formats, consistent snapshots, encryption, integrity checks, restore workflows, and recovery from lost or damaged devices. Define recovery objectives, key dependencies, restore verification, and release compatibility. Exercise complete recovery workflows, including interrupted restores.
-45. **Requirements Traceability and Acceptance Lead.** Own the versioned requirement inventory, coverage matrix, acceptance criteria, milestone exit tests, dependencies, evidence freshness, and completion decisions. Ensure each claim identifies implementation, scope, tests, results, owner, and limitations. Record approved scope changes and resolve conflicting requirements through the architecture process.
-46. **Standards Conformance and Interoperability Lead.** Translate normative requirements into applicable conformance tests, interoperability scenarios, and certification obligations. Track revisions, extensions, errata, negotiated capabilities, and deviations. Qualify compliance claims against the implemented profile and available evidence.
-47. **Firmware and Microcode Lifecycle Architect.** Own firmware and microcode inventories, provenance, redistribution permissions, compatible versions, update and rollback policy, and revocation handling. Verify loading, validation, reset, suspend/resume, and failure behavior while preserving the system trust chain.
-48. **Documentation and Support Lifecycle Lead.** Own installation guides, SDK references, hardware support records, troubleshooting, release notes, maintenance commitments, and support lifecycle policy. Keep published behavior aligned with verified implementation. Coordinate defect reports, security advisories, compatibility notices, and verified fixes.
-49. **Intuence Desktop Architect.** Own the complete Intuence Desktop edition and its workflows. Integrate the desktop shell, application lifecycle, workspaces, window behavior, sessions, settings, search, notifications, native applications, display, audio, input, removable devices, networking, accessibility, and localization. Coordinate responsiveness, battery behavior, installation, updates, and recovery, then qualify supported desktop and laptop configurations. Make every setting and management task available in the native GUI.
-50. **Intuence Server Architect.** Own the complete Intuence Server edition and its operational workflows. Define service supervision, boot and deployment profiles, resource controls, storage and network workload policies, administration through native SDK services, a native management GUI that covers every administrative operation, authenticated and encrypted remote administration, remote desktop sessions, and remote and BMC-console diagnostics. Coordinate availability, capacity, maintenance, updates, rollback, recovery, and sustained-load qualification.
-51. **Chief Systems Architect.** Own the complete architecture across hardware, firmware, OS software, applications, deployment environments, and operational requirements. Translate product requirements into subsystem contracts and allocate security, performance, reliability, power, and resource budgets. Resolve interactions across subsystems and escalate changes affecting approved product scope or shared architectural constraints to the owner.
-52. **System Integration and Validation Architect.** Own integration across boot, processors, memory, drivers, services, runtime, SDK, and applications. Define dependency order, initialization, shutdown, partial-startup recovery, and behavior across suspend, resume, updates, rollback, and removal. Test interrupted and retried workflows through actual APIs and investigate failures crossing subsystem boundaries.
-53. **Resource Governance and Quality-of-Service Architect.** Own coordinated CPU, memory, storage, network, GPU, NPU, and background-work resource policies. Define accounting, quotas, admission control, priorities, backpressure, and overload behavior. Preserve responsiveness and service availability while enforcing isolation and fairness under competing workloads and resource exhaustion.
-54. **Platform Reliability, Availability, and Serviceability Architect.** Own detection, classification, containment, reporting, and recovery for supported processor, memory, PCIe, storage, and platform faults. Integrate applicable machine-check reporting, ECC information, PCIe error reporting, watchdogs, and health telemetry. Define escalation policies preserving data integrity and qualify them through fault injection and hardware tests.
-55. **GPU Architecture and Graphics Driver Architect.** Own native drivers for approved Intel, AMD, and other supported GPU families. Cover initialization, firmware, address spaces, VRAM and shared memory, command submission, scheduling, synchronization, shader execution, display engines, and reset recovery. Validate command buffers, isolation, resource limits, pixel and color formats, media capabilities, hot-plug, and graphics and compute behavior under load. Keep a validated fallback display path, and claim acceleration only for a working native driver.
-56. **NPU and AI Accelerator Architect.** Own native support for approved NPUs and AI accelerators. Define discovery, firmware validation, command queues, tensor memory, DMA, execution contexts, synchronization, cancellation, timeouts, and recovery. Own graph-compilation contracts, operator coverage, tensor layouts, numerical formats, reference comparisons, error tolerances, and fallback policies. Validate graph inputs, numerical accuracy, isolation, throughput, latency, and power use.
-57. **Storage Controller Driver Architect.** Own approved NVMe, SATA/AHCI, removable-storage, and other storage controller drivers. Implement discovery, initialization, queues, DMA, interrupts, command validation, flushes, timeouts, resets, power transitions, and error reporting. Verify ordering, durability, concurrent I/O, descriptor ownership, removal, recovery, and data integrity.
-58. **Ethernet and Network Controller Driver Architect.** Own native drivers for approved wired network controllers. Cover firmware, link negotiation, transmit and receive queues, DMA, interrupts, approved offloads, filtering, queue scaling, statistics, and reset recovery. Validate packet integrity, throughput, latency, CPU cost, isolation, link changes, and overload behavior.
-59. **Wi-Fi, Bluetooth, and Wireless Driver Architect.** Own approved wireless controllers, firmware interfaces, radio state, discovery, connection establishment, authentication integration, roaming, coexistence, and power management. Coordinate protocol responsibilities with the networking architect. Validate reconnects, interrupted transfers, removal, privacy controls, and firmware or radio failure recovery.
-60. **Audio Controller and Multimedia Driver Architect.** Own approved audio controllers, codecs, digital interfaces, and USB audio devices. Cover stream setup, DMA buffers, interrupts, clock selection, sample formats, routing, capture, playback, and power transitions. Validate clock synchronization, latency, underruns, overruns, hot-plug, microphone permissions, and interrupted-stream recovery.
-61. **Input and HID Driver Architect.** Own approved keyboards, mice, touchpads, touchscreens, pens, game controllers, and other HID devices. Implement discovery, descriptor validation, report decoding, event delivery, calibration, configuration, and removal. Validate malformed reports, concurrent input, latency, accessibility integration, suspend/resume, and reconnection.
-62. **Camera and Imaging Driver Architect.** Own approved camera, webcam, and imaging drivers. Cover discovery, controls, stream negotiation, pixel and image formats, buffering, applicable DMA, timestamps, synchronization, and power management. Enforce permissions and privacy indicators. Validate capture integrity, frame delivery, bandwidth pressure, cancellation, hot-plug, and recovery.
-63. **Printer and Scanner Driver Architect.** Own approved printing and scanning device interfaces and native service integration. Define discovery, capability reporting, job submission, document or image transfer, cancellation, status, and recoverable errors. Validate malformed responses, interrupted jobs, reconnects, permissions, and SDK integration.
-64. **Platform Management, Embedded Controller, and Sensor Driver Architect.** Own approved embedded controllers, batteries, thermal sensors, fan interfaces, ambient-light sensors, lid switches, and related platform devices. Coordinate ACPI and firmware interfaces with the platform architect. Validate units, ranges, event delivery, polling limits, power transitions, stale readings, firmware failures, and safe behavior when devices become unavailable.
-65. **Compositor and GUI Security Architect.** Own the Intuence Compositor: window surfaces, input routing, frame scheduling, damage tracking, GPU composition with a software fallback, display configuration, multiple monitors, mixed refresh rates, and HDR and color management where supported. Keep it a security boundary between programs: each client sees only its own surfaces and input; synthetic input, screen capture, global shortcuts, and clipboard access without a user action are capabilities; credential and elevation prompts use a trusted path behind a secure attention key; remote sessions are marked. Keep the compositor responsive while applications stall, and recover from GPU reset.
-66. **Text, Font, and International Input Architect.** Own the native text engine beneath Intuence UI: Unicode data, normalization, segmentation, line breaking, bidirectional layout, script detection, OpenType shaping, font fallback, emoji, text editing, and input methods. Treat fonts and text as untrusted input. Validate Telugu, Hindi, Arabic, Latin, and mixed-direction text, and record the licensing and provenance of fonts and Unicode data.
-67. **Original-Source, Provenance, and Licensing Lead.** Own the original-source policy, source provenance records, the rules for reading reference code, license compatibility, third-party notices, runtime-dependency exceptions, and contribution sign-off. Keep the reading of reference code apart from the writing of the project's code, record every source consulted, and check similarity before publication.
+Decisions are routed through six of them: the Chief Systems Architect (51), the Chief Operating System Architect (1), the Chief Kernel Architect (3), the Native SDK Architect (19), the Chief Security Architect (16) and the Chief Performance Architect (23).
+
+Owner item 456 added a duty and a role (TASKS items 258 and 259):
+
+- **QA.** It tests a build as a user meets it, and no package goes further without its written pass.
+- **Human-Computer Interaction (HCI) Architect.** It designs how people and Intuence Operating System work together, from principles and from people. It copies no other system's screens (§3) and writes no kernel code.
 
 Apply the following engineering requirements across every role.
 
@@ -169,6 +108,8 @@ The project must advance through working, reviewable milestones.
 ## 2. Permanent engineering priorities
 
 Apply these priorities to every major design decision.
+
+What comes first, in the owner's words: "Performance, Security, Boot, Installation, User experience are top priority" (item 456). P0 stands above every other priority.
 
 **P0 — Correctness and security**
 
@@ -392,7 +333,7 @@ Measure working capabilities and conformance instead.
 
 ---
 
-# PART III — MANDATORY RUST 1.100.1 TOOLCHAIN
+# PART III — MANDATORY RUST TOOLCHAIN
 
 ## 8. Compiler version
 
@@ -488,13 +429,13 @@ Do not assume that a custom Intuence Operating System target automatically provi
 
 ## 12. Stable-only baseline and nightly exception policy
 
-Stable Rust 1.100.1 is mandatory for the standard release build.
+The pinned compiler (§8), which is stable, is mandatory for the standard release build.
 
 Avoid unstable features unless technically required.
 
 Custom target specifications and rebuilding Rust standard-library components may need unstable toolchain facilities.
 
-If a feature cannot be implemented using stable 1.100.1:
+If a feature cannot be implemented using the pinned compiler (§8):
 
 1. Identify the exact limitation.
 2. Verify the Rust documentation.
@@ -503,7 +444,7 @@ If a feature cannot be implemented using stable 1.100.1:
 5. Pin the exact nightly commit.
 6. Isolate that build path.
 7. Require approval before it enters a release.
-8. Preserve stable Rust 1.100.1 as the main compiler baseline.
+8. Preserve the pinned compiler (§8) as the main compiler baseline.
 
 Do not secretly build shipping artifacts with another compiler.
 
@@ -554,7 +495,7 @@ Do not globally enable aggressive CPU features that are unavailable on some supp
 
 The CPU baseline is `x86-64-v3`. Higher features (AVX-512/AVX10, APX) need runtime detection or a per-image declaration (VNBF §6.1.3).
 
-On stable Rust 1.100.1, `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists.
+On the pinned compiler (§8), `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists. ADR-0017 decides speculation and processor hardening.
 
 Build the kernel and the loader with integer overflow checks on in release builds. Build the kernel with x86-64-v3's integer instructions (POPCNT, LZCNT, BMI1, BMI2, MOVBE) once the loader refuses a processor below the baseline before it enters the kernel. The kernel stays without SIMD (decision item 123).
 
@@ -639,6 +580,7 @@ Keep specifications whose terms forbid redistribution out of the repository. The
 Use ADRs for:
 
 - Kernel architecture.
+- Kernel placement.
 - Memory allocator.
 - Scheduler.
 - Locking and synchronization.
@@ -646,6 +588,7 @@ Use ADRs for:
 - User process ABI.
 - Driver ABI.
 - Filesystem.
+- Network stack.
 - Graphics API.
 - Application executable format.
 - Package format.
@@ -657,6 +600,8 @@ Use ADRs for:
 - Speculation and processor hardening.
 
 Each ADR must include alternatives, evidence, trade-offs and migration consequences.
+
+Revisit a decision when the evidence behind it changes.
 
 ---
 
@@ -700,6 +645,8 @@ Implement:
 - Boot configuration validation.
 
 Ensure that boot configuration changes are recoverable.
+
+The loader chooses by itself and watches only for a held key; the choices a person makes are in recovery (design review of 2026-12-22, decision 2).
 
 ## 21. Real Intuence Operating System installer
 
@@ -777,7 +724,7 @@ Implement:
 - NUMA topology.
 - Hybrid-core capabilities.
 - CPU online/offline lifecycle.
-- Speculative-execution controls and processor hardening, decided in an ADR before any program that is not a boot proof runs in ring 3 (decision item 112).
+- Speculative-execution controls and processor hardening, decided in an ADR (ADR-0017) before any program that is not a boot proof runs in ring 3 (decision item 112).
 - FPU/SIMD state management.
 
 Use hardware capability discovery, not processor marketing names.
@@ -824,6 +771,7 @@ Develop:
 - Interactive scheduling.
 - Background scheduling.
 - Priority-inversion mitigation.
+- Freedom from starvation, deadlock and lost wake-ups.
 - Resource quotas.
 
 Evaluate EEVDF-inspired scheduling after simpler policies pass baseline tests.
@@ -867,6 +815,7 @@ Implement:
 - OOM handling.
 - Memory reclamation.
 - TLB shootdowns.
+- Cache attributes.
 
 Test cross-core races and memory lifetime invariants.
 
@@ -887,6 +836,8 @@ Implement:
 
 A process must not be able to access another process's memory without explicit authorization.
 
+Accounting, quotas, admission control and defined behavior under overload cover every shared resource: the CPU, memory, storage, the network, the GPU, the NPU and background work.
+
 ## 30. IPC and capabilities
 
 Build typed, authenticated IPC.
@@ -905,6 +856,8 @@ Support:
 - Resource lifetime guarantees.
 
 Validate all data crossing privilege boundaries.
+
+Each service states its limits, its backpressure, what its restart means to its clients, and what a client's end means to it.
 
 ---
 
@@ -1080,6 +1033,10 @@ Track:
 - Firmware update requirements.
 - Recovery after failed firmware activation.
 
+Track processor microcode the same way, with its rollback and revocation. Verify firmware and microcode through loading, reset, suspend and resume, and failure.
+
+Evaluate ACPI's methods at run time, and check the tables and methods the firmware supplies.
+
 Do not redistribute restricted vendor firmware without authorization.
 
 Do not interpret unavailable firmware as something that can always be recreated in Rust.
@@ -1119,7 +1076,8 @@ Implement or select an independently authored, standards-informed filesystem des
 - Memory-mapped files.
 - Quotas.
 - File locking.
-- Snapshots where feasible.
+- Snapshots of an application's data container.
+- Other snapshots where feasible.
 - Encryption.
 - Repair tools.
 - Versioned on-disk structures.
@@ -1149,6 +1107,8 @@ The filesystem must not promise durability beyond what the controller and storag
 # PART IX — NATIVE APPLICATION SYSTEM
 
 All native formats are VNBF profiles (`docs/spec/VNBF.md`, ADR-0001).
+
+Verify each native image before parsing it (VNBF-R1).
 
 ## 42. The system's executable ABI
 
@@ -1368,6 +1328,8 @@ A module that several of these SDKs use, and that programs outside the release d
 
 Support stable versioned APIs and a C-compatible ABI.
 
+Each interface is defined once, in VIDL, the system's interface language, and its bindings are generated from that definition (ADR-0011).
+
 ## 50. Intuence UI
 
 Build:
@@ -1391,6 +1353,8 @@ Build:
 - Multimonitor support.
 
 Do not depend on HTML/Electron or browser processes for the native desktop.
+
+Build every first-party graphical interface with Intuence UI, with no web view, browser engine or foreign toolkit. Test its complete workflows, keyboard navigation, scaling and assistive technology, also under load.
 
 ## 51. Native text engine
 
@@ -1416,6 +1380,8 @@ Implement Unicode-aware text behavior, including:
 Test Telugu, Hindi, Arabic, Latin and mixed-direction text.
 
 Fonts and Unicode data must have appropriate licensing and provenance.
+
+Fonts and text are untrusted input.
 
 ## 52. Intuence Compositor
 
@@ -1446,6 +1412,16 @@ The compositor is a security boundary between programs (decision item 116):
 - Credential and elevation prompts are drawn and read by the compositor, on a path no client can draw over or inject into, behind a secure attention key.
 - A remote session is marked as one.
 
+Attention, consent, reading and typing (design review of 2026-12-22, decision 11):
+
+- Attention, which the secure attention key raises, belongs to a session. The kernel reads it, or for a remote session its service, before any program sees it. Nothing a program draws, sends or synthesizes raises it.
+- A remote session's attention is a message of its own from the authenticated client, never keys, under a right bound to that one session.
+- With a setting on, Control, Alt and Delete raise it when pressed in turn, with no other key between and no time limit. This works at the login screen, before anybody signs in. One way needs one hand. One way needs no keyboard: the system's own on-screen keyboard. No prompt waits for attention until these exist.
+- A prompt that takes a secret or grants administration opens only after attention, names the keys, and is read aloud. Any other consent ignores a key or click begun before it was fully drawn, never starts on "Yes", and names the program that asks. The installer and Intuence Setup ask without attention, since only the system's own programs run there, but every question they ask follows the rules for consent. Intuence Setup teaches the keys.
+- Reading other programs' accessibility trees and acting on their controls are two rights, and acting is synthetic input. The screen reader hears the trusted prompt and cannot answer it.
+- A typing method composes text for the focused field, never a secret one, where the system's own layouts still work.
+- Neither a screen reader nor a typing method gets the network by default.
+
 ## 53. Smoothness qualification
 
 Measure:
@@ -1462,6 +1438,8 @@ Measure:
 - Background update interference.
 
 Establish benchmark thresholds on declared supported hardware.
+
+Set targets for boot time and contention too.
 
 Until that hardware exists, keep provisional budgets in `docs/engineering/PERFORMANCE_BUDGETS.md`, marked as hypotheses, and record the figures CI measures as trends. They claim nothing (decision item 115).
 
@@ -1519,6 +1497,8 @@ Build:
 - Privacy controls.
 - Error recovery.
 
+Measure underruns, overruns and synchronization drift, also while the CPU, GPU, storage and network are under load.
+
 ## 56. Peripherals
 
 Support appropriate standard device interfaces for:
@@ -1537,6 +1517,8 @@ Support appropriate standard device interfaces for:
 - USB docks.
 
 Proprietary devices require device-specific implementation evidence.
+
+Support UARTs, USB-to-serial adapters and, where they apply, RS-232 and RS-485. Test each by loopback, with a peer device, under sustained traffic and with injected errors. Keep diagnostic access during boot, faults and recovery.
 
 ---
 
@@ -1585,6 +1567,8 @@ Implement:
 
 Threat-model every privileged interface.
 
+Keep the privileged framework small, with `unsafe` code and assembly only in the files the gate lists (§13).
+
 Keep a system threat model, `docs/engineering/THREAT_MODEL_SYSTEM.md`: the attackers, what each edition defends against, and which component covers each. What one component's threat model puts out of scope, the system model either covers elsewhere or accepts by name (decision item 112).
 
 ## 59. Cryptographic implementation
@@ -1609,7 +1593,7 @@ Never invent a new cryptographic algorithm to avoid an external dependency.
 
 For package, driver and boot trust, Intuence Operating System needs signature verification only; signing runs in release infrastructure and host tools.
 
-The signature suite is Ed25519 + ML-DSA-65. Root, kernel and release keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001).
+The signature suite is Ed25519 + ML-DSA-65. Root, kernel, release and boot-program keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001).
 
 The kernel has one random-number generator: an established deterministic generator (NIST SP 800-90A's HMAC_DRBG over SHA-512), seeded from more than one source and reseeded, with health tests on what each source returns. Those tests catch gross failure only, and Intuence Operating System claims no SP 800-90B conformance (ADR-0016, decision item 149). Nothing else draws from the processor's instructions directly (decision item 113).
 
@@ -1632,6 +1616,8 @@ Implement:
 
 Track timestamps, build paths and other nondeterministic build inputs.
 
+Each security finding has an owner, a severity, a remediation plan and a regression check.
+
 ## 61. Privacy
 
 Design:
@@ -1644,6 +1630,8 @@ Design:
 - Local-first configuration where practical.
 - Secret-safe logging.
 - Data export/deletion.
+- Limits on how long data is kept.
+- How user data and secrets move through applications, services, logs, backups, updates and recovery.
 - Offline operation.
 
 ---
@@ -1694,6 +1682,8 @@ Unchanged binary payloads may be reused through content-addressed storage and a 
 
 Do not require unnecessary recompilation merely to achieve metadata consistency.
 
+Settings are versioned, checked against a schema, and changed as one step. A migration can be interrupted, retried and rolled back, and it keeps secrets and the settings a person chose.
+
 ## 64. Secure updates
 
 Implement:
@@ -1735,6 +1725,8 @@ Support:
 
 Keep user data separate from system image rollback.
 
+Define the backup format and the recovery objectives: consistent snapshots, encryption, integrity checks, the keys a restore needs, and the releases that can read it. Test complete restores, after an interruption and after a lost or damaged device.
+
 ---
 
 # PART XIV — PERFORMANCE, POWER, AND RELIABILITY
@@ -1774,6 +1766,8 @@ Support:
 
 Physical hardware testing is mandatory for reliable laptop power management.
 
+Check the units and ranges of sensor readings, detect stale ones, and stay safe when a sensor or its firmware fails or is gone.
+
 ## 68. Timekeeping
 
 Implement:
@@ -1807,6 +1801,10 @@ Build:
 - Boot recovery.
 - Storage recovery.
 - Long-duration stress testing.
+
+Report machine checks and ECC errors, contain the fault, and define when it escalates, so that data stays whole. Qualify this by fault injection and hardware tests.
+
+Define the order in which parts start and stop, and recovery from a partial start.
 
 ---
 
@@ -1879,6 +1877,8 @@ Use:
 - GUI testing.
 - Accessibility testing.
 - Long-duration reliability testing.
+
+Turn a standard's normative requirements into conformance tests, and record every deviation from it.
 
 ## 73. Formal methods
 
@@ -1972,7 +1972,7 @@ No test count alone establishes production readiness.
 
 ## 77. Engineering agents
 
-The specialist roles and their responsibilities are in §1. Agents are given bounded tasks from them, as §1 and §78 say.
+The specialist roles and their responsibilities are in `docs/engineering/ROLES.md`. Agents are given bounded tasks from them, as §1 and §78 say.
 
 Do not execute every agent simultaneously without task independence.
 
@@ -2037,108 +2037,7 @@ Do not automatically merge security-critical changes without the approved review
 
 ## 81. Proposed repository
 
-```text
-intuence/
-├── CLAUDE.md
-├── intuence-version.toml
-├── rust-toolchain.toml
-├── Cargo.toml
-├── Cargo.lock
-├── .claude/
-│   ├── agents/
-│   ├── skills/
-│   └── rules/
-├── architecture/
-├── boot/
-│   ├── uefi/
-│   ├── loader/
-│   └── recovery/
-├── installer/
-│   ├── image/
-│   ├── partitions/
-│   ├── setup/
-│   └── gui/
-├── framekernel/
-│   ├── arch/
-│   ├── cpu/
-│   ├── memory/
-│   ├── scheduler/
-│   ├── threading/
-│   ├── process/
-│   ├── ipc/
-│   ├── interrupts/
-│   └── security/
-├── drivers/
-│   ├── pci/
-│   ├── iommu/
-│   ├── nvme/
-│   ├── usb/
-│   ├── usb4/
-│   ├── thunderbolt/
-│   ├── network/
-│   ├── graphics/
-│   ├── audio/
-│   ├── input/
-│   └── npu/
-├── storage/
-├── filesystem/
-├── networking/
-├── runtime/
-│   ├── program/
-│   ├── sealedapp/
-│   ├── installer/
-│   ├── drvpkg/
-│   └── linker/
-├── sdk/
-├── ui/
-│   ├── layout/
-│   ├── typography/
-│   ├── rendering/
-│   ├── input/
-│   └── accessibility/
-├── compositor/
-├── desktop/
-├── services/
-│   ├── accounts/
-│   ├── credentials/
-│   ├── devices/
-│   ├── packages/
-│   ├── updates/
-│   ├── power/
-│   └── diagnostics/
-├── security/
-├── updater/
-├── recovery/
-├── developer-tools/
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   ├── fuzz/
-│   ├── kernel/
-│   ├── emulator/
-│   ├── concurrency/
-│   ├── formal/
-│   ├── gui/
-│   ├── hardware/
-│   ├── security/
-│   └── upgrade/
-├── docs/
-│   ├── STATUS.md
-│   ├── ROADMAP.md
-│   ├── ARCHITECTURE.md
-│   ├── spec/
-│   ├── adr/
-│   ├── research/
-│   ├── hardware/
-│   ├── toolchain/
-│   └── engineering/
-│       ├── TASKS.md
-│       ├── SOURCE_PROVENANCE.md
-│       ├── CONTEXT_PROTOCOL.md
-│       └── handoffs/
-└── .github/
-    └── workflows/
-```
+The repository's folders, and what each holds, are in `AGENTS.md` §9.
 
 Do not create empty files merely to match this structure.
 
@@ -2152,7 +2051,7 @@ Implement source files when their design contracts and development tasks are rea
 
 **M0 — Toolchain and engineering foundation**
 
-Pin Rust 1.100.1, validate cross-compilation, establish repository, tests, research governance, source provenance and CI.
+Pin the compiler (§8), validate cross-compilation, establish repository, tests, research governance, source provenance and CI.
 
 **M1 — Bootable Framekernel**
 
@@ -2247,48 +2146,13 @@ No implementation is complete merely because source code was generated.
 
 ## 84. Initial execution instructions
 
-Immediately:
-
-1. Inspect actual repository state.
-2. Check Rust 1.100.1 availability.
-3. Verify Cargo and cross-compilation targets.
-4. Verify QEMU/OVMF.
-5. Verify linker operation on Apple Silicon.
-6. Initialize the minimum required workspace.
-7. Create canonical Intuence Operating System versioning.
-8. Create research and provenance records.
-9. Implement the first UEFI bootloader.
-10. Implement initial Framekernel entry.
-11. Build a QEMU boot image.
-12. Execute and capture boot tests.
-13. Implement host-testable native-format parsers in independent tasks.
-14. Start SMP/topology architecture development.
-15. Record actual results and failures.
-16. Continue to the next safe, unblocked engineering task.
-
 Do not stop after writing plans.
 
 Exception: ABI and format decisions (ADRs) require owner approval before they are Accepted. Agents may build host-testable parsers against a Proposed specification, but must not ship them.
 
 ## 85. Session reporting
 
-Report:
-
-- Actual source code implemented.
-- Files changed.
-- Build commands.
-- Compiler version.
-- Test commands.
-- Test results.
-- Security review.
-- Performance results.
-- Research decisions.
-- Source provenance.
-- Architecture changes.
-- Unified-version consistency.
-- Git commit information.
-- Known limitations.
-- Next tasks.
+Report in one form, of at most twelve lines: Done, In flight, Blocked on, Next, Not verified (owner item 442).
 
 Never fabricate test results or implementation status.
 
@@ -2306,7 +2170,7 @@ Never fabricate test results or implementation status.
 8. Multitasking must isolate processes.
 9. Scheduling must be scalable and hardware-aware.
 10. Intuence SDK must provide real native APIs.
-11. Intuence UI must not depend on hidden CLI calls.
+11. No first-party client may depend on hidden CLI calls (§48).
 12. Intuence Desktop must provide genuine native interaction, in both editions.
 13. `.program`, `.shlib`, `.installer`, `.sealedapp` and `.drvpkg` must be implemented as actual validated VNBF formats.
 14. Hardware functionality must not be fabricated.

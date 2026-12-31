@@ -29,6 +29,7 @@ One row for each statement of CLAUDE.md in §62 to §65. The columns and their r
 | S63-06 | All first-party modules must be associated with the same release version. | build | both/hw | 25 | built | intuence-version.toml, runtime/version, developer-tools/xtask/src/main.rs | Every first-party module carries the release identity generated from `intuence-version.toml`, and a gate fails a crate that states a version of its own. | xtask:check, file:intuence-version.toml | host | none | Holds for the crates that exist: no Cargo manifest may state a version, and the loader and the kernel carry the generated identity. Most of the listed modules do not exist yet. | - |
 | S63-07 | Unchanged binary payloads may be reused through content-addressed storage and a newly signed unified release manifest. | info | - | 22 | - | - | - | - | - | none | - | - |
 | S63-08 | Do not require unnecessary recompilation merely to achieve metadata consistency. | rule | both/hw | 22 | not-started | - | - | - | - | none | - | - |
+| S63-09 | Settings are versioned, checked against a schema, and changed as one step. A migration can be interrupted, retried and rolled back, and it keeps secrets and the settings a person chose. | build | both/hw | 43 | not-started | - | - | - | - | none | - | 606 |
 | S64-01 | Implement: Signed manifests. | build | both/hw | 22 | not-started | - | - | - | - | none | - | - |
 | S64-02 | Implement: Artifact hashes. | build | both/hw | 22 | not-started | - | - | - | - | none | - | - |
 | S64-03 | Implement: Trusted roots. | build | both/hw | 22 | not-started | - | - | - | - | none | - | - |
@@ -57,3 +58,4 @@ One row for each statement of CLAUDE.md in §62 to §65. The columns and their r
 | S65-11 | Support: Factory reset. | build | both/hw | 21 | not-started | - | - | - | - | none | - | - |
 | S65-12 | Support: Secure user-data removal where supported. | build | both/hw | 21 | not-started | - | - | - | - | none | - | - |
 | S65-13 | Keep user data separate from system image rollback. | build | both/hw | 21 | not-started | - | - | - | - | none | - | - |
+| S65-14 | Define the backup format and the recovery objectives: consistent snapshots, encryption, integrity checks, the keys a restore needs, and the releases that can read it. Test complete restores, after an interruption and after a lost or damaged device. | build | both/hw | 44 | not-started | - | - | - | - | none | - | 606 |

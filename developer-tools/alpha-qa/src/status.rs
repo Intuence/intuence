@@ -34,6 +34,20 @@ const QEMU_ERRORS: [&str; 2] = [
     "QEMU stopped with an error.",
     "QEMU stopped with an error, and did not say why.",
 ];
+/// What the start file says where the kernel stopped on an error in its own code.
+const ON_AN_ERROR: &str = "it stopped on an error";
+/// How the kernel's own lines on such a stop begin, after [`KERNEL`]: a panic, a fault that the processor
+/// raised, and a kernel that didn't start on its boot flow. The start file looks for the same three.
+const STOPS: [&str; 3] = [
+    record::PANIC,
+    "rsp ",
+    "the kernel did not start on the boot flow",
+];
+/// How the kernel's own line begins where it refuses to go on, after [`KERNEL`]. That is no error in its own
+/// code: a computer that was too slow for its timer gets it too.
+const REFUSES: &str = "boot refused: ";
+/// What the start file says of a window that was closed before a result.
+const CLOSED: &str = "the window closed before it came";
 /// What a start file says that asks for a report or a new start, in small letters.
 const REQUESTS: [&str; 3] = ["report it", "start it again", "try again"];
 
@@ -59,6 +73,14 @@ pub enum Case {
     QemuError,
     /// It was told to stop before a whole result, whether or not a machine ran, and says so.
     Left,
+    /// The kernel stopped on an error in its own code before any result, by its own line in the record, and
+    /// the terminal tells of it. Until TASKS item 472's nine starts this was filed under the two below.
+    KernelStopped,
+    /// The same, after a result and before the boot's last line.
+    KernelStoppedLate,
+    /// The kernel refused to go on, by its own line in the record, and the terminal doesn't take that for a
+    /// closed window. What the start file says instead goes by what was refused.
+    KernelRefused,
     /// In a window or a full screen, the machine ended before a whole result.
     WindowGone,
     /// Without a window, the machine ended before a whole result.
@@ -69,7 +91,7 @@ pub enum Case {
 
 impl Case {
     /// Every case, in the order of the results' rows.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::Good,
         Self::GoodThenLeft,
         Self::Other,
@@ -78,6 +100,9 @@ impl Case {
         Self::WentOn,
         Self::QemuError,
         Self::Left,
+        Self::KernelStopped,
+        Self::KernelStoppedLate,
+        Self::KernelRefused,
         Self::WindowGone,
         Self::EndedEarly,
         Self::NotStarted,
@@ -94,6 +119,9 @@ impl Case {
             | Self::NoResult
             | Self::WentOn
             | Self::QemuError
+            | Self::KernelStopped
+            | Self::KernelStoppedLate
+            | Self::KernelRefused
             | Self::WindowGone
             | Self::EndedEarly
             | Self::NotStarted => 1,
@@ -112,6 +140,11 @@ impl Case {
             Self::WentOn => "a record that goes on after the checks' last line",
             Self::QemuError => "an error of QEMU's in place of the result",
             Self::Left => "a start that was told to stop before a result",
+            Self::KernelStopped => "a stop of the kernel's before a result",
+            Self::KernelStoppedLate => {
+                "a stop of the kernel's between a result and the checks' last line"
+            }
+            Self::KernelRefused => "a start that the kernel refused",
             Self::WindowGone => "a window that was gone before a result",
             Self::EndedEarly => "a start without a window that ended before a result",
             Self::NotStarted => "nothing was started",
@@ -252,6 +285,11 @@ pub(crate) fn whole_result(record: &Record) -> Option<&str> {
     first(before, record::RESULT)
 }
 
+/// Whether `record` has a whole result, and one that asks for nothing.
+pub(crate) fn is_good(record: &Record) -> bool {
+    whole_result(record).is_some_and(|result| asks_for_nothing(result).is_some())
+}
+
 /// What the start came to, or why its record and its terminal can't both be right.
 fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
     let gave = start::says(shown.terminal, ITS_RESULT);
@@ -279,10 +317,39 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
                 "it was told to stop, and its terminal doesn't say \"{STOPPED}\""
             ));
         }
+        // Without a machine, the record in the folder is another start's, and so is a stop in it.
+        let stop = kernel_stop(shown.record).filter(|_| shown.machine);
+        let told = start::says(shown.terminal, ON_AN_ERROR);
+        if told != stop.is_some() {
+            return Err(if told {
+                format!(
+                    "its terminal says \"{ON_AN_ERROR}\", and its record has no such stop of the kernel's"
+                )
+            } else {
+                "its record has a stop of the kernel's, and its terminal doesn't tell of it"
+                    .to_owned()
+            });
+        }
+        let refused =
+            shown.machine && kernel(&shown.record.lines).any(|line| line.starts_with(REFUSES));
+        if refused && start::says(shown.terminal, CLOSED) {
+            return Err(
+                "the kernel refused to go on, and its terminal takes that for a closed window"
+                    .to_owned(),
+            );
+        }
         return without(if stopped {
             Case::Left
         } else if !shown.machine {
             Case::NotStarted
+        } else if let Some(after_a_result) = stop {
+            if after_a_result {
+                Case::KernelStoppedLate
+            } else {
+                Case::KernelStopped
+            }
+        } else if refused {
+            Case::KernelRefused
         } else if shown.window {
             Case::WindowGone
         } else {
@@ -336,6 +403,18 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
     } else {
         Case::Good
     })
+}
+
+/// Whether the kernel stopped on an error in its own code, by its own line ([`STOPS`]), and if it did, whether a
+/// result came before that line. A program's line that looks so is not the kernel's.
+fn kernel_stop(record: &Record) -> Option<bool> {
+    let stop = kernel(&record.lines)
+        .position(|line| STOPS.iter().any(|begins| line.starts_with(begins)))?;
+    Some(
+        kernel(&record.lines)
+            .take(stop)
+            .any(|line| line.starts_with(record::RESULT)),
+    )
 }
 
 /// The kernel's lines among `lines`, each without [`KERNEL`].
@@ -605,6 +684,9 @@ mod tests {
     const GUARD: &str =
         "alpha: nothing to test: IBPB at each change of process (no such guard here)";
     const PANICKED: &str = "panic: panicked at framekernel/src/x.rs:10:5:";
+    /// As the slow start of 2026-12-31 has it, in the group `timer`.
+    const TIMER_REFUSED: &str =
+        "boot refused: APIC timer failed; the kernel stops rather than run without it (ADR-0013)";
 
     /// A record of the kernel's `lines`, with the boot's last line where a line is "end".
     fn record(lines: &[&str]) -> Record {
@@ -677,6 +759,39 @@ mod tests {
             ],
             &[],
         )
+    }
+
+    /// What it says where the kernel refused to go on, for any check but the timer's, whose rows differ.
+    fn refused() -> String {
+        start_sh::rows(
+            &[
+                "$ended Its record,",
+                "@LOG@, says what failed that it cannot go on without:",
+                "$1.",
+                "So it stopped. Please keep @LOG@ and report it.",
+                "START-HERE.txt says how.",
+            ],
+            &[
+                ("$ended", "It ended before @NAME@ had finished."),
+                ("$1", "APIC timer"),
+            ],
+        )
+    }
+
+    /// What it says where the kernel stopped on an error in its own code.
+    fn on_an_error() -> String {
+        start_sh::rows(
+            &[
+                "",
+                "${ended%.}: it stopped on an error",
+                "in its own code. Its record, @LOG@, says:",
+            ],
+            &[("${ended%.}", "It ended before @NAME@ had finished")],
+        ) + "  panic: panicked at framekernel/src/x.rs:10:5\n"
+            + &start_sh::rows(
+                &["Please keep @LOG@ and report it. START-HERE.txt says how."],
+                &[],
+            )
     }
 
     /// One row of the rule: what a start showed, the status it must end with, and the one that the
@@ -945,6 +1060,7 @@ mod tests {
             "given way to small technical lines? Then please keep @LOG@, which",
             "says how far it came, and try again: each start is a new one.",
         ]);
+        let gone_begun_again = gone_begun.clone();
         vec![
             ran(
                 "the last line without a result",
@@ -1033,19 +1149,68 @@ mod tests {
                 "no window, and a panic before the result",
                 HEADLESS,
                 record(&["begins: display", PANICKED]),
-                start_sh::rows(
-                    &[
-                        "",
-                        "${ended%.}: it stopped on an error",
-                        "in its own code. Its record, @LOG@, says:",
-                    ],
-                    &[("${ended%.}", "It ended before @NAME@ had finished")],
-                ) + "  panic: panicked at framekernel/src/x.rs:10:5\n"
-                    + &start_sh::rows(
-                        &["Please keep @LOG@ and report it. START-HERE.txt says how."],
-                        &[],
-                    ),
-                Case::EndedEarly,
+                on_an_error(),
+                Case::KernelStopped,
+                (1, 1),
+            ),
+            ran(
+                "a window, and a panic before the result",
+                WINDOW,
+                record(&["begins: display", PANICKED]),
+                on_an_error(),
+                Case::KernelStopped,
+                (1, 0),
+            ),
+            ran(
+                "a window, and a fault of the processor's before the result",
+                WINDOW,
+                record(&["begins: display", "rsp 0xffff800000001000, a fault"]),
+                on_an_error(),
+                Case::KernelStopped,
+                (1, 0),
+            ),
+            ran(
+                "a window, and a panic between the result and the boot's last line",
+                WINDOW,
+                record(&[ONE_FAILED, &good, MARKED, PANICKED]),
+                on_an_error(),
+                Case::KernelStoppedLate,
+                (1, 0),
+            ),
+            ran(
+                "a panic before the result, and Control and C",
+                WINDOW_LEFT,
+                record(&["begins: display", PANICKED]),
+                start_sh::rows(&["", "Stopped."], &[]) + &on_an_error(),
+                Case::Left,
+                (130, 130),
+            ),
+            ran(
+                "a window closed after a program wrote a line like a panic's",
+                WINDOW,
+                record(&[
+                    "begins: display",
+                    &format!("{}{PANICKED}", record::WRITTEN),
+                    &format!("{}{TIMER_REFUSED}", record::WRITTEN),
+                ]),
+                gone_begun_again,
+                Case::WindowGone,
+                (1, 0),
+            ),
+            ran(
+                "a window, and a refusal of the kernel's",
+                WINDOW,
+                record(&["begins: APIC timer", TIMER_REFUSED]),
+                refused(),
+                Case::KernelRefused,
+                (1, 0),
+            ),
+            ran(
+                "no window, and a refusal of the kernel's",
+                HEADLESS,
+                record(&["begins: APIC timer", TIMER_REFUSED]),
+                refused(),
+                Case::KernelRefused,
                 (1, 1),
             ),
             ran(
@@ -1184,9 +1349,11 @@ mod tests {
     #[test]
     fn the_start_file_has_each_phrase_that_the_rule_looks_for() {
         // Each search that takes its words by a name, in the order of the code.
-        let by_name: [(&str, &[&str]); 6] = [
+        let by_name: [(&str, &[&str]); 8] = [
             ("ITS_RESULT", &[ITS_RESULT]),
             ("STOPPED", &[STOPPED]),
+            ("ON_AN_ERROR", &[ON_AN_ERROR]),
+            ("CLOSED", &[CLOSED]),
             // The result in the record.
             ("result", &[]),
             // One of the two is enough on a terminal, and the start file must have both.
@@ -1231,6 +1398,11 @@ mod tests {
                 "a window closed before the result",
                 "a window closed before anything was recorded",
                 "a window closed between the result and the boot's last line",
+                "a window, and a panic before the result",
+                "a window, and a fault of the processor's before the result",
+                "a window, and a panic between the result and the boot's last line",
+                "a window closed after a program wrote a line like a panic's",
+                "a window, and a refusal of the kernel's",
             ]
         );
     }
@@ -1337,6 +1509,23 @@ mod tests {
             &gives(EXPECTED),
             "gives a result for a record that goes on",
         );
+        // A stop of the kernel's belongs in both: a terminal that takes it for a closed window hides it, and
+        // one that tells of a stop has none in the record.
+        let early = record(&["begins: display", PANICKED]);
+        let closed = start_sh::rows(
+            &[
+                "",
+                "There is no result, because the window closed before it came.",
+                "If you closed it to leave, nothing is wrong.",
+            ],
+            &[],
+        );
+        fits_nothing(&early, &closed, "its terminal doesn't tell of it");
+        fits_nothing(&begun, &on_an_error(), "no such stop of the kernel's");
+        // The same for a refusal of the kernel's, which is no error in its own code.
+        let refusal = record(&["begins: APIC timer", TIMER_REFUSED]);
+        fits_nothing(&refusal, &closed, "takes that for a closed window");
+        fits_nothing(&refusal, &on_an_error(), "no such stop of the kernel's");
         // A request under a result that asks for nothing, in one row and over two.
         let report = start_sh::rows(
             &["Please keep that file and report it. START-HERE.txt says how."],
@@ -1973,7 +2162,7 @@ mod tests {
         begins(3, "1 of 1: odd: status 0, and no status is right:");
         begins(4, "1 of 1: e7: this tool ended the start");
         let unseen = statuses.unseen().unwrap();
-        assert!(unseen.contains("no start of this run came to 8 of the rule's 11 cases"));
+        assert!(unseen.contains("no start of this run came to 11 of the rule's 14 cases"));
         assert!(unseen.contains("told to stop before a result"));
         assert!(!unseen.contains("nothing was started"));
     }

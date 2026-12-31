@@ -46,6 +46,9 @@ pub const FAILED_ROW: &str = "alpha: FAILED: ";
 pub const EMPTY_ROW: &str = "alpha: nothing to test: ";
 /// How a result counts the checks that had nothing to test, after their number.
 pub const HAD_NOTHING: &str = " had nothing to test";
+/// What a kernel's line has where its timer came late, as on a busy computer, and its rate was right all the
+/// same: `LATE_WORDS` in `framekernel/frame/src/apic.rs`, and no other line of the kernel's has it.
+pub const LATE_TIMER: &str = "late under a hypervisor";
 /// The mark of a failure that this machine expects, at the end of its row.
 pub const EXPECTED_MARK: &str = " (expected here)";
 /// How a result ends whose every failure is expected on this machine.

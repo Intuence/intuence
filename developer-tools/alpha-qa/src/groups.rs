@@ -2990,6 +2990,7 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
         (55, 5, HoldFrom::Rate, 1, false),
         (55, 5, HoldFrom::FirstLine, 1, false),
     ];
+    let mut timers = Vec::new();
     for (stopped, running, from, starts, counted) in rows {
         for n in 1..=starts {
             // The last of several starts has no test disk, as in report 5.
@@ -3010,7 +3011,9 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
                 HoldFrom::FirstLine => "first-line",
                 HoldFrom::Rate => "rate",
             };
-            let seen = cx.start(&at, &plan, &format!("timer-{stopped}-{moment}-{n}"))?;
+            let label = format!("timer-{stopped}-{moment}-{n}");
+            let seen = cx.start(&at, &plan, &label)?;
+            timers.push(LateTimer::of(label, &seen.record, &seen.terminal));
             let test = format!(
                 "timer, {stopped} ms held of every {}, from {}, start {n} of {starts}{}",
                 stopped + running,
@@ -3026,16 +3029,25 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
             // As unheld, only the speculation controls may fail on QEMU's software processor
             // (as E2 holds): the last page alone does not tell "1 FAILED" from "2 FAILED" where
             // the result asks for a report.
-            let failed = seen.record.verdict().map(|v| v.failed).unwrap_or_default();
-            let only_expected = failed.iter().all(|f| f.starts_with("speculation controls"));
-            let words = format!(
-                "{}; failed: {}",
-                timer_words(&seen, reads),
-                if failed.is_empty() {
+            // A check that couldn't be measured beside a processor that is held back is no failure
+            // of this row, and its words name it.
+            let verdict = seen.record.verdict().unwrap_or_default();
+            let only_expected = verdict
+                .failed
+                .iter()
+                .all(|f| f.starts_with("speculation controls"));
+            let named = |names: &[String]| {
+                if names.is_empty() {
                     "none".to_owned()
                 } else {
-                    failed.join(", ")
+                    names.join(", ")
                 }
+            };
+            let words = format!(
+                "{}; failed: {}; not measured: {}",
+                timer_words(&seen, reads),
+                named(&verdict.failed),
+                named(&verdict.not_measured)
             );
             let held = seen
                 .held
@@ -3056,7 +3068,75 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
             }
         }
     }
-    Ok(())
+    let (outcome, words) = late_timer(&timers);
+    cx.add("timer, late and nothing else", outcome, words)
+}
+
+/// What a start showed of its timer and of what its terminal told of that.
+struct LateTimer {
+    start: String,
+    /// The kernel's timer came late, and its rate was right all the same ([`record::LATE_TIMER`]).
+    late: bool,
+    /// Its result asks for nothing.
+    good: bool,
+    /// The terminal says that the computer was probably busy or slow.
+    told: bool,
+}
+
+impl LateTimer {
+    fn of(start: String, record: &Record, terminal: &str) -> Self {
+        Self {
+            start,
+            late: record
+                .kernel()
+                .any(|line| line.starts_with("APIC timer: ") && line.contains(record::LATE_TIMER)),
+            good: status::is_good(record),
+            told: start::says(terminal, "busy or slow"),
+        }
+    }
+}
+
+/// A timer that came late is no fault: beside a result that asks for nothing, the terminal says that the computer was
+/// probably busy or slow, and gives the result as it is. Anywhere else it doesn't say so. That the start file's
+/// status is 0 there is held by the rows on the status.
+fn late_timer(starts: &[LateTimer]) -> (Outcome, String) {
+    let names = |which: &dyn Fn(&LateTimer) -> bool| -> Vec<&str> {
+        starts
+            .iter()
+            .filter(|start| which(start))
+            .map(|start| start.start.as_str())
+            .collect()
+    };
+    let wrong = names(&|s| s.told != (s.late && s.good));
+    if !wrong.is_empty() {
+        return (
+            Outcome::Failed,
+            format!(
+                "the terminal and the record disagree on a late timer beside a good result: {}",
+                wrong.join(", ")
+            ),
+        );
+    }
+    let shown = names(&|s| s.late && s.good);
+    let silent = names(&|s| s.late && !s.good);
+    if shown.is_empty() {
+        return (
+            Outcome::NotRun,
+            "no start had a late timer beside a good result".to_owned(),
+        );
+    }
+    (
+        Outcome::Passed,
+        format!(
+            "beside a good result the terminal says that the computer was probably busy or slow: {}; beside another result it doesn't: {}",
+            shown.join(", "),
+            if silent.is_empty() {
+                "no start showed that".to_owned()
+            } else {
+                silent.join(", ")
+            }
+        ),
+    )
 }
 
 /// How many times the kernel ran its timer's check: its lines `APIC timer: run N: ...`, which it
@@ -5609,6 +5689,69 @@ intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 1099 ms, late under a hy
         }
         // A record from before the timer's check has none.
         assert_eq!(timer_runs(&Record::default()), 0);
+    }
+
+    /// Looked for by other words, a late timer was in none of ten real starts, and by these it was in eight (TASKS
+    /// item 425). So the words are the kernel's constant in this very checkout, and a change there is red here.
+    #[test]
+    fn a_late_timer_is_known_by_the_kernel_s_own_words() {
+        let file =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../framekernel/frame/src/apic.rs");
+        let source = std::fs::read_to_string(file).unwrap();
+        let constant = format!("pub const LATE_WORDS: &str = \"{}\";", record::LATE_TIMER);
+        assert_eq!(source.matches(&constant).count(), 1);
+    }
+
+    #[test]
+    fn a_late_timer_is_told_of_beside_a_good_result_and_nowhere_else() {
+        let good = "85 of 87 checks passed. 1 FAILED and 1 had nothing to test, as expected here.";
+        let report =
+            "84 of 87 checks passed. 1 FAILED (expected here), 1 not measured. Please report it.";
+        let late =
+            "APIC timer: 50 interrupts at 100 Hz in 878 ms, late under a hypervisor, rate right";
+        let in_time = "APIC timer: 50 interrupts at 100 Hz in 501 ms (initial count 625418)";
+        let busy = start_sh::rows(
+            &[
+                "  Your computer was probably busy or slow, so some checks took longer.",
+                "  That is no fault.",
+            ],
+            &[],
+        );
+        let start = |name: &str, timer: &str, result: &str, terminal: &str| {
+            let text = format!(
+                "intuence-kernel: {timer}\nintuence-kernel: alpha: RESULT: {result}\nintuence-kernel: M1 entry complete; halting\n"
+            );
+            LateTimer::of(name.to_owned(), &Record::parse(text.as_bytes()), terminal)
+        };
+        // As the ten starts of 2026-12-31 had it.
+        let real = [
+            start("a", late, good, &busy),
+            start("b", late, report, ""),
+            start("c", in_time, good, ""),
+        ];
+        let (outcome, words) = late_timer(&real);
+        assert_eq!(outcome, Outcome::Passed, "{words}");
+        assert!(
+            words.contains("slow: a; ") && words.ends_with("doesn't: b"),
+            "{words}"
+        );
+        // Told of beside a result that asks for a report, or without a late timer; and not told of.
+        for wrong in [
+            start("w", late, report, &busy),
+            start("w", in_time, good, &busy),
+            start("w", late, good, ""),
+        ] {
+            let (outcome, words) = late_timer(&[start("a", late, good, &busy), wrong]);
+            assert_eq!(outcome, Outcome::Failed, "{words}");
+            assert!(words.ends_with(": w"), "{words}");
+        }
+        // A program's line that looks so is not the kernel's timer.
+        let programs = format!("{}{late}", record::WRITTEN);
+        let none = [
+            start("p", &programs, good, ""),
+            start("c", in_time, good, ""),
+        ];
+        assert_eq!(late_timer(&none).0, Outcome::NotRun);
     }
 
     #[test]

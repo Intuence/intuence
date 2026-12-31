@@ -379,7 +379,7 @@ either.
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise |
 | `fullscreen` | A start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `typing` | J9 and J10, on a package whose start goes on into the typing program. First a start in which nobody types. If the program's line isn't in its record, no key goes out in this run, and every row is not run. Then one start for each way out that the package has itself (Esc, and the window closed), and one with a second Esc right after the first. J10 makes a second start where the first one left an open find |
-| `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
+| `faults` | D9's two built files, page 1's last mark, E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 
 A test that looks for a sentence in a start's terminal finds it also where the start file breaks it
@@ -454,6 +454,20 @@ is for QA alone, and is never published.
 | `panic-page-two` | E7 | a panic once the last page is up |
 | `never-ending` | E11 | the rasterizer's check never ends |
 | `kvm` | D3 | the record and the pages as if under KVM |
+| `last-mark-fails`, `last-mark-open` | D4 | the check with page 1's last mark fails, or can't be measured |
+| `small-screen` | D9 | the kernel gets 640 by 360 pixels of the screen, too few for the pages |
+| `page-screen` | D9 | its control: 640 by 400, just enough for the pages |
+
+**D9's two built files** (owner item 627). QEMU's picture stays at 1280 by 800, and outside the part
+stands what the firmware left there. The tool reads the part alone, as large as the kernel's own line
+in the record says ([`src/part.rs`](src/part.rs)). `small-screen` must show no page, and at the end
+the record's last lines, each row whole. `page-screen` must show both pages at the font's own size.
+Both rows are "not run" unless the record also names a loan of that size to another program. They say
+what they don't show: the loader and the firmware with a really small screen.
+
+**Page 1's last mark** is no dot in the two copies for D4, so they show that the page stands for its
+second after any mark (TASKS item 426). The row is "not run" if the check that they change isn't the
+last one to begin any more.
 
 D1 to D5 are read on each of these files' last pages too. On a file whose plant makes an example
 fail (`fail-seven` both, `fail-isolation` and `fail-messages` one each), D5 holds that example's

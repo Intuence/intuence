@@ -1,4 +1,4 @@
-# TASKS item 275: two names leave the list of checks that may have nothing to test
+# TASKS items 275 and 248: two names leave the list of checks that may have nothing to test
 
 - **Files:** `src/empty.rs`: the tool's own list, and its tests; `src/groups.rs` and `src/screens.rs`: tests alone; `tests/real_run.rs`:
   words alone; `README.md`
@@ -39,3 +39,5 @@ takes one. The tool can still read such a row in two parts, and the tests keep t
 **The saved pages of TASKS item 430's day are not changed.** They count five checks with nothing to test, as that day's kernel had them.
 The rows that they show are still those of the screens' page, so they are held against it as before. `tests/real_run.rs` says that their
 numbers are of that day.
+
+**TASKS item 248** landed in the same commit. It changes nothing of its own in this crate, so this entry answers for both items.

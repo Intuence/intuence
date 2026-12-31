@@ -4501,6 +4501,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **`CODEOWNERS`** names `ROLES.md` and `DIRECTIVE_HISTORY.md` beside `CLAUDE.md`.
       - **`AGENTS.md`** names the four folders that its list in §9 lacked, since §81 points there now, and eight other places are shorter (owner item 651).
       - **Lines that pointed at moved or cut text** are mended. Accepted texts and earlier entries have dated notes.
+    - **Landed on 2026-12-31** in pull request 692 (merge `4566eb9e`), by the Founder session on its own word (owner items 440, 441, 615, 640 and 646). `CLAUDE.md`, `ROLES.md`, `DIRECTIVE_HISTORY.md` and `AGENTS.md` on `main` have the accepted hashes. All of GitHub's runs passed at the first attempt, on Intel and AMD processors, and so did both Mac tests on the development Mac. **From this merge on, revision 7.14 binds every session.** `main`'s own runs at that merge passed too.
 409. **TLA+ for designs (CLAUDE.md §73; owner item 607). Numbered by the coordinating session on 2026-12-22 at the Founder session's word (owner item 440); plan first, when item 579's design record has a draft.**
     - **What it checks:** a design, before any code exists. It can't show that the code follows the design.
     - **The tools:** TLA+'s own, version 1.8.0, on CI only, pinned by checksum, and never on the development Mac.
@@ -5573,6 +5574,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What that test can't show.** Finding its place doesn't show that a fault still does what it is for. So each of the nine is built once, and shown to be seen by the test that wants it, before QA's list begins. The two others were last built for Alpha 1's kernel.
     - **What follows from it.** The test reads the kernel's files. So `alpha-qa`'s host tests run in the first turn of every kernel change from then on.
     - **When:** after TASKS item 430 has landed, and before QA's whole list.
+    - **The first half landed on 2026-12-31** in pull request 697 (merge `1388a0c3`), by the Founder session on its own word (owner items 440, 441, 615 and 640). The seven fit again, and the host test holds all nine. Eight faults were planted in that test and in what it reads, and each was caught.
+    - **Still open:** no copy with a planted fault has been built with these lines yet. The item closes once all nine are built and seen, before QA's list for Alpha 2 begins.
 473. **A test of the start script's stop fails now and then on the development Mac, and nobody knows why (medium; lane D; CLAUDE.md §72; TASKS items 340 and 443). Numbered by the coordinating session on 2026-12-30 at the Founder session's word (owner items 440 and 615).**
     - **The test** is `a_planted_start_sh_under_script_is_found_and_signalled_alone` in `alpha-qa`, from TASKS item 340. It starts a stand-in for `start.sh` in a terminal of its own, sends it one signal, and waits 5 s for its end. It runs on macOS alone and in no job of `ci.yml`.
     - **It isn't a fault of a change under test.** On 2026-12-30 it failed on `main` too, at `def7ea09`, right after 37 newly linked test programs had run. In rounds made that day to bring it back, each right after 37 short runs of newly built tests, it was red in 7 of 8 on drafts of TASKS item 430's second half.
@@ -5615,6 +5618,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Four rows become stricter with it,** since they could say something about a start that has no record. Three pass today without one: E9 (no personal value in the record), E2's row on failed checks, and "D4, nothing to test" on a page of Alpha 1's day. The fourth, D9 on a small screen, fails such a start today only by the older record, and would call it "not run" once that no longer counts. Each gets a test without a record and one with a right record. In each case another row fails such a start today, so none has passed as a whole by it.
     - **Together with it, a note for TASKS item 473:** for each start the tool writes how long the start file took from its last line to its end. It is a look and no test: there is no limit, and nothing passes or fails by it. If the time can't be measured in a start, the note says so.
     - **When:** after TASKS item 430 has landed, and before QA's whole list. TASKS item 430 doesn't wait for it, and its own record names the failed row.
+    - **Landed on 2026-12-31** in pull request 697 (merge `1388a0c3`), by the Founder session on its own word (owner items 440, 441, 615 and 640). A record counts only if it is dated at or after the start's beginning, and the tool says it where one didn't count. 22 planted faults were each caught by the test named for it. GitHub's runs passed at the first attempt, on two AMD processors, and so did both Mac tests on the development Mac. In a real run of the tool the same day, on a later draft, three refused starts each stood beside an older record, and none was judged by it.
 475. **A start without a window once said nothing more after Ctrl+C, and nobody knows why (medium; lane D; CLAUDE.md §72; TASKS items 338, 424 and 443). Numbered by the coordinating session on 2026-12-30 at the Founder session's word (owner items 440 and 615).**
     - **What was seen,** once: on 2026-12-30, in the job `cargo xtask check` on GitHub's Linux (run 52855437298, its first attempt, pull request 684). The test `a_qemu_that_does_not_end_when_asked_is_made_to_quit` starts `start.sh` with a stand-in for QEMU that ignores every signal, and presses Ctrl+C once. It does so with `/bin/sh`, `/bin/dash` and `/bin/bash`. With `/bin/bash` and `--headless`, the screen showed "^C" and then nothing for 30 s, and the stand-in ran on. The two other shells passed, and so did the other 74 tests.
     - **When the key came:** right at the machine's start, with 51 such starts at the same time.
@@ -5658,6 +5662,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Nothing stands on the page before it is true.** What it says of Alpha 2 comes from Alpha 2's published file.
     - **When.** The text is written, and the owner has read its third draft and said yes, on 2026-12-31 (owner item 657). It lands as a change of documents alone, right after Alpha 2 is published, with the places filled that wait for its file. The sentences that TASKS item 444 makes untrue change with that item.
     - It waits if the work for Alpha 2 needs the time.
+479. **A package is refused if a special build's code is in it (medium; the coordinating session; CLAUDE.md §60 and §72; TASKS items 112, 253 and 444). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
+    - **What was seen.** Some builds of the kernel and the boot loader are for tests alone, such as one that panics on purpose. Each has a text that no other image may hold. The reproducible gate looks for these texts in the images of a normal build (TASKS item 112's rule F2), and it builds the ordinary kernel alone. So no check looked for them in what a tester gets: the package's own kernel, loader and program. Lane A found this on 2026-12-31 by reading, while it planned TASKS item 444.
+    - **A second find of lane A's, the same day:** the loader in developer mode starts a kernel that nobody signed. A Cargo feature makes it, and no flag, so none of those texts is its. No check would have told of it in a package either.
+    - **No tester got a wrong file by it.** Alpha 1's published file was searched, and so was the package of that day's `main`. Neither has any of the texts, and each has the loader that starts signed kernels alone.
+    - **What.** Making a package fails if one of the texts is in any of its files or in the ZIP file's own bytes, and if the loader in developer mode is in it. The package's kernel is the one exception, since it is a special build itself, with a text of its own.
+    - **A search that finds nothing has to mean something.** The kernel and the loader each have to hold a text that belongs there. The gate shows that the developer loader's text is in that loader and in no other image.
+    - **A special build that comes later can't be forgotten.** A new flag needs a text of its own, and a new Cargo feature of the loader or the kernel needs a text, or a reason why it needs none. A host test fails otherwise. Lane C2 found three ways in which one could have been missed.
+    - **Done when** a planted text is refused in the kernel, the loader, the program and the ZIP file, a package with a real test kernel and one with the real developer loader are refused, and the package is the same as before, byte for byte.
+    - **When:** it has to be on `main` before Alpha 2's file is built. It lands with TASKS item 476's pull request, as a commit of its own, and alone if that one has to wait.
 
 ## Waiting on the owner
 
@@ -5952,6 +5965,8 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 430 | completed | PR 670, merge `4ec59e60`; PR 683, merge `fb77dec9` |
 | 248 | completed | PR 689, merge `341b342a` |
 | 448 | completed | PR 690, merge `6d5a4528` |
+| 408 | completed | PR 692, merge `4566eb9e` |
+| 474 | completed | PR 697, merge `1388a0c3` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

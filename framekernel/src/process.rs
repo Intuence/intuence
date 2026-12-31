@@ -340,6 +340,16 @@ fn count_end() {
     }
 }
 
+/// Whether interrupts were on at the last step of the latest [`Process::give_up`].
+static GIVEN_UP_WITH_INTERRUPTS: AtomicBool = AtomicBool::new(false);
+
+/// Whether interrupts were on at the last step of the latest [`Process::give_up`], for the kernel thread that makes that
+/// call and its boot check (`launch::given_up`; TASKS item 444). It is read inside the call, so it also shows a caller that
+/// turns them off around it. The boot flow's own calls have them off.
+pub(crate) fn given_up_with_interrupts() -> bool {
+    GIVEN_UP_WITH_INTERRUPTS.load(Ordering::Relaxed)
+}
+
 pub(crate) use crate::pin::CallOrigin;
 
 /// The values a process reported through `DEBUG_REPORT`, oldest first.
@@ -1465,6 +1475,7 @@ impl Process {
             self.tell_of_end()
         });
         self.close_out(None, told);
+        GIVEN_UP_WITH_INTERRUPTS.store(cpu::interrupts_enabled(), Ordering::Relaxed);
         self.released();
     }
 

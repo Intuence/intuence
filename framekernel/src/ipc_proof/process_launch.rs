@@ -957,7 +957,7 @@ fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> b
     };
     let started = report(com1, &seen);
     drop(seen);
-    let ready = ready_child::parts(com1, bsp, tsc_hz);
+    let ready = ready_child::parts(com1, cpus, bsp, tsc_hz);
     let met = races::parts(com1, cpus, bsp, tsc_hz);
     let timed = cost::parts(com1, tsc_hz);
     handed && started && ready && met && timed

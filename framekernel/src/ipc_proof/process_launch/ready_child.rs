@@ -24,6 +24,15 @@
 //!   name, or it tries to start it and a loan fails or the queue has no room for the first thread, or the
 //!   child is dropped. Each time the launcher sees the child end and the other ends of the channels
 //!   closed, and has its money back. No thread starts in it afterwards ([`has_ended`]).
+//! - **Given up by a kernel thread,** with interrupts on as the call begins and at its last step: a child that is
+//!   never to be started, by a thread on another processor if there is one; one whose loan failed, and whose last
+//!   look isn't asked then; one that the last look before its start refused, with its own handles and an empty
+//!   record; and one whose first thread found the queue full. That queue would refuse the kernel thread too, so it
+//!   has room again first. After a failed try the child is handed back and still waits, and a second try is refused
+//!   ([`still_waits`]). The launcher sees the same as above.
+//! - **No thread takes it:** with a full queue no thread is made, and the child comes back to its caller as it was.
+//!   Once there is room it goes to a thread. While it waits for that one, another child comes back as well. Then a
+//!   thread gives up each of the two ([`no_thread_takes_it`]).
 //! - **Too late:** the kernel has stopped waiting, and then a start comes to its last step. The program's own
 //!   calls don't get that far any more, since they ask for the right first, so the kernel makes this one
 //!   for the launcher. It is undone in full. Then the launcher makes both calls itself.
@@ -38,10 +47,15 @@
 //! kernel's reference, too, and no boot can show that one by itself. No loan that succeeds is made here
 //! either: the first program that gets one brings that. And the child only ends, so no program has tried to
 //! write to its record here.
+//!
+//! Of the kernel thread it doesn't show three things. Interrupts are looked at twice, before the call and inside it
+//! at its last step, and not in between. Too little memory for the thread is another reason than the full queue, and
+//! has no boot. And that a child's handles close before whoever waits for it is told (`Process::give_up`) could be the
+//! other way round here, and nobody would see it.
 #![forbid(unsafe_code)]
 
 use core::convert::Infallible;
-use core::fmt::Write;
+use core::fmt::{self, Write};
 use core::ops::Range;
 
 use intuence_abi::limits::DEADLINE_INFINITE;
@@ -65,8 +79,9 @@ use super::{
 use crate::console::Console;
 use crate::cpu::{CpuIndex, without_interrupts};
 use crate::handles::Need;
+use crate::launch;
 use crate::launch::by_a_program::{self, Asked};
-use crate::launch::ready_child::{self, ReadyChild};
+use crate::launch::ready_child::{self, ReadyChild, Tried};
 use crate::mapping::{Allow, PAGE};
 use crate::memory_object::process_of;
 use crate::process::{Ending, Launches, Limits, Process};
@@ -410,19 +425,118 @@ enum GivenUp {
     QueueFull,
     /// The net: nobody ends it by name.
     Dropped,
+    /// A kernel thread does it (`launch::given_up`), on another processor if the machine has one, beside the boot
+    /// flow. The child was never to be started.
+    InAThread,
+    /// The same with a child that was handed back, since a loan failed.
+    AfterALoan,
+    /// The same with one that the last look before its start refused.
+    AfterALook,
+    /// The same with one whose first thread was refused by a full queue. Its space is its own by then.
+    AfterNoRoom,
 }
 
-/// Starts `ready` on `cpu`, whose queue is full, and returns whether that was refused for want of room.
+/// What came of one way to end a child: nothing, if all of it is right, or what wasn't. Each reason is said in one
+/// place here, so that the line on it tells which one came.
+type Way = Result<(), &'static str>;
+
+/// Nothing if `right`, and `why` if not.
+const fn must(right: bool, why: &'static str) -> Way {
+    if right { Ok(()) } else { Err(why) }
+}
+
+/// A [`Way`] in a line of the record.
+struct Said(Way);
+
+impl fmt::Display for Said {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Ok(()) => f.write_str("true"),
+            Err(why) => write!(f, "false ({why})"),
+        }
+    }
+}
+
+/// Waits until a thread has given a child up, which is one more than `before`. Whether that came in time, was counted
+/// once, and had interrupts on as the call began and at its last step.
+fn counted_once(before: u64, tsc_hz: u64) -> Way {
+    let done = || launch::given_up::so_far().count != before;
+    sched::yield_until(done, tsc_hz, sched::OTHERS_PATIENCE);
+    let now = launch::given_up::so_far();
+    must(now.count != before, "no thread had given it up in time")?;
+    must(
+        now.count == before.wrapping_add(1),
+        "more than one was counted",
+    )?;
+    must(now.on_as_it_began, "interrupts were off as the call began")?;
+    must(
+        now.on_at_its_last_step,
+        "interrupts were off at the call's last step",
+    )
+}
+
+/// Has a thread on processor `cpu` give `ready` up. The boot flow asks, on `bsp`.
+///
+/// On `bsp` no thread runs before the boot flow gives way. So a child that has ended there by the time the call comes
+/// back was given up by its caller.
+fn by_a_thread(ready: ReadyChild, cpu: CpuIndex, bsp: CpuIndex, tsc_hz: u64) -> Way {
+    let child = ready.process().clone();
+    let before = launch::given_up::so_far().count;
+    let back = launch::given_up::by_a_thread(ready, cpu);
+    must(back.is_none(), "no thread took it on")?;
+    let by_its_caller = cpu == bsp && child.termination().raised();
+    must(!by_its_caller, "it was given up before any thread ran")?;
+    counted_once(before, tsc_hz)
+}
+
+/// The child that a try handed back, which has to have failed with `meant`.
+fn refused(tried: Tried, meant: Error) -> Result<ReadyChild, &'static str> {
+    match tried {
+        Tried::Started(_) => Err("it was started"),
+        Tried::Refused(child, why) if why == meant => Ok(child),
+        Tried::Refused(..) => Err("its start failed for another reason"),
+    }
+}
+
+/// `ready`, whose start has just failed, if it still waits: it hasn't ended, and it can't be tried again.
+///
+/// The answer to a second try doesn't show that by itself. One that went on would end with the same answer, since there
+/// is no list to write a record from any more. But by then it would have lent to the child again and asked its look. So
+/// the look mustn't be asked.
+fn still_waits(ready: ReadyChild, cpu: CpuIndex) -> Result<ReadyChild, &'static str> {
+    if ready.process().termination().raised() {
+        return Err("it had ended before it was handed back");
+    }
+    let mut asked = false;
+    let again = ready.try_start(cpu, None, None, |_, _| {
+        asked = true;
+        Ok(())
+    });
+    match again {
+        Tried::Refused(ready, Error::InvalidArgs) if !asked => Ok(ready),
+        _ => Err("a second try went on"),
+    }
+}
+
+/// Fills `cpu`'s queue, makes `start` there, and returns whether that was refused for want of room. `over` lets go
+/// of what filled the queue, and says whether it could.
 ///
 /// The queue stays full until the start is over (ADR-0013 R1 (b)): what has ended there is reaped before it
 /// is filled, what fills it is pinned and waits for the boot flow, and the launcher is pinned to it and
-/// waits for its child. It isn't counted again after the start, since the launcher may have left by then.
-fn refused_for_room(ready: ReadyChild, cpu: CpuIndex, tsc_hz: u64) -> bool {
+/// waits for its child. Once the child has been given up the launcher may leave, so the queue isn't counted
+/// again then ([`Filled::release`]). While the child still waits the launcher does too, and the queue has to
+/// be as it was before ([`Filled::empty`]).
+fn refused_for_room(
+    start: impl FnOnce() -> Option<Error>,
+    over: fn(&Filled, u64) -> bool,
+    cpu: CpuIndex,
+    tsc_hz: u64,
+) -> bool {
     let settled = sched::settle(tsc_hz).is_ok();
     let filled = Filled::new(cpu);
-    let refused = ready.start(cpu, None, None).err() == Some(Error::Limit);
-    let released = filled.release(tsc_hz);
-    settled && filled.then == CAPACITY && refused && released
+    let refused = start() == Some(Error::Limit);
+    let over = over(&filled, tsc_hz);
+    settled && filled.then == CAPACITY && refused && over
 }
 
 /// Whether `child`, which was given up, has ended for good: no thread starts in it any more, since it has
@@ -437,9 +551,66 @@ fn has_ended(child: &ObjectRef<Process>, cpu: CpuIndex) -> bool {
     thread.err() == Some(QueueError::Full)
 }
 
-/// Whether a launcher that waits for its child sees it end when the kernel gives it up in the way `how`,
-/// before anything has run in it.
-fn given_up(com1: &mut Console, how: GivenUp, bsp: CpuIndex, tsc_hz: u64) -> Option<bool> {
+/// A child whose loan of the display fails while it is being started: its last look isn't asked, and a thread gives it
+/// up.
+fn after_a_loan(ready: ReadyChild, bsp: CpuIndex, tsc_hz: u64) -> Way {
+    let fails = |_: &ObjectRef<Process>| -> Result<Handle, Error> { Err(Error::NoMemory) };
+    let mut asked = false;
+    let tried = ready.try_start(bsp, Some(&fails), None, |_, _| {
+        asked = true;
+        Ok(())
+    });
+    must(!asked, "its last look was asked, though a loan had failed")?;
+    let ready = still_waits(refused(tried, Error::NoMemory)?, bsp)?;
+    by_a_thread(ready, bsp, bsp, tsc_hz)
+}
+
+/// A child that the last look before its start refuses. The look is asked while the child's record is still empty, with
+/// the handles that the child had before, each with its role. Then a thread gives the child up.
+fn after_a_look(ready: ReadyChild, bsp: CpuIndex, tsc_hz: u64) -> Way {
+    let had = <[(Handle, u32); super::CHILD.handles]>::try_from(ready.handles()).ok();
+    let mut found = None;
+    let tried = ready.try_start(bsp, None, None, |child, handles| {
+        let record = child.memory().zip(record_of(child));
+        let is_empty = record.is_some_and(|(space, at)| {
+            let end = at.saturating_add(PAGE);
+            empty(&space, at, end)
+        });
+        found = Some((is_empty, had.is_some_and(|had| handles == had)));
+        Err(Error::WrongType)
+    });
+    let (is_empty, the_same) = found.ok_or("its last look was not asked")?;
+    must(is_empty, "its last look came once its record was written")?;
+    must(the_same, "its last look was given other handles or roles")?;
+    let ready = still_waits(refused(tried, Error::WrongType)?, bsp)?;
+    by_a_thread(ready, bsp, bsp, tsc_hz)
+}
+
+/// A child whose first thread finds the queue full: the queue has room again, and then a thread gives the child up.
+fn after_no_room(ready: ReadyChild, bsp: CpuIndex, tsc_hz: u64) -> Way {
+    let child = ready.process().clone();
+    let mut back = None;
+    let start = || match ready.try_start(bsp, None, None, |_, _| Ok(())) {
+        Tried::Started(_) => None,
+        Tried::Refused(ready, why) => {
+            back = Some(ready);
+            Some(why)
+        }
+    };
+    let for_room = refused_for_room(start, Filled::empty, bsp, tsc_hz);
+    let ready = back.ok_or("it was started, though the queue was full")?;
+    let ready = still_waits(ready, bsp)?;
+    must(
+        for_room,
+        "it was refused for another reason than a full queue, or the queue had no room again",
+    )?;
+    by_a_thread(ready, bsp, bsp, tsc_hz)?;
+    must(has_ended(&child, bsp), "a thread could still start in it")
+}
+
+/// A launcher that waits for its child to end, and whether it had made the child ready and waited by the time that it
+/// had. `None` if it has no child.
+fn waiting(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> Option<(Launcher, bool)> {
     let waits = |s: &mut Script| {
         s.call(process_start(h(A), OK));
         for (slot, signal) in [
@@ -454,30 +625,139 @@ fn given_up(com1: &mut Console, how: GivenUp, bsp: CpuIndex, tsc_hz: u64) -> Opt
     let launcher = Launcher::new(com1, |_| {}, waits, bsp, tsc_hz)?;
     let started = launcher.told.saturating_add(1);
     let made = launcher.tell() && reached(&launcher.program.process, started, tsc_hz);
-    let ended = match (ready_child::wait_over(&launcher.place), how) {
-        (None, _) => false,
-        (Some(ready), GivenUp::ByName) => {
-            ready.give_up();
-            true
-        }
-        (Some(ready), GivenUp::LoanFails) => {
-            let fails = |_: &ObjectRef<Process>| -> Result<Handle, Error> { Err(Error::NoMemory) };
-            ready.start(bsp, Some(&fails), None).err() == Some(Error::NoMemory)
-        }
-        (Some(ready), GivenUp::QueueFull) => {
-            refused_for_room(ready, bsp, tsc_hz) && has_ended(&launcher.child, bsp)
-        }
-        (Some(ready), GivenUp::Dropped) => {
-            drop(ready);
-            true
-        }
-    };
-    // It waits for the child's end and for the channels', so its own end says that it saw them.
-    let seen = made && ended && launcher.gone(tsc_hz) && launcher.right() == (true, true);
+    Some((launcher, made))
+}
+
+/// Whether nothing had run in the child of `launcher`, and the launcher saw the child end and has its money back. `made`
+/// as [`waiting`] has it.
+///
+/// It waits for the child's end and for the channels', so its own end says that it saw them. That is waited for whatever
+/// became of the child, so that a way which failed is named in the line on it, and not by a launcher that had no time to
+/// end.
+fn its_creator_saw(com1: &mut Console, (launcher, made): (Launcher, bool), tsc_hz: u64) -> Way {
+    let gone = launcher.gone(tsc_hz);
+    let seen = made && gone && launcher.right() == (true, true);
     let child = &launcher.child;
     let never_ran = child.termination().raised() && child.ending().is_none();
     let repaid = launcher.repaid(com1, tsc_hz);
-    Some(seen && never_ran && repaid)
+    must(never_ran, "something had run in it, or it had not ended")?;
+    must(seen, "its creator did not see it end")?;
+    must(repaid, "its creator did not have its money back")
+}
+
+/// Whether a launcher that waits for its child sees it end when the kernel gives it up in the way `how`,
+/// before anything has run in it. `far` is another processor than `bsp`, if the machine has one.
+fn given_up(
+    com1: &mut Console,
+    how: GivenUp,
+    (bsp, far): (CpuIndex, CpuIndex),
+    tsc_hz: u64,
+) -> Option<Way> {
+    let waiting = waiting(com1, bsp, tsc_hz)?;
+    let (launcher, _) = &waiting;
+    let ended = match (ready_child::wait_over(&launcher.place), how) {
+        (None, _) => Err("no child was ready"),
+        (Some(ready), GivenUp::ByName) => {
+            ready.give_up();
+            Ok(())
+        }
+        (Some(ready), GivenUp::LoanFails) => {
+            let fails = |_: &ObjectRef<Process>| -> Result<Handle, Error> { Err(Error::NoMemory) };
+            let failed = ready.start(bsp, Some(&fails), None).err();
+            must(
+                failed == Some(Error::NoMemory),
+                "its start did not end with the loan's own error",
+            )
+        }
+        (Some(ready), GivenUp::QueueFull) => {
+            let start = || ready.start(bsp, None, None).err();
+            let refused = refused_for_room(start, Filled::release, bsp, tsc_hz);
+            must(
+                refused && has_ended(&launcher.child, bsp),
+                "its start was not refused for want of room, or a thread could still start in it",
+            )
+        }
+        (Some(ready), GivenUp::Dropped) => {
+            drop(ready);
+            Ok(())
+        }
+        (Some(ready), GivenUp::InAThread) => by_a_thread(ready, far, bsp, tsc_hz),
+        (Some(ready), GivenUp::AfterALoan) => after_a_loan(ready, bsp, tsc_hz),
+        (Some(ready), GivenUp::AfterALook) => after_a_look(ready, bsp, tsc_hz),
+        (Some(ready), GivenUp::AfterNoRoom) => after_no_room(ready, bsp, tsc_hz),
+    };
+    let seen = its_creator_saw(com1, waiting, tsc_hz);
+    Some(ended.and(seen))
+}
+
+/// `ready`, which no thread can take on now: it has to come back to its caller, and to wait still.
+fn comes_back(ready: ReadyChild, cpu: CpuIndex) -> Result<ReadyChild, &'static str> {
+    let ready = launch::given_up::by_a_thread(ready, cpu).ok_or("it did not come back")?;
+    if ready.process().termination().raised() {
+        return Err("it had ended when it came back");
+    }
+    Ok(ready)
+}
+
+/// What [`no_thread_takes_it`] found.
+struct NoThread {
+    /// With no room for a thread, the child came back.
+    no_room: Way,
+    /// Once there was room it waited for its thread, and another child came back meanwhile.
+    another_waits: Way,
+    /// Then a thread gave up each of the two.
+    both: Way,
+}
+
+/// Two ready children that come back to their caller, the one since the queue has no room for a thread, and the other
+/// since the first one waits for its thread.
+///
+/// The boot flow doesn't give way between handing the first one on and the second one, so that thread hasn't run by
+/// then.
+fn no_thread_takes_it(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> Option<NoThread> {
+    let first = waiting(com1, bsp, tsc_hz)?;
+    let second = waiting(com1, bsp, tsc_hz)?;
+    let ready = ready_child::wait_over(&first.0.place);
+    let other = ready_child::wait_over(&second.0.place);
+    let (Some(ready), Some(other)) = (ready, other) else {
+        return None;
+    };
+
+    let settled = sched::settle(tsc_hz).is_ok();
+    let filled = Filled::new(bsp);
+    let full = settled && filled.then == CAPACITY;
+    let ready = comes_back(ready, bsp);
+    let room = filled.empty(tsc_hz);
+
+    let before = launch::given_up::so_far().count;
+    let (no_room, taken) = match ready {
+        Ok(ready) => {
+            let back = launch::given_up::by_a_thread(ready, bsp);
+            (
+                must(full, "the queue was not full"),
+                must(back.is_none(), "no thread took it on once there was room"),
+            )
+        }
+        Err(why) => (Err(why), Err("the first one was gone")),
+    };
+    let (came, other) = match comes_back(other, bsp) {
+        Ok(other) => (Ok(()), Some(other)),
+        Err(why) => (Err(why), None),
+    };
+    let first_went = taken.and_then(|()| counted_once(before, tsc_hz));
+    let other_went = other
+        .ok_or("the second one was gone")
+        .and_then(|other| by_a_thread(other, bsp, bsp, tsc_hz));
+    let [first, second] = [first, second].map(|waiting| its_creator_saw(com1, waiting, tsc_hz));
+    Some(NoThread {
+        no_room,
+        another_waits: came.and(taken),
+        both: first_went
+            .and(other_went)
+            .and(first)
+            .and(second)
+            .and(must(room, "the queue was not as before once it had room")),
+    })
 }
 
 /// What [`too_late`] found.
@@ -569,7 +849,7 @@ fn held_by_its_child(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> Option<b
 }
 
 /// Prints what each part found and returns whether all of it is right.
-pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
+pub(super) fn parts(com1: &mut Console, cpus: &[CpuIndex], bsp: CpuIndex, tsc_hz: u64) -> bool {
     let Some(comes_late) = late_launcher(com1, bsp, tsc_hz) else {
         return not_set_up(com1, "launcher that comes too late");
     };
@@ -607,7 +887,8 @@ pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         verdict(rests && ran)
     );
 
-    let mut given = |how| given_up(com1, how, bsp, tsc_hz);
+    let far = cpus.iter().copied().find(|&c| c != bsp).unwrap_or(bsp);
+    let mut given = |how| given_up(com1, how, (bsp, far), tsc_hz);
     let (Some(named), Some(loan), Some(room), Some(dropped)) = (
         given(GivenUp::ByName),
         given(GivenUp::LoanFails),
@@ -616,11 +897,35 @@ pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
     ) else {
         return not_set_up(com1, "launcher of a child to give up");
     };
-    let given = named && loan && room && dropped;
+    let given = [named, loan, room, dropped].iter().all(Result::is_ok);
     let _ = writeln!(
         com1,
-        "intuence-kernel: launch: a ready child ended before anything ran in it, and its creator saw that and had its money back, when the kernel gave it up: {named}, when a loan failed: {loan}, when its first thread was refused by a full queue: {room}, and when it was dropped: {dropped}{}",
+        "intuence-kernel: launch: a ready child ended before anything ran in it, and its creator saw that and had its money back, when the kernel gave it up: {}, when a loan failed: {}, when its first thread was refused by a full queue: {}, and when it was dropped: {}{}",
+        Said(named),
+        Said(loan),
+        Said(room),
+        Said(dropped),
         verdict(given)
+    );
+
+    let mut handed_on = |how| given_up(com1, how, (bsp, far), tsc_hz);
+    let (Some(never), Some(loan), Some(look), Some(room)) = (
+        handed_on(GivenUp::InAThread),
+        handed_on(GivenUp::AfterALoan),
+        handed_on(GivenUp::AfterALook),
+        handed_on(GivenUp::AfterNoRoom),
+    ) else {
+        return not_set_up(com1, "launcher of a child for a thread to give up");
+    };
+    let threads = [never, loan, look, room].iter().all(Result::is_ok);
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: launch: a kernel thread gave a ready child up, with interrupts on as the call began and at its last step, and its creator saw that and had its money back, when it was never to be started: {}, when a loan had failed: {}, when the last look before its start had refused it: {}, and when its first thread had been refused by a full queue: {}{}",
+        Said(never),
+        Said(loan),
+        Said(look),
+        Said(room),
+        verdict(threads)
     );
 
     let Some(late) = too_late(com1, comes_late, tsc_hz) else {
@@ -633,6 +938,25 @@ pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         verdict(undone && denied)
     );
 
+    // Two launchers at once, so not before the one for the start that comes too late has gone.
+    let Some(found) = no_thread_takes_it(com1, bsp, tsc_hz) else {
+        return not_set_up(com1, "launchers of two children for a thread to give up");
+    };
+    let NoThread {
+        no_room,
+        another_waits,
+        both,
+    } = found;
+    let came_back = [no_room, another_waits, both].iter().all(Result::is_ok);
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: launch: a ready child that no thread could take on came back to its caller as it was, with no room in the queue for the thread: {}, and while another child waited for its own: {}; and then a thread gave each of the two up: {}{}",
+        Said(no_room),
+        Said(another_waits),
+        Said(both),
+        verdict(came_back)
+    );
+
     let Some(back) = held_by_its_child(com1, bsp, tsc_hz) else {
         return not_set_up(com1, "launcher that its own child holds");
     };
@@ -642,5 +966,5 @@ pub(super) fn parts(com1: &mut Console, bsp: CpuIndex, tsc_hz: u64) -> bool {
         verdict(back)
     );
     let right = narrow && lost && other && apart && closed && reused;
-    right && rests && ran && given && undone && denied && back
+    right && rests && ran && given && threads && undone && denied && came_back && back
 }

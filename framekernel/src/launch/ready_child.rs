@@ -11,9 +11,15 @@
 //! ways:
 //!
 //! - [`ReadyChild::start`] lends it what it is to have, writes its start record and queues its first
-//!   thread. If any of that fails, the child is given up.
+//!   thread. If any of that fails, the child is given up. [`ReadyChild::try_start`] is the same with a last
+//!   look at the child between the loans and the record, and it hands a child that isn't started back to its
+//!   caller.
 //! - [`ReadyChild::give_up`] ends it before it has begun. Whoever waits for it sees that it has terminated,
 //!   and its creator has its money back once nobody has a handle to it any more.
+//!
+//! Today boot checks alone do either. The first place outside of one will be the one that starts the program
+//! a person types into (TASKS item 444). It is to call `try_start`, and to have a kernel thread give a child
+//! up ([`super::given_up`]).
 //!
 //! **What the kernel keeps itself.** The entry point and the stack pointer are the ones that the start has
 //! checked. No memory that a program can write is read for them again.
@@ -47,9 +53,14 @@ use crate::start_request::no_thread;
 /// [`wait_over`], which takes the child out. The net behind it doesn't replace that call: a child can hold a
 /// channel whose queue leads back to its creator, and then neither of them ever goes.
 ///
-/// Interrupts can be off where one is given up, as in the boot flow.
-/// Nothing here waits for another processor, since a child that waits has no
-/// loan of the display.
+/// Interrupts can be off where one is given up, as in the boot flow. Nothing here waits for another processor
+/// then, as long as the child has no loan of the display. One that nobody has tried to start has none.
+///
+/// **A failed try can leave a child with that loan.** [`start`](Self::start) gives it up with the loan still
+/// out. The display goes back on the way (`display::ended`), and for that every other processor has to answer
+/// with a fence, although nothing in the child had mapped it. Whoever has a child from
+/// [`try_start`](Self::try_start) can take the loan back first (`display::recall`), and then giving the child up
+/// waits for nobody.
 pub(crate) struct ReadyChild {
     child: ObjectRef<Process>,
     /// Its first thread, which its own table names already.
@@ -64,6 +75,18 @@ pub(crate) struct ReadyChild {
     lists: Lists,
     /// It has neither been started nor given up, nor gone back to its creator.
     waits: bool,
+    /// Somebody has tried to start it. There is one try.
+    tried: bool,
+}
+
+/// What came of a try to start a child ([`ReadyChild::try_start`]).
+#[must_use = "a child that was refused still waits, and is given up where this is dropped"]
+pub(crate) enum Tried {
+    /// It is started, and nobody has it to give up any more.
+    Started(ObjectRef<Process>),
+    /// It isn't started, for this reason. It is its caller's again and still waits, so that its caller ends it.
+    /// It can't be tried again.
+    Refused(ReadyChild, Error),
 }
 
 /// A place for one ready child, open. For the kernel, when it starts a program that is to fill it.
@@ -113,6 +136,7 @@ impl ReadyChild {
             frame,
             lists,
             waits: true,
+            tried: false,
         }
     }
 
@@ -144,17 +168,49 @@ impl ReadyChild {
     /// A loan's own error; `WRONG_TYPE` for a loan that isn't one; `LIMIT` if the processor's queue has no
     /// room; `NO_MEMORY`. After any of them the child has been given up.
     pub(crate) fn start(
-        mut self,
+        self,
         cpu: CpuIndex,
         display: Option<&LendDisplay<'_>>,
         keyboard: Option<&LendDisplay<'_>>,
     ) -> Result<ObjectRef<Process>, Error> {
-        if let Err(refused) = self.run(cpu, display, keyboard) {
-            self.give_up();
-            return Err(refused);
+        match self.try_start(cpu, display, keyboard, |_, _| Ok(())) {
+            Tried::Started(child) => Ok(child),
+            Tried::Refused(child, why) => {
+                child.give_up();
+                Err(why)
+            }
+        }
+    }
+
+    /// As [`start`](Self::start), but a child that isn't started goes back to the caller, which ends it.
+    ///
+    /// It takes the child, so nothing is left of one that was started: nobody can give a running program up with
+    /// it, or hold on to that program without knowing it.
+    ///
+    /// `look` is asked once the loans are made and before the record is written, with the child and each handle
+    /// that its record will name, the loans' among them. A handle that the child's table has and this list hasn't
+    /// is for the look to find, so it asks the table as well. If it says no, nothing is started (ADR-0021 Amendment
+    /// 2, P4).
+    ///
+    /// The reasons for [`Tried::Refused`] are those of [`start`](Self::start), what `look` says, and
+    /// `INVALID_ARGS` for a second try. There is one try: after a failure the child may have been lent something,
+    /// and what the start has for its record is gone. So [`handles`](Self::handles) is empty after a try, and
+    /// nobody compares the child then.
+    pub(crate) fn try_start(
+        mut self,
+        cpu: CpuIndex,
+        display: Option<&LendDisplay<'_>>,
+        keyboard: Option<&LendDisplay<'_>>,
+        look: impl FnOnce(&ObjectRef<Process>, &[(Handle, u32)]) -> Result<(), Error>,
+    ) -> Tried {
+        if mem::replace(&mut self.tried, true) {
+            return Tried::Refused(self, Error::InvalidArgs);
+        }
+        if let Err(why) = self.run(cpu, display, keyboard, look) {
+            return Tried::Refused(self, why);
         }
         self.waits = false;
-        Ok(self.child.clone())
+        Tried::Started(self.child.clone())
     }
 
     fn run(
@@ -162,11 +218,13 @@ impl ReadyChild {
         cpu: CpuIndex,
         display: Option<&LendDisplay<'_>>,
         keyboard: Option<&LendDisplay<'_>>,
+        look: impl FnOnce(&ObjectRef<Process>, &[(Handle, u32)]) -> Result<(), Error>,
     ) -> Result<(), Error> {
         // Gone before the thread can run (the module's text on money).
         {
             let mut lists = mem::take(&mut self.lists);
             lend_to(&self.child, display, keyboard, lists.granted())?;
+            look(&self.child, lists.handles())?;
             lists.write(&self.child, self.frame)?;
         }
         if !stage::start_ready(&*self.child) {
@@ -187,9 +245,11 @@ impl ReadyChild {
     }
 
     /// Ends the child before it has begun ([`Process::give_up`]).
-    pub(crate) fn give_up(mut self) {
-        self.waits = false;
-        self.child.give_up();
+    ///
+    /// It is the net's own act, by name: one place decides whether the child still waits, and so whether there is
+    /// anything to give up.
+    pub(crate) fn give_up(self) {
+        drop(self);
     }
 }
 

@@ -4656,6 +4656,10 @@ pub(crate) fn machine_markers(scenario: &mut Scenario) {
 #[cfg(any(windows, test))]
 mod ctrl_c;
 
+/// Its tests run the job's own script, with functions of bash in the place of programs.
+#[cfg(all(test, unix))]
+mod installer;
+
 #[cfg(test)]
 mod paths;
 

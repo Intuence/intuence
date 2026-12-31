@@ -63,7 +63,7 @@ const SCRIPTS: &[&str] = &[
     "dd83daef7ee525ade3fe305ff6db36299974b425895d612dd6496efbcca95788  install-cargo-fuzz.sh",
     "f4e075332ccb9942a8516499b6f1d5539605a7ed5575db706ba2e6e541366c0c  install-cargo-vet.sh",
     "120f54d5a3a6d8f3a05512f7a392e19a52b9b725b83def43be3eb68392ccee7c  install-kani.sh",
-    "3a36c427aa5d1031724186d8b580c85dabd6e80c4272a6a7c6640120df890e86  install-qemu-windows.sh",
+    "9af92e04c326893b081fec830670b38f6abd7018b9db74dabe7b1d2469dfa890  install-qemu-windows.sh",
     "084d77f7218f218ab079310f4b677a1e8c468120ce69d42802e08f5574a76b0f  install-qemu.sh",
     "3af77027ae31f205387e580782e1f7d057f7ba1259bafe58a4519b4ca3203fb9  install-rust.sh",
     "b9289c52e363532414f44dc0e891f7fa3251a4c723fabad6c26f0ea6ae9aedae  install-verus.sh",

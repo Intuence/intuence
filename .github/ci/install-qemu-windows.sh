@@ -17,6 +17,11 @@
 # requests", which should reach us as a red job. The other scripts keep theirs. It repeats only after a timeout or an
 # error that passes, never after a real refusal, and it waits as long as the server asks for.
 #
+# **The site is asked only if GitHub's cache for this repository doesn't have the file** (TASKS item 480). The job's step
+# before this one takes it from there, by its name and its SHA-512, and puts it where this script looks. Both digests
+# are checked on both ways, at the same lines. A file from the cache that fails them is a red job: nobody fetches it
+# anew in its place. The cache is written on `main` alone, after this script has passed.
+#
 # It runs on a machine that GitHub throws away after the job, and nothing of it is in the package.
 set -euo pipefail
 
@@ -49,12 +54,16 @@ done
 echo "the comparison takes a made-up line of 11.2.0, and refuses one each of 11.2.0-rc4, 11.2.50 and 12.0.0"
 
 file=$(cygpath -u "$RUNNER_TEMP")/$name
-curl --fail --silent --show-error --location --proto '=https' --max-time 900 \
-  --output "$file" "https://qemu.weilnetz.de/w64/2026/$name"
-echo "$name: $(stat -c %s "$file") bytes"
-[[ $(stat -c %s "$file") == "$size" ]] || refuse "$name does not have the $size bytes expected"
-echo "$sha512 *$file" | sha512sum --check --strict -
-echo "$sha256 *$file" | sha256sum --check --strict -
+if [[ -e $file ]]; then
+  from="GitHub's cache for this repository"
+else
+  from=https://qemu.weilnetz.de/w64/2026/$name
+  curl --fail --silent --show-error --location --proto '=https' --max-time 900 --output "$file" "$from"
+fi
+echo "$name: $(stat -c %s "$file") bytes, from $from"
+[[ $(stat -c %s "$file") == "$size" ]] || refuse "$name from $from does not have the $size bytes expected"
+echo "$sha512 *$file" | sha512sum --check --strict - || refuse "$name from $from does not have its SHA-512"
+echo "$sha256 *$file" | sha256sum --check --strict - || refuse "$name from $from does not have its SHA-256"
 
 # `/S` installs it where its window would propose, with no window. Git's bash would take it for a path.
 MSYS2_ARG_CONV_EXCL='*' "$file" /S
@@ -64,7 +73,7 @@ for _ in $(seq 60); do
   sleep 2
 done
 said=$("$qemu" --version)
-echo "installed from https://qemu.weilnetz.de/w64/2026/$name:"
+echo "installed, from $from:"
 echo "$said"
 line=${said%%$'\n'*}
 names_the_version "${line%$'\r'}" || refuse "this QEMU does not say that it is $version"

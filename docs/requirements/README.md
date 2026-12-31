@@ -327,6 +327,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 656 | none | "Yes, it's good", the owner's answer in the Founder session on 2026-12-31 to a preview of the new progress page's top. A page of the repository, which no row carries; TASKS item 477. |
 | 657 | none | "Yes, it's good", the owner's answer in the Founder session on 2026-12-31 to the third draft of the new README. A page of the repository, which no row carries; TASKS item 478. |
 | 658, 659 | none | "Yes, command line" and "Yes, "Not yet"", the owner's answers in the Founder session on 2026-12-31 on two words of the new README. A page of the repository, which no row carries; TASKS item 478. |
+| 660 | none | "Yes, publish it", the owner's answer in the Founder session on 2026-12-31 to a shorter bar on the new progress page, which a phone shows whole. A page of the repository, which no row carries; TASKS item 477. |
 
 ## Scope changes
 

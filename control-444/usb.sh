@@ -14,6 +14,10 @@ work=$RUNNER_TEMP/usb
 if [[ $RUNNER_OS == Windows ]]; then
   work=$(cygpath -u "$RUNNER_TEMP")/usb
 fi
+python=python3
+if [[ $RUNNER_OS == Windows ]]; then
+  python=python
+fi
 
 names() {
   "$qemu" --version | sed -n 1p
@@ -28,8 +32,9 @@ names() {
   done
   # The list is one thing, a machine that is made with it another. No firmware and no disk: it is asked to end at once.
   local status=0
-  /usr/bin/timeout 60 "$qemu" -nodefaults -no-user-config -machine q35,i8042=off -display none -monitor stdio \
-    -device qemu-xhci,id=usb -device usb-tablet,bus=usb.0 -device i8042 <<<quit || status=$?
+  # On Windows a first letter that comes too early is lost, so the word comes after a wait, and twice.
+  { sleep 3 && echo && echo quit && sleep 2 && echo quit; } | /usr/bin/timeout 60 "$qemu" -nodefaults -no-user-config -machine q35,i8042=off -display none -monitor stdio \
+    -device qemu-xhci,id=usb -device usb-tablet,bus=usb.0 -device i8042 || status=${PIPESTATUS[1]}
   echo "a machine with the three devices, told to end at once: ended with $status"
 }
 
@@ -38,7 +43,8 @@ package() {
   local zips=(target/package/*.zip)
   [[ ${#zips[@]} == 1 && -f ${zips[0]} ]] || { echo "::error::not one package: ${zips[*]}"; exit 1; }
   mkdir "$work"
-  unzip -q "${zips[0]}" -d "$work"
+  # GitHub's Windows has no `unzip`, and both have Python.
+  "$python" -I -m zipfile -e "${zips[0]}" "$work"
   local folders=("$work"/*/)
   [[ ${#folders[@]} == 1 ]] || { echo "::error::not one folder: ${folders[*]}"; exit 1; }
   mv "${folders[0]}" "$work/package"
@@ -54,7 +60,7 @@ package() {
 }
 
 look() {
-  local from own="QEMU's own template, " variables python=python3
+  local from own="QEMU's own template, " variables
   from=$(tr -d '\r' <"$work/package/run/firmware-variables-from.txt")
   if [[ $from == "$own"* ]]; then
     variables=/usr/share/OVMF/${from#"$own"}
@@ -62,9 +68,6 @@ look() {
     variables=$work/package/$from
   fi
   echo "the firmware's settings: $from"
-  if [[ $RUNNER_OS == Windows ]]; then
-    python=python
-  fi
   "$python" --version
   "$python" -I control-444/usb-look.py "$qemu" "$work/package/run/firmware-code.fd" "$variables" "$work/package" "$work/found" "$@" && return
   local status=$? record

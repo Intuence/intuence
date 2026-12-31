@@ -12,7 +12,7 @@ name: TASKS 444, a look at QEMU's pointing device on Ubuntu and Windows (never m
 
 on:
   push:
-    branches: [ci-control/t444-usb-1]
+    branches: [ci-control/t444-usb-2]
 
 permissions:
   contents: read

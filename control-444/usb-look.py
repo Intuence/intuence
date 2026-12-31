@@ -12,14 +12,15 @@
 # First QEMU's version, and whether it lists the three devices by name. Then two machines, one behind the other. Each is the package's own, with its words
 # taken out of its start.sh, but for what points, the window, the monitor and the record:
 #   the control   the virtio tablet, and the keyboard's controller behind it. On our Mac the controller's mouse is the current device from the moment that
-#                 the loader leaves the firmware. It ends ten seconds after the kernel's first line
+#                 the loader leaves the firmware. A firmware that doesn't start the mouse may leave the tablet in its place. It ends ten seconds
+#                 later. Then QEMU is told by hand to use the mouse (`mouse_set`), and has to name it: so this look can see a mouse in front
 #   USB           a USB tablet behind an xHCI controller, and the keyboard's controller behind both. It ends five seconds after the system's result
 # QEMU is asked `info mice` by a monitor on this computer's own address, as often as it answers until five seconds after the kernel's first line, and every
 # second from then on. A star marks the current device, and "(absolute)" stands behind one that says where it is. The rule is the Founder session's: the
 # tablet is the current one AT EVERY LOOK. `info usb` is asked twice, at the first look and at the loader's first line: a device that has got an address by
 # then was started by the firmware.
 # There is no window, and no key and no pointer is sent. The machine's network ends in QEMU. The look ends its own two machines and touches no other.
-# Exit: 0 YES, 1 NO, 2 NOT RUN (the control never shows the mouse, or a machine gave no answer), 9 STOP.
+# Exit: 0 YES, 1 NO, 2 NOT RUN (QEMU doesn't name the mouse even when it's told to use it, or a machine gave no answer), 9 STOP.
 import datetime
 import json
 import os
@@ -162,7 +163,7 @@ def look(name, qemu_file, code, variables, package, words, processor):
         with open(os.path.join(top, "said"), "wb") as said:
             qemu = subprocess.Popen(given, cwd=folder, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT)
         since = time.monotonic()
-        looks, usb, ended, left, spoke = [], [], None, None, None
+        looks, usb, ended, left, spoke, by_hand = [], [], None, None, None, ""
         try:
             one = reached(port, qemu)
             asked = Asked(one) if one else None
@@ -181,6 +182,10 @@ def look(name, qemu_file, code, variables, package, words, processor):
                 if ended and now - ended > 5 or name == CONTROL and spoke and now - since > spoke + 10:
                     break
                 time.sleep(0.002 if spoke is None or now - since < spoke + 5 else 1)
+            mouse = re.search(r"Mouse #([0-9]+): [^|]*PS/2 Mouse", looks[-1][1]) if looks else None
+            if asked and name == CONTROL and mouse and qemu.poll() is None:
+                asked.answers(f"mouse_set {mouse[1]}", ())
+                by_hand = asked.mice()
             if asked:
                 asked.tells("quit")
                 qemu.wait(20)
@@ -192,7 +197,7 @@ def look(name, qemu_file, code, variables, package, words, processor):
             qemu.wait()
         with open(os.path.join(top, "said"), encoding="utf-8", errors="replace") as file:
             heard = file.read()
-        return {"looks": looks, "usb": usb, "left": left, "spoke": spoke, "ended": ended is not None, "qemu said": heard, "record": the_record(folder)}
+        return {"looks": looks, "usb": usb, "left": left, "spoke": spoke, "ended": ended is not None, "by hand": by_hand, "qemu said": heard, "record": the_record(folder)}
 
 
 def current(answer):
@@ -219,13 +224,17 @@ def verdict(found):
         if not one["looks"] or one["spoke"] is None:
             return f"NOT RUN: {name}: no answer, or the kernel never spoke. QEMU said: {one['qemu said'].strip()[-400:] or 'nothing'}", 2
     tablet = {name: ["absolute" in current(answer) for _, answer in one["looks"]] for name, one in found.items()}
-    if all(tablet[CONTROL]):
-        return "NOT RUN: the control never shows the mouse as the current device, so this look can't tell on this system", 2
+    if "PS/2 Mouse" not in current(found[CONTROL]["by hand"]):
+        return "NOT RUN: QEMU doesn't name the mouse as its current device even when it's told to use it, so this look can't tell on this system", 2
+    if "PS/2 Mouse" not in found["USB"]["looks"][-1][1]:
+        return "NOT RUN: the new machine has no mouse in QEMU's list, so nothing could take the tablet's place", 2
     if not all(tablet["USB"]):
         return f"NO: the USB tablet isn't the current device at {tablet['USB'].count(False)} of {len(tablet['USB'])} looks", 1
     if not found["USB"]["ended"]:
         return "NO: the USB tablet is the current device at every look, but the system didn't come to its result", 1
-    return f"YES: the USB tablet is the current device at every one of {len(tablet['USB'])} looks", 0
+    lost = tablet[CONTROL].count(False)
+    old = f"the mouse took its place at {lost} of {len(tablet[CONTROL])} looks" if lost else f"it kept its place at all {len(tablet[CONTROL])} looks"
+    return f"YES: the USB tablet is the current device at every one of {len(tablet['USB'])} looks. The old tablet, in the control: {old}", 0
 
 
 def main():
@@ -254,6 +263,8 @@ def main():
             file.write(one["record"])
         said.append(f"{name}: the loader left at {one['left']} s, the kernel's first line at {one['spoke']} s; {len(one['looks'])} looks; USB: {one['usb']}")
         said += [f"  from {begins} to {ends} s, {count} looks: {device}" for device, begins, ends, count in stretches(one["looks"])]
+        said += [f"  the whole list at the last look: {one['looks'][-1][1]}"] if one["looks"] else []
+        said += [f"  told by hand to use the mouse: {one['by hand'] or 'no answer'}"] if name == CONTROL else []
     said += [row.split("alpha: ")[1] for row in found["USB"]["record"].splitlines() if RESULT in row]
     with open(os.path.join(out, "found.json"), "w", encoding="utf-8") as file:
         json.dump({name: {key: value for key, value in one.items() if key != "record"} for name, one in found.items()}, file, indent=1)

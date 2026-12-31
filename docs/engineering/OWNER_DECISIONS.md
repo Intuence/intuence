@@ -5178,3 +5178,16 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 356, 357, 374, 440, 548 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.
+
+### A better README, with Alpha 2 (item 655): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 655, answered | "Can we improve README also?", you asked. The Founder session showed you what would change. Shall I prepare a better README now and publish it together with Alpha 2? | **"Yes, with Alpha 2"** |
+
+- **What you were shown:** the moving screens at the top, "Try it" in three short steps, why the system is different with a small honest table beside Windows, macOS and Linux, the state of each alpha, the parts for developers further down, and one line to your Sponsors page.
+- **What stays:** the clear warning that it is early and not for real use, that AI tools wrote almost all of the code, and that no person has checked it line by line.
+- **You see the whole text before it goes public.**
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615, 638 and 654. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.

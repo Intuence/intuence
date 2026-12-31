@@ -5640,6 +5640,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What depends on the page:** the website reads its first table, and a gate holds the page to the matrix. Both go on passing. The page depends on nothing but the tree.
     - **When.** The plan and the whole new page are written as text first, and the owner sees the page before it goes public. It is built after TASKS item 408 is on `main`, before Alpha 2's file, and never ahead of the work that Alpha 2 waits for.
     - **Done when** the page is on `main`, its gate holds the new parts with a planted fault each, the website shows the same figures as before, and all tests of `xtask` and of the website pass.
+478. **A README for somebody who sees the project for the first time (low; the HCI Architect; CLAUDE.md §1; owner item 655; TASKS item 477). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
+    - **What.** The screens at the top, "Try it" in three short steps, why the system is different, the alphas with the state of each, and the parts for developers further down. One line leads to the owner's Sponsors page.
+    - **A small table beside Windows, macOS and Linux** says what works already and what is only planned. Each cell is a fact that anybody can check, with its maker's own page as the source, and none is about speed. The Chief Researcher checks the cells.
+    - **What stays:** the clear warning that it is early and not for real use, that AI tools wrote almost all of the code, and that no person has checked it line by line.
+    - **Nothing stands on the page before it is true.** What it says of Alpha 2 comes from Alpha 2's published file.
+    - **When.** The text is written now, and the owner sees it before it goes public. It lands as a change of documents alone, right after Alpha 2 is published. The sentences that TASKS item 444 makes untrue change with that item.
+    - It waits if the work for Alpha 2 needs the time.
 
 ## Waiting on the owner
 

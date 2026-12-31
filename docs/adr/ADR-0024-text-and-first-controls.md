@@ -200,7 +200,7 @@ The Chief Researcher read them on 2026-12-22. This is not legal advice, and no l
 - **How files are fetched,** by the Founder session's rules of that day, which hold for the font too: each group only when its work starts; one session, once, and one file at a time; the licence's text first. If that is not Unicode's version 3, or not version 1.1 for the font, it stops there. Alpha 2's eight files come together, when the work on letters starts. The font's address goes to the Founder session before the first request.
 - **The annexes' own text may not be published.** The repository cites them and says things in its own words.
 - **How we may say it:** "implements the Unicode® Standard", and never "supports Unicode". The logo is not used.
-- **Where the files are kept:** in the repository, beside the tool, so that test X2 needs no network (the coordinating session's choice, on 2026-12-23, as I recommended). That is about 6.9 MB for Alpha 2, before compression. The font's file and its licence go there too, in a folder of their own.
+- **Where the files are kept:** in the repository, beside the tool, so that test X2 needs no network (the coordinating session's choice, on 2026-12-23, as I recommended). That is about 6.9 MB for Alpha 2, before compression. The font's file and its licence go there too, in a folder of their own. *A dated note (2026-12-31, TASKS item 442; decided by the Founder session, owner items 440 and 615):* the font's file and its licence lie in `assets/fonts/noto-sans/`, and not beside the tool. The program carries the font's bytes, and a program that ships should not take them from a tool's folder. Unicode's files stay beside the tool, which alone reads them.
 
 ### T5. What the engine gives to a control, and nothing else (question 4)
 
@@ -377,7 +377,7 @@ The last two rows take the place of T9's row "Work in one call". It said that a 
 - **If drawn letters are kept,** the store belongs to one program and is never shared, and a field for a secret doesn't use it. A kept letter counts as many steps as it did when it was drawn. So nothing looks different because of what was typed before.
 - **What one letter took is told by no call.** A count of steps is given for a whole picture at most, and no program that a release carries prints or passes on a count for words that somebody typed.
 
-The tests with the release's font that these notes name come with the font. Until then none of them is in the tree, and the requirement rows say so.
+The tests with the release's font that these notes name come with the font. Until then none of them is in the tree, and the requirement rows say so. *Since 2026-12-31 (TASKS item 442) they are in the tree, but for two that need the drawing step: that no typed letter loses anything at the four sides of its line, and that none becomes a box at any size, scale or width.*
 
 ### T10. One thin layer between a control and the screen (question 4)
 

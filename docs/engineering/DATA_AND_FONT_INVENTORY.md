@@ -2,7 +2,7 @@
 
 The 28 files from outside that the text engine of ADR-0024 may use: 25 files of Unicode's data and 3 fonts. This page says which files these are, under which licences the owner accepted them, and, once a file is here, where it came from and what its bytes are. Firmware has its own page, `FIRMWARE_INVENTORY.md`.
 
-**Since 2026-12-23 nine of the 28 files are here,** with both licence texts: eight of Unicode's and one font (owner item 630). The Founder session fetched them, once. The other 19 have not been fetched. A file's row is filled in by the change that brings the file into the repository. Unicode's eight and its licence came in with TASKS item 441; the font has not yet.
+**Since 2026-12-23 nine of the 28 files are here,** with both licence texts: eight of Unicode's and one font (owner item 630). The Founder session fetched them, once. The other 19 have not been fetched. A file's row is filled in by the change that brings the file into the repository. Unicode's eight and its licence came in with TASKS item 441, and the font and its licence with TASKS item 442.
 
 ## What the owner accepted
 
@@ -33,7 +33,7 @@ The Founder session set them on 2026-12-23.
 | Text | Address | Fetched | Size in bytes | SHA-256 | In the repository as |
 |---|---|---|---|---|---|
 | Unicode License v3 | `https://www.unicode.org/license.txt` | 2026-12-23 | 1,995 | `e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96` | `developer-tools/text-tables/data/ucd-18.0.0/license.txt` |
-| OFL 1.1, for Noto Sans | `OFL.txt` of `github.com/notofonts/latin-greek-cyrillic` | not yet | | | |
+| OFL 1.1, for Noto Sans | `https://raw.githubusercontent.com/notofonts/latin-greek-cyrillic/2c06cdbe75ce8e1666e67d4cde87fc84c8b22ff3/OFL.txt` | 2026-12-23 | 4,396 | `cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a` | `assets/fonts/noto-sans/OFL.txt` |
 | OFL 1.1, for Noto Sans Devanagari | `OFL.txt` of `github.com/notofonts/devanagari` | not yet | | | |
 | OFL 1.1, for Noto Sans Telugu | `OFL.txt` of `github.com/notofonts/telugu` | not yet | | | |
 
@@ -106,7 +106,7 @@ Each path is in the repository `notofonts.github.io` of `github.com/notofonts`. 
 
 | File | When | Version on 2026-12-22 | Listed size | Address | Fetched | Size in bytes | SHA-256 | In the repository as |
 |---|---|---|---|---|---|---|---|---|
-| `fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf` | Alpha 2, when the work on the font's reader starts | 2.015 | 431 KB | | not yet | | | |
+| `fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf` | Alpha 2, when the work on the font's reader starts | 2.015 | 431 KB | `https://raw.githubusercontent.com/notofonts/notofonts.github.io/fbe71b8489db71939ab646f91dd3fb6e8d9cdc82/fonts/NotoSans/unhinted/ttf/NotoSans-Regular.ttf` | 2026-12-23 | 431,364 | `f3961a9cde016d41a4879aecda1474d3a36d6bf54fa0e4643de029cc2248b0e8` | `assets/fonts/noto-sans/NotoSans-Regular.ttf` |
 | `fonts/NotoSansDevanagari/unhinted/ttf/NotoSansDevanagari-Regular.ttf` | With Hindi | 2.007 | 184 KB | | not yet | | | |
 | `fonts/NotoSansTelugu/unhinted/ttf/NotoSansTelugu-Regular.ttf` | With Telugu | 2.005 | 165 KB | | not yet | | | |
 

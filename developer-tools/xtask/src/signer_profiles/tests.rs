@@ -66,6 +66,8 @@ fn the_repositorys_files_pass() {
         tables,
         [
             "dev.intuence-crypto",
+            "dev.intuence-font",
+            "dev.intuence-outline",
             "dev.vidl",
             "dev.vnbf-first",
             "dev.vnbf-merkle",

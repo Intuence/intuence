@@ -2,7 +2,8 @@
 
 - **Files:** `src/main.rs`: `intuence-font` and `intuence-outline` in `FREESTANDING_LIBS`. `src/kani.rs`: their two proof
   files, each with a job of its own, three controls, and the jobs' list in one test. `src/fuzz.rs`: the targets `font`, with
-  its control `font_finds`, and `outline`; one line of its head. `src/fuzz/audit.rs`: one line of its head
+  its control `font_finds`, and `outline`; one line of its head. `src/fuzz/audit.rs`: one line of its head. Since
+  2026-12-31, `src/signer_profiles/tests.rs`: two names in one test's list
 - **Authoring agent or contributor:** the coordinating session (Claude Opus 5.6), 2026-12-24. The R&D Lead session sent the
   proofs, their controls with the words that each must fail with, and the largest inputs of the fuzz targets
 - **Applicable specifications:** none
@@ -48,3 +49,9 @@ itself tests each crate that is counted. That function is closed to every sessio
 running a second small program on 2026-12-24 (owner item 633). The commit is `5834fbdb`, twelve new lines, and it's merged
 here as it is. Its message says "packages", and it covers `made-fonts` alone. A loop over an open list was tried first, and
 the gate on the coverage list refused it. So the next host tool needs two steps of its own.
+
+**Two names more in the list of build settings** (2026-12-31, with the release's font). The workspace's manifest builds the
+two libraries with `opt-level = 2` for tests. The gate that holds how the host signer is compiled reads every such table, and
+its test `the_repositorys_files_pass` names them all, letter for letter. So it went red in the whole check, and it names the
+two now. Nothing that the gate asks for has changed. Neither library is one that the signer uses, and in the red run the same
+test had asked the gate about this manifest first, which found nothing wrong.

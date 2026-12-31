@@ -158,6 +158,8 @@ dependencies = [
 name = "intuence-font"
 version = "0.0.0"
 dependencies = [
+ "intuence-crypto",
+ "intuence-outline",
  "made-fonts",
 ]
 

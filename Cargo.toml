@@ -269,3 +269,13 @@ opt-level = 3
 # The mutation soaks walk tens of thousands of definitions.
 [profile.dev.package.vidl]
 opt-level = 2
+
+# The tests on the release's font read each of its drawings and fill them: unoptimised, the slowest
+# took 153.7 s on 2026-12-31 on the development Mac, over the 10 s that a test may add to
+# `cargo xtask check` (TASKS items 164 and 442). With both tables it took 2.3 s. Overflow checks
+# and debug assertions stay on, as `dev` has them.
+[profile.dev.package.intuence-font]
+opt-level = 2
+
+[profile.dev.package.intuence-outline]
+opt-level = 2

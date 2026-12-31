@@ -128,7 +128,7 @@ pub struct Plan {
     /// A macOS sandbox profile the start file runs under, which restricts only its own
     /// processes (B2, B7).
     pub sandbox: Option<String>,
-    /// Whether the window's size is read once page 1 is up (D7).
+    /// Whether QEMU's window is looked at once page 1 is up, and once more some seconds later (D7).
     pub window: bool,
     /// Ends the start, as given, once page 1 has had no new mark for this long (E11).
     pub stall: Option<(Duration, Ending)>,
@@ -333,8 +333,8 @@ pub struct Seen {
     pub sockets: Option<std::result::Result<Vec<String>, String>>,
     /// The files and folders that QEMU had open then, or why they were not listed (H2's look).
     pub open_files: Option<std::result::Result<Vec<PathBuf>, String>>,
-    /// The window's size, or why it was not read (D7).
-    pub window: Option<crate::window::Size>,
+    /// What macOS said of QEMU's window while page 1 was up, each time with the time from the start (D7).
+    pub windows: Vec<(Duration, crate::window::Look)>,
     /// What went wrong in the tool while it watched, if anything did, and what it left out of account:
     /// an older start's record.
     pub trouble: Vec<String>,
@@ -985,11 +985,16 @@ fn look(
                 seen.sockets = Some(crate::host_checks::sockets(pid));
                 seen.open_files = Some(crate::host_checks::open_files(pid));
             }
+            let look_now = match seen.windows.as_slice() {
+                [] => true,
+                [(first, _)] => at.saturating_sub(*first) >= crate::window::AGAIN,
+                _ => false,
+            };
             if plan.window
-                && seen.window.is_none()
+                && look_now
                 && let Some(pid) = seen.qemu
             {
-                seen.window = Some(crate::window::size(pid));
+                seen.windows.push((at, crate::window::look(pid)));
             }
             seen.first = Some(screen);
             seen.first_image = Some(image);

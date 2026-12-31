@@ -115,8 +115,12 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   privacy settings. B7 takes the network away from the start's own processes only, with
   `sandbox-exec`. Nothing is woken, unlocked, clicked or photographed, and F4 is never run.
 - **C3.** D7 reads only QEMU's window, found by the process number that the stand-in recorded.
-  Only its width and height in points, and the main display's size, leave `osascript`. No
-  window's name is read. If the screen is locked, asleep or not on the console, D7 is "not run".
+  Only its width and height in points, the main display's size, whether macOS shows it on the
+  screen, and whether QEMU is the program in front leave `osascript`. No window's name is read, and
+  no other program's name or number comes out. If the screen is locked, asleep or not on the
+  console, D7 is "not run". A window that macOS doesn't show, as on another desktop, is judged by the
+  same bounds, and the row says "Shown" or "Hidden". macOS is asked twice, the second time some
+  seconds later, and the first answer with a size counts.
 - **C4.** It signals only the process groups that it started itself. It never kills or looks
   for a process by its name, so another QEMU on the computer is never touched. That includes a
   start that an earlier run left running (see [A run cut short](#a-run-cut-short)): it is ended
@@ -501,6 +505,8 @@ The tool does not run these. Each result says so:
 - **A2**: whether the unpacked folder plainly shows the one thing to start.
 - **C4**: the time from opening the tester's page to the last page.
 - **D7**: making the window larger and smaller. The tool reads its first size only.
+- **D7, its place**: where the window opens, and whether a person sees it. The tool reads the size of
+  a window that macOS doesn't show, too, so its own row on D7 says nothing of that.
 - **D8**: clicking into the window and out again.
 - **E10**: reporting a fault as the page says.
 - **F1**: closing the window by its button and answering QEMU's question. The tool ends it from

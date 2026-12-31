@@ -27,6 +27,7 @@ use crate::status::{self, End, Shown, Statuses};
 use crate::system::{self, Reach};
 use crate::typed_search::{Look, Word};
 use crate::typed_start::{self, Gave, KEPT, LINES, Made, One, Page, Stop, Typed, WayOut, Words};
+use crate::window;
 use crate::{Error, PRODUCT, Result, error};
 
 /// The letters built in: the glyphs the pages use.
@@ -45,6 +46,10 @@ pub const FOR_A_PERSON: &[(&str, &str)] = &[
     (
         "D7",
         "making the window larger and smaller is a person's; the tool reads its first size",
+    ),
+    (
+        "D7, its place",
+        "where the window opens, and whether a person sees it, is a person's: the tool's own size of it says nothing of that",
     ),
     ("D8", "clicking into the window and out again is a person's"),
     ("E10", "reporting a fault as the page says is a person's"),
@@ -781,30 +786,13 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             page_time(seen.last_page, seen.record.finished())
         ),
     )?;
-    match &seen.window {
-        Some(Ok(m)) => {
-            let content = f64::from(m.height.saturating_sub(32).max(1));
-            let ratio = f64::from(m.width) / content;
-            let whole = (ratio - 1.6).abs() < 0.08 && m.width >= 640;
-            cx.check(
-                "D7, at its first size",
-                whole,
-                format!(
-                    "{} by {} points on a main display of {} by {}: the page {} in the window",
-                    m.width,
-                    m.height,
-                    m.display_width,
-                    m.display_height,
-                    if whole { "fits whole" } else { "may not fit" }
-                ),
-            )?;
-        }
-        Some(Err(why)) => cx.add("D7, at its first size", Outcome::NotRun, why.clone())?,
-        None => cx.add(
-            "D7, at its first size",
-            Outcome::NotRun,
-            "page 1 was never read, so no window was looked for",
-        )?,
+    let (outcome, words) = window::first_size(&seen.windows);
+    cx.add("D7, at its first size", outcome, words)?;
+    // The program in front gets the keys. How a tester's own start does there, no start of this tool shows.
+    if let Some(words) = window::fronts(&seen.windows) {
+        cx.note(&format!(
+            "QEMU in front of the other programs, a look and not judged: {words}"
+        ))?;
     }
     cx.check(
         "F1, ended from outside",
@@ -2840,8 +2828,11 @@ fn open_files(cx: &mut Context<'_>, seen: &Seen, how: &str) -> Result<()> {
     let Some(program) = program.parent().and_then(Path::parent) else {
         return error("QEMU's program lies in no folder of its own");
     };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
     let words = match &seen.open_files {
-        Some(Ok(files)) => host_checks::where_they_lie(files, &seen.folder, program),
+        Some(Ok(files)) => {
+            host_checks::where_they_lie(files, &seen.folder, program, home.as_deref())
+        }
         Some(Err(why)) => why.clone(),
         None => "QEMU's process was never seen with page 1 up".to_owned(),
     };

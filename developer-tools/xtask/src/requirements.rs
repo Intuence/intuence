@@ -1335,7 +1335,7 @@ pub(crate) struct Row {
     requirement: String,
     pub(crate) kind: Kind,
     /// The environment the row's scope asks its evidence to have run in.
-    scope: Option<Env>,
+    pub(crate) scope: Option<Env>,
     /// The number of the role that owns it.
     owner: u8,
     /// `None` only for a row that asks for nothing.
@@ -2393,10 +2393,16 @@ pub(crate) fn read() -> Result<Read> {
         adrs: markdown(ADRS, &|name| name.starts_with("ADR-"))?,
         sheet: text(root.join(SHEET))?,
         readme: text(root.join(MATRIX).join("README.md"))?,
-        // The list of specifications sits beside the matrix and is not a file of rows: the
-        // progress page reads it (`specifications.rs`; owner item 374, TASKS item 151).
+        // Two files sit beside the matrix and hold none of its rows. The progress page reads them:
+        // the list of specifications (`specifications.rs`; owner item 374, TASKS item 151) and the
+        // history of the counts (`progress.rs`; TASKS item 477).
         files: markdown(MATRIX, &|name| {
-            name != "README.md" && name != crate::specifications::FILE_NAME
+            ![
+                "README.md",
+                crate::specifications::FILE_NAME,
+                crate::progress::HISTORY_NAME,
+            ]
+            .contains(&name)
         })?,
     })
 }

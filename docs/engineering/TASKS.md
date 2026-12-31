@@ -5633,6 +5633,13 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Which size now reaches the kernel's first tables** isn't known, and is measured. If none does, that row is "not run", and the owner is asked.
     - **From now on** the forecast of a change that makes the kernel's image bigger names how the start with 64 MiB ends.
     - **When:** QA's tool before QA's whole list, and `package-test` before Alpha 2's file is built.
+477. **A progress page that a visitor understands (low; lane C2; CLAUDE.md §1 and §79; owner item 654; TASKS items 43, 137, 268 and 408). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
+    - **What.** [`PROGRESS.md`](../../PROGRESS.md) is right, and hard to read for somebody who comes to it for the first time. It gets clearer first sentences, one bar for the four states, a link to the alphas, a short history, and long lists that stay folded until somebody opens them.
+    - **What stays.** Every number is counted from the requirements matrix, and nobody writes one by hand. Only "done" counts as finished. The numbers by milestone and by specification stay on the page (owner items 374 and 548).
+    - **The history** is a small table in the tree, with a row for each alpha and a few others. The number of rows that are done once fell, from 59 to 57. The history shows that, and says why.
+    - **What depends on the page:** the website reads its first table, and a gate holds the page to the matrix. Both go on passing. The page depends on nothing but the tree.
+    - **When.** The plan and the whole new page are written as text first, and the owner sees the page before it goes public. It is built after TASKS item 408 is on `main`, before Alpha 2's file, and never ahead of the work that Alpha 2 waits for.
+    - **Done when** the page is on `main`, its gate holds the new parts with a planted fault each, the website shows the same figures as before, and all tests of `xtask` and of the website pass.
 
 ## Waiting on the owner
 

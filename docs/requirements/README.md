@@ -327,6 +327,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 651 | none | "Yes, both", the owner's answer in the Founder session on 2026-12-30. `AGENTS.md` is changed as shown, and its list of folders may follow the repository's top folders without a new question. A way of working, which no row carries. |
 | 652 | none | "Yes, one day", the owner's answer in the Founder session on 2026-12-31. GitHub may keep three unsigned parts of an Alpha 2 candidate for one day, so that Windows tests the exact file before it is published. A step of the release's checks, which no row carries; TASKS items 253 and 275. |
 | 653 | none | "everyone must always use Opus latest model with 1M context window", the owner's words in the Founder session on 2026-12-31. It goes further than item 543. How the sessions work, which no row carries. |
+| 654 | none | "Yes, before Alpha 2", the owner's answer in the Founder session on 2026-12-31: `PROGRESS.md` becomes a page that a visitor understands. A page of the repository, which no row carries; TASKS item 477. |
 
 ## Scope changes
 

@@ -5164,3 +5164,17 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 440, 484, 543 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### A clearer progress page, before Alpha 2 (item 654): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 654, answered | "Can we improve progress.md?", you asked. The Founder session showed you five changes. Shall I have the progress page improved like this before Alpha 2 comes out? | **"Yes, before Alpha 2"** |
+
+- **The five:** a clearer start, one bar for the four states, what people can try today with a link to the plan, a short history, and long lists that fold away.
+- **What stays:** every number is counted from the requirements matrix by itself, and only "done" counts as finished.
+- **You see the new page before it goes public.** The Founder session brings it to you.
+- **When:** after the new version of `CLAUDE.md` (TASKS item 408), and never ahead of the work that Alpha 2 waits for.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 356, 357, 374, 440, 548 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.

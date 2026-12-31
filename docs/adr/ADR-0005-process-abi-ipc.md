@@ -473,6 +473,8 @@ The work is bounded by the child's limit on mappings, and it is on no hot path.
     place of the launcher that it started for it.
   - **A ready child has a stage of its own.** Nobody may change its space in it, a start is refused, and the clean-up of a failed start leaves it alone.
     Only the kernel's own start leads out of it, or giving the child up. A thread starts only in a space that is its process's own.
+  - *(2026-12-31, TASKS item 471, decided by the Founder session under owner items 440 and 615: before a program that another program started may
+    launch programs, whoever gives it the right, or pay for one in any other way, the third point of TASKS item 471 is due.)*
 - **K3, in the form `Ready`: the start record.** Its place and its size are fixed in the call, after the space has been closed and compared, and its pages
   are mapped there, empty. The kernel writes it when it starts the child: once, from the child's own handle table as it then is, read in one hold of
   the table's lock, before the thread starts. The rest of its last page stays zero. The kernel fixes how many entries it will add itself, and never the

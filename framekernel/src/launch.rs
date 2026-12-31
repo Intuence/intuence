@@ -11,7 +11,8 @@
 //! takes [`start`] in its two steps: [`prepare`] does all but the last, and [`Prepared::begin`] starts
 //! the thread. A program that the kernel lets launch does it with two system calls, whose side
 //! here is [`by_a_program`], and what the kernel does with a child that such a program has only made
-//! ready is in [`ready_child`].
+//! ready is in [`ready_child`]. How a kernel thread gives such a child up is in [`given_up`]. Only a boot
+//! check has it do that so far.
 //!
 //! A launch that fails after the child holds anything closes the child's table: the child's
 //! handle to itself would otherwise keep a process that never ran alive for ever.
@@ -54,6 +55,7 @@ use crate::quota::LaunchPages;
 use crate::start_request::no_thread;
 
 pub(crate) mod by_a_program;
+pub(crate) mod given_up;
 pub(crate) mod ready_child;
 
 /// Start records go at a random page in `[RECORD_LOW, RECORD_HIGH)`: the upper part of the user

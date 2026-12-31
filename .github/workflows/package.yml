@@ -2,7 +2,8 @@
 # it is for: `cargo xtask package-test`. Rulings of 2026-12-03, in the item's entry. On Windows a typed Ctrl+C has to
 # end a start too: `cargo xtask package-ctrl-c` (TASKS items 415 and 416).
 #
-# It publishes nothing: no release, no artifact, no cache. Publishing is the owner's word alone.
+# It publishes nothing: no release and no artifact. Publishing is the owner's word alone. GitHub's cache for this
+# repository keeps one file, QEMU's installer for Windows, which is no file of ours (TASKS item 480).
 # It has no secret and only reads the repository, and its jobs are not among the ones a merge needs
 # (developer-tools/xtask/src/merge_rule.rs), because two of them take a QEMU that others release.
 #
@@ -337,8 +338,24 @@ jobs:
           fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
+      # TASKS item 480: the installer is 199 MB, from one volunteer's site. So GitHub's cache for this repository keeps
+      # it, by its name and its SHA-512. The script checks both of its digests, wherever it came from, and fetches it
+      # only if the cache doesn't have it. The cache is written on `main` alone, once the script has passed: no pull
+      # request puts anything there. A host test holds all of this (developer-tools/xtask/src/package_test/installer.rs).
+      - name: Take QEMU's installer from GitHub's cache
+        id: installer
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qemu-w64-setup-20261218.exe
+          key: qemu-w64-setup-20261218.exe-ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8
       - name: Install QEMU, as START-HERE.txt says
         run: bash .github/ci/install-qemu-windows.sh
+      - name: Keep QEMU's installer in GitHub's cache
+        if: github.ref == 'refs/heads/main' && steps.installer.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qemu-w64-setup-20261218.exe
+          key: qemu-w64-setup-20261218.exe-ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8
       - name: Start the package as a tester would
         id: package
         run: bash .github/ci/package-test.sh

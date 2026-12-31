@@ -9,9 +9,9 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | State | Requirements | Share |
 |---|--:|--:|
 | Done | 57 | 3.2% |
-| Built | 422 | 24.0% |
-| In progress | 298 | 16.9% |
-| Not started | 986 | 55.9% |
+| Built | 423 | 24.0% |
+| In progress | 304 | 17.3% |
+| Not started | 979 | 55.5% |
 | **Total** | **1,763** | **100.0%** |
 
 ## What the states mean
@@ -27,11 +27,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 256 |
-| An emulator (QEMU) | 197 |
+| The development host | 260 |
+| An emulator (QEMU) | 200 |
 | A virtual machine on a real processor | 284 |
 | Physical hardware | 0 |
-| No evidence yet | 1,026 |
+| No evidence yet | 1,019 |
 
 ## By milestone
 
@@ -42,12 +42,12 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
 | M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
 | M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
-| M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 47.8% | 29.7% | 21.6% |
+| M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 48.7% | 31.5% | 18.9% |
 | M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.7% | 11.4% |
 | M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 18.2% | 28.0% | 53.8% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 126 | 0 (0.0%) | 12.7% | 12.7% | 74.6% |
+| M8. Native graphics | not started | 126 | 0 (0.0%) | 12.7% | 15.1% | 72.2% |
 | M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
 | M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -64,19 +64,19 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 |---|---|--:|--:|--:|--:|--:|
 | Toolchain, build and CI | §8 to §15 | 53 | 11 (20.8%) | 43.4% | 5.6% | 30.2% |
 | Boot, installer and first-run setup | §19 to §23 | 57 | 0 (0.0%) | 19.3% | 0.0% | 80.7% |
-| Kernel core | §24 to §30 | 92 | 0 (0.0%) | 53.2% | 28.3% | 18.5% |
+| Kernel core | §24 to §30 | 92 | 0 (0.0%) | 54.4% | 30.4% | 15.2% |
 | Devices | §31 to §38 | 110 | 0 (0.0%) | 15.4% | 5.5% | 79.1% |
 | Storage and filesystem | §39 to §41 | 37 | 0 (0.0%) | 0.0% | 16.2% | 83.8% |
 | Native applications | §42 to §47 | 79 | 0 (0.0%) | 0.0% | 24.1% | 75.9% |
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 (0.0%) | 0.0% | 2.1% | 97.9% |
-| GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 10.4% | 89.6% |
+| GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 14.9% | 85.1% |
 | Networking, audio and peripherals | §54 to §56 | 42 | 0 (0.0%) | 0.0% | 23.8% | 76.2% |
 | Accounts, security, cryptography and privacy | §57 to §61 | 60 | 1 (1.7%) | 16.7% | 18.3% | 63.3% |
 | Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
-| **All fourteen areas** | | 834 | 16 (1.9%) | 15.7% | 12.4% | 70.0% |
+| **All fourteen areas** | | 834 | 16 (1.9%) | 15.8% | 13.0% | 69.3% |
 
 Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
@@ -183,7 +183,7 @@ Each specification, standard and protocol the project relies on, with the requir
 |---|--:|--:|--:|--:|--:|
 | §24. CPU and SMP | 19 | 0 (0.0%) | 73.7% | 21.0% | 5.3% |
 | §25. Kernel threading | 10 | 0 (0.0%) | 70.0% | 20.0% | 10.0% |
-| §26. Scheduling | 15 | 0 (0.0%) | 33.3% | 26.7% | 40.0% |
+| §26. Scheduling | 15 | 0 (0.0%) | 40.0% | 40.0% | 20.0% |
 | §27. Topology-aware scheduling | 9 | 0 (0.0%) | 0.0% | 66.7% | 33.3% |
 | §28. Memory management | 18 | 0 (0.0%) | 50.0% | 22.2% | 27.8% |
 | §29. Processes and isolation | 10 | 0 (0.0%) | 60.0% | 30.0% | 10.0% |
@@ -232,7 +232,7 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| §50. Intuence UI | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §50. Intuence UI | 17 | 0 (0.0%) | 0.0% | 17.6% | 82.4% |
 | §51. Native text engine | 18 | 0 (0.0%) | 0.0% | 33.3% | 66.7% |
 | §52. Intuence Compositor | 20 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §53. Smoothness qualification | 12 | 0 (0.0%) | 0.0% | 8.3% | 91.7% |
@@ -1742,12 +1742,12 @@ The milestone, feature-area and specification tables, with the number of require
 | M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
 | M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
 | M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
-| M3. SMP and scheduler | 111 | 1 | 53 | 33 | 24 |
+| M3. SMP and scheduler | 111 | 1 | 54 | 35 | 21 |
 | M4. Processes and IPC | 141 | 2 | 98 | 25 | 16 |
 | M5. Storage | 123 | 0 | 56 | 20 | 47 |
 | M6. Native runtime | 143 | 0 | 26 | 40 | 77 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 126 | 0 | 16 | 16 | 94 |
+| M8. Native graphics | 126 | 0 | 16 | 19 | 91 |
 | M9. Installable operating system | 85 | 0 | 0 | 1 | 84 |
 | M10. Connectivity and laptop support | 131 | 1 | 0 | 11 | 119 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |
@@ -1758,19 +1758,19 @@ The milestone, feature-area and specification tables, with the number of require
 |---|---|--:|--:|--:|--:|--:|
 | Toolchain, build and CI | §8 to §15 | 53 | 11 | 23 | 3 | 16 |
 | Boot, installer and first-run setup | §19 to §23 | 57 | 0 | 11 | 0 | 46 |
-| Kernel core | §24 to §30 | 92 | 0 | 49 | 26 | 17 |
+| Kernel core | §24 to §30 | 92 | 0 | 50 | 28 | 14 |
 | Devices | §31 to §38 | 110 | 0 | 17 | 6 | 87 |
 | Storage and filesystem | §39 to §41 | 37 | 0 | 0 | 6 | 31 |
 | Native applications | §42 to §47 | 79 | 0 | 0 | 19 | 60 |
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 | 0 | 1 | 47 |
-| GUI | §50 to §53 | 67 | 0 | 0 | 7 | 60 |
+| GUI | §50 to §53 | 67 | 0 | 0 | 10 | 57 |
 | Networking, audio and peripherals | §54 to §56 | 42 | 0 | 0 | 10 | 32 |
 | Accounts, security, cryptography and privacy | §57 to §61 | 60 | 1 | 10 | 11 | 38 |
 | Versions, updates and recovery | §62 to §65 | 48 | 2 | 6 | 0 | 40 |
 | Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 | 10 | 8 | 49 |
-| **All fourteen areas** | | 834 | 16 | 131 | 103 | 584 |
+| **All fourteen areas** | | 834 | 16 | 132 | 108 | 578 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|

@@ -137,10 +137,16 @@ fn files(listed: &str) -> Vec<PathBuf> {
 }
 
 /// Where `files` lie, in words: how many in `folder`, the package's own, in `program`, QEMU's own
-/// folder, and in the folders of the system and of installed programs, and the names alone of the
-/// others, which can lie in the person's folders.
+/// folder, and in the folders of the system and of installed programs, and the names of the
+/// others, each with the kind of place in words of the tool's own. They can lie in the person's folders,
+/// `home`, so no path is given.
 #[must_use]
-pub fn where_they_lie(files: &[PathBuf], folder: &Path, program: &Path) -> String {
+pub fn where_they_lie(
+    files: &[PathBuf],
+    folder: &Path,
+    program: &Path,
+    home: Option<&Path>,
+) -> String {
     const SYSTEM: [&str; 6] = ["/System", "/Library", "/usr", "/lib", "/lib64", "/opt"];
     let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let (folder, program) = (real(folder), real(program));
@@ -153,10 +159,12 @@ pub fn where_they_lie(files: &[PathBuf], folder: &Path, program: &Path) -> Strin
         } else if SYSTEM.iter().any(|place| file.starts_with(place)) {
             system += 1;
         } else {
-            others.push(
+            others.push(format!(
+                "{} ({})",
                 file.file_name()
                     .map_or("a folder".into(), |name| name.to_string_lossy()),
-            );
+                kind_of_place(file, home)
+            ));
         }
     }
     let others = if others.is_empty() {
@@ -168,6 +176,40 @@ pub fn where_they_lie(files: &[PathBuf], folder: &Path, program: &Path) -> Strin
         "{} files and folders open: {package} in the package's folder, {own} in QEMU's own, {system} of the system and of installed programs; elsewhere: {others}",
         files.len()
     )
+}
+
+/// What kind of place `file` lies in, in words that name no folder. On macOS the system gives each user two
+/// folders of its own, below `/private/var/folders` and two more names: `C` for caches and `T` for what is
+/// temporary (`confstr`'s manual page, `_CS_DARWIN_USER_CACHE_DIR` and `_CS_DARWIN_USER_TEMP_DIR`).
+fn kind_of_place(file: &Path, home: Option<&Path>) -> &'static str {
+    let below = |top: &str| {
+        file.strip_prefix(Path::new("/private").join(top))
+            .or_else(|_| file.strip_prefix(Path::new("/").join(top)))
+            .ok()
+    };
+    if let Some(users) = below("var/folders") {
+        return match users.iter().nth(2).and_then(|name| name.to_str()) {
+            Some("C") => "the system's cache for this user",
+            Some("T") => "the system's temporary folder for this user",
+            _ => "another folder of the system's for this user",
+        };
+    }
+    if let Some(in_home) = home.and_then(|home| file.strip_prefix(home).ok()) {
+        return if in_home.starts_with("Library/Caches") {
+            "the user's own caches"
+        } else if in_home.starts_with("Library") {
+            "the user's own Library"
+        } else {
+            "the user's own files"
+        };
+    }
+    if below("var").is_some() {
+        "the system's own data"
+    } else if below("tmp").is_some() {
+        "the temporary folder that all users share"
+    } else {
+        "a place that the tool doesn't know"
+    }
 }
 
 /// Where the project's own public address is read from, from the repository's root: the
@@ -584,10 +626,57 @@ mod tests {
                       f7\ntREG\nn/Users/someone/cache.db\n";
         let files = files(listed);
         assert_eq!(files.len(), 5);
-        let words = where_they_lie(&files, Path::new("/p/package"), Path::new("/q"));
+        let words = where_they_lie(
+            &files,
+            Path::new("/p/package"),
+            Path::new("/q"),
+            Some(Path::new("/Users/someone")),
+        );
         assert_eq!(
             words,
-            "5 files and folders open: 2 in the package's folder, 1 in QEMU's own, 1 of the system and of installed programs; elsewhere: cache.db"
+            "5 files and folders open: 2 in the package's folder, 1 in QEMU's own, 1 of the system and of installed programs; elsewhere: cache.db (the user's own files)"
+        );
+    }
+
+    #[test]
+    fn each_kind_of_place_has_its_words_and_no_folder_is_in_them() {
+        let home = Path::new("/Users/someone");
+        for (file, words) in [
+            (
+                "/private/var/folders/ab/xyz123/C/x.csstore",
+                "the system's cache for this user",
+            ),
+            (
+                "/var/folders/ab/xyz123/T/x",
+                "the system's temporary folder for this user",
+            ),
+            (
+                "/private/var/folders/ab/xyz123/0/x",
+                "another folder of the system's for this user",
+            ),
+            (
+                "/private/var/folders/ab",
+                "another folder of the system's for this user",
+            ),
+            ("/private/var/db/timezone/x.dat", "the system's own data"),
+            (
+                "/private/tmp/x",
+                "the temporary folder that all users share",
+            ),
+            ("/tmp/x", "the temporary folder that all users share"),
+            ("/Users/someone/Library/Caches/x", "the user's own caches"),
+            ("/Users/someone/Library/Fonts/x", "the user's own Library"),
+            ("/Users/someone/Documents/x", "the user's own files"),
+            ("/Users/another/x", "a place that the tool doesn't know"),
+            ("/variable/x", "a place that the tool doesn't know"),
+        ] {
+            assert_eq!(kind_of_place(Path::new(file), Some(home)), words, "{file}");
+            assert!(!words.contains('/') && !words.contains("someone"));
+        }
+        // Without a home folder in the environment, nothing is taken for the user's own.
+        assert_eq!(
+            kind_of_place(Path::new("/Users/someone/x"), None),
+            "a place that the tool doesn't know"
         );
     }
 

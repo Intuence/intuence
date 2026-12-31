@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::leftover::Note;
 use crate::letters::{Letters, Screen};
 use crate::monitor::Monitor;
+use crate::part;
 use crate::ppm::Image;
 use crate::printed;
 use crate::record::Record;
@@ -127,7 +128,7 @@ pub struct Plan {
     /// A macOS sandbox profile the start file runs under, which restricts only its own
     /// processes (B2, B7).
     pub sandbox: Option<String>,
-    /// Whether the window's size is read once page 1 is up (D7).
+    /// Whether QEMU's window is looked at once page 1 is up, and once more some seconds later (D7).
     pub window: bool,
     /// Ends the start, as given, once page 1 has had no new mark for this long (E11).
     pub stall: Option<(Duration, Ending)>,
@@ -152,6 +153,8 @@ pub struct Plan {
     /// then, so [`crate::typed_start`] reads it and nothing else does: none of its text goes into the
     /// results, and neither `stay` nor [`AFTER_LAST`] ends the start.
     pub typed: Option<Typed>,
+    /// Whether the kernel draws on a part of QEMU's screen, so that only that part is read ([`part`]).
+    pub part: bool,
 }
 
 impl Plan {
@@ -176,6 +179,7 @@ impl Plan {
             leave: Ending::Quit,
             at_limit: Some(Ending::Quit),
             typed: None,
+            part: false,
         }
     }
 
@@ -289,6 +293,8 @@ pub struct Seen {
     pub last_page: Option<Duration>,
     /// The longest stretch on page 1 without a new mark (C2).
     pub stretch: Option<Duration>,
+    /// How long page 1 stood after its last new mark, until the first reading without it (D4).
+    pub full: Option<Duration>,
     /// The longest that one picture stood unchanged between page 1 and the last page, from its
     /// first reading to the first that differed (C2). Before the test program's picture, the
     /// screen can stand in one colour for a time while that program holds the display.
@@ -327,8 +333,8 @@ pub struct Seen {
     pub sockets: Option<std::result::Result<Vec<String>, String>>,
     /// The files and folders that QEMU had open then, or why they were not listed (H2's look).
     pub open_files: Option<std::result::Result<Vec<PathBuf>, String>>,
-    /// The window's size, or why it was not read (D7).
-    pub window: Option<crate::window::Size>,
+    /// What macOS said of QEMU's window while page 1 was up, each time with the time from the start (D7).
+    pub windows: Vec<(Duration, crate::window::Look)>,
     /// What went wrong in the tool while it watched, if anything did, and what it left out of account:
     /// an older start's record.
     pub trouble: Vec<String>,
@@ -706,6 +712,19 @@ fn watched(
             if let Some(before) = last_reading.replace(now) {
                 seen.slowest = seen.slowest.max(now - before);
             }
+            // Where the kernel draws on a part of the screen, nothing is read until it has said how large that is.
+            let image = if plan.part {
+                let drawn = record_has(folder, wall, part::CONSOLE)
+                    .then(|| part::of(&image, &record_in(folder)))
+                    .flatten();
+                let Some(drawn) = drawn else {
+                    std::thread::sleep(EVERY.saturating_sub(now.elapsed()));
+                    continue;
+                };
+                drawn
+            } else {
+                image
+            };
             if let Some(typing) = typing.as_mut()
                 && seen.qemu.is_some()
                 && record_has(folder, wall, crate::record::LAST)
@@ -966,11 +985,16 @@ fn look(
                 seen.sockets = Some(crate::host_checks::sockets(pid));
                 seen.open_files = Some(crate::host_checks::open_files(pid));
             }
+            let look_now = match seen.windows.as_slice() {
+                [] => true,
+                [(first, _)] => at.saturating_sub(*first) >= crate::window::AGAIN,
+                _ => false,
+            };
             if plan.window
-                && seen.window.is_none()
+                && look_now
                 && let Some(pid) = seen.qemu
             {
-                seen.window = Some(crate::window::size(pid));
+                seen.windows.push((at, crate::window::look(pid)));
             }
             seen.first = Some(screen);
             seen.first_image = Some(image);
@@ -1049,6 +1073,7 @@ fn look(
                     // The stretch on page 1 ends where page 1 leaves.
                     if let Some((_, when)) = watch.marks_at {
                         longer(seen, now - when);
+                        seen.full = Some(now - when);
                     }
                 }
                 // A picture stands from its first reading to the first that differs, so a
@@ -1433,22 +1458,25 @@ fn seconds(time: SystemTime) -> String {
 
 /// The marks on page 1's progress rows.
 fn count_marks(screen: &Screen) -> usize {
-    screen
-        .rows
-        .iter()
+    marks(&screen.rows).count()
+}
+
+/// The marks of page 1 in `rows`, in their order. A dash is one too, since TASKS item 430: left out, it hid
+/// the marks behind it in its row, and a stretch without a new mark looked longer than it was.
+pub(crate) fn marks(rows: &[String]) -> impl DoubleEndedIterator<Item = char> {
+    rows.iter()
         .filter(|row| {
             row.starts_with("  ") && row.chars().nth(2).is_some_and(|c| ('1'..='6').contains(&c))
         })
-        .map(|row| {
+        .flat_map(|row| {
             // The longest name, "5 Disk and network", ends at column 20; the marks begin after
             // the spaces that follow it.
             row.chars()
                 .skip(20)
                 .skip_while(|c| *c == ' ')
-                .take_while(|c| matches!(c, '.' | 'X' | '?'))
-                .count()
+                .take_while(|c| matches!(c, '.' | 'X' | '?' | '-'))
+                .collect::<Vec<_>>()
         })
-        .sum()
 }
 
 /// The spaces that a row may end or begin with: the start files indent the rows that go on.
@@ -1765,6 +1793,15 @@ mod tests {
             unknown: Vec::new(),
         };
         assert_eq!(count_marks(&screen), 20);
+        // The marks behind a dash count too, and the last of all is the last row's.
+        let dashes = [
+            "  Memory                   an older form, with no number",
+            "  5 Disk and network   ...-..",
+            "  6 Other parts        .-...X",
+        ];
+        let dashes: Vec<String> = dashes.iter().map(|r| (*r).to_owned()).collect();
+        assert_eq!(marks(&dashes).collect::<String>(), "...-...-...X");
+        assert_eq!(marks(&dashes).next_back(), Some('X'));
     }
 
     /// A start as the tool makes one, with `sleep` in QEMU's place, noted as a start is: its group

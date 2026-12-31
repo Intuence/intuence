@@ -49,7 +49,7 @@ pub enum Group {
     Long,
     /// The timer (TASKS item 267): QEMU held back again and again, from three moments.
     Timer,
-    /// The start that fills a Mac's screen (item 473), with QEMU's window replaced by none:
+    /// The start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none:
     /// this tool never fills the screen.
     FullScreen,
     /// J9 and J10: words typed into the program that the package starts after its checks.

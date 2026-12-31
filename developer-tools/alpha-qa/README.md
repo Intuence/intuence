@@ -115,8 +115,12 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   privacy settings. B7 takes the network away from the start's own processes only, with
   `sandbox-exec`. Nothing is woken, unlocked, clicked or photographed, and F4 is never run.
 - **C3.** D7 reads only QEMU's window, found by the process number that the stand-in recorded.
-  Only its width and height in points, and the main display's size, leave `osascript`. No
-  window's name is read. If the screen is locked, asleep or not on the console, D7 is "not run".
+  Only its width and height in points, the main display's size, whether macOS shows it on the
+  screen, and whether QEMU is the program in front leave `osascript`. No window's name is read, and
+  no other program's name or number comes out. If the screen is locked, asleep or not on the
+  console, D7 is "not run". A window that macOS doesn't show, as on another desktop, is judged by the
+  same bounds, and the row says "Shown" or "Hidden". macOS is asked twice, the second time some
+  seconds later, and the first answer with a size counts.
 - **C4.** It signals only the process groups that it started itself. It never kills or looks
   for a process by its name, so another QEMU on the computer is never touched. That includes a
   start that an earlier run left running (see [A run cut short](#a-run-cut-short)): it is ended
@@ -376,10 +380,10 @@ either.
 | `machine` | B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5. B6's second start from one folder may be refused in either of `start.sh`'s two rows, which name its own process or QEMU's. The row says which one came, and the number in it must be the one that this tool knows from the first start (TASKS items 424 and 425). E3, and E5 with `--headless`, end by themselves since TASKS items 22 and 338, and are judged as they come. A start that has not ended at its limit is ended as a person ends it, and its terminal is read: E3 and E5 with `--headless` by Control+C's signal, E5 in a window through QEMU's monitor. E5 gives less memory in six sizes, each behind the start file's back and with the number changed in the start file, 64 and 96 MiB in a window too. Its record alone says at which of four places a start ended, and the terminal must have that place's own words ([`src/memory.rs`](src/memory.rs)). No row expects a place of a size. Each place has a row of its own, "not run" if no start ended there, so a package whose loader never starts shows in those rows alone. With `--headless` a start of E5's that is still running at its limit is FAILED. The last picture of each is kept as `e5-...-end.ppm`, with its text (TASKS item 476). E4 ends by itself about 3 s after the kernel's SMAP stop line, which comes first (TASKS item 374). Its 180 s stay as the upper bound, longer than the start file's own 2 minutes without a new line in the record; its terminal's last words are quoted and not judged (TASKS item 375) |
 | `record` | S19: the last start's record can't be renamed (TASKS item 454). After one start that finishes, the tool locks the record, then the one before it, and then puts a folder in the way. Each time `start.sh` must refuse, in its own words and with status 1, start no machine, and tell nothing of the last result. Once each is out of the way, the package must start again. The control is Alpha 1's own start file, [`tests/fixtures/start-alpha-1.sh`](tests/fixtures/start-alpha-1.sh), byte for byte the published one: beside the locked record it goes on. The locks are for macOS alone. On Linux, where they need an administrator, the folder stands for them, and the row says so. No file outside the folder that was unpacked for this row can be locked, and each lock comes off in every way out: by itself, by a helper if the tool is killed, or by the next run ([`src/locked.rs`](src/locked.rs), [`src/renamed.rs`](src/renamed.rs)) |
 | `long` | D6: the last page watched for ten minutes, with QEMU's window kept off the screen |
-| `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise |
-| `fullscreen` | A start that fills a Mac's screen (item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
+| `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise. A check that couldn't be measured then is named, and is no failure of the row. One row more: where the timer came late and nothing else is wrong, the terminal says that the computer was probably busy or slow, and nowhere else (TASKS item 425). The words for "late" are the kernel's own constant, and a test holds the two together |
+| `fullscreen` | A start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `typing` | J9 and J10, on a package whose start goes on into the typing program. First a start in which nobody types. If the program's line isn't in its record, no key goes out in this run, and every row is not run. Then one start for each way out that the package has itself (Esc, and the window closed), and one with a second Esc right after the first. J10 makes a second start where the first one left an open find |
-| `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
+| `faults` | D9's two built files, page 1's last mark, E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 
 A test that looks for a sentence in a start's terminal finds it also where the start file breaks it
@@ -454,6 +458,20 @@ is for QA alone, and is never published.
 | `panic-page-two` | E7 | a panic once the last page is up |
 | `never-ending` | E11 | the rasterizer's check never ends |
 | `kvm` | D3 | the record and the pages as if under KVM |
+| `last-mark-fails`, `last-mark-open` | D4 | the check with page 1's last mark fails, or can't be measured |
+| `small-screen` | D9 | the kernel gets 640 by 360 pixels of the screen, too few for the pages |
+| `page-screen` | D9 | its control: 640 by 400, just enough for the pages |
+
+**D9's two built files** (owner item 627). QEMU's picture stays at 1280 by 800, and outside the part
+stands what the firmware left there. The tool reads the part alone, as large as the kernel's own line
+in the record says ([`src/part.rs`](src/part.rs)). `small-screen` must show no page, and at the end
+the record's last lines, each row whole. `page-screen` must show both pages at the font's own size.
+Both rows are "not run" unless the record also names a loan of that size to another program. They say
+what they don't show: the loader and the firmware with a really small screen.
+
+**Page 1's last mark** is no dot in the two copies for D4, so they show that the page stands for its
+second after any mark (TASKS item 426). The row is "not run" if the check that they change isn't the
+last one to begin any more.
 
 D1 to D5 are read on each of these files' last pages too. On a file whose plant makes an example
 fail (`fail-seven` both, `fail-isolation` and `fail-messages` one each), D5 holds that example's
@@ -487,6 +505,8 @@ The tool does not run these. Each result says so:
 - **A2**: whether the unpacked folder plainly shows the one thing to start.
 - **C4**: the time from opening the tester's page to the last page.
 - **D7**: making the window larger and smaller. The tool reads its first size only.
+- **D7, its place**: where the window opens, and whether a person sees it. The tool reads the size of
+  a window that macOS doesn't show, too, so its own row on D7 says nothing of that.
 - **D8**: clicking into the window and out again.
 - **E10**: reporting a fault as the page says.
 - **F1**: closing the window by its button and answering QEMU's question. The tool ends it from
@@ -494,7 +514,7 @@ The tool does not run these. Each result says so:
 - **A filled screen**, as a person sees it. Whether the page fills a Mac's screen, and
   Command+Tab and then Control+C, are a person's to see. The tool never fills the screen.
 - **F4**: letting the computer sleep. The tool never does this.
-- **The paste lines (item 472)**: the tool opens no port to fetch from, so these are "not run".
+- **The lines to paste (owner item 472)**: the tool opens no port to fetch from, so a person tries them.
 
 ## What its results are not
 

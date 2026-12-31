@@ -49,13 +49,17 @@ pub struct Plant {
 /// Where the kernel's source is, from the checkout's top.
 const KERNEL: &str = "framekernel/src";
 const TALLY: &str = "framekernel/src/bootproof.rs";
-/// Since TASKS item 430 a check gives an answer in place of a yes or no. Seven plants edit at this line, and
-/// had no place from then until TASKS item 472.
+/// Since TASKS item 430 a check gives an answer in place of a yes or no. Nine plants edit at this line. The
+/// seven of that day had no place from then until TASKS item 472.
 const RECORD: &str = "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n";
 const ALPHA: &str = "framekernel/src/alpha.rs";
 /// At the top of `alpha::begin` since TASKS item 264, which sets it on every screen.
 const HOST: &str = "    let _ = HOST.set(Host::of(cpu::cpuid));\n";
 const RECORDED: &str = "    let _ = alpha_page::write_recorded(com1, tally, found, known);\n";
+const EARLY: &str = "framekernel/frame/src/early.rs";
+/// Where the kernel copies what the loader handed it. The console and the loan to a program both take the
+/// screen from that copy. A change in the console alone left the loan as large as before (TASKS item 425).
+const HANDED: &str = "        let info = unsafe { self.boot_info.read() };\n";
 
 /// Every plant.
 pub const PLANTS: &[Plant] = &[
@@ -200,6 +204,67 @@ pub const PLANTS: &[Plant] = &[
                 "        } else {\n",
                 "            answer.into()\n",
                 "        };\n"
+            ),
+        }],
+    },
+    Plant {
+        name: "last-mark-fails",
+        test: "D4",
+        what: "the check that has page 1's last mark fails",
+        edits: &[Edit {
+            file: TALLY,
+            anchor: RECORD,
+            with: concat!(
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        let answer = if matches!(proof, Proof::ConsoleSections) {\n",
+                "            Answer::Failed // QA plant last-mark-fails\n",
+                "        } else {\n",
+                "            answer.into()\n",
+                "        };\n"
+            ),
+        }],
+    },
+    Plant {
+        name: "last-mark-open",
+        test: "D4",
+        what: "the check that has page 1's last mark can't be measured",
+        edits: &[Edit {
+            file: TALLY,
+            anchor: RECORD,
+            with: concat!(
+                "    pub fn record(&mut self, proof: Proof, answer: impl Into<Answer>) {\n",
+                "        if matches!(proof, Proof::ConsoleSections) {\n",
+                "            self.record_unmeasured(proof); // QA plant last-mark-open\n",
+                "            return;\n",
+                "        }\n"
+            ),
+        }],
+    },
+    Plant {
+        name: "small-screen",
+        test: "D9",
+        what: "the kernel gets 640 by 360 pixels of the screen, too few for the pages",
+        edits: &[Edit {
+            file: EARLY,
+            anchor: HANDED,
+            with: concat!(
+                "        let info = unsafe { self.boot_info.read() };\n",
+                "        let mut info = info; // QA plant small-screen\n",
+                "        (info.framebuffer.width, info.framebuffer.height) = (640, 360);\n"
+            ),
+        }],
+    },
+    Plant {
+        name: "page-screen",
+        test: "D9",
+        what: "the kernel gets 640 by 400 pixels of the screen, just enough for the pages",
+        edits: &[Edit {
+            file: EARLY,
+            anchor: HANDED,
+            with: concat!(
+                "        let info = unsafe { self.boot_info.read() };\n",
+                "        let mut info = info; // QA plant page-screen\n",
+                "        (info.framebuffer.width, info.framebuffer.height) = (640, 400);\n"
             ),
         }],
     },
@@ -663,7 +728,7 @@ mod tests {
     }
 
     /// The plants that edit where a check's answer is recorded.
-    const SEVEN: [&str; 7] = [
+    const AT_RECORD: [&str; 9] = [
         "fail-one",
         "fail-seven",
         "fail-isolation",
@@ -671,6 +736,8 @@ mod tests {
         "panic-starting",
         "never-ending",
         "remapped-fails",
+        "last-mark-fails",
+        "last-mark-open",
     ];
 
     /// The names that the plants need, written by hand, as a kernel's code would have them.
@@ -681,6 +748,7 @@ mod tests {
         fn others(proof: Proof) -> bool {\n\
             matches!(proof, Proof::IsolationExample | Proof::MessagesExample)\n\
                 || proof == Proof::Fairness || proof==Proof::IoApicRemapped\n\
+                || proof == Proof::ConsoleSections\n\
         }\n\
         const HOST: Host = Host::Kvm;\n";
 
@@ -692,6 +760,9 @@ mod tests {
         std::fs::write(root.join(TALLY), tally).unwrap();
         let alpha = format!("fn begin() {{\n{HOST}{RECORDED}}}\n");
         std::fs::write(root.join(ALPHA), alpha).unwrap();
+        let early = root.join(EARLY);
+        std::fs::create_dir_all(early.parent().unwrap()).unwrap();
+        std::fs::write(early, format!("fn read_boot_info() {{\n{HANDED}}}\n")).unwrap();
         std::fs::write(below.join("names.rs"), names).unwrap();
         let said = check(&root).map_err(|e| e.0.lines().map(str::to_owned).collect());
         std::fs::remove_dir_all(&root).unwrap();
@@ -724,10 +795,10 @@ mod tests {
         let found =
             |n: u32| format!("its anchor in {TALLY} is found {n} times, not once: it refuses");
         let twice = format!("{once}{once}");
-        assert_eq!(checked(&twice, NAMES), Err(without(&SEVEN, &found(2))));
+        assert_eq!(checked(&twice, NAMES), Err(without(&AT_RECORD, &found(2))));
         let gone = once.replace("answer: impl Into<Answer>", "passed: bool");
         assert_ne!(gone, once);
-        assert_eq!(checked(&gone, NAMES), Err(without(&SEVEN, &found(0))));
+        assert_eq!(checked(&gone, NAMES), Err(without(&AT_RECORD, &found(0))));
 
         // A name is gone from the code, and what is left of it doesn't count: a comment, the same word in
         // another type, and a longer word that begins with it.
@@ -742,7 +813,12 @@ mod tests {
                     "fail-isolation",
                     "fail-messages",
                     "remapped-fails",
+                    "last-mark-fails",
                 ],
+            ),
+            (
+                "Proof::ConsoleSections",
+                &["last-mark-fails", "last-mark-open"],
             ),
         ] {
             let (_, word) = name.split_once("::").unwrap();

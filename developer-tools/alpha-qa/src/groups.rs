@@ -12,6 +12,7 @@ use crate::leftover;
 use crate::letters::{Letters, Screen};
 use crate::memory::{self, Place};
 use crate::options::{Group, Options, Run, USAGE};
+use crate::part;
 use crate::plant::{self, PLANTS};
 use crate::ppm;
 use crate::printed::Terminals;
@@ -26,6 +27,7 @@ use crate::status::{self, End, Shown, Statuses};
 use crate::system::{self, Reach};
 use crate::typed_search::{Look, Word};
 use crate::typed_start::{self, Gave, KEPT, LINES, Made, One, Page, Stop, Typed, WayOut, Words};
+use crate::window;
 use crate::{Error, PRODUCT, Result, error};
 
 /// The letters built in: the glyphs the pages use.
@@ -45,6 +47,10 @@ pub const FOR_A_PERSON: &[(&str, &str)] = &[
         "D7",
         "making the window larger and smaller is a person's; the tool reads its first size",
     ),
+    (
+        "D7, its place",
+        "where the window opens, and whether a person sees it, is a person's: the tool's own size of it says nothing of that",
+    ),
     ("D8", "clicking into the window and out again is a person's"),
     ("E10", "reporting a fault as the page says is a person's"),
     (
@@ -56,7 +62,7 @@ pub const FOR_A_PERSON: &[(&str, &str)] = &[
         "letting the computer sleep is never done by this tool",
     ),
     (
-        "item 472",
+        "The lines to paste, owner item 472",
         "the lines a person pastes into a terminal: the tool opens no port to fetch from",
     ),
 ];
@@ -161,13 +167,13 @@ fn list(out: &mut dyn Write) -> Result<()> {
                 "the timer (TASKS item 267): QEMU held back from three moments, report 5's rows"
             }
             Group::FullScreen => {
-                "a start that fills a Mac's screen (item 473), with QEMU's window replaced by none"
+                "a start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none"
             }
             Group::Typing => {
                 "J9's second Esc, and J10 after the two ways out that the package has itself"
             }
             Group::Faults => {
-                "E6, E7, E11, and the last page's other cases, on a package built with a plant"
+                "D9's two built files, page 1's last mark, E6, E7, E11, and the last page's other cases, on a package built with a plant"
             }
             Group::Compare => "A4: two files built from one commit",
         };
@@ -780,30 +786,13 @@ fn window_group(cx: &mut Context<'_>) -> Result<()> {
             page_time(seen.last_page, seen.record.finished())
         ),
     )?;
-    match &seen.window {
-        Some(Ok(m)) => {
-            let content = f64::from(m.height.saturating_sub(32).max(1));
-            let ratio = f64::from(m.width) / content;
-            let whole = (ratio - 1.6).abs() < 0.08 && m.width >= 640;
-            cx.check(
-                "D7, at its first size",
-                whole,
-                format!(
-                    "{} by {} points on a main display of {} by {}: the page {} in the window",
-                    m.width,
-                    m.height,
-                    m.display_width,
-                    m.display_height,
-                    if whole { "fits whole" } else { "may not fit" }
-                ),
-            )?;
-        }
-        Some(Err(why)) => cx.add("D7, at its first size", Outcome::NotRun, why.clone())?,
-        None => cx.add(
-            "D7, at its first size",
-            Outcome::NotRun,
-            "page 1 was never read, so no window was looked for",
-        )?,
+    let (outcome, words) = window::first_size(&seen.windows);
+    cx.add("D7, at its first size", outcome, words)?;
+    // The program in front gets the keys. How a tester's own start does there, no start of this tool shows.
+    if let Some(words) = window::fronts(&seen.windows) {
+        cx.note(&format!(
+            "QEMU in front of the other programs, a look and not judged: {words}"
+        ))?;
     }
     cx.check(
         "F1, ended from outside",
@@ -2028,10 +2017,23 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         )?;
         return Ok(());
     }
-    let mut plan = Plan::off_screen();
+    // A screen with no pages: its start ends by itself once the record is finished.
+    let mut plan = if has("small-screen") {
+        Plan::headless()
+    } else {
+        Plan::off_screen()
+    };
     plan.limit = Duration::from_secs(180);
+    plan.part = has("small-screen") || has("page-screen");
     let seen = cx.start(&at, &plan, &label)?;
     cx.keep(&seen, &format!("faults-{label}"))?;
+    if has("small-screen") {
+        cx.keep_the_end(&seen, &format!("faults-{label}"))?;
+        let page = seen.first_page.is_some() || seen.last_page.is_some();
+        let shown = lines_shown(seen.final_screen.as_ref(), page, &seen.record);
+        let (outcome, words) = d9_built((640, 360), seen.screen_size, &seen.record, shown);
+        return cx.add("D9, a built file, 640 by 360", outcome, words);
+    }
     if has("panic-starting") || has("panic-page-two") {
         let panic = seen.record.panic().len();
         let shown = seen
@@ -2061,6 +2063,35 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         false,
         Examples::planted(&names),
     )?;
+    if has("page-screen") {
+        let at_own_size = |page: &Option<Screen>, reads: &dyn Fn(&[String]) -> bool| {
+            page.as_ref()
+                .is_some_and(|s| s.scale == 1 && reads(&s.rows))
+        };
+        let first = at_own_size(&seen.first, &|rows| cx.screens.check_first(rows).is_ok());
+        let last = at_own_size(&seen.last, &|rows| cx.screens.check_last(rows).is_ok());
+        let shown = (
+            if first && last {
+                Outcome::Passed
+            } else {
+                Outcome::Failed
+            },
+            format!(
+                "from the top left corner, at the font's own size: page 1 {}, the last page {}",
+                ok_words(first),
+                ok_words(last)
+            ),
+        );
+        let (outcome, words) = d9_built((640, 400), seen.screen_size, &seen.record, shown);
+        return cx.add("D9, a built file, 640 by 400, the control", outcome, words);
+    }
+    for (name, mark) in [("last-mark-fails", 'X'), ("last-mark-open", '?')] {
+        if has(name) {
+            let rows = seen.first.as_ref().map(|s| s.rows.as_slice());
+            let (outcome, words) = last_mark(rows, seen.full, seen.slowest, &seen.record, mark);
+            return cx.add(&format!("D4, page 1's last mark, {name}"), outcome, words);
+        }
+    }
     let Some(last) = seen
         .last
         .as_ref()
@@ -2797,8 +2828,11 @@ fn open_files(cx: &mut Context<'_>, seen: &Seen, how: &str) -> Result<()> {
     let Some(program) = program.parent().and_then(Path::parent) else {
         return error("QEMU's program lies in no folder of its own");
     };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
     let words = match &seen.open_files {
-        Some(Ok(files)) => host_checks::where_they_lie(files, &seen.folder, program),
+        Some(Ok(files)) => {
+            host_checks::where_they_lie(files, &seen.folder, program, home.as_deref())
+        }
         Some(Err(why)) => why.clone(),
         None => "QEMU's process was never seen with page 1 up".to_owned(),
     };
@@ -2956,6 +2990,7 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
         (55, 5, HoldFrom::Rate, 1, false),
         (55, 5, HoldFrom::FirstLine, 1, false),
     ];
+    let mut timers = Vec::new();
     for (stopped, running, from, starts, counted) in rows {
         for n in 1..=starts {
             // The last of several starts has no test disk, as in report 5.
@@ -2976,7 +3011,9 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
                 HoldFrom::FirstLine => "first-line",
                 HoldFrom::Rate => "rate",
             };
-            let seen = cx.start(&at, &plan, &format!("timer-{stopped}-{moment}-{n}"))?;
+            let label = format!("timer-{stopped}-{moment}-{n}");
+            let seen = cx.start(&at, &plan, &label)?;
+            timers.push(LateTimer::of(label, &seen.record, &seen.terminal));
             let test = format!(
                 "timer, {stopped} ms held of every {}, from {}, start {n} of {starts}{}",
                 stopped + running,
@@ -2992,16 +3029,25 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
             // As unheld, only the speculation controls may fail on QEMU's software processor
             // (as E2 holds): the last page alone does not tell "1 FAILED" from "2 FAILED" where
             // the result asks for a report.
-            let failed = seen.record.verdict().map(|v| v.failed).unwrap_or_default();
-            let only_expected = failed.iter().all(|f| f.starts_with("speculation controls"));
-            let words = format!(
-                "{}; failed: {}",
-                timer_words(&seen, reads),
-                if failed.is_empty() {
+            // A check that couldn't be measured beside a processor that is held back is no failure
+            // of this row, and its words name it.
+            let verdict = seen.record.verdict().unwrap_or_default();
+            let only_expected = verdict
+                .failed
+                .iter()
+                .all(|f| f.starts_with("speculation controls"));
+            let named = |names: &[String]| {
+                if names.is_empty() {
                     "none".to_owned()
                 } else {
-                    failed.join(", ")
+                    names.join(", ")
                 }
+            };
+            let words = format!(
+                "{}; failed: {}; not measured: {}",
+                timer_words(&seen, reads),
+                named(&verdict.failed),
+                named(&verdict.not_measured)
             );
             let held = seen
                 .held
@@ -3022,7 +3068,75 @@ fn timer_group(cx: &mut Context<'_>) -> Result<()> {
             }
         }
     }
-    Ok(())
+    let (outcome, words) = late_timer(&timers);
+    cx.add("timer, late and nothing else", outcome, words)
+}
+
+/// What a start showed of its timer and of what its terminal told of that.
+struct LateTimer {
+    start: String,
+    /// The kernel's timer came late, and its rate was right all the same ([`record::LATE_TIMER`]).
+    late: bool,
+    /// Its result asks for nothing.
+    good: bool,
+    /// The terminal says that the computer was probably busy or slow.
+    told: bool,
+}
+
+impl LateTimer {
+    fn of(start: String, record: &Record, terminal: &str) -> Self {
+        Self {
+            start,
+            late: record
+                .kernel()
+                .any(|line| line.starts_with("APIC timer: ") && line.contains(record::LATE_TIMER)),
+            good: status::is_good(record),
+            told: start::says(terminal, "busy or slow"),
+        }
+    }
+}
+
+/// A timer that came late is no fault: beside a result that asks for nothing, the terminal says that the computer was
+/// probably busy or slow, and gives the result as it is. Anywhere else it doesn't say so. That the start file's
+/// status is 0 there is held by the rows on the status.
+fn late_timer(starts: &[LateTimer]) -> (Outcome, String) {
+    let names = |which: &dyn Fn(&LateTimer) -> bool| -> Vec<&str> {
+        starts
+            .iter()
+            .filter(|start| which(start))
+            .map(|start| start.start.as_str())
+            .collect()
+    };
+    let wrong = names(&|s| s.told != (s.late && s.good));
+    if !wrong.is_empty() {
+        return (
+            Outcome::Failed,
+            format!(
+                "the terminal and the record disagree on a late timer beside a good result: {}",
+                wrong.join(", ")
+            ),
+        );
+    }
+    let shown = names(&|s| s.late && s.good);
+    let silent = names(&|s| s.late && !s.good);
+    if shown.is_empty() {
+        return (
+            Outcome::NotRun,
+            "no start had a late timer beside a good result".to_owned(),
+        );
+    }
+    (
+        Outcome::Passed,
+        format!(
+            "beside a good result the terminal says that the computer was probably busy or slow: {}; beside another result it doesn't: {}",
+            shown.join(", "),
+            if silent.is_empty() {
+                "no start showed that".to_owned()
+            } else {
+                silent.join(", ")
+            }
+        ),
+    )
 }
 
 /// How many times the kernel ran its timer's check: its lines `APIC timer: run N: ...`, which it
@@ -3209,7 +3323,7 @@ fn control_c_words(reach: &Reach) -> String {
     }
 }
 
-/// A start that fills a Mac's screen (item 473; `ALPHA_SCREENS.md`, "A start that fills a
+/// A start that fills a Mac's screen (owner item 473; `ALPHA_SCREENS.md`, "A start that fills a
 /// Mac's screen"). This tool never fills the screen: the stand-in gives QEMU `-display none`
 /// whenever the start file asks for `full-screen=on`, so what is tested is the start file's
 /// words, its question, its refusals and how it ends, and that it asks QEMU for the full
@@ -3427,7 +3541,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
     Ok(())
 }
 
-/// What a full-screen start that went past Enter showed (item 473).
+/// What a full-screen start that went past Enter showed (owner item 473).
 #[derive(Debug, Clone, Copy)]
 struct PastEnter {
     /// QEMU was asked for full-screen=on and zoom-to-fit=on.
@@ -3830,6 +3944,143 @@ fn e5_plans(mib: u32) -> Vec<(&'static str, Plan)> {
         plan.change = Change::Memory(mib);
     }
     plans
+}
+
+/// D9 on a built file whose kernel draws on a part of the screen, `want` in size (owner item 627). `shown` is
+/// what that part showed. The change must have reached its place: the part that was read, and the screen that
+/// the kernel lent to another program, are both `want`. Otherwise the start shows nothing for D9.
+fn d9_built(
+    want: part::Size,
+    read: Option<part::Size>,
+    record: &Record,
+    shown: (Outcome, String),
+) -> (Outcome, String) {
+    let size = |size: Option<part::Size>| {
+        size.map_or("no size at all".to_owned(), |(w, h)| format!("{w} by {h}"))
+    };
+    let lent = part::lent(record);
+    if lent != Some(want) || read != Some(want) {
+        return (
+            Outcome::NotRun,
+            format!(
+                "the planted {} didn't reach its place: the kernel drew on {}, and lent {} to another program",
+                size(Some(want)),
+                size(read),
+                size(lent)
+            ),
+        );
+    }
+    let (outcome, words) = shown;
+    let (outcome, result) = match record.result() {
+        Some(result) if result.contains("Please report it.") => (Outcome::Failed, result),
+        Some(result) => (outcome, result),
+        None => (Outcome::Failed, "none in the record"),
+    };
+    (
+        outcome,
+        format!(
+            "{words}; RESULT: {result} The kernel drew on the top left {} of QEMU's picture, by its own line in the record. What stands outside is the firmware's, and no fault. Not seen: the loader and the firmware with a really small screen",
+            size(Some(want))
+        ),
+    )
+}
+
+/// What a screen without pages showed at its end: the kernel's lines, each row whole.
+fn lines_shown(screen: Option<&Screen>, page: bool, record: &Record) -> (Outcome, String) {
+    if page {
+        return (Outcome::Failed, "a page came".to_owned());
+    }
+    let Some(screen) = screen else {
+        return (
+            Outcome::Failed,
+            "no picture of the part was read".to_owned(),
+        );
+    };
+    match part::lines_of(&screen.rows, record, 80) {
+        Ok((rows, 0)) => (
+            Outcome::Passed,
+            format!("no page; {rows} rows at the end, each whole and as the record has it"),
+        ),
+        Ok((rows, behind)) => (
+            Outcome::NotRun,
+            format!(
+                "no page; {rows} whole rows, but the last picture is older than the record's last {behind} rows"
+            ),
+        ),
+        Err(why) => (
+            Outcome::Failed,
+            format!("no page, and not each row is whole: {why}"),
+        ),
+    }
+}
+
+/// The check that has page 1's last mark, as the record names it.
+const LAST_CHECK: &str = "console screen sections";
+
+/// D4 where page 1's last mark is no dot but `want`: a picture has all the marks, that one last, and they
+/// stood for the second that TASKS item 426 gives. A second that is kept after a dot alone passes every
+/// other start.
+///
+/// `full` is how long they were seen to stand. It can be too short by the time between two readings, and never
+/// too long by more than that.
+fn last_mark(
+    rows: Option<&[String]>,
+    full: Option<Duration>,
+    slowest: Duration,
+    record: &Record,
+    want: char,
+) -> (Outcome, String) {
+    let begun = record.last_begun().unwrap_or_default();
+    let verdict = record.verdict().unwrap_or_default();
+    let named = if want == 'X' {
+        verdict.failed_names().contains(&LAST_CHECK)
+    } else {
+        verdict.not_measured.iter().any(|name| name == LAST_CHECK)
+    };
+    if begun != [LAST_CHECK] || !named {
+        return (
+            Outcome::NotRun,
+            format!(
+                "the fault isn't at page 1's last mark: the record's last begin line names {:?}, and its verdict {} {LAST_CHECK:?} so",
+                begun.join(record::BEGINS_BETWEEN),
+                if named { "names" } else { "doesn't name" }
+            ),
+        );
+    }
+    let (Some(rows), Some(full)) = (rows, full) else {
+        return (
+            Outcome::Failed,
+            "page 1 was never read, or never seen to leave".to_owned(),
+        );
+    };
+    if slowest > Duration::from_millis(500) {
+        return (
+            Outcome::NotRun,
+            format!(
+                "the screen was read only every {:.2} s, too seldom to see a second",
+                slowest.as_secs_f64()
+            ),
+        );
+    }
+    let marks: Vec<char> = start::marks(rows).collect();
+    let right = marks.len() == verdict.ran as usize
+        && marks.last() == Some(&want)
+        && full + slowest >= Duration::from_secs(1);
+    (
+        if right {
+            Outcome::Passed
+        } else {
+            Outcome::Failed
+        },
+        format!(
+            "page 1 read last with {} of {} marks, the last one {:?}; it stood for {:.2} s after that one, read at least every {:.2} s",
+            marks.len(),
+            verdict.ran,
+            marks.last().map_or(String::new(), char::to_string),
+            full.as_secs_f64(),
+            slowest.as_secs_f64()
+        ),
+    )
 }
 
 /// E7 with a panic once the last page is up: whether the page was up when the kernel panicked.
@@ -4422,6 +4673,232 @@ mod tests {
         assert_eq!(d9_small(Some(8), false, 520).0, Outcome::Passed);
         assert_eq!(d9_small(Some(0), false, 520).0, Outcome::Failed);
         assert_eq!(d9_small(Some(25), true, 520).0, Outcome::Failed);
+    }
+
+    /// A record of a kernel that draws on 640 by 360, with `result`.
+    fn small_record(result: &str) -> Record {
+        let text = format!(
+            "intuence-kernel: console: framebuffer 640x360 at 0x80000000, stride 5120\n\
+             intuence-kernel: display: lent as 450 pages; display_info told its holder 640 by 360 pixels, 5120 bytes\n\
+             intuence-kernel: alpha: RESULT: {result}\n\
+             intuence-kernel: M1 entry complete; halting\n"
+        );
+        Record::parse(text.as_bytes())
+    }
+
+    const GOOD_RESULT: &str = "85 of 89 checks passed. 1 FAILED, as expected here.";
+
+    #[test]
+    fn a_built_file_shows_something_for_d9_only_where_its_change_took_place() {
+        let shown = || (Outcome::Passed, "what it showed".to_owned());
+        let small = Some((640, 360));
+        let record = small_record(GOOD_RESULT);
+        let (outcome, words) = d9_built((640, 360), small, &record, shown());
+        assert_eq!(outcome, Outcome::Passed, "{words}");
+        assert!(
+            words.starts_with("what it showed; RESULT: 85 of 89"),
+            "{words}"
+        );
+        assert!(words.contains("the firmware's, and no fault"), "{words}");
+        // The whole picture was read, or nothing, or the loan names another size, or no loan was made.
+        let other = Record::parse(
+            record
+                .lines
+                .join("\n")
+                .replace("640 by 360", "1280 by 800")
+                .as_bytes(),
+        );
+        let none = Record::parse(
+            record
+                .lines
+                .join("\n")
+                .replace("lent as", "kept as")
+                .as_bytes(),
+        );
+        for (read, record) in [
+            (Some((1280, 800)), &record),
+            (None, &record),
+            (small, &other),
+            (small, &none),
+        ] {
+            let (outcome, words) = d9_built((640, 360), read, record, shown());
+            let lent = part::lent(record);
+            assert_eq!(
+                outcome,
+                Outcome::NotRun,
+                "read {read:?}, lent {lent:?}: {words}"
+            );
+            assert!(words.contains("didn't reach its place"), "{words}");
+        }
+        // What was shown decides, and a result that asks for a report, or none, fails it.
+        let bad = (Outcome::Failed, "a cut row".to_owned());
+        let asks = small_record("84 of 89 checks passed. 2 FAILED. Please report it.");
+        let silent = Record::parse(
+            record
+                .lines
+                .join("\n")
+                .replace("RESULT", "result")
+                .as_bytes(),
+        );
+        for (record, shown, what) in [
+            (&record, bad, "a cut row"),
+            (&asks, shown(), "a request for a report"),
+            (&silent, shown(), "no result"),
+        ] {
+            let (outcome, words) = d9_built((640, 360), small, record, shown);
+            assert_eq!(outcome, Outcome::Failed, "{what}: {words}");
+        }
+    }
+
+    #[test]
+    fn a_small_screen_shows_no_page_and_whole_rows_to_the_record_s_end() {
+        let record = small_record(GOOD_RESULT);
+        let bar = crate::letters::UNKNOWN.to_string().repeat(80);
+        let screen = |rows: &[&str]| Screen {
+            scale: 1,
+            rows: rows.iter().map(|r| (*r).to_owned()).collect(),
+            unknown: Vec::new(),
+        };
+        // The result's line is longer than the screen is wide.
+        let line = format!("intuence-kernel: alpha: RESULT: {GOOD_RESULT}");
+        let (one, two) = line.split_at(80);
+        let last = "intuence-kernel: M1 entry complete; halting";
+        let whole = screen(&[one, two, last, &bar, "", ""]);
+        // One whose last row is not there yet came too early to say anything.
+        let early = screen(&[one, two, &bar, "", "", ""]);
+        for (screen, page, outcome, what) in [
+            (Some(&whole), false, Outcome::Passed, "whole rows"),
+            (Some(&whole), true, Outcome::Failed, "a page came too"),
+            (None, false, Outcome::Failed, "no picture"),
+            (Some(&early), false, Outcome::NotRun, "an early picture"),
+        ] {
+            let (seen, words) = lines_shown(screen, page, &record);
+            assert_eq!(seen, outcome, "{what}: {words}");
+        }
+        // The line's rest is missing.
+        let cut = screen(&[one, last, &bar, "", "", ""]);
+        let (outcome, words) = lines_shown(Some(&cut), false, &record);
+        assert_eq!(outcome, Outcome::Failed);
+        assert!(words.contains("not each row is whole"), "{words}");
+    }
+
+    #[test]
+    fn page_ones_last_mark_is_seen_only_where_it_stands_and_only_if_it_stood() {
+        let second = Duration::from_millis(1100);
+        let often = Duration::from_millis(260);
+        let record = |last: &str, verdict: &str| {
+            Record::parse(
+                format!(
+                    "intuence-kernel: begins: rasterizer\n\
+                     intuence-kernel: begins: {last}\n\
+                     intuence-kernel: boot verdict: degraded: {verdict}\n"
+                )
+                .as_bytes(),
+            )
+        };
+        let failed = record(
+            LAST_CHECK,
+            "5 of 6 proofs passed; failed: console screen sections",
+        );
+        let open = record(
+            LAST_CHECK,
+            "5 of 6 proofs passed; not measured: console screen sections",
+        );
+        let page = |last: &str| {
+            vec![
+                "  1 Memory             ...".to_owned(),
+                format!("  6 Other parts        {last}"),
+            ]
+        };
+        let behind = record(
+            "a newer check",
+            "5 of 6 proofs passed; failed: console screen sections",
+        );
+        // What two readings can miss is taken into account, and no more.
+        let (short, nearly) = (Duration::from_millis(700), Duration::from_millis(760));
+        let seldom = Duration::from_millis(501);
+        let (passed, bad, not_run) = (Outcome::Passed, Outcome::Failed, Outcome::NotRun);
+        for (what, marks, full, slowest, record, want, outcome) in [
+            (
+                "an X at the end",
+                "..X",
+                second,
+                often,
+                &failed,
+                'X',
+                passed,
+            ),
+            ("a ? at the end", "..?", second, often, &open, '?', passed),
+            ("another mark", "...", second, often, &failed, 'X', bad),
+            ("one mark too few", ".X", second, often, &failed, 'X', bad),
+            (
+                "the X before the last",
+                ".X.",
+                second,
+                often,
+                &failed,
+                'X',
+                bad,
+            ),
+            ("too short a time", "..X", short, often, &failed, 'X', bad),
+            (
+                "nearly a second",
+                "..X",
+                nearly,
+                often,
+                &failed,
+                'X',
+                passed,
+            ),
+            // Nothing is shown.
+            (
+                "read too seldom",
+                "..X",
+                second,
+                seldom,
+                &failed,
+                'X',
+                not_run,
+            ),
+            (
+                "failed, not open",
+                "..?",
+                second,
+                often,
+                &failed,
+                '?',
+                not_run,
+            ),
+            (
+                "open, not failed",
+                "..X",
+                second,
+                often,
+                &open,
+                'X',
+                not_run,
+            ),
+            (
+                "a check behind it",
+                "..X",
+                second,
+                often,
+                &behind,
+                'X',
+                not_run,
+            ),
+        ] {
+            let (seen, words) = last_mark(Some(&page(marks)), Some(full), slowest, record, want);
+            assert_eq!(seen, outcome, "{what}: {words}");
+        }
+        assert_eq!(
+            last_mark(None, Some(second), often, &failed, 'X').0,
+            Outcome::Failed
+        );
+        assert_eq!(
+            last_mark(Some(&page("..X")), None, often, &failed, 'X').0,
+            Outcome::Failed
+        );
     }
 
     /// TASKS item 474: since an older start's record counts as none, each row that a record without a line
@@ -5212,6 +5689,69 @@ intuence-kernel: APIC timer: 50 interrupts at 100 Hz in 1099 ms, late under a hy
         }
         // A record from before the timer's check has none.
         assert_eq!(timer_runs(&Record::default()), 0);
+    }
+
+    /// Looked for by other words, a late timer was in none of ten real starts, and by these it was in eight (TASKS
+    /// item 425). So the words are the kernel's constant in this very checkout, and a change there is red here.
+    #[test]
+    fn a_late_timer_is_known_by_the_kernel_s_own_words() {
+        let file =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../framekernel/frame/src/apic.rs");
+        let source = std::fs::read_to_string(file).unwrap();
+        let constant = format!("pub const LATE_WORDS: &str = \"{}\";", record::LATE_TIMER);
+        assert_eq!(source.matches(&constant).count(), 1);
+    }
+
+    #[test]
+    fn a_late_timer_is_told_of_beside_a_good_result_and_nowhere_else() {
+        let good = "85 of 87 checks passed. 1 FAILED and 1 had nothing to test, as expected here.";
+        let report =
+            "84 of 87 checks passed. 1 FAILED (expected here), 1 not measured. Please report it.";
+        let late =
+            "APIC timer: 50 interrupts at 100 Hz in 878 ms, late under a hypervisor, rate right";
+        let in_time = "APIC timer: 50 interrupts at 100 Hz in 501 ms (initial count 625418)";
+        let busy = start_sh::rows(
+            &[
+                "  Your computer was probably busy or slow, so some checks took longer.",
+                "  That is no fault.",
+            ],
+            &[],
+        );
+        let start = |name: &str, timer: &str, result: &str, terminal: &str| {
+            let text = format!(
+                "intuence-kernel: {timer}\nintuence-kernel: alpha: RESULT: {result}\nintuence-kernel: M1 entry complete; halting\n"
+            );
+            LateTimer::of(name.to_owned(), &Record::parse(text.as_bytes()), terminal)
+        };
+        // As the ten starts of 2026-12-31 had it.
+        let real = [
+            start("a", late, good, &busy),
+            start("b", late, report, ""),
+            start("c", in_time, good, ""),
+        ];
+        let (outcome, words) = late_timer(&real);
+        assert_eq!(outcome, Outcome::Passed, "{words}");
+        assert!(
+            words.contains("slow: a; ") && words.ends_with("doesn't: b"),
+            "{words}"
+        );
+        // Told of beside a result that asks for a report, or without a late timer; and not told of.
+        for wrong in [
+            start("w", late, report, &busy),
+            start("w", in_time, good, &busy),
+            start("w", late, good, ""),
+        ] {
+            let (outcome, words) = late_timer(&[start("a", late, good, &busy), wrong]);
+            assert_eq!(outcome, Outcome::Failed, "{words}");
+            assert!(words.ends_with(": w"), "{words}");
+        }
+        // A program's line that looks so is not the kernel's timer.
+        let programs = format!("{}{late}", record::WRITTEN);
+        let none = [
+            start("p", &programs, good, ""),
+            start("c", in_time, good, ""),
+        ];
+        assert_eq!(late_timer(&none).0, Outcome::NotRun);
     }
 
     #[test]

@@ -5257,6 +5257,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       | 9 | The reading made blind to the image's relocations | 17 refusals: 12 functions of panic code that nothing calls, and the five names on the list |
     - **What changes with it:** `file-program`'s bytes, so its signature and its hashes too, and with them both kernels, which know it by its content, and the tester's package. The new hashes stand in the pull request.
     - **It reads the file from which a `.program` is made,** and not the `.program` itself: that belongs to TASKS item 444. A program that is neither in a kernel nor on the boot medium isn't read. It says where a program of the closed list can panic, and not whether it ever does. No person has reviewed it.
+    - **Landed on 2026-12-31** in pull request 690 (merge `6d5a4528`), by the Founder session on its own word (owner items 440, 441, 615 and 640). All of GitHub's runs passed at the first start, on Intel and AMD processors, and so did both Mac tests on the development Mac. On GitHub's Mac "wait timing" was not measured in one start (TASKS item 278). When this was written, `main`'s own runs at that merge hadn't ended.
 449. **The gate on `unsafe` notices a crate that nobody listed (medium; CLAUDE.md §13 and §14; ADR-0011 N6, N12 and N13; decision item 111). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); lane B or C2, plan first, after Alpha 2's urgent work.**
     - **Why:** the gate reads the crates that stand in its lists. For the kernel another list is held against what the kernel really links, so a new crate there is noticed. For the loader and for the programs nothing asks. A new crate with `unsafe` in it, linked by a program and forgotten in the lists, would leave every gate green.
     - **What stands today,** counted by a script on 2026-12-23: 30 crates end up in the kernel, the loader or a program, and 27 of them are in the lists. The other three are the loader itself, `boot/uefi`, whose `unsafe` is known and has been read, in 5 of its files, and VNBF's two crates `format` and `verify`, which forbid it and hold none. **No crate was forgotten.** What is missing is the gate that would notice the next one.
@@ -5940,6 +5941,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 247 | completed | PR 680, merge `5b5ace08` |
 | 430 | completed | PR 670, merge `4ec59e60`; PR 683, merge `fb77dec9` |
 | 248 | completed | PR 689, merge `341b342a` |
+| 448 | completed | PR 690, merge `6d5a4528` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

@@ -329,6 +329,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 653 | none | "everyone must always use Opus latest model with 1M context window", the owner's words in the Founder session on 2026-12-31. It goes further than item 543. How the sessions work, which no row carries. |
 | 654 | none | "Yes, before Alpha 2", the owner's answer in the Founder session on 2026-12-31: `PROGRESS.md` becomes a page that a visitor understands. A page of the repository, which no row carries; TASKS item 477. |
 | 655 | none | "Yes, with Alpha 2", the owner's answer in the Founder session on 2026-12-31: a better `README.md` is written now and published with Alpha 2. A page of the repository, which no row carries; TASKS item 478. |
+| 656 | none | "Yes, it's good", the owner's answer in the Founder session on 2026-12-31 to a preview of the new progress page's top. A page of the repository, which no row carries; TASKS item 477. |
 
 ## Scope changes
 

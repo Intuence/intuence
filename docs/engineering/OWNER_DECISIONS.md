@@ -5191,3 +5191,16 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615, 638 and 654. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.
+
+### The new progress page, as you saw it (item 656): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 656, answered | Is the new progress page good like this? | **"Yes, it's good"** |
+
+- **What you had seen:** a preview of its top, from the first line to "How the counts have changed", with that day's numbers, and the Founder session's description of the rest. You had not seen the whole page, nor the bar as GitHub shows it.
+- **What it covers:** the page is built as its plan and its text stand. Counts that move by themselves need no new word.
+- **When you see it again:** if the bar looks bad on GitHub, or if a part of the top changes.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615 and 654. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.

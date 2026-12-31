@@ -5188,6 +5188,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - The file's opening names every program in the package, and not the loader and the kernel alone. Since TASKS item 275 a program in it holds parts of Rust's own library too.
     - **Two of its tests are planted stops of the kernel,** made once the program's own starting place sets the mark (ADR-0021 Amendment 2, P6 and its note of 2026-12-27). In one stop, RAX, RBX, RCX and RDX all hold letters. In the other, all four hold addresses of the kernel's image. Neither report shows any of them. Alpha 2's file isn't built without both.
     - If its program lies ready while any check is still to run, the test that item 246's entry names comes with it.
+    - **The first part of the kernel's landed on 2026-12-31** in pull request 706 (merge `22d77643`), by the Founder session on its own word (owner items 440, 441, 615 and 640). A ready child that can't be started goes back to whoever tried, and a kernel thread can give it up with interrupts on. Only a boot check uses this until the program lands. Its two new lines were true in each of the 178 boots of its run that reach that check: 56 with KVM on an AMD EPYC 7763, 56 with KVM on an Intel Xeon Platinum 8370C, and 66 in software.
     - **Done when** ADR-0024's tests X12 and X12 (a) to (c) pass with their planted faults, and QA's tests of the typing pass on the package.
 445. **The first label and text field, and what lies under them (medium; CLAUDE.md §50 and §51; ADR-0024 T5 to T7, T10 and T11; TASKS items 441, 442 and 444). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); the HCI Architect session, plan first, for Alpha 2.**
     - **Why:** letters, line breaks and the font have tasks, and the program on top has one. The pieces between them had none.
@@ -5571,6 +5572,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - the stack's share, measured. A kernel thread's figure is good enough, since it is the same call. The text then says that it doesn't tell how much of the boot flow's stack was in use before;
       - the time for the largest program that the limits allow;
       - the same two figures with the longest chain of launchers that the limits allow.
+    - *(TASKS item 444 has a first figure for a kernel thread's stack, with the launch check's own small program. It meets none of the three points.)*
     - **When: before the first of these two.** A program runs that isn't built from this repository. Or a program is given up with interrupts off anywhere but in a boot check.
     - **The third point is due before the first of three:** these two, or a program that was itself started by a program gets the right to launch.
     - **Its plan goes to the Founder session first.**
@@ -5744,6 +5746,8 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **One new action,** GitHub's own for its cache, pinned to a full commit like the others, and no new permission.
     - **Done when** host tests hold all of this with a planted fault each, `main` has written the file once, and a later run has taken it from there.
     - **When:** in a pull request of its own, behind TASKS item 477's.
+    - **Landed on 2026-12-31** in pull request 705 (merge `cb82897d`), by the Founder session on its own word (owner items 440, 441, 615 and 640). `main`'s own run of "Test the package" at that merge asked the site once more and wrote the file into the cache (run 53016628931).
+    - **Later runs have taken it from there,** the same day: three runs on control branches that are never merged (53023672248, 53025793738 and 53027264110). Each log says "installed, from GitHub's cache for this repository", with both digests right. With that the item is closed.
 
 ## Waiting on the owner
 
@@ -6046,6 +6050,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 476 | completed | PR 701, merge `0b81fa2b` |
 | 479 | completed | PR 701, merge `0b81fa2b` |
 | 477 | completed | PR 702, merge `0b8866ea` |
+| 480 | completed | PR 705, merge `cb82897d` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)
@@ -23065,4 +23070,10 @@ This is no contract. TASKS item 354's list of refusals and slips goes on here, s
 - **The main file stays closed to lane A by every means.** Whether it may use the guard there isn't asked before Alpha 2 is published.
 - **A test is taken out or made weaker in a copy only after the yes,** not before (the Founder session, 2026-12-30).
 - **One more of 2026-12-30:** on the reasons of five of the kernel's stops, the Chief Security Architect's session searched xtask's list of the stops for three names more than the coordinating session had given it. It told of it by itself. That file isn't closed.
-- **On 2026-12-31 the hook refused one command,** lane B's at about 00:14Z: a search with a `*` over its own reading copy of the kernel's source. It hadn't run, and no file of xtask's is in that copy. Lane B then told of four earlier searches of its own there with a pattern for file names, which the hook hadn't refused. None could reach a closed file. It names single files now.
+- **On 2026-12-31 the hook refused six commands by their form,** each before it ran and with nothing read. The first was lane B's at about 00:14Z: a search with a `*` over its own reading copy of the kernel's source. It hadn't run, and no file of xtask's is in that copy. Lane B then told of four earlier searches of its own there with a pattern for file names, which the hook hadn't refused. None could reach a closed file. It names single files now.
+  - Two were lane D's: at about 11:04Z a `git grep` that left out `developer-tools` as a folder and not the closed files by name; and at about 19:23Z a search with a `*` over `alpha-qa`'s folder, which has a main file of its own.
+  - One was lane A's at about 13:21Z: a wide search over its own copy that left out xtask's folder and not the main file by its path.
+  - Two were the coordinating session's, at about 15:47Z and 19:41Z: each a search with a `*` over xtask's folder. The second had the same form as the first.
+- **Two slips of the coordinating session's on 2026-12-31:**
+  - It fetched the logs of all green jobs of a run, and the closed coverage job's log came with them. It wasn't opened. It has another name now, and nobody opens, copies or deletes it. Since then only the logs of jobs on a list of names are fetched.
+  - It asked lane A to read a file of xtask's that is open, but not on lane A's list. Lane A stopped and said so, and read nothing of it.

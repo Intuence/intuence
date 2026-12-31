@@ -6,6 +6,8 @@ An alpha is one package of Intuence Operating System that a tester starts. This 
 
 ## At a glance
 
+<!-- PROGRESS.md reads the states from this table. After a change here, run `cargo xtask progress` and commit PROGRESS.md with it (docs/requirements/README.md, "Changing the matrix"). -->
+
 | Alpha | What you can do with it | What has to come first | State |
 |---|---|---|---|
 | [**0**](#alpha-0-it-starts-checks-itself-and-stops) | Start it, watch it check itself, and read the result | Nothing: it is done | **Reached** on 18 December 2026 |

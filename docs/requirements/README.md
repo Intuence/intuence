@@ -39,6 +39,7 @@ The specifications, the threat models and ADR-0013's list of boot proofs are cit
 | `adr-NNNN.md` | The decisions of one ADR, in the ADR's order. |
 | `README.md` | These rules, the directive's revision, the scope changes and the decision items without rows. |
 | `specifications.md` | The specifications, standards and protocols the project relies on, each with the rows that rest on it. It holds no rows of the matrix: the progress page reads it (owner item 374). |
+| `history.md` | What the progress page said on a few days, one line each. It holds no rows of the matrix: the progress page reads it (owner item 654; TASKS item 477). |
 
 ## The columns
 
@@ -383,6 +384,8 @@ It does not check:
 - **The owner answers a decision item.** Name it in the row it decided, or list it above.
 - **Work lands.** Change the row's state with the cells that state needs, and give the row the criterion its task's contract writes for it (CLAUDE.md §78). A row that becomes `done` is added to the list of done rows above.
 - **A row's state changes, or the roadmap places a row or gives a milestone's state.** Run `cargo xtask progress` and commit `PROGRESS.md`, at the repository root, with the change: `cargo xtask check` refuses a page that is not the one the tree generates.
+- **An alpha's state changes in `docs/ALPHA_PLAN.md`'s table.** The page names the newest published alpha and the one being built, so do the same. When an alpha is reached or published, also add a line to `history.md`, which says how.
+- **Fewer rows are `done` than `history.md`'s newest line says.** Add a line there that says what happened: the page is not generated without one.
 - **A heading or a code block of the directive changes.** Read the change against that PART's rows, then record the digest the gate prints.
 - **Something runs on a machine.** Write its record under `docs/hardware/records/`, with the machine, its firmware, the source revision, the date and the result, and name it in the rows it is evidence for.
 - **A state never goes up on memory.** It follows what the tree shows: `docs/STATUS.md`, the boot proofs, the tests and the gates.

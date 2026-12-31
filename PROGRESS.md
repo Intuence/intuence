@@ -1,10 +1,19 @@
 # Intuence Operating System progress
 
-**54 of 1,774 requirements are done (3.0%).** Done is the only state that counts as complete.
+**54 of 1,774 requirements are done (3.0%), and 417 more are built and tested.** Only done counts as complete.
 
-A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
+Of those 417, 328 have to be shown on a real computer before they can count as done, and some may need more than that. No requirement has been shown on one yet.
+
+A requirement is one thing that the project has to build or to keep to. Each is a statement of [`CLAUDE.md`](CLAUDE.md), the project's directive, or a decision of an accepted design record (ADR).
 
 ## Overall
+
+```text
+█│▓▓▓▓▓▓▓│▒▒▒▒▒▒│░░░░░░░░░░░░░░░░░░
+
+█ done 3%          ▓ built 24%
+▒ in progress 18%  ░ not started 55%
+```
 
 | State | Requirements | Share |
 |---|--:|--:|
@@ -23,19 +32,13 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 | In progress | Part of it is written and tested, or something is written with no test evidence yet. |
 | Not started | Nothing for it is in the tree. |
 
-## Where the evidence ran
+## What you can try
 
-| Environment | Requirements |
-|---|--:|
-| The development host | 266 |
-| An emulator (QEMU) | 204 |
-| A virtual machine on a real processor | 282 |
-| Physical hardware | 0 |
-| No evidence yet | 1,022 |
+An alpha is an early version for testing. [Alpha 1](docs/ALPHA_PLAN.md#alpha-1-the-same-made-sturdier) is [published](https://github.com/Intuence/intuence/releases/tag/v0.1.0-alpha.1). [Alpha 2](docs/ALPHA_PLAN.md#alpha-2-you-type-and-a-program-shows-it) is being built. [The alpha plan](docs/ALPHA_PLAN.md) says what each one lets you do and what it can't do, and [the guide for testers](docs/ALPHA_TEST_GUIDE.md) says how to start one.
 
 ## By milestone
 
-Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md) places in it. Its state is the roadmap's own word: done, built, partial or not started. That word is judged by the milestone's exit tests, not by the shares on its line. A milestone is done only when every one of its exit tests passes (decision items 255 and 256).
+The work is split into 14 milestones, and each counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md) places in it. The state is the roadmap's own word. A milestone is done only when every one of its exit tests passes, so its state doesn't follow from the shares on its line (decision items 255 and 256).
 
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
@@ -54,11 +57,33 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 | M12. System updates and recovery | not started | 77 | 0 (0.0%) | 7.8% | 1.3% | 90.9% |
 | M13. Production qualification | not started | 120 | 0 (0.0%) | 5.8% | 13.3% | 80.9% |
 
-In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 329 of the 395 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 66 where a test checks them: 66 in the milestones above and 0 among the 68.
+## How the counts have changed
+
+| Date | What happened | Done | Built | In progress | Not started | All |
+|---|---|--:|--:|--:|--:|--:|
+| 13 November 2026 | This page's first day | 49 | 324 | 235 | 999 | 1,607 |
+| 23 November 2026 | In a virtual machine, programs could send each other messages, and the system's own driver could read and write a disk | 58 | 372 | 248 | 1,008 | 1,686 |
+| 18 December 2026 | Alpha 0 was reached, and not published | 58 | 411 | 284 | 987 | 1,740 |
+| 23 December 2026 | Alpha 1 was published for testing | 59 | 411 | 284 | 986 | 1,740 |
+| 25 December 2026 | Two requirements went back from done to built: changes no longer wait for a test on GitHub's Macs | 57 | 413 | 297 | 996 | 1,763 |
+| 31 December 2026 | New project rules took the project's first steps off the list, three of them done and six built, and brought new requirements. No work was undone | 54 | 417 | 321 | 982 | 1,774 |
+| **Now** | | 54 | 417 | 321 | 982 | 1,774 |
+
+The total grows too, because new design decisions bring new requirements.
+
+## Where the evidence ran
+
+| Environment | Requirements |
+|---|--:|
+| The development host | 266 |
+| An emulator (QEMU) | 204 |
+| A virtual machine on a real processor | 282 |
+| Physical hardware | 0 |
+| No evidence yet | 1,022 |
 
 ## By feature area
 
-The requirements of `CLAUDE.md` that ask for something to be built, by the section they are in. Standing rules and ADR decisions are under "Details".
+The requirements of `CLAUDE.md` that ask for something to be built, by the section they are in. Standing rules and ADR decisions are under "Details", and the end of the page says what else these areas leave out.
 
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
@@ -78,11 +103,12 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
 | **All fourteen areas** | | 859 | 16 (1.9%) | 15.4% | 13.5% | 69.2% |
 
-Outside these areas: 142 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (19), §79 (12), §82 (17), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
-
 ## By specification
 
 Each specification, standard and protocol the project relies on, with the requirements that rest on it. The list is [`docs/requirements/specifications.md`](docs/requirements/specifications.md). The figures count the system's requirements, not how much of a specification is implemented: a specification has many parts that no requirement asks for. No figure claims conformance, which needs the specification's own tests (CLAUDE.md §46). A specification with no requirement yet shows "-".
+
+<details>
+<summary>All 62 specifications, with their requirements by state</summary>
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
@@ -148,6 +174,8 @@ Each specification, standard and protocol the project relies on, with the requir
 | Semantic Versioning 2.0.0 | 5 | 2 (40.0%) | 40.0% | 0.0% | 20.0% |
 | Verified Native Binary Format (VNBF) docs/spec/VNBF.md | 86 | 0 (0.0%) | 1.2% | 22.1% | 76.7% |
 | Versioned Interface Definition Language (VIDL) docs/spec/VIDL.md | 39 | 0 (0.0%) | 25.6% | 18.0% | 56.4% |
+
+</details>
 
 ## Details
 
@@ -1842,6 +1870,9 @@ The milestone, feature-area and specification tables, with the number of require
 
 ## How this page is made
 
-- **From the records.** `cargo xtask progress` writes it from four of them. They are the requirements matrix ([`docs/requirements/`](docs/requirements/README.md)), the headings of `CLAUDE.md` and of the ADRs, `docs/ROADMAP.md`, and the list of specifications beside the matrix. Every figure is a count of requirements or a share of one, and each requirement counts as one.
+- **From the records.** `cargo xtask progress` writes it from six of them. Three are the requirements matrix ([`docs/requirements/`](docs/requirements/README.md)), the headings of `CLAUDE.md` and of the ADRs, and `docs/ROADMAP.md`. The others are the table of alphas in `docs/ALPHA_PLAN.md`, and the list of specifications and the history of these counts, both beside the matrix. Every figure is a count of requirements or a share of one, and each requirement counts as one.
 - **Not by hand.** `cargo xtask check` refuses a tree whose page differs from the one it generates, so the page on `main` is current after every merge.
+- **The history's older lines** keep what this page said on their day: for an alpha, at the version that its file was built from. Only its last line, "Now", is counted anew.
+- **In no milestone:** 68 requirements that the roadmap lists as in none, with its reasons, and 329 of the 395 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 66 where a test checks them: 66 in the milestones above and 0 among the 68.
+- **Outside the feature areas:** 142 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (19), §79 (12), §82 (17), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 - **Not counted:** 51 requirements kept for information only, and 34 removed from scope. Only done counts as complete, and neither built nor in progress counts as coverage (decision items 193 and 221).

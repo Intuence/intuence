@@ -4,8 +4,9 @@
 //!
 //! The owner asked for "clear progress status table, which need to be updated for every PR is
 //! merged". The page is generated from the requirements matrix (`docs/requirements/`), the
-//! headings of CLAUDE.md and of the ADRs, and the placements and state words of
-//! `docs/ROADMAP.md`. CI runs `check` on every pull request, and the gate fails when the
+//! headings of CLAUDE.md and of the ADRs, the placements and state words of `docs/ROADMAP.md`,
+//! the alphas' states in `docs/ALPHA_PLAN.md`, and, beside the matrix, the list of specifications
+//! and the history of the counts. CI runs `check` on every pull request, and the gate fails when the
 //! committed page differs by a byte from the one the tree generates, so a pull request cannot
 //! merge with a stale page.
 //!
@@ -18,17 +19,21 @@
 //! number"). Nothing on it depends on the clock, the host, a path or a commit hash, so
 //! one tree gives one page (CLAUDE.md §75).
 //!
-//! **Its layout** (TASKS item 137): a title and one line; the overall table; what the states
-//! mean; where the evidence ran; the milestones; the feature areas; the details, each closed
+//! **Its layout** (TASKS items 137 and 477): a title and what is done; the overall bar and table;
+//! what the states mean; what a visitor can try; the milestones; how the counts have changed;
+//! where the evidence ran; the feature areas; the specifications and the details, each closed
 //! until a reader opens it; and how the page is made. A reader sees "requirements" and "feature
 //! areas"; "rows" and "groups" are this module's words for the same things.
 //!
 //! **What it refuses, failing closed:** a matrix it cannot read; a roadmap the roadmap gate
 //! refuses; a milestone that gives no state word, or two; a section of a feature group with no
-//! heading in CLAUDE.md; an ADR of the matrix with no title; a page with no row counted.
+//! heading in CLAUDE.md; an ADR of the matrix with no title; a page with no row counted; a table of
+//! alphas or a history that it cannot read ([`alphas`], [`history`]); and fewer requirements done
+//! than the history's newest line has, so that a fall is never left unsaid.
 //!
 //! **What it does not see:** whether a row's state is the right judgement, which the requirements
-//! gate checks as far as the tree allows, and whether a placement is right.
+//! gate checks as far as the tree allows, whether a placement is right, and whether a line of the
+//! history says what the page said on its day.
 //!
 //! It reads the matrix through the requirements gate's reader and the roadmap through the roadmap
 //! gate's ([`requirements::matrix_rows`], [`roadmap::check`], [`roadmap::states`]): there is one
@@ -50,6 +55,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 
+use crate::provenance;
 use crate::requirements::{self, Env, Kind, Row, State};
 use crate::roadmap;
 use crate::specifications::{self, Spec};
@@ -64,6 +70,34 @@ const OLD_PAGE: &str = "docs/PROGRESS.md";
 const COMMAND: &str = "cargo xtask progress";
 /// The badge this module writes beside the page (TASKS item 183, ruling Q2).
 pub(crate) const BADGE: &str = "assets/badges/requirements-done.svg";
+/// The history of the counts (TASKS item 477), by its name in the matrix's directory. The matrix's
+/// reader leaves it out (`requirements::read`), since it holds no rows of the matrix.
+pub(crate) const HISTORY_NAME: &str = "history.md";
+/// Its path from the repository's root.
+const HISTORY: &str = "docs/requirements/history.md";
+/// Its columns, in order. The last is the commit whose page had the counts: it is for whoever
+/// checks a line, and the page leaves it out.
+const HISTORY_COLUMNS: [&str; 8] = [
+    "Date",
+    "What happened",
+    "Done",
+    "Built",
+    "In progress",
+    "Not started",
+    "All",
+    "Counted at",
+];
+/// The plan of the alphas, whose table "At a glance" gives each one's state.
+const ALPHAS: &str = "docs/ALPHA_PLAN.md";
+/// That table's columns, in order.
+const ALPHA_COLUMNS: [&str; 4] = [
+    "Alpha",
+    "What you can do with it",
+    "What has to come first",
+    "State",
+];
+/// The testers' guide.
+const GUIDE: &str = "docs/ALPHA_TEST_GUIDE.md";
 /// The page that shows the badge.
 const README: &str = "README.md";
 /// The README's line that shows the badge, in its centred block of badges after OctoCounts'
@@ -165,19 +199,26 @@ impl Tally {
     /// and a state with no requirement has no share. The cost, accepted by that ruling: done and
     /// a state one requirement away from it can be shown a tenth out of order.
     fn shares(self) -> Option<[usize; 4]> {
+        self.shared_out(1000)
+    }
+
+    /// `units` shared out over the four states by the rule of [`Tally::shares`], which is this with
+    /// the thousand tenths of a percent, or `None` for a line with no requirement. The bar is this
+    /// with its characters, and its names have it with a hundred percent (TASKS item 477).
+    fn shared_out(self, units: usize) -> Option<[usize; 4]> {
         let whole = self.rows();
         if whole == 0 {
             return None;
         }
         let parts = self.parts();
-        let mut shares = parts.map(|part| part * 1000 / whole);
-        // As `requirements::percent`: to the nearest tenth, a half up.
-        shares[0] = (self.done * 1000 + whole / 2) / whole;
-        let owed = 1000 - shares.iter().sum::<usize>();
+        let mut shares = parts.map(|part| part * units / whole);
+        // As `requirements::percent`: to the nearest unit, a half up.
+        shares[0] = (self.done * units + whole / 2) / whole;
+        let owed = units - shares.iter().sum::<usize>();
         // The other three by remainder, largest first; among equals, the less complete first
         // (the sort is stable).
         let mut order = [3, 2, 1];
-        order.sort_by_key(|&state| std::cmp::Reverse(parts[state] * 1000 % whole));
+        order.sort_by_key(|&state| std::cmp::Reverse(parts[state] * units % whole));
         for &state in order.iter().take(owed) {
             shares[state] += 1;
         }
@@ -396,6 +437,378 @@ fn badge_of(figure: &Figure) -> String {
     badge(BADGE_LABEL, &figure.short(), &figure.sentence())
 }
 
+/// The bar's length in characters, without the lines between its states (TASKS item 477). With them
+/// it is 35, and no line under it is longer than 36, so that a phone held upright shows it whole.
+const BAR: usize = 32;
+/// The four states' signs in the bar, in the page's order: the fuller, the further. Each is a shade
+/// of the reader's own text colour, so the bar needs no colour and suits a light page and a dark one.
+const SIGNS: [char; 4] = ['█', '▓', '▒', '░'];
+
+/// The bar of all requirements, and under it each state's sign, name and whole percent; or `None`
+/// when no requirement is counted. A state with a requirement has at least one sign, taken from the
+/// longest, so that no state looks empty that isn't.
+fn bar(all: Tally) -> Option<String> {
+    let mut signs = all.shared_out(BAR)?;
+    let percents = all.shared_out(100)?;
+    for (state, part) in all.parts().into_iter().enumerate() {
+        if part > 0 && signs[state] == 0 {
+            let longest = (0..signs.len()).max_by_key(|&other| signs[other])?;
+            signs[longest] -= 1;
+            signs[state] = 1;
+        }
+    }
+    let pieces: Vec<String> = SIGNS
+        .iter()
+        .zip(signs)
+        .filter(|(_, n)| *n > 0)
+        .map(|(sign, n)| sign.to_string().repeat(n))
+        .collect();
+    let names: Vec<String> = MEANINGS
+        .iter()
+        .zip(SIGNS.iter().zip(percents))
+        .map(|((name, _), (sign, percent))| format!("{sign} {} {percent}%", name.to_lowercase()))
+        .collect();
+    let width = names[0].chars().count().max(names[2].chars().count());
+    Some(format!(
+        "{}\n\n{:<width$}  {}\n{:<width$}  {}",
+        pieces.join("│"),
+        names[0],
+        names[1],
+        names[2],
+        names[3]
+    ))
+}
+
+/// The built rows whose scope asks for a physical machine, wherever their evidence ran.
+fn built_for_hardware(rows: &[Row]) -> usize {
+    rows.iter()
+        .filter(|row| counted(row) == Some(State::Built) && row.scope == Some(Env::Hardware))
+        .count()
+}
+
+/// What the page says after its first line on the built requirements that ask for a physical
+/// machine (TASKS item 477): `asking` of the `built`, and how many requirements were `shown` on one
+/// at all. `None` when no built requirement asks for one. It claims no more than the counts do: a
+/// requirement that asks for a machine may lack something else too.
+fn still_to_show(built: usize, asking: usize, shown: usize) -> Option<String> {
+    let need = match asking {
+        0 => return None,
+        1 => "1 has to be shown on a real computer before it can count as done, and it may need more than that".to_string(),
+        n => format!(
+            "{} have to be shown on a real computer before they can count as done, and some may need more than that",
+            count(n)
+        ),
+    };
+    let so_far = match shown {
+        0 => "No requirement has been shown on one yet".to_string(),
+        1 => "1 requirement has been shown on one so far".to_string(),
+        n => format!("{} requirements have been shown on one so far", count(n)),
+    };
+    Some(format!("Of those {}, {need}. {so_far}.", count(built)))
+}
+
+/// The lines of the one table of `text` whose columns are `columns`, each with its number in the
+/// file, from 1, and its cells; or everything that keeps them from being read. `file` is the
+/// file's path, for the words of a problem.
+fn table(
+    file: &str,
+    columns: &[&str],
+    text: &str,
+) -> std::result::Result<Vec<(usize, Vec<String>)>, Vec<String>> {
+    let header = format!("| {} |", columns.join(" | "));
+    let mut problems = Vec::new();
+    let mut lines = Vec::new();
+    let mut tables = 0;
+    let mut inside = false;
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line == header {
+            tables += 1;
+            inside = true;
+            continue;
+        }
+        inside = inside && line.starts_with('|');
+        if !inside || line.starts_with("|---") {
+            continue;
+        }
+        match provenance::cells(line) {
+            Some(cells) if cells.len() == columns.len() => lines.push((index + 1, cells)),
+            _ => problems.push(format!(
+                "{file}:{}: this line of the table does not have its {} cells",
+                index + 1,
+                columns.len()
+            )),
+        }
+    }
+    if tables != 1 {
+        problems.push(format!(
+            "{file} holds {tables} tables headed `{header}`, and it has to hold one"
+        ));
+    } else if lines.is_empty() {
+        problems.push(format!("{file}: the table headed `{header}` has no line"));
+    }
+    if problems.is_empty() {
+        Ok(lines)
+    } else {
+        Err(problems)
+    }
+}
+
+/// How far an alpha has come, by its cell in the plan's table.
+#[derive(Debug, PartialEq, Eq)]
+enum Progress {
+    Planned,
+    Building,
+    Reached,
+    /// Reached, and published at this address.
+    Published(String),
+}
+
+impl Progress {
+    /// The state that `cell` gives, or `None` for words that this page does not know. An alpha is
+    /// published on GitHub's page of its release and nowhere else.
+    fn of(cell: &str) -> Option<Self> {
+        if cell == "**Being built**" {
+            return Some(Self::Building);
+        }
+        if cell == "Planned" || cell.starts_with("Planned, ") {
+            return Some(Self::Planned);
+        }
+        let reached = cell.strip_prefix("**Reached** on ")?;
+        let Some((_, published)) = reached.split_once(", and ") else {
+            return Some(Self::Reached);
+        };
+        let ("published", address) = link_in(published)? else {
+            return None;
+        };
+        (address.starts_with("https://github.com/") && address.contains("/releases/tag/"))
+            .then(|| Self::Published(address.to_string()))
+    }
+}
+
+/// One line of the plan's table of alphas (TASKS item 477).
+#[derive(Debug)]
+struct Alpha {
+    /// The alpha as a reader names it: "Alpha 2", or "After 5".
+    name: String,
+    /// Its heading in the plan, `#` first.
+    anchor: String,
+    progress: Progress,
+}
+
+/// The text and the target of `cell` when it is one Markdown link and nothing else.
+fn link_in(cell: &str) -> Option<(&str, &str)> {
+    cell.strip_prefix('[')?
+        .strip_suffix(')')?
+        .split_once("](")
+        .filter(|(text, target)| !text.contains(['[', ']']) && !target.contains(['(', ')']))
+}
+
+/// The alphas of the plan's table, in its order, or everything that keeps them from being read. So
+/// no alpha's state is written by hand on this page, where it would grow old.
+fn alphas(text: &str) -> std::result::Result<Vec<Alpha>, Vec<String>> {
+    let mut problems = Vec::new();
+    let mut alphas = Vec::new();
+    for (line, cells) in table(ALPHAS, &ALPHA_COLUMNS, text)? {
+        let named = link_in(&cells[0]).and_then(|(text, anchor)| {
+            let name = text.strip_prefix("**")?.strip_suffix("**")?;
+            let number = !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit());
+            anchor.starts_with('#').then(|| {
+                let name = if number {
+                    format!("Alpha {name}")
+                } else {
+                    name.to_string()
+                };
+                (name, anchor.to_string())
+            })
+        });
+        let progress = Progress::of(&cells[3]);
+        if named.is_none() {
+            problems.push(format!(
+                "{ALPHAS}:{line}: the first cell is not an alpha's number in bold, as a link to its heading"
+            ));
+        }
+        if progress.is_none() {
+            problems.push(format!(
+                "{ALPHAS}:{line}: the state `{}` is none that {PAGE} knows: `Planned`, `Planned, …`, `**Being built**`, `**Reached** on …`, and `**Reached** on …, and [published](…)` with the address of a release on GitHub",
+                cells[3]
+            ));
+        }
+        if let (Some((name, anchor)), Some(progress)) = (named, progress) {
+            alphas.push(Alpha {
+                name,
+                anchor,
+                progress,
+            });
+        }
+    }
+    if problems.is_empty() {
+        Ok(alphas)
+    } else {
+        Err(problems)
+    }
+}
+
+/// What a visitor can try: the newest published alpha, and the one that is being built.
+fn to_try(alphas: &[Alpha]) -> String {
+    let mut out = "An alpha is an early version for testing.".to_string();
+    let published = alphas.iter().rev().find_map(|alpha| match &alpha.progress {
+        Progress::Published(address) => Some((alpha, address)),
+        _ => None,
+    });
+    let _ = match published {
+        Some((alpha, address)) => write!(
+            out,
+            " [{}]({ALPHAS}{}) is [published]({address}).",
+            alpha.name, alpha.anchor
+        ),
+        None => write!(out, " None is published yet."),
+    };
+    if let Some(alpha) = alphas.iter().find(|a| a.progress == Progress::Building) {
+        let _ = write!(
+            out,
+            " [{}]({ALPHAS}{}) is being built.",
+            alpha.name, alpha.anchor
+        );
+    }
+    let _ = write!(
+        out,
+        " [The alpha plan]({ALPHAS}) says what each one lets you do and what it can't do, and [the guide for testers]({GUIDE}) says how to start one."
+    );
+    out
+}
+
+/// One line of the history: what the page's overall table said on a day (TASKS item 477).
+#[derive(Debug)]
+struct Past {
+    /// The day as the page writes it: "13 November 2026".
+    day: String,
+    what: String,
+    tally: Tally,
+}
+
+/// The months' names, January first.
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A day written `2026-11-13`, as the page writes it: "13 November 2026". `None` for anything else.
+fn day(date: &str) -> Option<String> {
+    let digits = |text: &str, length: usize| {
+        (text.len() == length && text.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| text.parse::<usize>().ok())
+            .flatten()
+    };
+    let (year, rest) = date.split_once('-')?;
+    let (month, day) = rest.split_once('-')?;
+    let (year, month, day) = (digits(year, 4)?, digits(month, 2)?, digits(day, 2)?);
+    let month = MONTHS.get(month.checked_sub(1)?)?;
+    (1..=31)
+        .contains(&day)
+        .then(|| format!("{day} {month} {year}"))
+}
+
+/// The history's lines, oldest first, or everything that keeps them from being read. Each line's
+/// four states add up to its last count, the days never go back, and each says what happened. So a
+/// line with fewer done than the one before it always has words, and whether they are the reason is
+/// for whoever reads it. Its newest line may be older than today's counts.
+fn history(text: &str) -> std::result::Result<Vec<Past>, Vec<String>> {
+    let mut problems = Vec::new();
+    let mut past = Vec::new();
+    let mut newest = String::new();
+    // As the page writes a count, with its commas, so that nothing is lost between the two.
+    let number = |cell: &str| {
+        cell.replace(',', "")
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| count(n) == cell)
+    };
+    for (line, cells) in table(HISTORY, &HISTORY_COLUMNS, text)? {
+        let at = format!("{HISTORY}:{line}");
+        let Some(day) = day(&cells[0]) else {
+            problems.push(format!(
+                "{at}: `{}` is not a day such as 2026-11-13",
+                cells[0]
+            ));
+            continue;
+        };
+        // Days written so sort as text.
+        if cells[0] < newest {
+            problems.push(format!(
+                "{at}: {} comes after {newest}, and the lines stand oldest first",
+                cells[0]
+            ));
+        }
+        newest.clone_from(&cells[0]);
+        if cells[1].is_empty() || cells[1] == "-" {
+            problems.push(format!("{at}: the line does not say what happened"));
+        }
+        let counts: Vec<usize> = cells[2..7].iter().filter_map(|cell| number(cell)).collect();
+        let &[done, built, in_progress, not_started, all] = counts.as_slice() else {
+            problems.push(format!(
+                "{at}: a count is not a number written as the page writes it, such as 1,008"
+            ));
+            continue;
+        };
+        let tally = Tally {
+            done,
+            built,
+            in_progress,
+            not_started,
+        };
+        if tally.rows() != all {
+            problems.push(format!(
+                "{at}: the four states add up to {}, and the line says {}",
+                count(tally.rows()),
+                count(all)
+            ));
+        }
+        let commit = &cells[7];
+        if commit.len() != 40
+            || !commit
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            problems.push(format!("{at}: `{commit}` is not a commit's full name"));
+        }
+        past.push(Past {
+            day,
+            what: cells[1].clone(),
+            tally,
+        });
+    }
+    if problems.is_empty() {
+        Ok(past)
+    } else {
+        Err(problems)
+    }
+}
+
+/// What is wrong when fewer requirements are done in this tree than in the history's newest line:
+/// the page must not show a fall that it says nothing about (the Founder session's decision on
+/// TASKS item 477). `None` when as many are done, or more, whatever the other counts are.
+fn fell(newest: &Past, all: Tally) -> Option<String> {
+    (all.done < newest.tally.done).then(|| {
+        format!(
+            "{HISTORY}: {} done in this tree, and {} in its newest line, of {}: add a line with today's counts that says what happened",
+            requirements_of(all.done),
+            count(newest.tally.done),
+            newest.day
+        )
+    })
+}
+
 /// The row's state if it is counted: not `info` (no state) and not `removed`.
 fn counted(row: &Row) -> Option<State> {
     row.state.filter(|state| *state != State::Removed)
@@ -443,6 +856,10 @@ struct Inputs<'a> {
     /// The specifications the project relies on, already checked against the matrix
     /// ([`specifications::read`]).
     specs: &'a [Spec],
+    /// The plan of the alphas.
+    alphas: &'a str,
+    /// The history of the counts.
+    history: &'a str,
 }
 
 /// The page and the figure its first line gives.
@@ -464,28 +881,60 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
     problems.extend(found.problems.iter().cloned());
     let (states, state_problems) = roadmap::states(inputs.roadmap);
     problems.extend(state_problems);
+    let alphas = alphas(inputs.alphas).unwrap_or_else(|found| {
+        problems.extend(found);
+        Vec::new()
+    });
+    let past = history(inputs.history).unwrap_or_else(|found| {
+        problems.extend(found);
+        Vec::new()
+    });
+    problems.extend(past.last().and_then(|newest| fell(newest, all)));
+    // Where the evidence of the counted rows ran. The page's start needs one of these counts.
+    let mut ran = [0usize; 4];
+    let mut no_evidence = 0;
+    for row in rows.iter().filter(|r| counted(r).is_some()) {
+        match row.env {
+            Some(env) => ran[env as usize] += 1,
+            None => no_evidence += 1,
+        }
+    }
 
     let mut out = String::new();
     let w = &mut out;
 
-    // 1. The title and one line.
+    // 1. The title, and what is done (TASKS item 477).
     let _ = writeln!(w, "# Intuence Operating System progress");
     let _ = writeln!(w);
     let figure = Figure::of(all);
     let _ = writeln!(
         w,
-        "**{}.** Done is the only state that counts as complete.",
-        figure.sentence()
+        "**{}{}.** Only done counts as complete.",
+        figure.sentence(),
+        match all.built {
+            0 => String::new(),
+            1 => ", and 1 more is built and tested".to_string(),
+            n => format!(", and {} more are built and tested", count(n)),
+        }
     );
+    let shown = ran[Env::Hardware as usize];
+    if let Some(said) = still_to_show(all.built, built_for_hardware(rows), shown) {
+        let _ = writeln!(w);
+        let _ = writeln!(w, "{said}");
+    }
     let _ = writeln!(w);
     let _ = writeln!(
         w,
-        "A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR."
+        "A requirement is one thing that the project has to build or to keep to. Each is a statement of [`CLAUDE.md`](CLAUDE.md), the project's directive, or a decision of an accepted design record (ADR)."
     );
 
-    // 2. Overall.
+    // 2. Overall: the bar, and then the table, which is the page's first: the website reads it.
     let _ = writeln!(w);
     let _ = writeln!(w, "## Overall");
+    if let Some(bar) = bar(all) {
+        let _ = writeln!(w);
+        let _ = writeln!(w, "```text\n{bar}\n```");
+    }
     let _ = writeln!(w);
     let _ = writeln!(w, "| State | Requirements | Share |");
     let _ = writeln!(w, "|---|--:|--:|");
@@ -510,32 +959,11 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
         let _ = writeln!(w, "| {name} | {meaning} |");
     }
 
-    // 4. Where the evidence ran.
-    let mut ran = [0usize; 4];
-    let mut no_evidence = 0;
-    for row in rows.iter().filter(|r| counted(r).is_some()) {
-        match row.env {
-            Some(env) => ran[env as usize] += 1,
-            None => no_evidence += 1,
-        }
-    }
+    // 4. What a visitor can try (TASKS item 477).
     let _ = writeln!(w);
-    let _ = writeln!(w, "## Where the evidence ran");
+    let _ = writeln!(w, "## What you can try");
     let _ = writeln!(w);
-    let _ = writeln!(w, "| Environment | Requirements |");
-    let _ = writeln!(w, "|---|--:|");
-    for (name, n) in [
-        ("The development host", ran[Env::Host as usize]),
-        ("An emulator (QEMU)", ran[Env::Emulation as usize]),
-        (
-            "A virtual machine on a real processor",
-            ran[Env::Virtual as usize],
-        ),
-        ("Physical hardware", ran[Env::Hardware as usize]),
-        ("No evidence yet", no_evidence),
-    ] {
-        let _ = writeln!(w, "| {name} | {} |", count(n));
-    }
+    let _ = writeln!(w, "{}", to_try(&alphas));
 
     // 5. By milestone. The lines are kept for the table of exact counts under "Details".
     let _ = writeln!(w);
@@ -543,7 +971,8 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
     let _ = writeln!(w);
     let _ = writeln!(
         w,
-        "Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md) places in it. Its state is the roadmap's own word: done, built, partial or not started. That word is judged by the milestone's exit tests, not by the shares on its line. A milestone is done only when every one of its exit tests passes (decision items 255 and 256)."
+        "The work is split into {} milestones, and each counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md) places in it. The state is the roadmap's own word. A milestone is done only when every one of its exit tests passes, so its state doesn't follow from the shares on its line (decision items 255 and 256).",
+        found.headings.len()
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "| Milestone | State in the roadmap | {STATES} |");
@@ -603,10 +1032,9 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
         .rows()
     };
     let (rules_in_milestones, rules_in_none) = (placed_rules(true), placed_rules(false));
-    let _ = writeln!(w);
-    let _ = writeln!(
-        w,
-        "In no milestone: {} that the roadmap lists as in none, with its reasons, and {} of the {} standing rule{}, which belong to no milestone (decision item 256){}.{}",
+    // Written with how the page is made, at its end (TASKS item 477).
+    let in_no_milestone = format!(
+        "- **In no milestone:** {} that the roadmap lists as in none, with its reasons, and {} of the {} standing rule{}, which belong to no milestone (decision item 256){}.{}",
         requirements_of(listed.rows()),
         count(unplaced_rules),
         count(rules),
@@ -629,13 +1057,60 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
         }
     );
 
-    // 6. By feature area.
+    // 6. How the counts have changed: the history's lines, and today's counts (TASKS item 477). The
+    // day is a line's first cell, as a title is in the other tables.
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## How the counts have changed");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "| Date | What happened | Done | Built | In progress | Not started | All |"
+    );
+    let _ = writeln!(w, "|---|---|--:|--:|--:|--:|--:|");
+    let counts = |tally: Tally| {
+        format!(
+            "{} | {}",
+            tally.parts().map(count).join(" | "),
+            count(tally.rows())
+        )
+    };
+    for line in &past {
+        let what = line.what.replace('|', "\\|");
+        let _ = writeln!(w, "| {} | {what} | {} |", line.day, counts(line.tally));
+    }
+    let _ = writeln!(w, "| **Now** | | {} |", counts(all));
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "The total grows too, because new design decisions bring new requirements."
+    );
+
+    // 7. Where the evidence ran.
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Where the evidence ran");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Environment | Requirements |");
+    let _ = writeln!(w, "|---|--:|");
+    for (name, n) in [
+        ("The development host", ran[Env::Host as usize]),
+        ("An emulator (QEMU)", ran[Env::Emulation as usize]),
+        (
+            "A virtual machine on a real processor",
+            ran[Env::Virtual as usize],
+        ),
+        ("Physical hardware", ran[Env::Hardware as usize]),
+        ("No evidence yet", no_evidence),
+    ] {
+        let _ = writeln!(w, "| {name} | {} |", count(n));
+    }
+
+    // 8. By feature area.
     let _ = writeln!(w);
     let _ = writeln!(w, "## By feature area");
     let _ = writeln!(w);
     let _ = writeln!(
         w,
-        "The requirements of `CLAUDE.md` that ask for something to be built, by the section they are in. Standing rules and ADR decisions are under \"Details\"."
+        "The requirements of `CLAUDE.md` that ask for something to be built, by the section they are in. Standing rules and ADR decisions are under \"Details\", and the end of the page says what else these areas leave out."
     );
     let _ = writeln!(w);
     let build: Vec<&Row> = rows
@@ -683,10 +1158,9 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
         .iter()
         .map(|((_, place), n)| format!("{place} ({})", count(*n)))
         .collect();
-    let _ = writeln!(w);
-    let _ = writeln!(
-        w,
-        "Outside these areas: {} more of `CLAUDE.md` that ask for something to be built, in {}. They are counted in \"Overall\", and in a milestone where the roadmap places them.",
+    // Written with how the page is made, at its end (TASKS item 477).
+    let outside_the_areas = format!(
+        "- **Outside the feature areas:** {} more of `CLAUDE.md` that ask for something to be built, in {}. They are counted in \"Overall\", and in a milestone where the roadmap places them.",
         count(outside_rows),
         if places.is_empty() {
             "no section".to_string()
@@ -695,7 +1169,8 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
         }
     );
 
-    // 7. By specification (owner item 374; TASKS item 151).
+    // 9. By specification (owner item 374; TASKS item 151). The table is closed until a reader opens
+    // it, as the details are (TASKS item 477).
     let _ = writeln!(w);
     let _ = writeln!(w, "## By specification");
     let _ = writeln!(w);
@@ -708,6 +1183,13 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
     if inputs.specs.is_empty() {
         let _ = writeln!(w, "No specification is listed.");
     } else {
+        let _ = writeln!(w, "<details>");
+        let _ = writeln!(
+            w,
+            "<summary>All {} specifications, with their requirements by state</summary>",
+            count(inputs.specs.len())
+        );
+        let _ = writeln!(w);
         let _ = writeln!(w, "| Specification | {STATES} |");
         let _ = writeln!(w, "|---|{STATES_RULE}|");
         for spec in inputs.specs {
@@ -716,9 +1198,11 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
             let _ = writeln!(w, "| {title} | {} |", tally.share_cells());
             by_spec.push((title, tally));
         }
+        let _ = writeln!(w);
+        let _ = writeln!(w, "</details>");
     }
 
-    // 8. Details, each closed until a reader opens it, so the page opens short.
+    // 10. Details, each closed until a reader opens it, so the page opens short.
     let _ = writeln!(w);
     let _ = writeln!(w, "## Details");
     let _ = writeln!(w);
@@ -895,7 +1379,7 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
     let _ = writeln!(w);
     let _ = writeln!(w, "</details>");
 
-    // 9. How this page is made.
+    // 11. How this page is made.
     let information = rows.iter().filter(|r| r.state.is_none()).count();
     let removed = rows
         .iter()
@@ -906,12 +1390,18 @@ fn page(inputs: &Inputs<'_>) -> std::result::Result<Written, Vec<String>> {
     let _ = writeln!(w);
     let _ = writeln!(
         w,
-        "- **From the records.** `{COMMAND}` writes it from four of them. They are the requirements matrix ([`docs/requirements/`](docs/requirements/README.md)), the headings of `CLAUDE.md` and of the ADRs, `docs/ROADMAP.md`, and the list of specifications beside the matrix. Every figure is a count of requirements or a share of one, and each requirement counts as one."
+        "- **From the records.** `{COMMAND}` writes it from six of them. Three are the requirements matrix ([`docs/requirements/`](docs/requirements/README.md)), the headings of `CLAUDE.md` and of the ADRs, and `docs/ROADMAP.md`. The others are the table of alphas in `docs/ALPHA_PLAN.md`, and the list of specifications and the history of these counts, both beside the matrix. Every figure is a count of requirements or a share of one, and each requirement counts as one."
     );
     let _ = writeln!(
         w,
         "- **Not by hand.** `cargo xtask check` refuses a tree whose page differs from the one it generates, so the page on `main` is current after every merge."
     );
+    let _ = writeln!(
+        w,
+        "- **The history's older lines** keep what this page said on their day: for an alpha, at the version that its file was built from. Only its last line, \"Now\", is counted anew."
+    );
+    let _ = writeln!(w, "{in_no_milestone}");
+    let _ = writeln!(w, "{outside_the_areas}");
     let _ = writeln!(
         w,
         "- **Not counted:** {} kept for information only, and {} removed from scope. Only done counts as complete, and neither built nor in progress counts as coverage (decision items 193 and 221).",
@@ -940,12 +1430,17 @@ fn generate() -> Result<Generated> {
     let adrs = requirements::adr_titles(&read.adrs);
     let roadmap = roadmap::read()?;
     let specs = specifications::read(&rows)?;
+    let text =
+        |file: &str| fs::read_to_string(repo_root().join(file)).map_err(|e| format!("{file}: {e}"));
+    let (alphas, history) = (text(ALPHAS)?, text(HISTORY)?);
     let written = page(&Inputs {
         rows: &rows,
         titles: &titles,
         adrs: &adrs,
         roadmap: &roadmap,
         specs: &specs,
+        alphas: &alphas,
+        history: &history,
     })
     .map_err(|problems| format!("{PAGE} cannot be generated:\n  {}", problems.join("\n  ")))?;
     Ok(Generated {
@@ -1171,6 +1666,14 @@ mod tests {
 
     const ROADMAP: &str = "# Roadmap\n\n## M0. First\n\n**Accepted.** **State, 2026-11-12: built, not done.**\n\n| Test | Passes when | Rows |\n|---|---|---|\n| M0-1 | it does | S8-01 to S8-03 |\n\n## M1. Second\n\n**Marked against the tests, 2026-11-12: not started.**\n\n| Rows | Subject |\n|---|---|\n| S8-04, S8-05, A17-Z1 | more |\n\n## Rows in no milestone\n\n| Rows | Why |\n|---|---|\n| S1-01, H-01, F-01 | a reason |\n";
 
+    /// The plan of the alphas' first lines: one reached, one published, one being built, and one
+    /// planned with no number.
+    const PLAN: &str = "# The alpha plan\n\n## At a glance\n\n| Alpha | What you can do with it | What has to come first | State |\n|---|---|---|---|\n| [**0**](#alpha-0-it-starts) | See it | Nothing | **Reached** on 1 November 2026 |\n| [**1**](#alpha-1-the-same) | The same | Nothing | **Reached** on 2 November 2026, and [published](https://github.com/a/b/releases/tag/v1) |\n| [**2**](#alpha-2-you-type) | Type | A design | **Being built** |\n| [**After 2**](#after-alpha-2) | More | Alpha 2 | Planned, with no number yet |\n\nMore words.\n";
+
+    /// A history of two lines. The newest has as many done as the small matrix, and differs from it
+    /// in every other count.
+    const PAST: &str = "# The history\n\n| Date | What happened | Done | Built | In progress | Not started | All | Counted at |\n|---|---|--:|--:|--:|--:|--:|---|\n| 2026-11-01 | The first day | 3 | 1 | 1 | 3 | 8 | 0123456789abcdef0123456789abcdef01234567 |\n| 2026-12-02 | One went back | 2 | 1 | 3 | 1,003 | 1,009 | 89abcdef0123456789abcdef0123456789abcdef |\n\nMore words.\n";
+
     fn written(
         roadmap: &str,
         titles: &BTreeMap<u8, String>,
@@ -1181,7 +1684,23 @@ mod tests {
             adrs: &adrs(),
             roadmap,
             specs: &[],
+            alphas: PLAN,
+            history: PAST,
         })
+    }
+
+    /// The page of the small matrix with another plan of the alphas and another history.
+    fn beside(alphas: &str, history: &str) -> std::result::Result<String, Vec<String>> {
+        page(&Inputs {
+            rows: &rows(),
+            titles: &titles(),
+            adrs: &adrs(),
+            roadmap: ROADMAP,
+            specs: &[],
+            alphas,
+            history,
+        })
+        .map(|written| written.page)
     }
 
     fn generated(
@@ -1197,12 +1716,18 @@ mod tests {
         for want in [
             // The one line, and overall: eleven counted requirements; S8-07 informs and S8-08 is
             // removed. Plain rounding would give 18.2% three times and 45.5%, which is 100.1%.
-            "**2 of 11 requirements are done (18.2%).** Done is the only state that counts as complete.",
+            "**2 of 11 requirements are done (18.2%), and 2 more are built and tested.** Only done counts as complete.\n\nOf those 2, 2 have to be shown on a real computer before they can count as done, and some may need more than that. No requirement has been shown on one yet.\n",
+            // The bar: 32 signs, and whole percents that add up to 100.
+            "\n## Overall\n\n```text\n██████│▓▓▓▓▓▓│▒▒▒▒▒▒│░░░░░░░░░░░░░░\n\n█ done 18%         ▓ built 18%\n▒ in progress 18%  ░ not started 46%\n```\n\n| State | Requirements | Share |\n",
             "| Done | 2 | 18.2% |",
             "| Built | 2 | 18.2% |",
             "| In progress | 2 | 18.2% |",
             "| Not started | 5 | 45.4% |",
             "| **Total** | **11** | **100.0%** |",
+            // What a visitor can try: the published alpha and the one being built, by the plan.
+            "\n## What you can try\n\nAn alpha is an early version for testing. [Alpha 1](docs/ALPHA_PLAN.md#alpha-1-the-same) is [published](https://github.com/a/b/releases/tag/v1). [Alpha 2](docs/ALPHA_PLAN.md#alpha-2-you-type) is being built. [The alpha plan](docs/ALPHA_PLAN.md) says what each one lets you do and what it can't do, and [the guide for testers](docs/ALPHA_TEST_GUIDE.md) says how to start one.\n",
+            // How the counts have changed: the history's lines, and today's own counts.
+            "\n## How the counts have changed\n\n| Date | What happened | Done | Built | In progress | Not started | All |\n|---|---|--:|--:|--:|--:|--:|\n| 1 November 2026 | The first day | 3 | 1 | 1 | 3 | 8 |\n| 2 December 2026 | One went back | 2 | 1 | 3 | 1,003 | 1,009 |\n| **Now** | | 2 | 2 | 2 | 5 | 11 |\n",
             // Where the evidence ran, one environment a line.
             "| The development host | 3 |",
             "| An emulator (QEMU) | 1 |",
@@ -1213,7 +1738,8 @@ mod tests {
             // gives its count, then its share (TASKS item 268); the other three their shares.
             "| M0. First | built | 3 | 1 (33.3%) | 33.3% | 33.4% | 0.0% |",
             "| M1. Second | not started | 3 | 0 (0.0%) | 33.3% | 33.3% | 33.4% |",
-            "In no milestone: 3 requirements that the roadmap lists as in none, with its reasons, and 2 of the 2 standing rules, which belong to no milestone (decision item 256).",
+            "The work is split into 2 milestones, and each counts ",
+            "- **In no milestone:** 3 requirements that the roadmap lists as in none, with its reasons, and 2 of the 2 standing rules, which belong to no milestone (decision item 256).",
             // Feature areas: §8's build requirements; the rule and the removed one are not among
             // them. An area with no requirement shows "-" in each state's cell.
             "| Toolchain, build and CI | §8 to §15 | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
@@ -1221,7 +1747,7 @@ mod tests {
             "| **All fourteen areas** | | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
             // The directive's unnumbered parts by name, in its own order: the header first, the
             // final rules last (the review's R137-5 (b)).
-            "Outside these areas: 3 more of `CLAUDE.md` that ask for something to be built, in the header (1), §1 (1), the final rules (1). They are counted in \"Overall\", and in a milestone where the roadmap places them.",
+            "- **Outside the feature areas:** 3 more of `CLAUDE.md` that ask for something to be built, in the header (1), §1 (1), the final rules (1). They are counted in \"Overall\", and in a milestone where the roadmap places them.",
             // The details: sections, ADRs (every kind), rules (of every file), exact counts.
             "**Toolchain, build and CI (§8 to §15)**",
             "| §8. Section 8 | 5 | 1 (20.0%) | 20.0% | 40.0% | 20.0% |",
@@ -1410,32 +1936,40 @@ mod tests {
             generate().expect("the page of this tree").page,
         ] {
             // Each specification's block of details is checked below, with the others.
-            let sections: Vec<&str> = outline(&page)
+            let (specifications, sections): (Vec<&str>, Vec<&str>) = outline(&page)
                 .into_iter()
-                .filter(|l| !l.starts_with("<summary>SP-"))
-                .collect();
-            assert_eq!(
-                sections,
-                [
-                    "# Intuence Operating System progress",
-                    "## Overall",
-                    "## What the states mean",
-                    "## Where the evidence ran",
-                    "## By milestone",
-                    "## By feature area",
-                    "## By specification",
-                    "## Details",
-                    "<summary>Each feature area, section by section</summary>",
-                    "<summary>ADR decisions</summary>",
-                    "<summary>Standing rules</summary>",
-                    "<summary>Exact counts</summary>",
-                    "## How this page is made",
-                ]
+                .partition(|l| l.starts_with("<summary>SP-"));
+            let specifications = specifications.len();
+            // The table of specifications is a block of its own (TASKS item 477). The fixture has none.
+            let folded = format!(
+                "<summary>All {specifications} specifications, with their requirements by state</summary>"
             );
+            let mut want = vec![
+                "# Intuence Operating System progress",
+                "## Overall",
+                "## What the states mean",
+                "## What you can try",
+                "## By milestone",
+                "## How the counts have changed",
+                "## Where the evidence ran",
+                "## By feature area",
+                "## By specification",
+                folded.as_str(),
+                "## Details",
+                "<summary>Each feature area, section by section</summary>",
+                "<summary>ADR decisions</summary>",
+                "<summary>Standing rules</summary>",
+                "<summary>Exact counts</summary>",
+                "## How this page is made",
+            ];
+            if specifications == 0 {
+                want.retain(|line| *line != folded);
+            }
+            assert_eq!(sections, want);
             let lines: Vec<&str> = page.lines().collect();
             assert!(lines[2].starts_with("**") && lines[2].contains(" are done ("));
             assert!(
-                lines[2].contains(").** Done is the only state"),
+                lines[2].contains(" more are built and tested.** Only done counts as complete."),
                 "{}",
                 lines[2]
             );
@@ -1468,27 +2002,36 @@ mod tests {
                 }
             }
             assert!(!open);
-            // The four fixed blocks, and one for each specification (TASKS item 151).
-            let specifications = lines
+            // The four fixed blocks, one for each specification (TASKS item 151), and the one of
+            // their table.
+            let table = usize::from(specifications > 0);
+            assert_eq!(blocks, 4 + specifications + table);
+            // The website reads the page's first table, by lines of this form, which no other line
+            // has (`developer-tools/public-index/build.py`; TASKS item 477).
+            let states: Vec<&str> = lines
                 .iter()
-                .filter(|l| l.starts_with("<summary>SP-"))
-                .count();
-            assert_eq!(blocks, 4 + specifications);
-            // Nothing after the last block but how the page is made: three bullets.
+                .filter(|l| l.ends_with("% |") && l.matches('|').count() == 4)
+                .filter_map(|l| l.strip_prefix("| ")?.split(" | ").next())
+                .collect();
+            assert_eq!(states, ["Done", "Built", "In progress", "Not started"]);
+            let first = lines.iter().find(|l| l.starts_with('|'));
+            assert_eq!(first, Some(&"| State | Requirements | Share |"));
+            // Nothing after the last block but how the page is made: six bullets.
             let made = lines
                 .iter()
                 .position(|l| *l == "## How this page is made")
                 .expect("the last section");
             let after: Vec<&&str> = lines[made + 1..].iter().filter(|l| !l.is_empty()).collect();
-            assert_eq!(after.len(), 3, "{after:?}");
+            assert_eq!(after.len(), 6, "{after:?}");
             assert!(after.iter().all(|l| l.starts_with("- **")), "{after:?}");
         }
     }
 
     /// Owner item 357 and decision items 193 and 221: no figure and no sentence adds two states
-    /// together. On both pages the only percentage outside a table is the first line's, which is
-    /// done's alone, so no sentence can give a sum of two states (the review's R137-5 (d)); and
-    /// the old column's and sentence's words are gone.
+    /// together. On both pages the only percentages outside a table are the first line's, which is
+    /// done's alone, and the four under the bar, each behind its own state's sign and name (TASKS
+    /// item 477). So no sentence can give a sum of two states (the review's R137-5 (d)); and the old
+    /// column's and sentence's words are gone.
     #[test]
     fn nothing_adds_two_states_together() {
         for page in [
@@ -1505,16 +2048,38 @@ mod tests {
             ] {
                 assert!(!lower.contains(banned), "the page says {banned:?}");
             }
+            let mut under_the_bar = Vec::new();
             for (i, line) in page.lines().enumerate() {
                 if line.contains('%') && !line.starts_with('|') {
+                    if line.starts_with(SIGNS) {
+                        under_the_bar.extend(
+                            line.split("  ")
+                                .filter(|said| !said.is_empty())
+                                .map(|said| said.trim().rsplit_once(' ').expect("a percentage")),
+                        );
+                        continue;
+                    }
                     assert_eq!(i, 2, "a percentage outside a table: {line}");
                     assert_eq!(line.matches('%').count(), 1, "{line}");
                     assert!(
-                        line.contains(" requirements are done (") && line.contains("%).**"),
+                        line.contains(" requirements are done (") && line.contains("%), and "),
                         "{line}"
                     );
                 }
             }
+            let names: Vec<&str> = under_the_bar.iter().map(|(name, _)| *name).collect();
+            assert_eq!(
+                names,
+                ["█ done", "▓ built", "▒ in progress", "░ not started"]
+            );
+            let percents: Vec<usize> = under_the_bar
+                .iter()
+                .map(|(_, percent)| {
+                    let number = percent.strip_suffix('%').expect("a percentage");
+                    number.parse().expect("a whole number")
+                })
+                .collect();
+            assert_eq!(percents.iter().sum::<usize>(), 100, "{percents:?}");
             // The headers of every table of states name the four, and only them, after the count.
             let mut tables = 0;
             for line in page
@@ -1659,7 +2224,7 @@ mod tests {
         let title = page.lines().nth(2).expect("the one line");
         assert!(title.starts_with(&format!("**{done} of ")), "{title}");
         assert!(
-            title.contains(&format!(" are done ({share}).**")),
+            title.contains(&format!(" are done ({share}), and ")),
             "{title}"
         );
     }
@@ -1746,14 +2311,30 @@ mod tests {
     }
 
     /// Owner item 356: the page is at the root, so its links are written from the root. Each
-    /// names a file or directory of this tree, and none climbs out or leaves the repository.
+    /// names a file or directory of this tree, and none climbs out or leaves the repository, but
+    /// for one: the newest published alpha's release, at the address that the plan of the alphas
+    /// gives it (TASKS item 477).
     #[test]
     fn the_links_are_written_from_the_root() {
         assert_eq!(PAGE, "PROGRESS.md");
         let page = generate().expect("the page of this tree").page;
+        let plan = fs::read_to_string(repo_root().join(ALPHAS)).expect("the plan of the alphas");
+        let release = alphas(&plan)
+            .expect("the alphas")
+            .into_iter()
+            .rev()
+            .find_map(|alpha| match alpha.progress {
+                Progress::Published(address) => Some(address),
+                _ => None,
+            });
         let mut links = 0;
+        let mut outside = 0;
         for (at, _) in page.match_indices("](") {
             let target = page[at + 2..].split(')').next().expect("a link's end");
+            if release.as_deref() == Some(target) {
+                outside += 1;
+                continue;
+            }
             links += 1;
             assert!(
                 !target.starts_with('/') && !target.starts_with('.'),
@@ -1770,11 +2351,14 @@ mod tests {
             );
         }
         assert!(links >= 3, "{links}");
+        assert_eq!(outside, usize::from(release.is_some()));
         // The files it names without a link are in the tree too.
         for named in [
             "CLAUDE.md",
             "docs/ROADMAP.md",
             "docs/requirements/README.md",
+            ALPHAS,
+            GUIDE,
         ] {
             assert!(page.contains(named), "{named}");
             assert!(repo_root().join(named).exists(), "{named}");
@@ -1837,6 +2421,8 @@ mod tests {
                 adrs: &adrs,
                 roadmap: ROADMAP,
                 specs: &[],
+                alphas: PLAN,
+                history: PAST,
             })
             .expect_err("no accepted ADR-0017 with a title");
             assert!(
@@ -1864,6 +2450,8 @@ mod tests {
             adrs: &adrs(),
             roadmap: ROADMAP,
             specs: &[],
+            alphas: PLAN,
+            history: PAST,
         })
         .expect_err("no rows");
         assert!(
@@ -1905,11 +2493,11 @@ mod tests {
         assert!(!repo_root().join(OLD_PAGE).exists());
     }
 
-    /// The page's line under the milestones' table.
+    /// The page's line on what is in no milestone, among how the page is made.
     fn no_milestone_line(page: &str) -> String {
         page.lines()
-            .find(|line| line.starts_with("In no milestone: "))
-            .expect("the line under the milestones")
+            .find(|line| line.starts_with("- **In no milestone:** "))
+            .expect("the line on what is in no milestone")
             .to_string()
     }
 
@@ -1921,13 +2509,13 @@ mod tests {
         let page = generated(&in_m0, &titles()).expect("the page with a rule in M0");
         assert_eq!(
             no_milestone_line(&page),
-            "In no milestone: 3 requirements that the roadmap lists as in none, with its reasons, and 1 of the 2 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 1 where a test checks them: 1 in the milestones above and 0 among the 3."
+            "- **In no milestone:** 3 requirements that the roadmap lists as in none, with its reasons, and 1 of the 2 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 1 where a test checks them: 1 in the milestones above and 0 among the 3."
         );
         let in_none = in_m0.replace("| S1-01, H-01, F-01 |", "| S1-01, H-01, F-01, A17-Z2 |");
         let page = generated(&in_none, &titles()).expect("the page with a rule in each place");
         assert_eq!(
             no_milestone_line(&page),
-            "In no milestone: 4 requirements that the roadmap lists as in none, with its reasons, and 0 of the 2 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 2 where a test checks them: 1 in the milestones above and 1 among the 4."
+            "- **In no milestone:** 4 requirements that the roadmap lists as in none, with its reasons, and 0 of the 2 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 2 where a test checks them: 1 in the milestones above and 1 among the 4."
         );
     }
 
@@ -1960,17 +2548,37 @@ mod tests {
         let title = page.lines().nth(2).expect("the one line");
         assert!(
             title.starts_with(&format!(
-                "**{} of {} are done ({gates}).**",
+                "**{} of {} are done ({gates}), and {} more are built and tested.**",
                 count(figure.1),
-                requirements_of(figure.0)
+                requirements_of(figure.0),
+                count(figure.2)
             )),
             "{title}"
+        );
+        // How many of the built ones ask for a physical machine, counted a second way: in the
+        // matrix's own lines, by the scope's last word and the state two cells on (TASKS item 477).
+        let matrix = requirements::read().expect("the matrix and its sources");
+        let asking = matrix
+            .files
+            .iter()
+            .flat_map(|(_, text)| text.lines())
+            .filter_map(|line| line.split_once("/hw | ")?.1.split(" | ").nth(1))
+            .filter(|state| *state == "built")
+            .count();
+        assert!(asking > 0);
+        assert!(
+            page.contains(&format!(
+                "\nOf those {}, {} have to be shown on a real computer before ",
+                count(figure.2),
+                count(asking)
+            )),
+            "{asking}"
         );
         assert!(
             page.contains(&format!("| Done | {} | {gates} |", count(figure.1))),
             "{gates}"
         );
-        // The line under the milestones (TASKS item 345): every rule is the gate's figure, and the
+        // The line on no milestone (TASKS item 345): every rule is the gate's figure, and the
         // rules in no milestone, those in a milestone and those listed in none add up to it.
         let line = no_milestone_line(&page);
         let before = |marker: &str| -> usize {
@@ -2020,12 +2628,12 @@ mod tests {
     }
 
     /// The page's first figure, read from its first line: "2", "11" and "18.2%" from
-    /// "**2 of 11 requirements are done (18.2%).** …".
+    /// "**2 of 11 requirements are done (18.2%), and …".
     fn first_figure(page: &str) -> (String, String, String) {
         let line = page.lines().nth(2).expect("the one line");
         let (figure, share) = line
             .strip_prefix("**")
-            .and_then(|rest| rest.split_once(").**"))
+            .and_then(|rest| rest.split_once(')'))
             .and_then(|(figure, _)| figure.split_once(" are done ("))
             .expect("the page's first figure");
         let (done, rest) = figure.split_once(" of ").expect("a count done and a count");
@@ -2346,6 +2954,333 @@ mod tests {
             stale_page.starts_with("PROGRESS.md is not the page"),
             "{stale_page}"
         );
+    }
+
+    fn tally(done: usize, built: usize, in_progress: usize, not_started: usize) -> Tally {
+        Tally {
+            done,
+            built,
+            in_progress,
+            not_started,
+        }
+    }
+
+    /// TASKS item 477: the bar's signs and the whole percents are shared out as the tenths are, so
+    /// they always add up, and a state with a requirement is never missing from the bar.
+    #[test]
+    fn the_bar_adds_up_and_leaves_no_state_out() {
+        // Three thirds: rounded one by one they would be 33 signs and 99 percent.
+        let thirds = bar(tally(1, 1, 1, 0)).expect("a bar");
+        let signs = ["█".repeat(11), "▓".repeat(10), "▒".repeat(11)].join("│");
+        assert_eq!(
+            thirds,
+            format!(
+                "{signs}\n\n█ done 33%         ▓ built 33%\n▒ in progress 34%  ░ not started 0%"
+            )
+        );
+        // One of a thousand is less than half a sign, and keeps one all the same.
+        let one = bar(tally(1, 0, 0, 999)).expect("a bar");
+        assert_eq!(one.lines().next(), Some(&*format!("█│{}", "░".repeat(31))));
+        // The tree's own counts on 2026-12-31, as the page of that day is.
+        let day = bar(tally(54, 417, 321, 982)).expect("a bar");
+        let signs = format!("█│{}│{}│{}", "▓".repeat(7), "▒".repeat(6), "░".repeat(18));
+        assert_eq!(
+            day,
+            format!(
+                "{signs}\n\n█ done 3%          ▓ built 24%\n▒ in progress 18%  ░ not started 55%"
+            )
+        );
+        assert_eq!(bar(Tally::default()), None);
+        let mut bars = 0;
+        for (done, built, in_progress, not_started) in (0..12usize.pow(4))
+            .map(|n| (n % 12, n / 12 % 12, n / 144 % 12, n / 1728 % 12))
+            .map(|(a, b, c, d)| (a * a, b * 7, c, d * 90))
+        {
+            let all = tally(done, built, in_progress, not_started);
+            let Some(bar) = bar(all) else {
+                assert_eq!(all.rows(), 0);
+                continue;
+            };
+            bars += 1;
+            let signs = bar.lines().next().expect("the signs");
+            assert_eq!(signs.chars().filter(|c| *c != '│').count(), BAR, "{all:?}");
+            for (part, sign) in all.parts().into_iter().zip(SIGNS) {
+                assert_eq!(signs.contains(sign), part > 0, "{all:?}: {signs}");
+            }
+            // A phone held upright shows about 36 characters of a line.
+            assert!(bar.lines().all(|line| line.chars().count() <= 36), "{bar}");
+        }
+        assert!(bars > 20_000, "{bars}");
+    }
+
+    /// TASKS item 477: the sentence on a real computer counts the built requirements that ask for
+    /// one, and not where their evidence ran, nor the ones in another state.
+    #[test]
+    fn the_built_ones_that_ask_for_a_machine_are_counted() {
+        let text = [
+            line("S8-01", "build", "eng/virt", "built", "virt"),
+            line("S8-02", "build", "both/hw", "built", "virt"),
+            line("S8-03", "build", "both/hw", "partial", "virt"),
+            line("S8-04", "build", "both/hw", "partial", "virt"),
+            line("S8-05", "build", "both/hw", "not-started", "-"),
+            line("S8-06", "build", "both/hw", "removed", "-"),
+        ]
+        .concat();
+        let file = (
+            "directive-03-toolchain.md".to_string(),
+            format!("{HEADER}{text}"),
+        );
+        let mut problems = Vec::new();
+        let rows = requirements::matrix_rows(&[file], &mut problems);
+        assert_eq!(problems, Vec::<String>::new());
+        // By where the evidence ran it would be 2, and of every state 4.
+        assert_eq!(built_for_hardware(&rows), 1);
+    }
+
+    #[test]
+    fn what_a_real_computer_has_still_to_show_is_said_in_words() {
+        assert_eq!(still_to_show(5, 0, 0), None);
+        assert_eq!(
+            still_to_show(5, 1, 0).as_deref(),
+            Some(
+                "Of those 5, 1 has to be shown on a real computer before it can count as done, and it may need more than that. No requirement has been shown on one yet."
+            )
+        );
+        assert_eq!(
+            still_to_show(1417, 1328, 1).as_deref(),
+            Some(
+                "Of those 1,417, 1,328 have to be shown on a real computer before they can count as done, and some may need more than that. 1 requirement has been shown on one so far."
+            )
+        );
+        let some = still_to_show(9, 2, 1000).expect("two that ask for one");
+        assert!(
+            some.ends_with(" 1,000 requirements have been shown on one so far."),
+            "{some}"
+        );
+    }
+
+    /// The problems of the small matrix's page with `history` in place of [`PAST`].
+    fn refused(history: &str) -> String {
+        beside(PLAN, history).expect_err(history).join("\n")
+    }
+
+    /// TASKS item 477: the page's last line of the history is today's own count, and a history that
+    /// is not what it has to be is refused, by its line.
+    #[test]
+    fn a_history_that_does_not_hold_is_refused() {
+        assert_eq!(history(PAST).expect("the history").len(), 2);
+        for (from, to, want) in [
+            // The four states are 8, and the line says 9.
+            (
+                "| 3 | 1 | 1 | 3 | 8 |",
+                "| 3 | 1 | 1 | 3 | 9 |",
+                "history.md:5: the four states add up to 8, and the line says 9",
+            ),
+            (
+                "| 2026-12-02 |",
+                "| 2026-10-31 |",
+                "history.md:6: 2026-10-31 comes after 2026-11-01, and the lines stand oldest first",
+            ),
+            (
+                "| One went back |",
+                "| |",
+                "history.md:6: the line does not say what happened",
+            ),
+            (
+                "| 1,003 |",
+                "| 1003 |",
+                "history.md:6: a count is not a number",
+            ),
+            (
+                "| 1,003 |",
+                "| many |",
+                "history.md:6: a count is not a number",
+            ),
+            (
+                "| 2026-12-02 |",
+                "| 2026-13-02 |",
+                "history.md:6: `2026-13-02` is not a day",
+            ),
+            (
+                "| 2026-12-02 |",
+                "| 2 December 2026 |",
+                "history.md:6: `2 December 2026` is not a day",
+            ),
+            (
+                " 89abcdef0123456789abcdef0123456789abcdef |",
+                " 89abcdef |",
+                "history.md:6: `89abcdef` is not a commit's full name",
+            ),
+            (
+                " 89abcdef0123456789abcdef0123456789abcdef |",
+                "",
+                "history.md:6: this line of the table does not have its 8 cells",
+            ),
+            (
+                "| Date | What happened |",
+                "| Day | What happened |",
+                "history.md holds 0 tables headed",
+            ),
+        ] {
+            assert_eq!(PAST.matches(from).count(), 1, "{from}");
+            let said = refused(&PAST.replace(from, to));
+            assert!(said.contains(want), "{want:?} is not in {said}");
+        }
+        let twice = refused(&format!("{PAST}\n{PAST}"));
+        assert!(
+            twice.contains("history.md holds 2 tables headed"),
+            "{twice}"
+        );
+        let (head, _) = PAST.split_once("| 2026-11-01 |").expect("the first line");
+        assert!(refused(head).contains("history.md: the table headed"));
+        // Two lines of one day are in order.
+        let same = PAST.replace("| 2026-12-02 |", "| 2026-11-01 |");
+        assert!(beside(PLAN, &same).is_ok());
+    }
+
+    /// The Founder session's decision on TASKS item 477: the page never shows fewer done than its
+    /// history's newest line without a line that says what happened. The small matrix has 2 done.
+    #[test]
+    fn a_fall_of_done_asks_for_a_line_in_the_history() {
+        let newest = "| 2 | 1 | 3 | 1,003 | 1,009 |";
+        assert_eq!(PAST.matches(newest).count(), 1);
+        let said = refused(&PAST.replace(newest, "| 3 | 1 | 3 | 1,003 | 1,010 |"));
+        assert_eq!(
+            said,
+            "docs/requirements/history.md: 2 requirements done in this tree, and 3 in its newest line, of 2 December 2026: add a line with today's counts that says what happened"
+        );
+        // As many done, or more, is no fall, whatever the other counts are. An older line's count is
+        // not asked: the first line of this history has 3.
+        for same_or_more in [newest, "| 1 | 1 | 3 | 1,003 | 1,008 |"] {
+            assert!(beside(PLAN, &PAST.replace(newest, same_or_more)).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_day_is_written_as_a_reader_writes_it() {
+        assert_eq!(day("2026-11-13").as_deref(), Some("13 November 2026"));
+        assert_eq!(day("2027-01-02").as_deref(), Some("2 January 2027"));
+        for other in [
+            "",
+            "2026-11",
+            "2026-00-01",
+            "2026-13-01",
+            "2026-01-00",
+            "2026-01-32",
+            "26-11-13",
+            "2026-1-13",
+            "2026-11-13 ",
+            "2026-11-13-1",
+            "+026-11-13",
+        ] {
+            assert_eq!(day(other), None, "{other:?}");
+        }
+    }
+
+    /// TASKS item 477: the newest published alpha and the one being built, by the plan's own table,
+    /// and a state that this page doesn't know is refused with its line.
+    #[test]
+    fn the_alphas_are_the_plans_own() {
+        // The last line first, so no replacement meets a state that one before it put in.
+        let states = |zero: &str, one: &str, two: &str| {
+            PLAN.replace("**Being built** |", &format!("{two} |"))
+                .replace(
+                    "**Reached** on 2 November 2026, and [published](https://github.com/a/b/releases/tag/v1) |",
+                    &format!("{one} |"),
+                )
+                .replace("**Reached** on 1 November 2026 |", &format!("{zero} |"))
+        };
+        let published = |tag: &str| {
+            format!(
+                "**Reached** on 2 November 2026, and [published](https://github.com/a/b/releases/tag/{tag})"
+            )
+        };
+        let said = |plan: &str| {
+            let page = beside(plan, PAST).expect("a page");
+            let (_, rest) = page
+                .split_once("\n## What you can try\n\n")
+                .expect("its part");
+            let (said, _) = rest.split_once(" [The alpha plan](").expect("its end");
+            said.to_string()
+        };
+        // Two published: the newer one is named, and nothing is being built.
+        assert_eq!(
+            said(&states(&published("v0"), &published("v1"), "Planned")),
+            "An alpha is an early version for testing. [Alpha 1](docs/ALPHA_PLAN.md#alpha-1-the-same) is [published](https://github.com/a/b/releases/tag/v1)."
+        );
+        // None published: an alpha that is only reached can't be had.
+        assert_eq!(
+            said(&states(
+                "**Reached** on 1 November 2026",
+                "**Being built**",
+                "Planned"
+            )),
+            "An alpha is an early version for testing. None is published yet. [Alpha 1](docs/ALPHA_PLAN.md#alpha-1-the-same) is being built."
+        );
+        for unknown in [
+            "Nearly there",
+            "Being built",
+            "Plan",
+            "**Reached**",
+            "**Reached** on 3 December 2026, and published",
+            "**Reached** on 3 December 2026, and [published](https://example.org/releases/tag/v2)",
+            "**Reached** on 3 December 2026, and [published](https://github.com/a/b)",
+        ] {
+            let plan = states("Planned", "Planned", unknown);
+            let problems = beside(&plan, PAST).expect_err(unknown).join("\n");
+            assert!(
+                problems.starts_with(&format!(
+                    "docs/ALPHA_PLAN.md:9: the state `{unknown}` is none that PROGRESS.md knows"
+                )),
+                "{problems}"
+            );
+        }
+        for (from, to, want) in [
+            (
+                "[**2**](#alpha-2-you-type)",
+                "2",
+                "docs/ALPHA_PLAN.md:9: the first cell is not an alpha's number in bold",
+            ),
+            (
+                "| Alpha | What you can do",
+                "| Name | What you can do",
+                "docs/ALPHA_PLAN.md holds 0 tables headed",
+            ),
+        ] {
+            let problems = beside(&PLAN.replace(from, to), PAST).expect_err(want);
+            assert!(problems.join("\n").contains(want), "{problems:?}");
+        }
+        // This tree's plan is read, and has more alphas than the two that the page names.
+        let plan = fs::read_to_string(repo_root().join(ALPHAS)).expect("the plan of the alphas");
+        assert!(alphas(&plan).expect("this tree's alphas").len() > 2);
+    }
+
+    /// TASKS item 477: the table of specifications is inside its own block, closed until a reader
+    /// opens it, and it is still there whole.
+    #[test]
+    fn the_specifications_are_folded_and_all_there() {
+        let page = generate().expect("the page of this tree").page;
+        let (_, rest) = page
+            .split_once("\n## By specification\n")
+            .expect("its part");
+        let (part, _) = rest.split_once("\n## Details\n").expect("the next part");
+        let (open, folded) = part
+            .split_once("\n<details>\n<summary>All ")
+            .expect("a block");
+        assert!(
+            !open.contains('|'),
+            "a table stands before the block: {open}"
+        );
+        let (table, after) = folded
+            .split_once("\n</details>\n")
+            .expect("the block's end");
+        assert_eq!(after.trim(), "");
+        let lines = table
+            .lines()
+            .filter(|l| percentages(l).is_some() || l.ends_with("| - |"));
+        let blocks = page.matches("<summary>SP-").count();
+        assert_eq!(lines.count(), blocks);
+        assert!(blocks > 0);
     }
 
     #[test]

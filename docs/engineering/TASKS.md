@@ -5159,6 +5159,11 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Its lines in the record, and what is lent to it and taken back,** are the kernel's part (ADR-0021 Amendment 2). So is a result of its own beside the checks': today a program that runs after them changes nothing of the boot's result, and one that failed would show nowhere.
     - **For the tests it has a twin,** a file that shows each key as it arrives and is given to nobody. Without it, a key that never arrived looks like a key that rightly did nothing (TASKS item 425).
     - **The package's own job starts for the text engine too, from then on:** once a program in the package links `intuence-typography`, its folder and that of `text-tables` go into both lists of paths in `.github/workflows/package.yml`.
+    - **The package's notices grow with it** (ADR-0024; the HCI Architect session asked for it here on 2026-12-31). No package holds a program that links `intuence-typography` before all four are true:
+      - `THIRD-PARTY.txt` has Unicode's notice for the three tables of `ui/typography`, as an entry of its own. The one for the tables in Rust's own library doesn't cover them. TASKS item 441 names this as well.
+      - If the font is in the program, the font's copyright notice and the SIL Open Font License 1.1 are there too.
+      - A host test holds both texts to the files that they come from. It fails for a package that has such a program and lacks one of them.
+      - The file's opening names every program in the package, and not the loader and the kernel alone. Since TASKS item 275 a program in it holds parts of Rust's own library too.
     - **Two of its tests are planted stops of the kernel,** made once the program's own starting place sets the mark (ADR-0021 Amendment 2, P6 and its note of 2026-12-27). In one stop, RAX, RBX, RCX and RDX all hold letters. In the other, all four hold addresses of the kernel's image. Neither report shows any of them. Alpha 2's file isn't built without both.
     - If its program lies ready while any check is still to run, the test that item 246's entry names comes with it.
     - **Done when** ADR-0024's tests X12 and X12 (a) to (c) pass with their planted faults, and QA's tests of the typing pass on the package.

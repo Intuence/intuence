@@ -1,0 +1,47 @@
+# TASKS item 444, a try of the start file's last question on Windows, on a control branch only, never merged. It asks which
+# keys the question under the result takes, for three forms of it: `developer-tools/pseudo-console/tests/last_question.rs`.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no secret, builds no package,
+# starts no QEMU, and uploads and keeps nothing: the job's log is the record.
+name: TASKS 444, a try of the start file's last question (never merge)
+
+on:
+  push:
+    branches: [ci-control/t444-last-question]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-444-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  question:
+    name: The start file's last question, on Windows
+    # The image of package.yml's Windows job.
+    runs-on: windows-2025
+    # Seventeen cases of at most a minute each, after one small build.
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the files out as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      # package.yml's own step. If a typed key reaches no program at all, nothing after it says anything.
+      - name: A typed Ctrl+C reaches a program in the pseudo console
+        run: cargo test --locked --package pseudo-console --test ctrl_c -- --nocapture
+      - name: The last question, in its seventeen cases
+        timeout-minutes: 20
+        run: cargo test --locked --package pseudo-console --test last_question -- --nocapture
+      - name: The job left the checkout as committed
+        if: ${{ !cancelled() }}
+        run: bash .github/ci/checkout-unchanged.sh

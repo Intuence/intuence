@@ -169,13 +169,17 @@ fn zeros() -> bool {
     black_box(&EMPTY).iter().all(|n| n.load(Relaxed) == 0)
 }
 
-/// Changes every variable, so it comes after the two before it.
+/// Changes every variable, so it comes after the two before it. The range has a number for each of them and
+/// none more: one without an end could overflow, which is a panic, and this program may hold none.
 fn writable() -> bool {
-    let all = || black_box(&FILLED).iter().chain(black_box(&EMPTY));
-    for (n, i) in all().zip(1u64..) {
+    let all = || {
+        let variables = black_box(&FILLED).iter().chain(black_box(&EMPTY));
+        variables.zip(1..=2 * NUMBERS as u64)
+    };
+    for (n, i) in all() {
         n.store(!i, Relaxed);
     }
-    all().zip(1u64..).all(|(n, i)| n.load(Relaxed) == !i)
+    all().all(|(n, i)| n.load(Relaxed) == !i)
 }
 
 /// Uses the stack down to where its image says that it still is. If it isn't, this ends the program by a
@@ -186,7 +190,8 @@ fn stack() -> bool {
         *byte = 0xA5;
     }
     let touched = black_box(&deep).iter().filter(|byte| **byte == 0xA5);
-    touched.fold(0u64, |count, _| count + 1) == (DEEP / 4096) as u64
+    // It can't wrap: `deep` has far fewer bytes than that.
+    touched.fold(0u64, |count, _| count.wrapping_add(1)) == (DEEP / 4096) as u64
 }
 
 /// Runs the whole chain. The compiler knows neither what goes in nor what comes out, so it leaves every step

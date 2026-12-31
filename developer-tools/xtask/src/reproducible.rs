@@ -318,6 +318,7 @@ pub(crate) fn gate() -> Result {
         }
         for (first, second) in first.iter().zip(&second) {
             check_pair(first, second, &kept, &host_paths)?;
+            check_developer_text(image, first)?;
             check_linker_line(first, &linker_text)?;
             // ADR-0002 Amendment 7 (TASKS item 133's ruling Q4): no loader a normal build makes
             // asks for one of B3's old OS-defined types, read from the first build's kept copy.
@@ -560,6 +561,121 @@ fn keep(kept: &Path, build: &str, built: &[Built]) -> Result {
     Ok(())
 }
 
+/// A build of the kernel or of the loader with code that no ordinary image may hold, by a flag or by a Cargo feature.
+pub(crate) struct SpecialBuild {
+    /// What its lines say, and no other image may hold (F2). The build itself fails unless its image holds this, and for
+    /// [`DEVELOPER_LOADER`] this gate does. So a search that finds nothing means something.
+    pub(crate) text: &'static [u8],
+    /// Whose code it is, in a sentence.
+    whose: &'static str,
+    /// The TASKS item that a refusal names.
+    pub(crate) item: u32,
+}
+
+/// Every one that a flag makes (TASKS item 112, F2). This gate looks for them in the images of a normal build, and
+/// `package` in the files that a tester gets (TASKS item 479). The flags stand in `toolchain`, and its list of them is held
+/// to this one. The panic boot is TASKS item 242's as well.
+pub(crate) const SPECIAL_BUILDS: [SpecialBuild; 9] = [
+    SpecialBuild {
+        text: crate::bench::MARKER,
+        whose: "a bench build's code",
+        item: 112,
+    },
+    SpecialBuild {
+        text: crate::stack_depth::MARKER,
+        whose: "a stack measurement's code",
+        item: 127,
+    },
+    SpecialBuild {
+        text: crate::stack_overflow::MARKER,
+        whose: "the stack-overflow boot's code",
+        item: 163,
+    },
+    SpecialBuild {
+        text: crate::panic_boot::MARKER,
+        whose: "the panic boot's code",
+        item: 239,
+    },
+    SpecialBuild {
+        text: crate::late_ap::MARKER,
+        whose: "the late processors' code",
+        item: 250,
+    },
+    SpecialBuild {
+        text: crate::silent_cpu::MARKER,
+        whose: "the silent processor's code",
+        item: 421,
+    },
+    SpecialBuild {
+        text: crate::alpha::MARKER,
+        whose: "the alpha's code",
+        item: 240,
+    },
+    SpecialBuild {
+        text: crate::typed_keys::MARKER,
+        whose: "the keyboard's typed boot's code",
+        item: 289,
+    },
+    SpecialBuild {
+        text: crate::real_computer::MARKER,
+        whose: "the code of the loader for a real computer",
+        item: 384,
+    },
+];
+
+impl std::fmt::Display for SpecialBuild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = String::from_utf8_lossy(self.text);
+        write!(f, "holds the text \"{text}\": {}", self.whose)
+    }
+}
+
+/// The first of [`SPECIAL_BUILDS`] whose text `bytes` hold, leaving out the one with the text `own`: the package's kernel
+/// is a special build itself.
+pub(crate) fn special_build_in(bytes: &[u8], own: Option<&[u8]>) -> Option<&'static SpecialBuild> {
+    SPECIAL_BUILDS
+        .iter()
+        .find(|build| Some(build.text) != own && crate::bench::holds(bytes, build.text))
+}
+
+/// The loader in developer mode, which starts a kernel that nobody signed (ADR-0002 B8). A Cargo feature makes it, and not a
+/// flag, and it is one of the loaders that this gate builds. So it is no row of [`SPECIAL_BUILDS`]. The gate shows that this
+/// text is in that loader and in no other image ([`check_developer_text`]), and `package` refuses it (TASKS item 479).
+pub(crate) const DEVELOPER_LOADER: SpecialBuild = SpecialBuild {
+    text: b"unsigned kernel images are accepted",
+    whose: "the code of the loader that starts unsigned kernels",
+    item: 479,
+};
+
+/// As [`special_build_in`], for what a tester gets: the loader in developer mode is refused there as well.
+pub(crate) fn not_for_testers_in(
+    bytes: &[u8],
+    own: Option<&[u8]>,
+) -> Option<&'static SpecialBuild> {
+    special_build_in(bytes, own)
+        .or_else(|| crate::bench::holds(bytes, DEVELOPER_LOADER.text).then_some(&DEVELOPER_LOADER))
+}
+
+/// Fails unless `built`, a file of `image`, holds the text of [`DEVELOPER_LOADER`] exactly if it is that loader's.
+fn check_developer_text(image: Image, built: &Built) -> Result {
+    let its_own = image == Image::Loader(Some(Loader::Developer));
+    match (
+        its_own,
+        crate::bench::holds(&built.bytes, DEVELOPER_LOADER.text),
+    ) {
+        (true, true) | (false, false) => Ok(()),
+        (true, false) => Err(format!(
+            "{} doesn't hold the text \"{}\": `package` could not see that such a loader had reached a tester (TASKS item 479)",
+            built.name,
+            String::from_utf8_lossy(DEVELOPER_LOADER.text)
+        )),
+        (false, true) => Err(format!(
+            "{} {DEVELOPER_LOADER} reached another image (TASKS item 479)",
+            built.name
+        )),
+    }
+}
+
 /// Fails if the two builds of one file differ, or if it holds a path of this machine; else
 /// prints its size and SHA-256.
 fn check_pair(
@@ -583,76 +699,11 @@ fn check_pair(
             copies.join("\n"),
         ));
     }
-    // TASKS item 112, F2: no image a normal build makes holds a bench build's code, whose lines
-    // all say "bench build" (`bench::build` requires the text in both bench images).
-    if crate::bench::holds(&first.bytes, crate::bench::MARKER) {
+    // TASKS item 112, F2: no image a normal build makes holds a special build's code.
+    if let Some(build) = special_build_in(&first.bytes, None) {
         return Err(format!(
-            "{} holds the text \"bench build\": a bench build's code reached an image a normal build makes (TASKS item 112, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 127: nor a stack measurement's, whose lines all say "stack measure"
-    // (`stack_depth::build_loader` requires the text in both measurement loaders).
-    if crate::bench::holds(&first.bytes, crate::stack_depth::MARKER) {
-        return Err(format!(
-            "{} holds the text \"stack measure\": a stack measurement's code reached an image a normal build makes (TASKS item 127, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 163: nor the stack-overflow boot's, whose lines all say "stack overflow boot"
-    // (`stack_overflow::build` requires the text in its image).
-    if crate::bench::holds(&first.bytes, crate::stack_overflow::MARKER) {
-        return Err(format!(
-            "{} holds the text \"stack overflow boot\": the stack-overflow boot's code reached an image a normal build makes (TASKS item 163, F2)",
-            first.name
-        ));
-    }
-    // TASKS items 239 and 242: nor the panic boot's, whose lines all say "panic boot"
-    // (`panic_boot::build` requires the text in its image).
-    if crate::bench::holds(&first.bytes, crate::panic_boot::MARKER) {
-        return Err(format!(
-            "{} holds the text \"panic boot\": the panic boot's code reached an image a normal build makes (TASKS item 239, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 250: nor the late processors' boot's, whose lines all say "late processor boot"
-    // (`late_ap::build` requires the text in its image).
-    if crate::bench::holds(&first.bytes, crate::late_ap::MARKER) {
-        return Err(format!(
-            "{} holds the text \"late processor boot\": the late processors' code reached an image a normal build makes (TASKS item 250, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 421: nor the silent processor's boot's, whose lines all say "silent processor boot"
-    // (`silent_cpu::build` requires the text in its image).
-    if crate::bench::holds(&first.bytes, crate::silent_cpu::MARKER) {
-        return Err(format!(
-            "{} holds the text \"silent processor boot\": the silent processor's code reached an image a normal build makes (TASKS item 421, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 240: nor the alpha's, whose lines all say "alpha: the picture" (`alpha::build`
-    // requires the text in its image).
-    if crate::bench::holds(&first.bytes, crate::alpha::MARKER) {
-        return Err(format!(
-            "{} holds the text \"alpha: the picture\": the alpha's code reached an image a normal build makes (TASKS item 240, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 289, K3: nor the keyboard's typed boot's, whose lines all say "typed keys boot"
-    // (`typed_keys::build` requires the text in its image).
-    if crate::bench::holds(&first.bytes, crate::typed_keys::MARKER) {
-        return Err(format!(
-            "{} holds the text \"typed keys boot\": the keyboard's typed boot's code reached an image a normal build makes (TASKS item 289, F2)",
-            first.name
-        ));
-    }
-    // TASKS item 384: nor the loader for a real computer's, whose second key line no other image holds
-    // (`real_computer::build_loader` requires the text in its loader).
-    if crate::bench::holds(&first.bytes, crate::real_computer::MARKER) {
-        return Err(format!(
-            "{} holds the text \"Press Enter, or wait 5 minutes.\": the code of the loader for a real computer reached an image a normal build makes (TASKS item 384, F2)",
-            first.name
+            "{} {build} reached an image a normal build makes (TASKS item {}, F2)",
+            first.name, build.item
         ));
     }
     if let Some((path, at)) = toolchain::host_path_in(&first.bytes, host_paths) {
@@ -1025,6 +1076,82 @@ mod tests {
         assert_eq!(text_at(&image, 1000), "");
         let long = vec![b'a'; 3 * REPORTED_TEXT];
         assert_eq!(text_at(&long, 5).len(), REPORTED_TEXT);
+    }
+
+    /// An image for each special build, with its text between other bytes: each is found and named by its own words. The
+    /// build that is left out isn't found, and hides none of the others.
+    #[test]
+    fn each_special_build_is_known_by_its_text() {
+        let image = |texts: &[&[u8]]| [b"\x7FELF", texts.concat().as_slice(), b"\0"].concat();
+        assert!(special_build_in(&image(&[b"an ordinary image"]), None).is_none());
+        for build in &SPECIAL_BUILDS {
+            let text = str::from_utf8(build.text).expect("a text");
+            let found = special_build_in(&image(&[build.text]), None).expect(text);
+            let words = format!("holds the text \"{text}\": {}", build.whose);
+            assert_eq!(found.to_string(), words);
+            assert_eq!(found.item, build.item, "{text}");
+            assert!(special_build_in(&image(&[build.text]), Some(build.text)).is_none());
+            for other in SPECIAL_BUILDS.iter().filter(|one| one.text != build.text) {
+                let both = image(&[build.text, b" ", other.text]);
+                let found = special_build_in(&both, Some(build.text)).expect(text);
+                assert_eq!(found.text, other.text, "beside {text}");
+            }
+        }
+    }
+
+    /// What the loader's and the kernel's Cargo features are for. A feature gives an image other code, as a flag does, and no
+    /// flag's test sees it. So whoever adds one finds out here that it needs a text of its own, which `package` refuses, or a
+    /// reason why it needs none (TASKS item 479).
+    ///
+    /// `developer-mode` has [`DEVELOPER_LOADER`]. `test-trust-store` needs none: every package has it as long as the test
+    /// keys sign its kernel, and the loader says so in a line.
+    #[test]
+    fn each_feature_of_the_loader_and_the_kernel_is_known_here() {
+        for (manifest, known) in [
+            (
+                "boot/uefi/Cargo.toml",
+                &["test-trust-store", "developer-mode"][..],
+            ),
+            ("framekernel/Cargo.toml", &[]),
+            ("framekernel/frame/Cargo.toml", &[]),
+        ] {
+            let text = fs::read_to_string(crate::repo_root().join(manifest)).expect(manifest);
+            assert!(text.contains("\n[package]\n") || text.starts_with("[package]\n"));
+            let features: Vec<&str> = text
+                .lines()
+                .skip_while(|line| *line != "[features]")
+                .skip(1)
+                .take_while(|line| !line.starts_with('['))
+                .filter(|line| !line.starts_with('#'))
+                .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
+                .collect();
+            assert_eq!(features, known, "{manifest}");
+        }
+    }
+
+    /// The loader in developer mode is refused in what a tester gets, beside every special build. In the gate it has to hold
+    /// its text, and no other image may. The gate builds it once, or it would show nothing of that.
+    #[test]
+    fn the_loader_that_starts_unsigned_kernels_is_known_by_its_text() {
+        let its = [b"MZ ", DEVELOPER_LOADER.text, b"\0"].concat();
+        assert!(special_build_in(&its, None).is_none());
+        let found = not_for_testers_in(&its, None).expect("its text");
+        assert_eq!(found.item, 479);
+        assert!(not_for_testers_in(b"MZ a loader", None).is_none());
+        for build in &SPECIAL_BUILDS {
+            let found = not_for_testers_in(build.text, None).expect("a special build's text");
+            assert_eq!(found.text, build.text);
+            assert!(not_for_testers_in(build.text, Some(build.text)).is_none());
+        }
+        let mut its_own = 0;
+        for &image in IMAGES {
+            let own = image == Image::Loader(Some(Loader::Developer));
+            its_own += usize::from(own);
+            let with = check_developer_text(image, &built("an image", &its, false));
+            let without = check_developer_text(image, &built("an image", b"MZ a loader", false));
+            assert_eq!((with.is_ok(), without.is_ok()), (own, !own), "{image:?}");
+        }
+        assert_eq!(its_own, 1, "the gate builds that loader once");
     }
 
     #[test]
@@ -1494,6 +1621,12 @@ mod tests {
         );
         assert!(error.contains("at offset 0x28"), "{error}");
         assert!(error.contains("core/src/slice/index.rs`"), "{error}");
+        // Both builds agree, and hold a special build's text.
+        let special = built("the kernel ELF", b"\x7FELF panic boot\0", true);
+        assert_eq!(
+            check_pair(&special, &special, &work, &paths),
+            Err("the kernel ELF holds the text \"panic boot\": the panic boot's code reached an image a normal build makes (TASKS item 239, F2)".into())
+        );
         fs::remove_dir_all(&work).expect("the scratch directory goes");
     }
 

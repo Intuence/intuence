@@ -648,7 +648,10 @@ mod check_targets;
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+    use crate::reproducible::SPECIAL_BUILDS;
 
     #[test]
     fn only_the_bench_and_measurement_builds_give_a_cfg() {
@@ -1264,6 +1267,41 @@ mod tests {
             // Of a ring-3 build. It is here because it stands in this file like the others.
             ("userspace_config", userspace_config(), "", ""),
         ];
+        // What an image with each flag holds, and no other may. Whoever adds a flag finds out here that it needs a text of
+        // its own in `reproducible::SPECIAL_BUILDS`: without one, nothing would tell that such an image had reached a
+        // tester (F2; TASKS item 479).
+        let texts = [
+            ("intuence_alpha", crate::alpha::MARKER),
+            ("intuence_bench", crate::bench::MARKER),
+            ("intuence_bench_bisect", crate::bench::MARKER),
+            ("intuence_bench_kernel", crate::bench::MARKER),
+            ("intuence_bench_minimal", crate::bench::MARKER),
+            ("intuence_late_ap", crate::late_ap::MARKER),
+            ("intuence_panic_boot", crate::panic_boot::MARKER),
+            ("intuence_real_computer", crate::real_computer::MARKER),
+            ("intuence_silent_cpu", crate::silent_cpu::MARKER),
+            ("intuence_stack_measure", crate::stack_depth::MARKER),
+            ("intuence_stack_overflow", crate::stack_overflow::MARKER),
+            ("intuence_typed_keys", crate::typed_keys::MARKER),
+        ];
+        let flags: BTreeSet<&str> = builds
+            .iter()
+            .flat_map(|(.., loader, kernel)| [*loader, *kernel])
+            .flat_map(str::split_whitespace)
+            .collect();
+        let with_a_text: BTreeSet<&str> = texts.iter().map(|&(flag, _)| flag).collect();
+        assert_eq!(flags, with_a_text, "each flag has its text here");
+        let theirs: BTreeSet<&[u8]> = texts.iter().map(|&(_, text)| text).collect();
+        let asked: BTreeSet<&[u8]> = SPECIAL_BUILDS.iter().map(|build| build.text).collect();
+        assert_eq!(theirs, asked, "each text is one that the gate looks for");
+        // The bench build's modes share its text, since each of their images has a line with it. No other flag may take the
+        // text of one that is there already: a refusal would name the wrong build.
+        let of_a_mode = |flag: &&&str| flag.starts_with("intuence_bench_");
+        assert_eq!(
+            theirs.len(),
+            flags.len() - flags.iter().filter(of_a_mode).count(),
+            "each flag but a bench mode's has a text of its own"
+        );
         let named: Vec<&str> = builds.iter().map(|&(name, ..)| name).collect();
         for (name, config, loader, kernel) in builds {
             let config = config.expect("the pinned toolchain is installed");

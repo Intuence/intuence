@@ -420,19 +420,45 @@ def web_path(path):
     return "/".join("dot-" + part[1:] if part.startswith(".") else part for part in path.split("/"))
 
 
-def file_url(path):
-    return BASE_URL + "files/" + quote(web_path(path), safe="/") + ".html"
+# Where something of the site is, is its path below the site's root, such as "files/README.md.html". The home
+# page's is "", so from there each path is its own way.
+def file_at(path):
+    return "files/" + quote(web_path(path), safe="/") + ".html"
 
 
-def tree_url(path):
-    return BASE_URL + "tree/" + quote(web_path(path), safe="/") + "/"
+def tree_at(path):
+    return "tree/" + quote(web_path(path), safe="/") + "/"
 
 
-def page(title, description, url, body, revision, verification="", noindex=False, home=False, kind="doc"):
-    """One whole page. It loads its stylesheet and its images from the site alone, and holds no script
-    and no inline style: the policy in its first meta element refuses anything else."""
+def link(at, to):
+    """The way from the page at `at` to `to`. It names no host and no place on it, so the site holds together at
+    any address (TASKS item 344)."""
+    return "../" * at.count("/") + to or "./"
+
+
+def page(title, description, at, body, revision, verification="", noindex=False, home=False, kind="doc"):
+    """One whole page, at `at`. It loads its stylesheet and its images from the site alone, and holds no script
+    and no inline style: the policy in its first meta element refuses anything else.
+
+    The kind "lost" is the page for a wrong address. It is served at any depth, where no way from page to page
+    holds. So it asks for its stylesheet and its icon twice, from its host's root: at the root itself, and at the
+    site's place on that host today. One of the two is there, and the other does no harm. Today's place stands
+    last, since of two icons that fit alike a browser takes the last. Its links are full addresses. All of this
+    is so until the site is at a domain of its own (TASKS item 344)."""
     esc = html.escape
     doc = GITHUB + "/blob/main/"
+    url = BASE_URL + at
+    lost = kind == "lost"
+
+    def to(path):
+        return BASE_URL + path if lost else link(at, path)
+
+    def loads(name):
+        return ["/" + name, urlsplit(BASE_URL).path + name] if lost else [link(at, name)]
+
+    top, files, architecture, sitemap = to(""), to("#files"), to("#architecture"), to("sitemap.xml")
+    icons = "".join(f'<link rel="icon" type="image/png" href="{way}">' for way in loads("intuence-icon.png"))
+    sheets = "".join(f'<link rel="stylesheet" href="{way}">' for way in loads(STYLE_NAME))
     tag = f'<meta name="google-site-verification" content="{esc(verification, quote=True)}">' if verification else ""
     robots = '<meta name="robots" content="noindex">' if noindex else ""
     card = f'''<meta property="og:type" content="website"><meta property="og:site_name" content="Intuence Operating System">
@@ -447,11 +473,11 @@ def page(title, description, url, body, revision, verification="", noindex=False
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{CSP}">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">{theme}
 <title>{esc(named)}</title><meta name="description" content="{esc(description, quote=True)}">
-<link rel="canonical" href="{esc(url, quote=True)}"><link rel="sitemap" type="application/xml" href="{BASE_URL}sitemap.xml">
-<link rel="icon" type="image/png" href="{BASE_URL}intuence-icon.png"><link rel="stylesheet" href="{BASE_URL}{STYLE_NAME}">
+<link rel="canonical" href="{esc(url, quote=True)}"><link rel="sitemap" type="application/xml" href="{sitemap}">
+{icons}{sheets}
 {card}{tag}{robots}</head><body><a class="skip" href="#main">Skip to content</a>
-<header class="top"><nav class="wrap" aria-label="Main navigation"><a class="brand" href="{BASE_URL}">{MARK}<span>Intuence Operating System</span></a>
-<a class="plain" href="{BASE_URL}#architecture">Architecture</a><a class="plain" href="{BASE_URL}#files">Files</a>
+<header class="top"><nav class="wrap" aria-label="Main navigation"><a class="brand" href="{top}">{MARK}<span>Intuence Operating System</span></a>
+<a class="plain" href="{architecture}">Architecture</a><a class="plain" href="{files}">Files</a>
 <a class="plain" href="{doc}PROGRESS.md">Progress</a>
 <a class="plain" href="{GITHUB}">GitHub</a><a class="btn" href="{SPONSORS}">Sponsor</a></nav></header>
 <main id="main" class="{"home" if home else "wrap " + kind}">{body}</main>
@@ -460,20 +486,22 @@ documents keep their own licences: MIT or Apache 2.0 for the project's own.</p><
 <nav aria-label="Project"><h2>Project</h2><ul><li><a href="{GITHUB}">Source on GitHub</a></li>
 <li><a href="{doc}PROGRESS.md">Progress</a></li><li><a href="{doc}docs/ROADMAP.md">Roadmap</a></li>
 <li><a href="{doc}docs/ARCHITECTURE.md">Architecture</a></li>
-<li><a href="{BASE_URL}#files">Files</a></li></ul></nav>
+<li><a href="{files}">Files</a></li></ul></nav>
 <nav aria-label="Take part"><h2>Take part</h2><ul><li><a href="{GITHUB}/discussions">Discussions</a></li>
 <li><a href="{doc}CONTRIBUTING.md">Contributing</a></li><li><a href="{doc}SECURITY.md">Security reports</a></li>
 <li><a href="{SPONSORS}">Sponsor</a></li></ul></nav>
 <div><h2>This build</h2><p>Built from the main branch at <a href="{GITHUB}/commit/{revision}">{revision[:12]}</a>.</p>
-<p><a href="{BASE_URL}sitemap.xml">Sitemap</a></p></div></div></footer></body></html>\n'''
+<p><a href="{sitemap}">Sitemap</a></p></div></div></footer></body></html>\n'''
 
 
 def crumbs(path, folder=False):
     """The way down to a file or a folder: the index, each folder above it, and its own name."""
     esc = html.escape
+    at = tree_at(path) if folder else file_at(path)
+    index = link(at, "#files")
     parts = path.split("/")
-    trail = [f'<li><a href="{BASE_URL}#files">All files</a></li>']
-    trail += [f'<li><a href="{esc(tree_url("/".join(parts[:depth])))}">{esc(parts[depth - 1])}</a></li>'
+    trail = [f'<li><a href="{index}">All files</a></li>']
+    trail += [f'<li><a href="{esc(link(at, tree_at("/".join(parts[:depth]))))}">{esc(parts[depth - 1])}</a></li>'
               for depth in range(1, len(parts))]
     trail.append(f'<li aria-current="page">{esc(parts[-1])}{"/" if folder else ""}</li>')
     return '<nav aria-label="Breadcrumb"><ol class="crumbs">' + "".join(trail) + "</ol></nav>"
@@ -511,7 +539,7 @@ def home_page(figures, count, files):
 <svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">{bar}</svg>
 <dl class="stats">{stats}</dl><a href="{doc}PROGRESS.md">Read the progress page</a></div>'''
     return f'''<section class="hero"><div class="wrap">
-<img src="{BASE_URL}intuence-wordmark.png" width="2000" height="500" alt="Intuence">
+<img src="intuence-wordmark.png" width="2000" height="500" alt="Intuence">
 <div class="hero-grid"><div><p class="pill">In early development: Alpha 1 is out for testing</p>
 <h1>An original operating system for desktops and servers</h1>
 <p class="lede">Intuence Operating System has its own boot loader, its own kernel and its own drivers. It is written in Rust, in the open.</p>
@@ -562,9 +590,9 @@ begun.</p></div>
 <section id="architecture" class="alt"><div class="wrap"><div class="split"><div><p class="eyebrow">Architecture</p><h2>How it fits together</h2></div>
 <div><p class="lead">Its layers, from the hardware to the programs, and how it starts up. A dashed part is planned and not built yet.
 The <a href="{doc}docs/ARCHITECTURE.md">architecture page</a> says where each part is decided and built.</p></div></div>
-<div class="diagrams"><figure><img src="{BASE_URL}architecture-layers.svg" width="1040" height="1100" loading="lazy"
+<div class="diagrams"><figure><img src="architecture-layers.svg" width="1040" height="1100" loading="lazy"
 alt="The layers of Intuence Operating System, top to bottom. Planned and dashed: Intuence Desktop and Intuence Server, the native GUI, desktop shell, compositor and applications, for milestone M8. User mode, ring 3, one address space per process: programs, with no ambient authority; system services and third-party drivers, both planned; each reaching the native SDK, and through it system.core, the system libraries&#x27; C interface. A thick arrow, system calls, crosses the user-kernel trust boundary into the Framekernel in ring 0, where safe Rust components reach the privileged framework frame/, outlined in orange, the kernel&#x27;s only unsafe Rust, through typed, safe interfaces. From frame/, arrows go to ACPI&#x27;s tables, to the devices&#x27; registers and to the IOMMU, which checks the devices&#x27; DMA. At the bottom, the UEFI firmware starts the boot loader, which checks both signatures, Ed25519 and ML-DSA, and then enters the kernel."></figure>
-<figure><img src="{BASE_URL}architecture-startup.svg" width="1000" height="730" loading="lazy"
+<figure><img src="architecture-startup.svg" width="1000" height="730" loading="lazy"
 alt="How Intuence Operating System starts up, in six steps. 1, the firmware starts the boot loader. 2, the loader checks the kernel image&#x27;s signatures, loads it, and leaves the firmware&#x27;s boot services. 3, the kernel sets up its memory, interrupts and clock. 4, it reads ACPI&#x27;s tables and starts the other processors. 5, it starts its first programs in user mode. 6, every boot ends with a verdict on the kernel&#x27;s own checks, which run from step 3 on."></figure></div></div></section>
 
 <section id="made"><div class="wrap"><div class="grid"><div class="card"><h2>What it is being built for</h2>
@@ -641,7 +669,7 @@ def build(root, output):
     for path, text in texts.items():
         p = PurePosixPath(path)
         directories.update(str(parent) for parent in p.parents if str(parent) != ".")
-        url = file_url(path)
+        at = file_at(path)
         source = f"{GITHUB}/blob/{revision}/{quote(path, safe='/')}"
         measured = "" if text is None else (
             f"<span>{lines(text)}</span><span>{size(len(text.encode('utf-8')))}</span>")
@@ -655,24 +683,25 @@ def build(root, output):
             body += '<pre>' + esc(text) + '</pre>'
         target = output / "files" / (web_path(path) + ".html")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(page(path, f"Read {path}, a public source or documentation file of Intuence Operating System.", url, body, revision), encoding="utf-8")
-        urls.append(url)
+        target.write_text(page(path, f"Read {path}, a public source or documentation file of Intuence Operating System.", at, body, revision), encoding="utf-8")
+        urls.append(BASE_URL + at)
 
     def listing(folder):
+        at = tree_at(folder) if folder else ""
         direct_dirs = sorted(d for d in directories if str(PurePosixPath(d).parent) == (folder or "."))
         direct_files = sorted(p for p in texts if str(PurePosixPath(p).parent) == (folder or "."))
-        links = [f'<li class="dir"><a href="{esc(tree_url(d))}">{esc(PurePosixPath(d).name)}/</a></li>' for d in direct_dirs]
-        links += [f'<li class="file"><a href="{esc(file_url(p))}">{esc(PurePosixPath(p).name)}</a></li>' for p in direct_files]
+        links = [f'<li class="dir"><a href="{esc(link(at, tree_at(d)))}">{esc(PurePosixPath(d).name)}/</a></li>' for d in direct_dirs]
+        links += [f'<li class="file"><a href="{esc(link(at, file_at(p)))}">{esc(PurePosixPath(p).name)}</a></li>' for p in direct_files]
         return '<ul class="list">' + "\n".join(links) + "</ul>"
 
     for folder in sorted(directories):
         target = output / "tree" / web_path(folder) / "index.html"
         target.parent.mkdir(parents=True, exist_ok=True)
         body = crumbs(folder, folder=True) + f'<h1>{esc(PurePosixPath(folder).name)}/</h1>' + listing(folder)
-        target.write_text(page(folder + "/", f"Browse the public files in {folder} of Intuence Operating System.", tree_url(folder), body, revision), encoding="utf-8")
-        urls.append(tree_url(folder))
+        target.write_text(page(folder + "/", f"Browse the public files in {folder} of Intuence Operating System.", tree_at(folder), body, revision), encoding="utf-8")
+        urls.append(BASE_URL + tree_at(folder))
     home = home_page(progress(texts.get("PROGRESS.md")), len(texts), listing(""))
-    home = page("Intuence Operating System: original, open and written in Rust", "Intuence Operating System is an original operating system for desktops and servers, with its own boot loader, kernel and drivers, written in Rust. It is in early development.", BASE_URL, home, revision, verification, home=True)
+    home = page("Intuence Operating System: original, open and written in Rust", "Intuence Operating System is an original operating system for desktops and servers, with its own boot loader, kernel and drivers, written in Rust. It is in early development.", "", home, revision, verification, home=True)
     (output / "index.html").write_text(home, encoding="utf-8")
     weight = len(home.encode("utf-8")) + len(STYLE.encode("utf-8")) + sum(len(raw) for raw in images.values())
     print(f"Home page: {weight:,} bytes with its stylesheet and images, of a budget of {HOME_BUDGET:,}.")
@@ -681,7 +710,7 @@ def build(root, output):
     for name, raw in images.items():
         (output / name).write_bytes(raw)
     (output / STYLE_NAME).write_text(STYLE, encoding="utf-8")
-    (output / "404.html").write_text(page("File not found", "This public file page does not exist.", BASE_URL + "404.html", '<h1>File not found</h1><p><a href="' + BASE_URL + '">Browse the current file index</a>.</p>', revision, noindex=True, kind="lost"), encoding="utf-8")
+    (output / "404.html").write_text(page("File not found", "This public file page does not exist.", "404.html", '<h1>File not found</h1><p><a href="' + BASE_URL + '">Browse the current file index</a>.</p>', revision, noindex=True, kind="lost"), encoding="utf-8")
     if len(urls) > 50000:
         raise ValueError("Sitemap URL limit exceeded; split the sitemap before publishing")
     ET.register_namespace("", "http://www.sitemaps.org/schemas/sitemap/0.9")

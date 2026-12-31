@@ -56,7 +56,7 @@ pub const FOR_A_PERSON: &[(&str, &str)] = &[
         "letting the computer sleep is never done by this tool",
     ),
     (
-        "item 472",
+        "The lines to paste, owner item 472",
         "the lines a person pastes into a terminal: the tool opens no port to fetch from",
     ),
 ];
@@ -161,7 +161,7 @@ fn list(out: &mut dyn Write) -> Result<()> {
                 "the timer (TASKS item 267): QEMU held back from three moments, report 5's rows"
             }
             Group::FullScreen => {
-                "a start that fills a Mac's screen (item 473), with QEMU's window replaced by none"
+                "a start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none"
             }
             Group::Typing => {
                 "J9's second Esc, and J10 after the two ways out that the package has itself"
@@ -3209,7 +3209,7 @@ fn control_c_words(reach: &Reach) -> String {
     }
 }
 
-/// A start that fills a Mac's screen (item 473; `ALPHA_SCREENS.md`, "A start that fills a
+/// A start that fills a Mac's screen (owner item 473; `ALPHA_SCREENS.md`, "A start that fills a
 /// Mac's screen"). This tool never fills the screen: the stand-in gives QEMU `-display none`
 /// whenever the start file asks for `full-screen=on`, so what is tested is the start file's
 /// words, its question, its refusals and how it ends, and that it asks QEMU for the full
@@ -3427,7 +3427,7 @@ fn full_screen_group(cx: &mut Context<'_>) -> Result<()> {
     Ok(())
 }
 
-/// What a full-screen start that went past Enter showed (item 473).
+/// What a full-screen start that went past Enter showed (owner item 473).
 #[derive(Debug, Clone, Copy)]
 struct PastEnter {
     /// QEMU was asked for full-screen=on and zoom-to-fit=on.

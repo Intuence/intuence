@@ -377,7 +377,7 @@ either.
 | `record` | S19: the last start's record can't be renamed (TASKS item 454). After one start that finishes, the tool locks the record, then the one before it, and then puts a folder in the way. Each time `start.sh` must refuse, in its own words and with status 1, start no machine, and tell nothing of the last result. Once each is out of the way, the package must start again. The control is Alpha 1's own start file, [`tests/fixtures/start-alpha-1.sh`](tests/fixtures/start-alpha-1.sh), byte for byte the published one: beside the locked record it goes on. The locks are for macOS alone. On Linux, where they need an administrator, the folder stands for them, and the row says so. No file outside the folder that was unpacked for this row can be locked, and each lock comes off in every way out: by itself, by a helper if the tool is killed, or by the next run ([`src/locked.rs`](src/locked.rs), [`src/renamed.rs`](src/renamed.rs)) |
 | `long` | D6: the last page watched for ten minutes, with QEMU's window kept off the screen |
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise |
-| `fullscreen` | A start that fills a Mac's screen (item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
+| `fullscreen` | A start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `typing` | J9 and J10, on a package whose start goes on into the typing program. First a start in which nobody types. If the program's line isn't in its record, no key goes out in this run, and every row is not run. Then one start for each way out that the package has itself (Esc, and the window closed), and one with a second Esc right after the first. J10 makes a second start where the first one left an open find |
 | `faults` | E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
@@ -494,7 +494,7 @@ The tool does not run these. Each result says so:
 - **A filled screen**, as a person sees it. Whether the page fills a Mac's screen, and
   Command+Tab and then Control+C, are a person's to see. The tool never fills the screen.
 - **F4**: letting the computer sleep. The tool never does this.
-- **The paste lines (item 472)**: the tool opens no port to fetch from, so these are "not run".
+- **The lines to paste (owner item 472)**: the tool opens no port to fetch from, so a person tries them.
 
 ## What its results are not
 

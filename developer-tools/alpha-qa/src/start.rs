@@ -313,6 +313,8 @@ pub struct Seen {
     pub last_image: Option<Image>,
     /// The screen as last read, whatever it held.
     pub final_screen: Option<Screen>,
+    /// The picture that [`Seen::final_screen`] was read from.
+    pub final_image: Option<Image>,
     /// The width and height of the screen as last read, in pixels.
     pub screen_size: Option<(usize, usize)>,
     /// Whether the last page or the record changed while it was watched (D6).
@@ -846,6 +848,7 @@ fn look(
     let screen = letters.read(&image);
     seen.screen_size = Some((image.width, image.height));
     seen.final_screen = Some(screen.clone());
+    seen.final_image = Some(image.clone());
     let longer = |seen: &mut Seen, stretch: Duration| {
         if seen.stretch.is_none_or(|s| stretch > s) {
             seen.stretch = Some(stretch);

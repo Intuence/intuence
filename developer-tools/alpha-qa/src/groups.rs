@@ -10,6 +10,7 @@ use crate::host_checks::{self, Personal};
 use crate::keys::Sent;
 use crate::leftover;
 use crate::letters::{Letters, Screen};
+use crate::memory::{self, Place};
 use crate::options::{Group, Options, Run, USAGE};
 use crate::plant::{self, PLANTS};
 use crate::ppm;
@@ -349,6 +350,18 @@ impl Context<'_> {
                 std::fs::write(stem.with_extension("txt"), screen.text())?;
             }
         }
+        Ok(())
+    }
+
+    /// Keeps the last picture that was read before the start's end, and its text, whatever it showed (TASKS item 476).
+    /// A look, which no row judges.
+    fn keep_the_end(&mut self, seen: &Seen, label: &str) -> Result<()> {
+        let (Some(screen), Some(image)) = (&seen.final_screen, &seen.final_image) else {
+            return self.note(&format!("start {label}: no picture of its screen was read"));
+        };
+        let stem = self.run.out.join(format!("{label}-end"));
+        std::fs::write(stem.with_extension("ppm"), image.to_ppm())?;
+        std::fs::write(stem.with_extension("txt"), screen.text())?;
         Ok(())
     }
 }
@@ -1453,51 +1466,104 @@ fn e3_e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
             last_words(&seen.terminal)
         ),
     )?;
-    // A line of the record and a row of the screen each stand by themselves. In the terminal a
-    // sentence may go on in the next row.
-    let holds = |text: &str| {
-        let text = text.to_ascii_lowercase();
-        TOO_LITTLE.iter().any(|w| text.contains(w))
-    };
-    let names = |named: bool| {
-        if named {
-            "names it"
-        } else {
-            "does not name it"
-        }
-    };
-    for mib in [64, 96] {
+    e5(cx, at)
+}
+
+/// E5: too little memory. Each size is started with the memory changed behind the start file's back, and with the number
+/// changed in the start file itself. Each start is judged by the place where it ended ([`memory`]), and each of the four
+/// places has a row of its own (TASKS item 476).
+fn e5(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {
+    let mut reached = Vec::new();
+    for mib in memory::SIZES {
         for (way, plan) in e5_plans(mib) {
             let short = if plan.options.is_empty() {
                 "window"
             } else {
                 "headless"
             };
-            let seen = cx.start(at, &plan, &format!("e5-{mib}-{short}"))?;
-            let record = holds(&seen.record.text());
-            let screen = seen.final_screen.as_ref().is_some_and(|s| holds(&s.text()));
-            let said = seen.terminal.to_ascii_lowercase();
-            let terminal = TOO_LITTLE.iter().any(|w| start::says(&said, w));
-            cx.check_control_c(
-                &format!("E5, {mib} MiB, {way}"),
-                seen.interrupted,
-                record && terminal,
-                format!(
-                    "with {mib} MiB: the record {}, the screen at the end {}, and the terminal {}{}; its last words {:?}",
-                    names(record),
-                    names(screen),
-                    names(terminal),
-                    if seen.timed_out {
-                        ", once the start was ended at its limit as a person ends it"
-                    } else {
-                        ""
-                    },
-                    last_words(&seen.terminal)
-                ),
-            )?;
+            let label = format!("e5-{mib}-{short}");
+            let seen = cx.start(at, &plan, &label)?;
+            cx.keep_the_end(&seen, &label)?;
+            let test = format!("E5, {mib} MiB, {way}");
+            e5_row(cx, &test, &plan, None, &seen, &mut reached)?;
+        }
+        // In a folder of its own, since the file is no longer the package's.
+        let label = format!("e5-{mib}-in-file");
+        let own = cx.unpacked(&label)?;
+        memory::give_less(&own.folder, mib)?;
+        cx.note(&format!(
+            "start {label}: start.sh gives {mib} MiB there, and the manifest has its new checksum"
+        ))?;
+        let plan = e5_headless();
+        let seen = cx.start(&own, &plan, &label)?;
+        cx.keep_the_end(&seen, &label)?;
+        let test = format!("E5, {mib} MiB, in the start file");
+        e5_row(cx, &test, &plan, Some(mib), &seen, &mut reached)?;
+    }
+    for place in Place::ALL {
+        let test = format!("E5, a start that ends {}", place.words());
+        let so: Vec<&str> = reached
+            .iter()
+            .filter(|(ended, _)| *ended == place)
+            .map(|(_, start)| start.as_str())
+            .collect();
+        if so.is_empty() {
+            let why = format!("none of the sizes {:?} ended there", memory::SIZES);
+            cx.add(&test, Outcome::NotRun, why)?;
+        } else {
+            cx.check(&test, true, format!("so ended: {}", so.join("; ")))?;
         }
     }
     Ok(())
+}
+
+/// The row of one start of E5's. `changed` is the number in the start file, if that was changed. The place goes into
+/// `reached`, whatever the terminal said, since the record alone decides it.
+fn e5_row(
+    cx: &mut Context<'_>,
+    test: &str,
+    plan: &Plan,
+    changed: Option<u32>,
+    seen: &Seen,
+    reached: &mut Vec<(Place, String)>,
+) -> Result<()> {
+    let (place, mut wrong) = match memory::ended_at(&seen.record) {
+        Ok(ended) => {
+            reached.push((ended.place, test.to_owned()));
+            (ended.place.words(), ended.wrong(&seen.terminal, changed))
+        }
+        Err(why) => ("at no place that counts", vec![why]),
+    };
+    // Without a window the start file ends each of them itself. A window stays until somebody closes it.
+    if seen.timed_out && !plan.options.is_empty() {
+        wrong.push("it was still running at its limit".to_owned());
+    }
+    let screen = seen.final_screen.as_ref().map(|s| s.text());
+    // Judged in every run, also in one where Control+C reaches no start: none of them may need it.
+    cx.check(
+        test,
+        wrong.is_empty(),
+        format!(
+            "it ended {place}{}; {}; the screen at the end {}; its last words {:?}",
+            if seen.timed_out {
+                ", and at its limit it was ended as a person ends it"
+            } else {
+                ""
+            },
+            if wrong.is_empty() {
+                "the terminal has that place's words, and what to do next".to_owned()
+            } else {
+                wrong.join("; ")
+            },
+            match screen {
+                None => "was never read",
+                Some(text) if text.to_ascii_lowercase().contains("too little memory") =>
+                    "names the memory",
+                Some(_) => "does not name the memory",
+            },
+            last_words(&seen.terminal)
+        ),
+    )
 }
 
 fn long_group(cx: &mut Context<'_>) -> Result<()> {
@@ -2761,11 +2827,6 @@ fn timer_words(seen: &Seen, reads: bool) -> String {
     )
 }
 
-/// What a terminal, a record or a screen may say of a start with too little memory (E5), in small
-/// letters. Any one of them is enough. `start.sh` says the first today, and the two others are other
-/// ways to say it.
-const TOO_LITTLE: [&str; 3] = ["too little memory", "not enough memory", "more memory"];
-
 /// What `start.sh` says where it may not fill the screen: beside `--headless`, and without a terminal
 /// to ask in.
 const NOT_BOTH: &str =
@@ -2803,7 +2864,9 @@ const LAST_PAGE_SHOWS: &str = "This shows QEMU's ending on Control+C and the res
 /// typed in its terminal (byte 3), sent to its group, or sent to start.sh's own process alone
 /// (TASKS item 340): in a run where Control+C reaches no start, each is not run, with
 /// [`CONTROL_C_IGNORED`] (T15, as the Founder ruled). Which tests count is decided here alone.
-/// E3's two are not among them: their result reads only the record from before Control+C.
+/// E3's two are not among them: their result reads only the record from before Control+C. Nor are
+/// E5's: each without a window has to end by itself, and one that is given Control+C at its limit
+/// has failed, whether the signal reaches it or not (TASKS item 476).
 const CONTROL_C_TESTS: &[&str] = &[
     FULL_SCREEN_TESTS[4],
     FULL_SCREEN_TESTS[5],
@@ -2811,8 +2874,6 @@ const CONTROL_C_TESTS: &[&str] = &[
     START_FILE_TEST,
     "F2, Control+C",
     "E11",
-    "E5, 64 MiB, with --headless",
-    "E5, 96 MiB, with --headless",
 ];
 
 /// Why a test of [`CONTROL_C_TESTS`] is not run when Control+C reaches no start (T15).
@@ -3496,23 +3557,34 @@ fn keep_record(seen: &Seen, top: &Path, label: &str) -> Result<Option<PathBuf>> 
     Ok(Some(kept))
 }
 
-/// E5's starts with `mib` MiB, each with how it is made. The kernel stops and the start never ends
-/// by itself, so each is ended at its limit as a person ends it, and its terminal then shows what
-/// a tester reads: with `--headless` by Control+C's signal, and in a window, kept off the screen,
-/// by closing it through QEMU's monitor.
+/// How long a start of E5's without a window may take. Where nothing of ours runs, the start file ends it after its own
+/// 2 minutes without a new line in the record, so the limit has to be longer than those.
+const E5_LIMIT: Duration = Duration::from_secs(180);
+
+/// A start of E5's without a window. The start file ends it itself. At its limit, which none should reach, it is ended
+/// as a person ends it, by Control+C's signal.
+fn e5_headless() -> Plan {
+    let mut plan = Plan::headless();
+    plan.limit = E5_LIMIT;
+    plan.at_limit = Some(Ending::Interrupt);
+    plan
+}
+
+/// E5's starts with the memory changed to `mib` MiB behind the start file's back, each with how it is made. Two sizes
+/// are started in a window, too, kept off the screen. That one never ends by itself, so it is ended at its limit as a
+/// person ends it, by closing it through QEMU's monitor, and its terminal then shows what a tester reads.
 fn e5_plans(mib: u32) -> Vec<(&'static str, Plan)> {
-    let ways = [
-        ("with --headless", Plan::headless(), Ending::Interrupt),
-        ("in a window", Plan::off_screen(), Ending::Quit),
-    ];
-    ways.into_iter()
-        .map(|(way, mut plan, ending)| {
-            plan.change = Change::Memory(mib);
-            plan.limit = Duration::from_secs(120);
-            plan.at_limit = Some(ending);
-            (way, plan)
-        })
-        .collect()
+    let mut plans = vec![("with --headless", e5_headless())];
+    if [64, 96].contains(&mib) {
+        let mut plan = Plan::off_screen();
+        plan.limit = Duration::from_secs(120);
+        plan.at_limit = Some(Ending::Quit);
+        plans.push(("in a window", plan));
+    }
+    for (_, plan) in &mut plans {
+        plan.change = Change::Memory(mib);
+    }
+    plans
 }
 
 /// E7 with a panic once the last page is up: whether the page was up when the kernel panicked.
@@ -3565,15 +3637,13 @@ mod tests {
     #[test]
     fn the_start_file_has_each_phrase_that_this_file_looks_for() {
         // Each search that takes its words by a name, in the order of the code.
-        let by_name: [(&str, &[&str]); 14] = [
+        let by_name: [(&str, &[&str]); 13] = [
             // B4: the words of a question, which nobody may be asked.
             ("w", &[]),
             // B3: the version that this tool made up for QEMU.
             ("version", &[]),
             // B5: a file of the package's.
             ("name", &[]),
-            // E5: one of three is enough, and is looked for below.
-            ("w", &[]),
             // E1 and E2: a word of the kernel's.
             ("word", &[]),
             ("sentence", &[NOT_BOTH, NO_TERMINAL]),
@@ -3599,10 +3669,6 @@ mod tests {
         for row in ["Stopped.", NOT_STARTED, STOPPED_NOT_STARTED] {
             assert!(start_sh::has_row(row), "{row}");
         }
-        assert!(
-            TOO_LITTLE.iter().any(|words| start_sh::has(words)),
-            "none of {TOO_LITTLE:?}"
-        );
     }
 
     #[test]
@@ -3809,15 +3875,14 @@ mod tests {
             control_c_row(&Reach::Ignored, test, true, true, seen()),
             not_run
         );
-        // A start that was never given Control+C, as an E5 start that ended by itself before its
+        // A start of the list that was never given Control+C, since it ended by itself before its
         // limit: judged, as the Founder's ruling on T15 says.
-        let e5 = "E5, 64 MiB, with --headless";
         assert_eq!(
-            control_c_row(&Reach::Ignored, e5, false, false, seen()),
+            control_c_row(&Reach::Ignored, "E11", false, false, seen()),
             failed
         );
         assert_eq!(
-            control_c_row(&Reach::Ignored, e5, false, true, seen()),
+            control_c_row(&Reach::Ignored, "E11", false, true, seen()),
             (Outcome::Passed, seen())
         );
         // A check that could not tell leaves the test judged.
@@ -3830,9 +3895,10 @@ mod tests {
                 failed
             );
         }
-        // The seven of the Founder's ruling: the full-screen tests that type Control+C, and F2's,
-        // E11's and E5's headless starts, which are given its signal. TASKS item 340 adds the
-        // eighth, whose start sends SIGINT to start.sh alone.
+        // Five of the seven of the Founder's ruling: the full-screen tests that type Control+C, and
+        // F2's and E11's starts, which are given its signal. TASKS item 340 adds the sixth, whose
+        // start sends SIGINT to start.sh alone. The Founder took E5's two off the list (TASKS item
+        // 476), since those starts have to end by themselves.
         assert_eq!(
             CONTROL_C_TESTS.to_vec(),
             [
@@ -3842,19 +3908,18 @@ mod tests {
                 "full screen, Enter, to the last page, then SIGINT to start.sh alone",
                 "F2, Control+C",
                 "E11",
-                "E5, 64 MiB, with --headless",
-                "E5, 96 MiB, with --headless",
             ]
         );
-        // E5's names in the list are those its starts are given: the headless ones, ended at
-        // their limit by Control+C's signal, and not those in a window, closed through QEMU's
-        // monitor.
-        for mib in [64, 96] {
-            for (way, plan) in e5_plans(mib) {
+        // No name of E5's is on the list, so a start of it that was given Control+C at its limit
+        // is judged there too.
+        for mib in memory::SIZES {
+            let ways = e5_plans(mib).into_iter().map(|(way, _)| way);
+            for way in ways.chain(["in the start file"]) {
+                let e5 = format!("E5, {mib} MiB, {way}");
+                assert!(!CONTROL_C_TESTS.contains(&e5.as_str()), "{e5}");
                 assert_eq!(
-                    CONTROL_C_TESTS.contains(&format!("E5, {mib} MiB, {way}").as_str()),
-                    plan.at_limit == Some(Ending::Interrupt),
-                    "{way}"
+                    control_c_row(&Reach::Ignored, &e5, true, false, seen()),
+                    failed
                 );
             }
         }
@@ -3930,9 +3995,9 @@ mod tests {
 
     #[test]
     fn an_ignored_control_c_changes_the_verdict_and_not_the_ending() {
-        // The Founder's ruling on T15: in a run where Control+C reaches no start, E11's and E5's
-        // starts are still given its signal and ended as before, and only their verdict is "not
-        // run". A start file whose trap is right, which stops on Control+C where it reaches it:
+        // The Founder's ruling on T15: in a run where Control+C reaches no start, E11's start is
+        // still given its signal and ended as before, and only its verdict is "not run". E5's are
+        // ended so too, and are judged (TASKS item 476). A start file whose trap is right, which stops on Control+C where it reaches it:
         let commands = r#"trap "exit 130" INT; : > "$1"; sleep 30"#;
         let reaching = system::with_sigint("DEFAULT");
         let (mut start, trapped, folder) = planted_start_file(&reaching, commands);
@@ -3954,10 +4019,13 @@ mod tests {
         assert_eq!(sent, Ok(()));
         assert!(!stopped, "the start stopped on an ignored Control+C");
         assert!(gone, "its group was not ended: the ending changed");
-        for test in ["E11", "E5, 64 MiB, with --headless"] {
+        for (test, outcome) in [
+            ("E11", Outcome::NotRun),
+            ("E5, 64 MiB, with --headless", Outcome::Failed),
+        ] {
             assert_eq!(
                 control_c_row(&reach, test, true, false, "did not stop".to_owned()).0,
-                Outcome::NotRun,
+                outcome,
                 "{test}"
             );
         }
@@ -4713,6 +4781,16 @@ mod tests {
                 .iter()
                 .all(|(_, plan)| matches!(plan.change, Change::Memory(64)))
         );
+        // Every size is started without a window, and the start file's own 2 minutes end before the limit does.
+        for mib in memory::SIZES {
+            let plans = e5_plans(mib);
+            assert_eq!(
+                (plans[0].0, plans[0].1.limit),
+                ("with --headless", E5_LIMIT)
+            );
+            assert_eq!(plans.len(), if mib == 64 || mib == 96 { 2 } else { 1 });
+        }
+        assert!(E5_LIMIT > Duration::from_secs(120 + 30));
     }
 
     #[test]

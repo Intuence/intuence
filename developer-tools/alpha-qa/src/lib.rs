@@ -52,6 +52,8 @@ pub mod keys;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod leftover;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod memory;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod monitor;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod shim;

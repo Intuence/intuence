@@ -1427,6 +1427,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **The places for a program:** There is at most one for each run of the service: five in our own boots, and one in the package's kernel from TASKS item 275 on. None is left when the heap is compared.
     - **The limit of the runs.** The pages found right and the pages found wrong are both counted since the file's image was made. The proof "sealed image" has touched pages of the first and the third by then. So there may be more than one wrong page of the first before its run, and right ones of the third. Once the kernel has found a page of an image right or wrong, a later touch doesn't compare it again. In a boot that proof has compared the first page of the first file already, so its run shows that the service is stopped at a page that the kernel knows to be wrong, and compares none itself. The second file has an image of its own, and its page is compared in its run.
     - **What ran on 2026-12-30,** in QEMU on a Mac with an emulated processor: `boot-test` passed its 29 scenarios, and the kernel's own boot passed on 1, 2 and 4 processors. Each planted fault was caught: six in the kernel's host tests, two in xtask's, eight in a start, and one by the build and by a start. The entries of `framekernel` and `xtask` have them. No physical computer has run any of this (§74), and no person has reviewed it.
+    - **Landed on 2026-12-31** in pull request 689 (merge `341b342a`), with TASKS item 275, by the Founder session on its own word (owner items 440, 441, 615 and 640).
 
 249. **A boot proof's cleanup that failed once (ADR-0013; CLAUDE.md §72). Numbered by the coordinating session on 2026-12-03; lane B.**
     - **Seen:** CI run 47005572473 on `main` at `44db5093`, in `boot-matrix` on QEMU's software processor with 2 processors. The affinity proof said that heap, frames and stacks had not come back 2 s after it ended; everything else in it was right. The same check passed in the 22 other boots of that job.
@@ -1752,6 +1753,10 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - *(2026-12-31: decided, and not built yet. Lane A's page was written earlier than planned, on 2026-12-30.)* When somebody starts the package's workflow by hand for a candidate, a job of its own on Linux keeps the loader, the kernel and the program for one day, without a signature (owner item 652), and beside them the licences and notices that the package carries. A Windows job signs and packs them itself, compares the SHA-256 with Linux's, and only then starts the file.
       - No pull request and no push can turn it on, and the two jobs get no new right and no secret. A candidate's run in which the Windows job was skipped is no pass. Lane A builds it after this item has landed and before QA's list begins. If it isn't ready by then, Windows starts the public file after the release, as with Alpha 1.
     - **What ran on 2026-12-30,** in QEMU 11.2.0 on a Mac with an emulated processor: `boot-test` passed its 29 scenarios, `boot-alpha` passed, and `package-test` passed with the program in the package. Each planted fault was caught: twelve in the library that signs and in the loader's verifier, one in the kernel's host tests, eleven in xtask's (twelve: one was left out here until 2026-12-31), two by the package's build and two by its start. The entries of `vnbf-pack`, `framekernel` and `xtask` have them. No physical computer has run any of this (§74), and no person has reviewed it.
+    - **Landed on 2026-12-31** in pull request 689 (merge `341b342a`), with TASKS item 248, by the Founder session on its own word (owner items 440, 441, 615 and 640).
+      - GitHub's jobs started the package on Linux with two versions of QEMU, on macOS and on Windows, and all of them passed. On the Mac "wait timing" was not measured in one start (TASKS item 278).
+      - GitHub had no Mac for the job that compares the images, so nothing was tested there. The development Mac made the same 57 files as GitHub's Linux, by name, size and SHA-256.
+      - **Not closed yet:** way 3, above.
 
 277. **The fuzz seeds' writer names a command that does not exist (TASKS item 144). Numbered by the coordinating session on 2026-12-06; in the records pull request after batch 19.**
     - **What:** the header of `tests/fuzz/harness/examples/seeds.rs` said that `cargo xtask fuzz seeds` runs it. No such command exists. It is run with `cargo run --manifest-path tests/fuzz/Cargo.toml -p origin-fuzz-harness --example seeds -- tests/fuzz/seeds`, as `tests/onbf-nversion/first/src/tests.rs` gives it. Only the comment changes.
@@ -5920,6 +5925,7 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 246 | completed | PR 676, merge `0244dcaa` |
 | 247 | completed | PR 680, merge `5b5ace08` |
 | 430 | completed | PR 670, merge `4ec59e60`; PR 683, merge `fb77dec9` |
+| 248 | completed | PR 689, merge `341b342a` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

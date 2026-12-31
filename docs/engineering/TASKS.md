@@ -5579,16 +5579,16 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       No cause is shown by it. There is no run between 10 and 23, and nine of the 12 runs were made for this test.
     - **A look by rows,** from 2026-12-30 23:52Z on, the first of three rounds. In each row the test's own shape stands beside one with another last command, right after 37 short runs of newly built tests. The library's own test was slow in all five rows.
 
-      | What the shell does last | Round 1 |
-      |---|---|
-      | nothing but a step of its own | ended after 1 ms |
-      | starts one small program of the system | ended after 4 ms |
-      | starts a small script that turns into the same program | not ended after 5 s |
-      | its `rm`, as in the test | not ended after 5 s |
+      | What the shell does last | Round 1 | Round 2 | Round 3 |
+      |---|---|---|---|
+      | nothing but a step of its own | ended after 1 ms | the same | the same |
+      | starts one small program of the system | ended after 4 ms | the same | the same |
+      | starts a small script that turns into the same program | not ended after 5 s | the same | the same |
+      | its `rm`, as in the test | not ended after 5 s | the same | the same |
 
-      Nothing is named before two of the three rounds agree, as the look's plan says.
+      The second round ended at 02:50Z and the third at 03:26Z on 2026-12-31, and the library's own test was slow in every row of both. By the look's plan, written before it, that says: on this Mac, right after many new test programs, a script and then a program is enough, and nothing is special about `rm`. Why a script is slow to begin there isn't shown.
     - **The whole Mac was slow in that round,** and not the test alone. Two other sessions' commands were slow to begin too. One session's stood still three times, at 23:59Z, 00:02Z and 00:07Z, for two and a half to four minutes, and took 0.1 to 14 s in between. The other's took from 40 s to more than two minutes from 23:55Z on. The last of these began with a plain `date`. Reading and writing files stayed quick. From one row's start to the next it took 94, 141, 219 and 279 s. No cause is shown by it.
-    - **One look at the system's own log,** on 2026-12-31, at how many lines `syspolicyd` had written, a program of macOS, and at no line's text: 59,992 in the half hour of that round, from 23:45Z on, and 816 in a quiet half hour, from 00:20Z on. No cause is shown by it. The lines are counted once more after rounds two and three, by a rule that was written down before.
+    - **One look at the system's own log,** on 2026-12-31, at how many lines `syspolicyd` had written, a program of macOS, and at no line's text: 59,992 in the half hour of that round, from 23:45Z on, and 816 in a quiet half hour, from 00:20Z on. No cause is shown by it. The lines were counted once more for rounds two and three, in steps of ten seconds, by a rule that was written down before. By that rule there is no answer: the program is neither out as the one cause, nor is there a hint of it.
     - **What follows for everybody until the cause is known** (the Founder session, 2026-12-31, owner items 440 and 615). Measured boots, and the tests on this Mac before a merge, begin only once a plain `date` has answered within a second three times in one minute. Where a test with a time limit fails here, its line says how long a plain `date` took right afterwards. That excuses no failure. Rounds two and three of the look begin only after five minutes without a build and the same three answers.
     - **A gap that was known before,** and that this look didn't meet: a signal that comes right before the shell begins to wait doesn't end that wait, and only the next one does. `start.sh` says so beside its wait (TASKS item 443). If that turns out to be a cause here too, the question is whether that sentence is good enough for a person who presses Ctrl+C once. The Perl program that stands in for QEMU in this test has a gap of the same kind, and that one would be the test's alone.
     - **The second question** is the one that matters to testers: can the package's own `start.sh` stay in its last step in the same way, so that somebody waits for the prompt? It has the same line. If it can, that goes to the Founder session at once, since Alpha 1's testers have the same file. The files of 49 starts that QA's tool made on 2026-12-30 show none that was slow there. None of them came right after many new programs, though, and none ran in a terminal of the kind that the test uses. So they don't answer the question.
@@ -5645,7 +5645,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **A small table beside Windows, macOS and Linux** says what works already and what is only planned. Each cell is a fact that anybody can check, with its maker's own page as the source, and none is about speed. The Chief Researcher checks the cells.
     - **What stays:** the clear warning that it is early and not for real use, that AI tools wrote almost all of the code, and that no person has checked it line by line.
     - **Nothing stands on the page before it is true.** What it says of Alpha 2 comes from Alpha 2's published file.
-    - **When.** The text is written now, and the owner sees it before it goes public. It lands as a change of documents alone, right after Alpha 2 is published. The sentences that TASKS item 444 makes untrue change with that item.
+    - **When.** The text is written, and the owner has read its third draft and said yes, on 2026-12-31 (owner item 657). It lands as a change of documents alone, right after Alpha 2 is published, with the places filled that wait for its file. The sentences that TASKS item 444 makes untrue change with that item.
     - It waits if the work for Alpha 2 needs the time.
 
 ## Waiting on the owner

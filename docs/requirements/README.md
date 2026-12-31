@@ -330,6 +330,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 654 | none | "Yes, before Alpha 2", the owner's answer in the Founder session on 2026-12-31: `PROGRESS.md` becomes a page that a visitor understands. A page of the repository, which no row carries; TASKS item 477. |
 | 655 | none | "Yes, with Alpha 2", the owner's answer in the Founder session on 2026-12-31: a better `README.md` is written now and published with Alpha 2. A page of the repository, which no row carries; TASKS item 478. |
 | 656 | none | "Yes, it's good", the owner's answer in the Founder session on 2026-12-31 to a preview of the new progress page's top. A page of the repository, which no row carries; TASKS item 477. |
+| 657 | none | "Yes, it's good", the owner's answer in the Founder session on 2026-12-31 to the third draft of the new README. A page of the repository, which no row carries; TASKS item 478. |
 
 ## Scope changes
 

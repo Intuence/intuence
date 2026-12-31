@@ -5204,3 +5204,16 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615 and 654. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.
+
+### The new README, as you read it (item 657): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 657, answered | Is the new README good like this? | **"Yes, it's good"** |
+
+- **What you had read:** the whole third draft in a readable form, with its open places marked, and the table beside Windows, macOS and Linux. The Founder session had told you that it wants one line more, on those three names.
+- **What it covers:** that text, published right after Alpha 2. The marked places are filled from the published file, and the line on the names is added. Any other change of a sentence, a cell or a part goes back to the Founder session.
+- **The table was checked before you read it.** The Chief Researcher's session, an AI session, held each answer about another system against its makers' own pages, and looks once more right before it is published.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615 and 655. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.

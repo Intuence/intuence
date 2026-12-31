@@ -5217,3 +5217,17 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615 and 655. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.
+
+### Two words in the new README (items 658 and 659): your answers, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 658, answered | Shall the README say "command line" instead of "terminal"? | **"Yes, command line"** |
+| 659, answered | Shall the table say "Not yet" instead of "No"? | **"Yes, "Not yet""** |
+
+- **How item 658 came:** you had written to the Chief Researcher's session, "Don't use word terminal, call it Console, what do you say?" The Founder session then asked you the question above.
+- **What item 658 changes:** the word in the README, on the page with the answers behind its table, and in the guide for testers of Alpha 2.
+- **What item 659 changes:** our own answer to "For everyday use" in that table. Our two other "No" stay, on older programs and on older computers.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. They are words on pages.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615, 655 and 657. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.

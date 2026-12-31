@@ -266,8 +266,14 @@ pub struct Seen {
     pub printed: Vec<u8>,
     /// The same as text ([`printed::text`]), which every other test reads.
     pub terminal: String,
-    /// The record.
+    /// The record's bytes, as this start left them. `None` where it left no record of its own: there was
+    /// none in the folder, or it was an older start's (TASKS item 474).
+    pub own_record: Option<Vec<u8>>,
+    /// The record, read from those bytes. Empty where the start left none of its own.
     pub record: Record,
+    /// How long the start took from its last line to its end, in words. A look: no row judges it (TASKS
+    /// items 473 and 474).
+    pub end: String,
     /// QEMU's command line, as the stand-in recorded it.
     pub command_line: Vec<String>,
     /// QEMU's process number.
@@ -321,7 +327,8 @@ pub struct Seen {
     pub open_files: Option<std::result::Result<Vec<PathBuf>, String>>,
     /// The window's size, or why it was not read (D7).
     pub window: Option<crate::window::Size>,
-    /// What went wrong in the tool while it watched, if anything did.
+    /// What went wrong in the tool while it watched, if anything did, and what it left out of account:
+    /// an older start's record.
     pub trouble: Vec<String>,
     /// The longest time between two readings of the screen: every time above is as fine as this.
     pub slowest: Duration,
@@ -339,6 +346,15 @@ pub struct Seen {
     pub ended_by_tool: bool,
     /// What a start gave in which this tool typed.
     pub typed: Option<Gave>,
+}
+
+impl Seen {
+    /// The bytes of this start's own record, none where it left none. Whoever needs the bytes of a start's
+    /// record takes these, and never reads the file again: it may be an older start's (TASKS item 474).
+    #[must_use]
+    pub fn record_bytes(&self) -> &[u8] {
+        self.own_record.as_deref().unwrap_or_default()
+    }
 }
 
 /// The package, unpacked once for the starts that share a folder.
@@ -507,6 +523,7 @@ fn watched(
         let mut watch = Watch::default();
         let mut ending: Option<Ending> = None;
         let mut last_reading: Option<Instant> = None;
+        let mut missed = Missed::default();
         let mut finished_at: Option<Instant> = None;
         // An error in this watch drops it, and a key that it holds down is let go then (`events`).
         let mut typing = plan
@@ -584,15 +601,16 @@ fn watched(
                 Ok(image) => image,
                 Err(e) => {
                     monitor = None;
-                    // QEMU that has just ended takes its monitor with it: that is no trouble.
+                    // QEMU that has just ended takes its monitor with it: that is no trouble. It does so
+                    // some milliseconds before it is gone, so what is told of this waits for what follows.
                     if seen.qemu.is_some_and(system::alive) {
-                        seen.trouble
-                            .push(format!("the screen could not be read: {e}"));
+                        missed.failed(e.to_string(), now);
                     }
                     std::thread::sleep(EVERY);
                     continue;
                 }
             };
+            seen.trouble.extend(missed.taken());
             if let Some(before) = last_reading.replace(now) {
                 seen.slowest = seen.slowest.max(now - before);
             }
@@ -686,6 +704,9 @@ fn watched(
         } else {
             seen.status = started.ended()?;
         }
+        // At once, before the wait below: the note gives the time from the start's last line to here.
+        seen.trouble.extend(missed.at_the_end(Instant::now()));
+        seen.end = EndDates::read(folder, terminal).words(seen.ended_by_tool);
         started.close_input();
         // A moment for QEMU to be gone, then whether it is.
         std::thread::sleep(Duration::from_millis(500));
@@ -703,7 +724,11 @@ fn watched(
         // holds the command line.
         seen.printed = std::fs::read(terminal).unwrap_or_default();
         seen.terminal = printed::text(&seen.printed);
-        seen.record = record_in(folder);
+        match own_record(folder, wall) {
+            Ok(bytes) => seen.own_record = bytes,
+            Err(older) => seen.trouble.push(older),
+        }
+        seen.record = Record::parse(seen.record_bytes());
         seen.typed = typing.take().map(|typing| {
             let all_ended = !seen.qemu_left && seen.status.is_some();
             typing.end(
@@ -876,6 +901,8 @@ fn look(
             seen.last_page.get_or_insert(at);
             stood(seen, watch, now);
             let text = screen.text();
+            // By the file, whatever its date: a last page is up, so the machine runs, and the start file has
+            // moved an older start's record aside before that (TASKS item 474).
             let size = std::fs::metadata(folder.join("intuence-log.txt"))
                 .map(|m| m.len())
                 .ok();
@@ -973,7 +1000,127 @@ fn is_picture(screen: &Screen) -> bool {
     screen.rows.iter().any(|r| !r.trim().is_empty()) && screen.letters() < 8
 }
 
-/// The record in `folder`, empty if there is none.
+/// Pictures of the screen that QEMU's monitor did not give while QEMU was still there.
+///
+/// What such a one says is known only later: another picture could be taken, or none could (TASKS item 474).
+/// So its words wait until then, and they name no cause.
+#[derive(Debug, Default)]
+struct Missed {
+    /// Those since the last picture that could be taken: why each could not, and when.
+    pending: Vec<(String, Instant)>,
+    /// Whether any picture could be taken.
+    any: bool,
+}
+
+impl Missed {
+    /// A picture could not be taken, by the error `why`.
+    fn failed(&mut self, why: String, now: Instant) {
+        self.pending.push((why, now));
+    }
+
+    /// A picture could be taken: the words for each one before it that could not.
+    fn taken(&mut self) -> Vec<String> {
+        self.any = true;
+        self.pending
+            .drain(..)
+            .map(|(why, _)| {
+                format!(
+                    "one picture of the screen could not be taken ({why}), and a later one could"
+                )
+            })
+            .collect()
+    }
+
+    /// The start has ended at `ended`: the words for the pictures after which none could be taken.
+    fn at_the_end(&mut self, ended: Instant) -> Option<String> {
+        let (why, from) = self.pending.drain(..).next()?;
+        let before = ended.saturating_duration_since(from).as_secs_f64();
+        Some(if self.any {
+            format!(
+                "no picture of the screen could be taken any more ({why}), {before:.1} s before the start ended. The last one before it counts"
+            )
+        } else {
+            format!(
+                "no picture of the screen could be taken at all ({why}), the first try {before:.1} s before the start ended"
+            )
+        })
+    }
+}
+
+/// What the files of a start that has just ended say of its end, by the clock that dates them.
+///
+/// The start file ends with its last line, its exit and the trap that takes `run/process` away. How long that
+/// takes can be read from no file later: the tool's own copies and waits come after it, and a copy of the
+/// results has other dates (TASKS item 473).
+#[derive(Debug)]
+struct EndDates {
+    /// The moment at which the end was seen, or why it can't be told.
+    seen: std::result::Result<SystemTime, String>,
+    /// When the start wrote last to its terminal, or why that can't be told.
+    last_line: std::result::Result<SystemTime, String>,
+    /// When the folder `run` changed last, if there is one.
+    run: Option<SystemTime>,
+    /// Whether `run/process` is still there.
+    process: bool,
+}
+
+impl EndDates {
+    /// Reads them, the moment itself first.
+    fn read(folder: &Path, terminal: &Path) -> Self {
+        let seen = now_by_files(folder).map_err(|e| e.0);
+        let last_line = match std::fs::metadata(terminal) {
+            Ok(file) if file.len() == 0 => Err("it wrote no line".to_owned()),
+            Ok(file) => file.modified().map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let run = folder.join("run");
+        Self {
+            seen,
+            last_line,
+            run: std::fs::metadata(&run).and_then(|m| m.modified()).ok(),
+            process: run.join("process").exists(),
+        }
+    }
+
+    /// The words for the results: how long the start took from its last line until `run/process` was gone and
+    /// until its end was seen, or why that can't be measured. `by_tool` says that this tool ended it.
+    fn words(&self, by_tool: bool) -> String {
+        let times = if by_tool {
+            Err("this tool ended it")
+        } else {
+            match (&self.last_line, &self.seen) {
+                (Err(why), _) | (_, Err(why)) => Err(why.as_str()),
+                (Ok(line), Ok(seen)) => seen
+                    .duration_since(*line)
+                    .map(|after| (*line, after))
+                    .map_err(|_| "its terminal's file is dated after its end"),
+            }
+        };
+        let (line, after) = match times {
+            Ok(times) => times,
+            Err(why) => {
+                return format!("the time from its last line to its end can't be measured: {why}");
+            }
+        };
+        let seen = format!("its end was seen after {} ms", after.as_millis());
+        if self.process {
+            return format!("after its last line, {seen}, and run/process is still there");
+        }
+        match self.run.map(|run| run.duration_since(line)) {
+            Some(Ok(gone)) if gone <= after => format!(
+                "after its last line, run/process was gone after {} ms, and {seen}",
+                gone.as_millis()
+            ),
+            Some(_) => format!(
+                "after its last line, {seen}. When run/process went can't be told: the folder run changed last before that line, or after the end"
+            ),
+            None => format!("after its last line, {seen}. There is no folder run"),
+        }
+    }
+}
+
+/// The record in `folder`, empty if there is none. For a start that is still running and whose record has
+/// begun ([`record_has`]). Once it has ended, its record is [`own_record`]'s.
 fn record_in(folder: &Path) -> Record {
     Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default())
 }
@@ -1091,10 +1238,41 @@ fn record_has(folder: &Path, wall: SystemTime, words: &str) -> bool {
     let record = folder.join("intuence-log.txt");
     let this_starts = std::fs::metadata(&record)
         .and_then(|m| m.modified())
-        .is_ok_and(|modified| modified >= wall);
+        .is_ok_and(|modified| is_since(modified, wall));
     this_starts
         && std::fs::read(&record)
             .is_ok_and(|bytes| bytes.windows(words.len()).any(|w| w == words.as_bytes()))
+}
+
+/// Whether a record dated `dated` was written by the start that began at `wall`, a moment that
+/// `now_by_files` gave.
+///
+/// "At or after" is right even where a file system's dates are coarse. `wall` is itself the date of a file in
+/// the same folder, so both dates are rounded alike: this start's record can carry the same date as `wall`,
+/// and never an earlier one, unless the computer's clock steps back. An older start's record is always dated
+/// earlier, since `now_by_files` waits until that is so.
+fn is_since(dated: SystemTime, wall: SystemTime) -> bool {
+    dated >= wall
+}
+
+/// The record that the start which began at `wall` left in `folder`, byte for byte, or `None` if there is
+/// none. Read once the start has ended (TASKS item 474).
+///
+/// A start that ends before the start file moves the older record aside finds that one in its folder. It
+/// counts as none, and the error is the line that says so, with both times.
+fn own_record(folder: &Path, wall: SystemTime) -> std::result::Result<Option<Vec<u8>>, String> {
+    let record = folder.join("intuence-log.txt");
+    let Ok(dated) = std::fs::metadata(&record).and_then(|m| m.modified()) else {
+        return Ok(None);
+    };
+    if is_since(dated, wall) {
+        return Ok(std::fs::read(&record).ok());
+    }
+    Err(format!(
+        "the record in its folder is dated {} and this start began at {}, so it is an older start's and counts as none",
+        seconds(dated),
+        seconds(wall)
+    ))
 }
 
 /// Now, by the clock that dates the files in `folder`, which dates its record too: the modified
@@ -1604,6 +1782,397 @@ mod tests {
             .set_modified(time)
             .unwrap();
         std::fs::metadata(file).unwrap().modified().unwrap()
+    }
+
+    /// TASKS item 474. "At or after": where a file system's dates are coarse, this start's record can carry the
+    /// very date that `wall` has, since both are dates of files in one folder and are rounded alike. An older
+    /// start's never does, because `now_by_files` waits until it is dated earlier.
+    #[test]
+    fn a_record_dated_at_the_starts_own_moment_is_its_own() {
+        let folder = system::temporary("start-own").unwrap();
+        assert_eq!(own_record(&folder, SystemTime::now()), Ok(None));
+        let record = folder.join("intuence-log.txt");
+        let bytes = format!("{RATE} 62500 kHz\n").into_bytes();
+        std::fs::write(&record, &bytes).unwrap();
+        let wall = date(&record, SystemTime::now());
+        assert_eq!(own_record(&folder, wall), Ok(Some(bytes.clone())));
+        assert!(record_has(&folder, wall, RATE));
+        let later = date(&record, wall + Duration::from_millis(1));
+        assert!(later > wall);
+        assert_eq!(own_record(&folder, wall), Ok(Some(bytes)));
+        // A moment older, and it is another start's. The line has both times.
+        let older = date(&record, wall - Duration::from_millis(1));
+        assert!(older < wall);
+        assert!(!record_has(&folder, wall, RATE));
+        assert_eq!(
+            own_record(&folder, wall),
+            Err(format!(
+                "the record in its folder is dated {} and this start began at {}, so it is an older start's and counts as none",
+                seconds(older),
+                seconds(wall)
+            ))
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// A start through this tool's own way in, with a start file made up for a test, which starts no machine.
+    /// `older` is the record that an older start left in the folder. Gives the folder of all of it, to be
+    /// removed, and what the tool saw.
+    fn made_up(start_file: &str, older: Option<&str>, stand_in: bool) -> (PathBuf, Plan, Seen) {
+        let top = system::temporary("start-made-up").unwrap();
+        let folder = top.join("package");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("start.sh"), start_file).unwrap();
+        if let Some(older) = older {
+            std::fs::write(folder.join("intuence-log.txt"), older).unwrap();
+        }
+        let plan = Plan {
+            stand_in,
+            // There is no QEMU with lists of firmware beside it.
+            firmware: false,
+            ..Plan::headless()
+        };
+        let seen = start(
+            &folder,
+            &plan,
+            Path::new("/bin/sh"),
+            &Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap(),
+            &top.join("terminal.txt"),
+            &top.join("results"),
+        )
+        .unwrap();
+        (top, plan, seen)
+    }
+
+    const ALL_PASSED: &str = "all 87 checks passed.";
+
+    /// The record of a boot whose every check passed.
+    fn good_record() -> String {
+        let (kernel, verdict) = (crate::record::KERNEL, crate::record::VERDICT);
+        format!(
+            "{kernel}{verdict}87 of 87 proofs passed\r\n{kernel}{}{ALL_PASSED}\r\n{}\r\n",
+            crate::record::RESULT,
+            crate::record::LAST
+        )
+    }
+
+    /// A start file that says `rows` and ends with `status`.
+    fn says_and_ends(rows: &str, status: i32) -> String {
+        format!("cat <<'END'\n{rows}END\nexit {status}\n")
+    }
+
+    /// What `start.sh` says where it finds no QEMU.
+    fn no_qemu() -> String {
+        start_sh::rows(
+            &[
+                "",
+                "It needs QEMU, a free program that runs a computer inside yours, and cannot",
+                "find it: there is no qemu-system-x86_64 in your PATH, nor in these folders:",
+                "  @FOLDERS@",
+                "START-HERE.txt says how to get it.",
+                "",
+                "@NAME@ was not started.",
+            ],
+            &[("@FOLDERS@", "/usr/local/bin")],
+        )
+    }
+
+    fn judged(plan: &Plan, seen: &Seen) -> crate::status::Judged {
+        let status = seen.status.and_then(|status| status.code());
+        crate::status::judge(
+            &crate::status::Shown::of(plan, seen),
+            crate::status::End::Own(status),
+        )
+    }
+
+    /// TASKS item 474, as the group `machine` showed it: a start that found no QEMU was held against the good
+    /// record of the start before it, and FAILED.
+    #[test]
+    fn an_older_starts_record_counts_as_none_and_the_tool_says_so() {
+        let older = good_record();
+        let (top, plan, seen) = made_up(&says_and_ends(&no_qemu(), 1), Some(&older), false);
+        assert_eq!((&seen.own_record, seen.record_bytes()), (&None, &[][..]));
+        assert_eq!(seen.record, Record::default());
+        let [line] = seen.trouble.as_slice() else {
+            panic!("one line, not {:?}", seen.trouble);
+        };
+        assert!(
+            line.starts_with("the record in its folder is dated ")
+                && line.contains(" and this start began at ")
+                && line.ends_with(", so it is an older start's and counts as none"),
+            "{line}"
+        );
+        let judged = judged(&plan, &seen);
+        assert_eq!(
+            (judged.case, judged.outcome),
+            (
+                Some(crate::status::Case::NotStarted),
+                crate::report::Outcome::Passed
+            ),
+            "{}",
+            judged.words
+        );
+        // The file is where it was, for whoever looks.
+        let file = top.join("package").join("intuence-log.txt");
+        assert_eq!(std::fs::read_to_string(file).unwrap(), older);
+        std::fs::remove_dir_all(&top).unwrap();
+        // Without one, nothing is said.
+        let (top, _, seen) = made_up(&says_and_ends(&no_qemu(), 1), None, false);
+        assert_eq!((seen.own_record, seen.trouble), (None, Vec::new()));
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// TASKS item 474, the other direction: a terminal that gives the older record's result must not pass by
+    /// that record, whatever its status is.
+    #[test]
+    fn an_older_starts_result_is_never_this_starts() {
+        let gives = start_sh::rows(
+            &[
+                "",
+                "@NAME@ started, checked itself and finished. Its result:",
+                "  $shown",
+                "The full record is in @LOG@, in this folder.",
+            ],
+            &[("$shown", ALL_PASSED)],
+        );
+        for stand_in in [false, true] {
+            for status in [0, 1] {
+                let start_file = says_and_ends(&gives, status);
+                let (top, plan, seen) = made_up(&start_file, Some(&good_record()), stand_in);
+                let judged = judged(&plan, &seen);
+                assert_eq!(
+                    judged.outcome,
+                    crate::report::Outcome::Failed,
+                    "stand-in {stand_in}, status {status}: {}",
+                    judged.words
+                );
+                assert_eq!(seen.own_record, None);
+                std::fs::remove_dir_all(&top).unwrap();
+            }
+        }
+        // A control: a start that leaves this very record itself passes with these words and status 0.
+        let writes = format!(
+            "cat >intuence-log.txt <<'END'\n{}END\n{}",
+            good_record(),
+            says_and_ends(&gives, 0)
+        );
+        let (top, plan, seen) = made_up(&writes, None, false);
+        let judged = judged(&plan, &seen);
+        assert_eq!(
+            judged.outcome,
+            crate::report::Outcome::Passed,
+            "{}",
+            judged.words
+        );
+        assert_eq!(seen.record_bytes(), good_record().as_bytes());
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// TASKS items 473 and 474: made-up dates, each with its known words.
+    #[test]
+    fn a_starts_end_is_told_from_its_files_dates() {
+        let line = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_000_000);
+        let after = |ms| line + Duration::from_millis(ms);
+        let of = |run, process, by_tool| {
+            EndDates {
+                seen: Ok(after(65)),
+                last_line: Ok(line),
+                run,
+                process,
+            }
+            .words(by_tool)
+        };
+        assert_eq!(
+            of(Some(after(9)), false, false),
+            "after its last line, run/process was gone after 9 ms, and its end was seen after 65 ms"
+        );
+        let seen = "after its last line, its end was seen after 65 ms";
+        assert_eq!(
+            of(Some(after(9)), true, false),
+            format!("{seen}, and run/process is still there")
+        );
+        assert_eq!(
+            of(None, false, false),
+            format!("{seen}. There is no folder run")
+        );
+        // A change before the last line, or after the end, is no time that `run/process` took to go.
+        for run in [line - Duration::from_millis(1), after(66)] {
+            let words = of(Some(run), false, false);
+            assert!(
+                words.starts_with(seen) && words.contains("can't be told"),
+                "{words}"
+            );
+            assert!(!words.contains("was gone after"), "{words}");
+        }
+        // Whatever can't be measured says so, and gives no time.
+        let not = "the time from its last line to its end can't be measured: ";
+        assert_eq!(
+            of(Some(after(9)), false, true),
+            format!("{not}this tool ended it")
+        );
+        for (seen, last_line, why) in [
+            (Err("no date"), Ok(line), "no date"),
+            (Ok(after(65)), Err("it wrote no line"), "it wrote no line"),
+            (
+                Ok(line),
+                Ok(after(1)),
+                "its terminal's file is dated after its end",
+            ),
+        ] {
+            let dates = EndDates {
+                seen: seen.map_err(str::to_owned),
+                last_line: last_line.map_err(str::to_owned),
+                run: Some(after(9)),
+                process: false,
+            };
+            assert_eq!(dates.words(false), format!("{not}{why}"));
+        }
+    }
+
+    /// The same through the tool's own way in, where the dates are the file system's.
+    #[test]
+    fn each_start_has_the_time_that_its_end_took() {
+        let begins = "mkdir run && echo $$ >run/process\n";
+        let trap = "trap 'mv run/process gone' EXIT\n";
+        let ends = "echo 'A last line.'\nexit 1\n";
+        let gone = "after its last line, run/process was gone after ";
+        let seen = "after its last line, its end was seen after ";
+        let not = "the time from its last line to its end can't be measured: it wrote no line";
+        for (start_file, first, last) in [
+            (format!("{begins}{trap}{ends}"), gone, " ms"),
+            (
+                format!("{begins}{ends}"),
+                seen,
+                " ms, and run/process is still there",
+            ),
+            (ends.to_owned(), seen, " ms. There is no folder run"),
+            ("exit 1\n".to_owned(), not, "it wrote no line"),
+        ] {
+            let (top, _, start) = made_up(&start_file, None, true);
+            assert!(
+                start.end.starts_with(first) && start.end.ends_with(last),
+                "its end: {:?}",
+                start.end
+            );
+            std::fs::remove_dir_all(&top).unwrap();
+        }
+    }
+
+    /// TASKS item 474: what is said of a picture that could not be taken goes by what followed.
+    #[test]
+    fn a_picture_that_could_not_be_taken_is_told_of_by_what_followed() {
+        let now = Instant::now();
+        let after = |ms| now + Duration::from_millis(ms);
+        let mut missed = Missed::default();
+        assert_eq!(missed.taken(), Vec::<String>::new());
+        assert_eq!(missed.at_the_end(after(1000)), None);
+        missed.failed("a broken pipe".to_owned(), now);
+        missed.failed("no answer".to_owned(), after(100));
+        assert_eq!(
+            missed.taken(),
+            [
+                "one picture of the screen could not be taken (a broken pipe), and a later one could",
+                "one picture of the screen could not be taken (no answer), and a later one could",
+            ]
+        );
+        // Each is told of once, and by the first error where none came any more.
+        assert_eq!(missed.at_the_end(after(1000)), None);
+        missed.failed("a broken pipe".to_owned(), after(200));
+        missed.failed("no answer".to_owned(), after(300));
+        assert_eq!(
+            missed.at_the_end(after(1700)).unwrap(),
+            "no picture of the screen could be taken any more (a broken pipe), 1.5 s before the start ended. The last one before it counts"
+        );
+        // Where there was none before it, none counts.
+        let mut never = Missed::default();
+        never.failed("a broken pipe".to_owned(), now);
+        assert_eq!(
+            never.at_the_end(after(500)).unwrap(),
+            "no picture of the screen could be taken at all (a broken pipe), the first try 0.5 s before the start ended"
+        );
+    }
+
+    /// The same through the watch itself, with a made-up machine that gives every second picture alone, and
+    /// then ends.
+    #[test]
+    fn a_start_tells_of_each_picture_that_it_missed() {
+        use std::io::{Read, Write};
+        use std::os::unix::net::UnixListener;
+
+        let top = system::temporary("start-missed").unwrap();
+        let folder = top.join("package");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(
+            folder.join("start.sh"),
+            "echo $$ >pid.txt\n\
+             cat \"${PATH%%:*}/alpha-qa-stand-in.txt\" >settings.txt\n\
+             while [ ! -e quit ]; do sleep 0.05; done\n\
+             echo 'A last line.'\n",
+        )
+        .unwrap();
+        let own = folder.clone();
+        let machine = thread::spawn(move || {
+            let settings = loop {
+                let text = std::fs::read_to_string(own.join("settings.txt"));
+                if let Some(settings) = text.ok().and_then(|text| Settings::parse(&text).ok()) {
+                    break settings;
+                }
+                thread::sleep(Duration::from_millis(10));
+            };
+            std::fs::copy(own.join("pid.txt"), &settings.pid).unwrap();
+            let listener = UnixListener::bind(&settings.socket).unwrap();
+            // The first picture comes, the second doesn't, the third does, and the fourth doesn't. The tool
+            // makes a new connection after each that didn't.
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.write_all(b"QEMU 11.2.0 monitor\r\n(qemu) ").unwrap();
+                for comes in [true, false] {
+                    let mut line = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while stream.read(&mut byte).unwrap() == 1 && byte[0] != b'\n' {
+                        line.push(byte[0]);
+                    }
+                    let command = String::from_utf8(line).unwrap();
+                    let file = command.strip_prefix("screendump ").unwrap();
+                    if comes {
+                        let black = Image::filled(640, 400, [0; 3]).to_ppm();
+                        std::fs::write(file, black).unwrap();
+                    }
+                    stream.write_all(b"done\r\n(qemu) ").unwrap();
+                }
+            }
+            // The tool finds the start alive when the fourth fails, and then the start ends.
+            thread::sleep(Duration::from_millis(400));
+            std::fs::write(own.join("quit"), "").unwrap();
+        });
+        let plan = Plan {
+            firmware: false,
+            ..Plan::headless()
+        };
+        let seen = start(
+            &folder,
+            &plan,
+            Path::new("/bin/sh"),
+            &Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap(),
+            &top.join("terminal.txt"),
+            &top.join("results"),
+        )
+        .unwrap();
+        machine.join().unwrap();
+        let [one, none] = seen.trouble.as_slice() else {
+            panic!("two lines, not {:?}", seen.trouble);
+        };
+        assert!(
+            one.starts_with("one picture of the screen could not be taken (screendump wrote no")
+                && one.ends_with("), and a later one could"),
+            "{one}"
+        );
+        assert!(
+            none.starts_with("no picture of the screen could be taken any more (screendump wrote")
+                && none.ends_with(" s before the start ended. The last one before it counts"),
+            "{none}"
+        );
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]

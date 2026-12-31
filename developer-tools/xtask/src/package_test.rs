@@ -185,9 +185,28 @@ fn memory_alone(name: &str, amount: &str) -> Vec<(String, String)> {
     vec![(line, less.replace("64M", amount))]
 }
 
-/// Which ending a start with too little memory had, by the system's last word on it in `log` (TASKS item 424). Another
-/// QEMU hands over another memory map, and so can move a start from one ending to another: `docs/toolchain/QEMU_BUILD.md`
-/// has the two compared before the pinned QEMU moves.
+/// The loader's line in `log`, without its first word, that says it could not get memory, where that is how the start
+/// ended (TASKS item 476): the loader's last line, and none of the kernel's beside it.
+fn loader_without_memory(log: &str) -> Option<&str> {
+    let stops = package::STOPS;
+    if log
+        .lines()
+        .any(|line| line.starts_with(stops.kernel_prefix))
+    {
+        return None;
+    }
+    let last = log
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix(stops.loader_prefix))?;
+    let lacks = last.starts_with(launcher::NOT_ALLOCATED)
+        || (last.starts_with(launcher::NOT_READ) && last.contains(launcher::NO_MEMORY));
+    lacks.then_some(last)
+}
+
+/// Which ending a start with too little memory had, by the system's last word on it in `log` (TASKS item 424), or by the
+/// loader's (TASKS item 476). Another QEMU hands over another memory map, and so can move a start from one ending to
+/// another: `docs/toolchain/QEMU_BUILD.md` has the two compared before the pinned QEMU moves.
 fn memory_ending(log: &str) -> &'static str {
     let texts = package::texts();
     let word = log
@@ -198,29 +217,42 @@ fn memory_ending(log: &str) -> &'static str {
             "early, before the system knew what it had for its checks"
         }
         Some(said) if said.contains(&texts.too_little_free) => "later, as its checks began",
+        _ if loader_without_memory(log).is_some() => {
+            "in the loader, which could not get the memory it needs"
+        }
         _ => "another, without the system's last word on its memory",
     }
 }
 
 /// Whether `words`, of a start with too little memory, have the start file's own row for how it ended by `log`: the one for
-/// the system's last word on its memory, or, where something else stopped it, any reason (TASKS item 443). Nearly every
-/// ending of a changed file says how much it was started with, so that row alone shows no reason.
+/// the system's last word on its memory (TASKS item 443), or the loader's sentence with its line below it, whole (TASKS
+/// item 476). An ending that is none of these fails, whatever the start file said: nobody knows then that memory was the
+/// reason. Nearly every ending of a changed file says how much it was started with, so that row alone shows no reason.
 fn says_its_reason(log: &str, words: &str) -> Result {
     let ending = memory_ending(log);
-    let parts = if ending.starts_with("early") {
-        [
-            "says it had too little memory: it could use ",
-            " MiB at most,\nwhere its checks need ",
+    let parts: Vec<String> = if ending.starts_with("early") {
+        vec![
+            "says it had too little memory: it could use ".into(),
+            " MiB at most,\nwhere its checks need ".into(),
         ]
     } else if ending.starts_with("later") {
-        [
-            "says it had too little memory: ",
-            " MiB free as its checks\nbegan, where they need ",
+        vec![
+            "says it had too little memory: ".into(),
+            " MiB free as its checks\nbegan, where they need ".into(),
         ]
+    } else if let Some(line) = loader_without_memory(log) {
+        vec![format!(
+            "It ended before {} had started: its loader could not\nget the memory it needs. Its record, {LOG}, says:\n  {}\n",
+            package::texts().name,
+            fault_cut(line)
+        )]
     } else {
-        ["Its record,", ", says"]
+        let last: Vec<&str> = log.lines().rev().take(3).collect();
+        return Err(format!(
+            "its ending was {ending}, so nobody knows that memory was the reason. Its record's last lines, the last one first: {last:?}. It said:\n{words}"
+        ));
     };
-    match parts.iter().find(|part| !words.contains(**part)) {
+    match parts.iter().find(|part| !words.contains(part.as_str())) {
         Some(part) => Err(format!(
             "its ending was {ending}, and it did not say {part:?}:\n{words}"
         )),
@@ -2829,7 +2861,7 @@ impl Tester<'_> {
             self.ends_early(
                 "a start file that gives 64 MiB",
                 &[],
-                // Whichever stops the system: a refused check, or the memory map.
+                // Whichever stops the system: a refused check, the memory map, or the loader.
                 &package::STOPS.all(),
                 &[],
                 &[&format!("It was started with 64 MiB. The start file gives it {MEMORY_MIB} MiB: start it again\nfrom the start file, unchanged.\n")],
@@ -2838,8 +2870,10 @@ impl Tester<'_> {
             let words = String::from_utf8_lossy(&read_file(&self.said)?).replace("\r\n", "\n");
             says_its_reason(&log, &words).map_err(|e| format!("the start with 64 MiB: {e}"))?;
             println!(
-                "xtask: package-test: the ending of the start with 64 MiB: {}",
-                memory_ending(&log)
+                "xtask: package-test: the ending of the start with 64 MiB: {}{}",
+                memory_ending(&log),
+                loader_without_memory(&log)
+                    .map_or_else(String::new, |line| format!(". Its line: {line:?}"))
             );
             Ok(())
         })
@@ -5291,6 +5325,50 @@ mod tests {
         }
     }
 
+    /// The end of a record whose loader wrote `line` last, as real ones have it.
+    fn loader_ended(line: &str) -> String {
+        let prefix = package::STOPS.loader_prefix;
+        format!("{prefix}kernel verified\n{prefix}{line}\nThis start has stopped.\n")
+    }
+
+    /// TASKS item 476: the loader's ending is named by its last line, if that says that it could not get memory. The
+    /// controls: its line on the program's file, another reason, two of them with half of such a line, one more line of
+    /// the loader's, and a line of the kernel's on either side.
+    #[test]
+    fn the_loader_s_ending_with_too_little_memory_is_named_by_its_own_last_line() {
+        use framekernel::bootproof::{TOO_LITTLE_FREE, TOO_LITTLE_MEMORY};
+        let stops = package::STOPS;
+        let pages = "cannot allocate 1806 pages for the kernel";
+        let file = "cannot read \\EFI\\INTUENCE\\KERNEL.VNBF: EFI_OUT_OF_RESOURCES";
+        for line in [pages, file, "cannot allocate the kernel stack"] {
+            let log = loader_ended(line);
+            assert_eq!(loader_without_memory(&log), Some(line));
+            assert!(memory_ending(&log).starts_with("in the loader"), "{log}");
+        }
+        let log = loader_ended(pages);
+        let kernel = format!("{}first\n", stops.kernel_prefix);
+        // The loader goes on where it had no memory for the program's file alone, so that line ends no start.
+        let program = "no program: \\EFI\\INTUENCE\\FIRST.PROGRAM: the file cannot be read: EFI_OUT_OF_RESOURCES";
+        let without = format!(
+            "{}{TOO_LITTLE_MEMORY}12{TOO_LITTLE_FREE}34 MiB\n",
+            loader_ended(program)
+        );
+        assert_eq!(loader_without_memory(&without), None);
+        assert!(memory_ending(&without).starts_with("later"), "{without}");
+        for other in [
+            loader_ended(program),
+            loader_ended("cannot read \\EFI\\INTUENCE\\KERNEL.VNBF: EFI_NOT_FOUND"),
+            loader_ended("cannot start it: EFI_OUT_OF_RESOURCES"),
+            loader_ended(&format!("it says {pages}")),
+            format!("{log}{}it went on\n", stops.loader_prefix),
+            format!("{log}{kernel}"),
+            format!("{kernel}{log}"),
+        ] {
+            assert_eq!(loader_without_memory(&other), None, "{other}");
+            assert!(memory_ending(&other).starts_with("another"), "{other}");
+        }
+    }
+
     /// TASKS item 443: each ending with too little memory asks for its own row. The controls: the other ending's row, and
     /// the row on a changed file alone, which nearly every ending has.
     #[test]
@@ -5310,9 +5388,45 @@ mod tests {
                 assert!(says_its_reason(&log, &words).is_err(), "{words}");
             }
         }
+        // Where nobody can name the ending, no row is reason enough (TASKS item 476).
         let map = "Its record, intuence-log.txt, says:\n  no usable region can hold it\n";
-        assert!(says_its_reason("a: first\n", map).is_ok());
-        assert!(says_its_reason("a: first\n", changed).is_err());
+        for words in [map, early, later, changed] {
+            assert!(says_its_reason("a: first\n", words).is_err(), "{words}");
+        }
+    }
+
+    /// TASKS item 476: an ending in the loader asks for its own sentence, with the record's own line below it. The
+    /// controls: no sentence, another line, one that goes on, the two other endings' rows, and the changed file's alone.
+    #[test]
+    fn a_start_that_ends_in_the_loader_has_to_say_so_with_its_line() {
+        let changed = "It was started with 64 MiB. The start file gives it 512 MiB: start it again\nfrom the start file, unchanged.\n";
+        let said = |line: &str| {
+            format!(
+                "It ended before Intuence Operating System had started: its loader could not\nget the memory it needs. Its record, intuence-log.txt, says:\n  {line}\n{changed}"
+            )
+        };
+        let line = "cannot allocate 1806 pages for the kernel";
+        let log = loader_ended(line);
+        assert!(says_its_reason(&log, &said(line)).is_ok());
+        for words in [
+            said(line).replace("get the memory it needs", "go on"),
+            said("cannot allocate 9 pages for the kernel"),
+            said(&format!("{line}'s stack")),
+            format!(
+                "Its record,\nintuence-log.txt, says it had too little memory: it could use 12 MiB at most,\nwhere its checks need 34 MiB.\n{changed}"
+            ),
+            format!(
+                "Its record,\nintuence-log.txt, says it had too little memory: 12 MiB free as its checks\nbegan, where they need 34 MiB.\n{changed}"
+            ),
+            changed.into(),
+        ] {
+            assert!(says_its_reason(&log, &words).is_err(), "{words}");
+        }
+        // Of a line that is too long, both start files say the beginning.
+        let long = format!("cannot allocate 9 pages for {}", "x".repeat(60));
+        let short = format!("cannot allocate 9 pages for {}...", "x".repeat(45));
+        assert!(says_its_reason(&loader_ended(&long), &said(&short)).is_ok());
+        assert!(says_its_reason(&loader_ended(&long), &said(&long)).is_err());
     }
 
     /// TASKS item 403: another build's list has another number for each file that a build makes and leaves every other

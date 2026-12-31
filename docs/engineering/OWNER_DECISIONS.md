@@ -3801,6 +3801,7 @@ and later the same day, in the same chat:
   > "Keep it"
 
   That is your confirmation of the change, since your settings are yours (item 440, part 4). Whether sessions already running take the new value without a restart is not yet confirmed: the Founder session confirms it from the size of the next compaction before anyone says it works.
+- *2026-12-31:* **you said it again, for every session: "Now onwards use 1M context to everyone".** It renews this item and has no number of its own. The value for Claude Opus 5.6, the model of today's sessions, had been left to choose itself, and you had set it to 1,000,000 yourself. The Founder session set the last one that was left like that, Opus 5.5's again. It also saw that a session that was already running takes the value: two went past the size at which they had been condensed before. Given in the Founder session's chat and relayed by it.
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions") and §16; items 440, 532, 540 and 542. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

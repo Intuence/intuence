@@ -79,6 +79,27 @@ impl Started {
         drop(self.child.stdin.take());
     }
 
+    /// The first line that it writes to its output, which must have been given as a pipe, or `None` if none came within
+    /// `limit`. What it writes after that line is lost.
+    pub fn first_line(&mut self, limit: Duration) -> Result<Option<String>> {
+        use std::io::BufRead;
+        let stdout = self.child.stdout.take().ok_or_else(|| {
+            Error("its output is not a pipe of this tool's, or was read before".into())
+        })?;
+        let (tell, told) = std::sync::mpsc::channel();
+        // Reading can't be given a limit, so a thread reads. It ends with the program.
+        thread::spawn(move || {
+            let mut stdout = std::io::BufReader::new(stdout);
+            let mut line = String::new();
+            let read = stdout.read_line(&mut line);
+            let _ = tell.send(read.is_ok_and(|bytes| bytes > 0).then_some(line));
+            // It reads on, since a program that writes to a pipe nobody reads any more is ended by a signal.
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+        });
+        let line = told.recv_timeout(limit).ok().flatten();
+        Ok(line.map(|line| line.trim_end().to_owned()))
+    }
+
     /// Its exit status if it has ended.
     pub fn ended(&mut self) -> Result<Option<ExitStatus>> {
         Ok(self.child.try_wait()?)
@@ -386,6 +407,38 @@ mod tests {
         // said FAILED for a cause in the tool's own surroundings.
         assert_eq!(control_c_through(&with_sigint("IGNORE")), Reach::Ignored);
         assert_eq!(control_c_through(&with_sigint("DEFAULT")), Reach::Reaches);
+    }
+
+    #[test]
+    fn the_first_line_comes_while_the_program_runs_on() {
+        let start = |script: &str| {
+            Started::spawn(
+                Command::new("/bin/sh")
+                    .args(["-c", script])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped()),
+            )
+            .unwrap()
+        };
+        let said = |script: &str, limit: u64| {
+            let mut started = start(script);
+            let line = started.first_line(Duration::from_secs(limit)).unwrap();
+            let runs = started.ended().unwrap().is_none();
+            let _ = started.end();
+            // It can be read once.
+            assert!(started.first_line(Duration::ZERO).is_err());
+            (line, runs)
+        };
+        let one = Some("one".to_owned());
+        assert_eq!(said("echo one; exec sleep 60", 20), (one.clone(), true));
+        // Nothing within the limit, and a program that ends without a word.
+        assert_eq!(said("exec sleep 60", 1), (None, true));
+        assert_eq!(said("exit 0", 20).0, None);
+        // One that writes again, a second after its line was read, comes to its own end.
+        let mut later = start("echo one; sleep 1; echo two && exit 7");
+        assert_eq!(later.first_line(Duration::from_secs(20)).unwrap(), one);
+        let ended = later.wait(Duration::from_secs(20)).unwrap();
+        assert_eq!(ended.and_then(|status| status.code()), Some(7));
     }
 
     #[test]

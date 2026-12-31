@@ -20,6 +20,8 @@
 //!   start.sh's own process alone, found and checked as `start_file` says (TASKS item 340).
 //! - QEMU's monitor is a Unix socket in its temporary folder, never a TCP port (H1). So is its second
 //!   control line, which only a start has in which the tool holds a key down (`events`).
+//! - It locks no file but one of two names, in a folder that it has just unpacked for one row, on
+//!   macOS alone, and takes each lock off in every way out (`locked`, row S19).
 //! - It wakes, unlocks, clicks and photographs nothing of the person's screen. A window's size is
 //!   read where macOS gives it without rights, only while the screen is on (C3; `window`).
 //!
@@ -51,10 +53,14 @@ pub mod host_checks;
 pub mod keys;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod leftover;
+#[cfg(target_os = "macos")]
+pub mod locked;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod memory;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod monitor;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod renamed;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod shim;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

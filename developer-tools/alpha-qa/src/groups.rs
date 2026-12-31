@@ -16,6 +16,7 @@ use crate::plant::{self, PLANTS};
 use crate::ppm;
 use crate::printed::Terminals;
 use crate::record::{self, Record};
+use crate::renamed::{self, BEFORE, Case, Finished, Point, RECORD, Refusal, Stands};
 use crate::report::{Outcome, Report};
 use crate::screens::{self, Last, Screens};
 use crate::shim::{self, Change};
@@ -154,6 +155,7 @@ fn list(out: &mut dyn Write) -> Result<()> {
             Group::Machine => {
                 "B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5"
             }
+            Group::Record => "S19: the last start's record can't be renamed",
             Group::Long => "D6",
             Group::Timer => {
                 "the timer (TASKS item 267): QEMU held back from three moments, report 5's rows"
@@ -396,7 +398,11 @@ fn describe_plan(plan: &Plan) -> String {
 fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
     // Before anything else: the starts that a run cut short left running, as its notes in these
     // results say (T11).
-    let left = leftover::end_left(&run.out)?;
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut left = leftover::end_left(&run.out)?;
+    // And the locks that it left on.
+    #[cfg(target_os = "macos")]
+    left.extend(crate::locked::end_left(&run.out)?);
     std::fs::create_dir_all(&run.out)?;
     let results = run.out.join("results.txt");
     let file = std::fs::File::create(&results)?;
@@ -472,6 +478,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
             Group::Start => start_group(&mut cx, &before)?,
             Group::Window => window_group(&mut cx)?,
             Group::Machine => machine_group(&mut cx)?,
+            Group::Record => record_group(&mut cx)?,
             Group::Long => long_group(&mut cx)?,
             Group::Timer => timer_group(&mut cx)?,
             Group::FullScreen => full_screen_group(&mut cx)?,
@@ -953,6 +960,244 @@ fn machine_group(cx: &mut Context<'_>) -> Result<()> {
     e1_e2(cx, &at)?;
     e3_e5(cx, &at)?;
     Ok(())
+}
+
+/// A part of S19, and what it showed.
+type Part = (Outcome, String);
+
+/// S19: the last start's record can't be renamed (TASKS items 425 and 454). On a Mac it is locked, then the one before it
+/// is, and then a folder stands in the way. On Linux the folder alone, since a lock needs an administrator there. No
+/// machine may start, and the last result may not be told as a new one. The control is Alpha 1's own start file beside the
+/// same record. What the words, the judgement and the control are is in [`renamed`].
+fn record_group(cx: &mut Context<'_>) -> Result<()> {
+    let at = cx.unpacked("s19")?;
+    let first = cx.start(&at, &Plan::headless(), "s19-first")?;
+    let sentence = status::whole_result(&first.record);
+    let last = match Finished::of(first.record_bytes(), sentence, &first.terminal) {
+        Ok(last) => last,
+        Err(why) => {
+            let words = format!("the first start can't stand for one that finished: {why}");
+            return cx.add("S19", Outcome::NotRun, words);
+        }
+    };
+    let mut parts = Vec::new();
+    #[cfg(target_os = "macos")]
+    let last = s19_locks(cx, &at, last, &mut parts)?;
+    if !parts.iter().any(|(it, _)| *it == Outcome::Failed) {
+        s19_in_the_way(cx, &at, &last, &mut parts)?;
+    }
+    let (outcome, mut words) = renamed::whole(&parts);
+    if cfg!(target_os = "linux") && outcome == Outcome::Passed {
+        words += ". The refusal was shown by a folder in the way, and not by a lock.";
+    }
+    cx.add("S19", outcome, words)
+}
+
+/// (a) and (b), and that the package starts again once each lock is off. Gives the last start that finished by then. The
+/// first failure ends it, and the lock that is on then takes itself off.
+#[cfg(target_os = "macos")]
+fn s19_locks(
+    cx: &mut Context<'_>,
+    at: &Unpacked,
+    last: Finished,
+    parts: &mut Vec<Part>,
+) -> Result<Finished> {
+    use crate::locked::{Lock, RowFolder, Which};
+    let folder = RowFolder::of(at, &cx.run.out)?;
+    for (case, which) in [
+        (Case::RecordLocked, Which::Record),
+        (Case::BeforeLocked, Which::Before),
+    ] {
+        if which == Which::Before {
+            std::fs::write(
+                at.folder.join(BEFORE),
+                "alpha-qa put this file here, for S19.\n",
+            )?;
+        }
+        let lock = match Lock::on(&folder, which, &cx.run.out) {
+            Ok(lock) => lock,
+            Err(why) => {
+                parts.push((
+                    Outcome::NotRun,
+                    format!("{} can't be tried: {why}", case.words()),
+                ));
+                continue;
+            }
+        };
+        let part = s19_refused(cx, at, case, Some(&|| lock.is_on()), &last)?;
+        let failed = part.0 == Outcome::Failed;
+        parts.push(part);
+        if failed {
+            return Ok(last);
+        }
+        if case == Case::RecordLocked {
+            parts.push(s19_control(cx, at, case, &last)?);
+        }
+        if let Err(why) = lock.take_off() {
+            parts.push((Outcome::Failed, why.0));
+            return Ok(last);
+        }
+    }
+    match s19_runs_again(cx, at, "s19-unlocked")? {
+        Ok(now) => {
+            parts.push((
+                Outcome::Passed,
+                "with the locks off it ran and renamed the record".into(),
+            ));
+            Ok(now)
+        }
+        Err(why) => {
+            parts.push((Outcome::Failed, format!("with the locks off, {why}")));
+            Ok(last)
+        }
+    }
+}
+
+/// (c), and that the package starts again once the folder is out of the way.
+fn s19_in_the_way(
+    cx: &mut Context<'_>,
+    at: &Unpacked,
+    last: &Finished,
+    parts: &mut Vec<Part>,
+) -> Result<()> {
+    let (before, case) = (at.folder.join(BEFORE), Case::FolderInTheWay);
+    if std::fs::symlink_metadata(&before).is_ok() {
+        std::fs::rename(&before, at.top.join("s19-moved-aside.txt"))?;
+    }
+    let inner = before.join(RECORD);
+    std::fs::create_dir_all(&inner)?;
+    std::fs::write(
+        inner.join("alpha-qa.txt"),
+        "alpha-qa put this folder here, for S19.\n",
+    )?;
+    let mut part = s19_refused(cx, at, case, None, last)?;
+    if part.0 == Outcome::NotRun && cfg!(target_os = "linux") {
+        part.1 += ". Linux has no other answer to this row: it goes to the Founder session";
+    }
+    let failed = part.0 == Outcome::Failed;
+    parts.push(part);
+    if failed {
+        return Ok(());
+    }
+    // Once for each computer, and on a Mac that was in (a).
+    if cfg!(target_os = "linux") {
+        parts.push(s19_control(cx, at, case, last)?);
+    }
+    std::fs::rename(&before, at.top.join("s19-folder"))?;
+    parts.push(match s19_runs_again(cx, at, "s19-folder-gone")? {
+        Ok(_) => (
+            Outcome::Passed,
+            "with the folder gone it ran and renamed the record".into(),
+        ),
+        Err(why) => (Outcome::Failed, format!("with the folder gone, {why}")),
+    });
+    Ok(())
+}
+
+/// One start that must be refused, once the tool's own rename has failed too.
+fn s19_refused(
+    cx: &mut Context<'_>,
+    at: &Unpacked,
+    case: Case,
+    locked: Option<&dyn Fn() -> Result<bool>>,
+    last: &Finished,
+) -> Result<Part> {
+    if !renamed::rename_fails(&at.folder)? {
+        let words = format!("{}: the tool's own rename worked", case.words());
+        return Ok((Outcome::NotRun, words));
+    }
+    let before = Stands::read(&at.folder)?;
+    let label = match case {
+        Case::RecordLocked => "s19-a",
+        Case::BeforeLocked => "s19-b",
+        Case::FolderInTheWay => "s19-c",
+    };
+    let seen = cx.start(at, &Plan::headless(), label)?;
+    let (outcome, words) = renamed::judge(
+        &Refusal {
+            case,
+            terminal: &seen.terminal,
+            status: seen.status.and_then(|status| status.code()),
+            machine: !seen.command_line.is_empty(),
+            ran: seen.record.finished(),
+            same: Stands::read(&at.folder)? == before,
+            locked: locked.map(|locked| locked()).transpose()?,
+        },
+        last,
+    );
+    Ok((outcome, format!("{}: {words}", case.words())))
+}
+
+/// The control: Alpha 1's own start file, beside the record that can't be renamed. It must go on. Where it can find the
+/// end of the checks in that record and the record is locked, it is made again until it tells the old result.
+fn s19_control(cx: &mut Context<'_>, at: &Unpacked, case: Case, last: &Finished) -> Result<Part> {
+    let can_tell = last.alpha_1_can_tell() && case == Case::RecordLocked;
+    let tries = if can_tell { renamed::TRIES } else { 1 };
+    let file = renamed::put_alpha_1(&at.folder)?;
+    let mut told = None;
+    for n in 1..=tries {
+        let label = format!("s19-control-{n}");
+        cx.note(&format!(
+            "start {label}: Alpha 1's own start.sh --headless, beside the record"
+        ))?;
+        let went = start::beside(
+            &at.folder,
+            renamed::ALPHA_1_NAME,
+            &cx.real,
+            &at.top.join(format!("terminal-{label}.txt")),
+            &cx.run.out,
+            start::Way {
+                until_the_machine: !can_tell,
+                limit: Duration::from_secs(240),
+            },
+        )?;
+        let point = renamed::point(&went.terminal, went.machine, last);
+        cx.note(&format!(
+            "start {label} ended: status {:?}; {point:?}",
+            went.status
+        ))?;
+        match point {
+            // Where the record isn't locked, a new start's result can have the same sentence.
+            Point::ToldTheOld if can_tell => {
+                told = Some(n);
+                break;
+            }
+            Point::ToldTheOld | Point::WentOn => {}
+            Point::Nothing(why) => {
+                std::fs::remove_file(file)?;
+                return Ok((Outcome::NotRun, format!("the control: {why}")));
+            }
+        }
+    }
+    std::fs::remove_file(file)?;
+    let words = match told {
+        Some(n) => format!("the control, Alpha 1's start file, told the old result as its own in try {n}"),
+        None if can_tell => format!("the control went on beside the record. The old result didn't come in {tries} tries"),
+        None if case == Case::RecordLocked => "the control went on beside the record and began a machine. It can't find the old result here: this package's record ends its checks with another line".to_owned(),
+        None => "the control went on beside the record and began a machine".to_owned(),
+    };
+    Ok((Outcome::Passed, words))
+}
+
+/// A whole start with nothing in its way: it must end with a result of its own, and the record that was there must be the
+/// one before it now, byte for byte. Gives it as the last start that finished, or what was wrong.
+fn s19_runs_again(
+    cx: &mut Context<'_>,
+    at: &Unpacked,
+    label: &str,
+) -> Result<std::result::Result<Finished, String>> {
+    let record = std::fs::read(at.folder.join(RECORD))?;
+    let seen = cx.start(at, &Plan::headless(), label)?;
+    let sentence = status::whole_result(&seen.record);
+    Ok(Finished::of(seen.record_bytes(), sentence, &seen.terminal)
+        .map_err(|why| format!("the start didn't finish: {why}"))
+        .and_then(|now| {
+            if std::fs::read(at.folder.join(BEFORE)).is_ok_and(|kept| kept == record) {
+                Ok(now)
+            } else {
+                Err("the record that was there isn't the one before now".to_owned())
+            }
+        }))
 }
 
 fn b2(cx: &mut Context<'_>, at: &Unpacked) -> Result<()> {

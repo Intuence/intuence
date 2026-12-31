@@ -404,6 +404,96 @@ pub fn start(
     result
 }
 
+/// What another start file did beside the package's own one (row S19's control).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beside {
+    pub terminal: String,
+    /// The start's own status, or `None` where this tool ended it.
+    pub status: Option<i32>,
+    /// Whether the stand-in was asked for a machine.
+    pub machine: bool,
+}
+
+/// How [`beside`] makes its start.
+#[derive(Debug, Clone, Copy)]
+pub struct Way {
+    /// Ends the start as soon as the stand-in was asked for a machine, where nothing after that counts.
+    pub until_the_machine: bool,
+    pub limit: Duration,
+}
+
+/// Starts `file`, another start file that lies in `folder`, without a window and with the stand-in for QEMU first in its
+/// `PATH`. Its screen isn't read and its status isn't held against the rule: it is no start of the package's own. Its
+/// group is noted like every other start's, and ended here in every way out.
+pub fn beside(
+    folder: &Path,
+    file: &str,
+    real: &Path,
+    terminal: &Path,
+    results: &Path,
+    way: Way,
+) -> Result<Beside> {
+    let temp = system::temporary("start")?;
+    let result = beside_in(folder, file, real, terminal, results, way, &temp);
+    let _ = std::fs::remove_dir_all(&temp);
+    result
+}
+
+fn beside_in(
+    folder: &Path,
+    file: &str,
+    real: &Path,
+    terminal: &Path,
+    results: &Path,
+    way: Way,
+    temp: &Path,
+) -> Result<Beside> {
+    let settings = Settings {
+        real: real.to_path_buf(),
+        socket: temp.join("m.sock"),
+        events: None,
+        command_line: temp.join("command-line.txt"),
+        pid: temp.join("qemu.pid"),
+        change: Change::Nothing,
+        hidden: false,
+    };
+    let bin = shim::install(temp, &settings, true)?;
+    let base = std::env::var("PATH").unwrap_or_default();
+    let out = File::create(terminal)?;
+    let err = out.try_clone()?;
+    let mut started = Started::spawn(
+        Command::new("/bin/sh")
+            .args([file, "--headless"])
+            .current_dir(folder)
+            .env("PATH", format!("{}:{base}", bin.display()))
+            .stdin(Stdio::null())
+            .stdout(out)
+            .stderr(err),
+    )?;
+    let note = Note::write(results, started.group, folder, Some(temp));
+    let watching = note.and_then(|note| {
+        let mut status = None;
+        while started.since.elapsed() < way.limit {
+            status = started.ended()?;
+            let asked = settings.command_line.exists();
+            if status.is_some() || (way.until_the_machine && asked) {
+                break;
+            }
+            thread::sleep(QUICKLY);
+        }
+        Ok((status, note))
+    });
+    // Also where it has ended: what is left of its group is asked to end too.
+    let _ = started.end();
+    let (status, note) = watching?;
+    let _ = note.done();
+    Ok(Beside {
+        terminal: printed::text(&std::fs::read(terminal)?),
+        status: status.and_then(|status| status.code()),
+        machine: settings.command_line.exists(),
+    })
+}
+
 /// The state of one watch, between two readings of the screen.
 #[derive(Debug, Default)]
 struct Watch {

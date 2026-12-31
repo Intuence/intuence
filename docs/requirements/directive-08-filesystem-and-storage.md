@@ -25,7 +25,8 @@ One row for each statement of CLAUDE.md in §39 to §41. The columns and their r
 | S40-08 | Implement or select an independently authored, standards-informed filesystem design with: Memory-mapped files. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |
 | S40-09 | Implement or select an independently authored, standards-informed filesystem design with: Quotas. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |
 | S40-10 | Implement or select an independently authored, standards-informed filesystem design with: File locking. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |
-| S40-11 | Implement or select an independently authored, standards-informed filesystem design with: Snapshots where feasible. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |
+| S40-18 | Implement or select an independently authored, standards-informed filesystem design with: Snapshots of an application's data container. | build | both/hw | 11 | not-started | - | - | - | - | none | - | 585, 606 |
+| S40-11 | Implement or select an independently authored, standards-informed filesystem design with: Other snapshots where feasible. | build | both/hw | 11 | not-started | - | - | - | - | none | - | 585, 606 |
 | S40-12 | Implement or select an independently authored, standards-informed filesystem design with: Encryption. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |
 | S40-13 | Implement or select an independently authored, standards-informed filesystem design with: Repair tools. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |
 | S40-14 | Implement or select an independently authored, standards-informed filesystem design with: Versioned on-disk structures. | build | both/hw | 11 | not-started | - | - | - | - | none | - | - |

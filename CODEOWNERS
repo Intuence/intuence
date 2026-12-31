@@ -20,8 +20,11 @@
 /boot/info/                             @vighnesha-os
 
 # The directive, the decisions and the specifications Intuence Operating System defines: the owner's to change
-# (CLAUDE.md §1, "Reserve the owner's decisions").
+# (CLAUDE.md §1, "Reserve the owner's decisions"). The roles and the directive's history are files
+# of their own since revision 7.14, and change only as the directive does.
 /CLAUDE.md                              @vighnesha-os
+/docs/engineering/ROLES.md              @vighnesha-os
+/docs/engineering/DIRECTIVE_HISTORY.md  @vighnesha-os
 /docs/adr/                              @vighnesha-os
 /docs/spec/                             @vighnesha-os
 /docs/engineering/OWNER_DECISIONS.md    @vighnesha-os

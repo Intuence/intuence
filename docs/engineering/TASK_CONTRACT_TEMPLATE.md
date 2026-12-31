@@ -20,7 +20,7 @@ A contract is the eleven rows of the table below, in §78's order, each with the
 |---|---|
 | Task ID | <TASKS item, or the step's own ID>, on branch `<branch>`, cut from `<branch>` at `<commit>`. |
 | Objective | <What is true when the task is done, in a few sentences.> **Not in this task:** <what a reader might expect here and will not find>. |
-| Source ownership | <The files and directories this task alone edits. Who else owns what it touches, and how shared files stay narrow.> |
+| Source ownership | <The roles this task uses, by their numbers in ROLES.md, which the session reads before it starts (§1). The files and directories this task alone edits. Who else owns what it touches, and how shared files stay narrow.> |
 | Architecture contract | <The directive's sections, the ADRs and decisions by ID, and the specifications in the repository that bind the work. Whether any of it is an ABI or format decision for the owner (§84).> |
 | Relevant specifications | <Each external specification, with its revision and the date it was read (§16), or "None outside the repository".> |
 | Required dependencies | <The branch and commit it builds on, the tasks that must land first, any new crate or tool (§5), and any owner answer it waits for.> |
@@ -37,7 +37,7 @@ A contract is the eleven rows of the table below, in §78's order, each with the
 |---|---|---|
 | Task ID | The TASKS item or step, the branch, and the commit it was cut from. | Every contract names its branch; S3-6 and S4-0 name their step of ADR-0011 N14 as well. |
 | Objective | The result, not the activity. A "Not in this task" sentence for what a reader might expect to find. | 18a, 18b and TASKS 25 say what is not in the task. |
-| Source ownership | The files only this task edits, and who owns the rest it touches. Shared files (`TASKS.md`, `SOURCE_PROVENANCE.md`, `STATUS.md`) are named with how the diff stays narrow. | S3-6 and S4-0 split the files between the interface session, the framework session and the coordinating session. |
+| Source ownership | The roles the task uses, by their numbers in [`ROLES.md`](ROLES.md): CLAUDE.md §1 asks for them since revision 7.14. The files only this task edits, and who owns the rest it touches. Shared files (`TASKS.md`, `SOURCE_PROVENANCE.md`, `STATUS.md`) are named with how the diff stays narrow. | None names its roles: they are older than that rule. S3-6 and S4-0 split the files between the interface session, the framework session and the coordinating session. |
 | Architecture contract | Sections of CLAUDE.md, ADR decisions by ID, decision items, specifications in `docs/spec/`. | 17 and TASKS 25 say why no ADR is needed (§84). |
 | Relevant specifications | External specifications with revision and the date read, or none. | 17 lists Intel's and AMD's manuals read on the day; S4-0 says "None outside the repository". |
 | Required dependencies | Base branch and commit, tasks that land first, any new crate, any owner answer awaited. | S4-0 names `main` at `04ec842`; 17 says "None new" and that `xtask` stays `std` only. |

@@ -434,7 +434,7 @@ pub(super) const KEPT: &[Keep] = &[
     // requirements matrix quotes that statement. 7.11 says it on its Product line and at the head
     // of its Revision line, with each earlier name (the coordinating session's hand parts,
     // 2026-12-10). A form keeps the occurrence its first name stands on, so each name has a form
-    // of its own. One entry name for 7.10's line and 7.11's, so neither is stale without the other.
+    // of its own.
     Keep {
         name: "the directive's lines on the earlier names (part 4; 7.11)",
         scope: Scope::Form {
@@ -459,19 +459,23 @@ pub(super) const KEPT: &[Keep] = &[
             end: End::Any,
         },
     },
+    // 7.10's sentence moved from the Revision line to the directive's history with 7.14, and no row
+    // quotes it (TASKS item 408). Its two forms hold the sentence from its first word to its last,
+    // so a later sentence that is worded like it isn't kept. Each has an entry name of its own, so
+    // one whose words are gone is stale.
     Keep {
-        name: "the directive's lines on the earlier names (part 4; 7.11)",
+        name: "the directive's history on the name of 7.10 (TASKS item 408)",
         scope: Scope::Form {
-            text: "named the product ORIGINS OS, in place of",
-            files: &["CLAUDE.md", "docs/requirements/directive-00-header.md"],
+            text: "Revision 7.10 (2026-11-30) named the product ORIGINS OS, in place of",
+            files: &["docs/engineering/DIRECTIVE_HISTORY.md"],
             end: End::Any,
         },
     },
     Keep {
-        name: "the directive's lines on the earlier names (part 4; 7.11)",
+        name: "the directive's history on the name before 7.10 (TASKS item 408)",
         scope: Scope::Form {
-            text: "in place of Origin OS (items 423 and 424",
-            files: &["CLAUDE.md", "docs/requirements/directive-00-header.md"],
+            text: "in place of Origin OS (items 423 and 424; TASKS item 215).",
+            files: &["docs/engineering/DIRECTIVE_HISTORY.md"],
             end: End::Any,
         },
     },

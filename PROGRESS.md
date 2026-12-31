@@ -1,6 +1,6 @@
 # Intuence Operating System progress
 
-**57 of 1,763 requirements are done (3.2%).** Done is the only state that counts as complete.
+**54 of 1,774 requirements are done (3.0%).** Done is the only state that counts as complete.
 
 A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of an accepted ADR.
 
@@ -8,11 +8,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | State | Requirements | Share |
 |---|--:|--:|
-| Done | 57 | 3.2% |
-| Built | 423 | 24.0% |
-| In progress | 304 | 17.3% |
-| Not started | 979 | 55.5% |
-| **Total** | **1,763** | **100.0%** |
+| Done | 54 | 3.0% |
+| Built | 417 | 23.5% |
+| In progress | 321 | 18.1% |
+| Not started | 982 | 55.4% |
+| **Total** | **1,774** | **100.0%** |
 
 ## What the states mean
 
@@ -27,11 +27,11 @@ A requirement is one statement of [`CLAUDE.md`](CLAUDE.md), or one decision of a
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 260 |
-| An emulator (QEMU) | 200 |
-| A virtual machine on a real processor | 284 |
+| The development host | 266 |
+| An emulator (QEMU) | 204 |
+| A virtual machine on a real processor | 282 |
 | Physical hardware | 0 |
-| No evidence yet | 1,019 |
+| No evidence yet | 1,022 |
 
 ## By milestone
 
@@ -39,22 +39,22 @@ Each milestone counts the requirements that [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
 | Milestone | State in the roadmap | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | built | 107 | 41 (38.3%) | 34.6% | 11.2% | 15.9% |
-| M1. Bootable Framekernel | built | 56 | 1 (1.8%) | 92.8% | 3.6% | 1.8% |
-| M2. CPU and memory | built | 44 | 0 (0.0%) | 75.0% | 22.7% | 2.3% |
-| M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 48.7% | 31.5% | 18.9% |
+| M0. Toolchain and engineering foundation | built | 97 | 38 (39.2%) | 35.0% | 12.4% | 13.4% |
+| M1. Bootable Framekernel | built | 54 | 1 (1.9%) | 92.6% | 3.7% | 1.8% |
+| M2. CPU and memory | built | 45 | 0 (0.0%) | 73.3% | 24.5% | 2.2% |
+| M3. SMP and scheduler | partial | 111 | 1 (0.9%) | 47.8% | 32.4% | 18.9% |
 | M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.7% | 11.4% |
-| M5. Storage | partial | 123 | 0 (0.0%) | 45.5% | 16.3% | 38.2% |
-| M6. Native runtime | partial | 143 | 0 (0.0%) | 18.2% | 28.0% | 53.8% |
+| M5. Storage | partial | 125 | 0 (0.0%) | 44.8% | 16.8% | 38.4% |
+| M6. Native runtime | partial | 143 | 0 (0.0%) | 18.2% | 27.3% | 54.5% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 126 | 0 (0.0%) | 12.7% | 15.1% | 72.2% |
-| M9. Installable operating system | not started | 85 | 0 (0.0%) | 0.0% | 1.2% | 98.8% |
-| M10. Connectivity and laptop support | partial | 131 | 1 (0.8%) | 0.0% | 8.4% | 90.8% |
+| M8. Native graphics | not started | 130 | 0 (0.0%) | 12.3% | 15.4% | 72.3% |
+| M9. Installable operating system | not started | 89 | 0 (0.0%) | 0.0% | 1.1% | 98.9% |
+| M10. Connectivity and laptop support | partial | 136 | 1 (0.7%) | 0.0% | 8.8% | 90.5% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| M12. System updates and recovery | not started | 75 | 0 (0.0%) | 8.0% | 1.3% | 90.7% |
-| M13. Production qualification | not started | 113 | 0 (0.0%) | 6.2% | 11.5% | 82.3% |
+| M12. System updates and recovery | not started | 77 | 0 (0.0%) | 7.8% | 1.3% | 90.9% |
+| M13. Production qualification | not started | 120 | 0 (0.0%) | 5.8% | 13.3% | 80.9% |
 
-In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 331 of the 397 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 66 where a test checks them: 66 in the milestones above and 0 among the 68.
+In no milestone: 68 requirements that the roadmap lists as in none, with its reasons, and 329 of the 395 standing rules, which belong to no milestone (decision item 256). The roadmap places the other 66 where a test checks them: 66 in the milestones above and 0 among the 68.
 
 ## By feature area
 
@@ -63,22 +63,22 @@ The requirements of `CLAUDE.md` that ask for something to be built, by the secti
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
 | Toolchain, build and CI | §8 to §15 | 53 | 11 (20.8%) | 43.4% | 5.6% | 30.2% |
-| Boot, installer and first-run setup | §19 to §23 | 57 | 0 (0.0%) | 19.3% | 0.0% | 80.7% |
-| Kernel core | §24 to §30 | 92 | 0 (0.0%) | 54.4% | 30.4% | 15.2% |
-| Devices | §31 to §38 | 110 | 0 (0.0%) | 15.4% | 5.5% | 79.1% |
-| Storage and filesystem | §39 to §41 | 37 | 0 (0.0%) | 0.0% | 16.2% | 83.8% |
+| Boot, installer and first-run setup | §19 to §23 | 58 | 0 (0.0%) | 19.0% | 0.0% | 81.0% |
+| Kernel core | §24 to §30 | 96 | 0 (0.0%) | 52.1% | 32.3% | 15.6% |
+| Devices | §31 to §38 | 112 | 0 (0.0%) | 15.2% | 6.2% | 78.6% |
+| Storage and filesystem | §39 to §41 | 38 | 0 (0.0%) | 0.0% | 15.8% | 84.2% |
 | Native applications | §42 to §47 | 79 | 0 (0.0%) | 0.0% | 24.1% | 75.9% |
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 (0.0%) | 0.0% | 2.1% | 97.9% |
-| GUI | §50 to §53 | 67 | 0 (0.0%) | 0.0% | 14.9% | 85.1% |
-| Networking, audio and peripherals | §54 to §56 | 42 | 0 (0.0%) | 0.0% | 23.8% | 76.2% |
-| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 1 (1.7%) | 16.7% | 18.3% | 63.3% |
-| Versions, updates and recovery | §62 to §65 | 48 | 2 (4.2%) | 12.5% | 0.0% | 83.3% |
-| Performance, power, time and reliability | §66 to §69 | 45 | 0 (0.0%) | 8.9% | 6.7% | 84.4% |
+| GUI | §50 to §53 | 75 | 0 (0.0%) | 0.0% | 16.0% | 84.0% |
+| Networking, audio and peripherals | §54 to §56 | 44 | 0 (0.0%) | 0.0% | 25.0% | 75.0% |
+| Accounts, security, cryptography and privacy | §57 to §61 | 62 | 1 (1.6%) | 16.1% | 17.8% | 64.5% |
+| Versions, updates and recovery | §62 to §65 | 50 | 2 (4.0%) | 12.0% | 0.0% | 84.0% |
+| Performance, power, time and reliability | §66 to §69 | 48 | 0 (0.0%) | 8.3% | 8.3% | 83.4% |
 | Developer platform | §70 to §71 | 27 | 0 (0.0%) | 3.7% | 11.1% | 85.2% |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 (2.9%) | 14.5% | 11.6% | 71.0% |
-| **All fourteen areas** | | 834 | 16 (1.9%) | 15.8% | 13.0% | 69.3% |
+| **All fourteen areas** | | 859 | 16 (1.9%) | 15.4% | 13.5% | 69.2% |
 
-Outside these areas: 154 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (17), §79 (12), §82 (17), §84 (14), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
+Outside these areas: 142 more of `CLAUDE.md` that ask for something to be built, in the header (7), §1 (69), §6 (17), §18 (19), §79 (12), §82 (17), the final rules (1). They are counted in "Overall", and in a milestone where the roadmap places them.
 
 ## By specification
 
@@ -86,7 +86,7 @@ Each specification, standard and protocol the project relies on, with the requir
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 (0.0%) | 58.8% | 0.0% | 41.2% |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 52 | 0 (0.0%) | 57.7% | 0.0% | 42.3% |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 (0.0%) | 30.0% | 10.0% | 60.0% |
 | Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 15 (17.0%) | 42.1% | 9.1% | 31.8% |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 (1.3%) | 77.5% | 13.7% | 7.5% |
@@ -172,7 +172,7 @@ Each specification, standard and protocol the project relies on, with the requir
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §19. UEFI boot chain | 14 | 0 (0.0%) | 78.6% | 0.0% | 21.4% |
-| §20. Boot manager | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §20. Boot manager | 11 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §21. Real Intuence Operating System installer | 18 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §22. Native graphical installer | 3 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §23. First-run setup | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -183,11 +183,11 @@ Each specification, standard and protocol the project relies on, with the requir
 |---|--:|--:|--:|--:|--:|
 | §24. CPU and SMP | 19 | 0 (0.0%) | 73.7% | 21.0% | 5.3% |
 | §25. Kernel threading | 10 | 0 (0.0%) | 70.0% | 20.0% | 10.0% |
-| §26. Scheduling | 15 | 0 (0.0%) | 40.0% | 40.0% | 20.0% |
+| §26. Scheduling | 16 | 0 (0.0%) | 37.5% | 43.7% | 18.8% |
 | §27. Topology-aware scheduling | 9 | 0 (0.0%) | 0.0% | 66.7% | 33.3% |
-| §28. Memory management | 18 | 0 (0.0%) | 50.0% | 22.2% | 27.8% |
-| §29. Processes and isolation | 10 | 0 (0.0%) | 60.0% | 30.0% | 10.0% |
-| §30. IPC and capabilities | 11 | 0 (0.0%) | 72.7% | 27.3% | 0.0% |
+| §28. Memory management | 19 | 0 (0.0%) | 47.4% | 26.3% | 26.3% |
+| §29. Processes and isolation | 11 | 0 (0.0%) | 54.5% | 36.4% | 9.1% |
+| §30. IPC and capabilities | 12 | 0 (0.0%) | 66.7% | 25.0% | 8.3% |
 
 **Devices (§31 to §38)**
 
@@ -200,14 +200,14 @@ Each specification, standard and protocol the project relies on, with the requir
 | §35. USB4 and Thunderbolt | 14 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §36. GPU | 14 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §37. NPU and AI | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| §38. Firmware policy | 8 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §38. Firmware policy | 10 | 0 (0.0%) | 0.0% | 10.0% | 90.0% |
 
 **Storage and filesystem (§39 to §41)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §39. Storage architecture | 11 | 0 (0.0%) | 0.0% | 54.5% | 45.5% |
-| §40. Native filesystem requirements | 16 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §40. Native filesystem requirements | 17 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §41. Filesystem correctness | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Native applications (§42 to §47)**
@@ -234,16 +234,16 @@ Each specification, standard and protocol the project relies on, with the requir
 |---|--:|--:|--:|--:|--:|
 | §50. Intuence UI | 17 | 0 (0.0%) | 0.0% | 17.6% | 82.4% |
 | §51. Native text engine | 18 | 0 (0.0%) | 0.0% | 33.3% | 66.7% |
-| §52. Intuence Compositor | 20 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| §53. Smoothness qualification | 12 | 0 (0.0%) | 0.0% | 8.3% | 91.7% |
+| §52. Intuence Compositor | 27 | 0 (0.0%) | 0.0% | 3.7% | 96.3% |
+| §53. Smoothness qualification | 13 | 0 (0.0%) | 0.0% | 15.4% | 84.6% |
 
 **Networking, audio and peripherals (§54 to §56)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §54. Native network stack | 18 | 0 (0.0%) | 0.0% | 50.0% | 50.0% |
-| §55. Audio | 12 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| §56. Peripherals | 12 | 0 (0.0%) | 0.0% | 8.3% | 91.7% |
+| §55. Audio | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §56. Peripherals | 13 | 0 (0.0%) | 0.0% | 15.4% | 84.6% |
 
 **Accounts, security, cryptography and privacy (§57 to §61)**
 
@@ -253,25 +253,25 @@ Each specification, standard and protocol the project relies on, with the requir
 | §58. Security architecture | 18 | 0 (0.0%) | 27.8% | 16.7% | 55.5% |
 | §59. Cryptographic implementation | 11 | 1 (9.1%) | 18.2% | 45.4% | 27.3% |
 | §60. Software supply-chain security | 11 | 0 (0.0%) | 27.3% | 18.2% | 54.5% |
-| §61. Privacy | 8 | 0 (0.0%) | 0.0% | 12.5% | 87.5% |
+| §61. Privacy | 10 | 0 (0.0%) | 0.0% | 10.0% | 90.0% |
 
 **Versions, updates and recovery (§62 to §65)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §62. Canonical version identity | 16 | 2 (12.5%) | 18.7% | 0.0% | 68.8% |
-| §63. Separate release version from ABI compatibility | 6 | 0 (0.0%) | 50.0% | 0.0% | 50.0% |
+| §63. Separate release version from ABI compatibility | 7 | 0 (0.0%) | 42.9% | 0.0% | 57.1% |
 | §64. Secure updates | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| §65. Recovery | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §65. Recovery | 14 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 
 **Performance, power, time and reliability (§66 to §69)**
 
 | Section | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
 | §66. Multicore performance | 10 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
-| §67. Power management | 13 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
+| §67. Power management | 14 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
 | §68. Timekeeping | 11 | 0 (0.0%) | 27.3% | 18.2% | 54.5% |
-| §69. Reliability | 11 | 0 (0.0%) | 9.1% | 9.1% | 81.8% |
+| §69. Reliability | 13 | 0 (0.0%) | 7.7% | 15.4% | 76.9% |
 
 **Developer platform (§70 to §71)**
 
@@ -332,12 +332,12 @@ Rules on how the work is done, of `CLAUDE.md` and of the ADRs. They hold at ever
 
 | | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Standing rules | 397 | 14 (3.5%) | 10.6% | 20.4% | 65.5% |
+| Standing rules | 395 | 14 (3.5%) | 10.6% | 23.1% | 62.8% |
 
 </details>
 
 <details>
-<summary>SP-01. Unified Extensible Firmware Interface (UEFI) 2.11: 51 requirements</summary>
+<summary>SP-01. Unified Extensible Firmware Interface (UEFI) 2.11: 52 requirements</summary>
 
 Named in CLAUDE.md §17, §19; ADR-0002. §17 baseline: S17-01. Implemented in: `intuence-boot-uefi`, `intuence-boot-info`.
 
@@ -389,6 +389,7 @@ Named in CLAUDE.md §17, §19; ADR-0002. §17 baseline: S17-01. Implemented in: 
 | S20-08: Implement: Boot-failure detection. | not started |
 | S20-09: Implement: Boot configuration validation. | not started |
 | S20-10: Ensure that boot configuration changes are recoverable. | not started |
+| S20-11: The loader chooses by itself and watches only for a held key; the choices a person makes are in recovery (design review of 2026-12-22, decision 2). | not started |
 | S21-02: Support: UEFI boot from installation media. | not started |
 | S21-05: Support: GPT partitioning. | not started |
 | S21-06: Support: EFI System Partition creation. | not started |
@@ -470,16 +471,16 @@ Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 | S11-05: Pursue an upstream Intuence Operating System target in Rust as the stable route to `std` (§44). | not started |
 | S11-06: Develop a formal Intuence Operating System userspace target definition as the ABI stabilizes. | not started |
 | S11-07: Do not assume that a custom Intuence Operating System target automatically provides `std`, threading, dynamic linking or operating-system services. | not started |
-| S12-01: Stable Rust 1.100.1 is mandatory for the standard release build. | done |
+| S12-01: The pinned compiler (§8), which is stable, is mandatory for the standard release build. | done |
 | S12-02: Avoid unstable features unless technically required. | built |
-| S12-04: If a feature cannot be implemented using stable 1.100.1: 1. Identify the exact limitation. | not started |
-| S12-05: If a feature cannot be implemented using stable 1.100.1: 2. Verify the Rust documentation. | not started |
-| S12-06: If a feature cannot be implemented using stable 1.100.1: 3. Evaluate a stable-compatible alternative. | not started |
-| S12-07: If a feature cannot be implemented using stable 1.100.1: 4. Document the nightly dependency if unavoidable. | not started |
-| S12-08: If a feature cannot be implemented using stable 1.100.1: 5. Pin the exact nightly commit. | not started |
-| S12-09: If a feature cannot be implemented using stable 1.100.1: 6. Isolate that build path. | not started |
-| S12-10: If a feature cannot be implemented using stable 1.100.1: 7. Require approval before it enters a release. | not started |
-| S12-11: If a feature cannot be implemented using stable 1.100.1: 8. Preserve stable Rust 1.100.1 as the main compiler baseline. | not started |
+| S12-04: If a feature cannot be implemented using the pinned compiler (§8): 1. Identify the exact limitation. | not started |
+| S12-05: If a feature cannot be implemented using the pinned compiler (§8): 2. Verify the Rust documentation. | not started |
+| S12-06: If a feature cannot be implemented using the pinned compiler (§8): 3. Evaluate a stable-compatible alternative. | not started |
+| S12-07: If a feature cannot be implemented using the pinned compiler (§8): 4. Document the nightly dependency if unavoidable. | not started |
+| S12-08: If a feature cannot be implemented using the pinned compiler (§8): 5. Pin the exact nightly commit. | not started |
+| S12-09: If a feature cannot be implemented using the pinned compiler (§8): 6. Isolate that build path. | not started |
+| S12-10: If a feature cannot be implemented using the pinned compiler (§8): 7. Require approval before it enters a release. | not started |
+| S12-11: If a feature cannot be implemented using the pinned compiler (§8): 8. Preserve the pinned compiler (§8) as the main compiler baseline. | not started |
 | S12-12: Do not secretly build shipping artifacts with another compiler. | not started |
 | S13-01: Use: `#![no_std]` for the kernel. | done |
 | S13-02: Use: `alloc` only after a real allocator exists. | built |
@@ -509,7 +510,7 @@ Named in CLAUDE.md §8, §17. §17 baseline: S17-03. Implemented in: `xtask`.
 | S14-11: Review: Build reproducibility. | not started |
 | S14-13: Do not globally enable aggressive CPU features that are unavailable on some supported processors. | not started |
 | S14-14: The CPU baseline is `x86-64-v3`. Higher features (AVX-512/AVX10, APX) need runtime detection or a per-image declaration (VNBF §6.1.3). | in progress |
-| S14-15: On stable Rust 1.100.1, `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists. | in progress |
+| S14-15: On the pinned compiler (§8), `-Z cf-protection` (IBT/ENDBR64) and `-Z stack-protector` are unavailable; re-verify per §9. Enforce CET shadow stacks (they need no code generation), guard pages, W^X, full RELRO and frame pointers (`-C force-frame-pointers=yes`). Enable IBT once a stable flag exists. ADR-0017 decides speculation and processor hardening. | in progress |
 | S14-16: Build the kernel and the loader with integer overflow checks on in release builds. Build the kernel with x86-64-v3's integer instructions (POPCNT, LZCNT, BMI1, BMI2, MOVBE) once the loader refuses a processor below the baseline before it enters the kernel. The kernel stays without SIMD (decision item 123). | built |
 | S15-01: Future Rust versions must be evaluated through a dedicated toolchain-upgrade task. | built |
 | S15-02: Require: Compiler release-note analysis. | built |
@@ -598,7 +599,7 @@ Named in CLAUDE.md §17. §17 baseline: S17-04. Implemented in: `framekernel`, `
 | S24-12: Implement: NUMA topology. | built |
 | S24-13: Implement: Hybrid-core capabilities. | in progress |
 | S24-14: Implement: CPU online/offline lifecycle. | not started |
-| S24-15: Implement: Speculative-execution controls and processor hardening, decided in an ADR before any program that is not a boot proof runs in ring 3 (decision item 112). | in progress |
+| S24-15: Implement: Speculative-execution controls and processor hardening, decided in an ADR (ADR-0017) before any program that is not a boot proof runs in ring 3 (decision item 112). | in progress |
 | S24-16: Implement: FPU/SIMD state management. | built |
 | S24-17: Use hardware capability discovery, not processor marketing names. | built |
 | S24-18: The kernel names the core generation from CPUID's vendor, family and model, using one table built from Intel's and AMD's documents. That table also holds errata. The kernel reports at boot whether the machine is in the declared scope (ADR-0009 Amendment 1): AMD family 1Ah or higher is Zen 5 or newer. | built |
@@ -688,7 +689,7 @@ Named in CLAUDE.md §17. §17 baseline: S17-05. Implemented in: `framekernel`, `
 | S24-12: Implement: NUMA topology. | built |
 | S24-13: Implement: Hybrid-core capabilities. | in progress |
 | S24-14: Implement: CPU online/offline lifecycle. | not started |
-| S24-15: Implement: Speculative-execution controls and processor hardening, decided in an ADR before any program that is not a boot proof runs in ring 3 (decision item 112). | in progress |
+| S24-15: Implement: Speculative-execution controls and processor hardening, decided in an ADR (ADR-0017) before any program that is not a boot proof runs in ring 3 (decision item 112). | in progress |
 | S24-16: Implement: FPU/SIMD state management. | built |
 | S24-17: Use hardware capability discovery, not processor marketing names. | built |
 | S24-18: The kernel names the core generation from CPUID's vendor, family and model, using one table built from Intel's and AMD's documents. That table also holds errata. The kernel reports at boot whether the machine is in the declared scope (ADR-0009 Amendment 1): AMD family 1Ah or higher is Zen 5 or newer. | built |
@@ -1149,7 +1150,7 @@ Named in CLAUDE.md §17. §17 baseline: S17-18. Implemented in: `intuence-crypto
 | A16-R13: What a boot says | built |
 | A16-Am1: the loader also hands over the value the kernel stacks' region is placed from | built |
 | S43-13: Create a native executable container with: Integrity checks. | in progress |
-| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel and release keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
+| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel, release and boot-program keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
 | S59-15: The kernel has one random-number generator: an established deterministic generator (NIST SP 800-90A's HMAC_DRBG over SHA-512), seeded from more than one source and reseeded, with health tests on what each source returns. Those tests catch gross failure only, and Intuence Operating System claims no SP 800-90B conformance (ADR-0016, decision item 149). Nothing else draws from the processor's instructions directly (decision item 113). | built |
 
 </details>
@@ -1161,7 +1162,7 @@ Named in CLAUDE.md §17. §17 baseline: S17-18. Implemented in: `intuence-crypto
 
 | Requirement | State |
 |---|---|
-| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel and release keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
+| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel, release and boot-program keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
 
 </details>
 
@@ -1172,7 +1173,7 @@ Named in CLAUDE.md §17, §59; ADR-0001. §17 baseline: S17-18. Implemented in: 
 
 | Requirement | State |
 |---|---|
-| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel and release keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
+| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel, release and boot-program keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
 
 </details>
 
@@ -1201,7 +1202,7 @@ Named in CLAUDE.md §17, §59; ADR-0001. §17 baseline: S17-19. Implemented in: 
 
 | Requirement | State |
 |---|---|
-| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel and release keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
+| S59-14: The signature suite is Ed25519 + ML-DSA-65. Root, kernel, release and boot-program keys use Ed25519 + ML-DSA-87. Both signatures must verify (ADR-0001). | in progress |
 
 </details>
 
@@ -1739,42 +1740,42 @@ The milestone, feature-area and specification tables, with the number of require
 
 | Milestone | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| M0. Toolchain and engineering foundation | 107 | 41 | 37 | 12 | 17 |
-| M1. Bootable Framekernel | 56 | 1 | 52 | 2 | 1 |
-| M2. CPU and memory | 44 | 0 | 33 | 10 | 1 |
-| M3. SMP and scheduler | 111 | 1 | 54 | 35 | 21 |
+| M0. Toolchain and engineering foundation | 97 | 38 | 34 | 12 | 13 |
+| M1. Bootable Framekernel | 54 | 1 | 50 | 2 | 1 |
+| M2. CPU and memory | 45 | 0 | 33 | 11 | 1 |
+| M3. SMP and scheduler | 111 | 1 | 53 | 36 | 21 |
 | M4. Processes and IPC | 141 | 2 | 98 | 25 | 16 |
-| M5. Storage | 123 | 0 | 56 | 20 | 47 |
-| M6. Native runtime | 143 | 0 | 26 | 40 | 77 |
+| M5. Storage | 125 | 0 | 56 | 21 | 48 |
+| M6. Native runtime | 143 | 0 | 26 | 39 | 78 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 126 | 0 | 16 | 19 | 91 |
-| M9. Installable operating system | 85 | 0 | 0 | 1 | 84 |
-| M10. Connectivity and laptop support | 131 | 1 | 0 | 11 | 119 |
+| M8. Native graphics | 130 | 0 | 16 | 20 | 94 |
+| M9. Installable operating system | 89 | 0 | 0 | 1 | 88 |
+| M10. Connectivity and laptop support | 136 | 1 | 0 | 12 | 123 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |
-| M12. System updates and recovery | 75 | 0 | 6 | 1 | 68 |
-| M13. Production qualification | 113 | 0 | 7 | 13 | 93 |
+| M12. System updates and recovery | 77 | 0 | 6 | 1 | 70 |
+| M13. Production qualification | 120 | 0 | 7 | 16 | 97 |
 
 | Feature area | Sections | Requirements | Done | Built | In progress | Not started |
 |---|---|--:|--:|--:|--:|--:|
 | Toolchain, build and CI | §8 to §15 | 53 | 11 | 23 | 3 | 16 |
-| Boot, installer and first-run setup | §19 to §23 | 57 | 0 | 11 | 0 | 46 |
-| Kernel core | §24 to §30 | 92 | 0 | 50 | 28 | 14 |
-| Devices | §31 to §38 | 110 | 0 | 17 | 6 | 87 |
-| Storage and filesystem | §39 to §41 | 37 | 0 | 0 | 6 | 31 |
+| Boot, installer and first-run setup | §19 to §23 | 58 | 0 | 11 | 0 | 47 |
+| Kernel core | §24 to §30 | 96 | 0 | 50 | 31 | 15 |
+| Devices | §31 to §38 | 112 | 0 | 17 | 7 | 88 |
+| Storage and filesystem | §39 to §41 | 38 | 0 | 0 | 6 | 32 |
 | Native applications | §42 to §47 | 79 | 0 | 0 | 19 | 60 |
 | SDK and the SDK-only rule | §48 to §49 | 48 | 0 | 0 | 1 | 47 |
-| GUI | §50 to §53 | 67 | 0 | 0 | 10 | 57 |
-| Networking, audio and peripherals | §54 to §56 | 42 | 0 | 0 | 10 | 32 |
-| Accounts, security, cryptography and privacy | §57 to §61 | 60 | 1 | 10 | 11 | 38 |
-| Versions, updates and recovery | §62 to §65 | 48 | 2 | 6 | 0 | 40 |
-| Performance, power, time and reliability | §66 to §69 | 45 | 0 | 4 | 3 | 38 |
+| GUI | §50 to §53 | 75 | 0 | 0 | 12 | 63 |
+| Networking, audio and peripherals | §54 to §56 | 44 | 0 | 0 | 11 | 33 |
+| Accounts, security, cryptography and privacy | §57 to §61 | 62 | 1 | 10 | 11 | 40 |
+| Versions, updates and recovery | §62 to §65 | 50 | 2 | 6 | 0 | 42 |
+| Performance, power, time and reliability | §66 to §69 | 48 | 0 | 4 | 4 | 40 |
 | Developer platform | §70 to §71 | 27 | 0 | 1 | 3 | 23 |
 | Testing, hardware qualification and release | §72 to §76 | 69 | 2 | 10 | 8 | 49 |
-| **All fourteen areas** | | 834 | 16 | 132 | 108 | 578 |
+| **All fourteen areas** | | 859 | 16 | 132 | 116 | 595 |
 
 | Specification | Requirements | Done | Built | In progress | Not started |
 |---|--:|--:|--:|--:|--:|
-| Unified Extensible Firmware Interface (UEFI) 2.11 | 51 | 0 | 30 | 0 | 21 |
+| Unified Extensible Firmware Interface (UEFI) 2.11 | 52 | 0 | 30 | 0 | 22 |
 | Advanced Configuration and Power Interface (ACPI) 6.6 | 20 | 0 | 6 | 2 | 12 |
 | Rust language, compiler and Cargo 1.100.1 stable, edition 2024 | 88 | 15 | 37 | 8 | 28 |
 | Intel 64 and IA-32 Architectures Software Developer's Manual current (version 093 read) | 80 | 1 | 62 | 11 | 6 |
@@ -1843,4 +1844,4 @@ The milestone, feature-area and specification tables, with the number of require
 
 - **From the records.** `cargo xtask progress` writes it from four of them. They are the requirements matrix ([`docs/requirements/`](docs/requirements/README.md)), the headings of `CLAUDE.md` and of the ADRs, `docs/ROADMAP.md`, and the list of specifications beside the matrix. Every figure is a count of requirements or a share of one, and each requirement counts as one.
 - **Not by hand.** `cargo xtask check` refuses a tree whose page differs from the one it generates, so the page on `main` is current after every merge.
-- **Not counted:** 51 requirements kept for information only, and 3 removed from scope. Only done counts as complete, and neither built nor in progress counts as coverage (decision items 193 and 221).
+- **Not counted:** 51 requirements kept for information only, and 34 removed from scope. Only done counts as complete, and neither built nor in progress counts as coverage (decision items 193 and 221).

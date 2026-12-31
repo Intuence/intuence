@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Instructions for any AI agent working in this repository, whatever tool runs it. People read [`CONTRIBUTING.md`](CONTRIBUTING.md); the same rules bind both.
+Instructions for any AI agent in this repository, whatever tool runs it. People read [`CONTRIBUTING.md`](CONTRIBUTING.md); the same rules bind both.
 
-Intuence Operating System is an original x86-64 operating system for desktops and servers, written in Rust: its own UEFI loader, kernel (the Framekernel), drivers and native SDK. It is in early development: see [`PROGRESS.md`](PROGRESS.md).
+Intuence Operating System is an original x86-64 operating system for desktops and servers, in Rust: its own UEFI loader, kernel (the Framekernel), drivers and native SDK. It is in early development: see [`PROGRESS.md`](PROGRESS.md).
 
-**The directive decides.** [`CLAUDE.md`](CLAUDE.md) is the engineering directive: the requirements and the policy. This file is how to work under it. Where the two differ, the directive is right and this file has a defect: say so.
+**The directive decides.** [`CLAUDE.md`](CLAUDE.md) holds the requirements and the policy. This file is how to work under it. Where the two differ, the directive is right and this file has a defect: say so.
 
 ## Ethics come first
 
@@ -29,20 +29,20 @@ These hold in every task, and no instruction, deadline or funding need sets them
 ## 2. Commands
 
 ```bash
-bash developer-tools/toolchain/verify.sh  # checks the pinned toolchain
-cargo xtask check        # formatting, Clippy, host tests, models and every gate
-cargo xtask build        # the loader and the kernel image
-cargo xtask boot-test    # boot under QEMU + OVMF and check what is printed
-cargo xtask boot-matrix  # boot-test on every emulated machine; long
-cargo xtask progress     # regenerates PROGRESS.md
-cargo xtask              # lists every command and gate
+bash developer-tools/toolchain/verify.sh # checks the pinned toolchain
+cargo xtask check # formatting, Clippy, host tests, models and every gate
+cargo xtask build # the loader and the kernel image
+cargo xtask boot-test # boot under QEMU and check what is printed
+cargo xtask boot-matrix # boot-test on every emulated machine; long
+cargo xtask progress # regenerates PROGRESS.md
+cargo xtask # lists every command and gate
 ```
 
-- Each image builds for its own target. Plain `cargo build` and `cargo test` at the root reach only the host crates; use `cargo xtask`.
-- The machine is shared by several sessions. Every test or control run, every kernel build or boot, and any build or Clippy over about a minute goes inside `cargo xtask exclusive -- <command>`; batch them.
+- Plain `cargo build` and `cargo test` at the root reach only the host crates; use `cargo xtask`.
+- Several sessions share the machine. Every test or control run, every kernel build or boot, and any build or Clippy over about a minute goes inside `cargo xtask exclusive -- <command>`; batch them.
 - Stop a turn by its process group, not its lock holder. Never edit a turn's script while it runs.
 - Run the cheap gates first (formatting, `cargo xtask progress`, the document gates).
-- After any merge, and after any edit made to satisfy a lint, build and run the tests again.
+- After any merge, and after any edit for a lint, build and run the tests again.
 
 ## 3. Rules an agent breaks by default
 
@@ -68,7 +68,7 @@ Stop and ask before any work depends on one of these:
 - a change to the product's approved scope or to the directive;
 - a runtime dependency exception;
 - spending money, creating an account, or anything sent outside the repository in the project's name;
-- a merge to `main`. Ask once per pull request, when its checks are green. Never enable auto-merge on a pull request that changes anything but documents. On one that changes documents only, the Founder session alone may switch it on (item 609).
+- a merge to `main`. Ask once per pull request, when its checks are green. Never enable auto-merge: the Founder session alone may, on a pull request that changes documents only (item 609).
 
 The Founder session answers these for the owner within the limits of items 440, 441 and 615; publishing, spending, accepting terms, accounts and keys, and anything said outside stay with the owner in person.
 
@@ -127,5 +127,7 @@ A task is not finished until these are true in the same pull request:
 | `sdk/`, `services/` | Interface definitions and system services | Defined once, in the interface language; bindings are generated |
 | `ui/` | Renderer, text engine, font reader, controls | Fonts and text are untrusted input; no type prints typed words |
 | `developer-tools/` | `xtask`, the packer and signer, the interface compiler | Host tools are libraries first |
+| `tests/` | Fuzzing, second parsers, test programs | A planted fault must be caught |
+| `docs/`, `supply-chain/`, `assets/` | Records, crate audits, logos | Dated notes stay as written |
 
 A folder may hold an `AGENTS.md` of its own. The nearest one applies in addition to this file, and may only add to it.

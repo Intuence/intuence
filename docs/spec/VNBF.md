@@ -49,6 +49,8 @@ Everything in VNBF is 64-bit x86-64. There is no 32-bit path and no foreign-form
 | D4 | Who may publish | **Open, in tiers.** Registration is free. Unverified apps need consent and are always sandboxed. Drivers always need the project's attestation. | §7.5, §7.7 |
 | D5 | Platform scope | **64-bit only.** No Windows `.exe` or `.msi` support, and no 32-bit support of any kind. There is no foreign-format handler. | VNBF-R11, §4.2 `arch` |
 
+*(A dated note, 2026-12-30, TASKS item 408.)* D3's stronger keys are four: root, kernel, boot-program and release. §7.2's table and erratum EX4 already say so, and since revision 7.14 `CLAUDE.md` §59 does too. The decision doesn't change.
+
 The full alternatives, evidence and trade-offs are in ADR-0001. The Appendix B defaults are approved.
 
 Still open, for the M1 boot ADR: the boot trust anchor (signing under Microsoft UEFI CA 2023, or Intuence Operating System keys enrolled in firmware). VNBF does not depend on it (§8.1).
@@ -629,6 +631,8 @@ The Windows facts below come from Microsoft's own documentation as of November 2
 | Loader Service and linker | `runtime/ose/`, `runtime/linker/` | Intuence Operating System userspace | as needed, documented | M6 |
 | Package Service | `services/packages/` | Intuence Operating System userspace | — | M7 |
 | Driver store and Device Service | `services/devices/` | Intuence Operating System userspace | — | M7, M10 |
+
+*(A dated note, 2026-12-30, TASKS item 408.)* Revision 7.14 of `CLAUDE.md` moved the list of folders from §81 to `AGENTS.md` §9 and took out §84's list of first steps. The two citations in the table above, §81 and "§84 step 13", mean revision 7.13, kept at `docs/engineering/CLAUDE-v7.13.md`. The places and the plan don't change.
 
 The boot loader uses `vnbf-format`, `vnbf-merkle` and `intuence-crypto` to verify KRN and SYS by the end of M1–M2, so the boot chain is never "temporarily unsigned" in release builds.
 

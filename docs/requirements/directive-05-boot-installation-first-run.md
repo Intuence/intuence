@@ -29,6 +29,7 @@ One row for each statement of CLAUDE.md in §19 to §23. The columns and their r
 | S20-08 | Implement: Boot-failure detection. | build | both/hw | 7 | not-started | - | - | - | - | none | - | - |
 | S20-09 | Implement: Boot configuration validation. | build | both/hw | 7 | not-started | - | - | - | - | none | - | - |
 | S20-10 | Ensure that boot configuration changes are recoverable. | build | both/hw | 7 | not-started | - | - | - | - | none | - | - |
+| S20-11 | The loader chooses by itself and watches only for a held key; the choices a person makes are in recovery (design review of 2026-12-22, decision 2). | build | both/hw | 7 | not-started | - | - | - | - | none | Its design record (decision item 579) is not written. | 579, 606 |
 | S21-01 | Create a bootable Intuence Operating System installation environment. | build | both/hw | 21 | not-started | - | - | - | - | none | - | - |
 | S21-02 | Support: UEFI boot from installation media. | build | both/hw | 21 | not-started | - | - | - | - | none | - | - |
 | S21-03 | Support: Storage discovery. | build | both/hw | 21 | not-started | - | - | - | - | none | - | - |

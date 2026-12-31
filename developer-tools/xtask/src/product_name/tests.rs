@@ -451,7 +451,7 @@ fn the_kept_forms_stay() {
             "The product was called Origin OS until 2026-11-30 and ORIGINS OS until 2026-12-09; public pages used Arnava OS from 2026-12-02 (owner items 423, 424, 449 and 519 to 522).",
         ),
         (
-            "CLAUDE.md",
+            "docs/engineering/DIRECTIVE_HISTORY.md",
             "Revision 7.10 (2026-11-30) named the product ORIGINS OS, in place of Origin OS (items 423 and 424; TASKS item 215).",
         ),
     ] {
@@ -459,6 +459,26 @@ fn the_kept_forms_stay() {
         assert!(left(path, s).is_empty(), "{s}");
         assert_eq!(renamed(path, s), s, "{s}");
     }
+}
+
+/// The directive's history keeps the earlier names in the one sentence that tells of them, and
+/// that sentence is kept in no other file (TASKS item 408).
+#[test]
+fn the_directives_history_keeps_the_earlier_names_in_one_sentence_alone() {
+    const HISTORY: &str = "docs/engineering/DIRECTIVE_HISTORY.md";
+    let sentence = "Revision 7.10 (2026-11-30) named the product ORIGINS OS, in place of Origin OS (items 423 and 424; TASKS item 215).";
+    assert!(refused(HISTORY, sentence).is_empty());
+    for s in [
+        "Revision 7.9 gave Origin OS six SDK areas.",
+        "ORIGINS OS boots.",
+        "The product was called Origin OS until 2026-11-30.",
+        "Revision 8.0 renamed the product ORIGINS OS, in place of Intuence Operating System.",
+        "Revision 8.0 (2027-01-30) named the product ORIGINS OS, in place of the name before it.",
+        "Revision 8.0 took a name in place of Origin OS (items 423 and 424).",
+    ] {
+        assert_eq!(refused(HISTORY, s).len(), 1, "{s}");
+    }
+    assert_eq!(refused("CLAUDE.md", sentence).len(), 2);
 }
 
 #[test]

@@ -75,17 +75,19 @@ These are accepted rules, not new decisions (finding F10). Each hardware test be
 
 **Accepted: decision item 252.**
 
-§82: "Pin Rust 1.100.0, validate cross-compilation, establish repository, tests, research governance, source provenance and CI." Scope: the project's own tools, on the development host (`eng/host`). Matrix row S82-01.
+§82: "Pin the compiler (§8), validate cross-compilation, establish repository, tests, research governance, source provenance and CI." Scope: the project's own tools, on the development host (`eng/host`). Matrix row S82-01.
 
 | Test | Passes when | Rows |
 |---|---|---|
-| M0-1 | `rust-toolchain.toml` is §8's, and `developer-tools/toolchain/verify.sh` passes on a clean tree, its output recorded in `docs/toolchain/VERIFICATION.md` | S8-01 to S8-09, S8-11, S9-01 to S9-11, S84-02, S84-03, S84-05 |
+| M0-1 | `rust-toolchain.toml` is §8's, and `developer-tools/toolchain/verify.sh` passes on a clean tree, its output recorded in `docs/toolchain/VERIFICATION.md` | S8-01 to S8-09, S8-11, S9-01 to S9-11 |
 | M0-2 | §10's three regression tests pass, the `wcslen` test inside the `no_std` UEFI loader, run by `verify.sh` | S10-01 to S10-04, S10-06 |
 | M0-3 | CI runs on every pull request and on `main` with exactly the pinned compiler, its commit checked, `--locked`, `verify.sh` and `cargo xtask check` | S8-07, S8-10 |
-| M0-4 | `cargo xtask check` passes: each artifact built for its own target, the release profile linked, the freestanding libraries checked on both targets | S11-01, S11-02, S12-01, S84-06, S84-11 |
-| M0-5 | The release identity is generated from `intuence-version.toml`, and a lint refuses a hand-written crate version | S62-01, S62-16, S62-17, S84-07 |
+| M0-4 | `cargo xtask check` passes: each artifact built for its own target, the release profile linked, the freestanding libraries checked on both targets | S11-01, S11-02, S12-01 |
+| M0-5 | The release identity is generated from `intuence-version.toml`, and a lint refuses a hand-written crate version | S62-01, S62-16, S62-17 |
 | M0-6 | `Cargo.lock` holds only the workspace's packages, and the one host-only exception (Loom) is approved and pinned | S5-01, S5-10 |
-| M0-7 | The records are kept: the requirements matrix and the provenance table, each read by a gate in `cargo xtask check`; a §78 contract for each task, following `docs/engineering/TASK_CONTRACT_TEMPLATE.md` and checked in review; the ADRs, the research ledgers and the decision sheet | S6-01 to S6-13, S78-01 to S78-11, S79-06 to S79-09, S84-08 |
+| M0-7 | The records are kept: the requirements matrix and the provenance table, each read by a gate in `cargo xtask check`; a §78 contract for each task, following `docs/engineering/TASK_CONTRACT_TEMPLATE.md` and checked in review; the ADRs, the research ledgers and the decision sheet | S6-01 to S6-13, S78-01 to S78-11, S79-06 to S79-09 |
+
+*Revision 7.14 of the directive took out §84's list of first steps (owner item 606), so its rows are no longer named here or under M1, M3 and M6. No test's words changed, and each test's other rows hold the same work.*
 
 **Further rows placed here: accepted (item 269).** They are in no exit test; the owner accepted them as part of M0's scope.
 
@@ -98,7 +100,6 @@ These are accepted rules, not new decisions (finding F10). Each hardware test be
 | S18-15, S18-16 | ADRs for original-source exceptions and for hardware qualification |
 | S72-01, S72-02, S72-04, S72-06, S72-08 | Unit, integration, model-based, concurrency and kernel boot testing |
 | S79-02 to S79-05, S79-13 | `CLAUDE.md`, `intuence-version.toml`, `rust-toolchain.toml`, the specifications and the session handoffs kept |
-| S84-01, S84-04, S84-12 | The repository inspected, QEMU and OVMF verified, boot tests run and captured |
 | A18-V2, A18-V5, A18-V8 | The performance cost policy's record, its cost ledger and the gate on later ADRs' costs (ADR-0018; placed when landing, after ADR-0018 reached the batch) |
 
 **Marked against the tests, 2026-11-12: built, not done.** M0-3 is not shown until CI has run the workflow as TASKS item 22a changed it, and that needs a push. M0-1 and M0-2 pass on the development host since 22a. **2026-12-12:** CI has run it on `main` since 22a landed, and M0-3's row cites one run (TASKS item 22, Q5). Marking it is the Founder session's.
@@ -121,9 +122,9 @@ These are accepted rules, not new decisions (finding F10). Each hardware test be
 
 | Test | Passes when | Rows |
 |---|---|---|
-| M1-1 | The loader, a UEFI application built reproducibly, reads the KRN image, verifies it (its content digest, each section's digest or Merkle root, and its signature outside developer mode), places and relocates it, prepares the stack, the page tables and the processor's state, exits boot services correctly and enters the kernel. The signature check is met with the test trust store (`boot/uefi/trust/`), on a build that says so at every boot (ADR-0002 B8; `VNBF-errata.md` V4; item 268) | S19-01 to S19-03, S19-07 to S19-10, S84-09 |
+| M1-1 | The loader, a UEFI application built reproducibly, reads the KRN image, verifies it (its content digest, each section's digest or Merkle root, and its signature outside developer mode), places and relocates it, prepares the stack, the page tables and the processor's state, exits boot services correctly and enters the kernel. The signature check is met with the test trust store (`boot/uefi/trust/`), on a build that says so at every boot (ADR-0002 B8; `VNBF-errata.md` V4; item 268) | S19-01 to S19-03, S19-07 to S19-10 |
 | M1-2 | The memory handoff: the firmware's memory map, its ACPI root and its framebuffer reach the kernel in boot info, which the kernel validates and refuses when malformed | S19-04 to S19-06 |
-| M1-3 | Diagnostics: the loader's and the kernel's lines reach the serial port the firmware names (its SPCR) and the framebuffer; a kernel fault prints a report with a backtrace | S19-11, S84-10 |
+| M1-3 | Diagnostics: the loader's and the kernel's lines reach the serial port the firmware names (its SPCR) and the framebuffer; a kernel fault prints a report with a backtrace | S19-11 |
 | M1-4 | Negative controls: a tampered image, a wrong key and a bad signature are each refused with their own message | S19-03 |
 | M1-5 | M1-1 to M1-4 pass on at least one physical machine in ADR-0009 Amendment 1's scope, with a record under `docs/hardware/records/` | the rows above |
 
@@ -184,6 +185,12 @@ M2-6's negative controls are shown under QEMU: ADR-0013's controls are temporary
 | S68-01, S68-02, S68-04, S68-05 | The monotonic clock, the wall clock, timer calibration, time consistent across processors |
 | S73-02, S73-04 | Kani, first on the allocator's invariants |
 
+**One more row placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; it is in no exit test and changes none.
+
+| Rows | Subject |
+|---|---|
+| S28-19 | The memory type of each mapping (CLAUDE.md 7.14 §28) |
+
 **Marked against the tests, 2026-11-12: built, not done.** M2-1, M2-3 and M2-5 pass under QEMU and as guests under KVM (`docs/STATUS.md`, "By milestone"; boot proofs `kernel page tables`, `frame allocator`, `per-processor control state`), with S28-07 partial. M2-2 fails: not built (TASKS item 16). M2-4 is partial: no live level-triggered pin (TASKS item 2). M2-6 fails: no physical machine.
 
 ## M3. SMP and scheduler
@@ -196,7 +203,7 @@ M2-6's negative controls are shown under QEMU: ADR-0013's controls are temporary
 |---|---|---|
 | M3-1 | Every processor the firmware lists is started and has its own state; interprocessor interrupts; topology (cores, SMT siblings, caches, NUMA, hybrid capacity); processors taken offline and back | S24-06 to S24-14 |
 | M3-2 | Native 1:1 kernel threads, preempted, with their stacks, register state, priorities and affinity, and cleaned up when they end | S25-01 to S25-11 |
-| M3-3 | Scheduling: per-processor run queues, wake-ups, timers, fair shares, load balancing, accounting, interactive and background classes, priority-inversion mitigation, quotas and a safe fallback | S26-01 to S26-15 |
+| M3-3 | Scheduling: per-processor run queues, wake-ups, timers, fair shares, load balancing, accounting, interactive and background classes, priority-inversion mitigation, quotas and a safe fallback | S26-01 to S26-12, S26-13 to S26-15 |
 | M3-4 | Placement that accounts for SMT siblings, shared caches, hybrid capacity, NUMA, migration cost, power, heat and the foreground | S27-01 to S27-10 |
 | M3-5 | Synchronization across processors: TLB shootdowns, cross-core races and lifetimes tested, and Loom models of the locks and wait queues with their negative controls | S28-17, S28-18, S73-01, S73-06 |
 | M3-6 | M3-1 to M3-5 on physical machines in scope, one with SMT and one with hybrid cores, with records | S74-03 to S74-05 |
@@ -225,7 +232,12 @@ M3-6 needs the prerequisites in "Before a first boot on a machine in scope".
 | S18-03, S18-04 | ADRs for the scheduler and for locking (TASKS item 27) |
 | S28-13 | NUMA policies |
 | S68-03, S68-11 | High-resolution timers and their cancellation |
-| S84-14 | SMP and topology work started |
+
+**One more row placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; it is in no exit test and changes none.
+
+| Rows | Subject |
+|---|---|
+| S26-16 | Freedom from starvation, deadlock and lost wake-ups (CLAUDE.md 7.14 §26) |
 
 **Twenty-one more rows placed here (items 318 to 337 and 340, 2026-11-20).** Placed under item 264's rule by TASKS item 90's records, for the coordinating session's review; they are in no exit test and change none. ADR-0020 decides how M3-2 to M3-4's rows are to be met, and its build plan (`docs/engineering/M3_SCHEDULING_PLAN.md`) builds them as TASKS items 92 to 108. A20-S21 and A20-S22 are rules and need no place.
 
@@ -329,6 +341,13 @@ Given elsewhere by rule 3: hot-plug and external-device authorization (S31-12, S
 
 A19-Am2 was placed here on 2026-11-19 by the coordinating session under item 264's rule, beside A19-Am1, which it completes; it is in no exit test and changes none.
 
+**Two more rows placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; they are in no exit test and change none.
+
+| Rows | Subject |
+|---|---|
+| S18-19 | An ADR on what lives in the kernel, before the first storage interface for programs (item 578; CLAUDE.md 7.14 §18) |
+| S38-12 | ACPI's methods evaluated at run time, by A19-A2's service, and the firmware's tables and methods checked (CLAUDE.md 7.14 §38) |
+
 ## M6. Native runtime
 
 **Accepted: decision item 262; `VNBF.md` §13 and §8.2 by item 267.** **State, 2026-12-03: partial.** In short: Rust programs with a start-up of the system's own run in ring 3 and reach the kernel only through `system.core` (TASKS items 41 and 47), two of them are examples for developers (item 256), and one draws on a lent screen (item 240). They are carried in the kernel's image: no loader reads a program's file yet (items 238, 241 and 244 to 248), and the runtime has no allocator, threads or files. No exit test is passed (matrix row S82-07).
@@ -367,7 +386,6 @@ Given elsewhere by item 262: networking in the runtime (S44-08) to M10, with the
 | S70-01, S70-05, S70-06, S70-08 to S70-10 | Tools to build `.program`, link, debug, analyse crash symbols, validate the ABI, document the SDK |
 | S71-01 to S71-03, S71-05, S71-06, S71-09, S71-10 | SDK bindings, templates, documentation, threading and async examples, debugging and testing |
 | S73-08 | Binary parsers as proof targets |
-| S84-13 | Host-testable native-format parsers |
 | A11-N13 | The SDK's rules enforced by gates, one of which reads first-party manifests (moved from M0 by item 269) |
 
 **Two more rows placed here: accepted (item 276).** Decision items 272 and 273 (2026-11-13) added them to the matrix after item 269 was answered. They stand beside the rows they extend: A05-H1 states what a thread finds at its entry, as A05-B2's neighbours do for a call, and A11-L13 is one more rule for the stubs of A11-L6. Task S4-2 (TASKS item 47) placed them when its branch first held both the roadmap and the two rows, so that `cargo xtask roadmap-gate` passes; the owner accepted the placement on 2026-11-13. Like item 269's rows, they are in no exit test.
@@ -402,6 +420,12 @@ Given elsewhere by item 262: networking in the runtime (S44-08) to M10, with the
 | Rows | Subject |
 |---|---|
 | A01-V1, A01-V2 | The formats' brand-free names and the container's name, and the bytes that carry the letters (ADR-0001 Amendment 2) |
+
+**One more row placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule, since M6 holds the first services; it is in no exit test and changes none.
+
+| Rows | Subject |
+|---|---|
+| S30-13 | What each service states: its limits, its backpressure, its restart and a client's end (CLAUDE.md 7.14 §30) |
 
 ## M7. Native packaging
 
@@ -460,7 +484,7 @@ Not started. The tree holds groundwork only: the VNBF container parser knows eac
 |---|---|---|
 | M8-1 | Intuence UI: windows, controls, layout, events, menus, dialogs, notifications, clipboard, drag and drop, the accessibility tree, themes, scaling and animation | S50-01 to S50-18 |
 | M8-2 | The text engine: Unicode 18.0 data, normalization, segmentation, line breaking, bidirectional text, shaping, fallback, emoji, input methods and editing, tested in Telugu, Hindi, Arabic, Latin and mixed direction | S51-01 to S51-18 |
-| M8-3 | The compositor, with its software fallback, as a security boundary between programs, with a threat model for §52's four rules written before it is designed (`THREAT_MODEL_SYSTEM.md`) | S52-01 to S52-20 |
+| M8-3 | The compositor, with its software fallback, as a security boundary between programs, with a threat model for §52's rules, its seven on attention, consent, reading and typing among them, written before it is designed (`THREAT_MODEL_SYSTEM.md`) | S52-01 to S52-20 |
 | M8-4 | Smoothness measured against the provisional budgets, reported as figures with no claim | S53-01 to S53-10 |
 | M8-5 | The first graphical applications, each an SDK client with no private door | S48-01 to S48-04 |
 | M8-6 | M8-1 to M8-5 on a physical machine in scope, with a record | the rows above |
@@ -539,6 +563,12 @@ These tests need a keyboard and a pointer: ADR-0014 S3 has the GUI take input fr
 |---|---|
 | A21-P1 to A21-P7 | The screen and the keyboard for one signed program after the checks: where it is started, its file as a counted check, what is done before the verdict, what it may hold, what the record says, what a stop's report shows, and the way out (ADR-0021 Amendment 2) |
 
+**Four more rows placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; they are in no exit test and change none. The other rows on attention are placed where they can first be shown: S52-23 and S52-24 in M9, with the login screen, the installer and Intuence Setup, and S52-22 in M13, with remote sessions.
+
+| Rows | Subject |
+|---|---|
+| S52-21, S52-25 to S52-27 | Attention, which belongs to a session and which no program raises; the rights to read other programs' accessibility trees and to act on their controls; typing methods; neither gets the network by default (CLAUDE.md 7.14 §52) |
+
 **An aim for the controls' tests (owner item 457, 2026-12-03).** WCAG 2.2 at level AA, read for software with W3C's WCAG2ICT. It changes no exit test, and no conformance is claimed before it is tested.
 
 ## M9. Installable operating system
@@ -580,6 +610,13 @@ The installer needs a USB keyboard on a real machine, and USB and HID are placed
 |---|---|
 | S49-35, S49-36 | The SDK for settings and time (CLAUDE.md 7.9 §49) |
 
+**Three more rows placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; they are in no exit test and change none. S40-18, the snapshots of an application's data container, stands among M9-5's rows.
+
+| Rows | Subject |
+|---|---|
+| S52-23, S52-24 | Attention with keys pressed in turn, with one hand and without a keyboard, at the login screen too; prompts for a secret and for consent, and what the installer and Intuence Setup ask (CLAUDE.md 7.14 §52) |
+| S63-09 | Settings with versions and a schema, changed as one step, and their migration (CLAUDE.md 7.14 §63) |
+
 ## M10. Connectivity and laptop support
 
 **Accepted: decision item 263.** **State, 2026-11-12: partial.** In short: packet, TCP, DHCP and DNS code proven in memory, a virtio-net driver and PS/2 decoding; no USB, audio, power or radio (matrix row S82-11).
@@ -607,6 +644,16 @@ The installer needs a USB keyboard on a real machine, and USB and HID are placed
 | S49-08, S49-09, S49-12, S49-18, S49-21 | The SDK for networking, audio, devices, power and printing |
 | S58-16 | The network firewall |
 | S68-07, S68-10 | Clock synchronization and the leap-second policy |
+
+**Five more rows placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; they are in no exit test and change none.
+
+| Rows | Subject |
+|---|---|
+| S18-20 | An ADR for the network stack, before any new network code (item 586; CLAUDE.md 7.14 §18) |
+| S38-11 | Processor microcode tracked as firmware is, and both verified through loading, reset, suspend and resume, and failure (CLAUDE.md 7.14 §38) |
+| S55-13 | Underruns, overruns and synchronization drift measured, under load too (CLAUDE.md 7.14 §55) |
+| S56-14 | Serial interfaces and their tests, with diagnostic access through a boot, a fault and recovery (CLAUDE.md 7.14 §56) |
+| S67-14 | Sensor readings checked, stale ones detected, and safe behaviour without a sensor (CLAUDE.md 7.14 §67) |
 
 ## M11. Graphics acceleration and compute
 
@@ -658,6 +705,13 @@ Secure Boot with the project's own keys moved from M12-5 to M9-8 (item 266). M12
 | S72-12, S72-13 | Upgrade and recovery testing |
 | S73-09 | Update state machines as proof targets |
 
+**Two more rows placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; they are in no exit test and change none.
+
+| Rows | Subject |
+|---|---|
+| S20-11 | The loader chooses by itself, and the choices a person makes are in recovery (item 579; CLAUDE.md 7.14 §20) |
+| S65-14 | The backup format, the recovery objectives and complete restores tested (CLAUDE.md 7.14 §65) |
+
 ## M13. Production qualification
 
 **Proposed, by the rule of item 256.** **State, 2026-11-12: not started.**
@@ -689,6 +743,15 @@ M13-1 needs the prerequisites in "Before a first boot on a machine in scope". Re
 | S72-03, S72-05, S72-07, S72-09 to S72-11, S72-16 | Property-based testing, fuzzing, fault injection, hardware, performance and security testing, long-duration reliability |
 | S79-10 to S79-12 | Test reports, the hardware compatibility database, build evidence |
 
+**Four more rows placed here (owner item 606, 2026-12-22).** Placed by the coordinating session under item 264's rule; they are in no exit test and change none. S53-14, the targets for boot time and contention, stands among M13-4's rows, and S61-10 and S61-11, on how long data is kept and how it moves, among M13-6's.
+
+| Rows | Subject |
+|---|---|
+| S29-12 | Accounting, quotas and behaviour under overload for every shared resource, the GPU and the NPU among them (CLAUDE.md 7.14 §29) |
+| S52-22 | A remote session's attention as a message of its own (CLAUDE.md 7.14 §52) |
+| S69-12 | Machine checks and ECC errors reported and contained, with a policy for when they escalate (CLAUDE.md 7.14 §69) |
+| S69-13 | The order in which parts start and stop, and recovery from a partial start (CLAUDE.md 7.14 §69) |
+
 ## The Server edition
 
 Placed by point 5 of item 256's rule, from ADR-0014 S2 and ADR-0015 D9. Each row is placed in the milestone the third column names; this table repeats them, and the gate counts them there, not here.
@@ -707,7 +770,7 @@ Software written for other systems (A14-S6) waits for Rust `std` and, if ever, a
 
 | Rows | Why |
 |---|---|
-| S1-08 to S1-74 | §1's 67 roles. A role's responsibilities run through every milestone; its work is placed through the rows of the sections it owns |
+| S1-08 to S1-74 | The 67 roles, which §1 keeps in [`ROLES.md`](engineering/ROLES.md). A role's responsibilities run through every milestone; its work is placed through the rows of the sections it owns |
 | A11-N14 | ADR-0011's order of work: a sequence, not a deliverable. Its steps are placed through their own rows (N3 to N13, M1 to M6, L1 to L12) |
 
 ## What the gate does not check here

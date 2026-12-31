@@ -1749,7 +1749,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **On a tester's machine** the package's kernel starts that program once in each start. It has no code for the three runs with a wrong file. The check "sealed image" is in it, and has an image to test there.
     - **The build holds the package to that:** its kernel has to know the very file in the package, and has to have no word of the runs that only our own boots make.
     - **Way 3 is still open:** whether Windows also tests the package that Linux built, for a release candidate. Lane A writes a page on it after this item has landed and before QA's list for Alpha 2 begins (the Founder session's decision, owner items 440 and 615).
-    - **What ran on 2026-12-30,** in QEMU 11.2.0 on a Mac with an emulated processor: `boot-test` passed its 29 scenarios, `boot-alpha` passed, and `package-test` passed with the program in the package. Each planted fault was caught: twelve in the library that signs and in the loader's verifier, one in the kernel's host tests, eleven in xtask's, two by the package's build and two by its start. The entries of `vnbf-pack`, `framekernel` and `xtask` have them. No physical computer has run any of this (§74), and no person has reviewed it.
+    - **What ran on 2026-12-30,** in QEMU 11.2.0 on a Mac with an emulated processor: `boot-test` passed its 29 scenarios, `boot-alpha` passed, and `package-test` passed with the program in the package. Each planted fault was caught: twelve in the library that signs and in the loader's verifier, one in the kernel's host tests, eleven in xtask's (twelve: one was left out here until 2026-12-31), two by the package's build and two by its start. The entries of `vnbf-pack`, `framekernel` and `xtask` have them. No physical computer has run any of this (§74), and no person has reviewed it.
 
 277. **The fuzz seeds' writer names a command that does not exist (TASKS item 144). Numbered by the coordinating session on 2026-12-06; in the records pull request after batch 19.**
     - **What:** the header of `tests/fuzz/harness/examples/seeds.rs` said that `cargo xtask fuzz seeds` runs it. No such command exists. It is run with `cargo run --manifest-path tests/fuzz/Cargo.toml -p origin-fuzz-harness --example seeds -- tests/fuzz/seeds`, as `tests/onbf-nversion/first/src/tests.rs` gives it. Only the comment changes.
@@ -2435,6 +2435,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **The workflow has no check of the published site,** though the third point above speaks of one, and none is added. The new test of the built site and the looks in a browser after each step take its place.
       - **After the second pull request the test for wrong addresses asks for the new domain alone,** for the one page that answers them. All other pages stay tested at both places.
       - **The README at the tag of Alpha 1 names the site's address from before 2026-12-24.** That address answers 404, and the tag can't be changed.
+      - **The first pull request landed on 2026-12-31:** pull request 688 (merge `1fe1550b`), by the Founder session on its own word (owner items 440, 441 and 615). The coordinating session looked at the site in a browser afterwards. The start page has its style and its three pictures. `tree/docs` without its last "/" leads to the page, whose links work. The tab's icon loads. And two wrong addresses, one with a folder more in its path, show the page for a missing file with its style and full links. The site is still at its old address, and the two later steps are open.
 345. **The progress page and the requirements gate count standing rules differently (low; TASKS item 268). Numbered by the coordinating session on 2026-12-13 at the Founder session's word (owner item 440), from lane C's finding in item 268's hand-over; lane C, after 268, plan first.**
     - **What was seen.** The page's line under "By milestone" said 331 standing rules, and the requirements gate counts 396. A public page and a gate should not give two figures for one thing without saying why.
     - **What.** The plan says what each figure counts, from the code, and which reader each serves. Then either both give the same figure, held by a test that compares them, or the page says in one line why its figure differs, held by a test. No requirement's state changes.
@@ -5555,6 +5556,27 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **What the look of that day showed.** The stand-in had done its work and ended with 0. Its shell waited for the one command that it gives on its way out, an `rm`. On that Mac a script of the development tools stands before `rm`, and both were slow to begin: it went on after about 26 s, and the test had given up long before. So the shell was slow, by what it waited for. A shell that stays for ever wasn't seen.
     - **What isn't shown:** why the program was slow to begin. No cause is named, and "it didn't happen again" isn't one.
     - **A first look at program starts by themselves,** on 2026-12-30, right after as many newly linked test programs, found none slow in one round. The cause is open.
+    - **How often it was red, by the test programs that were newly built just before,** counted by a script from the kept logs of 2026-12-30:
+
+      | New test programs built just before | Whole runs | Red |
+      |---|--:|--:|
+      | 24 to 45 | 12 | 11 |
+      | 8 or 9 | 3 | 0 |
+      | none or one | 10 | 0 |
+
+      No cause is shown by it. There is no run between 10 and 23, and nine of the 12 runs were made for this test.
+    - **A look by rows,** from 2026-12-30 23:52Z on, the first of three rounds. In each row the test's own shape stands beside one with another last command, right after 37 short runs of newly built tests. The library's own test was slow in all five rows.
+
+      | What the shell does last | Round 1 |
+      |---|---|
+      | nothing but a step of its own | ended after 1 ms |
+      | starts one small program of the system | ended after 4 ms |
+      | starts a small script that turns into the same program | not ended after 5 s |
+      | its `rm`, as in the test | not ended after 5 s |
+
+      Nothing is named before two of the three rounds agree, as the look's plan says.
+    - **The whole Mac was slow in that round,** and not the test alone. Two other sessions' commands were slow to begin too. One session's stood still three times, at 23:59Z, 00:02Z and 00:07Z, for two and a half to four minutes, and took 0.1 to 14 s in between. The other's took from 40 s to more than two minutes from 23:55Z on. The last of these began with a plain `date`. Reading and writing files stayed quick. From one row's start to the next it took 94, 141, 219 and 279 s. No cause is shown by it.
+    - **What follows for everybody until the cause is known** (the Founder session, 2026-12-31, owner items 440 and 615). Measured boots, and the tests on this Mac before a merge, begin only once a plain `date` has answered within a second three times in one minute. Where a test with a time limit fails here, its line says how long a plain `date` took right afterwards. That excuses no failure. Rounds two and three of the look begin only after five minutes without a build and the same three answers.
     - **A gap that was known before,** and that this look didn't meet: a signal that comes right before the shell begins to wait doesn't end that wait, and only the next one does. `start.sh` says so beside its wait (TASKS item 443). If that turns out to be a cause here too, the question is whether that sentence is good enough for a person who presses Ctrl+C once. The Perl program that stands in for QEMU in this test has a gap of the same kind, and that one would be the test's alone.
     - **The second question** is the one that matters to testers: can the package's own `start.sh` stay in its last step in the same way, so that somebody waits for the prompt? It has the same line. If it can, that goes to the Founder session at once, since Alpha 1's testers have the same file. The files of 49 starts that QA's tool made on 2026-12-30 show none that was slow there. None of them came right after many new programs, though, and none ran in a terminal of the kind that the test uses. So they don't answer the question.
     - **No mend before the cause is shown,** neither in the test nor in `start.sh`. No test is loosened.
@@ -5569,6 +5591,21 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Four rows become stricter with it,** since they could say something about a start that has no record. Three pass today without one: E9 (no personal value in the record), E2's row on failed checks, and "D4, nothing to test" on a page of Alpha 1's day. The fourth, D9 on a small screen, fails such a start today only by the older record, and would call it "not run" once that no longer counts. Each gets a test without a record and one with a right record. In each case another row fails such a start today, so none has passed as a whole by it.
     - **Together with it, a note for TASKS item 473:** for each start the tool writes how long the start file took from its last line to its end. It is a look and no test: there is no limit, and nothing passes or fails by it. If the time can't be measured in a start, the note says so.
     - **When:** after TASKS item 430 has landed, and before QA's whole list. TASKS item 430 doesn't wait for it, and its own record names the failed row.
+475. **A start without a window once said nothing more after Ctrl+C, and nobody knows why (medium; lane D; CLAUDE.md §72; TASKS items 338, 424 and 443). Numbered by the coordinating session on 2026-12-30 at the Founder session's word (owner items 440 and 615).**
+    - **What was seen,** once: on 2026-12-30, in the job `cargo xtask check` on GitHub's Linux (run 52855437298, its first attempt, pull request 684). The test `a_qemu_that_does_not_end_when_asked_is_made_to_quit` starts `start.sh` with a stand-in for QEMU that ignores every signal, and presses Ctrl+C once. It does so with `/bin/sh`, `/bin/dash` and `/bin/bash`. With `/bin/bash` and `--headless`, the screen showed "^C" and then nothing for 30 s, and the stand-in ran on. The two other shells passed, and so did the other 74 tests.
+    - **When the key came:** right at the machine's start, with 51 such starts at the same time.
+    - **It wasn't a slow computer.** Worked out from the order of the tests' ends, this test took 18.0 to 19.0 s in 30 earlier runs and 31.3 s in this one. Two other long tests of the same minutes took their usual time.
+    - **What the log doesn't show:** whether the start file dropped the key and went on, or hung. Had it acted on the key, it would have said after about 16 s that it made QEMU quit. By itself it would have ended only after 120 s without a new line in the record, and the test stops after 30 s.
+    - **It isn't TASKS item 473,** which is about another test, on the Mac. And it isn't the gap that `start.sh` names beside its `wait` (TASKS item 443): the loop without a window has no `wait`.
+    - **A trial on the development Mac,** at 2026-12-31 00:11Z, with small made-up scripts and not with `start.sh` itself. It sent Ctrl+C's signal while the shell set its trap anew, which `start.sh` does once right after it has started the machine.
+      - **bash 3.2.57 lost the key in 2 of 20 tries.** Nothing hung, and a second key ended both. dash lost none of 20.
+      - In the shell's loop itself no key was lost in any try that gave an answer. For bash two of the nine ways to send it there gave none: that shell had already collected its ended program, so the moment that was to be tried never came.
+      - **It isn't shown that this is what happened at GitHub.** That was another bash, on Linux, and there the key came after the stand-in had begun.
+    - **Alpha 1's start file has the same loop,** and sets its trap anew in the same place. So a person who starts Alpha 1 with `--headless` may meet this too. If the key was only dropped, nothing is lost: the machine runs on, a second Ctrl+C ended it both times in the trial, and the start still ends by itself.
+    - **What isn't known:** the cause at GitHub, how often it happens, and whether a start in a window has it too.
+    - **Next:** the same question on GitHub's own Linux, on a branch that is never merged. The file for it goes to the Founder session before anything of it runs.
+    - **Until the cause is shown:** no mend in `start.sh`, no change of the test and no longer wait. Each red of exactly this test goes to the Founder session with its line, isn't repeated without its word, and is told of in the pull request where it happens.
+    - **When:** its cause, or an answer in its place, comes before QA's whole list on Alpha 2 (owner item 622).
 
 ## Waiting on the owner
 
@@ -22879,3 +22916,5 @@ This is no contract. TASKS item 354's list of refusals and slips goes on here, s
 - **A reader for lane A, in use since 2026-12-30** (the Founder session, owner items 440 and 615). It is a small program in the coordinating session's notes. It opens one file for each call, from a list of files that lane A may read, some of them in a range of lines alone. It refuses everything else, and logs each call. It was tried with 53 calls, 40 of which it had to refuse, and did. The app's own tool for reading may open a file of that list right before lane A edits the same file, and for nothing else.
 - **The main file stays closed to lane A by every means.** Whether it may use the guard there isn't asked before Alpha 2 is published.
 - **A test is taken out or made weaker in a copy only after the yes,** not before (the Founder session, 2026-12-30).
+- **One more of 2026-12-30:** on the reasons of five of the kernel's stops, the Chief Security Architect's session searched xtask's list of the stops for three names more than the coordinating session had given it. It told of it by itself. That file isn't closed.
+- **On 2026-12-31 the hook refused one command,** lane B's at about 00:14Z: a search with a `*` over its own reading copy of the kernel's source. It hadn't run, and no file of xtask's is in that copy. Lane B then told of four earlier searches of its own there with a pattern for file names, which the hook hadn't refused. None could reach a closed file. It names single files now.

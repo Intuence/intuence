@@ -55,6 +55,7 @@
 
 - **The host tests:** xtask's 1,592 passed, and three more run only when they are asked for.
 - **Eleven planted faults,** each caught by the test that was forecast for it: the line that "sealed image" had no image is no failure; a wrong list for the package, and one for `boot-alpha`; the lines of "sealed image" not asked for, all of them and one; a failed signature, and a refusal of the planner, that don't end the build; a build without its flag, one with the flag of the alpha's kernel, and a build that isn't on the list; and the two machines taken out of the test of the record's reasons.
+- **One planted fault more,** which this entry had left out until 2026-12-31: the program's key signs with random bytes again. It ran in a turn of its own on 2026-12-30, and `the_key_signs_with_the_same_bytes_each_time` caught it. So xtask's host tests caught twelve.
 - **`boot-alpha`:** its seven boots passed.
 - **`package-test`:** passed, with the program in the package. No start was held to less.
 - **Two packages that a start has to refuse:** one without the program's file, and one with a bit of its signature changed. Each start failed first at the line that "sealed image" had no image, and the record has the boot loader's reason: the file is absent, or its Ed25519 signature doesn't verify.

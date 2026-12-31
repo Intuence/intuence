@@ -5119,3 +5119,17 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. Nothing was built.
 - **Checked against:** `CLAUDE.md` 7.13 §60; items 440, 591 and 608. Given in the Founder session's chat and relayed by it; the words are yours, quoted word for word as relayed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 410; the list of items without rows in `docs/requirements/README.md`.
+
+### `AGENTS.md` and its list of folders (item 651): your answer, 2026-12-30
+
+| # | Question | Answer |
+|---|---|---|
+| 651, answered | May AGENTS.md be changed as I showed you (two new lines in its list of folders, eight places shortened), and may that list be kept up to date from now on without asking you again: "Yes, both", "Only the change" or "No"? | **"Yes, both"** |
+
+- **The change:** the list of folders in §9 gets two lines, for `tests/` and for `docs/`, `supply-chain/` and `assets/`. Eight other places are shorter, so that the file stays under its 12 KB. It lands with revision 7.14 of the directive (TASKS item 408), whose §81 points to that list.
+- **From now on** a line of that list may follow the repository's top folders, when one is added, goes or is renamed, without a new question to you.
+- **What it doesn't cover:** any other section or rule of `AGENTS.md`, and any shortening elsewhere in it. Those still go to you.
+- **The Founder session's own limits on it** (items 440 and 615): it reads such a line before the merge, and tells you afterwards.
+- **Performance cost** (ADR-0018 V3): none, by construction. It is text for agents.
+- **Checked against:** `CLAUDE.md` 7.13 §79 and §81; items 440, 615, 645 and 646. Given in the Founder session's chat and relayed by it; the coordinating session read your answer in that session's record. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 408, when it lands; the list of items without rows in `docs/requirements/README.md`.

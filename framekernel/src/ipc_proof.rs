@@ -137,6 +137,8 @@ pub(crate) use events_ports::{prove_events_ports, prove_user_clock};
 pub(crate) use kernel_bound::prove_kernel_bound;
 pub(crate) use memory_objects::prove_memory;
 pub(crate) use process_launch::prove_process_launch;
+#[cfg(not(intuence_alpha))]
+pub(crate) use sealed_image::lent;
 pub(crate) use sealed_image::prove_sealed_image;
 
 /// What a step must do.

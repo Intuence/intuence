@@ -3,11 +3,10 @@
 //! else, through the system calls, and the kernel looks at their page tables and counts its own
 //! comparisons.
 //!
-//! The proof makes four images of its own from the boot loader's, each with no page compared yet: twice the
-//! same pages with the same hashes, and twice the same pages with the list of hashes moved by one, so that
-//! no page is what its hash says. One of those two has the root of that list, which the table does not
-//! have, and the other the image's own, which it has. Nothing is written to the image, and this proof
-//! touches no page through the one in the table.
+//! The proof makes three images of its own from the boot loader's, each with no page compared yet: the same
+//! pages with the same hashes; the same again, under a root that the table does not have; and the same pages
+//! under the image's own root, with the list of hashes moved by one, so that no page is what its hash says.
+//! Nothing is written to the image, and this proof touches no page through the one in the table.
 //!
 //! - **Entered one by one:** a map of the whole image enters no page and compares none. The first touch
 //!   of one page compares that page and enters it alone, to be read and neither written nor executed. The
@@ -96,7 +95,7 @@ const IMAGE: u64 = 1;
 const KERNEL: u64 = 2;
 /// The image, the one that is not listed and ordinary memory, each with every right.
 const IMAGE_ALL: u64 = 3;
-const MOVED_ALL: u64 = 4;
+const UNLISTED_ALL: u64 = 4;
 const MEMORY_ALL: u64 = 5;
 /// The image without `execute`.
 const IMAGE_READ: u64 = 6;
@@ -137,21 +136,45 @@ fn verdict(ok: bool) -> &'static str {
 
 // ------------------------------------------------------------------ the images
 
-/// The images the proof makes: the boot loader's with no page compared, and again for the races; and the
-/// one whose hashes are not its pages', with the root of those hashes and with the boot loader's.
+/// The images the proof makes: the boot loader's with no page compared; the same under a root that the table
+/// does not have; and the one whose hashes are not its pages', under the boot loader's root.
+///
+/// The check "program from its file" gives the last two to the Loader Service afterwards (`lent`), and makes
+/// the fourth that a boot has room for. Not in the package's kernel (`--cfg intuence_alpha`), which has no
+/// code for either.
 static FRESH: SetOnce<SealedImage> = SetOnce::new();
-static AGAIN_FRESH: SetOnce<SealedImage> = SetOnce::new();
-static MOVED: SetOnce<SealedImage> = SetOnce::new();
+static UNLISTED: SetOnce<SealedImage> = SetOnce::new();
 static ALTERED: SetOnce<SealedImage> = SetOnce::new();
+
+/// Two of the proof's images, once it has made them.
+#[cfg(not(intuence_alpha))]
+#[derive(Clone, Copy)]
+pub(crate) struct Lent {
+    /// Every page is what its hash says, and the table does not list the root.
+    pub(crate) unlisted: &'static SealedImage,
+    /// No page is what its hash says, and the table lists the root.
+    pub(crate) altered: &'static SealedImage,
+}
+
+/// The two, or `None` if the proof made none.
+#[cfg(not(intuence_alpha))]
+pub(crate) fn lent() -> Option<Lent> {
+    Some(Lent {
+        unlisted: UNLISTED.get()?,
+        altered: ALTERED.get()?,
+    })
+}
 
 /// What the proof maps.
 #[derive(Clone, Copy)]
 struct Images {
     fresh: &'static SealedImage,
-    /// Its pages are compared in [`unmapped_while_compared`] and nowhere else.
-    raced: &'static SealedImage,
-    /// No page is right, and the table does not list it.
-    moved: &'static SealedImage,
+    /// Every page is right, and the table does not list it, so what is refused is refused for its root
+    /// alone. The root is the listed one with one bit changed, so it isn't the root of these hashes. The
+    /// kernel never compares the two, and this is no test of a well-formed image from elsewhere. Its pages are
+    /// compared in [`unmapped_while_compared`] and nowhere else in this proof: a map that is refused touches
+    /// none.
+    unlisted: &'static SealedImage,
     /// No page is right, and the table lists it.
     altered: &'static SealedImage,
     pages: u32,
@@ -170,12 +193,15 @@ impl Images {
     fn new(image: &SealedImage) -> Option<Self> {
         let hashes = image.page_hashes();
         let moved = hashes.get(1..)?;
-        let root = vnbf_merkle::root_of_leaves(moved.len() as u64 * PAGE, moved).ok()?;
         let listed = *image.root();
+        let mut other = listed;
+        other[0] ^= 1;
+        if cit::table()?.executable(&other).is_some() {
+            return None;
+        }
         for (place, hashes, root) in [
             (&FRESH, hashes, listed),
-            (&AGAIN_FRESH, hashes, listed),
-            (&MOVED, moved, root),
+            (&UNLISTED, hashes, other),
             (&ALTERED, moved, listed),
         ] {
             let _ = place.set(image.with_page_hashes(hashes, root).ok()?);
@@ -191,8 +217,7 @@ impl Images {
         let whole = run.0 >= 1 && run.1 >= 2 && run.0 + run.1 < pages;
         whole.then_some(Self {
             fresh: FRESH.get()?,
-            raced: AGAIN_FRESH.get()?,
-            moved: MOVED.get()?,
+            unlisted: UNLISTED.get()?,
             altered: ALTERED.get()?,
             pages,
             run,
@@ -632,7 +657,7 @@ fn refusals(com1: &mut Console, images: &Images, cpu: CpuIndex, tsc_hz: u64) -> 
         (tried(EXECUTE, first, count + 1), IMAGE_ALL, 0, denied),
         (tried(EXECUTE, 0, pages), IMAGE_ALL, 0, denied),
         (tried(READ, pages, 1), IMAGE_ALL, 0, invalid),
-        (tried(EXECUTE, first, count), MOVED_ALL, 0, denied),
+        (tried(EXECUTE, first, count), UNLISTED_ALL, 0, denied),
         (tried(EXECUTE, first, count), IMAGE_READ, 0, denied),
         (tried(EXECUTE, 0, 1), MEMORY_ALL, 0, denied),
         (tried(EXECUTE, 0, 1), MEMORY_ALL, OTHER, denied),
@@ -665,7 +690,7 @@ fn refusals(com1: &mut Console, images: &Images, cpu: CpuIndex, tsc_hz: u64) -> 
     let memory = ObjectRef::try_new(MemoryObject::create(&owner.account, PAGE).ok()?).ok()?;
     give(process, images.fresh, rights::SEALED_IMAGE, IMAGE)?;
     give(process, images.fresh, rights::ALL, IMAGE_ALL)?;
-    give(process, images.moved, rights::ALL, MOVED_ALL)?;
+    give(process, images.unlisted, rights::ALL, UNLISTED_ALL)?;
     give(
         process,
         images.fresh,
@@ -791,7 +816,7 @@ fn asks(at: u64) -> Step {
 
 // ------------------------------------------------------------------ an unmap under a comparison
 
-/// The kernel maps one page of `images.raced` into a program that touches it, and unmaps it as soon as the
+/// The kernel maps one page of `images.unlisted` into a program that touches it, and unmaps it as soon as the
 /// comparison of it has begun. Each page is compared here for the first time, so that it lasts as long as
 /// the hashing of a page. The program touches the first page itself, has the kernel read the second, and
 /// so on.
@@ -807,7 +832,7 @@ fn unmapped_while_compared(
     tsc_hz: u64,
 ) -> Option<bool> {
     let pages = images.pages.min(RACED);
-    let image = images.raced;
+    let image = images.unlisted;
     let (mut right, mut unmap_first) = (0, 0);
     for k in 0..pages {
         let mut p = program(&[])?;

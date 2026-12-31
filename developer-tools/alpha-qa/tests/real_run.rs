@@ -17,6 +17,11 @@
 //! development build of 2026-12-30 with TASKS item 430 in it, as this tool read them, with no row
 //! made or changed by hand. They are held against the repository's screens' page. Once that page
 //! changes in a row that they show, a copy of it as it was goes beside them.
+//!
+//! **Their numbers are that day's kernel's.** It had five checks with nothing to test, as expected.
+//! Since TASKS item 275 it may have three, and a start of today whose record has five is refused
+//! (`empty.rs` has the test, on a made-up record). The rows that the two pages show are still those
+//! of the screens' page, so they stay as pages of their day.
 
 use alpha_qa::empty;
 use alpha_qa::letters::Letters;
@@ -80,7 +85,8 @@ fn both_real_pages_read_as_the_screens_page_has_them() {
         page.result
     );
     // The development build's pages count five checks that had nothing to test, and name the one
-    // that is expected for good. The four that are there for a time gave way on a full page.
+    // that is expected for good. The four that were there for a time that day gave way on a full
+    // page.
     let screens = of_the_dev_build();
     let (first, last) = (rows(DEV_FIRST), rows(DEV_LAST));
     assert_eq!(screens::kind(&first), Kind::First);

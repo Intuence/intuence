@@ -30,14 +30,16 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   name the version and the row expected.
 - It reads `intuence-log.txt`, and holds the pages against it.
 - **A check that had nothing to test is no pass** (TASKS item 430). The tool has its own list of
-  those that may, [`src/empty.rs`](src/empty.rs): one for good, and four for a time, which no
-  package for testers may have. It is written from the change's plan, the package's machine and the
-  screens' page, and never copied from the kernel's list or from xtask's, so that a wrong name on
-  one of them shows. In every start whose pages are read, "D4, nothing to test" holds the record
-  against it: exactly the list's checks, each with its reason, and none counted as passed. The
-  same checks must stand on the two pages, as a dash on page 1 and in a row of the last page, or
-  have given way there as the screens' page allows. A record without any such list is refused,
-  unless the screens' page that the tool was given has no word for one either, as Alpha 1's.
+  those that may, [`src/empty.rs`](src/empty.rs): one for good, and two for a time, which no
+  package for testers may have. Two more were on it until TASKS item 275 gave the package its first
+  program's file, and either of those with nothing to test is a fault since then. The list is
+  written from the change's plan, the package's machine and the screens' page, and never copied
+  from the kernel's list or from xtask's, so that a wrong name on one of them shows. In every start
+  whose pages are read, "D4, nothing to test" holds the record against it: exactly the list's
+  checks, each with its reason, and none counted as passed. The same checks must stand on the two
+  pages, as a dash on page 1 and in a row of the last page, or have given way there as the screens'
+  page allows. A record without any such list is refused, unless the screens' page that the tool
+  was given has no word for one either, as Alpha 1's.
   Under KVM the tool can't know whether the computer's processor has the guard that the one lasting
   name is for, so there it takes the record's word on that name. **On a machine that lacks a part**
   (E1, E2, and the timer's starts) other checks may have nothing to test as well. Then each has one

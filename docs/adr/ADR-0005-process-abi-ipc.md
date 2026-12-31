@@ -602,6 +602,13 @@ No status is added, and no call declares a new one.
 - **K4 (6), the comparison.** The text compares an object's count with the child's own mapping records and the handles in its table that name it. The code counts the records alone: it compares before the start gives the child anything, so the child's table is still empty. The creator still has all its handles then, and one that names such an object refuses the start. So the answer is never looser than the text's.
 - **K4 (3), one answer that says less than it seems.** A start that finds no place for the thread's kernel stack returns `no_memory`, also where the frames would have been enough and only the places for stacks are used up. A program does the same after both.
 
+*A dated note (2026-12-30, TASKS item 248; decided by the Founder session, owner items 440 and 615), on K5: which boot proofs make an image with page hashes of their own.*
+
+- **Two files may, and the names gate lists both:** `framekernel/src/ipc_proof/sealed_image.rs`, for the check "sealed image", and since TASKS item 248 `framekernel/src/first_file/run/refused.rs`, for the check "program from its file".
+- **Why the second one.** Its image has the right hash for every page but the one with the program's first instruction, and shows that the kernel stops a program there. Only a program that lies ready tells the kernel where it starts. The first check runs before there is one, so it can't make this image.
+- **What the second one changes:** one hash. It passes on the image's own root. A page with a wrong hash is refused, so with this image less can run than with the verified one, and nothing more.
+- **Where.** The second one is in our own boots alone, and a kernel for testers has no code for it. The first is in the testers' kernel too.
+
 **Alternatives.**
 - K4 (6) left to the Loader Service's conduct: then the kernel's rule in (5) would stop a launcher from changing the child's address space, and not from writing its memory.
 - The Loader Service holds `cit.grant` and checks signatures itself. That is a change to VNBF §8.2, and it gives the service that reads untrusted images the power to list any root.

@@ -31,8 +31,12 @@ pub(crate) const BY_ITSELF: &[&str] = &[
     "kernel in the program's place",
     "program in the kernel's role",
     "changed program",
+    "program with a wrong Ed25519 signature",
+    "program with a wrong ML-DSA signature",
+    "program by an unknown key",
     "program in the kernel's place",
     "kernel in the program's role",
+    "program that needs a processor feature",
 ];
 
 /// Whether the filter `only` (`INTUENCE_BOOT_TEST_ONLY`) chooses the scenario `label`: it is empty, or one

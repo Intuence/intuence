@@ -186,6 +186,7 @@ const PACKAGE_JOBS: &[(&str, &str)] = &[
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install the pinned Rust toolchain
         run: bash .github/ci/install-rust.sh
       - name: Install Homebrew's QEMU, as START-HERE.txt says
@@ -196,6 +197,8 @@ const PACKAGE_JOBS: &[(&str, &str)] = &[
       - name: Start the package as a tester would
         id: package
         run: bash .github/ci/package-test.sh
+      - name: The tests of the library that signs
+        run: cargo test --locked --package vnbf-pack --lib
       - name: The job left the checkout as committed
         run: bash .github/ci/checkout-unchanged.sh
 ",

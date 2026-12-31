@@ -140,8 +140,8 @@ const PROGRAMS: &[Program] = &[
     },
 ];
 
-/// Every program that the kernel carries, the Loader Service last (VNBF §8.3; TASKS item 247). The alpha's
-/// kernel leaves the service out until its package has a file for it (TASKS item 275).
+/// Every program that the kernel carries, the Loader Service last (VNBF §8.3; TASKS item 247). Every build of the
+/// kernel carries them all, the alpha's too since its package has a file for the service (TASKS item 275).
 fn carried_programs() -> impl Iterator<Item = &'static Program> {
     PROGRAMS.iter().chain([&loader::SERVICE])
 }
@@ -396,14 +396,8 @@ fn intuence_core(generated: &Generated, target: Option<&Path>) -> Result {
 }
 
 /// Builds `system.core` and every carried program for ring 3 and describes each for the kernel.
-/// Returns the directory the kernel's builds name in [`CARRIED_ENV`]. It is for a kernel that carries
-/// the Loader Service; [`with_programs`] asks the kernel's own build.
+/// Returns the directory the kernel's builds name in [`CARRIED_ENV`].
 pub(crate) fn programs(target: Option<&Path>) -> Result<PathBuf> {
-    programs_for(target, true)
-}
-
-/// [`programs`], for a kernel that carries the Loader Service only if `service` says so.
-fn programs_for(target: Option<&Path>, service: bool) -> Result<PathBuf> {
     let generated = generate(target)?;
     intuence_core(&generated, target)?;
     // Each program is linked against `system.core`: the library is one more input of its link,
@@ -446,7 +440,7 @@ fn programs_for(target: Option<&Path>, service: bool) -> Result<PathBuf> {
         let elf = linked(target, program);
         describe_program(&elf, program.name, &generated.exports(), &out)?;
     }
-    loader::build(target, &generated.exports(), &out, service)?;
+    loader::build(target, &generated.exports(), &out)?;
     Ok(out)
 }
 
@@ -474,6 +468,13 @@ pub(crate) fn file_mapped() -> Result<String> {
 /// [`programs`] linked it.
 pub(crate) fn another_image() -> Result<Vec<u8>> {
     loader::another(None, &exports(None))
+}
+
+/// A program that declares a processor feature, with no signature yet, and `kernel`, this build's linked
+/// kernel, with a Loader Service that knows that program. Its planner has to refuse it ([`programs`] linked
+/// both).
+pub(crate) fn with_a_feature(kernel: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    loader::with_a_feature(None, &exports(None), kernel)
 }
 
 /// Where one build's list of `system.core`'s exports is ([`Generated::exports`]).
@@ -580,14 +581,12 @@ fn write_carried(carried: &carried::Carried, name: &str, out: &Path) -> Result {
 }
 
 /// Gives `command`, a build or clippy of the kernel for its own target, the carried programs:
-/// builds and describes them first. The kernel's flags must be on `command` by then: they say whether
-/// this kernel carries the Loader Service.
+/// builds and describes them first. Every kernel carries the same ones, whatever flags `command` has.
 pub(crate) fn with_programs<'a>(
     command: &'a mut Command,
     target: Option<&Path>,
 ) -> Result<&'a mut Command> {
-    let service = crate::toolchain::carries_the_loader_service(command);
-    let carried = programs_for(target, service)?;
+    let carried = programs(target)?;
     Ok(command.env(CARRIED_ENV, carried))
 }
 

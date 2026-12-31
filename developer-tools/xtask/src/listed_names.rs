@@ -247,10 +247,18 @@ const IDENTIFIERS: &[Identifier] = &[
     Identifier {
         name: "with_page_hashes",
         does: "makes an image that is checked against a list of hashes its caller names (ADR-0005 K6)",
-        files: &[(
-            "framekernel/src/ipc_proof/sealed_image.rs",
-            "the sealed-image proof's images: two whose pages are not what their hashes say, one of them not in the table, and two of which no page was compared",
-        )],
+        files: &[
+            // It passes on the image's own root and changes one hash. If the call ever passes another root, it
+            // goes to the Chief Security Architect again (TASKS item 248).
+            (
+                "framekernel/src/first_file/run/refused.rs",
+                "one image for the check \"program from its file\", in no tester's kernel: the hash of the page with the program's first instruction is not that page's",
+            ),
+            (
+                "framekernel/src/ipc_proof/sealed_image.rs",
+                "the sealed-image proof's images: one of which no page was compared, the same under a root that is not in the table, and one whose pages are not what their hashes say",
+            ),
+        ],
     },
     Identifier {
         name: "map_sealed",

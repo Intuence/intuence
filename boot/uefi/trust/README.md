@@ -29,6 +29,15 @@ texts `TEST_KEY_TRUSTED` in `developer-tools/xtask/src/main.rs` and `TEST_KEY` i
 checks that their public halves match these files (ADR-0011 Amendment 4, T1; TASKS item 60, which
 ended the key file it wrote under `target/xtask/test-keys/`).
 
+**Fixed bytes, for these two test keys only.** An ML-DSA signature takes 32 bytes from whoever asks
+for it. For every other key, the project's signing commands take them from the system's random
+numbers. For these two, the build can use fixed bytes in their place, so that the same content gets
+the same signature each time (TASKS item 275). That takes nothing from the keys, because anyone can
+work out their private halves. The signing step compares both public halves of the key with the ones
+of these two before it signs, and refuses the fixed bytes for every other key. No option, setting or
+environment variable chooses them, and a missing source of random numbers never leads to them.
+Another test key joins the two only by a reviewed change of its own.
+
 To regenerate these files after changing a text, remove them and any old key file (`keygen`
 never overwrites anything), and run these from the repository root:
 

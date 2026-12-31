@@ -27,8 +27,12 @@ pub struct Empty {
     pub by_processor: bool,
 }
 
-/// The list. The first name stays on it for good. The other four are there for a time: no package
+/// The list. The first name stays on it for good. The other two are there for a time: no package
 /// for testers may have one of them ([`allowed`]).
+///
+/// "sealed image" and "program from its file" were on it too, until TASKS item 275 gave the package
+/// its first program's file. Since then either of them with nothing to test is a fault, in every
+/// package.
 pub const LIST: &[Empty] = &[
     Empty {
         name: "IBPB at each change of process",
@@ -49,20 +53,6 @@ pub const LIST: &[Empty] = &[
         words: "not in this package yet",
         why: "the only keyboard the system can read hangs on that controller",
         until: Some(444),
-        by_processor: false,
-    },
-    Empty {
-        name: "sealed image",
-        words: "not in this package yet",
-        why: "the package holds no signed program, so no image of one is ever mapped",
-        until: Some(275),
-        by_processor: false,
-    },
-    Empty {
-        name: "program from its file",
-        words: "not in this package yet",
-        why: "the package holds no program's file, and its system leaves out the service that would load one",
-        until: Some(275),
         by_processor: false,
     },
 ];
@@ -226,6 +216,8 @@ mod tests {
     const IBPB: &str = "IBPB at each change of process";
     const YET: &str = "not in this package yet";
     const GUARD: &str = "no such guard here";
+    /// The two that left the list with TASKS item 275.
+    const FROM_THE_FILE: [&str; 2] = ["sealed image", "program from its file"];
 
     /// A record whose verdict and result have `empty` as checks that had nothing to test, each with
     /// its line, beside one failure, of 88 checks.
@@ -263,15 +255,9 @@ mod tests {
         Record::parse(text.as_bytes())
     }
 
-    /// All five, as today's package has them.
-    fn five() -> Vec<(&'static str, &'static str)> {
-        vec![
-            (IBPB, GUARD),
-            ("i8042", YET),
-            ("keyboard", YET),
-            ("sealed image", YET),
-            ("program from its file", YET),
-        ]
+    /// All three, as today's package has them.
+    fn three() -> Vec<(&'static str, &'static str)> {
+        vec![(IBPB, GUARD), ("i8042", YET), ("keyboard", YET)]
     }
 
     fn whys(record: &Record, testers: bool, software: bool) -> String {
@@ -286,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn the_list_has_one_name_for_good_and_four_for_a_time() {
+    fn the_list_has_one_name_for_good_and_two_for_a_time() {
         let names: Vec<_> = LIST.iter().map(|e| (e.name, e.words, e.until)).collect();
         assert_eq!(
             names,
@@ -294,8 +280,6 @@ mod tests {
                 (IBPB, GUARD, None),
                 ("i8042", YET, Some(444)),
                 ("keyboard", YET, Some(444)),
-                ("sealed image", YET, Some(275)),
-                ("program from its file", YET, Some(275)),
             ]
         );
         for entry in LIST {
@@ -323,23 +307,73 @@ mod tests {
     }
 
     #[test]
-    fn todays_five_pass_in_a_package_that_is_not_for_testers() {
-        assert_eq!(whys(&record(&five()), false, true), "");
+    fn todays_three_pass_in_a_package_that_is_not_for_testers() {
+        assert_eq!(whys(&record(&three()), false, true), "");
         // Another order is no fault: which check comes first is the boot's.
-        let mut turned = five();
+        let mut turned = three();
         turned.reverse();
         assert_eq!(whys(&record(&turned), false, true), "");
+    }
+
+    /// TASKS item 275: the package has a program's file, so these two have something to test. With
+    /// nothing, either is refused in every package and on every processor, whatever reason the
+    /// record gives. That is so for the list's own words too, as an older kernel gives them.
+    #[test]
+    fn the_two_that_test_a_programs_file_may_never_have_nothing() {
+        for name in FROM_THE_FILE {
+            for (testers, software) in [(false, true), (false, false), (true, true), (true, false)]
+            {
+                for why in [YET, GUARD, UNEXPECTED[0], UNEXPECTED[1]] {
+                    let mut named = if testers {
+                        vec![(IBPB, GUARD)]
+                    } else {
+                        three()
+                    };
+                    named.push((name, why));
+                    let its = record(&named);
+                    let refused = whys(&its, testers, software);
+                    assert!(
+                        refused.contains(&format!(
+                            "{name:?} had nothing to test, and it isn't on QA's list"
+                        )),
+                        "{name}, {why}, for testers {testers}: {refused:?}"
+                    );
+                    assert!(!expected(&its, name, testers));
+                    // On any machine: a reason of the list's makes no fault an expected one.
+                    let any = unfit(&its).join("; ");
+                    assert_eq!(
+                        any.contains("neither QA's list's for it nor one of")
+                            && any.contains("the result calls all of it expected"),
+                        !UNEXPECTED.contains(&why),
+                        "{name}, {why}: {any:?}"
+                    );
+                    if UNEXPECTED.contains(&why) {
+                        assert_eq!(any, "", "{name}, {why}");
+                        // Then the verdict must say "degraded".
+                        let clean = changed(&its, "degraded: ", "");
+                        assert_eq!(
+                            unfit(&clean).join("; "),
+                            format!(
+                                "[{name:?}] should have had something to test, and the verdict doesn't say \"degraded\""
+                            )
+                        );
+                    }
+                }
+            }
+        }
+        // Both at once, as in the last package without such a file.
+        let mut five = three();
+        five.extend(FROM_THE_FILE.map(|name| (name, YET)));
+        for testers in [false, true] {
+            let refused = whys(&record(&five), testers, true);
+            assert_eq!(refused.matches("isn't on QA's list").count(), 2);
+        }
     }
 
     #[test]
     fn a_testers_package_may_have_the_one_alone() {
         assert_eq!(whys(&record(&[(IBPB, GUARD)]), true, true), "");
-        for (name, item) in [
-            ("i8042", 444),
-            ("keyboard", 444),
-            ("sealed image", 275),
-            ("program from its file", 275),
-        ] {
+        for (name, item) in [("i8042", 444), ("keyboard", 444)] {
             let why = whys(&record(&[(IBPB, GUARD), (name, YET)]), true, true);
             assert_eq!(
                 why,
@@ -353,21 +387,21 @@ mod tests {
     #[test]
     fn a_check_that_is_not_on_the_list_is_refused() {
         for why in UNEXPECTED {
-            let mut six = five();
-            six.push(("NUMA affinities", why));
+            let mut four = three();
+            four.push(("NUMA affinities", why));
             assert_eq!(
-                whys(&record(&six), false, true),
+                whys(&record(&four), false, true),
                 "\"NUMA affinities\" had nothing to test, and it isn't on QA's list"
             );
             // On a machine that lacks it, that is as it must be.
-            assert_eq!(unfit(&record(&six)), Vec::<String>::new());
+            assert_eq!(unfit(&record(&four)), Vec::<String>::new());
         }
         // Also where the record gives it words of the list, on any machine.
         for why in [YET, GUARD] {
-            let mut six = five();
-            six.push(("NUMA affinities", why));
-            assert!(whys(&record(&six), false, true).contains("isn't on QA's list"));
-            let any = unfit(&record(&six)).join("; ");
+            let mut four = three();
+            four.push(("NUMA affinities", why));
+            assert!(whys(&record(&four), false, true).contains("isn't on QA's list"));
+            let any = unfit(&record(&four)).join("; ");
             assert!(
                 any.contains("neither QA's list's for it nor one of"),
                 "{any}"
@@ -380,9 +414,9 @@ mod tests {
     /// must say "degraded", and the result may not call it expected. On any machine.
     #[test]
     fn a_reason_that_is_not_the_lists_makes_the_boot_degraded() {
-        for (name, own) in five() {
+        for (name, own) in three() {
             for why in UNEXPECTED {
-                let mut turned = five();
+                let mut turned = three();
                 turned.retain(|(other, _)| *other != name);
                 turned.push((name, why));
                 let fits = record(&turned);
@@ -403,8 +437,8 @@ mod tests {
                 );
                 let called = changed(
                     &fits,
-                    ", 5 had nothing to test (4 of them expected here). Please report it.",
-                    " and 5 had nothing to test, as expected here.",
+                    ", 3 had nothing to test (2 of them expected here). Please report it.",
+                    " and 3 had nothing to test, as expected here.",
                 );
                 let any = unfit(&called).join("; ");
                 assert!(
@@ -417,10 +451,10 @@ mod tests {
 
     #[test]
     fn a_check_that_is_missing_is_refused() {
-        for left_out in 0..5 {
-            let mut four = five();
-            let (name, _) = four.remove(left_out);
-            let why = whys(&record(&four), false, true);
+        for left_out in 0..3 {
+            let mut two = three();
+            let (name, _) = two.remove(left_out);
+            let why = whys(&record(&two), false, true);
             assert!(
                 why.starts_with(&format!("{name:?} isn't named")),
                 "{name:?} left out: {why:?}"
@@ -431,26 +465,26 @@ mod tests {
 
     #[test]
     fn a_record_without_any_list_is_refused() {
-        // Of a package for testers, one name is missing, and of another one all five.
+        // Of a package for testers, one name is missing, and of another one all three.
         let none = record(&[]);
         assert_eq!(problems(&none, true, true).len(), 1);
-        assert_eq!(problems(&none, false, true).len(), 5);
+        assert_eq!(problems(&none, false, true).len(), 3);
         assert!(whys(&Record::default(), true, true).contains("no verdict that reads"));
     }
 
     #[test]
     fn a_check_counted_as_passed_is_refused() {
-        let five = record(&five());
+        let three = record(&three());
         // The verdict alone, the result alone, and both.
-        let verdict = changed(&five, "82 of 88 proofs", "83 of 88 proofs");
+        let verdict = changed(&three, "84 of 88 proofs", "85 of 88 proofs");
         assert!(
             whys(&verdict, false, true)
-                .contains("of 88 checks that ran, the verdict counts 83 as passed and names 6"),
+                .contains("of 88 checks that ran, the verdict counts 85 as passed and names 4"),
         );
-        let result = changed(&five, "and 5 had nothing", "and 4 had nothing");
-        assert!(whys(&result, false, true).contains("names 5 checks that had nothing to test"));
+        let result = changed(&three, "and 3 had nothing", "and 2 had nothing");
+        assert!(whys(&result, false, true).contains("names 3 checks that had nothing to test"));
         // Counted, and not named: then its name is missing.
-        let hidden = changed(&verdict, "keyboard, ", "");
+        let hidden = changed(&verdict, ", keyboard;", ";");
         assert!(whys(&hidden, false, true).contains("\"keyboard\" isn't named"));
         // Named by nobody but the result.
         let none = changed(
@@ -463,7 +497,7 @@ mod tests {
 
     #[test]
     fn each_has_one_line_with_the_lists_reason() {
-        let five = record(&five());
+        let three = record(&three());
         let line = "intuence-kernel: alpha: nothing to test: keyboard (not in this package yet)\n";
         for (text, any_start) in [
             (String::new(), "has 0 lines in the record, not 1"),
@@ -478,7 +512,7 @@ mod tests {
                 "for the reason \"\"",
             ),
         ] {
-            let record = changed(&five, line, &text);
+            let record = changed(&three, line, &text);
             let any = unfit(&record).join("; ");
             assert!(any.contains(any_start), "{any_start}: {any}");
             let why = whys(&record, false, true);
@@ -489,35 +523,35 @@ mod tests {
         }
         // A line that the verdict knows nothing of, and a name that stands twice.
         let more = changed(
-            &five,
+            &three,
             line,
             &(line.to_owned() + &line.replace("keyboard", "NVMe")),
         );
         assert!(whys(&more, false, true).starts_with("a line says that \"NVMe\""));
-        let twice = changed(&five, "i8042, keyboard,", "i8042, i8042, keyboard,");
+        let twice = changed(&three, "i8042, keyboard;", "i8042, i8042, keyboard;");
         assert!(whys(&twice, false, true).contains("the verdict names \"i8042\" twice"));
     }
 
     #[test]
     fn a_computers_own_processor_may_have_the_guard() {
         // Under KVM the check may have had a guard to test, or none. The others don't depend on it.
-        let without: Vec<_> = five().split_off(1);
+        let without: Vec<_> = three().split_off(1);
         assert_eq!(whys(&record(&without), false, false), "");
-        assert_eq!(whys(&record(&five()), false, false), "");
+        assert_eq!(whys(&record(&three()), false, false), "");
         assert_eq!(whys(&record(&[]), true, false), "");
         assert!(whys(&record(&without), false, true).contains("isn't named"));
-        assert_eq!(problems(&record(&[]), false, false).len(), 4);
+        assert_eq!(problems(&record(&[]), false, false).len(), 2);
     }
 
     #[test]
     fn expected_goes_by_the_name_the_reason_and_the_package() {
-        let five = record(&five());
-        assert!(expected(&five, "keyboard", false));
-        assert!(!expected(&five, "keyboard", true));
-        assert!(expected(&five, IBPB, true));
-        assert!(!expected(&five, "NVMe", false));
+        let three = record(&three());
+        assert!(expected(&three, "keyboard", false));
+        assert!(!expected(&three, "keyboard", true));
+        assert!(expected(&three, IBPB, true));
+        assert!(!expected(&three, "NVMe", false));
         let other = changed(
-            &five,
+            &three,
             "keyboard (not in this package yet)",
             "keyboard (something it needs did not work)",
         );

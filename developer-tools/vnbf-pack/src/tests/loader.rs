@@ -125,6 +125,58 @@ fn the_service_is_told_of_the_program_that_was_packed() {
     );
 }
 
+/// The system's random numbers, as a real key will sign with them. Windows has no such file.
+#[cfg(unix)]
+struct System;
+
+#[cfg(unix)]
+impl crate::Random for System {
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), crate::RandomError> {
+        std::fs::File::open("/dev/urandom")
+            .and_then(|mut file| std::io::Read::read_exact(&mut file, out))
+            .map_err(|e| crate::RandomError(e.to_string()))
+    }
+}
+
+/// The program's signature doesn't reach the kernel (TASKS item 275). Two signatures with the system's random
+/// numbers and one with the fixed bytes give three files. From each, the service is told the same, its block
+/// has the same bytes, and the service's plan has the same words.
+///
+/// This is also the one host test that signs as a real key will, with the system's random numbers.
+#[cfg(unix)]
+#[test]
+fn the_kernels_bytes_do_not_depend_on_the_programs_signature() {
+    use super::sign::{OPTIONS, PROGRAM_TEST_KEY};
+    use crate::sign::{HostKey, sign_program};
+
+    let image = packed(&linked());
+    let random = HostKey::from_test_seed(PROGRAM_TEST_KEY, Box::new(System));
+    let fixed = HostKey::from_test_seed_with_fixed_bytes(PROGRAM_TEST_KEY);
+    let files = [&random, &random, &fixed]
+        .map(|key| sign_program(&image.bytes, key, "intuence-first", &OPTIONS).unwrap());
+    assert!(files[0] != files[1] && files[0] != files[2] && files[1] != files[2]);
+
+    let of = |file: &[u8], imports| {
+        let told = known(file, imports, &core()).unwrap();
+        let mut carried = service(0x123, &EMPTY);
+        write_into(&mut carried, &told).unwrap();
+        let plan = plan(file, &told, &core(), ABI).unwrap();
+        (carried, figures(&plan), mapped(&plan))
+    };
+    let first = of(&files[0], &image.imports);
+    assert_eq!(first, of(&files[1], &image.imports));
+    assert_eq!(first, of(&files[2], &image.imports));
+
+    // The control: a program with other variables gives the service another block, by the same key.
+    let another = packed(&imports::program_with_full_tables(|symbols, elf| {
+        each_kind(symbols, elf);
+        elf.loads.pop();
+        elf.loads.push(Load::new(RW, 0x4000, vec![0x5B; PAGE]));
+    }));
+    let file = sign_program(&another.bytes, &fixed, "intuence-first", &OPTIONS).unwrap();
+    assert_ne!(first.0, of(&file, &another.imports).0);
+}
+
 /// `cargo xtask` compares the kernel's line on the mappings with the words that the build has from its plan.
 /// Both say the same of the same mappings, the stack among them.
 #[test]

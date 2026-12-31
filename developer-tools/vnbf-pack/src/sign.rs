@@ -21,6 +21,12 @@
 //! is hedged with fresh randomness (FIPS 204 §3.4), so its signature differs from run to run.
 //! The container, the content digest and the statement stay deterministic; the claimed signing
 //! time is an input, never the host's clock (VNBF-R9; errata V6).
+//!
+//! The two keys of `boot/uefi/trust` alone can also sign with fixed bytes, for the test keys only, so
+//! that one build's signature is the next one's (TASKS item 275). That takes nothing from them, since
+//! anyone can work out their private halves. The signing step refuses the fixed bytes for every other
+//! key (`HostKey::from_test_seed_with_fixed_bytes`), and a source of random numbers that fails never
+//! leads to them.
 
 use core::cell::RefCell;
 use core::fmt;
@@ -159,8 +165,8 @@ pub enum SignError {
     Input(VerifyError),
     /// A program's ID is not printable ASCII (S3).
     Id,
-    /// The key is neither of the two TEST-ONLY keys, and nothing else signs an image that is to be
-    /// refused.
+    /// The key is neither of the two TEST-ONLY keys, and nothing else signs with the fixed bytes, or
+    /// signs an image that is to be refused.
     NotTestKey,
     /// The signed image failed its in-process verification: the signer returned something
     /// the loader will refuse.
@@ -219,14 +225,28 @@ pub const KEY_FILE_BYTES: usize = 8 + 32 + 32 + 32;
 /// A signing key on the build host: a development key. The role it signs in is the caller's to
 /// name, and a trust store's entry holds it to one role. A release signing key
 /// belongs in an HSM (VNBF §7.2, CLAUDE.md §60). It signs with ML-DSA's hedge from the
-/// caller's [`Random`].
+/// caller's [`Random`]; the two TEST-ONLY keys can sign with fixed bytes in its place.
 pub struct HostKey {
     ed25519_seed: Box<[u8; 32]>,
     mldsa: mldsa87::SigningKey,
     public: PublicKeys,
     is_test_key: bool,
-    random: RefCell<Box<dyn Random>>,
+    hedge: Hedge,
 }
+
+/// Where a key gets the 32 bytes from that ML-DSA takes for each signature.
+enum Hedge {
+    /// Fresh ones, from the caller's source.
+    Random(RefCell<Box<dyn Random>>),
+    /// [`FIXED_BYTES`], for the test keys only.
+    #[cfg(any(test, feature = "refused-images"))]
+    Fixed,
+}
+
+/// The fixed bytes, for the test keys only. They aren't zero, which would look like a source that filled
+/// nothing (see [`Random`]).
+#[cfg(any(test, feature = "refused-images"))]
+const FIXED_BYTES: [u8; 32] = [0xA5; 32];
 
 impl fmt::Debug for HostKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -245,7 +265,7 @@ impl HostKey {
         ed25519_seed: &[u8; 32],
         mldsa_seed: &[u8; 32],
         is_test_key: bool,
-        random: Box<dyn Random>,
+        hedge: Hedge,
     ) -> Self {
         let mldsa = mldsa87::SigningKey::from_seed(mldsa_seed);
         let public = PublicKeys {
@@ -257,7 +277,34 @@ impl HostKey {
             mldsa,
             public,
             is_test_key,
-            random: RefCell::new(random),
+            hedge,
+        }
+    }
+
+    /// The key of `label`'s two seeds, which signs with `hedge`.
+    fn from_label(label: &str, hedge: Hedge) -> Self {
+        let (mut ed25519_seed, mut mldsa_seed) = test_seeds(label);
+        let key = Self::from_seeds(&ed25519_seed, &mldsa_seed, true, hedge);
+        wipe(&mut ed25519_seed);
+        wipe(&mut mldsa_seed);
+        key
+    }
+
+    /// Fills `out` with the 32 bytes that ML-DSA takes for one signature, before anything is signed. An
+    /// error of the caller's source stays an error: nothing falls back to the fixed bytes. Those are refused
+    /// for every key but the two of `boot/uefi/trust`, by both public halves of the key that signs, and by
+    /// no name, role or option.
+    fn hedge(&self, out: &mut [u8; 32]) -> Result<(), SignError> {
+        match &self.hedge {
+            Hedge::Random(random) => fill(random.borrow_mut().as_mut(), out),
+            #[cfg(any(test, feature = "refused-images"))]
+            Hedge::Fixed => {
+                if !is_test_only(&self.public) {
+                    return Err(SignError::NotTestKey);
+                }
+                *out = FIXED_BYTES;
+                Ok(())
+            }
         }
     }
 
@@ -293,7 +340,8 @@ impl HostKey {
         ) else {
             return Err(SignError::KeyFile("not a key file: wrong length"));
         };
-        let key = Self::from_seeds(ed25519_seed, mldsa_seed, is_test_key, random);
+        let hedge = Hedge::Random(RefCell::new(random));
+        let key = Self::from_seeds(ed25519_seed, mldsa_seed, is_test_key, hedge);
         if key.public.key_id() != stored_id {
             return Err(SignError::KeyFile(
                 "damaged: its keys do not match its key ID",
@@ -306,11 +354,22 @@ impl HostKey {
     /// ML-DSA's hedge from `random`. A **test key by construction**: anyone can recompute it.
     #[must_use]
     pub fn from_test_seed(label: &str, random: Box<dyn Random>) -> Self {
-        let (mut ed25519_seed, mut mldsa_seed) = test_seeds(label);
-        let key = Self::from_seeds(&ed25519_seed, &mldsa_seed, true, random);
-        wipe(&mut ed25519_seed);
-        wipe(&mut mldsa_seed);
-        key
+        Self::from_label(label, Hedge::Random(RefCell::new(random)))
+    }
+
+    /// The same key, which signs with fixed bytes, for the test keys only: the same statement gets the same
+    /// signature each time, and no source of random numbers is asked (TASKS item 275).
+    ///
+    /// Any `label` gives a key here. If its public halves aren't both those of one of the two TEST-ONLY keys
+    /// of `boot/uefi/trust`, every signature that it is asked for is refused with
+    /// [`SignError::NotTestKey`]. A third key joins those two by a reviewed change of the list alone.
+    ///
+    /// It is behind the feature `refused-images`, as what else is for those two keys, so no command of
+    /// `vnbf-pack` can sign this way.
+    #[cfg(any(test, feature = "refused-images"))]
+    #[must_use]
+    pub fn from_test_seed_with_fixed_bytes(label: &str) -> Self {
+        Self::from_label(label, Hedge::Fixed)
     }
 }
 
@@ -321,8 +380,7 @@ impl Signer for HostKey {
 
     fn sign(&self, statement: &[u8], context: &[u8]) -> Result<Signatures, SignError> {
         let mut rnd = [0u8; 32];
-        let filled = fill(self.random.borrow_mut().as_mut(), &mut rnd);
-        if let Err(e) = filled {
+        if let Err(e) = self.hedge(&mut rnd) {
             wipe(&mut rnd);
             return Err(e);
         }
@@ -678,6 +736,14 @@ const TEST_ONLY_KEYS: [(&[u8; 32], &[u8]); 2] = [
     ),
 ];
 
+/// Whether `keys` are the public halves of one of [`TEST_ONLY_KEYS`], both of them.
+#[cfg(any(test, feature = "refused-images"))]
+fn is_test_only(keys: &PublicKeys) -> bool {
+    TEST_ONLY_KEYS
+        .iter()
+        .any(|(ed25519, mldsa87)| keys.ed25519 == **ed25519 && keys.mldsa87 == *mldsa87)
+}
+
 /// Signs an image **that a loader must refuse**: whatever its profile and its contents are, and in
 /// whichever `role`, with nothing checked. It is how a boot test gets an EXE in the kernel's role,
 /// or a kernel in the program's, with good signatures by a key the loader trusts in that role
@@ -700,10 +766,7 @@ pub fn sign_to_be_refused(
     options: &SignOptions,
 ) -> Result<Vec<u8>, SignError> {
     let keys = signer.public_keys();
-    let known = |(ed25519, mldsa87): &(&[u8; 32], &[u8])| {
-        keys.ed25519 == **ed25519 && keys.mldsa87 == *mldsa87
-    };
-    if !TEST_ONLY_KEYS.iter().any(known) {
+    if !is_test_only(keys) {
         return Err(SignError::NotTestKey);
     }
     let parsed = parse_unsigned(image)?;
@@ -734,6 +797,14 @@ pub(crate) mod testing {
             Role::BootProgram => BOOT_PROGRAM.claim,
             other => panic!("nothing signs in {other:?}"),
         }
+    }
+
+    /// A key with the Ed25519 half of one label and the ML-DSA half of another, which signs with the fixed
+    /// bytes, if it is let.
+    pub(crate) fn of_two_labels(ed25519: &str, mldsa87: &str) -> HostKey {
+        let (ed25519_seed, _) = test_seeds(ed25519);
+        let (_, mldsa_seed) = test_seeds(mldsa87);
+        HostKey::from_seeds(&ed25519_seed, &mldsa_seed, true, Hedge::Fixed)
     }
 
     pub(crate) fn statement_bytes(

@@ -1,6 +1,7 @@
 //! What the kernel does for the check "program from its file" (`crate::first_file`; TASKS item 247).
 //!
-//! It runs the Loader Service twice, each time in a new process with a new place for one program:
+//! In our own boots it runs the Loader Service twice, each time in a new process with a new place for one
+//! program:
 //!
 //! 1. **Before the service runs,** the kernel compares it with what it has to be: its limits, one by one,
 //!    and each handle that it has ([`AtRest`]). It gets its process, its thread, the one file that the boot
@@ -14,6 +15,13 @@
 //!    has run in it. It has the same mappings at other places.
 //!
 //! Then heap, frames, stacks and the root's money are what they were before.
+//!
+//! After that the service is run once more for each of three files that have the same bytes and one thing
+//! wrong (`refused.rs`; TASKS item 248).
+//!
+//! **The package's kernel (`--cfg intuence_alpha`) runs the service once:** the first run, whose program is
+//! started (TASKS item 275). It has no code for the second one or for those three. The build looks at its
+//! image for the words of each, and refuses it if one is there (`cargo xtask`, `alpha::build_unsigned`).
 //!
 //! **What stays unsaid:** which of the program's pages hold what. The kernel has no second description of the
 //! program, so it can't know that. It writes down how many mappings and pages allow what, and
@@ -51,6 +59,16 @@ use crate::program::{Carried, FILE_LOADER, FILE_LOADER_STACK};
 use crate::start_request::{RECORD_PAGES, paid_ahead};
 use crate::{core_image, memory, sched};
 
+// These runs show how the kernel refuses. A tester's kernel is built without them, and refuses the same.
+#[cfg(not(intuence_alpha))]
+mod refused;
+
+/// The runs whose program is good, in the words of the line that says that all of them is gone.
+#[cfg(not(intuence_alpha))]
+const GOOD_RUNS: &str = "both runs";
+#[cfg(intuence_alpha)]
+const GOOD_RUNS: &str = "the one run";
+
 /// The check's name, as the boot's last lines have it.
 const NAME: &str = Proof::FirstFile.name();
 
@@ -61,6 +79,9 @@ const PATIENCE: u64 = 10;
 /// What the program ends with if all that it was given is right (`RIGHT` in
 /// `tests/kernel/file-program/src/main.rs`).
 const RIGHT: u64 = 0x4649_4C45;
+
+/// What the check says where a [`Bench`] can't be made.
+const NOT_COUNTED: &str = "what the two processes cost could not be worked out";
 
 /// What the creator of the service may hold. It never runs, and has nothing.
 const CREATOR: Limits = Limits {
@@ -88,7 +109,8 @@ fn say(com1: &mut Console, right: bool, words: fmt::Arguments<'_>) {
 }
 
 /// Runs the check on processor `cpu`, the caller's own. A kernel that carries no Loader Service has nothing to test
-/// (ADR-0013 Amendment 6; TASKS item 430).
+/// (ADR-0013 Amendment 6; TASKS item 430). Since TASKS item 275 every build carries it, so none takes that way today.
+/// It stays because ADR-0013 names this check among those that can have nothing to test.
 pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
     let Some(service) = FILE_LOADER else {
         say(
@@ -107,34 +129,56 @@ pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
             return Answer::Failed;
         }
     };
-    // Settled first, so that only this check moves the counts (TASKS item 67).
+    let entry = leaving_nothing(com1, GOOD_RUNS, tsc_hz, |com1| {
+        good_runs(com1, (service, image), cpu, tsc_hz)
+    });
+    #[cfg(intuence_alpha)]
+    let right = entry.is_some();
+    #[cfg(not(intuence_alpha))]
+    let right =
+        entry.is_some_and(|entry| refused::three_files(com1, service, (image, entry), cpu, tsc_hz));
+    right.into()
+}
+
+/// Has `work` make its `runs`, and compares heap, frames, stacks and the root's money with what they were
+/// before. A line says whether all that the runs made is gone. What `work` came to, or `None` if something is
+/// left.
+///
+/// `None` too if `work` came to nothing, and then nothing is counted: what a process still holds that has not
+/// ended says nothing more.
+///
+/// Settled before the first count and again after the runs, so that only what they made moves the counts
+/// (TASKS item 67). Both are here, so no caller can leave one out.
+fn leaving_nothing<T>(
+    com1: &mut Console,
+    runs: &str,
+    tsc_hz: u64,
+    work: impl FnOnce(&mut Console) -> Option<T>,
+) -> Option<T> {
     let settled_before = sched::settle(tsc_hz);
     let counts = || (sched::held(memory::stats()), ROOT.left());
-    let (before, money_before) = counts();
-    if !both_runs(com1, (service, image), cpu, tsc_hz) {
-        // It has failed already, and what a process still holds that has not ended says nothing more.
-        return Answer::Failed;
-    }
+    let (held, money) = counts();
+    let came = work(com1)?;
     ipc::reap_closed();
     let settled_after = sched::settle(tsc_hz);
     let same = || {
-        let (now, money) = counts();
-        now.is_back_to(&before) && money == money_before
+        let (now, left) = counts();
+        now.is_back_to(&held) && left == money
     };
     sched::yield_until(same, tsc_hz, 2);
     let back = same() && settled_before.is_ok() && settled_after.is_ok();
-    let (now, money) = counts();
+    let (now, left) = counts();
     // After the counts are read, so that the words' own allocation is not in them.
     let unsettled = sched::not_settled(settled_before, settled_after);
     say(
         com1,
         back,
         format_args!(
-            "all that both runs made is gone: {money} bytes left to pay for processes (was {money_before}){}{unsettled}",
-            now.since(&before)
+            "all that {runs} made is gone: {left} bytes left to pay for processes (was {money}){}{unsettled}",
+            now.since(&held)
         ),
     );
-    back.into()
+    back.then_some(came)
 }
 
 /// The one file that the boot loader verified.
@@ -143,23 +187,41 @@ fn the_file() -> Result<&'static SealedImage, NoImage> {
     cit::table().ok_or(NoImage::NotThere)?.first()
 }
 
-/// Both runs of `service` for the file `image`. Whether each went as it has to.
-fn both_runs(
+/// The runs of `service` for the good file `image`: two in our own boots, and one in the package's kernel. Which
+/// page of the file has the program's first instruction, or `None` if a run did not go as it has to.
+fn good_runs(
     com1: &mut Console,
     (service, image): (&'static Carried, &'static SealedImage),
     cpu: CpuIndex,
     tsc_hz: u64,
-) -> bool {
+) -> Option<u32> {
     let Some(bench) = Bench::new((service, image), cpu, tsc_hz) else {
+        say(com1, false, format_args!("{NOT_COUNTED}"));
+        return None;
+    };
+    let first = first_run(com1, &bench)?;
+    #[cfg(not(intuence_alpha))]
+    second_run(com1, &bench, &first)?;
+    let (entry, ..) = first;
+    Some(entry)
+}
+
+/// What the first run shows of its program: which page of the file has the first instruction, how much is
+/// mapped, and the places of its entry, its stack and its start record.
+type First = (u32, Mapped, [u64; 3]);
+
+/// The first run: the program that the service makes ready is looked at and started, and has to end with
+/// [`RIGHT`]. `None` if anything did not go as it has to.
+fn first_run(com1: &mut Console, bench: &Bench) -> Option<First> {
+    let first = bench.make(com1)?;
+    let Some(entry) = entry_page(&first.child) else {
+        first.child.give_up();
         say(
             com1,
             false,
-            format_args!("what the two processes cost could not be worked out"),
+            format_args!("the program's first instruction is in no page of the file"),
         );
-        return false;
-    };
-    let Some(first) = bench.make(com1) else {
-        return false;
+        return None;
     };
     say(
         com1,
@@ -178,20 +240,24 @@ fn both_runs(
             first.tables
         ),
     );
-    let places = first.child.places();
-    if !bench.runs(com1, first.child) {
-        return false;
-    }
-    // By now the first service's process has gone too, so no two of them are ever alive at once.
-    let Some(second) = bench.make(com1) else {
-        return false;
-    };
-    let same = second.mapped == first.mapped;
+    let shown = (entry, first.mapped, first.child.places());
+    bench.runs(com1, first.child).then_some(shown)
+}
+
+/// The second run, after the `first`: its program has the same mappings at other places, and is given up before
+/// anything has run in it. `None` if that did not go as it has to.
+///
+/// By now the first service's process has gone too, so no two of them are ever alive at once.
+#[cfg(not(intuence_alpha))]
+fn second_run(com1: &mut Console, bench: &Bench, first: &First) -> Option<()> {
+    let (_, mapped, places) = first;
+    let second = bench.make(com1)?;
+    let same = second.mapped == *mapped;
     let elsewhere = second
         .child
         .places()
         .iter()
-        .zip(&places)
+        .zip(places)
         .all(|(now, before)| now != before);
     let (given_up, giving) = bench.is_given_up(second.child);
     let right = same && elsewhere && given_up;
@@ -203,10 +269,16 @@ fn both_runs(
             second.took
         ),
     );
-    right
+    right.then_some(())
 }
 
-/// What both runs have in common.
+/// Which page of its file has the first instruction of `child`.
+fn entry_page(child: &ReadyChild) -> Option<u32> {
+    let [entry, ..] = child.places();
+    Some(child.process().memory()?.sealed_at(entry)?.page)
+}
+
+/// What the runs have in common.
 struct Bench {
     /// The service's creator, through which the kernel's root pays for it.
     creator: Process,
@@ -434,6 +506,7 @@ impl Bench {
     /// handles, its mappings, its pages and its page tables. The figure is what this one child took. It says
     /// nothing of a larger one, and it sets no limit. What is left of the process itself goes later, with
     /// `program`.
+    #[cfg(not(intuence_alpha))]
     fn is_given_up(&self, child: ReadyChild) -> (bool, u64) {
         let program = child.process().clone();
         let start = rdtsc();

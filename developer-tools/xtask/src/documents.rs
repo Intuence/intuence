@@ -788,6 +788,12 @@ mod tests {
             "windows",
             "cargo test --locked --package pseudo-console --test ctrl_c_judging",
         ),
+        // And these are vnbf-pack's (TASKS item 275), so the same holds for this job.
+        (
+            "package.yml",
+            "macos",
+            "cargo test --locked --package vnbf-pack --lib",
+        ),
     ];
 
     /// The ids of a workflow's jobs: the lines `  id:` after `jobs:`.

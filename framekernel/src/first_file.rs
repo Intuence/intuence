@@ -18,7 +18,7 @@
 use core::fmt;
 
 use intuence_abi::Error;
-use intuence_loader_outcome::{self as outcome, Outcome};
+use intuence_loader_outcome::{self as outcome, Outcome, Step};
 
 use crate::mapping::{Allow, Rate};
 use crate::quota::{Limits, MemoryLimits, ObjectLimits};
@@ -304,6 +304,111 @@ impl fmt::Display for Why {
     }
 }
 
+/// What came of a file that the service was given, up to the end of its program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came {
+    /// There was no program to start, for this reason. `true`: one was there all the same, and was given up.
+    NoProgram(Why, bool),
+    /// The program that lay ready was not what it has to be, and was given up.
+    Differs(Differs),
+    /// The program lay ready, and the kernel could not start it.
+    NotStarted(Error),
+    /// The program ran and ended by itself, with this number.
+    Ended(u64),
+    /// The program was started, and the kernel stopped it.
+    Stopped(Stop),
+    /// The program was started, and had not ended when the time was over.
+    TooLate,
+}
+
+/// What is wrong with a file that has the bytes of the one that the boot loader verified (TASKS item 248).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    /// No page is what its hash says.
+    Hashes,
+    /// This page is not what its hash says, and it has the program's first instruction. Every other one is.
+    EntryHash(u32),
+    /// The kernel's table does not list its root. Every page is what its hash says.
+    Root,
+}
+
+impl Wrong {
+    /// The one end that a file with this has to come to. Every other is a failure, a refusal for another
+    /// reason among them.
+    #[must_use]
+    pub fn has_to_come_to(self) -> Came {
+        match self {
+            // The service reads the first page first.
+            Self::Hashes => Came::NoProgram(Why::Stopped(Stop::Page(0)), false),
+            Self::EntryHash(page) => Came::Stopped(Stop::Page(page)),
+            Self::Root => {
+                let answer = Error::AccessDenied.raw();
+                Came::NoProgram(Why::Said(Outcome::failed(Step::MapFromFile, answer)), false)
+            }
+        }
+    }
+
+    /// Whether a run went as it has to with this file: `came` is its one end, and of its pages `right` were
+    /// found to be what their hash says, and `wrong` not to be.
+    ///
+    /// Both are counted since the file's image was made. The proof "sealed image" has touched pages of the
+    /// first and the third by then. So there may be more than one wrong page of the first before its run, and
+    /// right ones of the third.
+    ///
+    /// Once the kernel has found a page of an image right or wrong, a later touch doesn't compare it again. In a
+    /// boot that proof has compared the first page of the first file already, so its run shows that the service
+    /// is stopped at a page that the kernel knows to be wrong, and compares none itself. The second file has an
+    /// image of its own, and its page is compared in its run.
+    #[must_use]
+    pub fn is_met_by(self, came: Came, right: u64, wrong: u64) -> bool {
+        let pages = match self {
+            Self::Hashes => right == 0 && wrong > 0,
+            Self::EntryHash(_) => right > 0 && wrong == 1,
+            Self::Root => right > 0 && wrong == 0,
+        };
+        came == self.has_to_come_to() && pages
+    }
+}
+
+/// For the kernel's line, in front of what came of the file.
+impl fmt::Display for Wrong {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Hashes => f.write_str("the same file with other hashes for its pages"),
+            Self::EntryHash(page) => write!(
+                f,
+                "the same file with another hash for page {page} alone, where the program starts"
+            ),
+            Self::Root => f.write_str("the same file under a root that is not listed"),
+        }
+    }
+}
+
+/// For the kernel's line, behind what is wrong with the file.
+impl fmt::Display for Came {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoProgram(why, false) => write!(f, "no program; the Loader Service: {why}"),
+            Self::NoProgram(why, true) => write!(
+                f,
+                "a program that was there all the same was given up; the Loader Service: {why}"
+            ),
+            Self::Differs(what) => write!(f, "a program that was given up: {what}"),
+            Self::NotStarted(error) => {
+                write!(f, "a program that could not be started: {}", error.name())
+            }
+            Self::Ended(code) => write!(f, "a program that ran and ended with {code:#x}"),
+            Self::Stopped(why) => {
+                write!(
+                    f,
+                    "a program that was started, and the kernel had to stop it: {why}"
+                )
+            }
+            Self::TooLate => f.write_str("a program that was not done in time"),
+        }
+    }
+}
+
 /// The words for a reason that the service gave.
 fn said(reason: Outcome, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match reason {
@@ -551,6 +656,115 @@ mod tests {
         // `ends` has one of `differs`.
         assert_eq!(words.len() + 1, all);
         assert!(words.iter().all(|line| !line.is_empty() && line.is_ascii()));
+    }
+
+    /// Everything that can come of a file: each reason and each end of the service, with and without a
+    /// program, and every way in which a program goes on.
+    fn all_that_can_come() -> Vec<Came> {
+        let whys: Vec<_> = reasons()
+            .into_iter()
+            .map(Why::Said)
+            .chain(ends().map(|(_, why)| why))
+            .chain([0, 1].map(|page| Why::Stopped(Stop::Page(page))))
+            .chain(
+                [Error::AccessDenied, Error::InvalidArgs]
+                    .map(|error| Why::Said(Outcome::failed(Step::MapFromFile, error.raw()))),
+            )
+            .chain([Why::Nothing, Why::Unknown(9)])
+            .collect();
+        let mut all: Vec<_> = whys
+            .iter()
+            .flat_map(|&why| [false, true].map(|there| Came::NoProgram(why, there)))
+            .collect();
+        all.extend([
+            Came::Differs(Differs::Code),
+            Came::NotStarted(Error::Limit),
+            Came::Ended(0x4649_4C45),
+            Came::Stopped(Stop::Page(0)),
+            Came::Stopped(Stop::Page(4)),
+            Came::Stopped(Stop::Page(5)),
+            Came::Stopped(Stop::Fault(14, 0x5000)),
+            Came::Stopped(Stop::Unknown),
+            Came::TooLate,
+        ]);
+        all
+    }
+
+    /// Of all that can come of a file with something wrong, one end is right, and each kind has its own. A
+    /// program that runs to its end, one that was there and was given up, and a refusal of another page or by
+    /// another step are never right.
+    #[test]
+    fn each_wrong_file_has_one_right_end() {
+        let wrongs = [Wrong::Hashes, Wrong::EntryHash(5), Wrong::Root];
+        let mut ends = Vec::new();
+        for wrong in wrongs {
+            let right: Vec<_> = all_that_can_come()
+                .into_iter()
+                .filter(|&came| came == wrong.has_to_come_to())
+                .collect();
+            assert_eq!(right.len(), 1, "{wrong:?}: {right:?}");
+            assert!(!matches!(
+                right[0],
+                Came::Ended(_) | Came::TooLate | Came::NoProgram(_, true)
+            ));
+            ends.extend(right);
+        }
+        assert!(ends[0] != ends[1] && ends[1] != ends[2] && ends[0] != ends[2]);
+    }
+
+    /// A run is judged by its end and by both counts. With its one end, each file is refused as soon as one
+    /// count is not what it has to be. With counts that are right for it, every other end is refused.
+    #[test]
+    fn a_run_is_judged_by_its_end_and_both_counts() {
+        const ENTRY: Wrong = Wrong::EntryHash(5);
+        for (wrong, right_pages, wrong_pages, met) in [
+            (Wrong::Hashes, 0, 1, true),
+            (Wrong::Hashes, 0, 2, true),
+            (Wrong::Hashes, 1, 1, false),
+            (Wrong::Hashes, 0, 0, false),
+            (ENTRY, 1, 1, true),
+            (ENTRY, 2, 1, true),
+            (ENTRY, 1, 2, false),
+            (ENTRY, 1, 0, false),
+            (ENTRY, 0, 1, false),
+            (Wrong::Root, 1, 0, true),
+            (Wrong::Root, 2, 0, true),
+            (Wrong::Root, 1, 1, false),
+            (Wrong::Root, 0, 0, false),
+        ] {
+            assert_eq!(
+                wrong.is_met_by(wrong.has_to_come_to(), right_pages, wrong_pages),
+                met,
+                "{wrong:?}: {right_pages} right, {wrong_pages} wrong"
+            );
+        }
+        for (wrong, right_pages, wrong_pages) in
+            [(Wrong::Hashes, 0, 1), (ENTRY, 1, 1), (Wrong::Root, 1, 0)]
+        {
+            let met: Vec<_> = all_that_can_come()
+                .into_iter()
+                .filter(|&came| wrong.is_met_by(came, right_pages, wrong_pages))
+                .collect();
+            assert_eq!(met, [wrong.has_to_come_to()], "{wrong:?}: the ends");
+        }
+    }
+
+    /// The lines of the three files, as a good boot's record has them. `cargo xtask` asks for these words.
+    #[test]
+    fn the_words_for_a_wrong_file_are_these() {
+        let line = |wrong: Wrong| format!("{wrong}: {}", wrong.has_to_come_to());
+        assert_eq!(
+            line(Wrong::Hashes),
+            "the same file with other hashes for its pages: no program; the Loader Service: the kernel had to stop it: page 0 of the file is not what its hash says"
+        );
+        assert_eq!(
+            line(Wrong::EntryHash(5)),
+            "the same file with another hash for page 5 alone, where the program starts: a program that was started, and the kernel had to stop it: page 5 of the file is not what its hash says"
+        );
+        assert_eq!(
+            line(Wrong::Root),
+            "the same file under a root that is not listed: no program; the Loader Service: it could not map pages of the file into the program: the kernel's answer was ACCESS_DENIED"
+        );
     }
 
     /// Some of the lines, as a boot's record has them.

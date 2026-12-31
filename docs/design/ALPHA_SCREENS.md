@@ -294,8 +294,10 @@ A machine can lack what a check would test. Until this item such a check counted
 | Kind | Which checks | On page 1 | Asks for a report |
 |---|---|---|---|
 | **Expected here, for good** | "IBPB at each change of process", where no processor has that guard. QEMU's software processor has none | `-` | No |
-| **Expected here, for a time** | "i8042", "keyboard", "sealed image" and "program from its file", in the alpha's kernel alone, as long as the package lacks what they test. No package for testers is built while one of the four is on the list | `-` | No |
-| **Not expected** | Every other one, whatever the reason. Also one of the five, where its reason is another than the list's | `?` | Yes |
+| **Expected here, for a time** | "i8042" and "keyboard", in the alpha's kernel alone, as long as the package lacks what they test. No package for testers is built while one of the two is on the list | `-` | No |
+| **Not expected** | Every other one, whatever the reason. Also one of the three, where its reason is another than the list's | `?` | Yes |
+
+Until TASKS item 275 the second row named "sealed image" and "program from its file" too. The package has a program's file since then, so a start in which one of these two has nothing to test asks for a report.
 
 **The result.** It counts all kinds together, and "expected here" means the first two. With 84 checks, as on the pages above:
 
@@ -304,7 +306,7 @@ A machine can lack what a check would test. Until this item such a check counted
 | **The everyday start on a Mac:** one expected failure, one expected here | `82 of 84 checks passed. 1 FAILED and 1 had nothing to test, as expected here.` |
 | Under KVM, on a processor without the guard | `81 of 84 checks passed. 2 FAILED and 1 had nothing to test, as expected here.` |
 | One expected here, and no failure | `83 of 84 checks passed. 1 had nothing to test, as expected here.` |
-| All five expected here, and no failure | `79 of 84 checks passed. 5 had nothing to test, as expected here.` |
+| All three expected here, and no failure | `81 of 84 checks passed. 3 had nothing to test, as expected here.` |
 | The everyday start, and one check not measured | `81 of 84 checks passed. 1 FAILED (expected here), 1 had nothing to test (expected here), 1 not measured. Please report it.` |
 | The everyday start, and keys kept coming | `81 of 84 checks passed. 1 FAILED (expected here), 1 had nothing to test (expected here), 1 not checked. Please start it again.` |
 | One that is not expected | `83 of 84 checks passed. 1 had nothing to test. Please report it.` |
@@ -326,8 +328,7 @@ A machine can lack what a check would test. Until this item such a check counted
   NOTHING TO TEST: NVMe, IOMMU proofs through NVMe
     What this needs is missing or did not work. This machine should have it.
   Nothing to test: IBPB at each change of process (no such guard here)
-  Nothing to test (not in this package yet): i8042, keyboard, sealed image,
-    program from its file
+  Nothing to test (not in this package yet): i8042, keyboard
 ```
 
 - **Capitals mean that it needs attention,** as in FAILED, NOT MEASURED and NOT CHECKED. The rows of the expected ones have none.
@@ -955,7 +956,7 @@ Both pages said only "close this window", where a Mac hides the window's buttons
 
 Steps 3, 4 and 7, and the second half of step 2, are TASKS item 430's. Until then the steps 5, 6 and 8 were 3, 4 and 5, and the counts of 2026-12-07 below use those older numbers.
 
-- **Why step 3 comes before step 4:** the row for the four needs two rows of the page, and it is gone before any tester gets a package. The other row stands on every tester's page on a Mac, and it is the only one that says what the dash on page 1 was. So the project's own everyday page loses the row that a tester's page never has, and keeps the one that it does.
+- **Why step 3 comes before step 4:** the row of step 3 is gone before any tester gets a package. The other row stands on every tester's page on a Mac, and it is the only one that says what the dash on page 1 was. So where the project's own page has to lose one of the two, it is the row that a tester's page never has.
 - **Why the names under NOTHING TO TEST fold at all:** only a machine that lacks many things comes to step 7, and never the package's own. Without it the page's last rows would be lost there, on how to leave and on real data. A person needs those two on the page, and the record has every name. They fold before the failures' names, since a failure says more than the tenth thing that such a machine lacks.
 
 These never give way: the result, the six rows of what worked, the marks, the row NOT CHECKED with what to do under it, one name at least under NOTHING TO TEST, the row about the record, the row that says how to report, the rows on leaving, and "NEVER use this version for real data."
@@ -966,7 +967,7 @@ These never give way: the result, the six rows of what worked, the marks, the ro
 - **Step 2** is reached by a result in two rows beside a failure and a check not measured, as on the likeliest page above. The person still reads the failure's text; the terminal has the rows under NOT MEASURED.
 - **Step 3's eight** are one page: KVM whose processors offer every control, or a wrong mix of them, with the filter's check failed as expected beside "speculation controls" not expected. Its result takes two rows: `2 FAILED (1 of them expected here). Please report it.` The filter's two rows of text give way, and its mark stays. The text under "speculation controls", which is to be reported, stays.
 - **After keys kept coming** (TASKS item 429), step 3 is reached beside each failure that the machine expects: on QEMU's software processor 26 rows become 22, and under KVM with both failures 28 become 23. The marks and what to do stay. *Since TASKS item 430* it is step 5, and the everyday start has one row more to lose: 27 become 22.
-- **With a check that had nothing to test** (TASKS item 430): the everyday page has 24 rows, and nothing gives way. With the four that are there for a time it would have 26, and has 23 after step 3. With a check not measured, 27 become 24 at step 2, and with the disk missing 26 become 24 at step 2. Under KVM with both failures, on a processor without the guard, 26 become 24 at step 4. The start files name that check all the same.
+- **With a check that had nothing to test** (TASKS item 430): the everyday page has 24 rows, and nothing gives way. With the two that are there for a time it would have 25, and has 24 after step 1, so their row stays. On a tester's page with a check not measured, 27 become 24 at step 2, and with the disk missing 26 become 24 at step 2. Under KVM with both failures, on a processor without the guard, 26 become 24 at step 4. The start files name that check all the same.
 
 ### What lane B had to know or measure, and the answers
 

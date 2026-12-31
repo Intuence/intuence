@@ -458,9 +458,10 @@ pub const NOT_YET: &str = "not in this package yet";
 /// The proofs that may have nothing to test in every build but the alpha's (ADR-0013 Amendment 6, E2).
 pub const EXPECTED_EMPTY: &[ExpectedEmpty] = &[IBPB];
 
-/// The same for the alpha's kernel, in the order that its page names them. Four more for a time, as long as its package
+/// The same for the alpha's kernel, in the order that its page names them. Two more for a time, as long as its package
 /// lacks what they test (Amendment 6, N4's dated note; owner items 440 and 615). The command that builds a package for
-/// testers refuses while there is more than the one.
+/// testers refuses while there is more than the one. The two of the program's file went with TASKS item 275, which
+/// brought the file: a package without it is no longer what the list expects.
 pub const EXPECTED_EMPTY_IN_THE_ALPHA: &[ExpectedEmpty] = &[
     IBPB,
     ExpectedEmpty {
@@ -474,18 +475,6 @@ pub const EXPECTED_EMPTY_IN_THE_ALPHA: &[ExpectedEmpty] = &[
         why: Why::Missing,
         words: NOT_YET,
         until: Some(444),
-    },
-    ExpectedEmpty {
-        proof: Proof::SealedImage,
-        why: Why::DidNotWork,
-        words: NOT_YET,
-        until: Some(275),
-    },
-    ExpectedEmpty {
-        proof: Proof::FirstFile,
-        why: Why::Missing,
-        words: NOT_YET,
-        until: Some(275),
     },
 ];
 
@@ -1470,8 +1459,6 @@ mod tests {
                 guard,
                 (Proof::I8042, Why::Missing, not_yet, Some(444)),
                 (Proof::Keyboard, Why::Missing, not_yet, Some(444)),
-                (Proof::SealedImage, Why::DidNotWork, not_yet, Some(275)),
-                (Proof::FirstFile, Why::Missing, not_yet, Some(275)),
             ]
         );
         // This host's build isn't the alpha's.
@@ -1509,24 +1496,24 @@ mod tests {
         }
         assert_eq!(
             verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
-            "intuence-kernel: boot verdict: 84 of 89 proofs passed; nothing to test: sealed image, IBPB at each change of process, i8042, keyboard, program from its file\n"
+            "intuence-kernel: boot verdict: 86 of 89 proofs passed; nothing to test: IBPB at each change of process, i8042, keyboard\n"
         );
         assert_eq!(
             verdict_by(tally, EXPECTED_EMPTY),
-            "intuence-kernel: boot verdict: degraded: 84 of 89 proofs passed; nothing to test: sealed image, IBPB at each change of process, i8042, keyboard, program from its file\n"
+            "intuence-kernel: boot verdict: degraded: 86 of 89 proofs passed; nothing to test: IBPB at each change of process, i8042, keyboard\n"
         );
         tally.record_unmeasured(Proof::WaitTiming);
         tally.record_unchecked(Proof::NetworkCard);
         tally.record(Proof::SpeculationControls, false);
         assert_eq!(
             verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
-            "intuence-kernel: boot verdict: degraded: 81 of 89 proofs passed; not measured: wait timing; not checked: network card; nothing to test: sealed image, IBPB at each change of process, i8042, keyboard, program from its file; failed: speculation controls\n"
+            "intuence-kernel: boot verdict: degraded: 83 of 89 proofs passed; not measured: wait timing; not checked: network card; nothing to test: IBPB at each change of process, i8042, keyboard; failed: speculation controls\n"
         );
         // A failure recorded for one of them stays one, and the verdict has it once.
         tally.record(Proof::I8042, false);
         assert_eq!(
             verdict_by(tally, EXPECTED_EMPTY_IN_THE_ALPHA),
-            "intuence-kernel: boot verdict: degraded: 81 of 89 proofs passed; not measured: wait timing; not checked: network card; nothing to test: sealed image, IBPB at each change of process, keyboard, program from its file; failed: speculation controls, i8042\n"
+            "intuence-kernel: boot verdict: degraded: 83 of 89 proofs passed; not measured: wait timing; not checked: network card; nothing to test: IBPB at each change of process, keyboard; failed: speculation controls, i8042\n"
         );
     }
 

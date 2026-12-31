@@ -711,8 +711,7 @@ fn results(tally: Tally, found: Found, known: Known) -> [String; 2] {
     for (proof, why) in tally.empty_ones() {
         let words = match (proof, why) {
             (Proof::Ibpb, Why::Missing) => "no such guard here",
-            (Proof::I8042 | Proof::Keyboard | Proof::FirstFile, Why::Missing)
-            | (Proof::SealedImage, Why::DidNotWork) => "not in this package yet",
+            (Proof::I8042 | Proof::Keyboard, Why::Missing) => "not in this package yet",
             (_, Why::Missing) => "something it needs is missing",
             (_, Why::DidNotWork) => "something it needs did not work",
         };
@@ -1108,7 +1107,7 @@ fn a_check_with_nothing_to_test_is_counted_apart_in_the_result() {
             nothing_for(none, &listed()),
             WORKED,
             Known::NOTHING,
-            "79 of 84 checks passed. 5 had nothing to test, as expected here.",
+            "81 of 84 checks passed. 3 had nothing to test, as expected here.",
         ),
         (
             nothing_for(both, &[GUARD]),
@@ -1209,8 +1208,7 @@ fn the_last_page_names_what_had_nothing_to_test() {
     assert!(
         page.contains(
             "\n\n  Nothing to test: IBPB at each change of process (no such guard here)
-  Nothing to test (not in this package yet): i8042, keyboard, sealed image,
-    program from its file
+  Nothing to test (not in this package yet): i8042, keyboard
 
   The full record is in intuence-log.txt, in the folder you unpacked.
   To leave, close this window."
@@ -1222,11 +1220,11 @@ fn the_last_page_names_what_had_nothing_to_test() {
     }
     // One name of those that are expected for a time: the reason stands in front all the same.
     let one = text(&last(
-        nothing_for(all_but(&[]), &[(Proof::FirstFile, Why::Missing)]),
+        nothing_for(all_but(&[]), &[(Proof::Keyboard, Why::Missing)]),
         WORKED,
     ));
     assert!(
-        one.contains("\n\n  Nothing to test (not in this package yet): program from its file\n\n"),
+        one.contains("\n\n  Nothing to test (not in this package yet): keyboard\n\n"),
         "{one}"
     );
     let tally = nothing_for(
@@ -1288,6 +1286,25 @@ fn the_last_page_names_what_had_nothing_to_test() {
     }
 }
 
+/// The package has the program's file and its kernel the Loader Service (TASKS item 275). So where one of the two checks
+/// on them has nothing to test, that is a fault: the page names it in capitals and asks for a report.
+#[test]
+fn a_package_without_its_program_is_never_expected() {
+    for (proof, why) in [
+        (Proof::SealedImage, Why::DidNotWork),
+        (Proof::FirstFile, Why::Missing),
+    ] {
+        let tally = nothing_for(all_but(&[]), &[(proof, why)]);
+        let page = text(&last(tally, WORKED));
+        let row = format!("\n  NOTHING TO TEST: {}\n", proof.name());
+        assert!(page.contains(&row), "{page}");
+        assert!(!page.contains("not in this package yet"), "{page}");
+        let result = shown("83 of 84 checks passed. 1 had nothing to test. Please report it.");
+        let given = results(tally, WORKED, Known::NOTHING);
+        assert_eq!(given, [result.clone(), result]);
+    }
+}
+
 /// A machine without the screen, the disk or the network card that the checks need (TASKS item 430): each row says that
 /// it was not tested, and never that it worked or failed, whatever the machine is said to have had.
 #[test]
@@ -1321,32 +1338,44 @@ fn a_part_with_nothing_to_test_is_never_said_to_have_worked() {
     );
 }
 
-/// The package's everyday page while four checks are expected to have nothing to test for a time: their rows give way,
-/// and the page keeps the row of the one that is on the list for good, and all of the failure's text.
+/// The package's everyday page while two checks are expected to have nothing to test for a time. Without the empty row
+/// above the record's it has room for all. On a page with one row less, the row of those two gives way, and the page
+/// keeps the row of the one that is on the list for good, and all of the failure's text.
 #[test]
 fn the_rows_of_what_the_package_lacks_for_a_time_give_way_first() {
     let tally = nothing_for(everyday(), &listed());
-    let (whole, drawn, give) = as_drawn(tally, WORKED, SOFTWARE, LAST_ROWS);
-    assert_eq!(whole.rows(), 26, "{}", text(&whole));
-    assert_eq!(drawn.rows(), 23, "{}", text(&drawn));
-    assert_eq!(
-        give,
-        GiveWay {
-            gap: true,
-            unmeasured_text: true,
-            not_yet: true,
-            ..GiveWay::NOTHING
-        }
-    );
-    let drawn = text(&drawn);
     let rows: String = SPECULATION_SOFTWARE
         .lines()
         .map(|row| format!("    {row}\n"))
         .collect();
-    let block = format!(
-        "  FAILED: speculation controls (expected here)\n{rows}  Nothing to test: IBPB at each change of process (no such guard here)\n  The full record is in "
+    let block = |not_yet: &str| {
+        format!(
+            "  FAILED: speculation controls (expected here)\n{rows}  Nothing to test: IBPB at each change of process (no such guard here)\n{not_yet}  The full record is in "
+        )
+    };
+    let (whole, drawn, give) = as_drawn(tally, WORKED, SOFTWARE, LAST_ROWS);
+    assert_eq!(whole.rows(), 25, "{}", text(&whole));
+    assert_eq!(drawn.rows(), 24, "{}", text(&drawn));
+    let gap = GiveWay {
+        gap: true,
+        ..GiveWay::NOTHING
+    };
+    assert_eq!(give, gap);
+    let drawn = text(&drawn);
+    let both = block("  Nothing to test (not in this package yet): i8042, keyboard\n");
+    assert!(drawn.contains(&both), "{drawn}");
+    let (_, drawn, give) = as_drawn(tally, WORKED, SOFTWARE, 23);
+    assert_eq!(drawn.rows(), 23, "{}", text(&drawn));
+    assert_eq!(
+        give,
+        GiveWay {
+            unmeasured_text: true,
+            not_yet: true,
+            ..gap
+        }
     );
-    assert!(drawn.contains(&block), "{drawn}");
+    let drawn = text(&drawn);
+    assert!(drawn.contains(&block("")), "{drawn}");
     // One step more, and the other row goes too, before any text under a failure.
     let (_, less, give) = as_drawn(tally, WORKED, SOFTWARE, 22);
     assert!(give.expected_empty && !give.expected_texts, "{give:?}");
@@ -1356,7 +1385,7 @@ fn the_rows_of_what_the_package_lacks_for_a_time_give_way_first() {
         "{less}"
     );
     // The result counts them all the same.
-    assert!(less.contains("5 had nothing to test"), "{less}");
+    assert!(less.contains("3 had nothing to test"), "{less}");
 }
 
 /// What a machine that lacks nearly everything has nothing for: each check that can have nothing to test, because
@@ -1566,10 +1595,10 @@ fn a_dash_is_a_check_that_is_expected_to_have_nothing_to_test() {
     };
     let noted = |page: &Page| text(page).contains("One X is expected in this row.");
     let page = first_on(nothing_for(everyday(), &listed()), SOFTWARE);
-    // The five are all in the row "Programs".
+    // The three are all in the row "Programs".
     assert_eq!(
         marks(&page, EMPTY_MARK),
-        [0, 0, 0, 5, 0, 0],
+        [0, 0, 0, 3, 0, 0],
         "{}",
         text(&page)
     );

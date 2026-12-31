@@ -2,7 +2,9 @@
 #
 # GitHub asks the owner named on the last matching line for a review when a pull request
 # touches a path below. The order matters: a later line overrides an earlier one.
-# Merging to `main` takes the owner's approval in every case (CLAUDE.md §1).
+# Merging to `main` takes the owner's approval (CLAUDE.md §1). The owner has given that decision, within limits,
+# to an AI session called the Founder session (owner items 440, 441 and 615). A merge that it decides is recorded
+# as its own, never as the owner's.
 
 # The kernel: the Framekernel, its privileged framework and its generated system-call code.
 /framekernel/                           @vighnesha-os

@@ -1,0 +1,93 @@
+# TASKS item 444, a look at QEMU's current pointing device on Ubuntu and on Windows, on a control branch only, never merged.
+# With the keyboard's controller in the machine, QEMU's window can take a tester's own pointer, unless a device that says
+# where it is stays the current one. On a Mac a USB tablet stays it. Does it here too, and does each system's QEMU know the
+# devices at all? `control-444/usb-look.py` says what is asked, and how.
+#
+# It runs on a push to its own branch alone, so ci.yml and package.yml do not run. It holds no secret, and uploads and keeps
+# nothing: the jobs' logs are the record. The package is built from `main` as it stands, and never leaves the job.
+#
+# QEMU's installer for Windows comes from GitHub's cache, which `main` alone writes (TASKS item 480). If the cache does not
+# have it, the job ends there and fetches nothing.
+name: TASKS 444, a look at QEMU's pointing device on Ubuntu and Windows (never merge)
+
+on:
+  push:
+    branches: [ci-control/t444-usb-1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-444-usb-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ubuntu:
+    name: Ubuntu's own QEMU and firmware
+    # The image and the packages of package.yml's Ubuntu job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages START-HERE.txt names, from Ubuntu's archive alone
+        run: |
+          bash .github/ci/apt-ubuntu.sh update
+          bash .github/ci/apt-ubuntu.sh install -y qemu-system-x86 qemu-system-gui ovmf
+      - name: Does this QEMU name the devices?
+        timeout-minutes: 3
+        run: bash control-444/usb.sh names
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Let this job use KVM
+        run: bash .github/ci/enable-kvm.sh
+      - name: The package, and one start by its own start file
+        timeout-minutes: 12
+        run: bash control-444/usb.sh package
+      # This QEMU's software processor has no x2APIC, which the system needs, so a tester's start uses KVM here, and so does the look.
+      - name: The look
+        timeout-minutes: 10
+        run: bash control-444/usb.sh look kvm
+
+  windows:
+    name: Windows, with the QEMU that QEMU's page leads to
+    # The image of package.yml's Windows job.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the files out as they are in the repository
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # package.yml's own step, word for word.
+      - name: Take QEMU's installer from GitHub's cache
+        id: installer
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qemu-w64-setup-20261218.exe
+          key: qemu-w64-setup-20261218.exe-ce9e978ccf715a9cb987c7097ce7e99eb60567af771672eb215895943e89e3e0fa86dafa21394cd4dcfcb9b3f796515c43daa3dd1bef8983917bcc0466a6d2c8
+      - name: Without it, the look is not run
+        if: steps.installer.outputs.cache-hit != 'true'
+        run: |
+          echo "::error::NOT RUN: GitHub's cache does not have QEMU's installer, and this job fetches none"
+          exit 1
+      - name: Install QEMU, as START-HERE.txt says
+        run: bash .github/ci/install-qemu-windows.sh
+      - name: Does this QEMU name the devices?
+        timeout-minutes: 3
+        run: bash control-444/usb.sh names
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: The package, and one start by its own start file
+        timeout-minutes: 20
+        run: bash control-444/usb.sh package
+      - name: The look
+        timeout-minutes: 12
+        run: bash control-444/usb.sh look

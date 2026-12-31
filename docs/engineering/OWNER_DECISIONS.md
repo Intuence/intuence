@@ -5231,3 +5231,18 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. They are words on pages.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Require evidence for accuracy") and §79; items 440, 615, 655 and 657. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 478; the list of items without rows in `docs/requirements/README.md`.
+
+### The progress page's shorter bar (item 660): your answer, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 660, answered | May the progress page go public with this shorter bar? | **"Yes, publish it"** |
+
+- **Why you were asked again:** item 656 said that you see the page again if its bar looks bad on GitHub. It did: on a narrow phone GitHub cut the bar's end off.
+- **What you had seen:** a picture of the page's top on a phone, before and after, and one on a computer. They come from a copy that was matched against GitHub's own page. Nobody has looked on a real phone.
+- **What you were told:** the bar has 22 signs in place of 32, and its four names stand one below the other. Every word and number is the same. On a very narrow phone the bar's end still needs a small swipe. Two things further down are mended too: the history's dates stay on one line, and two names in a list no longer repeat a word.
+- **What it covers:** that top and those two mends. Counts that move by themselves need no new word. Any other change of a sentence, or of the top, goes back to the Founder session.
+- **What still comes before it is public:** all of its tests, and a look at the real page on GitHub at three widths, light and dark.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Require evidence for accuracy") and §79; items 440, 615, 654 and 656. Given in the Founder session's chat; the coordinating session read it there afterwards. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.

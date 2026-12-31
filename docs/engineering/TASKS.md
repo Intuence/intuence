@@ -4880,6 +4880,12 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
       - **Evidence from before the join with `main`:** 247 unit tests. Each of the 423 planted changes was caught by the test named for it. Five starts of the published Alpha 1 gave the rows that were written down before. The entries that begin with `425-` under `docs/engineering/provenance/alpha-qa/` hold the figures.
       - **No person has reviewed it.**
       - **Landed on 2026-12-26** in pull request 650 (merge `c5e1cc37`), by the Founder session on its own word (owner items 440, 441 and 615). `main`'s run 51872964363 at that merge passed whole in its first attempt. This item stays open.
+    - **A start beside a record that can't be renamed has its row, since 2026-12-31** (lane D; pull request 701, merge `0b81fa2b`, by the Founder session on its own word: owner items 440, 441, 615 and 640). It is the last point that TASKS item 454 asks for.
+      - **The group `record`** makes the rename fail in three ways: the record is locked, the one before it is locked, or a folder is in the way. Each time the start has to be refused in the start file's own words, with status 1 and without a machine, and then the package has to start again.
+      - **Its control** is Alpha 1's own start file beside the same record. On a real package it told the old start's result at the first try, and the package's own start file was right.
+      - **Shown:** 44 planted faults were each caught, and a package made for this test alone, with that old start file in it, was refused by the row.
+      - **Not run:** the row on Linux, where a folder in the way stands for the locks.
+      - This item stays open.
 426. **Page 1 stays one second after its last mark (low; CLAUDE.md §72; TASKS items 258 and 425). Numbered by the coordinating session on 2026-12-23 at the Founder session's word (owner items 440 and 615); lane A, after TASKS item 424.**
     - **Why:** page 1's last row, "Other parts", holds nine of the 87 checks. In 10 of 12 starts it was still empty at the test tool's last reading, and then the picture took the screen. To a person it looks like checks that were left out.
     - **What:** in the alpha's build alone, page 1 stays one second after its last mark, and then comes the picture or the last page. A start without a window has it too.
@@ -5362,6 +5368,7 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
         - Nobody has been shown the rows. The error beside them is the system's own; in `start.sh` it is in English, and in `start.cmd` in Windows' language.
         - An old result told as the new start's was not seen on Windows. The program that held the record there let others write to it, so QEMU could write its own. A record that QEMU can't write to was not tried there.
     - **Landed on 2026-12-25** in pull request 646 (merge `c922a8d8`), with TASKS items 415, 416 and 455, by the Founder session on its own word (owner items 440, 441 and 615).
+    - **QA's row landed on 2026-12-31** in pull request 701 (merge `0b81fa2b`), by the Founder session on its own word (owner items 440, 441, 615 and 640). It first shows that the rename fails, and then that the start is refused. TASKS item 425 says what it does and what it leaves out. With it every point of "Done when" is met, and the item is closed.
 455. **Two tests of the start file say that a program was left running while it is still ending (low; CLAUDE.md §72; TASKS items 424 and 428). Numbered by the Founder session on 2026-12-24 (owner items 440 and 615); lane C2, in the pull request of items 415, 416 and 454, before Alpha 2's file is built.**
     - **What happened:** on 2026-12-24 `cargo xtask check` was red on Linux in pull request 631 (job 159409682110), which changes nothing of `alpha-package`. `a_start_that_is_stopped_while_its_files_are_checked_says_so` and `a_start_that_is_stopped_while_qemu_says_its_version_says_so` said "the machine was left running", both for Control and Backslash. The start itself did right: it said "Stopped. … was not started.".
     - **Why,** by reading: at both places `start.sh` runs a program inside `$(…)`, so it is not the start's own child, and the start can end before that program has gone. The test looks once, with `kill -0`, which answers yes for a process that is ending too, or that has ended and was not collected. By the times it was in `/bin/bash`. Why this key alone makes the end slow is a guess: on Linux it makes a program write a core dump.
@@ -5576,6 +5583,14 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **When:** after TASKS item 430 has landed, and before QA's whole list.
     - **The first half landed on 2026-12-31** in pull request 697 (merge `1388a0c3`), by the Founder session on its own word (owner items 440, 441, 615 and 640). The seven fit again, and the host test holds all nine. Eight faults were planted in that test and in what it reads, and each was caught.
     - **Still open:** no copy with a planted fault has been built with these lines yet. The item closes once all nine are built and seen, before QA's list for Alpha 2 begins.
+    - **All nine built and seen on 2026-12-31,** on the development Mac, from `main` at `1388a0c3`. Each fault was put into a package of its own, and none of those packages left the test's folder. Each was seen by the rows that want it: 9 of 9 as forecast.
+      - One check more that fails, and seven more: the last page then names five and says "3 more".
+      - The two example programs' rows, each with its own failure, and the check on the remapped I/O APIC.
+      - A stop of the kernel before the result, and one after it.
+      - A check that never ends.
+      - A last page that is told that KVM runs the machine, so that its words for that case are read.
+    - **What it doesn't show:** a fault of Alpha 2's own kernel. The nine are built once more from its source, as a part of QA's list.
+    - **The item is closed.**
 473. **A test of the start script's stop fails now and then on the development Mac, and nobody knows why (medium; lane D; CLAUDE.md §72; TASKS items 340 and 443). Numbered by the coordinating session on 2026-12-30 at the Founder session's word (owner items 440 and 615).**
     - **The test** is `a_planted_start_sh_under_script_is_found_and_signalled_alone` in `alpha-qa`, from TASKS item 340. It starts a stand-in for `start.sh` in a terminal of its own, sends it one signal, and waits 5 s for its end. It runs on macOS alone and in no job of `ci.yml`.
     - **It isn't a fault of a change under test.** On 2026-12-30 it failed on `main` too, at `def7ea09`, right after 37 newly linked test programs had run. In rounds made that day to bring it back, each right after 37 short runs of newly built tests, it was red in 7 of 8 on drafts of TASKS item 430's second half.
@@ -5609,6 +5624,14 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **No mend before the cause is shown,** neither in the test nor in `start.sh`. No test is loosened.
     - **Until then:** a run in which exactly this test is red doesn't count. The Founder session reads the line, and the run is repeated once. A second red of it in the same piece of work is a stop. No merge goes ahead on a red Mac job, as before.
     - **When:** its cause is found before QA's whole list on Alpha 2 (owner item 622).
+    - **The test is changed, and landed on 2026-12-31** in pull request 701 (merge `0b81fa2b`), by the Founder session on its own word (owner items 440, 441, 615 and 640).
+      - **It asks for all that it is for, within the same 5 s:** the tool's real checks find the start file's own process, the signal goes to it alone, it ends its child itself and ends with 0, and the child never gets that signal. Four looks are new. The stand-in's last step is one small program of the system now.
+      - **It no longer asks** that `rm` as the last command ends within 5 s. The Founder session accepted this one "less" by name on 2026-12-31 (owner items 440 and 615).
+      - **Where that is still asked:** `tests/start_script.rs` starts the real `start.sh` with its real `rm` and gives each start 30 s. The tool notes for each real start how long its end took, and one that hasn't ended after 40 s fails.
+      - **Shown:** right after 37 newly linked test programs, three times, the changed test was green, and a copy of the old one was red beside it. Nine planted faults were each caught.
+    - **The second question, on testers.** By these rows there is no reason to expect it. One small program of the system was quick, three times, in the very state in which a script was slow. What isn't shown: the system's `rm` itself was never started alone, it is one Mac and one version of macOS, nothing was measured on Linux, and a tester can have a script of their own before `rm`. If it happened, the result would stand there in full, and only the prompt would come late.
+    - **From here on a red one is a red one.** The rule that a run in which exactly this test is red doesn't count has ended.
+    - **The item is closed with its cause open.** Why a script is slow to begin there, right after many new programs, isn't known. If a start is ever slow at its last step on a computer without such a script, that is a new finding.
 474. **QA's tool judges a start by the record that an older start left (medium; lane D; CLAUDE.md §72; TASKS items 352 and 428). Numbered by the coordinating session on 2026-12-30 at the Founder session's word (owner items 440 and 615).**
     - **What was seen.** `alpha-qa` reads the record in a start's folder whatever its date. On 2026-12-30 it started the package without a QEMU, which starts no machine and writes no record. The tool read the record of an older start in the same folder, and called a right start failed.
     - **The other direction is open too:** a wrong start could pass if its terminal gave the older record's result. That hasn't been seen.
@@ -5632,6 +5655,33 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Alpha 1's start file has the same loop,** and sets its trap anew in the same place. So a person who starts Alpha 1 with `--headless` may meet this too. If the key was only dropped, nothing is lost: the machine runs on, a second Ctrl+C ended it both times in the trial, and the start still ends by itself.
     - **What isn't known:** the cause at GitHub, how often it happens, and whether a start in a window has it too.
     - **Next:** the same question with many keys, on the development Mac, with its bash and its dash. Whether it is put to GitHub's own Linux too, on a branch that is never merged, is asked after that.
+    - **Done on 2026-12-31: many keys, on the development Mac.** Small made-up scripts, not `start.sh` itself, each with a program in QEMU's place. All 24 controls came out as they had to.
+
+      | What was tried | Keys to each shell | bash 3.2.57, as `/bin/sh` | dash |
+      |---|--:|---|---|
+      | the start file's own lines around a start | 3,000 | 5 lost | none lost |
+      | the start file's loop without a window | 3,000 | 5 lost | no answer |
+      | one trap, set once | 1,000 | none lost | none lost |
+      | traps that are replaced over and over | 200 | 6 lost, and one start silent for good | none lost |
+
+      - **A second key ended each of bash's 10 starts** in the first two rows that had lost the first.
+      - **dash was judged in three of the four rows.** Each row had a second form with a gap made on purpose, to show that the trial sees a lost key. In dash's loop it saw none there, so by a rule that was fixed before the run that row has no answer. It isn't shown that dash loses no key.
+      - **One case is an open point:** where traps were replaced over and over, one bash of 200 said nothing more for good. The start file replaces its own once, and 3,000 keys gave no such silence there.
+      - **So a lost key is a candidate for what was seen at GitHub on 2026-12-30,** and it isn't shown. That was another bash, on Linux.
+    - **The same test was red a second time, in another place, on 2026-12-31:** on the development Mac, in the first whole check of pull request 701. "The machine's start did not happen within 30 s": one start of the 51 hadn't come so far as to start its machine, and the other 50 had. No key had been sent to it yet, so a lost key can't be the reason. The message didn't say which start it was.
+      - **Four readings are open:** it ended with a refusal, it was slow, it hung for some time and went on, or it hung until the test took its folder away. Nothing was left running some minutes later. That excludes one thing alone: a shell that hangs for good in itself.
+      - Two guesses at a slow computer were tried and not borne out: many programs that had just been built, by 61 kept runs of this test, and many new scripts at once.
+    - **The test says more since pull request 701** (merge `0b81fa2b`). Where it waits in vain it names the start, its shell and the way in which it is stopped, and says what the start file had printed and which programs of the start still ran. It asks for nothing more and nothing less than before.
+    - **A third red, in the test beside it, later on 2026-12-31:** `a_full_screen_that_is_stopped_ends_the_machine_and_tells_of_its_result`, on the development Mac, in a run for TASKS item 444. A start by `/bin/sh` that was to fill the screen got Control and Backslash. By the new words the key stood on its terminal, the start file said nothing after it for 31 s, and its machine still ran.
+      - **That fits a key that came right before the `wait` in `start.sh`,** the gap that the file names there (TASKS item 443). It isn't proved: a shell that hangs at that place would look the same.
+      - It says nothing on the red of that morning, when no key had been sent.
+      - By the Founder session's word the whole run was repeated once on the same commit, and it was green.
+    - **Settled by the Founder session on 2026-12-31** (owner items 440 and 615):
+      - The keys go to GitHub's own bash after Alpha 2, and only if that red is still worth explaining then.
+      - The tests don't press a second time for now. A start file that acts on the second key alone would pass such a test. If there is a second red of this kind, in any test of that file, the two tests press once more after 26 s. Of this kind means that the key stands on the terminal, the start file says nothing after it, and its machine still runs. Each second press is then written down, and more than one in a run fails.
+      - A red with other words goes to the Founder session before any repeat.
+    - **For a person** the start files and the guide will say what to do if nothing happens: press Ctrl+C again. That comes with TASKS item 444.
+    - **A later improvement, after Alpha 2:** `start.sh` asks QEMU to end again each second, and not once. A draft exists. With it the gap before the `wait` is closed, if waiting in steps of a second holds in each shell. It gets a number when somebody begins it.
     - **Until the cause is shown:** no mend in `start.sh`, no change of the test and no longer wait. Each red of exactly this test goes to the Founder session with its line, isn't repeated without its word, and is told of in the pull request where it happens.
     - **When:** its cause, or an answer in its place, comes before QA's whole list on Alpha 2 (owner item 622).
 476. **QA's tool doesn't know how a start with 64 MiB of memory ends now (medium; lane D; CLAUDE.md §72; TASKS items 258, 424 and 425; owner item 622). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
@@ -5648,13 +5698,27 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **Which size now reaches the kernel's first tables** isn't known, and is measured. If none does, that row is "not run", and the owner is asked.
     - **From now on** the forecast of a change that makes the kernel's image bigger names how the start with 64 MiB ends.
     - **When:** QA's tool before QA's whole list, and `package-test` before Alpha 2's file is built.
+    - **Landed on 2026-12-31** in pull request 701 (merge `0b81fa2b`), by the Founder session on its own word (owner items 440, 441, 615 and 640).
+      - **QA's tool** tries six sizes in place of two, each started twice, and judges each by its place. A start that hangs is a failure. 30 planted faults were each caught, and a real run of the whole group gave each of its 57 rows as forecast.
+      - **`package-test`** names the loader's ending, and an ending that it doesn't know fails.
+    - **No whole size from 64 to 72 MiB reaches the kernel's first tables.** Ten sizes from 32 to 96 MiB were started: up to 68 MiB each ended in the loader, and from 69 MiB on in the kernel's measuring. 65, 67 and 71 weren't tried, since each lies between two sizes that ended at one place. So the first tables have made-up records alone behind them.
+    - **It is looked at once more with Alpha 2's own package,** whose kernel is bigger: the sizes around the jump are started again. If the first tables still aren't reached, that row is "not run", and the owner is asked before the publication (owner item 622).
+    - **The item is closed** with that one look left. It is part of QA's list for Alpha 2, TASKS item 425.
 477. **A progress page that a visitor understands (low; lane C2; CLAUDE.md §1 and §79; owner item 654; TASKS items 43, 137, 268 and 408). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
     - **What.** [`PROGRESS.md`](../../PROGRESS.md) is right, and hard to read for somebody who comes to it for the first time. It gets clearer first sentences, one bar for the four states, a link to the alphas, a short history, and long lists that stay folded until somebody opens them.
     - **What stays.** Every number is counted from the requirements matrix, and nobody writes one by hand. Only "done" counts as finished. The numbers by milestone and by specification stay on the page (owner items 374 and 548).
     - **The history** is a small table in the tree, with a row for each alpha and a few others. The number of rows that are done once fell, from 59 to 57. The history shows that, and says why.
     - **What depends on the page:** the website reads its first table, and a gate holds the page to the matrix. Both go on passing. The page depends on nothing but the tree.
     - **When.** The plan and the whole new page are written as text, on 2026-12-31, and the owner has seen a preview of its top and said yes (owner item 656). It is built after TASKS item 408 is on `main`, before Alpha 2's file, and never ahead of the work that Alpha 2 waits for. If the bar looks bad on GitHub, or a part of the top changes, the owner sees it again.
+    - **The first bar was too wide for a phone.** On 2026-12-31 GitHub showed the page on a branch, and on a narrow screen it cut the bar off beside the block's copy button. No preview had shown that button. The new bar has 22 signs in place of 32, and its four names stand one below the other. A test holds its width, which was measured on GitHub's own page. The owner has seen pictures of it and said yes (owner item 660).
+    - **After its push** somebody looks at the page on GitHub again, at three widths, light and dark, and the merge waits for that look.
     - **Done when** the page is on `main`, its gate holds the new parts with a planted fault each, the website shows the same figures as before, and all tests of `xtask` and of the website pass.
+    - **Landed on 2026-12-31** in pull request 702 (merge `0b8866ea`), by the Founder session on its own word (owner items 440, 441, 615, 640 and 660).
+      - **Looked at on GitHub's own page** before the merge, 1280, 375 and 360 pixels wide, in light and in dark, by an AI session: the bar and its four names show whole. At 360 pixels the last sign of the table's percentages is cut off until one moves the table sideways, as on the page before. Nobody has looked on a real phone.
+      - **Shown:** 23 planted faults were each caught by the tests named beforehand. The website's reader takes the same figures from the new page as from the old one.
+      - **Two checks ask for less than before,** each by one named thing: the page may link to the release of the newest published alpha, and the matrix's reader leaves out `history.md`, which holds no requirements.
+    - **From now on** a published alpha needs its row in `docs/ALPHA_PLAN.md` in a form that the page knows, and a line in `docs/requirements/history.md`.
+    - **The item is closed.**
 478. **A README for somebody who sees the project for the first time (low; the HCI Architect; CLAUDE.md §1; owner item 655; TASKS item 477). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
     - **What.** The screens at the top, "Try it" in three short steps, why the system is different, the alphas with the state of each, and the parts for developers further down. One line leads to the owner's Sponsors page.
     - **A small table beside Windows, macOS and Linux** says what works already and what is only planned. Each cell is a fact that anybody can check, with its maker's own page as the source, and none is about speed. The Chief Researcher checks the cells.
@@ -5671,6 +5735,15 @@ Nothing else is forgiven or run again, and nothing in the kernel changes. Host t
     - **A special build that comes later can't be forgotten.** A new flag needs a text of its own, and a new Cargo feature of the loader or the kernel needs a text, or a reason why it needs none. A host test fails otherwise. Lane C2 found three ways in which one could have been missed.
     - **Done when** a planted text is refused in the kernel, the loader, the program and the ZIP file, a package with a real test kernel and one with the real developer loader are refused, and the package is the same as before, byte for byte.
     - **When:** it has to be on `main` before Alpha 2's file is built. It lands with TASKS item 476's pull request, as a commit of its own, and alone if that one has to wait.
+    - **Landed on 2026-12-31** in pull request 701 (merge `0b81fa2b`), by the Founder session on its own word (owner items 440, 441, 615 and 640). 16 planted faults on the host were each caught. Six more with real files were all refused, among them a package with a real test kernel and one with the real developer loader. The package is the same as before, but for the line that names its commit.
+480. **The Windows test of the package takes QEMU's installer from GitHub's cache (low; the coordinating session; CLAUDE.md §60 and §72; TASKS item 379). Numbered by the coordinating session on 2026-12-31 at the Founder session's word (owner items 440 and 615).**
+    - **What was seen.** The Windows job of "Test the package" fetches QEMU's installer, 199 MB, from one volunteer's site in each run. Until the night of 2026-12-31 that took about a minute. Then the site became slow. One run needed more than 12 minutes, and in pull request 701 the job's limit of 15 minutes cut the file off at 95.8 percent, before anything of ours was built. The job was repeated once.
+    - **What.** GitHub's cache for this repository keeps the file, by its name and its SHA-512. The site is asked only when the cache doesn't have it, with the same limit. A longer limit would only ask more of the site.
+    - **Both published digests are checked every time,** wherever the file came from. A cached file that fails them is a red job, and nothing is fetched in its place. The log says in one line where the file came from.
+    - **Pull requests only read the cache.** It is written on `main` alone, once both digests were right.
+    - **One new action,** GitHub's own for its cache, pinned to a full commit like the others, and no new permission.
+    - **Done when** host tests hold all of this with a planted fault each, `main` has written the file once, and a later run has taken it from there.
+    - **When:** in a pull request of its own, behind TASKS item 477's.
 
 ## Waiting on the owner
 
@@ -5967,6 +6040,12 @@ One row for each backlog item whose work is finished, added by whoever lands the
 | 448 | completed | PR 690, merge `6d5a4528` |
 | 408 | completed | PR 692, merge `4566eb9e` |
 | 474 | completed | PR 697, merge `1388a0c3` |
+| 454 | completed | PR 646, merge `c922a8d8`; PR 701, merge `0b81fa2b` |
+| 472 | completed | PR 697, merge `1388a0c3` |
+| 473 | completed | PR 701, merge `0b81fa2b`; its cause is open |
+| 476 | completed | PR 701, merge `0b81fa2b` |
+| 479 | completed | PR 701, merge `0b81fa2b` |
+| 477 | completed | PR 702, merge `0b8866ea` |
 | 342 | not planned | withdrawn with owner item 546 |
 
 ## Task contracts (CLAUDE.md §78; decision item 122)

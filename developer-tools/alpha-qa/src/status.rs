@@ -247,7 +247,7 @@ pub fn judge(shown: &Shown<'_>, end: End) -> Judged {
 }
 
 /// The whole result: the kernel's first line of one before the boot's last line.
-fn whole_result(record: &Record) -> Option<&str> {
+pub(crate) fn whole_result(record: &Record) -> Option<&str> {
     let (before, _) = record.around_last()?;
     first(before, record::RESULT)
 }

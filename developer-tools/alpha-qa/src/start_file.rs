@@ -591,9 +591,15 @@ mod tests {
     /// under the system's `script`, in a process group of its own, with its input a pipe kept
     /// open. It writes its own number to `run/process`, starts a stand-in for QEMU behind it,
     /// writes that one's number to `run/child`, and runs `trap` as given, then waits for it. The
-    /// stand-in makes the file `got-int` if SIGINT ever reaches it, and ends on SIGTERM. Gives the
-    /// start, its folder, start.sh's number, and the stand-in's, once both are written (5 s at
-    /// most).
+    /// stand-in makes the file `ready` once it takes signals, `got-int` if SIGINT ever reaches it,
+    /// and `got-term` as it ends on SIGTERM. Gives the start, its folder, start.sh's number, and
+    /// the stand-in's, once both are written and it takes signals (5 s at most).
+    ///
+    /// Its last step is a trap at its end, as start.sh's is. It writes what the shell ends with to
+    /// `run/ended`, and takes `run/process` away with one program of the system. start.sh's own
+    /// takes it away with `rm`. Where a script stands before `rm`, as development tools can have
+    /// one, that script can take longer to begin than the 5 s of the test, right after many new
+    /// programs. So this test doesn't ask how long `rm` itself takes (TASKS item 473).
     #[cfg(target_os = "macos")]
     fn planted(trap: &str) -> (system::Started, std::path::PathBuf, u32, u32) {
         let folder = system::temporary("start-file").unwrap();
@@ -602,9 +608,9 @@ mod tests {
             folder.join("start.sh"),
             format!(
                 "echo $$ >run/process\n\
-                 trap 'rm -f run/process' EXIT\n\
+                 trap 'echo $? >run/ended; mv run/process run/gone' EXIT\n\
                  {trap}\n\
-                 perl -e '$SIG{{INT}} = sub {{ open my $f, \">\", \"got-int\"; exit 3 }}; $SIG{{TERM}} = sub {{ exit 0 }}; sleep 30' &\n\
+                 perl -e '$SIG{{INT}} = sub {{ open my $f, \">\", \"got-int\"; exit 3 }}; $SIG{{TERM}} = sub {{ open my $f, \">\", \"got-term\"; exit 0 }}; open my $f, \">\", \"ready\"; sleep 30' &\n\
                  child=$!\n\
                  echo $child >run/child\n\
                  wait $child\n"
@@ -625,14 +631,55 @@ mod tests {
                 .ok()
                 .and_then(|t| t.trim().parse::<u32>().ok())
         };
+        let ready = || folder.join("ready").exists();
         let since = std::time::Instant::now();
-        while (number("process").is_none() || number("child").is_none())
+        while (number("process").is_none() || number("child").is_none() || !ready())
             && since.elapsed() < Duration::from_secs(5)
         {
             std::thread::sleep(Duration::from_millis(20));
         }
         let (pid, child) = (number("process").unwrap(), number("child").unwrap());
+        assert!(ready(), "the stand-in for QEMU took no signals within 5 s");
         (start, folder, pid, child)
+    }
+
+    /// How a planted start stands, by the marks that its shell and the stand-in make.
+    #[cfg(target_os = "macos")]
+    struct Marks {
+        /// What the shell ends with, once its last step has begun.
+        ended: Option<String>,
+        /// Whether `run/process` is there, which that step takes away.
+        process: bool,
+        /// Whether the stand-in ended on SIGTERM, as start.sh asks it to.
+        asked: bool,
+        /// Whether SIGINT reached the stand-in.
+        got_int: bool,
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Marks {
+        fn read(folder: &Path) -> Self {
+            let there = |name: &str| folder.join(name).exists();
+            let ended = std::fs::read_to_string(folder.join("run/ended"));
+            Self {
+                ended: ended.ok().map(|text| text.trim().to_owned()),
+                process: there("run/process"),
+                asked: there("got-term"),
+                got_int: there("got-int"),
+            }
+        }
+
+        /// For a test that fails: how far the start had come.
+        fn words(&self) -> String {
+            let step = match &self.ended {
+                None => "had not begun".to_owned(),
+                Some(code) => format!("had begun, with {code:?}"),
+            };
+            format!(
+                "its last step {step}; run/process there: {}; its child ended on SIGTERM: {}; SIGINT reached its child: {}",
+                self.process, self.asked, self.got_int
+            )
+        }
     }
 
     /// Whether process `pid` is gone within `limit`.
@@ -650,32 +697,40 @@ mod tests {
     fn a_planted_start_sh_under_script_is_found_and_signalled_alone() {
         // TASKS item 340: start.sh's own process, found through the real checks under the real
         // `script`, is sent SIGINT alone. Its trap ends its child, as start.sh's ends QEMU, and
-        // it ends with 0; the child never gets SIGINT.
+        // it ends with 0, its last step done; the child never gets SIGINT.
         let working = "trap 'kill $child 2>/dev/null; wait $child; exit 0' INT";
         let (mut start, folder, pid, child) = planted(working);
         let found = find(&folder, start.group, Some(child));
         let sent = found.as_ref().ok().map(StartFile::interrupt);
         let status = start.wait(Duration::from_secs(5)).unwrap();
         let child_gone = gone_within(child, Duration::from_secs(2));
-        let got_int = folder.join("got-int").exists();
+        let marks = Marks::read(&folder);
         let _ = start.end();
+        // A start that had not ended could still write to its folder while that is taken away.
+        let _ = gone_within(pid, Duration::from_secs(2));
         std::fs::remove_dir_all(&folder).unwrap();
+        let how = marks.words();
         assert_eq!(found.map(|f| f.pid()), Ok(pid));
         assert_eq!(sent, Some(Ok(Ok(()))));
         assert_eq!(
             status.and_then(|s| s.code()),
             Some(0),
-            "start.sh did not end with 0"
+            "start.sh did not end with 0 within 5 s: {how}"
         );
-        assert!(child_gone, "its child runs on");
-        assert!(!got_int, "SIGINT reached its child");
+        assert!(child_gone, "its child runs on: {how}");
+        assert!(!marks.got_int, "SIGINT reached its child: {how}");
+        assert!(marks.asked, "its child did not end on SIGTERM: {how}");
+        assert_eq!(marks.ended.as_deref(), Some("0"), "its last step: {how}");
+        assert!(!marks.process, "run/process is still there: {how}");
         // The control: a start file that ignores SIGINT itself is found and signalled the same
         // way, does not end on it, and is ended with its group, as `start.rs` ends a start that
-        // did not end when asked. Nothing runs on, and its child never got SIGINT.
+        // did not end when asked. It never came to its last step, nothing runs on, and its child
+        // never got SIGINT.
         let (mut start, folder, pid, child) = planted("trap '' INT");
         let found = find(&folder, start.group, Some(child));
         let sent = found.as_ref().ok().map(StartFile::interrupt);
         let stopped = start.wait(Duration::from_secs(2)).unwrap();
+        let marks = Marks::read(&folder);
         let _ = start.end();
         let both_gone =
             gone_within(pid, Duration::from_secs(5)) && gone_within(child, Duration::from_secs(5));
@@ -686,6 +741,11 @@ mod tests {
         assert_eq!(
             stopped, None,
             "the start file that ignores SIGINT ended on it"
+        );
+        let how = marks.words();
+        assert!(
+            marks.ended.is_none() && marks.process && !marks.asked,
+            "the control acted on SIGINT: {how}"
         );
         assert!(both_gone, "something of the control runs on");
         assert!(!got_int, "SIGINT reached the control's child");

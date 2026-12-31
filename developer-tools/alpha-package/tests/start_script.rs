@@ -314,20 +314,17 @@ impl Tester {
                 break status;
             }
             if began.elapsed() > within {
+                let told = self.in_vain(
+                    &format!("it had not ended by itself after {} s", within.as_secs()),
+                    &format!("{options:?}, to end by itself"),
+                    began,
+                    &fs::read_to_string(&said).unwrap_or_default(),
+                    start.id(),
+                );
                 let _ = start.kill();
                 let _ = start.wait();
                 let left = self.machine_runs();
-                panic!(
-                    "{}: it had not ended by itself after {} s, and the machine {}: {}",
-                    self.shell,
-                    within.as_secs(),
-                    if left {
-                        "was still running"
-                    } else {
-                        "had ended"
-                    },
-                    fs::read_to_string(&said).unwrap_or_default()
-                );
+                panic!("{told}Its machine ran: {left}");
             }
             std::thread::sleep(Duration::from_millis(100));
         };
@@ -344,6 +341,30 @@ impl Tester {
             status: status.code(),
             said,
         }
+    }
+
+    /// What a test says whose wait for a start was in vain (TASKS item 475): which start it was, how long the test
+    /// waited, what the start file had `said` by then, and the processes from `root` on at this moment. It ends nothing,
+    /// so it has to come before whatever does.
+    fn in_vain(&self, what: &str, which: &str, since: Instant, said: &str, root: u32) -> String {
+        let waited = since.elapsed().as_secs_f64();
+        let table = Command::new("ps")
+            .args(["-A", "-o", "pid=", "-o", "ppid="])
+            .args(["-o", "stat=", "-o", "etime=", "-o", "comm="])
+            .output();
+        let processes = match &table {
+            Ok(table) if table.status.success() => {
+                processes_from(root, &String::from_utf8_lossy(&table.stdout))
+            }
+            _ => "  ps gave no list\n".to_owned(),
+        };
+        format!(
+            "{what}.\n\
+             The start: {}, {which}. The test had waited {waited:.1} s.\n\
+             It had printed:\n{said}\n\
+             Its processes, each with its number, its parent's, its state, its age and its name:\n{processes}",
+            self.shell
+        )
     }
 
     /// Whether the program in QEMU's place is still there. A signal also reaches one that is ending, or that has ended
@@ -497,6 +518,45 @@ struct Terminal<'a> {
     tester: &'a Tester,
     script: Child,
     said: PathBuf,
+    /// The start's options, and the way in which the test stops it, for a wait that was in vain.
+    options: String,
+    way: Option<String>,
+}
+
+/// `root` and all processes that come from it, by a table with a number, a parent's number, a state, an age and a program
+/// on each line. A line for each of them, with the program's name alone: no folder of a person's, and no arguments, since
+/// the log of a red run can get into a public text.
+fn processes_from(root: u32, table: &str) -> String {
+    let mut rows = Vec::new();
+    for line in table.lines() {
+        let mut words = line.split_whitespace();
+        let mut number = || words.next()?.parse::<u32>().ok();
+        let (Some(process), Some(parent)) = (number(), number()) else {
+            continue;
+        };
+        let (Some(state), Some(age)) = (words.next(), words.next()) else {
+            continue;
+        };
+        let program = words.collect::<Vec<_>>().join(" ");
+        let name = program.rsplit('/').next().unwrap_or_default();
+        let row = format!("  {process} {parent} {state} {age} {name}\n");
+        rows.push((process, parent, row));
+    }
+    let mut own = vec![root];
+    let mut at = 0;
+    while let Some(&of) = own.get(at) {
+        for (process, parent, _) in &rows {
+            if *parent == of && !own.contains(process) {
+                own.push(*process);
+            }
+        }
+        at += 1;
+    }
+    rows.retain(|(process, ..)| own.contains(process));
+    if rows.is_empty() {
+        return "  none\n".to_owned();
+    }
+    rows.into_iter().map(|(.., row)| row).collect()
 }
 
 impl<'a> Terminal<'a> {
@@ -526,7 +586,19 @@ impl<'a> Terminal<'a> {
             tester,
             script,
             said,
+            options: "options not told".to_owned(),
+            way: None,
         }
+    }
+
+    /// [`Tester::in_vain`] of this start, for `what` that didn't come within 30 s.
+    fn in_vain(&self, what: &str, since: Instant) -> String {
+        let way = self.way.as_deref().unwrap_or("a way not told");
+        let which = format!("{}, to be stopped by {way}", self.options);
+        let what = format!("{what} within 30 s");
+        let root = self.script.id();
+        self.tester
+            .in_vain(&what, &which, since, &self.said(), root)
     }
 
     /// One with a shell between the terminal and the start, as a person has one, so that the terminal outlives the
@@ -546,19 +618,31 @@ impl<'a> Terminal<'a> {
         for (name, value) in start.get_envs() {
             between.env(name, value.expect("a value"));
         }
-        Self::runs(tester, &between)
+        Self::runs(tester, &between).with(options)
     }
 
     /// One that waits for Enter, with everything said that comes before it.
     fn waits(tester: &'a Tester, options: &[&str]) -> Self {
-        Self::runs(tester, &tester.command(options)).asks()
+        Self::runs(tester, &tester.command(options))
+            .with(options)
+            .asks()
+    }
+
+    /// This one, with its options told.
+    fn with(mut self, options: &[&str]) -> Self {
+        self.options = format!("{options:?}");
+        self
     }
 
     /// This one, once it waits for Enter.
     fn asks(self) -> Self {
-        wait_for("the question", || {
-            self.said().ends_with("press Control+C.\n")
-        });
+        let since = Instant::now();
+        let asked = comes(|| self.said().ends_with("press Control+C.\n"));
+        assert!(
+            asked,
+            "{}",
+            self.in_vain("the question did not happen", since)
+        );
         self
     }
 
@@ -592,6 +676,7 @@ impl<'a> Terminal<'a> {
 
     /// How it ended, which must be soon.
     fn ends(mut self) -> Ended {
+        let since = Instant::now();
         for _ in 0..300 {
             if let Some(status) = self.script.try_wait().expect("its end") {
                 return Ended {
@@ -601,8 +686,9 @@ impl<'a> Terminal<'a> {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        let told = self.in_vain("it did not end", since);
         let _ = self.script.kill();
-        panic!("it did not end within 30 s: {}", self.said());
+        panic!("{told}");
     }
 
     /// How the start in a terminal of [`Terminal::shelled`] ended, which must be soon, and whether its machine still
@@ -622,6 +708,7 @@ impl<'a> Terminal<'a> {
                 said: said.to_string(),
             })
         };
+        let since = Instant::now();
         for _ in 0..300 {
             if let Some(ended) = ended(self.said()) {
                 let since = Instant::now();
@@ -635,13 +722,11 @@ impl<'a> Terminal<'a> {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        // Before the machine and the terminal are ended.
+        let told = self.in_vain("it did not end", since);
         let left = self.tester.machine_runs();
         let _ = self.script.kill();
-        panic!(
-            "{}: it did not end within 30 s, and its machine runs: {left}: {}",
-            self.tester.shell,
-            self.said()
-        );
+        panic!("{told}Its machine ran: {left}");
     }
 }
 
@@ -686,13 +771,18 @@ const TO_GO: Duration = Duration::from_secs(10);
 fn stopped_after(tester: &Tester, options: &[&str], how: &str, patience: Duration) -> Ended {
     let _ = fs::remove_file(tester.pid());
     let mut terminal = Terminal::shelled(tester, options);
+    terminal.way = Some(format!("{how:?}"));
     if options.contains(&"--full-screen") {
         terminal = terminal.asks();
         terminal.types("\n");
     }
-    wait_for("the machine's start", || {
-        fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n'))
-    });
+    let since = Instant::now();
+    let began = comes(|| fs::read_to_string(tester.pid()).is_ok_and(|pid| pid.ends_with('\n')));
+    assert!(
+        began,
+        "{}",
+        terminal.in_vain("the machine's start did not happen", since)
+    );
     match how {
         "HUP" | "TERM" => terminal.gets(how),
         HELD => terminal.holds(),
@@ -2746,15 +2836,38 @@ fn what_stands_after_the_checks_last_line_is_none_of_the_result() {
     });
 }
 
-/// Waits until `done`, and fails after a generous time.
-fn wait_for(what: &str, done: impl Fn() -> bool) {
+/// Waits until `done`, for a generous time. Gives whether it came.
+fn comes(done: impl Fn() -> bool) -> bool {
     for _ in 0..300 {
         if done() {
-            return;
+            return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    panic!("{what} did not happen within 30 s");
+    false
+}
+
+/// Waits until `done`, and fails after a generous time.
+fn wait_for(what: &str, done: impl Fn() -> bool) {
+    assert!(comes(done), "{what} did not happen within 30 s");
+}
+
+/// What a wait in vain tells of a start's processes: its own alone, by their names (TASKS item 475).
+#[test]
+fn a_wait_in_vain_names_the_start_s_own_processes_alone() {
+    let table = "\
+   10     1 Ss       05:00 /usr/bin/script
+   11    10 S+       05:00 /bin/sh
+    7     1 S     01:02:03 /folder of/a person/another one
+   14    12 Z+       00:01 (sleep)
+   12    11 S+       04:59 /folder of/a person/my QEMU/qemu-system-x86_64
+   13     7 S        00:02 /bin/ps
+ no line of a process
+";
+    let own = "  10 1 Ss 05:00 script\n  11 10 S+ 05:00 sh\n  14 12 Z+ 00:01 (sleep)\n  12 11 S+ 04:59 qemu-system-x86_64\n";
+    assert_eq!(processes_from(10, table), own);
+    assert_eq!(processes_from(13, table), "  13 7 S 00:02 ps\n");
+    assert_eq!(processes_from(99, table), "  none\n");
 }
 
 /// Whether `signal` could be sent to the process `pid`.

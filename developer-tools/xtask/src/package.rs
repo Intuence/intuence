@@ -25,11 +25,12 @@ use alpha_package::zip::Entry;
 use framekernel::bootproof::{EXPECTED_EMPTY, EXPECTED_EMPTY_IN_THE_ALPHA, ExpectedEmpty};
 use intuence_version::Stage;
 
+use crate::reproducible::{SpecialBuild, not_for_testers_in};
 use crate::settings::Settings;
 use crate::{
     BOOT_VERDICT, EXCEPTION_NAMED, HALT_LINE, LATE_TIMER, LOADER_PREFIX, Loader, Result,
     STOP_BASELINE, STOP_EXCEPTION, STOP_LOADER_BASELINE, STOP_LOADER_PANIC, STOP_PANIC,
-    STOP_REFUSED, STOP_REJECTED, STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, disk,
+    STOP_REFUSED, STOP_REJECTED, STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, bench, disk,
     documents, first_program, lay_out_boot_partition, read_file, repo_root, sign_kernel, system,
     target_dir, test_keys, toolchain, write_atomically,
 };
@@ -45,6 +46,16 @@ const NETWORK_FILES: [&str; 1] = ["initramfs.tar"];
 /// This project's licences, by the names they have in the repository and in the package. The package and its names'
 /// test take them from here (TASKS item 389).
 const LICENCES: [&str; 2] = ["LICENSE-MIT", "LICENSE-APACHE"];
+
+/// The kernel's file in the package, by its name from the package's folder.
+const KERNEL_FILE: &str = "boot/EFI/INTUENCE/KERNEL.VNBF";
+
+/// The files that the search for special builds has to see a text in, each with one that it holds in every package: the
+/// kernel the alpha's, and the loader the line that it begins with (TASKS item 479).
+const SEEN_IN: [(&str, &[u8]); 2] = [
+    (KERNEL_FILE, alpha::MARKER),
+    ("boot/EFI/BOOT/BOOTX64.EFI", alpha::LOADER_BANNER.as_bytes()),
+];
 
 /// `cargo xtask package`: [`build`].
 pub(crate) fn run() -> Result {
@@ -292,6 +303,7 @@ pub(crate) fn build() -> Result<Package> {
             .collect::<Result<_>>()?,
     };
     let (package, zip) = packed(&parts, names)?;
+    check_no_special_build(&package.files, &zip)?;
     write_atomically(&package.path, &zip)?;
     // For the page that publishes it, which is the owner's word alone: it has no address yet.
     let published = package.published(download::NO_ADDRESS.into())?;
@@ -405,6 +417,55 @@ fn boot_partition() -> Result<Vec<Entry>> {
     files_below(&esp)
 }
 
+/// Fails unless a package of `files`, whose ZIP file is `zip`, is free of the code of every build that no tester may get
+/// (TASKS item 479): the ones for tests, the loader for a real computer, and the loader in developer mode, which starts
+/// unsigned kernels. The kernel is the one exception, since it has to be the alpha's.
+///
+/// The kernel and the loader each hold a text of their own ([`SEEN_IN`]). So a search that finds nothing in one of them
+/// means that nothing is there, and not that no text can be seen in such a file.
+///
+/// The reproducible gate asks the same of the images of a normal build. It never sees a package.
+fn check_no_special_build(files: &[Entry], zip: &[u8]) -> Result {
+    let refuse = |what: &str, build: &SpecialBuild| {
+        Err(format!(
+            "package: {what} {build} would reach a tester (TASKS item {}, F2)",
+            build.item
+        ))
+    };
+    let sees = |what: &str, bytes: &[u8], text: &[u8]| {
+        if bench::holds(bytes, text) {
+            return Ok(());
+        }
+        Err(format!(
+            "package: {what} doesn't hold the text \"{}\": another file is in its place, or no text can be seen in it (TASKS item 479)",
+            String::from_utf8_lossy(text)
+        ))
+    };
+    for file in files {
+        let own = (file.name == KERNEL_FILE).then_some(alpha::MARKER);
+        if let Some(build) = not_for_testers_in(&file.bytes, own) {
+            return refuse(&file.name, build);
+        }
+    }
+    // It holds each file as it is, not compressed (`alpha_package::zip`). So the bytes that a tester gets are asked
+    // themselves, whatever was done between the list of the files and them.
+    if let Some(build) = not_for_testers_in(zip, Some(alpha::MARKER)) {
+        return refuse("its ZIP file", build);
+    }
+    for (name, text) in SEEN_IN {
+        let named: Vec<&Entry> = files.iter().filter(|file| file.name == name).collect();
+        let [file] = named[..] else {
+            return Err(format!(
+                "package: {} of its files are {name}, not one",
+                named.len()
+            ));
+        };
+        sees(name, &file.bytes, text)?;
+        sees("its ZIP file", zip, text)?;
+    }
+    Ok(())
+}
+
 fn file(name: &str, path: &Path) -> Result<Entry> {
     Ok(Entry {
         name: name.into(),
@@ -447,6 +508,7 @@ pub(crate) fn files_below(folder: &Path) -> Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reproducible::{DEVELOPER_LOADER, SPECIAL_BUILDS};
 
     /// The kernel's image may hold these crates beside first-party ones (`image`), so these are
     /// the ones whose notices the package must have.
@@ -504,6 +566,120 @@ mod tests {
             error.starts_with("package: not a file or a folder: "),
             "{error}"
         );
+    }
+
+    /// Every file that the package has, by its name there, with a few made-up bytes: the ones of [`SEEN_IN`] hold their
+    /// texts, but for `without`. `also` stands behind what the file `name` has.
+    fn files_but(without: &str, name: &str, also: &[u8]) -> Vec<Entry> {
+        let mut files = contents::files(&parts());
+        for file in &mut files {
+            file.bytes = format!("\0what {} holds\0", file.name).into_bytes();
+            for (seen, text) in SEEN_IN {
+                if file.name == seen && file.name != without {
+                    file.bytes.extend(text);
+                }
+            }
+            if file.name == name {
+                file.bytes.extend(also);
+            }
+        }
+        files
+    }
+
+    /// [`files_but`] with every text where it belongs.
+    fn files_with(name: &str, also: &[u8]) -> Vec<Entry> {
+        files_but("", name, also)
+    }
+
+    /// The ZIP file that holds exactly `files`.
+    fn zip_of(files: &[Entry]) -> Vec<u8> {
+        alpha_package::zip::write(files).expect("a ZIP file")
+    }
+
+    /// Every build that no tester may get.
+    fn refused() -> impl Iterator<Item = &'static SpecialBuild> {
+        SPECIAL_BUILDS.iter().chain([&DEVELOPER_LOADER])
+    }
+
+    /// What is said of a package of `files`, whose ZIP file holds exactly these.
+    fn checked(files: &[Entry]) -> Result {
+        check_no_special_build(files, &zip_of(files))
+    }
+
+    /// The text of each build that no tester may get is refused in every file of the package, by the file's name. The
+    /// loader, the kernel and the program are among them. The alpha's own is right in the kernel and nowhere else.
+    #[test]
+    fn no_file_of_the_package_has_a_special_build_s_code() {
+        let names: Vec<String> = files_with("", b"")
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
+        let program = format!("boot/EFI/INTUENCE/{}", first_program::FILE);
+        for one in ["boot/EFI/BOOT/BOOTX64.EFI", KERNEL_FILE, &program] {
+            assert!(names.iter().any(|name| name == one), "{one}: {names:?}");
+        }
+        for name in &names {
+            assert_eq!(checked(&files_with(name, b" and more")), Ok(()), "{name}");
+            for build in refused() {
+                let said = checked(&files_with(name, build.text));
+                if name == KERNEL_FILE && build.text == alpha::MARKER {
+                    assert_eq!(said, Ok(()));
+                } else {
+                    let words = format!(
+                        "package: {name} {build} would reach a tester (TASKS item {}, F2)",
+                        build.item
+                    );
+                    assert_eq!(said, Err(words));
+                }
+            }
+        }
+    }
+
+    /// The control of the search: the kernel and the loader each have to hold their own text, and each has to be there once.
+    /// The ZIP file is right each time, so what is said is said of the files.
+    #[test]
+    fn a_text_is_seen_in_the_kernel_and_in_the_loader() {
+        let right = files_with("", b"");
+        let zip = zip_of(&right);
+        assert_eq!(check_no_special_build(&right, &zip), Ok(()));
+        for (name, text) in SEEN_IN {
+            let said = check_no_special_build(&files_but(name, "", b""), &zip).unwrap_err();
+            let words = format!(
+                "package: {name} doesn't hold the text \"{}\"",
+                String::from_utf8_lossy(text)
+            );
+            assert!(said.starts_with(&words), "{said}");
+            let (it, others): (Vec<Entry>, Vec<Entry>) =
+                right.iter().cloned().partition(|file| file.name == name);
+            for (files, count) in [(others, 0), ([right.clone(), it].concat(), 2)] {
+                let words = format!("package: {count} of its files are {name}, not one");
+                assert_eq!(check_no_special_build(&files, &zip), Err(words));
+            }
+        }
+    }
+
+    /// The bytes that a tester gets are asked themselves: a ZIP file that was made of other files than the ones on the list
+    /// is refused, and so is one in which the kernel's text or the loader's can't be seen.
+    #[test]
+    fn the_zip_file_itself_is_asked() {
+        let right = files_with("", b"");
+        for build in refused().filter(|build| build.text != alpha::MARKER) {
+            let other = zip_of(&files_with(contents::TEST_DISK, build.text));
+            let words = format!(
+                "package: its ZIP file {build} would reach a tester (TASKS item {}, F2)",
+                build.item
+            );
+            assert_eq!(check_no_special_build(&right, &other), Err(words));
+        }
+        for (name, text) in SEEN_IN {
+            let other = zip_of(&files_but(name, "", b""));
+            let said = check_no_special_build(&right, &other).unwrap_err();
+            let words = format!(
+                "package: its ZIP file doesn't hold the text \"{}\"",
+                String::from_utf8_lossy(text)
+            );
+            assert!(said.starts_with(&words), "{said}");
+        }
     }
 
     #[test]

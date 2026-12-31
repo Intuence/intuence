@@ -274,7 +274,7 @@ fn tools_name(name: &str) -> bool {
 }
 
 /// This process's user number, from the system's `id`, read once.
-fn own_user() -> Option<u32> {
+pub(crate) fn own_user() -> Option<u32> {
     static USER: OnceLock<Option<u32>> = OnceLock::new();
     *USER.get_or_init(|| {
         system::run(

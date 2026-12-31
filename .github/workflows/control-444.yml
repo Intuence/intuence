@@ -21,7 +21,7 @@ jobs:
     name: The start file's last question, on Windows
     # The image of package.yml's Windows job.
     runs-on: windows-2025
-    # Seventeen cases of at most a minute each, after one small build.
+    # Twenty cases of at most a minute each, after one small build. The first seventeen took 166 seconds together.
     timeout-minutes: 35
     defaults:
       run:
@@ -39,7 +39,7 @@ jobs:
       # package.yml's own step. If a typed key reaches no program at all, nothing after it says anything.
       - name: A typed Ctrl+C reaches a program in the pseudo console
         run: cargo test --locked --package pseudo-console --test ctrl_c -- --nocapture
-      - name: The last question, in its seventeen cases
+      - name: The last question, in its twenty cases
         timeout-minutes: 20
         run: cargo test --locked --package pseudo-console --test last_question -- --nocapture
       - name: The job left the checkout as committed

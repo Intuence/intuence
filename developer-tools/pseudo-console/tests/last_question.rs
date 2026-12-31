@@ -7,6 +7,10 @@
 //! **What makes it red:** a control that fails, a key that does not end a question, or one of the two other forms that does
 //! not do what it is for. What today's form does is written down, and is no failure.
 //!
+//! **Case 18 is the control for keys that come before the result:** no question at all stands between them and the prompt,
+//! so the early line has to run there. If it does not, no case of this try says anything of such keys. Cases 19 and 20 are
+//! findings: their figures are written down, and are not judged.
+//!
 //! **It holds one `#[test]`,** which runs every case in a fixed order: `turn_ctrl_c_on` is for the whole process.
 
 #![cfg(windows)]
@@ -37,12 +41,18 @@ const TAKES: Duration = Duration::from_secs(5);
 /// How long keys keep coming once the result is there, in the cases for that: less than the two seconds.
 const STEADY: Duration = Duration::from_millis(1500);
 
+/// How long before the result the early line has to be typed at least, in case 18. The batch file is at work for three
+/// seconds, and the line is typed at its beginning.
+const EARLY_BY: Duration = Duration::from_secs(1);
+
 /// The line that is typed while the batch file is still at work. Its first character is for a question that takes one.
 const EARLY: &str = "zecho ran>during.txt\r";
+/// The same line for the two forms that leave it whole.
+const EARLY_WHOLE: &str = "echo ran>during.txt\r";
 /// The word of it that stands nowhere else.
 const EARLY_WORD: &str = "during";
 
-/// The three forms of the question.
+/// The three forms of the question, and two others in its place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Form {
     /// As the start file has it.
@@ -51,6 +61,28 @@ enum Form {
     Mark,
     /// A key counts once a file is free that `ping.exe` holds open for two seconds.
     Held,
+    /// No question at all: the batch file ends right after its result.
+    Without,
+    /// `set /p`, which reads a line. What it got is written down, and is never a failure.
+    Line,
+}
+
+impl Form {
+    /// The line that is typed early, where one is.
+    fn early(self) -> &'static str {
+        match self {
+            Form::Today | Form::Mark | Form::Held => EARLY,
+            Form::Without | Form::Line => EARLY_WHOLE,
+        }
+    }
+
+    /// The person's own key: Enter where a line is read.
+    fn key(self) -> &'static str {
+        match self {
+            Form::Line => "\r",
+            Form::Today | Form::Mark | Form::Held | Form::Without => "k",
+        }
+    }
 }
 
 /// Where the batch file runs.
@@ -68,7 +100,7 @@ enum Typed {
     Nothing,
     /// One key, while the batch file is at work.
     Key,
-    /// [`EARLY`], while the batch file is at work.
+    /// The form's early line, while the batch file is at work.
     Line,
     /// A key every tenth of a second, from the result on, for [`STEADY`].
     Steady,
@@ -79,7 +111,7 @@ enum Typed {
     NoFile,
 }
 
-const CASES: [(Form, Place, Typed); 17] = [
+const CASES: [(Form, Place, Typed); 20] = [
     (Form::Today, Place::Prompt, Typed::Nothing),
     (Form::Today, Place::Prompt, Typed::Key),
     (Form::Today, Place::Prompt, Typed::Line),
@@ -97,6 +129,9 @@ const CASES: [(Form, Place, Typed); 17] = [
     (Form::Held, Place::Prompt, Typed::Steady),
     (Form::Held, Place::Prompt, Typed::CtrlC),
     (Form::Held, Place::Prompt, Typed::NoFile),
+    (Form::Without, Place::Prompt, Typed::Line),
+    (Form::Line, Place::Prompt, Typed::Line),
+    (Form::Today, Place::Prompt, Typed::Steady),
 ];
 
 /// The batch file of a form. Between `:over` and `:leave` it is the start file's text, but for the file's own name; what
@@ -104,7 +139,7 @@ const CASES: [(Form, Place, Typed); 17] = [
 fn batch_file(form: Form, counted: bool) -> String {
     let first = match form {
         Form::Mark => "if \"%~1\"==\"--the-mark\" goto the_mark\n",
-        Form::Today | Form::Held => "",
+        Form::Today | Form::Held | Form::Without | Form::Line => "",
     };
     let question = match form {
         Form::Today => "if \"%window%\"==\"yes\" echo( & pause\n",
@@ -147,12 +182,23 @@ goto too_soon
 pause
 "
         }
+        Form::Without => "",
+        // Said with delayed expansion, so that the line's own `>` is no redirection.
+        Form::Line => {
+            "\
+set \"got=\"
+set /p \"got=\"
+setlocal EnableDelayedExpansion
+>got.txt echo(!got!
+endlocal
+"
+        }
     };
     let last = match form {
         Form::Mark => {
             ":the_mark\n\"%system%\\ping.exe\" -n 3 127.0.0.1 >nul\n2>nul (>run\\now echo now)\nexit /b\n"
         }
-        Form::Today | Form::Held => "",
+        Form::Today | Form::Held | Form::Without | Form::Line => "",
     };
     let count = "set /a took+=1 >nul\n";
     let question = if counted {
@@ -192,7 +238,7 @@ exit /b 0
 /// What a case showed.
 #[derive(Debug, Default)]
 struct Found {
-    /// The question was answered with no key after the result, so many milliseconds after it.
+    /// The question was answered before the person's own key, so many milliseconds after the result.
     by_an_old_key: Option<u128>,
     /// How many keys the person needed, and how long the last one took, in milliseconds; or none was enough.
     by_a_new_key: Option<(usize, u128)>,
@@ -200,10 +246,10 @@ struct Found {
     steady: usize,
     /// How many keys the question took, where the batch file counts them.
     took: Option<usize>,
-    /// Something of [`EARLY`] reached the prompt: its file is there. `cmd.exe` makes that also for a command that it does
-    /// not know.
+    /// Something of the early line reached the prompt: its file is there. `cmd.exe` makes that also for a command that it
+    /// does not know.
     early_reached: bool,
-    /// [`EARLY`]'s line ran at the prompt: its file has what the line writes.
+    /// The early line ran at the prompt: its file has what the line writes.
     early_ran: bool,
     /// A line typed at the prompt afterwards ran: its file has what the line writes.
     later_ran: bool,
@@ -215,13 +261,18 @@ struct Found {
     code: Option<u32>,
     /// What still runs of `cmd.exe` and `ping.exe` that did not before.
     left: Vec<String>,
+    /// In cases 18 to 20: when the first key had been typed, and when the result was there, both in milliseconds after the
+    /// batch file's beginning.
+    times: Option<(u128, u128)>,
+    /// What `set /p` got, where it stands in the question's place.
+    got: Option<String>,
 }
 
 impl Found {
-    /// Its fields as numbers, in their order here: 0 for none and for no.
+    /// Its fields as numbers, in their order here: 0 for none and for no. The last two fields only where they are there.
     fn numbers(&self) -> String {
         let (keys, key_time) = self.by_a_new_key.unwrap_or_default();
-        [
+        let mut numbers = vec![
             u128::from(self.by_an_old_key.is_some()),
             self.by_an_old_key.unwrap_or_default(),
             keys as u128,
@@ -237,9 +288,16 @@ impl Found {
             u128::from(self.code.is_some()),
             u128::from(self.code.unwrap_or_default()),
             self.left.len() as u128,
-        ]
-        .map(|number| number.to_string())
-        .join(" ")
+        ];
+        if let Some((typed, result)) = self.times {
+            numbers.extend([typed, result]);
+        }
+        if let Some(got) = &self.got {
+            let whole = got == EARLY_WHOLE.trim_end();
+            numbers.extend([u128::from(whole), got.len() as u128]);
+        }
+        let numbers: Vec<String> = numbers.iter().map(u128::to_string).collect();
+        numbers.join(" ")
     }
 }
 
@@ -300,9 +358,17 @@ fn say(began: Instant, line: &str) {
     let _ = out.flush();
 }
 
+/// Cases 19 and 20, which are not judged.
+fn is_a_finding(form: Form, typed: Typed) -> bool {
+    form == Form::Line || (form == Form::Today && typed == Typed::Steady)
+}
+
 /// What is not as it has to be. For today's form only the controls are judged.
 fn judge(form: Form, place: Place, typed: Typed, found: &Found) -> Vec<String> {
     let mut wrong = Vec::new();
+    if is_a_finding(form, typed) {
+        return wrong;
+    }
     let mut must = |holds: bool, what: &str| {
         if !holds {
             wrong.push(what.to_owned());
@@ -323,6 +389,18 @@ fn judge(form: Form, place: Place, typed: Typed, found: &Found) -> Vec<String> {
         "a cmd.exe or ping.exe of this case still runs",
     );
     if typed == Typed::CtrlC {
+        return wrong;
+    }
+    if form == Form::Without {
+        let early = EARLY_BY.as_millis();
+        must(
+            found.times.is_some_and(|(sent, end)| end >= sent + early),
+            "THE EARLY LINE WAS TYPED TOO LATE to be early, so this case says nothing",
+        );
+        must(
+            found.early_ran,
+            "THE EARLY LINE DID NOT RUN, with no question before it: deaf to early keys",
+        );
         return wrong;
     }
     if matches!(typed, Typed::Nothing | Typed::NoFile) {
@@ -439,7 +517,7 @@ fn one_case(form: Form, place: Place, typed: Typed, folder: &Path) -> (Result<Fo
         Ok(begun) => begun,
         Err(e) => return (Err(e), String::new()),
     };
-    let found = watch(&mut screen, place, typed, &before);
+    let found = watch(&mut screen, form, place, typed, &before);
     let text = screen.text();
     let Screen {
         console, reader, ..
@@ -486,6 +564,7 @@ fn begun(
 
 fn watch(
     screen: &mut Screen,
+    form: Form,
     place: Place,
     typed: Typed,
     before: &BTreeMap<u32, String>,
@@ -494,11 +573,13 @@ fn watch(
     screen
         .until_file("at-start", READY)
         .ok_or("the batch file did not begin")?;
+    let start = Instant::now();
     match typed {
         Typed::Key => screen.types("z")?,
-        Typed::Line => screen.types(EARLY)?,
+        Typed::Line => screen.types(form.early())?,
         Typed::Nothing | Typed::Steady | Typed::CtrlC | Typed::NoFile => {}
     }
+    let mut first = start.elapsed();
     screen
         .until_file("at-result", READY)
         .ok_or("the batch file did not come to its result")?;
@@ -507,15 +588,26 @@ fn watch(
         while result.elapsed() < STEADY && screen.until_file("at-answer", Duration::ZERO).is_none()
         {
             screen.types("a")?;
+            if found.steady == 0 {
+                first = start.elapsed();
+            }
             found.steady += 1;
             thread::sleep(Duration::from_millis(100));
         }
+    }
+    if form == Form::Without || is_a_finding(form, typed) {
+        let end = result.duration_since(start);
+        found.times = Some((first.as_millis(), end.as_millis()));
     }
     let watched = match typed {
         Typed::NoFile => Duration::from_millis(500),
         _ => WATCHED.saturating_sub(result.elapsed()),
     };
-    if screen.until_file("at-answer", watched).is_some() {
+    if form == Form::Without {
+        screen
+            .until_file("at-answer", TAKES)
+            .ok_or("the batch file without a question did not end by itself")?;
+    } else if screen.until_file("at-answer", watched).is_some() {
         found.by_an_old_key = Some(result.elapsed().as_millis());
     } else if typed == Typed::CtrlC {
         screen.types("\u{3}")?;
@@ -524,7 +616,7 @@ fn watch(
         thread::sleep(Duration::from_secs(2));
     } else {
         for keys in 1..=3 {
-            screen.types("k")?;
+            screen.types(form.key())?;
             if let Some(time) = screen.until_file("at-answer", TAKES) {
                 found.by_a_new_key = Some((keys, time.as_millis()));
                 break;
@@ -534,13 +626,24 @@ fn watch(
     if let Ok(took) = fs::read_to_string(screen.folder.join("took.txt")) {
         found.took = took.trim().parse().ok();
     }
+    if let Ok(got) = fs::read_to_string(screen.folder.join("got.txt")) {
+        found.got = Some(got.trim_end().to_owned());
+    }
 
     // Long enough for a line that was left over to run.
     thread::sleep(Duration::from_millis(1500));
+    if form == Form::Without {
+        // It has to run here, so a slow computer gets more time for it.
+        screen.until(TAKES, |screen| screen.has("during.txt", "ran"));
+    }
     match place {
         Place::Prompt => {
             found.early_reached = screen.folder.join("during.txt").exists();
             found.early_ran = screen.has("during.txt", "ran");
+            if form == Form::Today && typed == Typed::Steady {
+                // One of the keys can have come after the answer. It lies at the prompt, and must not begin the next line.
+                screen.types("\r")?;
+            }
             screen.types("echo ran>after.txt\r")?;
             found.later_ran = screen
                 .until(TAKES, |screen| screen.has("after.txt", "ran"))

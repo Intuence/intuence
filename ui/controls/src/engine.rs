@@ -1,7 +1,8 @@
 //! What the text engine gives to a control, and nothing else (ADR-0024 T5).
 //!
-//! The calls are a trait, so that a control can't see which engine stands behind them. The tests
-//! put two false ones there: a plain one, and the pretend script of test X7.
+//! The calls are a trait, so that a control can't see which engine stands behind them. Beside the
+//! one with a font, the tests put two false ones there: a plain one, and the pretend script of test
+//! X7.
 
 use core::fmt;
 
@@ -114,8 +115,12 @@ pub trait Engine {
     /// equal and hold the same bytes look the same.
     type Line: Clone + Default + PartialEq;
 
-    /// How many bytes one text can have.
+    /// How many bytes one text can have. A window lets no longer one in.
     const MOST_BYTES: usize;
+
+    /// How large letters can be: their size in pixels, with both scales. A window that is to have
+    /// larger ones is refused ([`Refused::TooLarge`](crate::Refused::TooLarge)).
+    const MOST_PIXELS: u32;
 
     /// From one line to the next.
     fn line_height(&self, size: Length) -> Length;
@@ -137,7 +142,8 @@ pub trait Engine {
     /// The byte that `line` starts at.
     fn starts_at(line: &Self::Line) -> usize;
 
-    /// Draws one line of `text` from the start of `place`, never outside `canvas`.
+    /// Draws one line of `text` from the start of `place`, never outside `canvas`. A letter can
+    /// reach a little past its own place, so the canvas is longer than `place` at both ends.
     fn draw(
         &mut self,
         text: Text<'_>,

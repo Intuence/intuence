@@ -39,8 +39,28 @@ impl<'p> Picture<'p> {
         }
     }
 
-    /// Copies the pixels of `rect` in the row `from` to the row `to` above it.
-    fn copy_up(&mut self, rect: Rect, from: i32, to: i32) {
+    /// Draws `colour` through `shades`, one byte for each pixel of `rect`, row by row, as far as
+    /// they are in `cut`. The renderer cuts at the whole picture alone, so it gets one row after
+    /// the other, each already cut.
+    fn shades(&mut self, rect: Rect, cut: Rect, shades: &[u8], colour: u32) {
+        let Some(mut surface) = Surface::new(self.pixels, self.width, self.height, self.width)
+        else {
+            return;
+        };
+        let part = meet(rect, cut);
+        let length = usize::try_from(part.w).unwrap_or(0);
+        for y in part.y..part.y.saturating_add(part.h) {
+            let (column, row) = (part.x.saturating_sub(rect.x), y.saturating_sub(rect.y));
+            let row = pixel_index(rect.w, column, row)
+                .and_then(|first| shades.get(first..first.saturating_add(length)));
+            if let Some(row) = row {
+                surface.blend_shades(row, part.w, 1, part.x, y, colour);
+            }
+        }
+    }
+
+    /// Copies the pixels of `rect` in the row `from` to the row `to`, above it or below it.
+    fn copy_row(&mut self, rect: Rect, from: i32, to: i32) {
         let (Some(from), Some(to), Ok(length)) = (
             pixel_index(self.width, rect.x, from),
             pixel_index(self.width, rect.x, to),
@@ -48,13 +68,21 @@ impl<'p> Picture<'p> {
         ) else {
             return;
         };
-        let Some((above, below)) = self.pixels.split_at_mut_checked(from) else {
+        let Some((above, below)) = self.pixels.split_at_mut_checked(from.max(to)) else {
             return;
         };
-        let (Some(to), Some(from)) = (
-            above.get_mut(to..to.saturating_add(length)),
-            below.get(..length),
-        ) else {
+        let (to, from) = if to < from {
+            (
+                above.get_mut(to..to.saturating_add(length)),
+                below.get(..length),
+            )
+        } else {
+            (
+                below.get_mut(..length),
+                above.get(from..from.saturating_add(length)),
+            )
+        };
+        let (Some(to), Some(from)) = (to, from) else {
             return;
         };
         for (to, from) in to.iter_mut().zip(from) {
@@ -135,8 +163,23 @@ impl<'c, 'p> Canvas<'c, 'p> {
 
     /// Fills `place`, as far as it is on the canvas.
     pub fn fill(&mut self, place: Place, colour: u32) {
-        let rect = meet(self.view.pixels(place), self.cut);
-        self.picture.fill(rect, colour);
+        self.fill_pixels(self.view.pixels(place), colour);
+    }
+
+    /// The same for what is in pixels already.
+    pub(crate) fn fill_pixels(&mut self, rect: Rect, colour: u32) {
+        self.picture.fill(meet(rect, self.cut), colour);
+    }
+
+    /// Draws `colour` through `shades`, one byte for each pixel of `rect`, row by row, as far as
+    /// `rect` is on the canvas.
+    pub(crate) fn shades(&mut self, rect: Rect, shades: &[u8], colour: u32) {
+        self.picture.shades(rect, self.cut, shades, colour);
+    }
+
+    /// How units lie on its pixels.
+    pub(crate) const fn view(&self) -> View {
+        self.view
     }
 
     /// Moves what is in `place` up by `by`, and leaves the strip below it as it was. `false`, and
@@ -149,7 +192,21 @@ impl<'c, 'p> Canvas<'c, 'p> {
         let rect = meet(self.view.pixels(place), self.cut);
         let last = rect.y.saturating_add(rect.h).saturating_sub(by);
         for to in rect.y..last {
-            self.picture.copy_up(rect, to.saturating_add(by), to);
+            self.picture.copy_row(rect, to.saturating_add(by), to);
+        }
+        true
+    }
+
+    /// The same downwards: the strip above it stays as it was. The lowest row goes first, since
+    /// what moves can lie over the place that it goes to.
+    pub(crate) fn move_down(&mut self, place: Place, by: Length) -> bool {
+        let Some(by) = self.view.whole_pixels(by) else {
+            return false;
+        };
+        let rect = meet(self.view.pixels(place), self.cut);
+        let first = rect.y.saturating_add(by);
+        for to in (first..rect.y.saturating_add(rect.h)).rev() {
+            self.picture.copy_row(rect, to.saturating_sub(by), to);
         }
         true
     }
@@ -157,8 +214,8 @@ impl<'c, 'p> Canvas<'c, 'p> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Canvas, Picture};
-    use crate::{Direction, Length, Place, Scale, View};
+    use super::{Canvas, Picture, Rect};
+    use crate::{Direction, Length, Place, Scale, View, look};
 
     fn place(start: i16, top: i16, length: i16, height: i16) -> Place {
         let [start, top, length, height] = [start, top, length, height].map(Length::units);
@@ -195,6 +252,24 @@ mod tests {
         assert_eq!(filled(&pixels), [12]);
     }
 
+    /// Shades reach no pixel outside the canvas. This picture of shades is larger than the canvas
+    /// on all four sides, and lies over the whole picture's edge.
+    #[test]
+    fn shades_are_cut_to_the_canvas() {
+        let mut pixels = vec![look::GROUND; 64];
+        let mut picture = Picture::new(&mut pixels, 8, 8).unwrap();
+        let mut canvas = Canvas::new(&mut picture, VIEW, place(1, 2, 3, 2));
+        // Nine columns by eight rows, from one to the left of the picture. One shade is 0.
+        let mut shades = [255; 72];
+        shades[3 * 9 + 3] = 0;
+        canvas.shades(Rect::new(-1, 0, 9, 8), &shades, 0xFF00_0000);
+        let dark: Vec<usize> = (0..64).filter(|at| pixels[*at] == 0xFF00_0000).collect();
+        // The columns 1 to 3 of the rows 2 and 3, without the one in column 2 of row 3.
+        assert_eq!(dark, [17, 18, 19, 25, 27]);
+        let changed = pixels.iter().filter(|pixel| **pixel != look::GROUND);
+        assert_eq!(changed.count(), 5);
+    }
+
     #[test]
     fn moving_up_stays_inside_its_place() {
         let mut pixels = numbered();
@@ -205,6 +280,22 @@ mod tests {
         let mut expected = numbered();
         expected[17] = 41;
         expected[18] = 42;
+        assert_eq!(pixels, expected);
+    }
+
+    /// The two strips lie over each other, so the order of the rows counts.
+    #[test]
+    fn moving_down_stays_inside_its_place() {
+        let mut pixels = numbered();
+        let mut picture = Picture::new(&mut pixels, 8, 8).unwrap();
+        let mut canvas = Canvas::new(&mut picture, VIEW, place(0, 0, 8, 8));
+        assert!(canvas.move_down(place(1, 2, 2, 4), Length::units(1)));
+        assert!(!canvas.move_down(place(0, 0, 8, 8), Length::parts(65)));
+        let mut expected = numbered();
+        for (to, from) in [(25, 17), (33, 25), (41, 33)] {
+            expected[to] = from;
+            expected[to + 1] = from + 1;
+        }
         assert_eq!(pixels, expected);
     }
 

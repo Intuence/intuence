@@ -13,6 +13,7 @@ use crate::layer::Layer;
 use crate::look;
 use crate::node::{Action, Actions, Change, Changes, Node, Part, Role, States, Turn, Value};
 use crate::own::Own;
+use crate::reach::Reach;
 use crate::units::{Direction, Length, Place, View};
 
 /// How many texts one status label chooses from.
@@ -36,6 +37,9 @@ pub enum Refused {
     NoSuchControl,
     /// The memory that the program gave is too small, or the controls don't fit into the picture.
     NoRoom,
+    /// At this scale a control's letters would be larger than the engine draws them
+    /// ([`Engine::MOST_PIXELS`]).
+    TooLarge,
 }
 
 /// What became of an event.
@@ -200,8 +204,11 @@ impl<'a, E: Engine, const CONTROLS: usize> Window<'a, E, CONTROLS> {
         Ok(handle)
     }
 
+    /// The engine's limit is asked as well as the memory's. A text that is past it would be laid
+    /// out as an empty line, and so vanish without a word.
     fn check_room(&self, words: Own) -> Result<(), Refused> {
-        if self.lines.len() <= words.words().len() {
+        let bytes = words.words().len();
+        if self.lines.len() <= bytes || bytes > E::MOST_BYTES {
             return Err(Refused::NoRoom);
         }
         Ok(())
@@ -408,35 +415,40 @@ impl<'a, E: Engine, const CONTROLS: usize> Window<'a, E, CONTROLS> {
         self.view = None;
         self.all = true;
         let area = view.whole().inside(look::MARGIN);
+        // Its words begin and end where a field's box does.
+        let label = Reach::of_a_label(area.longer(look::LABEL_ROOM));
         let mut used = Length::ZERO;
         let mut fields: usize = 0;
         for control in self.controls.iter_mut().flatten() {
             let size = view.scale().words(control.size);
+            let (pixels, of) = view.letters(size);
+            if pixels > i64::from(E::MOST_PIXELS).saturating_mul(of) {
+                return Err(Refused::TooLarge);
+            }
             let line_height = engine.line_height(size);
             let mut lines_of = |words: Own| {
                 let mut count = 0_usize;
                 let text = Text::own(words);
-                engine.lay_out(text, 0, size, area.length, &mut |_| {
+                engine.lay_out(text, 0, size, label.words.length, &mut |_| {
                     count = count.saturating_add(1);
                 });
                 count
             };
-            let lines = match &control.kind {
-                Kind::Label(words) => lines_of(*words),
+            let (place, lines) = match &control.kind {
+                Kind::Label(words) => (label.letters, lines_of(*words)),
                 Kind::Status { texts, .. } => {
                     let texts = texts.iter().flatten();
-                    texts.map(|words| lines_of(*words)).max().unwrap_or(0)
+                    let lines = texts.map(|words| lines_of(*words)).max().unwrap_or(0);
+                    (label.letters, lines)
                 }
                 Kind::Field(_) => {
                     fields = fields.saturating_add(1);
-                    0
+                    (area, 0)
                 }
             };
             control.place = Place {
-                start: area.start,
-                top: area.top,
-                length: area.length,
                 height: line_height.times(lines),
+                ..place
             };
             used = used.plus(control.place.height).plus(look::GAP);
         }
@@ -587,23 +599,26 @@ impl<L: Clone + Default + PartialEq> Control<'_, L> {
         let Some(words) = label else {
             return self.place;
         };
+        let reach = Reach::of_a_label(self.place);
         let text = Text::own(words);
         let size = view.scale().words(self.size);
         let line_height = engine.line_height(size);
         let mut count = 0_usize;
-        engine.lay_out(text, 0, size, self.place.length, &mut |line| {
+        // The same length as in `arrange`, which counted the lines.
+        engine.lay_out(text, 0, size, reach.words.length, &mut |line| {
             if let Some(record) = lines.get_mut(count) {
                 *record = line;
                 count = count.saturating_add(1);
             }
         });
         for (number, line) in (0..count).zip(lines.iter()) {
-            let place = Place {
-                top: self.place.top.plus(line_height.times(number)),
+            let row = |place: Place| Place {
+                top: place.top.plus(line_height.times(number)),
                 height: line_height,
-                ..self.place
+                ..place
             };
-            let mut canvas = canvas.cut_to(place);
+            let mut canvas = canvas.cut_to(row(reach.letters));
+            let place = row(reach.words);
             engine.draw(text, size, line, place, look::INK, &mut canvas);
         }
         self.place

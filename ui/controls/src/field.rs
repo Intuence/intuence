@@ -8,6 +8,7 @@ use crate::canvas::Canvas;
 use crate::engine::{Caret, Engine, Position, Side, Text};
 use crate::look;
 use crate::own::Own;
+use crate::reach::Reach;
 use crate::units::{Length, Place};
 use crate::window::Refused;
 
@@ -52,8 +53,8 @@ pub(crate) struct Field<'a, L> {
     /// The size of the letters, with the scale for words in it.
     size: Length,
     line_height: Length,
-    /// The box that the lines are in.
-    inside: Place,
+    /// The box that the lines are laid out in, and the one that their letters can reach into.
+    inside: Reach,
     /// How many whole lines it holds.
     rows: usize,
     /// The first line in view.
@@ -92,7 +93,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
             caret: Caret::default(),
             size: look::TEXT,
             line_height: Length::ZERO,
-            inside: Place::default(),
+            inside: Reach::of_a_field(Place::default()),
             rows: 0,
             first: 0,
             drawn: Drawn::Nothing,
@@ -170,10 +171,10 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         place: Place,
         size: Length,
     ) -> bool {
-        self.inside = place.inside(look::PADDING);
+        self.inside = Reach::of_a_field(place);
         self.size = size;
         self.line_height = engine.line_height(size);
-        self.rows = self.inside.height.fits(self.line_height);
+        self.rows = self.inside.words.height.fits(self.line_height);
         self.forget_lines(0, self.count);
         self.count = 0;
         self.lay_out(engine, 0);
@@ -222,7 +223,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
             Text::typed_in_lines(words),
             paragraph,
             self.size,
-            self.inside.length,
+            self.inside.words.length,
             &mut |line| {
                 if let Some(record) = lines.get_mut(next) {
                     if next >= old_count || *record != line {
@@ -256,38 +257,47 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         keyboard: bool,
         canvas: &mut Canvas<'_, '_>,
     ) -> Place {
-        let all_rows = Place {
-            height: self.line_height.times(self.rows),
-            ..self.inside
-        };
+        let all_rows = self.rows_place(0, self.rows);
+        // Two stretches of rows at most, and most often the first is empty.
         let (changed, rows) = match self.drawn {
             Drawn::Nothing => {
                 draw_frame(place, keyboard, canvas);
-                (place, 0..self.rows)
+                (place, [0..0, 0..self.rows])
             }
             Drawn::Lines {
                 first,
                 count,
                 changed,
-            } => match self.first.checked_sub(first) {
-                Some(0) => {
+            } => match (self.first.checked_sub(first), first.checked_sub(self.first)) {
+                (Some(0), _) => {
                     let until = count.max(self.count).saturating_sub(first).min(self.rows);
                     let rows = changed.saturating_sub(first).min(until)..until;
-                    (self.rows_place(rows.start, rows.end), rows)
+                    (self.rows_place(rows.start, rows.end), [0..0, rows])
                 }
                 // Lines went out at the top: the rest moves up, and only what is new is drawn.
-                Some(up)
+                (Some(up), _)
                     if up < self.rows && canvas.move_up(all_rows, self.line_height.times(up)) =>
                 {
                     let new = self.rows.saturating_sub(up);
                     let first = changed.saturating_sub(self.first).min(new);
-                    (all_rows, first..self.rows)
+                    (all_rows, [0..0, first..self.rows])
                 }
-                _ => (all_rows, 0..self.rows),
+                // Lines came back at the top: the rest moves down. Those lines are drawn, and all
+                // from the first one on that changed.
+                (_, Some(down))
+                    if down < self.rows
+                        && canvas.move_down(all_rows, self.line_height.times(down)) =>
+                {
+                    let first = changed.saturating_sub(self.first);
+                    (all_rows, [0..down, first.max(down)..self.rows])
+                }
+                _ => (all_rows, [0..0, 0..self.rows]),
             },
         };
-        for row in rows {
-            self.draw_row(engine, row, keyboard, canvas);
+        // Asked for once: that the bytes are characters is checked over the whole text each time.
+        let text = Text::typed_in_lines(self.words());
+        for row in rows.into_iter().flatten() {
+            self.draw_row(engine, text, row, keyboard, canvas);
         }
         self.drawn = Drawn::Lines {
             first: self.first,
@@ -297,11 +307,13 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         changed
     }
 
+    /// Some of the rows, with the room at both ends that their letters can reach into.
     fn rows_place(&self, first: usize, end: usize) -> Place {
+        let letters = self.inside.letters;
         Place {
-            top: self.inside.top.plus(self.line_height.times(first)),
+            top: letters.top.plus(self.line_height.times(first)),
             height: self.line_height.times(end.saturating_sub(first)),
-            ..self.inside
+            ..letters
         }
     }
 
@@ -310,6 +322,7 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
     fn draw_row<E: Engine<Line = L>>(
         &self,
         engine: &mut E,
+        text: Text<'_>,
         row: usize,
         keyboard: bool,
         canvas: &mut Canvas<'_, '_>,
@@ -317,12 +330,16 @@ impl<'a, L: Clone + Default + PartialEq> Field<'a, L> {
         let place = self.rows_place(row, row.saturating_add(1));
         let mut canvas = canvas.cut_to(place);
         canvas.fill(place, look::GROUND);
+        let place = Place {
+            start: self.inside.words.start,
+            length: self.inside.words.length,
+            ..place
+        };
         let number = self.first.saturating_add(row);
         let lines = self.lines.get(..self.count).unwrap_or(&[]);
         let Some(line) = lines.get(number) else {
             return;
         };
-        let text = Text::typed_in_lines(self.words());
         engine.draw(text, self.size, line, place, look::INK, &mut canvas);
         if keyboard && self.caret.line == number {
             // Behind the spaces at a line's end, the cursor stays at the edge.
@@ -370,12 +387,18 @@ mod tests {
     use crate::tests::engines::{Line, Script, Toy};
     use crate::{Engine, Length, Place, Refused, Text};
 
-    /// 50,000 random changes, beside a plain string that knows nothing of lines or memory.
+    /// Thousands of random changes, beside a plain string that knows nothing of lines or memory.
     #[test]
     fn the_words_follow_a_plain_string() {
         const ROOM: usize = 64;
         let pieces = ["s", "u", "n", " ", "\n", "é", "€", "e\u{301}", "tan sun\n"];
-        for script in Script::BOTH {
+        for script in Script::ALL {
+            // Real letters take longer.
+            let times = if script == Script::Font {
+                2_000
+            } else {
+                50_000
+            };
             let mut engine = Toy::new(script);
             let (mut words, mut lines) = ([0xFF; ROOM], vec![Line::default(); ROOM + 1]);
             let memory = FieldMemory {
@@ -393,7 +416,7 @@ mod tests {
             let mut plain = String::new();
             let mut dice = Dice(1);
             let mut refused = 0;
-            for _ in 0..50_000 {
+            for _ in 0..times {
                 let brought: String = (0..dice.below(5))
                     .map(|_| pieces[dice.below(pieces.len())])
                     .collect();
@@ -417,14 +440,15 @@ mod tests {
 
                 // The lines are those of laying out the whole text at once.
                 let mut whole = Vec::new();
-                let (size, length) = (field.size, field.inside.length);
+                let (size, length) = (field.size, field.inside.words.length);
                 let text = Text::typed_in_lines(&plain);
                 engine.lay_out(text, 0, size, length, &mut |line| whole.push(line));
                 assert_eq!(field.lines[..field.count], whole);
                 // No record of a line that is gone stays behind.
                 assert!(holds_no_more(&field));
             }
-            assert!((1_000..49_000).contains(&refused), "{refused}");
+            let most = times * 49 / 50;
+            assert!((times / 50..most).contains(&refused), "{refused}");
         }
     }
 

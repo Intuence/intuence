@@ -1,5 +1,5 @@
 //! From a text to its lines, and to where each letter stands in them (ADR-0024 T4, T5, T8 and T9).
-//! Nothing is drawn here.
+//! Nothing is drawn here: that is [`draw`].
 //!
 //! - **A paragraph is placed as a whole,** with the font's distances between its letters, and then
 //!   cut into lines. A paragraph ends after a line feed in a field of many lines.
@@ -31,6 +31,7 @@ use breaks::Paragraph;
 use row::{Face, Mark, SetLetters};
 
 mod breaks;
+pub(crate) mod draw;
 mod row;
 
 /// How many steps of placing each byte of a text pays for (T9).

@@ -127,8 +127,11 @@ dependencies = [
 name = "intuence-controls"
 version = "0.0.0"
 dependencies = [
+ "intuence-font",
  "intuence-keys",
  "intuence-rendering",
+ "intuence-typography",
+ "made-fonts",
 ]
 
 [[package]]
@@ -274,6 +277,7 @@ name = "intuence-typography"
 version = "0.0.0"
 dependencies = [
  "intuence-font",
+ "intuence-outline",
  "made-fonts",
 ]
 

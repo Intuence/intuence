@@ -3801,7 +3801,7 @@ and later the same day, in the same chat:
   > "Keep it"
 
   That is your confirmation of the change, since your settings are yours (item 440, part 4). Whether sessions already running take the new value without a restart is not yet confirmed: the Founder session confirms it from the size of the next compaction before anyone says it works.
-- *2026-12-31:* **you said it again, for every session: "Now onwards use 1M context to everyone".** It renews this item and has no number of its own. The value for Claude Opus 5.6, the model of today's sessions, had been left to choose itself, and you had set it to 1,000,000 yourself. The Founder session set the last one that was left like that, Opus 5.5's again. It also saw that a session that was already running takes the value: two went past the size at which they had been condensed before. Given in the Founder session's chat and relayed by it.
+- *2026-12-31:* **you said it again, for every session: "Now onwards use 1M context to everyone".** It renews this item and has no number of its own. Minutes later you went further, which is item 653. The value for Claude Opus 5.6, the model of today's sessions, had been left to choose itself, and you had set it to 1,000,000 yourself. The Founder session set the last one that was left like that, Opus 5.5's again. It also saw that a session that was already running takes the value: two went past the size at which they had been condensed before. Given in the Founder session's chat and relayed by it.
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
 - **Checked against:** `CLAUDE.md` 7.11 §1 ("Reserve the owner's decisions") and §16; items 440, 532, 540 and 542. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. The words are yours, quoted word for word as relayed; no person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
@@ -5149,3 +5149,17 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It is a check of a finished file.
 - **Checked against:** `CLAUDE.md` 7.13 §4, §60 and §76; items 440, 517, 615 and 623. Given in the Founder session's chat and relayed by it; the coordinating session read your answer in that session's record. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS items 253 and 275; the list of items without rows in `docs/requirements/README.md`.
+
+### Always the latest Opus, with the 1M context window (item 653): your words, 2026-12-31
+
+| # | Question | Answer |
+|---|---|---|
+| 653, your text | — (your instruction) | **"everyone must always use Opus latest model with 1M context window"** |
+
+- **What it adds to item 543:** that item asked for the 1M window and for no cheaper model. This one asks for the latest Opus as well, for every session and every subagent.
+- **Today** that is Claude Opus 5.6, and every working session has it with the 1M window, by the Founder session's own look.
+- **When a newer Opus comes out,** the Founder session moves every session and checks the window of each. No other session changes its own model or your settings.
+- **A subagent** inherits its session's model and is given none of its own. No agent type that is tied to another model is used. Where a tool offers only another model, the session does the work itself.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It changes no code.
+- **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions") and §80; items 440, 484, 543 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.

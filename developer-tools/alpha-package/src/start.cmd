@@ -219,15 +219,18 @@ echo Processor: QEMU's software processor,
 echo which is much slower than your computer's own.
 if "%window%"=="no" goto without_a_window
 echo It is running in its own window. To leave, close that window.
+echo If you do not see it, it may be behind other windows or on another desktop.
+echo Press no key in it until the typing program comes.
+echo If a blue list of boot devices comes, press Esc once, and the start goes on.
 rem It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on it would open so
 rem small that nobody can read it, so the way to another size is the person's. SDL's window has none
 rem that we have seen work.
-if "%display%"=="gtk" echo To make it larger or smaller:
-if "%display%"=="gtk" echo press Ctrl, Alt and the plus or the minus key together.
+if "%display%"=="gtk" echo To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt
+if "%display%"=="gtk" echo and the plus or the minus key together.
 rem The machine's tablet keeps QEMU from taking the pointer. SDL's title speaks of releasing it all the
 rem same, and the keys are for a QEMU that does take it.
 echo Your mouse pointer can leave the window, whatever its title says.
-echo If not, press Ctrl, Alt and G together.
+echo If not, press Ctrl, Alt and G together, at any time.
 rem The system draws no mouse pointer, and SDL would hide the person's own while it is over the window.
 if "%display%"=="sdl" set "display=sdl,show-cursor=on"
 "%qemu%" %machine% -display %display% -monitor none -serial file:@LOG@ >run\qemu-said.txt 2>&1
@@ -301,12 +304,19 @@ exit /b
 rem A line after which the system does not go on, in a record that has the checks' last line: it went on after them, and
 rem then a fault stopped it, so its result is not said (TASKS item 428).
 "%system%\findstr.exe" /l @CMD_STOP_LINES@ @LOG@ >nul 2>nul && set "after=yes"
-if defined after goto early
 rem The number of the checks' last line in the record. What stands after it can be a program's in the machine, and is none
-rem of the result (TASKS item 428). So each line below is the first that begins so, and only if it comes before that one.
+rem of the result (TASKS item 428). So each line of the result's below is the first that begins so, and only if it comes
+rem before that one.
 set "at="
 for /f "delims=:" %%a in ('^""%system%\findstr.exe" /n /l /c:"@LAST_LINE@" @LOG@^"') do if not defined at set "at=%%a"
 set /a until=at >nul
+rem Whether the system's console says that lines of the record were lost: before the checks' last line, or behind it. The
+rem second counts only in a start with a window, and a stop after the checks has a row for it too (TASKS item 444).
+set "lost="
+set "gaps="
+for /f "delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l @CMD_LOST@ @LOG@^"') do if %%a lss %until% (set "lost=yes") else set "gaps=yes"
+if "%window%"=="no" set "gaps="
+if defined after goto early
 rem The result is the last page's own sentence, which says whether a failure is expected. That is the
 rem system's to say and not this file's: it knows more of the machine than the names of the checks.
 set "result="
@@ -384,7 +394,102 @@ goto kept
 :told
 endlocal
 :kept
+rem What became of the program that a person types into. It runs behind the checks' last line, so the result says nothing
+rem of it (TASKS item 444; ADR-0021's Amendment 2, P5). The rows are start.sh's, letter for letter but for the two under
+rem :if_you_closed, and only for a start with a window: without one the other half ends the machine at that line, and
+rem behind it only a stop of the system counts. And they are only under a result. "asks" is what the start asks for in
+rem the end: nothing, or
+rem   report   a report, for a row that says what is wrong;
+rem   memory   the same, for memory that was not shown to be free;
+rem   gaps     the same, for the lines that the record's end lacks, where nothing else asks;
+rem   busy     another start, for memory that could not be counted in time;
+rem   begin    another start, since the program had not started yet;
+rem   running  a report only if the person did not leave by themselves.
+set "asks="
+if "%window%"=="no" goto where_it_is
+if not defined result goto ends_missing
+rem Of the record's lines on that program only the numbers are kept, and never the text. So nothing of the record's can
+rem reach a row here, or a line that is read again (SF-48). One before the checks' last line says why the program was not
+rem to start. Behind it, the first that does not say that it started is on its end, and the next one on its memory.
+set "reason="
+set "about="
+for /f "delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PROGRAM@" @LOG@^"') do if %%a lss %until% (set "reason=yes") else set "about=yes"
+set "ending="
+set "memory="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PROGRAM@" @LOG@^"') do if %%a gtr %until% if not "%%b"=="@PROGRAM@@STARTED@" if not defined ending (set /a ending=%%a >nul) else if not defined memory set /a memory=%%a >nul
+rem What those two lines say: each as a whole, but for the one on an error, whose kind follows and is not said.
+set "became="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PROGRAM@@DID_NOT_START@" @LOG@^"') do if "%%a"=="%ending%" if "%%b"=="@PROGRAM@@DID_NOT_START@" set "became=did_not_start"
+for /f "delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PROGRAM@@BY_A_FAULT@" @LOG@^"') do if "%%a"=="%ending%" set "became=by_a_fault"
+if defined about if not defined ending set "became=running"
+rem Not where lines are missing, since its line can be one of those.
+if not defined about if not defined reason if not defined gaps set "became=not_yet"
+set "freed="
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PROGRAM@@NOT_ACCOUNTED_FOR@" @LOG@^"') do if "%%a"=="%memory%" if "%%b"=="@PROGRAM@@NOT_ACCOUNTED_FOR@" set "freed=memory"
+for /f "tokens=1* delims=:" %%a in ('^""%system%\findstr.exe" /n /b /l /c:"@PROGRAM@@NOT_IN_TIME@" @LOG@^"') do if "%%a"=="%memory%" if "%%b"=="@PROGRAM@@NOT_IN_TIME@" set "freed=busy"
+if "%became%"=="did_not_start" echo   The typing program FAILED: it did not start.
+if "%became%"=="did_not_start" set "asks=report"
+if "%became%"=="by_a_fault" echo   The typing program FAILED: an error ended it.
+if "%became%"=="by_a_fault" set "asks=report"
+if "%became%"=="running" echo   The typing program was still running when the window closed.
+if "%became%"=="running" set "asks=running"
+if "%became%"=="not_yet" echo   The typing program had not started yet.
+if "%became%"=="not_yet" set "asks=begin"
+if not defined freed goto ends_missing
+if "%freed%"=="memory" echo   The system could not show that the typing program's memory was free again.
+if "%freed%"=="busy" echo   The typing program's memory could not be counted in time.
+if defined asks (set "asks=report") else set "asks=%freed%"
+:ends_missing
+if not defined gaps goto what_it_asks
+echo   The end of the record is missing some lines.
+if "%asks%"=="running" set "asks="
+if not defined asks if "%status%"=="0" set "asks=gaps"
+if not "%asks%"=="gaps" set "asks=report"
+:what_it_asks
+if defined asks echo(
+if "%asks%"=="memory" echo That is the simulated computer's memory, and not yours.
+if "%asks%"=="gaps" echo One of them may have said that the typing program failed.
+for %%k in (report memory gaps) do if "%asks%"=="%%k" goto report_it
+rem Under a result that asks for something itself, its own request is the one that stands. So nobody is asked to start
+rem again there, or told that all is well.
+if not "%status%"=="0" goto where_it_is
+if "%asks%"=="busy" goto busy_computer
+if "%asks%"=="begin" goto begin_again
+:where_it_is
+if defined lost goto some_lost
 echo The full record is in @LOG@, in this folder.
+goto if_you_closed
+:some_lost
+echo The record is in @LOG@, in this folder.
+if defined result echo Some of its lines were lost, but the result above is still right.
+if not defined result echo Some of its lines were lost.
+rem These rows are this file's own. After Ctrl+C Windows asks a question of its own, and whoever answers it with N comes
+rem back here, where nothing tells that from a window that was closed. So they name both ways to leave.
+:if_you_closed
+if not "%asks%"=="running" exit /b
+if not "%status%"=="0" exit /b
+echo If you closed the window or pressed Ctrl+C to leave, nothing is wrong.
+echo If it closed by itself, or the program had stopped answering, please report it.
+echo START-HERE.txt says how.
+exit /b
+:report_it
+set "status=1"
+echo Please keep @LOG@, in this folder, and report it.
+echo START-HERE.txt says how.
+exit /b
+:busy_computer
+set "status=1"
+echo That is the simulated computer's memory, and not yours.
+echo Your computer may only have been busy. Please close other programs and start
+echo it again: each start is a new one.
+goto if_twice
+:begin_again
+set "status=1"
+echo If you left at that moment, nothing is wrong.
+echo Please start it again: each start is a new one.
+:if_twice
+echo If this happens twice, please keep @LOG@ and report it.
+echo START-HERE.txt says how.
 exit /b
 :early
 if defined after goto stopped_after
@@ -452,6 +557,7 @@ echo(
 echo @NAME@ finished its checks, and then it stopped by itself.
 echo That is a fault, even if every check passed.
 echo What it said last is at the end of its record, @LOG@.
+if defined gaps echo   The end of the record is missing some lines.
 if defined changed goto changed_rows
 echo Please keep that file and report it. START-HERE.txt says how.
 exit /b

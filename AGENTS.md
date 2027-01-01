@@ -125,7 +125,7 @@ A task is not finished until these are true in the same pull request:
 | `security/` | Cryptography and the random-number generator | Established algorithms only; vectors and review before any change lands |
 | `runtime/` | VNBF, the ring-3 runtime, `system.core`, the version | Formats and ABI are the owner's decisions |
 | `sdk/`, `services/` | Interface definitions and system services | Defined once, in the interface language; bindings are generated |
-| `ui/` | Renderer, text engine, font reader, controls | Fonts and text are untrusted input; no type prints typed words |
+| `ui/`, `desktop/` | Renderer, text engine, font reader, controls; the typing program | Fonts and text are untrusted input; typed words are never saved, sent or printed |
 | `developer-tools/` | `xtask`, the packer and signer, the interface compiler | Host tools are libraries first |
 | `tests/` | Fuzzing, second parsers, test programs | A planted fault must be caught |
 | `docs/`, `supply-chain/`, `assets/` | Records, crate audits, logos and the release's font | Dated notes stay as written; no byte of the font is changed |

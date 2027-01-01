@@ -42,9 +42,13 @@ on:
       - Cargo.lock
       - Cargo.toml
       - LICENSE-*
+      - assets/fonts/noto-sans/**
       - boot/**
+      - desktop/typing-program/**
+      - desktop/typing/**
       - developer-tools/alpha-package/**
       - developer-tools/pseudo-console/**
+      - developer-tools/text-tables/**
       - developer-tools/vidl/**
       - developer-tools/vnbf-pack/**
       - developer-tools/vnbf-sign/**
@@ -52,6 +56,7 @@ on:
       - developer-tools/xtask/src/bench.rs
       - developer-tools/xtask/src/disk.rs
       - developer-tools/xtask/src/documents.rs
+      - developer-tools/xtask/src/empty_checks.rs
       - developer-tools/xtask/src/first_program.rs
       - developer-tools/xtask/src/image_inputs.rs
       - developer-tools/xtask/src/interfaces.rs
@@ -63,6 +68,7 @@ on:
       - developer-tools/xtask/src/process_tree.rs
       - developer-tools/xtask/src/ring3.rs
       - developer-tools/xtask/src/ring3/**
+      - developer-tools/xtask/src/screen.rs
       - developer-tools/xtask/src/second_monitor.rs
       - developer-tools/xtask/src/serial.rs
       - developer-tools/xtask/src/settings.rs
@@ -71,6 +77,8 @@ on:
       - developer-tools/xtask/src/system/**
       - developer-tools/xtask/src/toolchain.rs
       - developer-tools/xtask/src/turns.rs
+      - developer-tools/xtask/src/typed_start.rs
+      - developer-tools/xtask/src/typed_start/**
       - firmware/acpi/aml/**
       - firmware/acpi/spcr/**
       - firmware/acpi/tables/**
@@ -81,6 +89,7 @@ on:
       - runtime/abi/**
       - runtime/core/**
       - runtime/kernel-client/**
+      - runtime/keys/**
       - runtime/program/loader/**
       - runtime/program/outcome/**
       - runtime/program/plan/**
@@ -102,7 +111,10 @@ on:
       - tests/kernel/first-program/**
       - tests/kernel/pin-program/**
       - tests/kernel/typed-keys/**
+      - ui/controls/**
+      - ui/lent-screen/**
       - ui/rendering/**
+      - ui/typography/**
   push:
     branches: [main]
     # The same files: a merged batch is started here on every system, and a change of records alone
@@ -123,9 +135,13 @@ on:
       - Cargo.lock
       - Cargo.toml
       - LICENSE-*
+      - assets/fonts/noto-sans/**
       - boot/**
+      - desktop/typing-program/**
+      - desktop/typing/**
       - developer-tools/alpha-package/**
       - developer-tools/pseudo-console/**
+      - developer-tools/text-tables/**
       - developer-tools/vidl/**
       - developer-tools/vnbf-pack/**
       - developer-tools/vnbf-sign/**
@@ -133,6 +149,7 @@ on:
       - developer-tools/xtask/src/bench.rs
       - developer-tools/xtask/src/disk.rs
       - developer-tools/xtask/src/documents.rs
+      - developer-tools/xtask/src/empty_checks.rs
       - developer-tools/xtask/src/first_program.rs
       - developer-tools/xtask/src/image_inputs.rs
       - developer-tools/xtask/src/interfaces.rs
@@ -144,6 +161,7 @@ on:
       - developer-tools/xtask/src/process_tree.rs
       - developer-tools/xtask/src/ring3.rs
       - developer-tools/xtask/src/ring3/**
+      - developer-tools/xtask/src/screen.rs
       - developer-tools/xtask/src/second_monitor.rs
       - developer-tools/xtask/src/serial.rs
       - developer-tools/xtask/src/settings.rs
@@ -152,6 +170,8 @@ on:
       - developer-tools/xtask/src/system/**
       - developer-tools/xtask/src/toolchain.rs
       - developer-tools/xtask/src/turns.rs
+      - developer-tools/xtask/src/typed_start.rs
+      - developer-tools/xtask/src/typed_start/**
       - firmware/acpi/aml/**
       - firmware/acpi/spcr/**
       - firmware/acpi/tables/**
@@ -162,6 +182,7 @@ on:
       - runtime/abi/**
       - runtime/core/**
       - runtime/kernel-client/**
+      - runtime/keys/**
       - runtime/program/loader/**
       - runtime/program/outcome/**
       - runtime/program/plan/**
@@ -183,7 +204,10 @@ on:
       - tests/kernel/first-program/**
       - tests/kernel/pin-program/**
       - tests/kernel/typed-keys/**
+      - ui/controls/**
+      - ui/lent-screen/**
       - ui/rendering/**
+      - ui/typography/**
   # To start it by hand on `main` or on a release's tag, for a commit whose run found no Mac or
   # that changed none of these files.
   workflow_dispatch:

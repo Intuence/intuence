@@ -57,6 +57,11 @@ kernel. That is 1,608 for the call that gives the child up, and 288 for the thre
 on a stack filled with a known pattern, in a build that was made for this alone, and the deepest changed byte counts. The second was read
 from the kernel's image. **It is one program's figure and no bound.** TASKS item 471 has what is still to be measured.
 
+**With the package's own program** (2027-01-01): a thread gave it up in each start of `boot-open-record` that keeps it from starting, and in
+eight starts with a kernel that was changed for that one start. Each had the open record's line on such a thread. Those kernels were
+throwaway ones that never left the tests' folder. What they showed is in [the entry of the part that starts the
+program](444-the-package-starts-the-typing-program.md).
+
 **What this does not show.**
 
 - **Interrupts between the call's beginning and its last step.** The proof looks at them at these two places. By reading, nothing turns them

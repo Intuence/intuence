@@ -238,6 +238,7 @@ pub(crate) fn boot_alpha(base: &Settings) -> Result {
                 during: &[alpha::EARLY],
                 end: check_screen_text,
                 typed: &[],
+                typed_start: None,
             }),
             built: Some(target.clone()),
             ..scenario(cpus)

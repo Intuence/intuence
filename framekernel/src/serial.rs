@@ -332,8 +332,7 @@ impl<R: UartRegisters> fmt::Write for Uart16550<R> {
 }
 
 /// What the UART is told in place of lines its queue had no room for.
-const TX_LOST_NOTICE: &[u8] =
-    b"intuence-kernel: console: some lines were lost here: the UART fell behind\n";
+const TX_LOST_NOTICE: &[u8] = crate::report::LINES_LOST.as_bytes();
 
 /// What one [`TxQueue::pump`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

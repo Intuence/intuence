@@ -19,9 +19,12 @@
 //! After that the service is run once more for each of three files that have the same bytes and one thing
 //! wrong (`refused.rs`; TASKS item 248).
 //!
-//! **The package's kernel (`--cfg intuence_alpha`) runs the service once:** the first run, whose program is
-//! started (TASKS item 275). It has no code for the second one or for those three. The build looks at its
-//! image for the words of each, and refuses it if one is there (`cargo xtask`, `alpha::build_unsigned`).
+//! **The package's kernel (`--cfg intuence_alpha`) runs the service once** (TASKS items 275 and 444). Its program is
+//! the one that a person types into, and the check doesn't start it. It leaves it ready, with what it holds counted
+//! ([`prepare`]), and `typing.rs` starts it once the checks have ended (ADR-0021 Amendment 2, P1 to P4). That a program
+//! from the file runs to its end, and that nothing is left of it, our own boots show with the program of their medium.
+//! The package's kernel has no code for the second run or for those three. The build looks at its image for the
+//! words of each, and refuses it if one is there (`cargo xtask`, `alpha::build_unsigned`).
 //!
 //! **What stays unsaid:** which of the program's pages hold what. The kernel has no second description of the
 //! program, so it can't know that. It writes down how many mappings and pages allow what, and
@@ -44,7 +47,12 @@ use crate::bootproof::{self, Answer, Proof};
 use crate::cit::{self, NoImage};
 use crate::console::Console;
 use crate::cpu::{self, CpuIndex, rdtsc, without_interrupts};
+use crate::display;
+#[cfg(intuence_alpha)]
+use crate::freed::{Counts, Held};
 use crate::handles::Need;
+#[cfg(intuence_alpha)]
+use crate::heap::HeapStats;
 use crate::ipc::{self, Object};
 use crate::launch::ready_child::{ReadyChild, open_place, wait_over};
 use crate::launch::{self, Given, ProgramLimits};
@@ -62,12 +70,11 @@ use crate::{core_image, memory, sched};
 // These runs show how the kernel refuses. A tester's kernel is built without them, and refuses the same.
 #[cfg(not(intuence_alpha))]
 mod refused;
-
-/// The runs whose program is good, in the words of the line that says that all of them is gone.
-#[cfg(not(intuence_alpha))]
-const GOOD_RUNS: &str = "both runs";
+// The place that starts the package's program, once the checks have ended. No other build has it.
 #[cfg(intuence_alpha)]
-const GOOD_RUNS: &str = "the one run";
+mod typing;
+#[cfg(intuence_alpha)]
+pub(crate) use typing::{after_the_checks, not_started};
 
 /// The check's name, as the boot's last lines have it.
 const NAME: &str = Proof::FirstFile.name();
@@ -78,6 +85,7 @@ const PATIENCE: u64 = 10;
 
 /// What the program ends with if all that it was given is right (`RIGHT` in
 /// `tests/kernel/file-program/src/main.rs`).
+#[cfg(not(intuence_alpha))]
 const RIGHT: u64 = 0x4649_4C45;
 
 /// What the check says where a [`Bench`] can't be made.
@@ -108,10 +116,18 @@ fn say(com1: &mut Console, right: bool, words: fmt::Arguments<'_>) {
     };
 }
 
-/// Runs the check on processor `cpu`, the caller's own. A kernel that carries no Loader Service has nothing to test
-/// (ADR-0013 Amendment 6; TASKS item 430). Since TASKS item 275 every build carries it, so none takes that way today.
-/// It stays because ADR-0013 names this check among those that can have nothing to test.
-pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
+/// What the check goes by: the Loader Service that the kernel carries, and the one file that the boot loader verified.
+///
+/// A kernel that carries no Loader Service has nothing to test (ADR-0013 Amendment 6; TASKS item 430). Since TASKS item
+/// 275 every build carries it, so none takes that way today. It stays because ADR-0013 names this check among those that
+/// can have nothing to test.
+///
+/// # Errors
+///
+/// What the check comes to without one of the two, which a line has said.
+fn service_and_file(
+    com1: &mut Console,
+) -> Result<(&'static Carried, &'static SealedImage), Answer> {
     let Some(service) = FILE_LOADER else {
         say(
             com1,
@@ -120,24 +136,102 @@ pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
                 "this kernel carries no Loader Service yet, so nothing was started, and there is nothing to prove"
             ),
         );
-        return Answer::NothingToTest(bootproof::Why::Missing);
+        return Err(Answer::NothingToTest(bootproof::Why::Missing));
     };
-    let image = match the_file() {
-        Ok(image) => image,
+    match the_file() {
+        Ok(image) => Ok((service, image)),
         Err(why) => {
             say(com1, false, format_args!("{why}"));
-            return Answer::Failed;
+            Err(Answer::Failed)
         }
+    }
+}
+
+/// Runs the check on processor `cpu`, the caller's own.
+#[cfg(not(intuence_alpha))]
+pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
+    let (service, image) = match service_and_file(com1) {
+        Ok(both) => both,
+        Err(answer) => return answer,
     };
-    let entry = leaving_nothing(com1, GOOD_RUNS, tsc_hz, |com1| {
+    let entry = leaving_nothing(com1, "both runs", tsc_hz, |com1| {
         good_runs(com1, (service, image), cpu, tsc_hz)
     });
-    #[cfg(intuence_alpha)]
-    let right = entry.is_some();
-    #[cfg(not(intuence_alpha))]
-    let right =
-        entry.is_some_and(|entry| refused::three_files(com1, service, (image, entry), cpu, tsc_hz));
-    right.into()
+    entry
+        .is_some_and(|entry| refused::three_files(com1, service, (image, entry), cpu, tsc_hz))
+        .into()
+}
+
+/// The package's program, ready and compared, until the checks have ended.
+#[cfg(intuence_alpha)]
+pub(crate) struct Waiting {
+    child: ReadyChild,
+    /// What it may hold, for the second comparison.
+    limits: Limits,
+    /// How much more the machine holds with it than it did before the check: what has to come free after its end.
+    held: Held,
+}
+
+/// The check in the package's kernel, on processor `cpu`, the caller's own (ADR-0021 Amendment 2, P2 and P3): the
+/// service makes the program ready, and the kernel compares it with what it has to be. It isn't started here. The check
+/// has passed exactly if the program is there, which nobody but the kernel can reach any more.
+///
+/// The counts around it are settled ones, as in every check that compares them (TASKS item 67). If one of the two can't
+/// be settled, what the program holds isn't known, and the check has failed.
+#[cfg(intuence_alpha)]
+pub(crate) fn prepare(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> (Answer, Option<Waiting>) {
+    let both = match service_and_file(com1) {
+        Ok(both) => both,
+        Err(answer) => return (answer, None),
+    };
+    let settled_before = sched::settle(tsc_hz);
+    let before = counts(memory::stats());
+    let ready = {
+        let Some(bench) = Bench::new(both, cpu, tsc_hz) else {
+            say(com1, false, format_args!("{NOT_COUNTED}"));
+            return (Answer::Failed, None);
+        };
+        made_ready(com1, &bench).map(|(made, _)| (made.child, bench.program))
+        // The service's creator goes here, before the machine is counted again.
+    };
+    let Some((child, limits)) = ready else {
+        return (Answer::Failed, None);
+    };
+    ipc::reap_closed();
+    let settled_after = sched::settle(tsc_hz);
+    let held = counts(memory::stats()).zip(before);
+    let held = held.map(|(now, before)| now.more_than(before));
+    // After the counts are read, so that the words' own allocation is not in them.
+    let unsettled = sched::not_settled(settled_before, settled_after);
+    let Some(held) = held.filter(|_| settled_before.is_ok() && settled_after.is_ok()) else {
+        child.give_up();
+        say(
+            com1,
+            false,
+            format_args!("what the ready program holds could not be counted{unsettled}"),
+        );
+        return (Answer::Failed, None);
+    };
+    say(
+        com1,
+        true,
+        format_args!("the program waits until the checks have ended, and holds {held}"),
+    );
+    let waiting = Waiting {
+        child,
+        limits,
+        held,
+    };
+    (Answer::Passed, Some(waiting))
+}
+
+/// The four counts that decide whether the program's memory is free again, from what the caller read of the `memory`.
+/// The caller settles the machine first. `None` before the heap exists.
+#[cfg(intuence_alpha)]
+fn counts(memory: Option<(HeapStats, u64)>) -> Option<Counts> {
+    let (heap, free_frames) = memory?;
+    let stacks = intuence_frame::stack::counts().live;
+    Some(Counts::new(&heap, free_frames, stacks, ROOT.left()))
 }
 
 /// Has `work` make its `runs`, and compares heap, frames, stacks and the root's money with what they were
@@ -149,6 +243,7 @@ pub(crate) fn prove(com1: &mut Console, cpu: CpuIndex, tsc_hz: u64) -> Answer {
 ///
 /// Settled before the first count and again after the runs, so that only what they made moves the counts
 /// (TASKS item 67). Both are here, so no caller can leave one out.
+#[cfg(not(intuence_alpha))]
 fn leaving_nothing<T>(
     com1: &mut Console,
     runs: &str,
@@ -187,8 +282,9 @@ fn the_file() -> Result<&'static SealedImage, NoImage> {
     cit::table().ok_or(NoImage::NotThere)?.first()
 }
 
-/// The runs of `service` for the good file `image`: two in our own boots, and one in the package's kernel. Which
-/// page of the file has the program's first instruction, or `None` if a run did not go as it has to.
+/// The two runs of `service` for the good file `image`. Which page of the file has the program's first
+/// instruction, or `None` if a run did not go as it has to.
+#[cfg(not(intuence_alpha))]
 fn good_runs(
     com1: &mut Console,
     (service, image): (&'static Carried, &'static SealedImage),
@@ -200,7 +296,6 @@ fn good_runs(
         return None;
     };
     let first = first_run(com1, &bench)?;
-    #[cfg(not(intuence_alpha))]
     second_run(com1, &bench, &first)?;
     let (entry, ..) = first;
     Some(entry)
@@ -208,11 +303,22 @@ fn good_runs(
 
 /// What the first run shows of its program: which page of the file has the first instruction, how much is
 /// mapped, and the places of its entry, its stack and its start record.
+#[cfg(not(intuence_alpha))]
 type First = (u32, Mapped, [u64; 3]);
 
 /// The first run: the program that the service makes ready is looked at and started, and has to end with
 /// [`RIGHT`]. `None` if anything did not go as it has to.
+#[cfg(not(intuence_alpha))]
 fn first_run(com1: &mut Console, bench: &Bench) -> Option<First> {
+    let (first, entry) = made_ready(com1, bench)?;
+    let shown = (entry, first.mapped, first.child.places());
+    bench.runs(com1, first.child).then_some(shown)
+}
+
+/// The program that the service makes ready, once it is what it has to be, and which page of its file has its first
+/// instruction. Three lines say what it is. `None` if anything did not go as it has to, and then a line has said
+/// that, and nothing is left of the program.
+fn made_ready(com1: &mut Console, bench: &Bench) -> Option<(Made, u32)> {
     let first = bench.make(com1)?;
     let Some(entry) = entry_page(&first.child) else {
         first.child.give_up();
@@ -240,8 +346,7 @@ fn first_run(com1: &mut Console, bench: &Bench) -> Option<First> {
             first.tables
         ),
     );
-    let shown = (entry, first.mapped, first.child.places());
-    bench.runs(com1, first.child).then_some(shown)
+    Some((first, entry))
 }
 
 /// The second run, after the `first`: its program has the same mappings at other places, and is given up before
@@ -419,7 +524,7 @@ impl Bench {
             first_thread: ready.first_thread(),
             handles: ready.handles(),
         }
-        .compare(&self.service_run.limits, true, Some(self.image));
+        .compare(&self.service_run.limits, true, Some(self.image), false);
         if let Err(what) = compared {
             ready.give_up();
             return Err(NotRun::Differs(what));
@@ -452,12 +557,13 @@ impl Bench {
             first_thread: child.first_thread(),
             handles: child.handles(),
         }
-        .compare(&self.program, false, None)?;
+        .compare(&self.program, false, None, false)?;
         let [_, _, record] = child.places();
         pages(child.process(), record, self.image)
     }
 
     /// Starts `child` and waits for its end. Whether it ended by itself, in time, with [`RIGHT`].
+    #[cfg(not(intuence_alpha))]
     fn runs(&self, com1: &mut Console, child: ReadyChild) -> bool {
         let program = match child.start(self.cpu, None, None) {
             Ok(program) => program,
@@ -540,18 +646,24 @@ struct AtRest<'a> {
 
 impl AtRest<'_> {
     /// Whether nothing has run in it, it is held to `limits` and to no others, it may start programs or not
-    /// as `may_start` says, and it has the handles to itself, to its first thread and to `image`, if that is
-    /// there, and none besides.
+    /// as `may_start` says, and it has the handles to itself, to its first thread, to the screen and the keyboard
+    /// if both are `lent` to it, and to `image`, if that is there, and none besides.
+    ///
+    /// Both its table and the list are asked. The list is what its start record will name, and a handle that the
+    /// table alone has would be one that nobody told it of.
     fn compare(
         &self,
         limits: &Limits,
         may_start: bool,
         image: Option<&'static SealedImage>,
+        lent: bool,
     ) -> Result<(), Differs> {
         if !self.process.is_at_rest() {
             return Err(Differs::Ran);
         }
-        self.process.is_held_to(limits).map_err(Differs::Limit)?;
+        self.process
+            .is_held_to(limits, lent)
+            .map_err(Differs::Limit)?;
         let may = self.process.may_launch();
         if may != may_start {
             return Err(Differs::MayStart(may));
@@ -559,6 +671,8 @@ impl AtRest<'_> {
         let meant = [
             Some((role::SELF_PROCESS, rights::PROCESS)),
             Some((role::SELF_THREAD, rights::THREAD)),
+            lent.then_some((role::DISPLAY, rights::DISPLAY)),
+            lent.then_some((role::KEYBOARD, rights::KEYBOARD)),
             image.map(|_| (role::IMAGE, rights::SEALED_IMAGE)),
         ];
         let count = meant.iter().flatten().count();
@@ -594,10 +708,18 @@ impl AtRest<'_> {
                 Object::Thread(thread) => {
                     role == role::SELF_THREAD && ObjectRef::same(thread, self.first_thread)
                 }
+                // The loan needn't be open any more: if the keys that take the screen back came since, that is what
+                // ended the program, and no difference in it.
+                Object::Memory(memory) if role == role::DISPLAY => {
+                    memory.loan().is_some_and(display::is_last)
+                }
                 Object::Memory(memory) => {
                     let images = memory.sealed_image().zip(image);
                     role == role::IMAGE && images.is_some_and(|(has, meant)| ptr::eq(has, meant))
                 }
+                // Each loan of the keyboard goes to one process, and this one had no handle to it at the first
+                // comparison. So it is the one that it has just been lent.
+                Object::Keyboard(_) => role == role::KEYBOARD,
                 _ => false,
             };
             the_one.then_some(rights)

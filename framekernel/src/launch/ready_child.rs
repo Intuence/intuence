@@ -17,9 +17,9 @@
 //! - [`ReadyChild::give_up`] ends it before it has begun. Whoever waits for it sees that it has terminated,
 //!   and its creator has its money back once nobody has a handle to it any more.
 //!
-//! Today boot checks alone do either. The first place outside of one will be the one that starts the program
-//! a person types into (TASKS item 444). It is to call `try_start`, and to have a kernel thread give a child
-//! up ([`super::given_up`]).
+//! Boot checks do both by themselves. The one place outside of them is in the package's kernel, and starts the
+//! program a person types into (`first_file::run::typing`; TASKS item 444). It calls `try_start`, and has a kernel
+//! thread give a child up ([`super::given_up`]).
 //!
 //! **What the kernel keeps itself.** The entry point and the stack pointer are the ones that the start has
 //! checked. No memory that a program can write is read for them again.

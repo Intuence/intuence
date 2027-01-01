@@ -577,7 +577,7 @@ mod tests {
         for (guard, keyboard, noted) in [
             (Answer::Passed, Answer::Passed, true),
             (missing, Answer::Passed, true),
-            (missing, missing, true),
+            (missing, missing, false),
             (did_not_work, Answer::Passed, false),
             (missing, did_not_work, false),
             (Answer::Failed, missing, false),

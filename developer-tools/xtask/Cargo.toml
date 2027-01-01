@@ -38,6 +38,13 @@ vnbf-nversion = { path = "../../tests/vnbf-nversion/compare" }
 intuence-aml.workspace = true
 # QEMU's own tables for that oracle (TASKS item 216), found and checked with the kernel's parser.
 intuence-acpi-tables.workspace = true
+# The pages of the program that a person types into, which a typed start waits for (TASKS item 444): its rules, the
+# controls, the keys of its layout, and the text engine with the font's reader. Plain libraries, drawn with in memory.
+intuence-controls = { path = "../../ui/controls" }
+intuence-font = { path = "../../ui/typography/font" }
+intuence-keys = { path = "../../runtime/keys" }
+intuence-typing-rules = { path = "../../desktop/typing" }
+intuence-typography = { path = "../../ui/typography" }
 
 # TASKS item 416: the Windows pseudo console that `package-ctrl-c` types Ctrl+C into, on Windows alone. xtask keeps
 # `#![forbid(unsafe_code)]`; the crate's own `unsafe` is on the unsafe gate's list for it.

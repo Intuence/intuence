@@ -21,6 +21,8 @@
 //! - [`accounting_window`]: the CPU accounting proof's windows, its two sides cut at one clock
 //!   (TASKS item 295);
 //! - [`acpi`]: RSDP, XSDT and MADT parsing (checksummed) for processor discovery;
+//! - [`after_the_checks`]: which lines the package's kernel still writes once its checks have ended
+//!   (TASKS item 444);
 //! - [`aml_proof`]: the boot proof of the AML interpreter (`intuence-aml`): its host, which refuses
 //!   all hardware, and the proof over the firmware's DSDT and SSDTs;
 //! - [`amdvi`]: AMD IOMMU (AMD-Vi) register, table, command and event encodings and a host
@@ -54,6 +56,8 @@
 //! - [`features`]: CPUID feature decoding and the x86-64-v3 baseline;
 //! - [`font`]: the original 8 by 16 ASCII console font;
 //! - [`frames`]: the physical frame allocator over the boot-info regions;
+//! - [`freed`]: whether all that the typing program had is free again once it has ended (TASKS
+//!   item 444);
 //! - [`glob`]: glob pattern matching (`*`, `?`, `[...]`, escapes) for names and paths;
 //! - [`gpt`]: GUID Partition Table validation (both copies, CRC-32) and partitions;
 //! - [`handles`]: per-process handle tables with rights (ADR-0005 P1–P2);
@@ -148,6 +152,7 @@ pub mod accounting_window;
 pub mod acpi_census;
 pub mod acpi_text;
 pub mod affinity;
+pub mod after_the_checks;
 pub mod alpha_page;
 pub mod aml_proof;
 pub mod balance;
@@ -166,6 +171,7 @@ pub mod editbuffer;
 pub mod fbconsole;
 pub mod first_file;
 pub mod font;
+pub mod freed;
 pub mod glob;
 pub mod gpt;
 pub mod handles;

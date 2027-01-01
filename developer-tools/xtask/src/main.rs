@@ -51,6 +51,7 @@ mod loom;
 mod merge_rule;
 mod mnemonics;
 mod nversion;
+mod open_record;
 mod package;
 mod package_lines;
 mod package_test;
@@ -90,6 +91,7 @@ mod toolchain;
 mod tsa;
 mod turns;
 mod typed_keys;
+mod typed_start;
 mod unsafety;
 
 use std::borrow::Cow;
@@ -132,8 +134,8 @@ commands:
               one after another, then boot-x2apic, boot-bridge, boot-other-network,
               boot-other-card, boot-little-memory, boot-disk, boot-legacy-free,
               boot-random, boot-identity, boot-console, boot-large, boot-rented,
-              boot-bench, boot-stack-overflow, boot-panic, boot-late-ap, boot-silent-cpu
-              and boot-alpha
+              boot-bench, boot-stack-overflow, boot-panic, boot-late-ap, boot-silent-cpu,
+              boot-alpha and boot-open-record
   boot-bridge boot-test with the NIC behind a PCIe root port (both IOMMUs): bus mastering is
               cleared on the bridge too and opened again above the device its driver attached
   boot-other-network  boot-test on QEMU's user network moved to 192.0.2.0/24 (TASKS item
@@ -205,7 +207,12 @@ commands:
               on a processor it refuses, which must leave the log there; and two of boot-panic's
               cases in a kernel with both flags, whose report must take the page's place; part of
               boot-matrix
-  boot-x2apic boot-test on a sparse topology: the boot processor at APIC ID 0 and processors
+  boot-open-record  Clippy over the package's kernel built once more for tests alone, that build,
+              and one boot of it on the package's machine, in which xtask types a word into the
+              program behind the checks and ends it (TASKS item 444): each line behind the
+              checks' last line must be of a known form, and none may have what was typed; part
+              of boot-matrix
+  boot-x2apicboot-test on a sparse topology: the boot processor at APIC ID 0 and processors
               at APIC IDs 256 and 412, above what 8-bit APIC IDs reach (the MADT lists
               150 possible processors); twice, on a CPU model with CPUID leaf 1Fh and on
               one without
@@ -250,6 +257,10 @@ commands:
   package     build the package a tester starts in QEMU, from the commit that is checked out,
               into target/package, and print its SHA-256. It is not for publication, and
               nothing uploads it
+  package --typing-twin
+              the same around the typing program's twin, which shows each key that it got: for our
+              own typing tests alone. Its names end with -typing-tests, and nobody else gets it
+              (TASKS item 444)
   package-test  build that package, unpack it with the system's own tool and start it by its
               own start file, without a window: it must finish with the kernel's result, leave
               its files as they were and open no network port here; a second start beside it,
@@ -636,6 +647,10 @@ const FREESTANDING_LIBS: &[&str] = &[
     // The first controls and the thin layer under them (ADR-0024 T5 to T10; TASKS item 445), which
     // programs will link.
     "intuence-controls",
+    // The layer on a screen that the kernel lends, and the rules of the program that a person types
+    // into (ADR-0024 T12; TASKS item 444).
+    "intuence-lent-screen",
+    "intuence-typing-rules",
     "intuence-abi",
     "intuence-syscalls",
     "intuence-directory",
@@ -749,6 +764,9 @@ struct Looks {
     /// Each line at which keys are typed through the same monitor, in their order (TASKS item 289, K3;
     /// [`second_monitor::SecondMonitor::send`]).
     typed: &'static [Typing],
+    /// What the steps go by, where somebody types into the package's program once it was started, and ends it
+    /// ([`typed_start::type_into`]; TASKS item 444).
+    typed_start: Option<typed_start::By>,
 }
 
 /// A line of the log, and what accepts the screen after it.
@@ -2306,7 +2324,7 @@ pub(crate) fn check_unchecked_boot(
     place: &str,
 ) -> Result {
     check_kernel_lines(done, settings)?;
-    first_program::check_listed(&done.serial, &done.serial)?;
+    first_program::check_listed(ring3::Medium::Ours, &done.serial, &done.serial)?;
     check_screen(done)?;
     unchecked_verdict(&done.serial, proof, place)
 }
@@ -4147,15 +4165,15 @@ fn requires_writes(scenario: &Scenario) -> bool {
 
 /// The kernel boot's whole-log checks: every line whole, and the screen.
 fn check_kernel_boot(done: &Completed, settings: &Settings) -> Result {
-    check_kernel_log(done, settings)?;
+    check_kernel_log(ring3::Medium::Ours, done, settings)?;
     check_screen(done)
 }
 
-/// [`check_kernel_boot`] without the screen.
-fn check_kernel_log(done: &Completed, settings: &Settings) -> Result {
+/// [`check_kernel_boot`] without the screen, for a boot from `medium`.
+fn check_kernel_log(medium: ring3::Medium, done: &Completed, settings: &Settings) -> Result {
     every_proof_checked(&done.serial)?;
     check_kernel_lines(done, settings)?;
-    first_program::check_listed(&done.serial, &done.serial)
+    first_program::check_listed(medium, &done.serial, &done.serial)
 }
 
 /// TASKS item 288 (owner item 496, N1): no proof says that it could not check what it is for. The scenarios that take
@@ -4245,7 +4263,7 @@ fn check_rented_boot(done: &Completed, settings: &Settings) -> Result {
     check_memory(&done.serial, settings)?;
     // The loader's lines are on COM1, and the kernel's on the SPCR's UART.
     let com1 = serial::clean(done.com1.as_deref().unwrap_or("").as_bytes());
-    first_program::check_listed(&com1, &done.serial)?;
+    first_program::check_listed(ring3::Medium::Ours, &com1, &done.serial)?;
     check_spcr_console(done, settings)?;
     check_firmware_console(done, settings)
 }
@@ -6890,9 +6908,11 @@ fn main() -> ExitCode {
         ["boot-silent-cpu"] => in_turn_with_settings("boot-silent-cpu", silent_cpu::boot),
         ["boot-typed-keys"] => in_turn_with_settings("boot-typed-keys", typed_keys::boot),
         ["boot-alpha"] => in_turn_with_settings("boot-alpha", alpha::boot),
+        ["boot-open-record"] => in_turn_with_settings("boot-open-record", open_record::boot),
         ["boot-loader-hold"] => in_turn_with_settings("boot-loader-hold", alpha::hold),
         ["boot-loader-wait"] => in_turn_with_settings("boot-loader-wait", real_computer::boot),
         ["package"] => in_turn("package", package::run),
+        ["package", "--typing-twin"] => in_turn("package --typing-twin", package::run_typing_tests),
         ["package-test"] => in_turn_with_settings("package-test", package_test::run),
         ["package-ctrl-c"] => in_turn_with_settings("package-ctrl-c", package_test::ctrl_c),
         ["run"] => in_turn_with_settings("run", run),
@@ -7091,6 +7111,8 @@ fn boot_matrix(base: &Settings) -> Result {
     silent_cpu::boot(base)?;
     // TASKS item 240: the developer alpha's kernel, with its picture after the verdict.
     alpha::boot(base)?;
+    // TASKS item 444: that kernel once more with its record left open, and a word typed into its program.
+    open_record::boot(base)?;
     // ADR-0008 D7 as decision item 294 has it: the large sparse machine of 67 processors, and
     // the discovery machine. The 288-processor run (`boot-many`) is outside the gate: on the
     // development Mac QEMU disturbs the guest's timing at 288 processors before any AP starts.
@@ -10406,14 +10428,20 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Builds the `loader` variant and lays out a fresh ESP, holding `kernel` as the KRN image and the
-/// first program's image, and a fresh NVRAM copy for one boot on the machine `settings` describe.
-fn stage(kernel: &[u8], loader: Loader, settings: &Settings) -> Result<Staged> {
+/// image of the program that `medium` has, and a fresh NVRAM copy for one boot on the machine
+/// `settings` describe.
+fn stage(
+    kernel: &[u8],
+    loader: Loader,
+    medium: ring3::Medium,
+    settings: &Settings,
+) -> Result<Staged> {
     let work = target_dir().join("xtask");
     let esp = work.join("esp");
     lay_out_boot_partition(&esp, kernel, loader, settings)?;
-    // Here and not in the package's boot partition (`first_program` says why).
+    // The package's boot partition gets its own in `package`.
     if loader.reads_a_program() {
-        first_program::put(&esp.join("EFI").join("INTUENCE"))?;
+        first_program::put(medium, &esp.join("EFI").join("INTUENCE"))?;
     }
     let firmware = find_firmware(settings)?;
     // A fresh NVRAM copy for every boot, so no run inherits variables from an earlier one: of the
@@ -10804,7 +10832,8 @@ fn run_scenario_reading(
     machine_line: Option<&str>,
     reader: Option<MonitorReader<'_>>,
 ) -> Result {
-    let staged = stage(kernel, scenario.loader, settings)?;
+    let medium = ring3::Medium::of(scenario.built.as_deref());
+    let staged = stage(kernel, scenario.loader, medium, settings)?;
     let timeout = settings.boot_timeout();
     let accel = settings.accel;
     let work = target_dir().join("xtask");
@@ -10902,7 +10931,7 @@ fn run_scenario_reading(
 
     let markers: Vec<&str> = scenario.markers.iter().map(String::as_str).collect();
     let started = Instant::now();
-    let deadline = started + timeout;
+    let mut deadline = started + timeout;
     let mut raw = Vec::new();
     // Whether QEMU closed its output: it exited by itself (TASKS item 116).
     let mut closed = false;
@@ -10913,6 +10942,8 @@ fn run_scenario_reading(
     let mut pictures: Vec<screen::Image> = Vec::new();
     // The lines of [`Looks::typed`] typed at so far.
     let mut typed = 0;
+    // What [`Looks::typed_start`] has, until the program was typed into.
+    let mut typed_start = scenario.picture.and_then(|looks| looks.typed_start);
     let mut verdict: Result = if scenario.capture == Capture::Screen {
         let monitor = stdin.as_mut().ok_or("QEMU stdin was not captured")?;
         wait_for_screen(
@@ -10959,7 +10990,10 @@ fn run_scenario_reading(
                     if !chunk.contains(&b'\n') {
                         continue;
                     }
-                    if let Some(verdict) = judge(&raw) {
+                    // A program that has to be typed into is not over before that, whatever the record says.
+                    if let Some(verdict) = judge(&raw)
+                        && (verdict.is_err() || typed_start.is_none())
+                    {
                         break verdict;
                     }
                     if let Some(second) = &second
@@ -10981,6 +11015,30 @@ fn run_scenario_reading(
                         match second.send(keys) {
                             Ok(()) => typed += 1,
                             Err(e) => break Err(format!("no keys typed at {line:?}: {e}")),
+                        }
+                    }
+                    // The package's program is typed into by pictures, since no line says when a key is due (TASKS item
+                    // 444). The steps have bounds of their own, so their time is no part of the boot's. No output need
+                    // follow them, so what came is judged at once.
+                    if let Some(second) = &second
+                        && has_whole_line(&raw, typed_start::STARTED)
+                        && let Some(by) = typed_start.take()
+                    {
+                        let began = Instant::now();
+                        let mut machine = typed_start::Running {
+                            monitor: second,
+                            picture: &picture_path,
+                            output: &rx,
+                            raw: &mut raw,
+                            own: by.own,
+                            began,
+                        };
+                        if let Err(e) = typed_start::type_into(&mut machine, by) {
+                            break Err(format!("the typed start: {e}"));
+                        }
+                        deadline += began.elapsed();
+                        if let Some(verdict) = judge(&raw) {
+                            break verdict;
                         }
                     }
                 }
@@ -11387,7 +11445,7 @@ fn screen_failure(message: &str, rows: &[String]) -> String {
 fn run(settings: &Settings) -> Result {
     let krn_path = pack_kernel(&build_kernel()?)?;
     let krn = fs::read(&krn_path).map_err(|e| format!("{}: {e}", krn_path.display()))?;
-    let staged = stage(&krn, Loader::Developer, settings)?;
+    let staged = stage(&krn, Loader::Developer, ring3::Medium::Ours, settings)?;
     let mut cmd = qemu_command(&staged, settings)?;
     cmd.args(["-serial", "mon:stdio"]);
     println!("xtask: starting {QEMU}; Ctrl-A X quits, Ctrl-A C switches to the QEMU monitor");

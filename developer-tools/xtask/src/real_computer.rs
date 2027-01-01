@@ -234,6 +234,7 @@ fn refused(
             during: &[],
             end: screen_not_judged,
             typed,
+            typed_start: None,
         }),
         ..scenario
     }

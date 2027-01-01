@@ -12,6 +12,10 @@
 //! The kernel compares each of them with that before anything runs in it. What it can find there is
 //! [`Differs`].
 //!
+//! **In the package's kernel the program is the one that a person types into** (ADR-0021 Amendment 2; TASKS item 444).
+//! There the check ends with the program ready and compared, and it is started once every check has ended. What the
+//! record says of it then is in `alpha_page/typing_program.rs`.
+//!
 //! This file has the words and the decisions, and `run` does the work.
 #![forbid(unsafe_code)]
 
@@ -25,8 +29,10 @@ use crate::quota::{Limits, MemoryLimits, ObjectLimits};
 
 #[cfg(target_os = "none")]
 mod run;
-#[cfg(target_os = "none")]
+#[cfg(all(target_os = "none", not(intuence_alpha)))]
 pub(crate) use run::prove;
+#[cfg(all(target_os = "none", intuence_alpha))]
+pub(crate) use run::{Waiting, after_the_checks, not_started, prepare};
 
 /// How the service was when the kernel stopped waiting for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

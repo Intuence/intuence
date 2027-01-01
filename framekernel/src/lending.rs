@@ -211,6 +211,12 @@ impl Returning {
     pub fn any(&self) -> bool {
         self.0.load(Ordering::Relaxed) != 0
     }
+
+    /// Whether there is one, for a flow that asks for the screen's [`State`] next. It acquires what [`end`](Self::end)
+    /// released: whoever finds none after a loan's last step finds the screen where that step left it too.
+    pub fn any_before_the_state(&self) -> bool {
+        self.0.load(Ordering::Acquire) != 0
+    }
 }
 
 impl Default for Lending {
@@ -357,12 +363,12 @@ mod tests {
     #[test]
     fn a_late_end_leaves_the_next_loans_way_back() {
         let (lending, returning) = (Lending::new(), Returning::new());
-        assert!(!returning.any());
+        assert!(!returning.any() && !returning.any_before_the_state());
         for loan in [1, 2] {
             assert_eq!(lending.lend(), Ok(()));
             assert!(lending.lent() && lending.take_back());
             returning.begin(loan);
-            assert!(returning.any() && returning.is(loan));
+            assert!(returning.any() && returning.any_before_the_state() && returning.is(loan));
             if loan == 1 {
                 // Its last step, but for `end`.
                 assert!(lending.back(false));
@@ -372,7 +378,7 @@ mod tests {
         assert!(returning.any() && returning.is(2) && !returning.is(1));
         assert!(lending.back(false));
         returning.end(2);
-        assert!(!returning.any());
+        assert!(!returning.any() && !returning.any_before_the_state());
     }
 
     /// A last report learns who had the screen, so that it starts it again if that was not the console,

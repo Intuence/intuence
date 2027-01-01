@@ -42,9 +42,7 @@
 #![no_main]
 #![deny(unsafe_code)]
 
-// The display as memory: first-frame's own file, compiled here too, so that there is one copy of its `unsafe`.
 #[allow(unsafe_code)]
-#[path = "../../first-frame/src/mapped.rs"]
 mod mapped;
 
 use intuence_abi::start::role;
@@ -114,9 +112,6 @@ pub(crate) enum Step {
     Clock = 6,
     Info = 7,
     MapDisplay = 8,
-    // `mapped.rs` names these two for a memory object of a program's own, which this program doesn't make.
-    Create = 9,
-    MapOwn = 10,
 }
 
 /// Events one read takes at most: `keyboard_read`'s bound.
@@ -291,10 +286,10 @@ fn lent(keyboard: Handle, launcher: Handle, unread: bool) -> Result<(), Step> {
 fn alone(keyboard: Handle, launcher: Handle, display: Handle, own: Handle) -> Result<(), Step> {
     let info = client::display_info(display).map_err(|_| Step::Info)?;
     let mut screen = Screen::map(own, display, info.length.ok_or(Step::Info)?)?;
-    screen.write(0, &[WITH_KEYS; PIXELS], false);
+    screen.write(0, &[WITH_KEYS; PIXELS]);
     screen.fence();
     let closed = client::handle_close(keyboard).is_ok();
-    screen.write(0, &[WITHOUT_KEYS; PIXELS], false);
+    screen.write(0, &[WITHOUT_KEYS; PIXELS]);
     screen.fence();
     let drew = (0..PIXELS).all(|word| screen.read(word) == Some(WITHOUT_KEYS));
     say(launcher, DREW, u32::from(drew))?;

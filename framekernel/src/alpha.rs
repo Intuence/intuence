@@ -8,6 +8,9 @@
 //! ([`recorded`], from `Tally::record`), while the keyboard's check waits for a person to let go of the keys
 //! ([`first_page`]; TASKS item 429), and once the boot has ended ([`finished`]).
 //!
+//! **After the checks the boot goes on** (ADR-0021 Amendment 2; TASKS item 444): the program that a person types into
+//! starts behind the record's last line about them, and the last page comes once it has ended ([`LastPage`]).
+//!
 //! **The log is there from its first line.** [`LOG`] is in the kernel's image, not allocated, so the console
 //! draws into it as soon as it has a screen, and none of the kernel's lines is ever seen under a page.
 //!
@@ -44,14 +47,22 @@ use intuence_frame::trap::Pinned;
 use intuence_version::{STAGE, Stage, VERSION};
 
 use crate::alpha_page::{
-    self, COLUMNS, Controls, Disk, Filter, Found, Host, Known, Others, PAGE_STAYS_SECONDS, Page,
-    ROWS, Stopped,
+    self, Became, COLUMNS, Controls, Disk, Filter, Found, Host, Known, Others, PAGE_STAYS_SECONDS,
+    Page, ROWS, Row, Stopped,
 };
 use crate::bootproof::Tally;
 use crate::console::{self, Console, Held, LENDING};
 use crate::fbconsole::{PixelSink, Screen};
+use crate::first_file::{self, Waiting};
 use crate::virtionet::Network;
 use crate::{acpi, firmware};
+
+/// What the kernel that is built for tests alone says before its first check (`--cfg intuence_open_record`; TASKS item
+/// 444). It is the package's kernel in everything but two things: its record stays open behind the last line about the
+/// checks ([`Console::end_the_record`]), and it says how long and how deep its last steps went. No package holds it,
+/// and the build looks for `open record build` in what it packs.
+#[cfg(intuence_open_record)]
+pub(crate) const OPEN_RECORD: &str = "intuence-kernel: alpha: open record build: for tests alone";
 
 /// The pages' first row has words for an alpha and for a build that is none, and room for a version of at most
 /// [`alpha_page::LONGEST_VERSION`] characters (TASKS item 403). Any other build is refused here, when it is compiled.
@@ -246,9 +257,77 @@ fn first_page_stays() {
     }
 }
 
-/// Every check has ended: the first page stays a moment longer, then the picture is shown, and then the last page, which
-/// stays. Its result stands in the record too, before the last line of it. `rsdp` is where the firmware's tables are.
-pub(crate) fn finished(flow: Pinned<'_>, com1: &mut Console, tally: Tally, rsdp: u64) {
+/// The last page, which stays. It is drawn from what the checks came to, and its row on the program that a person types
+/// into can come later than the rest.
+///
+/// Drawing it takes no heap and no frame, so it changes nothing of the count of the program's memory.
+pub(crate) struct LastPage {
+    tally: Tally,
+    found: Found,
+    known: Known,
+    page: Page,
+    /// It is on the screen.
+    stands: bool,
+    /// The first row on the program that came. No other takes its place.
+    row: Option<Row>,
+}
+
+impl LastPage {
+    /// Whether it is on the screen.
+    pub(crate) const fn stands(&self) -> bool {
+        self.stands
+    }
+
+    /// Draws it, if the screen is the kernel's and shows the pages, with `row` or the row that came before. If it stands
+    /// already, only a first row is added, and no other row moves.
+    pub(crate) fn show(&mut self, row: Option<Row>) {
+        let first = self.row.is_none() && row.is_some();
+        self.row = self.row.or(row);
+        if !ours() {
+            return;
+        }
+        if !self.stands {
+            let _ = alpha_page::write_last_with(
+                &mut self.page,
+                self.tally,
+                self.found,
+                self.known,
+                self.row,
+            );
+            self.stands = true;
+        } else if !first
+            || !self
+                .row
+                .is_some_and(|row| alpha_page::write_late(&mut self.page, row))
+        {
+            return;
+        }
+        draw(&self.page);
+    }
+}
+
+/// The size of the screen, if there is one that can be lent and that shows no pages: it is too small or too large for
+/// them, and so for the program that a person types into (ADR-0021 Amendment 2, P1).
+fn no_pages_on() -> Option<(u32, u32)> {
+    let memory = crate::display::memory().ok()?;
+    let pages = SHOWS.load(Ordering::Acquire) == PAGES;
+    (!pages).then(|| (memory.width(), memory.height()))
+}
+
+/// Every check has ended: the first page stays a moment longer, then the picture is shown. The result goes into the
+/// record, and then the record's last line about the checks ([`Console::end_the_record`]). `rsdp` is where the
+/// firmware's tables are.
+///
+/// `program` is the one that a person types into, ready since its own check. It is started right after that line. Until
+/// it draws, the first page stands again, and the last page comes once it has ended. If it isn't started, the record
+/// says why before that line, the last page stands before it too, and a kernel thread gives the program up after it.
+pub(crate) fn finished(
+    flow: Pinned<'_>,
+    com1: &mut Console,
+    tally: Tally,
+    rsdp: u64,
+    program: Option<Waiting>,
+) {
     first_page_stays();
     let picture = crate::frame_proof::show(flow, com1, tally);
     let disk = if crate::storage::geometry().is_none() {
@@ -267,14 +346,37 @@ pub(crate) fn finished(flow: Pinned<'_>, com1: &mut Console, tally: Tally, rsdp:
     };
     // Here the boot processor stands for no other.
     let known = known(CONTROLS.get().copied());
-    let mut page = Page::new();
-    let _ = alpha_page::write_last(&mut page, tally, found, known);
-    draw(&page);
+    let mut last = LastPage {
+        tally,
+        found,
+        known,
+        page: Page::new(),
+        stands: false,
+        row: None,
+    };
+    let kept = Became::kept_from_starting(tally, no_pages_on());
+    match kept {
+        Some(became) => last.show(became.row()),
+        // The picture is over, and the program hasn't drawn yet.
+        None => first_page(tally, false),
+    }
     let _ = alpha_page::write_recorded(com1, tally, found, known);
-    // Too little memory, the record's last line, where a check failed that this machine does not expect (TASKS item
-    // 264): never for the software processor's expected X alone.
+    // Too little memory, where a check failed that this machine does not expect (TASKS item 264): never for the software
+    // processor's expected X alone.
     let failed = alpha_page::fails_unexpectedly(tally, found, known);
     let _ = crate::bootproof::write_short_memory(com1, found.memory, failed);
+    if let Some(became) = kept {
+        let _ = writeln!(com1, "{}{became}", alpha_page::TYPING_PROGRAM);
+    }
+    com1.end_the_record();
+    let Some(program) = program else {
+        return;
+    };
+    if kept.is_none() {
+        first_file::after_the_checks(flow, com1, program, &mut last);
+    } else {
+        first_file::not_started(flow, program);
+    }
 }
 
 /// Whether the screen shows the pages, and nobody else has it.

@@ -59,6 +59,18 @@ impl SecondMonitor {
     /// prompt, so that none is lost when the connection closes: QEMU prompts once when the connection
     /// opens and once after each command.
     pub(crate) fn send(&self, commands: &[(&str, u64)]) -> Result {
+        self.said(commands).map(|_| ())
+    }
+
+    /// QEMU's pointing devices, a row each, as its own list has them (`info mice`): a star stands before the current one,
+    /// and "(absolute)" behind one that says where on the screen it is (TASKS item 444).
+    pub(crate) fn pointers(&self) -> Result<Vec<String>> {
+        self.said(&[("info mice", 0)])
+            .map(|said| pointers_in(&said))
+    }
+
+    /// [`send`](Self::send), and all that QEMU said on that connection.
+    fn said(&self, commands: &[(&str, u64)]) -> Result<Vec<u8>> {
         let mut socket = system::connect(&self.0)
             .map_err(|e| format!("cannot reach QEMU's second monitor: {e}"))?;
         for &(command, pause) in commands {
@@ -76,7 +88,7 @@ impl SecondMonitor {
         loop {
             let prompts = String::from_utf8_lossy(&answer).matches(PROMPT).count();
             if prompts > commands.len() {
-                return Ok(());
+                return Ok(answer);
             }
             if Instant::now() > deadline {
                 return Err(format!(
@@ -101,6 +113,17 @@ impl SecondMonitor {
     pub(crate) fn quit(&self) -> Result {
         quit_on(&self.0, ANSWERED)
     }
+}
+
+/// The rows of the list of pointing devices in `said`. The monitor echoes the command letter by letter, and moves the
+/// terminal between two of them.
+pub(crate) fn pointers_in(said: &[u8]) -> Vec<String> {
+    crate::serial::clean(said)
+        .lines()
+        .map(str::trim)
+        .filter(|row| row.strip_prefix("* ").unwrap_or(row).starts_with("Mouse #"))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Sends `quit` to the monitor at `path` once it has given its prompt, and then keeps the connection open until the
@@ -169,7 +192,23 @@ mod tests {
     use std::time::{Duration, Instant};
     use std::{env, fs, process, thread};
 
-    use super::{PROMPT, quit_on};
+    use super::{PROMPT, pointers_in, quit_on};
+
+    /// What QEMU 11.2.0 really said to `info mice` on 2026-12-31, byte for byte, but for the letters between the first of
+    /// the command and the last. The echo's own "info mice" is no row.
+    #[test]
+    fn the_pointing_devices_are_read_from_qemus_own_answer() {
+        let said = b"QEMU 11.2.0 monitor - type 'help' for more information\r\n(qemu) i\x1b[K\x1b[Din\x1b[K\
+            \x1b[D\x1b[Dinfo mice\x1b[K\r\n  Mouse #3: QEMU Virtio Tablet (absolute)\r\n* Mouse #2: QEMU PS/2 Mouse\r\n(qemu) ";
+        assert_eq!(
+            pointers_in(said),
+            [
+                "Mouse #3: QEMU Virtio Tablet (absolute)",
+                "* Mouse #2: QEMU PS/2 Mouse"
+            ]
+        );
+        assert!(pointers_in(b"No mouse devices connected\r\n(qemu) ").is_empty());
+    }
 
     /// A socket of its own for each test, as [`super::SecondMonitor::new`] makes one.
     fn socket(name: &str) -> (PathBuf, UnixListener) {

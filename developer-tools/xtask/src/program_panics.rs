@@ -511,15 +511,21 @@ mod tests {
         }
     }
 
-    /// The Loader Service and the program that it starts from a file run in ring 3 like the others, in
-    /// our own boots and in the alpha's.
+    /// The Loader Service and the program that it starts from a file run in ring 3 like the others. In
+    /// our own boots that is one program, and in the alpha's the one that a person types into (TASKS
+    /// item 444). Neither build has the other's.
     #[test]
     fn the_loader_service_and_the_program_on_the_boot_medium_are_read_too() {
         let alpha = crate::alpha::target();
-        for target in [None, Some(Path::new(&alpha))] {
+        let (ours, theirs) = ("file-program", "typing-program");
+        for (target, its, not_its) in [
+            (None, ours, theirs),
+            (Some(Path::new(&alpha)), theirs, ours),
+        ] {
             let packages: Vec<&str> = images(target).iter().map(|(name, _, _)| *name).collect();
-            for name in ["intuence-loader-service", "file-program"] {
-                assert_eq!(packages.iter().filter(|p| **p == name).count(), 1, "{name}");
+            for (name, count) in [("intuence-loader-service", 1), (its, 1), (not_its, 0)] {
+                let found = packages.iter().filter(|p| **p == name).count();
+                assert_eq!(found, count, "{name} in {target:?}");
             }
         }
     }

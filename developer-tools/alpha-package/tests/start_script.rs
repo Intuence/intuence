@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use alpha_package::contents::{self, Parts};
 use alpha_package::launcher::{
-    FAULT_WIDTH, FIRMWARE_LAYOUT, PROCESSOR_NEEDS, Stops, TESTED, Texts,
+    FAULT_WIDTH, FIRMWARE_LAYOUT, PROCESSOR_NEEDS, Program, Stops, TESTED, Texts,
 };
 use alpha_package::manifest::{self, Identity};
 use alpha_package::zip::Entry;
@@ -183,8 +183,41 @@ const NO_PERSON_ROWS: &str = "\
     START-HERE.txt says how.
 ";
 
+/// What the record says of the program that a person types into, behind its last line about the checks (TASKS item 444).
+const PROGRAM: Program = Program {
+    begins: "kernel: typing: ",
+    started: "started",
+    did_not_start: "did not start",
+    by_a_fault: "ended by a fault: ",
+    not_accounted_for: "its memory could not be fully accounted for",
+    not_in_time: "its memory could not be counted in time",
+};
+/// The console's two notices that lines of the record were lost, as the package has them. One has an apostrophe.
+const LOST: [&str; 2] = [
+    "kernel: console: some lines were lost here",
+    "kernel: console: the loader's UART stopped taking bytes",
+];
+/// The three lines about the program in a start in which it ended well, as `printf` takes them. A start with a window has
+/// them behind [`LAST_LINE`], or rows of its own say what they lack.
+macro_rules! ended_well {
+    () => {
+        "kernel: typing: started\\r\\nkernel: typing: ended by itself\\r\\nkernel: typing: all its memory is free again\\r\\n"
+    };
+}
+const ENDED_WELL: &str = ended_well!();
+/// The same lines, for [`writes`].
+const ENDED_WELL_LINES: [&str; 3] = [
+    "kernel: typing: started",
+    "kernel: typing: ended by itself",
+    "kernel: typing: all its memory is free again",
+];
+
 /// What the program in QEMU's place does when it is told to start a machine.
-const FINISHES: &str = "printf 'a: first\\r\\nkernel: verdict: degraded: 8 of 9 proofs passed; failed: speculation controls\\r\\nkernel: RESULT: 8 of 9 checks passed. 1 FAILED, as expected here.\\r\\nkernel: the end\\r\\n' >intuence-log.txt; exec sleep 60";
+const FINISHES: &str = concat!(
+    "printf 'a: first\\r\\nkernel: verdict: degraded: 8 of 9 proofs passed; failed: speculation controls\\r\\nkernel: RESULT: 8 of 9 checks passed. 1 FAILED, as expected here.\\r\\nkernel: the end\\r\\n",
+    ended_well!(),
+    "' >intuence-log.txt; exec sleep 60"
+);
 /// What a start says of that record.
 const ITS_RESULT: &str =
     "\n  8 of 9 checks passed. 1 FAILED, as expected here.\n  FAILED: speculation controls\n";
@@ -819,7 +852,11 @@ fn no_row_of_the_shell_s(ended: &Ended) {
 /// its own when it is asked to end.
 fn machine(tester: &Tester, how: &str) -> String {
     let record = "printf 'a: first\\r\\nkernel: verdict: degraded: 8 of 9 proofs passed; failed: speculation controls\\r\\nkernel: RESULT: 8 of 9 checks passed. 1 FAILED, as expected here.\\r\\n' >intuence-log.txt";
-    let end = "printf 'kernel: the end\\r\\n' >>intuence-log.txt";
+    let end = concat!(
+        "printf 'kernel: the end\\r\\n",
+        ended_well!(),
+        "' >>intuence-log.txt"
+    );
     let number = format!("echo $$ >'{}'", tester.pid().display());
     // A minute, as the others: one that a failed test leaves behind ends by itself.
     let runs = "i=0; while [ $i -lt 600 ]; do i=$((i + 1)); sleep 0.1; done";
@@ -912,12 +949,15 @@ fn parts() -> Parts {
             again: AGAIN.into(),
             report: REPORT.into(),
             again_text: AGAIN_ROWS.map(String::from).to_vec(),
+            program: PROGRAM,
+            lost: &LOST,
             stops: STOPS,
         },
         boot: vec![file("EFI/BOOT/BOOTX64.EFI", b"loader")],
         test_disk: b"disk".into(),
         network: vec![file("initramfs.tar", b"tar")],
         licences: vec![file("LICENSE-MIT", b"mit")],
+        lock: String::new(),
     }
 }
 
@@ -991,8 +1031,13 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
             "  * Never use it for $(real) data.\n",
             &format!("QEMU: 9.0.4. The System was tested with {TESTED}.\n"),
             "Processor: QEMU's software processor,\nwhich is much slower than your computer's own.\n",
+            "\nIt is running without a window, and ends when it has finished or has stopped.\nTo leave before, press Ctrl+C. If nothing happens, press it again.\n",
             &format!("{ITS_RESULT}The full record is in "),
         ]);
+        // Nobody is told where to look for a window that isn't there, nor of keys that nobody can press in it.
+        for words in ["behind other windows", "Press no key", "a blue list"] {
+            assert!(!ended.said.contains(words), "{words}: {}", ended.said);
+        }
         let given = tester.given();
         assert_eq!(value(&given, "-name", ""), "The System");
         assert_eq!(value(&given, "-display", ""), "none");
@@ -1164,11 +1209,10 @@ fn what_was_copied_is_named_and_never_by_its_path() {
 #[test]
 fn a_start_with_a_window_takes_the_one_qemu_has() {
     let mac = "To see it fill your screen, close that window and start it again,\nwith --full-screen after start.sh.\nIt keeps its shape, so a wider screen, such as 16:9, shows black bands\nat the sides.\nPlease do not click its green button: it does not make the page larger,\nand it hides the window's buttons.\n";
-    let gtk =
-        "To make it larger or smaller:\npress Ctrl, Alt and the plus or the minus key together.\n";
+    let gtk = "To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt\nand the plus or the minus key together.\n";
     let back = [
-        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Control, Option and G together.\n",
-        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Ctrl, Alt and G together.\n",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Control, Option and G together, at any time.\n",
+        "Your mouse pointer can leave the window, whatever its title says.\nIf not, press Ctrl, Alt and G together, at any time.\n",
     ];
     for (displays, window, size, keys) in [
         (
@@ -1185,7 +1229,7 @@ fn a_start_with_a_window_takes_the_one_qemu_has() {
         let ended = tester.starts(&[]);
         assert_eq!(ended.status, Some(0), "{}", ended.said);
         ended.said_all(&[
-            "To leave, close that window.",
+            "\nIt is running in its own window. To leave, close that window.\nIf you do not see it, it may be behind other windows or on another desktop.\nPress no key in it until the typing program comes.\nIf a blue list of boot devices comes, press Esc once, and the start goes on.\n",
             "checked itself and finished",
         ]);
         assert_eq!(value(&tester.given(), "-display", ""), window);
@@ -1243,7 +1287,11 @@ virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=0
 -vga
 std
 -device
-virtio-tablet-pci,disable-legacy=on
+qemu-xhci,id=usb
+-device
+usb-tablet,bus=usb.0
+-device
+i8042
 ";
 const SOFTWARE: &str = "-machine\nq35,i8042=off\n-cpu\nmax\n";
 const KVM: &str = "-machine\nq35,i8042=off,accel=kvm,kernel-irqchip=split\n-cpu\nhost\n";
@@ -1315,6 +1363,8 @@ fn each_start_gives_qemu_these_words_and_no_other() {
 const LEAVE: &str = "
 In full screen, a Mac hides the window's buttons.
 To leave, press Command+Tab to come back to this window, and then Control+C.
+Once it fills your screen, press no key until the typing program comes.
+If a blue list of boot devices comes, press Esc once, and the start goes on.
 Press Enter, and it fills your screen. To stop now, press Control+C.
 ";
 const NOT_STARTED: &str = "\nStopped. The System was not started.\n";
@@ -1402,6 +1452,7 @@ fn a_full_screen_waits_for_enter_before_anything_is_touched() {
         // Nothing that is about a window with a title and a frame, and nothing twice.
         for words in [
             "its own window",
+            "behind other windows",
             "close that window",
             "pointer",
             "green button",
@@ -1726,7 +1777,11 @@ fn deaf(tester: &Tester, first: &str) -> String {
 /// there is one.
 #[test]
 fn a_qemu_that_does_not_end_when_asked_is_made_to_quit() {
-    let finished = "printf 'a: first\\r\\nkernel: RESULT: all 84 checks passed.\\r\\nkernel: the end\\r\\n' >intuence-log.txt";
+    let finished = concat!(
+        "printf 'a: first\\r\\nkernel: RESULT: all 84 checks passed.\\r\\nkernel: the end\\r\\n",
+        ended_well!(),
+        "' >intuence-log.txt"
+    );
     in_each_shell_at_once("deaf", |tester| {
         std::thread::scope(|scope| {
             for (name, options, display) in [
@@ -2202,8 +2257,9 @@ fn the_result_is_the_last_pages_own_sentence() {
             } else {
                 format!("{VERDICT}{verdict}\\r\\n{RESULT}{result}")
             };
-            let finishes =
-                format!("printf 'a: first\\r\\n{record}\\r\\n{LAST_LINE}\\r\\n' >intuence-log.txt");
+            let finishes = format!(
+                "printf 'a: first\\r\\n{record}\\r\\n{LAST_LINE}\\r\\n{ENDED_WELL}' >intuence-log.txt"
+            );
             tester.has_qemu(&finishes, "gtk");
             for options in [&[][..], &["--software"], &["--headless"]] {
                 let ended = tester.starts(options);
@@ -2291,7 +2347,8 @@ fn a_late_timer_is_no_excuse_for_what_is_to_be_reported() {
                     record += &format!("{begins}{rest}\\r\\n");
                 }
             }
-            let finishes = format!("printf '{record}{LAST_LINE}\\r\\n' >intuence-log.txt");
+            let finishes =
+                format!("printf '{record}{LAST_LINE}\\r\\n{ENDED_WELL}' >intuence-log.txt");
             tester.has_qemu(&finishes, "gtk");
             for options in [&[][..], &["--headless"]] {
                 let ended = tester.starts(options);
@@ -2374,7 +2431,7 @@ fn the_checks_with_nothing_to_test_are_named_with_their_reasons() {
                 .map(|check| format!("{EMPTY}{check}\\r\\n"))
                 .collect();
             let finishes = format!(
-                "printf 'kernel: 50 came late (1 s)\\r\\n{VERDICT}78 of 84 proofs passed; nothing to test: x{failed}\\r\\n{RESULT}{result}\\r\\n{lines}{LAST_LINE}\\r\\n{EMPTY}a check of a program\\r\\n' >intuence-log.txt"
+                "printf 'kernel: 50 came late (1 s)\\r\\n{VERDICT}78 of 84 proofs passed; nothing to test: x{failed}\\r\\n{RESULT}{result}\\r\\n{lines}{LAST_LINE}\\r\\n{EMPTY}a check of a program\\r\\n{ENDED_WELL}' >intuence-log.txt"
             );
             tester.has_qemu(&finishes, "gtk");
             let mut rows: String = checks
@@ -2450,7 +2507,7 @@ fn the_checks_not_checked_are_named_with_what_to_do() {
                 .map(|check| format!("{UNCHECKED}{}\\r\\n", check.replace('\'', r"'\''")))
                 .collect();
             let finishes = format!(
-                "printf 'kernel: 50 came late (1 s)\\r\\n{VERDICT}degraded: 80 of 84 proofs passed; not checked: x; failed: speculation controls\\r\\n{RESULT}{said} {ends}\\r\\n{PARTS}disk\\r\\n{UNMEASURED}wait timing\\r\\n{lines}{LAST_LINE}\\r\\n' >intuence-log.txt"
+                "printf 'kernel: 50 came late (1 s)\\r\\n{VERDICT}degraded: 80 of 84 proofs passed; not checked: x; failed: speculation controls\\r\\n{RESULT}{said} {ends}\\r\\n{PARTS}disk\\r\\n{UNMEASURED}wait timing\\r\\n{lines}{LAST_LINE}\\r\\n{ENDED_WELL}' >intuence-log.txt"
             );
             tester.has_qemu(&finishes, "gtk");
             for (options, ends, rows) in [
@@ -2825,7 +2882,8 @@ fn what_stands_after_the_checks_last_line_is_none_of_the_result() {
     ];
     in_each_shell("after-last", |tester| {
         for (lines, status, says) in &cases {
-            tester.has_qemu(&writes(lines), "gtk");
+            let lines = [&lines[..], &ENDED_WELL_LINES].concat();
+            tester.has_qemu(&writes(&lines), "gtk");
             for options in [&[][..], &["--headless"]] {
                 let ended = tester.starts(options);
                 assert_eq!(ended.status, Some(*status), "{lines:?}: {}", ended.said);
@@ -2836,8 +2894,347 @@ fn what_stands_after_the_checks_last_line_is_none_of_the_result() {
     });
 }
 
+/// The record of a start whose every check passed, up to the last line about them, and what a start says of that result.
+const ALL_PASSED: ([&str; 2], &str) = (
+    [
+        "kernel: verdict: 84 of 84 proofs passed",
+        "kernel: RESULT: all 84 checks passed.",
+    ],
+    "  all 84 checks passed.\n",
+);
+/// The same where one failed and the result asks for a report.
+const ONE_FAILED: ([&str; 2], &str) = (
+    [
+        "kernel: verdict: degraded: 83 of 84 proofs passed; failed: speculation controls",
+        "kernel: RESULT: 83 of 84 checks passed. 1 FAILED. Please report it.",
+    ],
+    "  83 of 84 checks passed. 1 FAILED. Please report it.\n  FAILED: speculation controls\n",
+);
+/// How such a start ends where nothing more is to be said.
+const FULL_RECORD: &str = "The full record is in intuence-log.txt, in this folder.\n";
+/// The rows on the typing program, and what stands under them, in the HCI Architect's words (TASKS item 444).
+const DID_NOT_START: &str = "  The typing program FAILED: it did not start.\n";
+const AN_ERROR_ENDED_IT: &str = "  The typing program FAILED: an error ended it.\n";
+const NOT_STARTED_YET: &str = "  The typing program had not started yet.\n";
+const STILL_RUNNING: &str = "  The typing program was still running when the window closed.\n";
+const NOT_SHOWN_FREE: &str =
+    "  The system could not show that the typing program's memory was free again.\n";
+const NOT_COUNTED: &str = "  The typing program's memory could not be counted in time.\n";
+const END_IS_MISSING: &str = "  The end of the record is missing some lines.\n";
+const REPORT_IT: &str = "\
+Please keep intuence-log.txt, in this folder, and report it.
+START-HERE.txt says how.
+";
+const START_IT_AGAIN: &str = "\
+If you left at that moment, nothing is wrong.
+Please start it again: each start is a new one.
+If this happens twice, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
+";
+const IF_YOU_CLOSED_IT: &str = "\
+If you closed the window to leave, nothing is wrong. If it closed by itself,
+or the program had stopped answering, please report it.
+START-HERE.txt says how.
+";
+const NOT_YOUR_MEMORY: &str = "That is the simulated computer's memory, and not yours.\n";
+const ONLY_BUSY: &str = "\
+Your computer may only have been busy. Please close other programs and start
+it again: each start is a new one.
+If this happens twice, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
+";
+const ONE_OF_THEM: &str = "One of them may have said that the typing program failed.\n";
+/// Where the record's lines were lost before the checks' last line, in place of [`FULL_RECORD`].
+const SOME_WERE_LOST: &str = "\
+The record is in intuence-log.txt, in this folder.
+Some of its lines were lost, but the result above is still right.
+";
+/// The console's notices, whole, as they stand in a record.
+const NOTICES: [&str; 2] = [
+    "kernel: console: some lines were lost here: the UART fell behind",
+    "kernel: console: the loader's UART stopped taking bytes; serial output there off",
+];
+/// A line in which an error ended the program, and one on each of its memory's three ends.
+const A_FAULT: &str = "kernel: typing: ended by a fault: an error of its own";
+const NOT_ACCOUNTED_FOR: &str = "kernel: typing: its memory could not be fully accounted for";
+const NOT_IN_TIME: &str = "kernel: typing: its memory could not be counted in time";
+/// An error whose kind has whatever a shell or one of its tools takes for more than text. The kernel writes none.
+const A_FAULT_OF_SIGNS: &str =
+    r#"kernel: typing: ended by a fault: %s %d \c \n "&|<>!*?[a] $(echo x) `echo y` 'z'"#;
+
+/// Starts whatever `lines` make of a record, with a window or without one, and fails unless it ends with `status` and
+/// says `end` last of all, right behind its result's heading. So a row too many fails it, as one too few does.
+fn ends_with(tester: &Tester, options: &[&str], lines: &[&str], (status, end): (i32, &str)) {
+    tester.has_qemu(&writes(lines), "gtk");
+    let ended = tester.starts(options);
+    let what = format!("{options:?}, {lines:?}: {}", ended.said);
+    assert_eq!(ended.status, Some(status), "{what}");
+    let all = format!(" finished. Its result:\n{end}");
+    assert!(ended.said.ends_with(&all), "{what}\nnot: {end}");
+}
+
+/// TASKS item 444 (ADR-0021's Amendment 2, P5): each end of the program that a person types into has its row and its
+/// block, in a start with a window, and only what asks for something changes the status. Without a window the start file
+/// has ended the machine at the checks' last line, so nothing behind it is told of.
+#[test]
+fn each_end_of_the_typing_program_has_its_row_and_what_to_do() {
+    let [started, ended, free] = ENDED_WELL_LINES;
+    let report = |rows: &str| (1, format!("{rows}\n{REPORT_IT}"));
+    let nothing = || (0, FULL_RECORD.to_string());
+    let cases: Vec<(Vec<&str>, (i32, String))> = vec![
+        (vec![started, ended, free], nothing()),
+        (vec!["kernel: typing: did not start"], report(DID_NOT_START)),
+        (vec![started, A_FAULT, free], report(AN_ERROR_ENDED_IT)),
+        // A kind that a later system brings is an error too, and is not said.
+        (
+            vec![started, "kernel: typing: ended by a fault: something new"],
+            report(AN_ERROR_ENDED_IT),
+        ),
+        (vec![], (1, format!("{NOT_STARTED_YET}\n{START_IT_AGAIN}"))),
+        (
+            vec![started],
+            (
+                0,
+                format!("{STILL_RUNNING}\n{FULL_RECORD}{IF_YOU_CLOSED_IT}"),
+            ),
+        ),
+        (vec![started, "kernel: typing: taken back"], nothing()),
+        // The keys came before its first instruction, so it never started.
+        (vec!["kernel: typing: taken back"], nothing()),
+        (
+            vec![started, "kernel: typing: gave the screen back"],
+            nothing(),
+        ),
+        (
+            vec![started, ended, NOT_ACCOUNTED_FOR],
+            (1, format!("{NOT_SHOWN_FREE}\n{NOT_YOUR_MEMORY}{REPORT_IT}")),
+        ),
+        (
+            vec![started, ended, NOT_IN_TIME],
+            (1, format!("{NOT_COUNTED}\n{NOT_YOUR_MEMORY}{ONLY_BUSY}")),
+        ),
+        // Two rows, and one block under them.
+        (
+            vec![started, A_FAULT, NOT_ACCOUNTED_FOR],
+            report(&format!("{AN_ERROR_ENDED_IT}{NOT_SHOWN_FREE}")),
+        ),
+        (
+            vec![started, A_FAULT, NOT_IN_TIME],
+            report(&format!("{AN_ERROR_ENDED_IT}{NOT_COUNTED}")),
+        ),
+        // The words elsewhere in a line, or in a line that isn't the program's, say nothing.
+        (
+            vec![
+                "a: kernel: typing: did not start",
+                "kernel: did not start",
+                started,
+                ended,
+                free,
+            ],
+            nothing(),
+        ),
+        // The kernel writes that it started before it writes how it ended, however soon that comes (P5). These two have
+        // the other order, and the start says the same: no row rests on that promise.
+        (vec![A_FAULT, started, free], report(AN_ERROR_ENDED_IT)),
+        (
+            vec![ended, started, NOT_ACCOUNTED_FOR],
+            (1, format!("{NOT_SHOWN_FREE}\n{NOT_YOUR_MEMORY}{REPORT_IT}")),
+        ),
+        // Of an error the start reads the line's beginning alone, since a kind stands behind it. That beginning says
+        // nothing elsewhere in a line either. The words above can't show it: they have to be all that is left.
+        (
+            vec![
+                "a: kernel: typing: ended by a fault: an error of its own",
+                started,
+                ended,
+                free,
+            ],
+            nothing(),
+        ),
+        // No sign in the kind takes away what stands behind that line, or adds to it.
+        (
+            vec![started, A_FAULT_OF_SIGNS, NOT_ACCOUNTED_FOR],
+            report(&format!("{AN_ERROR_ENDED_IT}{NOT_SHOWN_FREE}")),
+        ),
+    ];
+    in_each_shell_at_once("typing", |tester| {
+        let (record, result) = ALL_PASSED;
+        for (behind, (status, rows)) in &cases {
+            let lines = [&record[..], &[LAST_LINE], behind].concat();
+            let end = format!("{result}{rows}");
+            ends_with(tester, &[], &lines, (*status, &end));
+            let end = format!("{result}{FULL_RECORD}");
+            ends_with(tester, &["--headless"], &lines, (0, &end));
+        }
+        // Where a line before the last one says why it isn't started, that is no fault, and the result has it.
+        for why in [
+            "kernel: typing: not started, because its check did not pass",
+            "kernel: typing: not on this screen: 1920x1080",
+        ] {
+            let lines = [&record[..], &[why, LAST_LINE]].concat();
+            let end = format!("{result}{FULL_RECORD}");
+            ends_with(tester, &[], &lines, (0, &end));
+        }
+        // An error's words before the last line are no end of the program, which hadn't been started there.
+        let lines = [&record[..], &[A_FAULT, LAST_LINE], &ENDED_WELL_LINES].concat();
+        let end = format!("{result}{FULL_RECORD}");
+        ends_with(tester, &[], &lines, (0, &end));
+    });
+}
+
+/// TASKS item 444: under a result that asks for a report itself, nobody is told that nothing is wrong, or asked to start
+/// again. A row that asks for a report too brings its block once. A start whose record has no result has no such row.
+#[test]
+fn a_result_that_asks_for_a_report_is_the_one_that_asks() {
+    let [started, ended, _] = ENDED_WELL_LINES;
+    in_each_shell_at_once("asks", |tester| {
+        let (record, result) = ONE_FAILED;
+        for (behind, rows) in [
+            (&[started][..], format!("{STILL_RUNNING}\n{FULL_RECORD}")),
+            (&[][..], format!("{NOT_STARTED_YET}\n{FULL_RECORD}")),
+            (
+                &[started, ended, NOT_IN_TIME][..],
+                format!("{NOT_COUNTED}\n{FULL_RECORD}"),
+            ),
+            (
+                &["kernel: typing: did not start"][..],
+                format!("{DID_NOT_START}\n{REPORT_IT}"),
+            ),
+            (&ENDED_WELL_LINES[..], FULL_RECORD.to_string()),
+        ] {
+            let lines = [&record[..], &[LAST_LINE], behind].concat();
+            ends_with(tester, &[], &lines, (1, &format!("{result}{rows}")));
+        }
+        let no_result = [ALL_PASSED.0[0], LAST_LINE, "kernel: typing: did not start"];
+        let end = format!("  84 of 84 checks passed\n{FULL_RECORD}");
+        ends_with(tester, &[], &no_result, (1, &end));
+    });
+}
+
+/// TASKS item 444: whoever pressed Control+C while the program ran knows that it ran, so no row tells of it. A window
+/// that is gone while it ran is told of ([`each_end_of_the_typing_program_has_its_row_and_what_to_do`]). That the program
+/// never came they may not know, since on a Mac's full screen this is the only way out. So that row stays, and nobody is
+/// asked to start again. The status is the result's own both times.
+#[test]
+fn whoever_stops_the_start_is_not_told_that_the_program_was_running() {
+    in_each_shell_at_once("left", |tester| {
+        let (record, result) = ALL_PASSED;
+        for (behind, rows) in [
+            (&ENDED_WELL_LINES[..1], FULL_RECORD.to_string()),
+            (&[][..], format!("{NOT_STARTED_YET}\n{FULL_RECORD}")),
+        ] {
+            let lines = [&record[..], &[LAST_LINE], behind].concat();
+            tester.has_qemu(&halts_after(&lines, &tester.pid()), "gtk");
+            let ended = stopped(tester, &[], "\x03");
+            assert_eq!(ended.status, Some(0), "{behind:?}: {}", ended.said);
+            let end = format!(" finished. Its result:\n{result}{rows}");
+            assert!(ended.said.ends_with(&end), "{behind:?}: {}", ended.said);
+        }
+    });
+}
+
+/// TASKS item 444: the system's console says where lines of the record were lost, in one of two notices. Before the
+/// checks' last line the result is right all the same. Behind it, one of the missing lines may be the one on a fault, so
+/// the start asks for a report, once, and nothing says that all is well.
+#[test]
+fn lines_that_the_record_lacks_are_told_of() {
+    let [started, ended, free] = ENDED_WELL_LINES;
+    let net = format!("{END_IS_MISSING}\n{ONE_OF_THEM}{REPORT_IT}");
+    let both = |row: &str| format!("{row}{END_IS_MISSING}\n{REPORT_IT}");
+    in_each_shell_at_once("lost", |tester| {
+        let (record, result) = ALL_PASSED;
+        for notice in NOTICES {
+            let before = [&record[..], &[notice, LAST_LINE]].concat();
+            let after = [&record[..], &[LAST_LINE]].concat();
+            let good = format!("{result}{SOME_WERE_LOST}");
+            let run = [&before[..], &ENDED_WELL_LINES].concat();
+            ends_with(tester, &[], &run, (0, &good));
+            ends_with(tester, &["--headless"], &run, (0, &good));
+            // The program's own block has the same two rows in it.
+            let run = [&before[..], &[started]].concat();
+            let end = format!("{result}{STILL_RUNNING}\n{SOME_WERE_LOST}{IF_YOU_CLOSED_IT}");
+            ends_with(tester, &[], &run, (0, &end));
+            // Without a result there is none to call right.
+            let run = [&[record[0], notice, LAST_LINE][..], &ENDED_WELL_LINES].concat();
+            let end = "  84 of 84 checks passed\nThe record is in intuence-log.txt, in this folder.\nSome of its lines were lost.\n";
+            ends_with(tester, &[], &run, (1, end));
+
+            for (behind, rows) in [
+                (&[started, ended, free, notice][..], net.clone()),
+                (&[started, notice, ended, free][..], net.clone()),
+                (&[started, A_FAULT, notice][..], both(AN_ERROR_ENDED_IT)),
+                (
+                    &[started, ended, NOT_IN_TIME, notice][..],
+                    both(NOT_COUNTED),
+                ),
+                (&[started, notice][..], format!("{STILL_RUNNING}{net}")),
+                // Its line can be the one that is missing, so nobody is told that it had not started.
+                (&[notice][..], net.clone()),
+            ] {
+                let run = [&after[..], behind].concat();
+                ends_with(tester, &[], &run, (1, &format!("{result}{rows}")));
+                let end = format!("{result}{FULL_RECORD}");
+                ends_with(tester, &["--headless"], &run, (0, &end));
+            }
+            // In both places: the second form alone.
+            let run = [&before[..], &ENDED_WELL_LINES, &[notice]].concat();
+            ends_with(tester, &[], &run, (1, &format!("{result}{net}")));
+            // A check that failed comes first, and the block stands once. One that was expected to fail asks for nothing.
+            let (record, result) = ONE_FAILED;
+            let run = [&record[..], &[LAST_LINE], &ENDED_WELL_LINES, &[notice]].concat();
+            let end = format!("{result}{}", both(""));
+            ends_with(tester, &[], &run, (1, &end));
+            let run = [
+                "kernel: verdict: degraded: 83 of 84 proofs passed; failed: speculation controls",
+                "kernel: RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.",
+                LAST_LINE,
+                started,
+                ended,
+                free,
+                notice,
+            ];
+            let end = format!(
+                "  83 of 84 checks passed. 1 FAILED, as expected here.\n  FAILED: speculation controls\n{net}"
+            );
+            ends_with(tester, &[], &run, (1, &end));
+
+            // A stop of the system comes first too, with its own words around the row. Without a window it is all that
+            // counts behind the last line, so there the row doesn't come.
+            let stop = "intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:";
+            tester.has_qemu(
+                &writes(&[&after[..], &[started, notice, stop]].concat()),
+                "gtk",
+            );
+            for (options, row) in [(&[][..], END_IS_MISSING), (&["--headless"][..], "")] {
+                let ended = tester.starts(options);
+                let what = format!("{options:?}, {notice}: {}", ended.said);
+                assert_eq!(ended.status, Some(1), "{what}");
+                let rows = format!("\n\n{STOPPED_AFTER}{row}{STOPPED_AFTER_ROWS}");
+                assert!(ended.said.ends_with(&rows), "{what}");
+            }
+
+            // A start that ended before its checks did says what it says today.
+            tester.has_qemu(&writes(&["a: first", notice]), "gtk");
+            let ended = tester.starts(&[]);
+            assert_eq!(ended.status, Some(1), "{notice}: {}", ended.said);
+            for never in ["the result above", "missing some lines", "were lost"] {
+                assert!(!ended.said.contains(never), "{never}: {}", ended.said);
+            }
+        }
+        // A notice that isn't the console's own line is none.
+        let run = [
+            &record[..],
+            &["a: kernel: console: some lines were lost here", LAST_LINE],
+            &ENDED_WELL_LINES,
+            &["a: kernel: console: some lines were lost here"],
+        ]
+        .concat();
+        ends_with(tester, &[], &run, (0, &format!("{result}{FULL_RECORD}")));
+    });
+}
+
 /// Waits until `done`, for a generous time. Gives whether it came.
-fn comes(done: impl Fn() -> bool) -> bool {
+fn comes(mut done: impl FnMut() -> bool) -> bool {
     for _ in 0..300 {
         if done() {
             return true;
@@ -3285,10 +3682,15 @@ fn the_file_starts_from_any_folder() {
     ended.said_all(&["checked itself and finished"]);
 }
 
+/// `lines` as words of a shell, each behind a space and whole, also one that has an apostrophe.
+fn shell_words(lines: &[&str]) -> String {
+    let word = |line: &&str| format!(" '{}'", line.replace('\'', r"'\''"));
+    lines.iter().map(word).collect()
+}
+
 /// What a program in QEMU's place does as a system that writes `lines` and then ends.
 fn writes(lines: &[&str]) -> String {
-    let words: String = lines.iter().map(|line| format!(" '{line}'")).collect();
-    format!("printf '%s\\r\\n'{words} >intuence-log.txt")
+    format!("printf '%s\\r\\n'{} >intuence-log.txt", shell_words(lines))
 }
 
 /// A start that ended with too little memory for the system's checks says so with the record's figures, in place of the
@@ -3687,9 +4089,9 @@ fn a_changed_start_file_is_what_every_ending_without_a_result_speaks_of() {
 /// What a program in QEMU's place does as a kernel that writes `lines` and then halts, as the system does where it
 /// stops early: it goes on running, as QEMU does (TASKS item 338). Its number is in `pid`.
 fn halts_after(lines: &[&str], pid: &Path) -> String {
-    let words: String = lines.iter().map(|line| format!(" '{line}'")).collect();
     format!(
-        "printf '%s\\r\\n'{words} >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+        "printf '%s\\r\\n'{} >intuence-log.txt; echo $$ >'{}'; exec sleep 600",
+        shell_words(lines),
         pid.display()
     )
 }
@@ -4567,6 +4969,527 @@ fn ctrl_c_without_a_window_says_why_if_the_record_does() {
             assert_eq!(ended.status, Some(130), "{}", ended.said);
             assert!(ended.said.ends_with(rows), "{}", ended.said);
             assert!(!tester.machine_runs(), "the machine was left running");
+        }
+    });
+}
+
+/// What somebody types in the tests on typed words: run as a command, it leaves a file beside the package's folder.
+const TYPED: &str = "touch ../typed";
+/// Its two halves, for somebody who types on while the start ends. Each has the word that the history is searched for.
+const HALVES: [&str; 2] = ["touch ../typed", "-on ../typed"];
+/// What a shell says as it waits for a command.
+const PROMPT: &str = "READY> ";
+
+/// A shell that waits for commands, as a person has one, in a terminal of its own. Its settings and its history lie in
+/// the tester's folder, so nobody's own are read or written.
+struct AtPrompt<'a> {
+    terminal: Terminal<'a>,
+}
+
+/// The shells that a person may type into, of those that this computer has. A Mac's own is zsh.
+fn shells_to_type_into() -> Vec<&'static str> {
+    ["/bin/bash", "/bin/zsh", "/bin/dash"]
+        .into_iter()
+        .filter(|shell| Path::new(shell).exists())
+        .collect()
+}
+
+impl<'a> AtPrompt<'a> {
+    fn new(tester: &'a Tester, shell: &str) -> Self {
+        let settings = tester.root.join("settings");
+        let rows = format!(
+            "cd {}\nPS1='{PROMPT}'\nHISTFILE={}\nHISTSIZE=100\nSAVEHIST=100\n",
+            in_quotes(tester.folder().to_str().expect("UTF-8")),
+            in_quotes(tester.root.join("history").to_str().expect("UTF-8")),
+        );
+        // zsh finds its file by its folder, and dash by a variable.
+        for name in [".zshrc", "settings"] {
+            write(&settings.join(name), rows.as_bytes(), 0o644);
+        }
+        let file = settings.join("settings");
+        let mut command = Command::new(shell);
+        if shell.ends_with("/bash") {
+            command.args(["--noprofile", "--rcfile"]).arg(&file);
+        }
+        command.arg("-i");
+        for (name, value) in tester.command(&[]).get_envs() {
+            command.env(name, value.expect("a value"));
+        }
+        command
+            .env("ZDOTDIR", &settings)
+            .env("ENV", &file)
+            .env("TERM", "dumb")
+            .env("BASH_SILENCE_DEPRECATION_WARNING", "1");
+        let mut terminal = Terminal::runs(tester, &command);
+        terminal.options = format!("typed at the prompt of {shell}");
+        let at = Self { terminal };
+        at.waits_for("the first prompt", |said| said.contains(PROMPT));
+        at.is_quiet();
+        at
+    }
+
+    fn waits_for(&self, what: &str, done: impl Fn(&str) -> bool) {
+        let since = Instant::now();
+        let came = comes(|| done(&self.terminal.said()));
+        assert!(came, "{}", self.terminal.in_vain(what, since));
+    }
+
+    /// Waits until the terminal has shown nothing new for a second.
+    fn is_quiet(&self) {
+        let (mut shown, mut since) = (self.terminal.said().len(), Instant::now());
+        while since.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(50));
+            let now = self.terminal.said().len();
+            if now != shown {
+                (shown, since) = (now, Instant::now());
+            }
+        }
+    }
+
+    /// The terminal's settings, as the shell's own `stty` gives them for a program that it starts.
+    fn settings(&mut self, name: &str) -> String {
+        let file = self.terminal.tester.root.join(name);
+        self.terminal.types(&format!("stty -g >../{name}\n"));
+        let read = || fs::read_to_string(&file).unwrap_or_default();
+        self.waits_for("the terminal's settings", |_| read().ends_with('\n'));
+        self.is_quiet();
+        read()
+    }
+
+    /// Ends the shell, which then writes its history: that history.
+    fn ends(mut self) -> String {
+        let history = self.terminal.tester.root.join("history");
+        self.terminal.types("exit\n");
+        self.terminal.ends();
+        fs::read_to_string(history).unwrap_or_default()
+    }
+}
+
+/// How a shell asks the terminal to mark text that is pasted. zsh writes it right behind each prompt.
+const MARK_WHAT_IS_PASTED: &str = "\x1b[?2004h";
+
+/// What somebody typed that stands behind the last prompt in `said`, which nobody has taken. Of what a shell writes there
+/// by itself, the one sequence above is left out, once and right behind the prompt. Whatever else stands there is told.
+fn waits_behind_the_prompt(said: &str) -> &str {
+    let behind = said.rsplit_once(PROMPT).map_or("", |(_, behind)| behind);
+    behind.strip_prefix(MARK_WHAT_IS_PASTED).unwrap_or(behind)
+}
+
+#[test]
+fn only_the_shells_own_sequence_is_left_out_behind_a_prompt() {
+    for (behind, waits) in [
+        ("", ""),
+        ("\x1b[?2004h", ""),
+        ("x", "x"),
+        ("\x1b[?2004hx", "x"),
+        ("\x1b[?2004h ", " "),
+        ("x\x1b[?2004h", "x\x1b[?2004h"),
+        ("\x1b[?2004h\x1b[?2004h", "\x1b[?2004h"),
+        ("\x1b[?2004l", "\x1b[?2004l"),
+    ] {
+        let said = format!("{PROMPT}x\nthe result\n{PROMPT}{behind}");
+        assert_eq!(waits_behind_the_prompt(&said), waits, "{behind:?}");
+    }
+}
+
+/// What is left of what somebody typed, once a start has ended.
+#[derive(Debug)]
+struct Left {
+    /// The typed line ran.
+    ran: bool,
+    /// What stands behind the last prompt.
+    waits: String,
+    history: String,
+    /// The terminal's settings before the start and behind it.
+    settings: [String; 2],
+    said: String,
+}
+
+impl Left {
+    /// Fails unless nothing of what was typed reached the shell, and the terminal is as it was.
+    fn is_nothing(&self, case: &str) {
+        assert!(!self.ran, "{case}: the typed line ran: {}", self.said);
+        assert_eq!(
+            self.waits, "",
+            "{case}: it waits at the prompt: {}",
+            self.said
+        );
+        assert!(
+            !self.history.contains("typed"),
+            "{case}: it stands in the history: {}",
+            self.history
+        );
+        assert_eq!(
+            self.settings[0], self.settings[1],
+            "{case}: the terminal is left changed"
+        );
+    }
+}
+
+/// Starts the package with `options` at the prompt of `shell`, as a person does, lets `types` type while it runs, and
+/// waits until the start has said `last` and the prompt is back.
+fn typed_during(
+    tester: &Tester,
+    shell: &str,
+    options: &str,
+    types: impl Fn(&mut AtPrompt<'_>),
+    last: &str,
+) -> Left {
+    for name in ["checking", "running", "gone", "typed", "before", "behind"] {
+        let _ = fs::remove_file(tester.root.join(name));
+    }
+    let mut at = AtPrompt::new(tester, shell);
+    let before = at.settings("before");
+    let from = at.terminal.said().len();
+    at.terminal
+        .types(&format!("{} start.sh{options}\n", tester.shell));
+    types(&mut at);
+    at.waits_for("the prompt behind the start", |said| {
+        said.get(from..)
+            .and_then(|said| said.rsplit_once(last))
+            .is_some_and(|(_, behind)| behind.contains(PROMPT))
+    });
+    at.is_quiet();
+    let said = at.terminal.said();
+    let waits = waits_behind_the_prompt(&said).to_owned();
+    let ran = tester.root.join("typed").exists();
+    // Whatever waits there is taken away, so that the next line is one of its own.
+    at.terminal.types("\x15");
+    let behind = at.settings("behind");
+    Left {
+        ran,
+        waits,
+        history: at.ends(),
+        settings: [before, behind],
+        said,
+    }
+}
+
+/// Waits for the moment in a start that a program in place of another one marks.
+fn comes_to(at: &AtPrompt<'_>, moment: &str) {
+    let mark = at.terminal.tester.root.join(moment);
+    at.waits_for(moment, |_| mark.exists());
+}
+
+/// A check of the files that takes a second and then ends with `status`, and a machine that finishes after a second. Both
+/// mark their moments.
+fn takes_its_time(tester: &Tester, status: i32) {
+    let mark = |moment: &str| {
+        let file = tester.root.join(moment);
+        format!(": >{}", in_quotes(file.to_str().expect("UTF-8")))
+    };
+    let checks = format!("#!/bin/sh\n{}\nsleep 1\nexit {status}\n", mark("checking"));
+    let runs = format!(
+        "{}; sleep 1; {}; {}",
+        mark("running"),
+        FINISHES.replace("; exec sleep 60", ""),
+        mark("gone")
+    );
+    write(
+        &tester.qemu().with_file_name("shasum"),
+        checks.as_bytes(),
+        0o755,
+    );
+    tester.has_qemu(&runs, "none\ncocoa");
+}
+
+/// What the start says last in the tests on typed words.
+const ITS_LAST: &str = "The full record is in intuence-log.txt, in this folder.\n";
+
+/// TASKS item 444: what somebody types into the terminal during a start is thrown away, whichever moment it is, with
+/// Enter and without, in each shell that somebody may have. The last case is the control: once the start has ended, one
+/// letter that is typed at the prompt is seen where it waits, and the same line runs and stands in the history.
+#[test]
+fn what_is_typed_during_a_start_is_no_command() {
+    let line = &format!("{TYPED}\n");
+    std::thread::scope(|scope| {
+        for shell in shells_to_type_into() {
+            for with in shells() {
+                scope.spawn(move || {
+                    let name = format!("typed{}", shell.replace('/', "-"));
+                    let tester = &Tester::new(&name, with);
+                    takes_its_time(tester, 0);
+                    let left = |when: &str, options, types: &dyn Fn(&mut AtPrompt<'_>)| {
+                        let left = typed_during(tester, shell, options, types, ITS_LAST);
+                        left.is_nothing(&format!("{shell}, {with}{options}, {when}"));
+                    };
+                    left("while the files are checked", "", &|at| {
+                        comes_to(at, "checking");
+                        at.terminal.types(line);
+                    });
+                    for options in ["", " --headless"] {
+                        left("while the machine runs", options, &|at| {
+                            comes_to(at, "running");
+                            at.terminal.types(line);
+                        });
+                    }
+                    left("without Enter", "", &|at| {
+                        comes_to(at, "running");
+                        at.terminal.types(TYPED);
+                    });
+                    for words in [line.as_str(), TYPED] {
+                        left("behind a full screen", " --full-screen", &|at| {
+                            at.waits_for("the question", |said| said.contains(LEAVE));
+                            at.terminal.types("\n");
+                            comes_to(at, "running");
+                            at.terminal.types(words);
+                        });
+                    }
+                    left("as the machine ends", "", &|at| {
+                        comes_to(at, "gone");
+                        at.terminal.types(line);
+                    });
+                    // The second one comes while the start waits for a quiet second. Without that wait it would be over
+                    // by then, and the shell would have it.
+                    left("in two halves", "", &|at| {
+                        comes_to(at, "running");
+                        at.terminal.types(HALVES[0]);
+                        comes_to(at, "gone");
+                        std::thread::sleep(Duration::from_millis(600));
+                        at.terminal.types(&format!("{}\n", HALVES[1]));
+                    });
+
+                    let mut at = AtPrompt::new(tester, shell);
+                    at.terminal.types(&format!("{with} start.sh\n"));
+                    at.waits_for("the prompt behind the start", |said| {
+                        said.rsplit_once(ITS_LAST)
+                            .is_some_and(|(_, behind)| behind.contains(PROMPT))
+                    });
+                    at.is_quiet();
+                    at.terminal.types("x");
+                    at.is_quiet();
+                    let said = at.terminal.said();
+                    assert_eq!(waits_behind_the_prompt(&said), "x", "{shell}: {said}");
+                    // Taken away again, so that the line is one of its own.
+                    at.terminal.types("\x15");
+                    at.terminal.types(line);
+                    at.waits_for("the typed line's file", |_| {
+                        tester.root.join("typed").exists()
+                    });
+                    at.is_quiet();
+                    let history = at.ends();
+                    // dash keeps none.
+                    if !shell.ends_with("/dash") {
+                        assert!(history.contains(TYPED), "{shell}: {history}");
+                    }
+                });
+            }
+        }
+    });
+}
+
+/// The same for a start without a result: one that ends before its machine runs, with its file of who runs from the folder
+/// written and before that, one whose window closes too early, and one that is stopped.
+///
+/// And one whose window is closed behind a stop of the system, before its checks' last line and after it, or behind a
+/// refusal of the loader, and one whose QEMU ends with an error. There the second half of the line comes while the start
+/// waits for a quiet second. Without that wait the start would be over by then: what its end throws away once more is
+/// only what has come before.
+#[test]
+fn what_is_typed_in_a_start_that_ends_early_is_no_command() {
+    const REFUSED: &str = "\nThe System was not started.\n";
+    const PANIC: &str = "intuence-kernel: panic: panicked at framekernel/src/x.rs:10:5:";
+    std::thread::scope(|scope| {
+        for shell in shells_to_type_into() {
+            scope.spawn(move || {
+                let name = format!("typed-early{}", shell.replace('/', "-"));
+                let tester = &Tester::new(&name, "/bin/sh");
+                let line = &format!("{TYPED}\n");
+                let while_checking: &dyn Fn(&mut AtPrompt<'_>) = &|at| {
+                    comes_to(at, "checking");
+                    at.terminal.types(line);
+                };
+
+                takes_its_time(tester, 1);
+                typed_during(tester, shell, "", while_checking, REFUSED)
+                    .is_nothing(&format!("{shell}, a damaged file"));
+
+                takes_its_time(tester, 0);
+                tester.has_qemu(FINISHES, "none");
+                typed_during(tester, shell, "", while_checking, REFUSED)
+                    .is_nothing(&format!("{shell}, no window"));
+
+                let running = tester.root.join("running");
+                let running = in_quotes(running.to_str().expect("UTF-8"));
+                for words in [line.as_str(), TYPED] {
+                    let runs =
+                        format!("printf 'a: first\\r\\n' >intuence-log.txt; : >{running}; sleep 1");
+                    tester.has_qemu(&runs, "none\ncocoa");
+                    let while_running: &dyn Fn(&mut AtPrompt<'_>) = &|at| {
+                        comes_to(at, "running");
+                        at.terminal.types(words);
+                    };
+                    typed_during(tester, shell, "", while_running, CLOSED)
+                        .is_nothing(&format!("{shell}, {words:?}, closed too early"));
+
+                    // The key comes a second after the machine, so that the start file waits for it by then.
+                    tester.has_qemu(&format!(": >{running}; exec sleep 60"), "none\ncocoa");
+                    let stops: &dyn Fn(&mut AtPrompt<'_>) = &|at| {
+                        comes_to(at, "running");
+                        std::thread::sleep(Duration::from_secs(1));
+                        at.terminal.types("\x03");
+                        at.terminal.types(words);
+                    };
+                    typed_during(tester, shell, "", stops, "\nStopped.\n")
+                        .is_nothing(&format!("{shell}, {words:?}, stopped"));
+                }
+
+                let gone = tester.root.join("gone");
+                let gone = in_quotes(gone.to_str().expect("UTF-8"));
+                for (what, lines, then, says) in [
+                    (
+                        "behind a stop",
+                        &["a: first", PANIC][..],
+                        "",
+                        "had finished: it stopped on an error\n",
+                    ),
+                    (
+                        "behind a stop after the checks",
+                        &["a: first", LAST_LINE, PANIC],
+                        "",
+                        STOPPED_AFTER_ROWS,
+                    ),
+                    (
+                        "behind the loader's refusal",
+                        &["intuence-boot: a reason", CLOSES[0], CLOSES[1]],
+                        "",
+                        "had started: its loader could not go\n",
+                    ),
+                    (
+                        "behind QEMU's error",
+                        &[],
+                        "; echo 'no such thing' >&2; exit 1",
+                        "\nQEMU stopped with an error. It said:\nno such thing\n",
+                    ),
+                ] {
+                    let record = writes(lines);
+                    let runs = format!("{record}; : >{running}; sleep 1; : >{gone}{then}");
+                    tester.has_qemu(&runs, "none\ncocoa");
+                    let in_halves: &dyn Fn(&mut AtPrompt<'_>) = &|at| {
+                        comes_to(at, "running");
+                        at.terminal.types(HALVES[0]);
+                        comes_to(at, "gone");
+                        std::thread::sleep(Duration::from_millis(600));
+                        at.terminal.types(&format!("{}\n", HALVES[1]));
+                    };
+                    typed_during(tester, shell, "", in_halves, says)
+                        .is_nothing(&format!("{shell}, {what}"));
+                }
+            });
+        }
+    });
+}
+
+/// Throwing it away never holds a start up: not for a key that is held down, nor for Ctrl+Z, nor behind the shell, nor
+/// where the input is no terminal and never ends.
+#[test]
+fn throwing_away_what_is_typed_holds_no_start_up() {
+    std::thread::scope(|scope| {
+        for shell in shells_to_type_into() {
+            scope.spawn(move || {
+                let name = format!("typed-held{}", shell.replace('/', "-"));
+                let tester = &Tester::new(&name, "/bin/sh");
+                takes_its_time(tester, 0);
+                // Until the result is there, or half a minute has gone.
+                let holds: &dyn Fn(&mut AtPrompt<'_>) = &|at| {
+                    comes_to(at, "running");
+                    for _ in 0..600 {
+                        if at.terminal.said().contains(ITS_LAST) {
+                            break;
+                        }
+                        at.terminal.types("x");
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    assert!(
+                        at.terminal.said().contains(ITS_LAST),
+                        "{shell}: a held key holds the start up"
+                    );
+                };
+                let left = typed_during(tester, shell, "", holds, ITS_LAST);
+                assert_eq!(left.settings[0], left.settings[1], "{shell}, a held key");
+
+                let suspends: &dyn Fn(&mut AtPrompt<'_>) = &|at| {
+                    comes_to(at, "gone");
+                    std::thread::sleep(Duration::from_millis(400));
+                    at.terminal.types("\x1a");
+                };
+                typed_during(tester, shell, "", suspends, ITS_LAST)
+                    .is_nothing(&format!("{shell}, Ctrl+Z"));
+
+                // The shell shows its prompt at once, and once more for the empty line behind the start's end.
+                let mut at = AtPrompt::new(tester, shell);
+                at.terminal.types("/bin/sh start.sh --headless &\n");
+                at.waits_for("the result of a start behind the shell", |said| {
+                    said.contains(ITS_LAST)
+                });
+                at.terminal.types("\n");
+                at.is_quiet();
+                at.ends();
+            });
+        }
+        scope.spawn(|| {
+            let tester = &Tester::new("typed-pipe", "/bin/sh");
+            takes_its_time(tester, 0);
+            // Nobody writes into it, and nobody closes it.
+            let mut start = tester
+                .command(&["--headless"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("a shell");
+            let input = start.stdin.take();
+            let ended = comes(|| start.try_wait().is_ok_and(|status| status.is_some()));
+            let _ = start.kill();
+            drop(input);
+            assert!(ended, "an input that is no terminal holds the start up");
+        });
+    });
+}
+
+/// Only what is typed after the full screen's question answers it: an Enter from before doesn't fill the screen, and a
+/// line from before doesn't stop the start. Behind it Ctrl+C stops the start at once, as before.
+#[test]
+fn the_full_screens_question_is_answered_only_after_it() {
+    in_each_shell_at_once("typed-question", |tester| {
+        takes_its_time(tester, 0);
+        for early in ["\n", "no\n"] {
+            for name in ["checking", "running", "given"] {
+                let _ = fs::remove_file(tester.root.join(name));
+            }
+            let mut terminal = Terminal::runs(tester, &tester.command(&["--full-screen"]))
+                .with(&["--full-screen"]);
+            wait_for("the check of the files", || {
+                tester.root.join("checking").exists()
+            });
+            terminal.types(early);
+            let mut terminal = terminal.asks();
+            std::thread::sleep(Duration::from_secs(1));
+            let said = terminal.said();
+            assert!(said.ends_with(LEAVE), "{early:?}: {said}");
+            assert_eq!(tester.given(), [""; 0], "{early:?}: QEMU was started");
+            terminal.types("\n");
+            let ended = terminal.ends();
+            assert_eq!(ended.status, Some(0), "{early:?}: {}", ended.said);
+        }
+        // As soon as the question stands there, and more than once, since the moment is short.
+        for _ in 0..5 {
+            let _ = fs::remove_file(tester.root.join("given"));
+            let mut terminal = Terminal::runs(tester, &tester.command(&["--full-screen"]))
+                .with(&["--full-screen"]);
+            let since = Instant::now();
+            while !terminal.said().ends_with(LEAVE) {
+                assert!(
+                    since.elapsed() < Duration::from_secs(30),
+                    "{}",
+                    terminal.in_vain("the question did not happen", since)
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            terminal.types("\x03");
+            let ended = terminal.ends();
+            assert_eq!(ended.status, Some(130), "{}", ended.said);
+            assert!(ended.said.ends_with(NOT_STARTED), "{}", ended.said);
+            assert_eq!(tester.given(), [""; 0], "QEMU was started");
         }
     });
 }

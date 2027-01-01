@@ -14,7 +14,7 @@
 
 use framekernel::alpha_page::Became;
 
-use super::{LOG, LOG_BEFORE, package};
+use super::{LOG, LOG_BEFORE, before_the_question, package};
 
 /// A made-up record, and what a start must make of it.
 #[derive(Clone, Debug)]
@@ -669,8 +669,8 @@ pub(super) fn changes() -> Vec<(String, String)> {
     ]
 }
 
-/// What is wrong with what a start said, `words`, for `record`. In a window the last question comes behind its rows: an
-/// empty row, and `cmd.exe`'s own words in whatever language, which end no row.
+/// What is wrong with what a start said, `words`, for `record`. In a window the last question comes behind its rows
+/// ([`before_the_question`]).
 pub(super) fn wrong(record: &TypingRecord, words: &str) -> Option<String> {
     if let Some(said) = record.never.iter().find(|text| words.contains(**text)) {
         return Some(format!("it said {said:?}"));
@@ -680,11 +680,9 @@ pub(super) fn wrong(record: &TypingRecord, words: &str) -> Option<String> {
     }
     let says: String = record.says.iter().map(|row| format!("{row}\n")).collect();
     let end = if record.window {
-        // A `pause` without a person gets the end of its input, and may or may not end its row. Behind the split the rows
-        // still have their own last line end if an empty row stands before the question.
-        match words.trim_end_matches('\n').rsplit_once('\n') {
-            Some((rows, question)) if !question.is_empty() && rows.ends_with('\n') => rows,
-            _ => return Some(format!("no last question behind an empty row: {words:?}")),
+        match before_the_question(words) {
+            Some(rows) => rows,
+            None => return Some(format!("no last question behind an empty row: {words:?}")),
         }
     } else {
         words

@@ -133,7 +133,8 @@ fn a_row_too_many_and_one_that_is_missing_are_both_seen() {
             words.push('\n');
         }
         if one.window {
-            words += "\nPress any key to continue . . . ";
+            // As `cmd.exe` wrote it on GitHub's Windows on 2027-01-01.
+            words += " \nPress any key to continue . . . \n";
         }
         words
     };
@@ -143,13 +144,22 @@ fn a_row_too_many_and_one_that_is_missing_are_both_seen() {
         }
         let good = said(record);
         assert_eq!(wrong(record, &good), None, "{}", record.number);
-        // Whether the question's own row is ended is nobody's matter. Without a window an empty row more is one too many.
-        assert_eq!(
-            wrong(record, &format!("{good}\n")).is_none(),
-            record.window,
-            "{}",
-            record.number
-        );
+        // Whether the question's own row is ended is nobody's matter, nor whether the row before it has its space. Without a
+        // window an empty row more is one too many.
+        if record.window {
+            for other in [
+                good.trim_end_matches('\n').to_owned(),
+                good.replace("\n \nPress", "\n\nPress"),
+            ] {
+                assert_eq!(wrong(record, &other), None, "{}", record.number);
+            }
+        } else {
+            assert!(
+                wrong(record, &format!("{good}\n")).is_some(),
+                "{}",
+                record.number
+            );
+        }
         // Each row of it, missing.
         for row in 0..record.says.len() {
             let mut less = record.clone();
@@ -168,11 +178,19 @@ fn a_row_too_many_and_one_that_is_missing_are_both_seen() {
             );
         }
     }
-    // Without the empty row or the question, and with a question where there is no window.
+    // Without the empty row or the question, with a word in that row, and with a question where there is no window.
     let (first, headless) = (one("1"), one("2, --headless"));
     let good = said(&first);
-    assert!(wrong(&first, &good.replace("\n\nPress", "\nPress")).is_some());
-    assert!(wrong(&first, good.split("\nPress").next().unwrap()).is_some());
+    for (from, to) in [
+        ("\n \nPress", "\nPress"),
+        ("\n \nPress", "\nx \nPress"),
+        ("\n \nPress", "\n  \nPress"),
+        ("Press any key to continue . . . \n", ""),
+    ] {
+        let other = good.replace(from, to);
+        assert_ne!(other, good);
+        assert!(wrong(&first, &other).is_some(), "{other:?}");
+    }
     assert!(wrong(&headless, &format!("{}\nPress any key", said(&headless))).is_some());
     // One where the table fixes only what may not be said.
     let open = one("38a");

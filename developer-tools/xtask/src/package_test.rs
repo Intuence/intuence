@@ -3224,19 +3224,22 @@ impl Tester<'_> {
         })
     }
 
-    /// For a control branch alone, never merged: starts on Windows in which keys come before the system runs. First one
-    /// Esc alone in each start, each time at another moment ([`ESC_AT`]), until one brings the firmware's menu, which has
-    /// to stand. Pressed again and again, one Esc opens it and a later one closes it, as on a Mac and as in this branch's
-    /// first run. Then Control, Alt and Delete at our loader's first line. What a tester has then is printed, and what
-    /// isn't as on a Mac is told together.
+    /// For a control branch alone, never merged: starts on Windows in which keys come before the system runs. The first one
+    /// has no key and says when our loader comes. Then one Esc alone in each start, each time another while before that
+    /// ([`ESC_BEFORE`]), until one brings the firmware's menu, which has to stand. Pressed again and again, one Esc opens
+    /// it and a later one closes it, as on a Mac and as in this branch's first run. Then Control, Alt and Delete at our
+    /// loader's first line. What a tester has then is printed, and what isn't as on a Mac is told together.
     #[cfg(windows)]
     fn keys_before_the_system(&self) -> Result {
         let mut other = Vec::new();
         let mut menu = false;
-        for at in ESC_AT {
-            let what = format!("one Esc alone, {at} ms after QEMU began");
-            match self.early(&what, &format!("esc-{at}"), |start, line| {
-                Self::one_esc(start, line, at)
+        let loader = self.early("without a key", "no-key", Self::no_key)?;
+        for before in ESC_BEFORE {
+            let what = format!(
+                "one Esc alone, {before} ms before our loader came in the start without a key"
+            );
+            match self.early(&what, &format!("esc-{before}"), |start, line| {
+                Self::one_esc(start, line, loader.saturating_sub(before))
             }) {
                 Ok(true) => menu = true,
                 Ok(false) => continue,
@@ -3246,12 +3249,12 @@ impl Tester<'_> {
         }
         if !menu && other.is_empty() {
             other.push(format!(
-                "one Esc alone brought the firmware's menu at none of {ESC_AT:?} ms"
+                "no menu from one Esc alone, at any of {ESC_BEFORE:?} ms before our loader"
             ));
         }
         let what = "Control, Alt and Delete at our loader's first line";
         let ended = self.early(what, "reset", |start, line| {
-            Ok((Self::reset(start, line)?, true))
+            Ok((Self::reset(start, line)?, ()))
         });
         if let Err(e) = ended {
             other.push(format!("{what}: {e}"));
@@ -3269,22 +3272,22 @@ impl Tester<'_> {
     /// One start with keys before the system runs, by `steps`, which say how the start file ended and one thing more. What
     /// a tester has then is printed.
     #[cfg(windows)]
-    fn early(
+    fn early<T>(
         &self,
         what: &str,
         pipe: &str,
-        steps: impl FnOnce(&mut Start, control_line::ControlLine<File>) -> Result<(ExitStatus, bool)>,
-    ) -> Result<bool> {
+        steps: impl FnOnce(&mut Start, control_line::ControlLine<File>) -> Result<(ExitStatus, T)>,
+    ) -> Result<T> {
         println!("xtask: package-test: starting the package: {what}");
         let pipe = format!("intuence-{pipe}-{}", std::process::id());
-        let mut told = false;
+        let mut told = None;
         self.with_start_file(&piped(&pipe), || {
             let mut start = self.begin(&[], true, None)?;
             let line = control_line::open(&pipe, OPENS);
             let (status, more) = line
                 .and_then(|line| steps(&mut start, line))
                 .map_err(|e| start.failed(e))?;
-            told = more;
+            told = Some(more);
             println!("xtask: package-test: {what}: the start file ended with {status}, and its last rows are:");
             let words = start.words();
             let rows: Vec<&str> = words.lines().collect();
@@ -3293,7 +3296,26 @@ impl Tester<'_> {
             }
             start.left_nothing("its window was closed")
         })?;
-        Ok(told)
+        told.ok_or_else(|| "the start told nothing".into())
+    }
+
+    /// No key at all: how many milliseconds after QEMU began our loader writes its first line.
+    #[cfg(windows)]
+    fn no_key(
+        start: &mut Start,
+        line: control_line::ControlLine<File>,
+    ) -> Result<(ExitStatus, u64)> {
+        let began = Instant::now();
+        while !start.log().contains(LOADER_BEGINS) {
+            if began.elapsed() > PATIENCE * 12 {
+                return Err("our loader wrote no line".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let came = u64::try_from(began.elapsed().as_millis()).map_err(|e| e.to_string())?;
+        println!("xtask: package-test: without a key our loader's first line came after {came} ms");
+        line.quit(ANSWERED)?;
+        Ok((start.ends_soon("QEMU ended on \"quit\"")?, came))
     }
 
     /// One Esc, `at` milliseconds after QEMU began, and no other key. If it brings the firmware's menu, that has to stand
@@ -4657,21 +4679,26 @@ fn typed_picture() -> PathBuf {
     target_dir().join("package").join("typed.ppm")
 }
 
+/// What a start in a window said before its last question on Windows, with the last row's own line end. Between the two
+/// stands one empty row, in which `cmd.exe` writes a space: `start.cmd` has `echo( & pause`. The question is in whatever
+/// language. A `pause` without a person gets the end of its input, and may or may not end its row. `None` if `words` end
+/// in another way.
+fn before_the_question(words: &str) -> Option<&str> {
+    let (rows, question) = words.trim_end_matches('\n').rsplit_once('\n')?;
+    let rows = rows.strip_suffix(' ').unwrap_or(rows);
+    (!question.trim().is_empty() && rows.ends_with('\n')).then_some(rows)
+}
+
 /// Whether `words`, all that a start in a window said, end with the row on its full record. What a start says of the typing
 /// program, of lines that are missing, or of how somebody left stands behind that row or takes its place. On Windows
-/// (`asks`) an empty row and the last question stand behind it, the question in whatever language. `cmd.exe` writes that
-/// row with one space in it: `start.cmd` has `echo( & pause`.
+/// (`asks`) the last question stands behind it ([`before_the_question`]).
 fn ends_with_the_full_record(words: &str, asks: bool) -> bool {
     let rows = if asks {
-        words
-            .trim_end_matches('\n')
-            .rsplit_once('\n')
-            .and_then(|(rows, _question)| rows.rsplit_once('\n'))
-            .and_then(|(rows, empty)| matches!(empty, "" | " ").then_some(rows))
+        before_the_question(words)
     } else {
-        words.strip_suffix('\n')
+        Some(words)
     };
-    let last = format!("\nThe full record is in {LOG}, in this folder.");
+    let last = format!("\nThe full record is in {LOG}, in this folder.\n");
     rows.is_some_and(|rows| rows.ends_with(&last))
 }
 
@@ -4722,10 +4749,10 @@ impl Monitor for SecondMonitor {
     }
 }
 
-/// When the one Esc of a start comes, in milliseconds after QEMU began, one moment for each start. Without a key our
-/// loader's first line came after about 2,000 there. For a control branch alone.
+/// How long before our loader's first line the one Esc of a start comes, in milliseconds, one while for each start. On a
+/// Mac the firmware listens for about 300 ms, right before it starts our loader. For a control branch alone.
 #[cfg(windows)]
-const ESC_AT: [u64; 7] = [1750, 1500, 1250, 1000, 2000, 750, 500];
+const ESC_BEFORE: [u64; 9] = [200, 300, 400, 100, 500, 600, 700, 800, 900];
 
 /// What our loader writes first.
 #[cfg(windows)]

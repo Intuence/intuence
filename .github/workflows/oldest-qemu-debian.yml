@@ -1,0 +1,152 @@
+# The package on Debian 13's own QEMU, 10.0.13 or a newer 10.0: the second step of QA's test B3, after Ubuntu 26.04's in
+# oldest-qemu.yml (TASKS items 258 and 425).
+#
+# ON A CONTROL BRANCH ALONE, never merged. A push to that branch starts it, for the same package as Ubuntu's run, so that
+# the two can be laid side by side. That package has no typing program yet and no keyboard's controller.
+#
+# WHAT IT SHOWS, if it passes: the package with the SHA-256 that the person gave starts on Debian 13's QEMU and firmware,
+# in QEMU's own window and without one, and comes to page 1, the picture and the last page, with a result that asks for
+# nothing. A start beside a record that can't be renamed is refused, in the start file's own words (TASKS item 454).
+# Debian's system programs run the start file. The summary names Debian's full version of the QEMU that ran. It is done on
+# QEMU's software processor, and again through KVM if the machine lends its own processor. A run without KVM says "not
+# run" for that half, and nothing more. What makes a run a pass is the judgment of Ubuntu's step, in the same file.
+#
+# THREE PARTS MORE, as in Ubuntu's step and by the same three scripts. Each judges by itself, and none hides another:
+#   - keys: a key that comes before our system runs (.github/ci/early-keys.py). Each start has a limit here for the time
+#     that its key may cost, from what Ubuntu's run showed. A longer one is a finding;
+#   - entries: what the entries of the firmware's own menu do, and whether one reaches anything outside QEMU
+#     (.github/ci/menu-entries.py). Its control sends to this machine's own 127.0.0.1, and to no other address. This
+#     firmware is another one than Ubuntu's. If it answers Esc with another page, the part says NOT RUN;
+#   - window: the keys that belong to QEMU's own window, pressed while the checks run (.github/ci/window-keys.py).
+#   They have the machine's own processor if it lends one, as most testers' computers do, and otherwise QEMU's.
+#
+# THE KEYBOARD'S CHECK, in every start that QA's tool and the three parts make without a key: the log has the numbers, as
+# Ubuntu's has, since the records go away with the machine. oldest-qemu.yml's head says which make the step red.
+#
+# WHAT IT DOESN'T SHOW:
+#   - A computer with Debian 13. Debian's programs and libraries are in a folder of their own on GitHub's Ubuntu 26.04,
+#     whose kernel runs them.
+#   - `cargo xtask package-test` on this QEMU. It needs a compiler and git, which Debian's folder doesn't have. QA's
+#     tool starts the same file, and reads its pages.
+#   - Any other QEMU, among them 9.0, the oldest that the start file takes. A pass here doesn't cover a failure on
+#     Ubuntu's, or the other way round.
+#   - A row for Debian on the tester's page. START-HERE.txt names Ubuntu alone, and this job doesn't change that.
+#   - What oldest-qemu.yml's head names besides: macOS and Windows, a real computer (§74, rule 30), what a person sees,
+#     and what Linux can't measure. D7 is "not run" here too.
+#
+# WHAT IT ASKS OF DEBIAN'S SERVER, by the Founder session's conditions of 2026-12-23:
+#   - deb.debian.org alone, for the packages of Debian 13's list `trixie`, by apt and under apt's own name. That server has
+#     no robots file, which was taken as enough for this one address. It is no rule for others.
+#   - One request at a time. The first answer that isn't the file ends the job, and nothing more is asked: apt has one way
+#     out, one-at-a-time.py, which closes then. Nobody starts the job again before the project has decided it. A 404 ends
+#     it too, though it may mean only that the server lacks a file that apt asks for by habit, which is no refusal.
+#   - Debian's signature is checked, always. The keys come from Ubuntu's own package debian-archive-keyring, never from
+#     the server. If that package has no key of Debian 13, the job ends before it asks the server for anything.
+#   - No option lets apt take what isn't signed. The job looks for such an option in the settings that Debian was installed
+#     with, and tries that apt refuses Debian's lists with other keys, and a changed copy of them.
+#
+# IF IT FAILS, the log names the step and the tests, and leaves out what the kernel and the tool said. That is on
+# purpose, since the log is public. The cause is looked for by the project, not in this log. "Not run" is no pass.
+#
+# NO MERGE WAITS FOR IT. It runs for the one file whose commit and SHA-256 stand below. It publishes nothing and keeps
+# nothing: no release, no artifact, no cache. It has no secret and only reads the repository. Beside Debian's server it
+# fetches from Ubuntu's archive through GitHub's own list of mirrors, and the pinned Rust toolchain, as other jobs here
+# do. The log has the name, the version, the size and the SHA-256 of each of Debian's packages.
+name: The package on Debian 13's QEMU
+
+on:
+  push:
+    branches: [ci-control/t425-oldest-qemu-debian-1]
+
+permissions:
+  contents: read
+
+# The same group as Ubuntu's step, so that the two never run at once.
+concurrency:
+  group: oldest-qemu
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by a tee.
+    shell: bash
+
+env:
+  # As in package.yml: QEMU's software processor on a shared runner is slow.
+  INTUENCE_BOOT_TEST_TIMEOUT: 600
+  # The package that is tested, as in Ubuntu's run: its commit, and the SHA-256 of the one that the development Mac built.
+  COMMIT: 7cc6f439285790c4c504b0801d0e004101f36823
+  PACKAGE_SHA256: e8e08a3b757a514f040cd9f47ae669bad2fc841ce03a9f374d0d6c689abe44bd
+
+jobs:
+  debian:
+    name: Debian 13's QEMU and firmware, in a folder of its own
+    # A fresh machine, without Ubuntu's QEMU and firmware, which the start file could take unseen. One of GitHub's standard
+    # machines, which cost a public repository nothing, and never a larger one.
+    runs-on: ubuntu-26.04
+    # GitHub's own limit for a job. The steps' limits below say more, and each part ends by its own.
+    timeout-minutes: 360
+    steps:
+      # First, so that nothing is checked out by a name that could move.
+      - name: The commit and the package's SHA-256 are given in full
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the commit is not 40 digits of 0-9 and a-f"; exit 1; }
+          [[ $PACKAGE_SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the SHA-256 is not 64 digits of 0-9 and a-f"; exit 1; }
+      # Two checkouts, since the package's name and folder hold its commit: a package that is built from a later commit
+      # is another file. `tested` makes the package. `tools` has this job's scripts and QA's tool, which may be newer
+      # than the package.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          path: tested
+          persist-credentials: false
+      - name: Install the Rust toolchain that the package's commit pins
+        working-directory: tested
+        run: bash .github/ci/install-rust.sh
+      - name: Install the Rust toolchain that the tool's commit pins
+        working-directory: tools
+        run: bash .github/ci/install-rust.sh
+      # Before anything is asked of Debian's server: a package with other bytes ends the job here.
+      - name: Build the package, and compare it with the tested one
+        run: bash tools/.github/ci/oldest-qemu-debian.sh package
+      - name: Install Debian 13 into a folder of its own, one request at a time and with its signature checked
+        id: install
+        timeout-minutes: 60
+        run: bash tools/.github/ci/oldest-qemu-debian.sh install
+      # From here on each part runs whatever came of the others, as long as Debian's folder is there. A red one stays red.
+      - name: Read the package's pages with QA's tool, on Debian's QEMU and its software processor
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 45
+        run: bash tools/.github/ci/oldest-qemu-debian.sh read software
+      - name: See whether this machine lends its own processor
+        id: kvm
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bash tools/.github/ci/oldest-qemu-debian.sh kvm
+      - name: Read the package's pages with QA's tool, on Debian's QEMU through KVM
+        if: ${{ !cancelled() && steps.kvm.outputs.lent == 'yes' }}
+        timeout-minutes: 45
+        run: bash tools/.github/ci/oldest-qemu-debian.sh read kvm
+      - name: Keys that come before our system runs, and what each costs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 60
+        run: bash tools/.github/ci/oldest-qemu-debian.sh keys ${{ steps.kvm.outputs.lent == 'yes' && 'kvm' || 'software' }}
+      - name: The firmware's menu, and whether an entry of it reaches anything outside QEMU
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 60
+        run: bash tools/.github/ci/oldest-qemu-debian.sh entries ${{ steps.kvm.outputs.lent == 'yes' && 'kvm' || 'software' }}
+      - name: The keys of QEMU's own window, while the checks run
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 30
+        run: bash tools/.github/ci/oldest-qemu-debian.sh window ${{ steps.kvm.outputs.lent == 'yes' && 'kvm' || 'software' }}
+      - name: The job left the package's checkout as committed
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: tested
+        run: bash .github/ci/checkout-unchanged.sh
+      - name: The job left the tool's checkout as committed
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        working-directory: tools
+        run: bash .github/ci/checkout-unchanged.sh

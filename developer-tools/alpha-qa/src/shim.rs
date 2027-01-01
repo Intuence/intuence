@@ -22,6 +22,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::empty::Keyboard;
 use crate::{Error, Result, error};
 
 /// The stand-in's name.
@@ -47,7 +48,8 @@ pub enum Change {
     Screen(u32, u32),
     /// Gives the NVMe drive this file.
     Disk(PathBuf),
-    /// Takes the keyboard's controller away, `i8042=off` (K19).
+    /// Takes the keyboard's controller away (K19): the device that it is since TASKS item 444, or by
+    /// `i8042=off` where the machine makes it itself.
     NoKeyboard,
     /// Answers `--version` with this version.
     Version(String),
@@ -295,18 +297,28 @@ pub fn rewrite(args: &[String], socket: &Path, change: &Change) -> Result<Vec<St
         Change::NoKeyboard => {
             let missing = || Error("stand-in: no -machine".into());
             let at = value_of(&out, "-machine").ok_or_else(missing)?;
-            let machine = out.get(at).ok_or_else(missing)?;
+            let machine = out.get(at).ok_or_else(missing)?.clone();
             // Without a keyboard to take away, a start would show nothing that an ordinary one does
             // not. Alpha 1's start file has none.
-            out[at] = match option(machine, "i8042=").as_deref() {
-                None => format!("{machine},i8042=off"),
-                Some("on") => with_option(machine, "i8042=", "off"),
-                Some(other) => {
-                    return error(format!(
-                        "stand-in: the machine has i8042={other} already: no keyboard to take away"
-                    ));
+            if Keyboard::of(&out) != Keyboard::There {
+                return error(format!(
+                    "stand-in: {}: no keyboard to take away",
+                    Keyboard::of(&out).words()
+                ));
+            }
+            match option(&machine, "i8042=").as_deref() {
+                None => out[at] = format!("{machine},i8042=off"),
+                // The machine makes none itself, so there is one device that is it (TASKS item 444).
+                Some("off") => {
+                    let device = out.windows(2).position(|two| {
+                        two[0] == "-device" && two[1].split(',').next() == Some("i8042")
+                    });
+                    let device =
+                        device.ok_or_else(|| Error("stand-in: no -device i8042".into()))?;
+                    out.drain(device..device + 2);
                 }
-            };
+                Some(_) => out[at] = with_option(&machine, "i8042=", "off"),
+            }
         }
     }
     Ok(out)
@@ -577,6 +589,54 @@ mod tests {
         let refused = made("-machine q35,i8042=off").unwrap_err();
         assert!(refused.0.contains("no keyboard to take away"), "{refused}");
         assert!(made("-M q35").unwrap_err().0.contains("no -machine"));
+    }
+
+    /// TASKS item 444: the package's machine makes no controller itself and has it as a device of
+    /// its own, behind a USB tablet. That device goes, and nothing else changes.
+    #[test]
+    fn takes_the_keyboards_own_device_away_and_nothing_else() {
+        const TABLET: &str = "-device qemu-xhci,id=usb -device usb-tablet,bus=usb.0";
+        let made = |machine: &str, devices: &str| {
+            let given = QEMU
+                .replace("-machine q35", machine)
+                .replace("-display ", &format!("{devices} -display "));
+            let out = rewrite(&line(&given), Path::new("/t/m.sock"), &Change::NoKeyboard);
+            (given, out.map(|out| out.join(" ")))
+        };
+        for machine in [
+            "-machine q35,i8042=off",
+            "-machine q35,i8042=off,accel=kvm,kernel-irqchip=split",
+        ] {
+            for device in ["-device i8042", "-device i8042,id=keys"] {
+                let (given, out) = made(machine, &format!("{TABLET} {device}"));
+                let without = given.replace(&format!(" {device}"), "").replace(
+                    "-monitor none",
+                    "-monitor unix:/t/m.sock,server=on,wait=off",
+                );
+                assert_eq!(out.unwrap(), without);
+            }
+        }
+        // None to take away, and none that is clearly it: both ways at once, and two devices.
+        for (machine, device, why) in [
+            (
+                "-machine q35,i8042=off",
+                "",
+                "a machine without the keyboard's",
+            ),
+            ("-machine q35", "-device i8042", "don't say whether"),
+            (
+                "-machine q35,i8042=off",
+                "-device i8042 -device i8042",
+                "don't say whether",
+            ),
+        ] {
+            let (given, out) = made(machine, format!("{TABLET} {device}").trim_end());
+            let refused = out.unwrap_err().0;
+            assert!(
+                refused.contains(why) && refused.ends_with(": no keyboard to take away"),
+                "{given}: {refused}"
+            );
+        }
     }
 
     #[test]

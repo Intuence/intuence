@@ -1514,21 +1514,11 @@ fn prove_topology(
         }
     }
     let n_cache = crate::cache::decode_all(&cache_subs, &mut caches);
-    let caches_ok = caches[..n_cache]
-        .iter()
-        .all(|c| c.size > 0 && c.line_size > 0);
-    let _ = write!(com1, "intuence-kernel: cache: {n_cache} caches");
-    for c in &caches[..n_cache] {
-        let _ = write!(
-            com1,
-            "; L{} {:?} {} KiB (shared by {})",
-            c.level,
-            c.kind,
-            c.size >> 10,
-            c.shared_by
-        );
-    }
-    let _ = writeln!(com1, "; consistent {caches_ok}");
+    let _ = writeln!(
+        com1,
+        "intuence-kernel: cache: {}",
+        crate::cache::Listed(&caches[..n_cache])
+    );
 
     // Each online processor: the APIC ID the MADT gave its CPU index, and what it recorded.
     let records: alloc::vec::Vec<(u32, Option<CpuTopology>)> = online

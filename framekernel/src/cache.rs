@@ -8,6 +8,12 @@
 //! 25:14 (plus one) the logical processors sharing it; EBX bits 11:0 the line size minus
 //! one, 21:12 the partitions minus one, 31:22 the ways minus one; ECX plus one the number
 //! of sets. Size = ways × partitions × line size × sets.
+//!
+//! **On an AMD processor this leaf gives no list,** since AMD reserves it. Which processors share a cache
+//! comes from AMD's own leaf there, by [`crate::topology`], and the scheduler goes by that. The sizes by
+//! that leaf aren't read yet (TASKS item 123).
+
+use core::fmt;
 
 /// What a cache holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,9 +80,82 @@ pub fn decode_all(subleaves: &[[u32; 4]], out: &mut [Cache]) -> usize {
     n
 }
 
+/// The caches that the leaf gave, as the record has them behind `intuence-kernel: cache: `.
+///
+/// It names what was decoded and calls none of it consistent, since nothing is compared (TASKS item 316, E-11). An
+/// empty list isn't a processor without caches: the leaf may be another maker's, or its first entry one that [`decode`]
+/// takes for the list's end.
+#[derive(Debug)]
+pub struct Listed<'a>(pub &'a [Cache]);
+
+impl fmt::Display for Listed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.is_empty() {
+            return f.write_str("CPUID leaf 04H gives no list of caches on this processor");
+        }
+        write!(f, "{} caches", self.0.len())?;
+        for cache in self.0 {
+            write!(
+                f,
+                "; L{} {:?} {} KiB (shared by {})",
+                cache.level,
+                cache.kind,
+                cache.size >> 10,
+                cache.shared_by
+            )?;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the record says of these sub-leaves, decoded as the kernel does it.
+    fn line(subleaves: &[[u32; 4]]) -> std::string::String {
+        let mut out = [Cache {
+            level: 0,
+            kind: CacheType::Data,
+            size: 0,
+            line_size: 0,
+            ways: 0,
+            shared_by: 0,
+        }; 8];
+        let n = decode_all(subleaves, &mut out);
+        std::format!("{}", Listed(&out[..n]))
+    }
+
+    /// The whole line, so that no word of a check stands behind the list: there is none (TASKS item 316, E-11).
+    #[test]
+    fn the_record_names_each_cache_and_calls_none_consistent() {
+        let subs = [
+            sub(1, 1, 2, 64, 1, 12, 64),
+            sub(2, 1, 2, 64, 1, 8, 64),
+            sub(3, 2, 2, 64, 1, 16, 2048),
+            sub(3, 3, 16, 64, 1, 16, 32768),
+            [0, 0, 0, 0],
+        ];
+        assert_eq!(
+            line(&subs),
+            "4 caches; L1 Data 48 KiB (shared by 2); L1 Instruction 32 KiB (shared by 2); \
+             L2 Unified 2048 KiB (shared by 2); L3 Unified 32768 KiB (shared by 16)"
+        );
+    }
+
+    /// An AMD processor's zeros, a leaf that isn't there, and a first entry of each type that nobody has defined: the
+    /// record says that the leaf gives no list, and not that there are no caches.
+    #[test]
+    fn a_leaf_without_a_list_is_told_as_that() {
+        const NONE: &str = "CPUID leaf 04H gives no list of caches on this processor";
+        assert_eq!(line(&[]), NONE);
+        assert_eq!(line(&[[0; 4]]), NONE);
+        for undefined in 4..=31 {
+            // All else in it is a good cache's, and a good one follows.
+            let first = sub(undefined, 1, 2, 64, 1, 12, 64);
+            assert_eq!(line(&[first, sub(1, 1, 2, 64, 1, 12, 64)]), NONE);
+        }
+    }
 
     /// A leaf-04h sub-leaf from the fields (the inverse of `decode`).
     fn sub(

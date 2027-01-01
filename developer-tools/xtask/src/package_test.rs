@@ -2019,6 +2019,10 @@ impl<'a> Tester<'a> {
 
 impl Tester<'_> {
     fn run(&self) -> Result {
+        #[cfg(windows)]
+        if std::env::var_os("KEYS_BEFORE_THE_SYSTEM").is_some() {
+            return self.keys_before_the_system();
+        }
         let first = self.finishes(&[])?;
         if self.settings.accel == Accel::Kvm && first.accel != Accel::Kvm {
             return Err("KVM was asked for, and the start file took the software processor".into());
@@ -3218,6 +3222,123 @@ impl Tester<'_> {
                 .and_then(|line| self.typed_into(&mut start, &mut Pipe(Some(line))))
                 .map_err(|e| start.failed(e))
         })
+    }
+
+    /// For a control branch alone, never merged: two starts on Windows in which keys come before the system runs. In the
+    /// first, Esc is pressed until the firmware writes its menu into the record or our loader its first line. In the
+    /// second, Control, Alt and Delete come at our loader's first line. What a tester has then is printed. Both are made,
+    /// and what isn't as on a Mac is told together.
+    #[cfg(windows)]
+    fn keys_before_the_system(&self) -> Result {
+        let mut other = Vec::new();
+        for (what, pipe, steps) in [
+            (
+                "Esc while the firmware starts",
+                "esc",
+                Self::esc as EarlyKeys,
+            ),
+            (
+                "Control, Alt and Delete at our loader's first line",
+                "reset",
+                Self::reset,
+            ),
+        ] {
+            println!("xtask: package-test: starting the package: {what}");
+            let pipe = format!("intuence-{pipe}-{}", std::process::id());
+            let ended = self.with_start_file(&piped(&pipe), || {
+                let mut start = self.begin(&[], true, None)?;
+                let line = control_line::open(&pipe, OPENS);
+                let status = line
+                    .and_then(|line| steps(&mut start, line))
+                    .map_err(|e| start.failed(e))?;
+                println!("xtask: package-test: {what}: the start file ended with {status}, and its last rows are:");
+                let words = start.words();
+                let rows: Vec<&str> = words.lines().collect();
+                for row in &rows[rows.len().saturating_sub(12)..] {
+                    println!("    {row}");
+                }
+                start.left_nothing("its window was closed")
+            });
+            if let Err(e) = ended {
+                println!("xtask: package-test: {what}: NOT AS ON A MAC: {e}");
+                other.push(format!("{what}: {e}"));
+            }
+        }
+        if other.is_empty() {
+            println!("xtask: package-test: keys before the system: both starts as on a Mac");
+            return Ok(());
+        }
+        Err(other.join("; "))
+    }
+
+    /// Esc until the firmware's menu stands. Then Esc once more, which closes it, and our system starts as always.
+    #[cfg(windows)]
+    fn esc(start: &mut Start, mut line: control_line::ControlLine<File>) -> Result<ExitStatus> {
+        const MENU: &str = "Please select boot device";
+        let began = Instant::now();
+        let mut pressed = 0;
+        while !start.log().contains(MENU) {
+            if start.log().contains(LOADER_BEGINS) {
+                return Err(format!(
+                    "our loader came after {} ms and {pressed} times Esc, with no menu before it",
+                    began.elapsed().as_millis()
+                ));
+            }
+            if began.elapsed() > PATIENCE * 12 {
+                return Err(format!(
+                    "neither a menu nor our loader after {pressed} times Esc"
+                ));
+            }
+            line.keys(&[("esc", 0)], ANSWERED)?;
+            pressed += 1;
+            // Long enough for the menu's first words to reach the record, since one Esc more would close it.
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until && !start.log().contains(MENU) {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        println!(
+            "xtask: package-test: the firmware's menu stands after {} ms and {pressed} times Esc",
+            began.elapsed().as_millis()
+        );
+        thread::sleep(Duration::from_secs(5));
+        if start.log().contains(LOADER_BEGINS) {
+            return Err("the menu didn't stay: our loader came without a key".into());
+        }
+        line.keys(&[("esc", 0)], ANSWERED)?;
+        start.says(typed_start::STARTED)?;
+        line.quit(ANSWERED)?;
+        let status = start.ends_soon("QEMU ended on \"quit\"")?;
+        ended_as_its_result(status, &start.log())?;
+        Ok(status)
+    }
+
+    /// Control, Alt and Delete as soon as our loader has written its first line. QEMU ends then, and there is no result.
+    #[cfg(windows)]
+    fn reset(start: &mut Start, mut line: control_line::ControlLine<File>) -> Result<ExitStatus> {
+        let began = Instant::now();
+        while !start.log().contains(LOADER_BEGINS) {
+            if began.elapsed() > PATIENCE * 12 {
+                return Err("our loader wrote no line".into());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let came = began.elapsed().as_millis();
+        // QEMU can be gone before it answers.
+        let answer = line.keys(&[("ctrl-alt-delete", 0)], ANSWERED);
+        println!(
+            "xtask: package-test: our loader's first line after {came} ms, the three keys {} ms after it: {answer:?}",
+            began.elapsed().as_millis() - came
+        );
+        let status = start.ends_soon("the three keys were pressed")?;
+        if status.code() != Some(1) {
+            return Err(format!("it ended with {status}, and not with 1"));
+        }
+        let wanted = "There is no result, because the window closed before it came.";
+        if !start.words().contains(wanted) {
+            return Err(format!("it didn't say {wanted:?}"));
+        }
+        Ok(status)
     }
 
     /// The steps of [`Tester::types_into_the_program`], in a start that has just begun.
@@ -4566,6 +4687,14 @@ impl Monitor for SecondMonitor {
         self.quit()
     }
 }
+
+/// The steps of a start in which keys come before the system runs. For a control branch alone.
+#[cfg(windows)]
+type EarlyKeys = fn(&mut Start, control_line::ControlLine<File>) -> Result<ExitStatus>;
+
+/// What our loader writes first.
+#[cfg(windows)]
+const LOADER_BEGINS: &str = " UEFI loader (build ";
 
 /// The pipe's end on Windows. It is gone once QEMU was told to end.
 #[cfg(windows)]

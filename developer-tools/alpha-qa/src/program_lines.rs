@@ -32,7 +32,7 @@ const NOT_STARTED: [&str; 2] = [
     "not started, because a check that it rests on did not pass",
 ];
 /// The same, with the screen's size behind it, such as "1920x1080".
-const NOT_ON_THIS_SCREEN: &str = "not on this screen: ";
+pub const NOT_ON_THIS_SCREEN: &str = "not on this screen: ";
 
 /// How long a start of this tool's own waits for the line on the program's memory. The kernel's own waits can take
 /// about 150 s together, by its constants, and less than two seconds in a kernel that is right.

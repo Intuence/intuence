@@ -175,9 +175,11 @@ optimised, page 1's last marks come less than a reading apart before the picture
 marks page 1 shows are held against the record only as far as they were seen.
 
 Run it from the repository's root. It reads `docs/design/ALPHA_SCREENS.md` there when it runs,
-or the file `--screens` gives. Nothing compiles the document in: the merge rule (TASKS item 229)
-keeps documents out of programs, since a change to a document alone runs only `check`. This
-crate's tests read the document too, and `check` runs them.
+or the file `--screens` gives. **A package from another commit than this tool's needs
+`--screens` with its own commit's document.** Otherwise page 1 is held against another version's
+words, and D1 fails though nothing is wrong. Nothing compiles the document in: the merge rule
+(TASKS item 229) keeps documents out of programs, since a change to a document alone runs only
+`check`. This crate's tests read the document too, and `check` runs them.
 
 `alpha-qa help` gives every option, and `alpha-qa list` every group, its tests and the plants.
 A real run belongs inside `cargo xtask exclusive`, with each step given a time limit.
@@ -418,7 +420,7 @@ either.
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise. A check that couldn't be measured then is named, and is no failure of the row. One row more: where the timer came late and nothing else is wrong, the terminal says that the computer was probably busy or slow, and nowhere else (TASKS item 425). The words for "late" are the kernel's own constant, and a test holds the two together |
 | `fullscreen` | A start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `typing` | J9 and J10, on a package whose start goes on into the typing program. First a start in which nobody types. If the program's line isn't in its record, no key goes out in this run, and every row is not run. Then one start for each way out that the package has itself (Esc, and the window closed), and one with a second Esc right after the first. J10 makes a second start where the first one left an open find |
-| `faults` | D9's two built files, page 1's last mark, E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
+| `faults` | D9's two built files and K12's, page 1's last mark, E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 
 A test that looks for a sentence in a start's terminal finds it also where the start file breaks it
@@ -496,6 +498,8 @@ is for QA alone, and is never published.
 | `last-mark-fails`, `last-mark-open` | D4 | the check with page 1's last mark fails, or can't be measured |
 | `small-screen` | D9 | the kernel gets 640 by 360 pixels of the screen, too few for the pages |
 | `page-screen` | D9 | its control: 640 by 400, just enough for the pages |
+| `loader-screen` | K12 | the loader tells the kernel of 640 by 400 pixels, and the kernel is the tested one |
+| `unchanged` | K12 | nothing: its control, which must give the tested package's own loader |
 
 **D9's two built files** (owner item 627). QEMU's picture stays at 1280 by 800, and outside the part
 stands what the firmware left there. The tool reads the part alone, as large as the kernel's own line
@@ -503,6 +507,35 @@ in the record says ([`src/part.rs`](src/part.rs)). `small-screen` must show no p
 the record's last lines, each row whole. `page-screen` must show both pages at the font's own size.
 Both rows are "not run" unless the record also names a loan of that size to another program. They say
 what they don't show: the loader and the firmware with a really small screen.
+
+**K12's built file** (owner item 663) has 640 by 400 too, but there the loader cuts the screen. So the
+kernel and the typing program in it have to be the tested ones, byte for byte. The tool takes three
+packages for it: `--package` is the one with the plant `loader-screen`, `--tested` the tested one, and
+`--unchanged` one from a copy that was made the same way with the plant `unchanged`. It holds them
+against each other file by file ([`src/same_files.rs`](src/same_files.rs)):
+
+- the planted one differs from the tested one in the loader and in `MANIFEST.txt` alone, and there in
+  the lines on the commit and on the loader;
+- the unchanged one differs in the commit's line alone, so the way of building brings nothing of its
+  own.
+
+Otherwise nothing is started, and both rows of K12 are "not run". **What the comparison can't show** is
+that the two loaders differ in two values alone, since a compiler may place other code anew for them.
+The planted lines show that for the source.
+
+It makes two starts. The first is read as every other start is. In the second the tool types the lines
+"1" to "9" into the typing program, with a look at the page after each
+([`src/typed_field.rs`](src/typed_field.rs)):
+
+- **It counts the lines that stand in the field before the words on more above come.** It knows no
+  letter of that page. But a typed line changes nothing above the first one, and those words have
+  their own row over the field. At least three lines have to stand.
+- **Whether the page's words are right and whole only a kept picture says,** one that somebody has read
+  once. There are three: before any key, the last page without the words on more above, and the first
+  one with them. Two AI sessions read them on 2027-01-01, each alone, and no person has. If the page or
+  its font changes, nothing is kept until somebody has read the new ones. Then the row is for a person,
+  and it names the three files.
+- **A program that refuses this size fails the row.** A start that came no further is "not run".
 
 **Page 1's last mark** is no dot in the two copies for D4, so they show that the page stands for its
 second after any mark (TASKS item 426). The row is "not run" if the check that they change isn't the

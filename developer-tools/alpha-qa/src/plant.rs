@@ -60,6 +60,13 @@ const EARLY: &str = "framekernel/frame/src/early.rs";
 /// Where the kernel copies what the loader handed it. The console and the loan to a program both take the
 /// screen from that copy. A change in the console alone left the loan as large as before (TASKS item 425).
 const HANDED: &str = "        let info = unsafe { self.boot_info.read() };\n";
+const LOADER: &str = "boot/uefi/src/framebuffer.rs";
+/// Where the loader takes the screen's size for the kernel. A change here leaves the kernel's own file as it is, byte
+/// for byte, and the program's (owner item 663).
+const SIZE: &str = concat!(
+    "        width: info.horizontal_resolution,\n",
+    "        height: info.vertical_resolution,\n"
+);
 
 /// Every plant.
 pub const PLANTS: &[Plant] = &[
@@ -267,6 +274,27 @@ pub const PLANTS: &[Plant] = &[
                 "        (info.framebuffer.width, info.framebuffer.height) = (640, 400);\n"
             ),
         }],
+    },
+    // These lines are those of `t425-k12-loader-small-screen.v1.patch`, whose SHA-256 the report names.
+    Plant {
+        name: "loader-screen",
+        test: "K12",
+        what: "the loader tells the kernel of 640 by 400 pixels of the screen, and the kernel is the tested one",
+        edits: &[Edit {
+            file: LOADER,
+            anchor: SIZE,
+            with: concat!(
+                "        // PLANT, never pushed: a screen of 640 by 400, the top left part of the real one.\n",
+                "        width: info.horizontal_resolution.min(640),\n",
+                "        height: info.vertical_resolution.min(400),\n"
+            ),
+        }],
+    },
+    Plant {
+        name: "unchanged",
+        test: "K12",
+        what: "nothing: its control, which must give the tested package's own loader",
+        edits: &[],
     },
 ];
 
@@ -663,7 +691,8 @@ mod tests {
             );
             for edit in plant.edits {
                 assert!(
-                    edit.with.starts_with(edit.anchor) || plant.name == "kvm",
+                    edit.with.starts_with(edit.anchor)
+                        || ["kvm", "loader-screen"].contains(&plant.name),
                     "{}",
                     plant.name
                 );
@@ -719,6 +748,34 @@ mod tests {
         assert_eq!(lines, all_placed());
     }
 
+    /// Row K12's two copies, from this checkout's own loader: one differs in the two values and a comment alone, and the
+    /// other in nothing.
+    #[test]
+    fn the_loader_s_two_values_are_all_that_row_k12_s_copy_changes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let text = std::fs::read_to_string(root.join(LOADER)).unwrap();
+        let plant = find("loader-screen").unwrap();
+        let [edit] = plant.edits else {
+            panic!("more than one edit");
+        };
+        let planted = apply(plant, edit, &text).unwrap();
+        let new: Vec<&str> = planted.lines().filter(|l| !text.contains(l)).collect();
+        assert_eq!(
+            new,
+            [
+                "        // PLANT, never pushed: a screen of 640 by 400, the top left part of the real one.",
+                "        width: info.horizontal_resolution.min(640),",
+                "        height: info.vertical_resolution.min(400),",
+            ]
+        );
+        let back = planted
+            .replace(&format!("{}\n", new[0]), "")
+            .replace(".min(640)", "")
+            .replace(".min(400)", "");
+        assert_eq!(back, text);
+        assert!(find("unchanged").unwrap().edits.is_empty());
+    }
+
     /// What `check` says where every plant has its place.
     fn all_placed() -> Vec<String> {
         PLANTS
@@ -763,6 +820,9 @@ mod tests {
         let early = root.join(EARLY);
         std::fs::create_dir_all(early.parent().unwrap()).unwrap();
         std::fs::write(early, format!("fn read_boot_info() {{\n{HANDED}}}\n")).unwrap();
+        let loader = root.join(LOADER);
+        std::fs::create_dir_all(loader.parent().unwrap()).unwrap();
+        std::fs::write(loader, format!("fn describe() {{\n{SIZE}}}\n")).unwrap();
         std::fs::write(below.join("names.rs"), names).unwrap();
         let said = check(&root).map_err(|e| e.0.lines().map(str::to_owned).collect());
         std::fs::remove_dir_all(&root).unwrap();

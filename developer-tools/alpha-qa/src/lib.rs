@@ -44,6 +44,7 @@ pub mod program_lines;
 pub mod record;
 pub mod report;
 pub mod screens;
+pub mod typed_field;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod events;
@@ -63,6 +64,8 @@ pub mod memory;
 pub mod monitor;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod renamed;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub mod same_files;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod shim;
 #[cfg(any(target_os = "macos", target_os = "linux"))]

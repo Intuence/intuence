@@ -11,7 +11,7 @@ use crate::keys::Sent;
 use crate::leftover;
 use crate::letters::{Letters, Screen};
 use crate::memory::{self, Place};
-use crate::options::{Group, Options, Run, USAGE};
+use crate::options::{Group, Options, Run, SCREEN, USAGE};
 use crate::part;
 use crate::plant::{self, PLANTS};
 use crate::ppm;
@@ -20,12 +20,14 @@ use crate::program_lines;
 use crate::record::{self, Record};
 use crate::renamed::{self, BEFORE, Case, Finished, Point, RECORD, Refusal, Stands};
 use crate::report::{Outcome, Report};
+use crate::same_files;
 use crate::screens::{self, Last, Screens};
 use crate::shim::{self, Change};
 use crate::start::{self, Answer, Ending, Hold, HoldFrom, Plan, Seen, Unpacked};
 use crate::start_file::Unsure;
 use crate::status::{self, End, Shown, Statuses};
 use crate::system::{self, Reach};
+use crate::typed_field;
 use crate::typed_search::{Look, Word};
 use crate::typed_start::{self, Gave, KEPT, LINES, Made, One, Page, Stop, Typed, WayOut, Words};
 use crate::window;
@@ -174,7 +176,7 @@ fn list(out: &mut dyn Write) -> Result<()> {
                 "J9's second Esc, and J10 after the two ways out that the package has itself"
             }
             Group::Faults => {
-                "D9's two built files, page 1's last mark, E6, E7, E11, and the last page's other cases, on a package built with a plant"
+                "D9's two built files and K12's, page 1's last mark, E6, E7, E11, and the last page's other cases, on a package built with a plant"
             }
             Group::Compare => "A4: two files built from one commit",
         };
@@ -1877,7 +1879,8 @@ fn typing_group(cx: &mut Context<'_>) -> Result<()> {
             "not typed, since the package has a part of them: words {there:?} of the list"
         ))?;
     }
-    let (nobody, seen) = start_and_type(cx, &at, Typed::quiet(LINES), "typing-nobody")?;
+    let quiet = typed_plan(Some(Typed::quiet(LINES)));
+    let (nobody, seen) = start_and_type(cx, &at, quiet, "typing-nobody")?;
     words.after(seen.record_bytes().to_vec());
     if let Some(stop) = &nobody.stop {
         let why = format!("a start in which nobody types came no further: {stop}");
@@ -1949,7 +1952,7 @@ fn word_start(
     } else {
         words.of_the_list()?
     };
-    let (gave, seen) = start_and_type(cx, &at, typed(&word)?, label)?;
+    let (gave, seen) = start_and_type(cx, &at, typed_plan(Some(typed(&word)?)), label)?;
     words.after(seen.record_bytes().to_vec());
     let page = match gave.page_with_the_word() {
         None => None,
@@ -1984,15 +1987,15 @@ fn typed_plan(typed: Option<Typed>) -> Plan {
     }
 }
 
-/// Starts the package in `at` and types there. The key log and each page that stood are kept beside the
+/// Starts the package in `at` and types there what `plan` says. The key log and each page that stood are kept beside the
 /// package's folder. **Both show what was typed,** so nothing of them goes into the results.
 fn start_and_type(
     cx: &mut Context<'_>,
     at: &Unpacked,
-    typed: Typed,
+    plan: Plan,
     label: &str,
 ) -> Result<(Gave, Seen)> {
-    let mut seen = cx.start(at, &typed_plan(Some(typed)), label)?;
+    let mut seen = cx.start(at, &plan, label)?;
     let gave = seen
         .typed
         .take()
@@ -2060,6 +2063,13 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         )?;
         return Ok(());
     }
+    if has(SCREEN) && !k12_file(cx, &at)? {
+        return cx.add(
+            K12,
+            Outcome::NotRun,
+            "its file isn't shown to be the tested one but for the loader, so nothing was started",
+        );
+    }
     // A screen with no pages: its start ends by itself once the record is finished.
     let mut plan = if has("small-screen") {
         Plan::headless()
@@ -2067,7 +2077,7 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         Plan::off_screen()
     };
     plan.limit = Duration::from_secs(180);
-    plan.part = has("small-screen") || has("page-screen");
+    plan.part = has("small-screen") || has("page-screen") || has(SCREEN);
     let seen = cx.start(&at, &plan, &label)?;
     cx.keep(&seen, &format!("faults-{label}"))?;
     if has("small-screen") {
@@ -2127,6 +2137,10 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         );
         let (outcome, words) = d9_built((640, 400), seen.screen_size, &seen.record, shown);
         return cx.add("D9, a built file, 640 by 400, the control", outcome, words);
+    }
+    if has(SCREEN) {
+        let (outcome, words) = k12_start(cx)?;
+        return cx.add(K12, outcome, words);
     }
     for (name, mark) in [("last-mark-fails", 'X'), ("last-mark-open", '?')] {
         if has(name) {
@@ -2217,6 +2231,118 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
         )
     };
     cx.check(&format!("{test}, {label}"), passed, words)
+}
+
+/// The row on the typing program's page at 640 by 400 (owner item 663).
+const K12: &str = "K12, a built file, 640 by 400";
+/// The SHA-256 of the patch whose lines the plant `loader-screen` has.
+const K12_PATCH: &str = "6c46cb0b21d9a6b5339b864978e44f8d5151c665d912839d95ddd8d17492fc9e";
+
+/// Row K12's file: whether the package in `at` is the tested one in all but the loader. Without that no start of it
+/// says anything of the tested file, so the row is "not run", and this gives `false`.
+fn k12_file(cx: &mut Context<'_>, at: &Unpacked) -> Result<bool> {
+    let (tested, unchanged) = cx
+        .run
+        .beside
+        .clone()
+        .ok_or_else(|| Error(format!("{SCREEN} needs --tested and --unchanged")))?;
+    let mut others = Vec::new();
+    for (zip, name) in [(&tested, "tested"), (&unchanged, "unchanged")] {
+        let there = start::unpack(zip, &cx.folder(name)?)?;
+        others.push((same_files::files(&there.folder)?, system::sha256(zip)?));
+    }
+    let judged = same_files::judge(&others[0].0, &same_files::files(&at.folder)?, &others[1].0);
+    let (outcome, words) = k12_compared(judged, &others[0].1, &others[1].1);
+    cx.add("K12, its file", outcome, words)?;
+    Ok(outcome == Outcome::Passed)
+}
+
+/// What the row on K12's file says of the comparison, with the SHA-256 of the two packages beside the built one.
+fn k12_compared(
+    judged: std::result::Result<String, String>,
+    tested: &str,
+    unchanged: &str,
+) -> (Outcome, String) {
+    let packages = format!(
+        "The tested package's SHA-256 is {tested}, and that of the copy with nothing planted {unchanged}"
+    );
+    match judged {
+        Ok(words) => (
+            Outcome::Passed,
+            format!(
+                "{words}. {packages}. The plant {SCREEN} has the lines of the patch with the SHA-256 {K12_PATCH}"
+            ),
+        ),
+        Err(why) => (Outcome::NotRun, format!("{why}. {packages}")),
+    }
+}
+
+/// Row K12 on its file: a start of its own, in which numbered lines are typed until the page says that there is more
+/// above ([`typed_field`]).
+fn k12_start(cx: &mut Context<'_>) -> Result<(Outcome, String)> {
+    let label = "k12-typed";
+    let at = cx.unpacked(label)?;
+    let typed = Typed::numbered(LINES, typed_field::MOST)?;
+    let plan = Plan {
+        part: true,
+        ..typed_plan(Some(typed))
+    };
+    let (gave, seen) = start_and_type(cx, &at, plan, label)?;
+    if let Some(no_page) = k12_without_a_page(seen.screen_size, &seen.record, gave.stop.as_ref()) {
+        return Ok(no_page);
+    }
+    let pages = gave.pages.len().min(typed_field::MOST + 1);
+    let lines = match typed_field::lines(&gave.pages[..pages]) {
+        Ok(lines) => lines,
+        Err(why) => return Ok((Outcome::Failed, why)),
+    };
+    let files = typed_field::to_read(lines).map(|page| page_file(&at, label, page + 1));
+    let names = files
+        .each_ref()
+        .map(|file| file.file_name().unwrap_or_default().display().to_string());
+    let [first, last, with_the_words] = &files;
+    let hashes = [
+        system::sha256(first)?,
+        system::sha256(last)?,
+        system::sha256(with_the_words)?,
+    ];
+    let (outcome, words) = typed_field::judge(lines, &names, &hashes, typed_field::KEPT);
+    Ok((
+        outcome,
+        format!(
+            "{words}. The kernel drew on the top left 640 by 400 of QEMU's picture, and lent as much to another program, by its own lines in the record. What stands outside is the firmware's, and no fault. Not seen: the firmware with a really small screen, and the tested file's own loader at this size"
+        ),
+    ))
+}
+
+/// What row K12 says where the program's page was not reached, or `None` where it was: the planted size isn't there,
+/// the program isn't started, or the typed start came no further than `stop`.
+fn k12_without_a_page(
+    read: Option<part::Size>,
+    record: &Record,
+    stop: Option<&Stop>,
+) -> Option<(Outcome, String)> {
+    if let Some(words) = elsewhere((640, 400), read, record) {
+        return Some((Outcome::NotRun, words));
+    }
+    let why_not = record
+        .around_last()
+        .and_then(|(before, _)| program_lines::why_not(before));
+    if let Some(why) = why_not {
+        // The program has to start on this very size. Any other reason isn't the screen's.
+        let outcome = if why.starts_with(program_lines::NOT_ON_THIS_SCREEN) {
+            Outcome::Failed
+        } else {
+            Outcome::NotRun
+        };
+        let words = format!("the record says of the typing program: \"{why}\"");
+        return Some((outcome, words));
+    }
+    let stop = stop?;
+    Some((
+        Outcome::NotRun,
+        format!("the start with the numbered lines came no further: {stop}"),
+    ))
 }
 
 fn compare_group(cx: &mut Context<'_>) -> Result<()> {
@@ -4021,20 +4147,8 @@ fn d9_built(
     record: &Record,
     shown: (Outcome, String),
 ) -> (Outcome, String) {
-    let size = |size: Option<part::Size>| {
-        size.map_or("no size at all".to_owned(), |(w, h)| format!("{w} by {h}"))
-    };
-    let lent = part::lent(record);
-    if lent != Some(want) || read != Some(want) {
-        return (
-            Outcome::NotRun,
-            format!(
-                "the planted {} didn't reach its place: the kernel drew on {}, and lent {} to another program",
-                size(Some(want)),
-                size(read),
-                size(lent)
-            ),
-        );
+    if let Some(words) = elsewhere(want, read, record) {
+        return (Outcome::NotRun, words);
     }
     let (outcome, words) = shown;
     let (outcome, result) = match record.result() {
@@ -4049,6 +4163,25 @@ fn d9_built(
             size(Some(want))
         ),
     )
+}
+
+/// A size in words.
+fn size(size: Option<part::Size>) -> String {
+    size.map_or("no size at all".to_owned(), |(w, h)| format!("{w} by {h}"))
+}
+
+/// What the record says instead, if the planted size `want` isn't both the one that the kernel drew on, `read`, and the
+/// one that it lent to another program.
+fn elsewhere(want: part::Size, read: Option<part::Size>, record: &Record) -> Option<String> {
+    let lent = part::lent(record);
+    (lent != Some(want) || read != Some(want)).then(|| {
+        format!(
+            "the planted {} didn't reach its place: the kernel drew on {}, and lent {} to another program",
+            size(Some(want)),
+            size(read),
+            size(lent)
+        )
+    })
 }
 
 /// What a screen without pages showed at its end: the kernel's lines, each row whole.
@@ -4838,6 +4971,77 @@ mod tests {
             let (outcome, words) = d9_built((640, 360), small, record, shown);
             assert_eq!(outcome, Outcome::Failed, "{what}: {words}");
         }
+    }
+
+    /// A file that isn't shown to be the tested one is no failure of the system, and nothing is said of its plant.
+    #[test]
+    fn k12_s_file_counts_only_when_it_is_the_tested_one_but_for_the_loader() {
+        for (judged, outcome, begins, patch) in [
+            (
+                Ok("all but one"),
+                Outcome::Passed,
+                "all but one. The tested package's SHA-256 is aa, and that of the copy with nothing planted bb",
+                true,
+            ),
+            (
+                Err("the kernel differs"),
+                Outcome::NotRun,
+                "the kernel differs. The tested package's SHA-256 is aa, and that of the copy with nothing planted bb",
+                false,
+            ),
+        ] {
+            let judged = judged.map(str::to_owned).map_err(str::to_owned);
+            let (said, words) = k12_compared(judged, "aa", "bb");
+            assert_eq!(said, outcome, "{words}");
+            assert!(words.starts_with(begins), "{words}");
+            assert_eq!(words.contains(K12_PATCH), patch, "{words}");
+        }
+    }
+
+    #[test]
+    fn k12_says_why_the_program_s_page_was_not_reached() {
+        let text = small_record(GOOD_RESULT).lines.join("\n");
+        let right = text
+            .replace("640x360", "640x400")
+            .replace("640 by 360", "640 by 400");
+        let of = |text: &str| Record::of(text.as_bytes(), record::Last::ChecksEnded);
+        let size = Some((640, 400));
+        // Both sizes are the loader's, and nothing stopped the start: the page is there to be read.
+        assert_eq!(k12_without_a_page(size, &of(&right), None), None);
+        for (read, record) in [
+            (Some((1280, 800)), of(&right)),
+            (None, of(&right)),
+            (size, of(&text)),
+        ] {
+            let (outcome, words) = k12_without_a_page(read, &record, None).unwrap();
+            assert_eq!(outcome, Outcome::NotRun);
+            assert!(
+                words.starts_with("the planted 640 by 400 didn't reach its place"),
+                "{words}"
+            );
+        }
+        // A program that refuses this size has failed. One that rests on a check that didn't pass has not.
+        for (why, judged) in [
+            ("not on this screen: 640x400", Outcome::Failed),
+            (
+                "not started, because its check did not pass",
+                Outcome::NotRun,
+            ),
+        ] {
+            let record = of(&format!(
+                "{right}\n{}{why}\n{}\n",
+                program_lines::PROGRAM,
+                record::CHECKS_ENDED
+            ));
+            let stop = Stop::NoLine(LINES.started);
+            let (outcome, words) = k12_without_a_page(size, &record, Some(&stop)).unwrap();
+            assert_eq!(outcome, judged, "{words}");
+            assert!(words.contains(why), "{words}");
+        }
+        let (outcome, words) =
+            k12_without_a_page(size, &of(&right), Some(&Stop::NoNewPage)).unwrap();
+        assert_eq!(outcome, Outcome::NotRun);
+        assert!(words.contains("no other page stood still"), "{words}");
     }
 
     #[test]

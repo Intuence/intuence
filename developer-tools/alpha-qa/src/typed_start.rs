@@ -184,6 +184,18 @@ impl Typed {
         Ok(Self { lines, parts })
     }
 
+    /// The lines "1" to `most`, one after the other, with a look at the page after each, and then Esc (K12).
+    pub fn numbered(lines: Lines, most: usize) -> Result<Self> {
+        let mut parts = Vec::new();
+        for number in 1..=most {
+            let before = if number == 1 { "" } else { "\n" };
+            let line = Press::text(&format!("{before}{number}"))?;
+            parts.extend([Part::Keys(Stroke::all(line)), Part::NewPage]);
+        }
+        parts.extend(WayOut::Esc.parts()?);
+        Ok(Self { lines, parts })
+    }
+
     /// Its keys in order, over all its parts.
     fn strokes(&self) -> impl Iterator<Item = &Stroke> {
         self.parts.iter().flat_map(|part| match part {
@@ -1005,6 +1017,30 @@ pub(crate) mod tests {
         assert_eq!(play.read(OWN, &ended()), Do::Leave);
         assert_eq!(play.steps.stop, None);
         assert_eq!(play.steps.pages, [1, 2, 3, OWN].map(picture));
+    }
+
+    #[test]
+    fn numbered_lines_have_a_look_at_the_page_after_each() {
+        let typed = Typed::numbered(LINES, 3).unwrap();
+        let line = |names: &[&str]| match keys(names) {
+            Do::Type(strokes) => Part::Keys(strokes),
+            other => panic!("{other:?}"),
+        };
+        let esc = || line(&["esc"]);
+        let wanted = [
+            line(&["1"]),
+            Part::NewPage,
+            line(&["ret", "2"]),
+            Part::NewPage,
+            line(&["ret", "3"]),
+            Part::NewPage,
+            esc(),
+            Part::NewPage,
+            esc(),
+            Part::Ended,
+            Part::OwnPage,
+        ];
+        assert_eq!(typed.parts, wanted);
     }
 
     #[test]

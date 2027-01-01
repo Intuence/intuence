@@ -21,6 +21,8 @@ alpha-qa: QA's driver for the alpha's package of Intuence Operating System (TASK
         --qemu <path>                 the real qemu-system-x86_64 (by default the first in PATH)
         --plant <name>                faults: the plant the package was built with
         --other <file.zip>            compare: the same package built elsewhere (A4)
+        --tested <file.zip>           faults with the plant loader-screen: the tested package (K12)
+        --unchanged <file.zip>        the same: the package of the copy with the plant unchanged
   alpha-qa read [--letters <letters.txt>] <picture.ppm>...
       Prints the letters on each picture of the screen, and names each cell it cannot read.
   alpha-qa plant --source <clean checkout> --into <new folder> <plant>...
@@ -31,6 +33,9 @@ alpha-qa: QA's driver for the alpha's package of Intuence Operating System (TASK
       Names the groups, the tests each runs, the tests left to a person, and the plants.
 
 It runs on macOS and Linux.";
+
+/// The plant of row K12's file.
+pub const SCREEN: &str = "loader-screen";
 
 /// A group of tests, run together on one package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +108,8 @@ pub struct Run {
     pub plant: Option<String>,
     /// The same package built elsewhere.
     pub other: Option<PathBuf>,
+    /// For row K12's file: the tested package, and the package of a copy with nothing planted. Both or neither.
+    pub beside: Option<(PathBuf, PathBuf)>,
     /// The groups, in the order given.
     pub groups: Vec<Group>,
 }
@@ -223,7 +230,15 @@ impl Options {
             }
             "run" => {
                 allow(&[
-                    "package", "out", "screens", "letters", "qemu", "plant", "other",
+                    "package",
+                    "out",
+                    "screens",
+                    "letters",
+                    "qemu",
+                    "plant",
+                    "other",
+                    "tested",
+                    "unchanged",
                 ])?;
                 let package = existing(
                     take("package").ok_or_else(|| Error("run: --package is missing".into()))?,
@@ -252,6 +267,19 @@ impl Options {
                 if groups.contains(&Group::Compare) && take("other").is_none() {
                     return error("run: compare needs --other, the same package built elsewhere");
                 }
+                // Row K12's file is worth nothing without the two that it is held against.
+                let planted = take("plant").is_some_and(|p| p.split(',').any(|n| n == SCREEN));
+                let beside = match (take("tested"), take("unchanged")) {
+                    (Some(tested), Some(unchanged)) if planted => {
+                        Some((existing(tested)?, existing(unchanged)?))
+                    }
+                    (None, None) if !(planted && groups.contains(&Group::Faults)) => None,
+                    _ => {
+                        return error(format!(
+                            "run: --tested and --unchanged go together, and only with the plant {SCREEN}, which needs both"
+                        ));
+                    }
+                };
                 Ok(Self::Run(Run {
                     package,
                     out,
@@ -260,6 +288,7 @@ impl Options {
                     qemu: take("qemu").map(existing).transpose()?,
                     plant: take("plant").map(str::to_owned),
                     other: take("other").map(existing).transpose()?,
+                    beside,
                     groups,
                 }))
             }
@@ -374,6 +403,36 @@ mod tests {
                 .unwrap_err()
                 .0
                 .contains("--other")
+        );
+        // Row K12's file goes with the two packages that it is held against, and they with it alone.
+        let other = zip.display();
+        for refused in [
+            format!("{base} --plant loader-screen faults"),
+            format!("{base} --plant loader-screen --tested {other} faults"),
+            format!("{base} --plant loader-screen --unchanged {other} faults"),
+            format!("{base} --plant page-screen --tested {other} --unchanged {other} faults"),
+            format!("{base} --tested {other} --unchanged {other} start"),
+        ] {
+            match Options::parse(&args(&refused)) {
+                Err(Error(said)) => assert!(said.contains("go together"), "{refused}: {said}"),
+                Ok(_) => panic!("accepted: {refused}"),
+            }
+        }
+        let whole =
+            format!("{base} --plant loader-screen --tested {other} --unchanged {other} faults");
+        match Options::parse(&args(&whole)).unwrap() {
+            Options::Run(run) => assert_eq!(run.beside, Some((zip.clone(), zip.clone()))),
+            other => panic!("{other:?}"),
+        }
+        let missing = whole.replace(
+            &format!("--unchanged {other}"),
+            &format!("--unchanged {other}.gone"),
+        );
+        assert!(
+            Options::parse(&args(&missing))
+                .unwrap_err()
+                .0
+                .ends_with("p.zip.gone is missing")
         );
         assert!(Options::parse(&args(&format!("{base} start --colour red"))).is_err());
         assert!(Options::parse(&args(&format!("{base} start --out"))).is_err());

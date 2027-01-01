@@ -328,6 +328,8 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 657 | none | "Yes, it's good", the owner's answer in the Founder session on 2026-12-31 to the third draft of the new README. A page of the repository, which no row carries; TASKS item 478. |
 | 658, 659 | none | "Yes, command line" and "Yes, "Not yet"", the owner's answers in the Founder session on 2026-12-31 on two words of the new README. A page of the repository, which no row carries; TASKS item 478. |
 | 660 | none | "Yes, publish it", the owner's answer in the Founder session on 2026-12-31 to a shorter bar on the new progress page, which a phone shows whole. A page of the repository, which no row carries; TASKS item 477. |
+| 661 | none | "Yes, switch it off", the owner's answer in the Founder session on 2027-01-01 about GitHub's wiki. A setting of the repository on GitHub, which no row carries. |
+| 662 | none | "No, without them", the owner's answer in the Founder session on 2027-01-01 to "Do you know people who could try Alpha 2 before it goes public?". For Alpha 2 alone. `docs/ALPHA_PLAN.md` names it. |
 
 ## Scope changes
 

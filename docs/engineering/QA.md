@@ -31,6 +31,10 @@
 
 Each test says what is done, what must be seen, and what counts as a failure. Each runs on macOS. On Linux and Windows, rule 3 says what counts.
 
+**Since Alpha 2 the list goes on behind group H.** Group S is the start file's status (TASKS item 428). The groups J, K and L are the program that a person types into: typing, its start from its own file, and a file that must be refused. Their rows come with that program (TASKS item 444). They count as A to H do, so rule 3 asks for each of them on macOS.
+
+**What is run before the list begins, and is no row of it:** the copies with a planted fault, which show that a row can turn red (TASKS items 425 and 472). The report names each of them by its SHA-256 and its one change.
+
 ### A. The file
 
 | # | Done | Must be seen | A failure is |
@@ -77,12 +81,12 @@ Times are taken with a clock, from the command or double-click, three runs on ma
 | D1 | Take a picture of page 1 and hold it, letter by letter, against the screens' page | The same words. Only the number of checks and the dots may differ. The first row is the one that the screens' page gives for the build's own version: the blocks' row for the alpha that they show, or the row in its table for a build that is not an alpha (TASKS item 403). The sentence on the picture is there only if the build draws one (item 240) | Any other difference, or a check that begins before the page is drawn |
 | D2 | Watch while it starts, and take a picture just before page 2 | Page 1 stays. Below it the rows "1 Memory", "2 Clocks", "3 Processors", "4 Programs", "5 Disk and network" and "6 Other parts" come one after another, each when its first check begins, and a dot or an X comes as each check ends | A line of the log, a row or dot all at once at the end, a letter from something else left on the page (two checks draw on the screen), or page 1 gone |
 | D3 | Take a picture of page 2 and hold it against the screens' page: its words, its table of what each line says and when, and the order | The same words, for what happened in this run | Any other difference. A line for something that did not run and is called "Worked" |
-| D4 | Hold every statement on page 2 against the log of the same run, and the dots of page 1 too | Each has its line in the log, with the same result. The dots are the checks that passed, the Xs those that failed, and with those that did not run they add up to the number page 1 gives. "FAILED" rows are the log's failed checks, in its order | A statement that the log does not bear out, or a failed check in the log that the page leaves out |
+| D4 | Hold every statement on page 2 against the log of the same run, and the dots of page 1 too | Each has its line in the log, with the same result. The dots are the checks that passed, the Xs those that failed, and with those that did not run they add up to the number page 1 gives. "FAILED" rows are the log's failed checks, in its order | A statement that the log does not bear out, or a failed check in the log that the page leaves out. Page 1 stands for a second with all its marks (TASKS item 426). In every start that reaches the last page a picture must have them all. A mark that was never seen is a failure |
 | D5 | Look for the two example programs' results in the log and on page 2 | In the log "isolation: result: works…" and "messages: result: works…", each whole and once. On page 2 "Isolation Worked. One example program could not change another's memory." and "Messages  Worked. Two example programs talked, and every answer was right." | A result missing, broken or twice, or a "Worked" without the programs' own lines in the log. *(Lane D's own programs)* |
 | D6 | Leave page 2 for ten minutes | It is still there, unchanged, as its first lines say | It goes away, or the window closes |
 | D7 | Read every page at the window's first size, and after making the window larger and smaller | Every word can be read, and none is cut off | A cut or unreadable word |
 | D8 | Click into the window and come out again | The pointer is never caught: the screens' page asks the launcher for that (its question 3). If it can be caught, both pages and the tester's page say how to free it, and that works | The pointer stays caught, and nothing says how to free it |
-| D9 | Start it on a screen smaller than 640 by 400 pixels, and on the largest that the computer has | Small: today's screen of lines, whole. Up to 1280 by 800, the start file's own size: the two pages from the top left corner, at the largest whole size that fits. Larger: today's screen of lines, whole, and a result that names its reason (a published limit, the screens' page; TASKS item 264) | A page that is cut off, or no text |
+| D9 | On a screen smaller than 640 by 400 pixels, start a file built for it: with QEMU 11.2.0 on macOS, no display device gave such a screen, and the firmware's list of sizes has none for the package's own device (owner item 627). Start the tested file on the largest that the computer has | Small: today's screen of lines, whole. Up to 1280 by 800, the start file's own size: the two pages from the top left corner, at the largest whole size that fits. Larger: today's screen of lines, whole, and a result that names its reason (a published limit, the screens' page; TASKS item 264) | A page that is cut off, or no text |
 
 ### E. When something fails
 
@@ -125,8 +129,31 @@ The faults below need no changed file. Each is made with the command's own optio
 | # | Done | Must be seen | A failure is |
 |---|---|---|---|
 | H1 | List the ports the computer listens on before the start and while it runs | No new one | A port of QEMU's or ours |
-| H2 | Read the whole command line that QEMU was started with | No disk, USB device or folder of the person's own, apart from the package's folder | Any of them |
+| H2 | Read the whole command line that QEMU was started with | Every file that QEMU's options name lies in the package's folder, with no `..` in its path, and no option gives the machine a device, a folder or an address of the person's | Any of them |
 | H3 | Watch what the computer sends to the network while it runs | Nothing on account of the package. If there is something, the page names it | Something the page does not name |
+| H4 | Read what every start printed | Printable ASCII and line ends, and what the terminal itself adds for a key that the test typed | Any other byte |
+
+### S. The start file's status
+
+The status is 0 only where there is a whole result, and it asks for no report and no new start (TASKS item 428). The rows on the terminal are read first, and the status beside them. A right status beside a wrong row is a failure, and so is the other way round.
+
+| # | The start | Status |
+|---|---|---|
+| S1 | Every check passed | 0 |
+| S2 | Only failures that are expected on this machine | 0 |
+| S3 | A late timer alone | 0 |
+| S4 | One failure that nobody expected, alone, and beside an expected one | 1 |
+| S5 | A check not measured; a check not checked | 1 |
+| S6 | A part not tested: no disk, no network card (E1, E2) | 1 |
+| S7 | Checks that did not run, and a result that is cut short | 1 |
+| S9 | The kernel stopped after the result, in a window and without | 1 |
+| S11 | The window closed before the result; the kernel stopped before it, in a window and without | 1 |
+| S12 | Control and C, and Control and \, before the result; and after it | 130; as the result says |
+| S13 | Refused before any machine: no QEMU, a damaged file, an administrator's account | 1 |
+| S18 | Told to stop in another way before a result: a "no" at the full screen's question, another word, or the end of the input there; the signals HUP and TERM | 130, and the terminal says "Stopped." |
+| S19 | The last start's record can't be renamed: it is locked, the one before it is locked, or a folder is in the way (TASKS item 454). On macOS all three, on Linux the folder alone | 1, no machine, and no word of the last start's result |
+
+S5 and S7 are tried with written records and a stand-in for QEMU, where no real start gives that case. The report says of each row which of the two it was. The numbers that are missing here belong to rows that come with TASKS item 444.
 
 ## A second virtual machine program: VirtualBox
 

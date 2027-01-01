@@ -3703,6 +3703,10 @@ Its reply box asked "Will you update the repo description, topic and project boa
   - **Unchanged:** the titles, the states (all open) and the due dates (none).
   - **No item number of its own** (the coordinating session's judgment): it completes this item's rename, so it is recorded here, with your words.
   - **Not done:** no issue is filed under a milestone. Filing them is a task of its own, after the alpha work.
+- **Changed again on 2027-01-01: the milestones' descriptions.** Your words in the Founder session: "Can you update https://github.com/Intuence/intuence/milestones also?"
+  - **What each of the 15 says now:** in one sentence what the milestone is for; that its bar stays at 0%, because no issue is filed under a milestone; and two links, to its row in `PROGRESS.md` and to its exit tests in `docs/ROADMAP.md`.
+  - **Unchanged:** the titles, the states and the due dates (none; item 369).
+  - **No item number of its own,** as before. The Founder session did it and relayed your words to the coordinating session, which did not see them typed.
 
 ### The cloud threads read the rest of areas A, C and E (item 539): your words, 2026-12-11
 
@@ -4936,6 +4940,7 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none, by construction. It is a rule for the development computer.
 - **Checked against:** `CLAUDE.md` 7.13 §1 ("Reserve the owner's decisions" and "Maintain durable engineering records") and §75; items 440 and 615. Given in the Founder session's chat and relayed by it. The coordinating session looked the answer up in that chat; the words are yours, quoted word for word. No person has reviewed this entry.
 - **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+- **One deletion beside it, asked by itself, 2027-01-01.** The quality session's scratch folder held 25 folders of packages that had been made for its tests, 33 GB in all. They weren't named `target`, so your answer above didn't cover them. You were shown what they were, and answered **"Yes, delete them"**. They were deleted the same day, each by its written-out path and nothing else. 734 files that stay were compared before and after, and none had changed. The coordinating session looked your answer up in the Founder session's chat. It covers these 25 folders alone.
 
 ### Posts on Hacker News and Reddit wait for Alpha 2 (item 638): your answer, 2026-12-25
 
@@ -5246,3 +5251,31 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a page of the repository.
 - **Checked against:** `CLAUDE.md` 7.14 §1 ("Require evidence for accuracy") and §79; items 440, 615, 654 and 656. Given in the Founder session's chat; the coordinating session read it there afterwards. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 477; the list of items without rows in `docs/requirements/README.md`.
+
+### GitHub's wiki is switched off (item 661): your answer, 2027-01-01
+
+| # | Question | Answer |
+|---|---|---|
+| 661, answered | May the repository's wiki on GitHub be switched off? You had asked: "We have https://github.com/Intuence/intuence/wiki also, can we use this?" | **"Yes, switch it off"** |
+
+- **What was there:** the wiki was on and empty. GitHub offers one with every repository.
+- **Why it isn't used:** a wiki is a second place to write, beside the repository. Changes in it pass no pull request and no gate, so somebody would have to keep it right by hand. Search engines list a repository's wiki only once it has 500 stars.
+- **In its place,** pages in plain words can come on the project's website after Alpha 2. A wiki can come back once people outside the project contribute regularly.
+- **Carried out,** 2027-01-01 at 00:35:34Z, by the Founder session. Read back afterwards: this one setting had changed, and no other.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction. It is a setting of the repository on GitHub.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions") and §79; items 440 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 2 may be published without three people from outside (item 662): your answer, 2027-01-01
+
+| # | Question | Answer |
+|---|---|---|
+| 662, answered | Do you know people who could try Alpha 2 before it goes public? | **"No, without them"** |
+
+- **What you were told first:** the plan asks for three people from outside the project before a public release, and you decided against it for Alpha 1 (item 613). The Founder session recommended one or two, best with Windows or Linux.
+- **What it decides:** Alpha 2 can be published without three people from outside the project trying it first. The rule in `docs/ALPHA_PLAN.md` stands for later alphas.
+- **What it is not:** your word to publish Alpha 2. That is asked on the finished file.
+- **What our texts will say:** that no person has tried it on Linux or Windows. GitHub's jobs start it there, and that isn't the same.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 573 and 613. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.

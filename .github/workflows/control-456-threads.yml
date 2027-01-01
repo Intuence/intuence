@@ -1,0 +1,67 @@
+# TASKS item 456: how long the coverage step takes with 4, 2 and 1 test threads, on a control branch only, never merged. The
+# commit before this one is main. This one holds this file alone.
+#
+# The coverage job of ci.yml runs the host tests with as many threads as the machine has processors, 4. Under the compiler's
+# counters that seems to slow them down: on the development Mac one crate's tests took 333 s with 4 threads and 122 s with 1
+# (TASKS item 161). `RUST_TEST_THREADS` is the setting of Rust's own test runner. Nothing else differs from ci.yml's step.
+#
+# Each of the three settings runs twice, since GitHub gives each job the processor that is free, and the times count only on
+# the two slowest models. A job leaves one line, as a notice: the threads, the seconds, how the step ended, and the SHA-256 of
+# its table. The table has to be the same with each setting, and this digest says so without the table being shown or read.
+# What the step writes goes into a file that no step prints or uploads, and it ends with the runner.
+#
+# It runs on a push to its own branch alone, so no other workflow runs. It holds no secret, and it keeps nothing.
+name: TASKS 456, the coverage step with fewer test threads (never merge)
+
+on:
+  push:
+    branches: [ci-control/t456-threads-1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: control-456-threads-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  coverage:
+    name: coverage with ${{ matrix.threads }} test threads, ${{ matrix.copy }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [first, second]
+        threads: [4, 2, 1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # main's own tree, without this file: xtask's tests read the workflows.
+          ref: 8bf6f82258ab82052296c1403ff0af1655e79acc
+          fetch-depth: 0
+      - name: Which processor is this?
+        env:
+          RUNNER_LABEL: coverage-${{ matrix.threads }}-${{ matrix.copy }}
+        run: bash .github/ci/processor-report.sh
+      - name: Install the pinned Rust toolchain
+        run: bash .github/ci/install-rust.sh
+      - name: Measure what the host tests cover, and how long that takes
+        timeout-minutes: 95
+        shell: bash
+        env:
+          RUST_TEST_THREADS: ${{ matrix.threads }}
+        run: |
+          set -euo pipefail
+          ended=0
+          cargo --locked xtask coverage > "$RUNNER_TEMP/coverage-step.txt" 2>&1 || ended=$?
+          took=$SECONDS
+          table="no table"
+          if [ -f target/xtask/coverage/summary.md ]; then
+            table=$(sha256sum target/xtask/coverage/summary.md | cut -c1-64)
+          fi
+          echo "::notice title=coverage threads::$RUST_TEST_THREADS threads: $took s, ended with $ended, table $table"
+          [ "$ended" -eq 0 ]
+      - name: The job left the checkout as committed
+        run: bash .github/ci/checkout-unchanged.sh

@@ -37,3 +37,7 @@ intuence-typography = { path = "../../../ui/typography", features = ["count-work
 # The planner of the service that starts programs, and what a start can come to (TASKS item 247).
 intuence-loader-outcome = { path = "../../../runtime/program/outcome" }
 intuence-loader-plan = { path = "../../../runtime/program/plan" }
+# Intuence UI's first controls and the keyboard layouts, for the targets `text_lines` and
+# `keys_layout` (TASKS item 482).
+intuence-controls = { path = "../../../ui/controls" }
+intuence-keys = { path = "../../../runtime/keys" }

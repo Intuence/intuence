@@ -35,6 +35,11 @@
 //! - **The planner of the service that starts programs** (TASKS item 247): [`vnbf::program::exercise`]
 //!   asks it where each page of a program goes, for programs written from the fuzzer's choices and for
 //!   any bytes, and works out every page a second way.
+//! - **The keyboard's bytes** (TASKS item 307; ADR-0022 KB11): [`ps2`] runs what an i8042 controller gives
+//!   through the kernel's decoder, and through the interrupt's step into the keyboard's core.
+//! - **Lines and keys** (ADR-0024 X4; TASKS item 482): [`lines::raw`] has Intuence UI's text engine
+//!   lay any bytes out in lines and draw them, by itself and in a window's field, and [`keys::raw`]
+//!   puts any keys into a keyboard layout and into that field.
 //!
 //! Written for Intuence Operating System from `docs/spec/VNBF.md`, ACPI 6.6 chapter 20 and the crates' public
 //! interfaces. No other project's harnesses or grammars were read (CLAUDE.md §3). The device
@@ -53,10 +58,13 @@ pub mod aml;
 pub mod devices;
 pub mod dhcp;
 pub mod font;
+pub mod keys;
+pub mod lines;
 pub mod mldsa;
 pub mod network;
 pub mod nvme;
 pub mod pci;
+pub mod ps2;
 pub mod signature;
 pub mod spcr;
 pub mod text;

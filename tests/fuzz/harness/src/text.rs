@@ -32,7 +32,7 @@ use intuence_typography::{
     line_places, look_ups, next_edge, previous_edge,
 };
 use std::ops::Range;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// How often a call may read each character of its text, and look it up.
 const MOST: usize = 2;
@@ -71,7 +71,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn words(self, text: &[u8]) -> Words<'_> {
+    pub(crate) fn words(self, text: &[u8]) -> Words<'_> {
         match self {
             Self::OneLine => Words::new(text),
             Self::ManyLines => Words::in_many_lines(text),
@@ -236,7 +236,7 @@ fn as_shown(kind: Kind, text: &[u8]) -> String {
 /// Whether `character` is one of those that ADR-0024 T3 (d) gives a sign to. The standard library
 /// knows the control characters and the spaces by its own data, and the others are named here by
 /// hand. They are not all: the whole list is judged in the engine's tests.
-fn nobody_sees(character: char) -> bool {
+pub(crate) fn nobody_sees(character: char) -> bool {
     character.is_control()
         || (character.is_whitespace() && character != ' ')
         || matches!(
@@ -252,12 +252,17 @@ fn nobody_sees(character: char) -> bool {
         )
 }
 
+/// Waits until no other thread of this process uses the engine, and keeps it so for as long as the
+/// answer lives. The engine counts for the whole process, and a test program has several threads.
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
+    static COUNTING: Mutex<()> = Mutex::new(());
+    COUNTING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// What `call` answers. It must not refuse the text, and may read each of the text's `characters`,
 /// and look it up, [`MOST`] times at most.
 fn asked<T>(name: &str, characters: usize, call: impl FnOnce() -> Result<T, TooLong>) -> T {
-    // The engine counts for the whole process, and a test program has several threads.
-    static COUNTING: Mutex<()> = Mutex::new(());
-    let counting = COUNTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let counting = alone();
     let (read, looked_up) = (characters_read(), look_ups());
     let answer = call();
     let costs = [
@@ -280,7 +285,7 @@ fn asked<T>(name: &str, characters: usize, call: impl FnOnce() -> Result<T, TooL
 /// Where each character of `text` ends, in bytes. A bad piece is one character, as
 /// `String::from_utf8_lossy` has it. The engine reads a text by another of the standard library's
 /// ways (`utf8_chunks`).
-fn character_ends(text: &[u8]) -> Vec<usize> {
+pub(crate) fn character_ends(text: &[u8]) -> Vec<usize> {
     let mut ends = Vec::new();
     let mut at = 0;
     while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {

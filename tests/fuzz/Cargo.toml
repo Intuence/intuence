@@ -35,6 +35,23 @@ opt-level = 3
 [profile.dev.package.vnbf-merkle]
 opt-level = 3
 
+# The tests of `text_lines` and `keys_layout` read the release's font and draw whole windows (TASKS
+# item 482). Overflow checks and debug assertions stay on, as `dev` has them.
+[profile.dev.package.intuence-font]
+opt-level = 2
+
+[profile.dev.package.intuence-outline]
+opt-level = 2
+
+[profile.dev.package.intuence-rendering]
+opt-level = 2
+
+[profile.dev.package.intuence-typography]
+opt-level = 2
+
+[profile.dev.package.intuence-controls]
+opt-level = 2
+
 # The control (ADR-0013's form): a planted crash behind a four-byte magic, which only coverage
 # guidance finds in a short run. `cargo xtask fuzz` runs it first and fails unless it is found.
 [[bin]]
@@ -286,6 +303,55 @@ bench = false
 [[bin]]
 name = "loader_plan"
 path = "targets/loader_plan.rs"
+test = false
+doc = false
+bench = false
+
+# The keyboard (TASKS item 307; ADR-0022 KB11): the bytes of an i8042 controller through the kernel's
+# scan code decoder, and through the interrupt's step into the keyboard's core with the secure
+# attention key. Its control is the same target with a planted fault in its second reading of the
+# bytes (C289-3), which `cargo xtask fuzz` runs first from the target's seeds.
+[[bin]]
+name = "ps2"
+path = "targets/ps2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ps2_finds"
+path = "targets/ps2_finds.rs"
+test = false
+doc = false
+bench = false
+
+# Intuence UI's text engine again, and the first controls above it (ADR-0024 X4; TASKS item 482): any
+# bytes as a text, laid out and drawn in the release's font; any keys into a keyboard layout and a text
+# field; and the control of each, the same target with a planted failure.
+[[bin]]
+name = "text_lines"
+path = "targets/text_lines.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "text_lines_finds"
+path = "targets/text_lines_finds.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keys_layout"
+path = "targets/keys_layout.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "keys_layout_finds"
+path = "targets/keys_layout_finds.rs"
 test = false
 doc = false
 bench = false

@@ -68,10 +68,11 @@ How to start it
      can be two. The first page says where, and the last page says which and
      why.
      After the checks, the typing program fills the window. Press no key in it
-     until the typing program comes: one of the checks is of the keyboard. If a
-     blue list of boot devices comes, press Esc once, and the start goes on: a
-     key came too early. Click in the window before you type. Press Esc to end
-     the program, twice if you typed something. Then the last page comes.
+     until the typing program comes: one of the checks is of the keyboard. If
+     settings or a list to choose from appear, a key came too early. Close the
+     window then, or leave the full screen as above, and start again: nothing
+     is lost. Click in the window before you type. Press Esc to end the
+     program, twice if you typed something. Then the last page comes.
      If the last page says "Please report it", please do.
      If it says "Please start it again", do that, and press no key until the
      typing program comes.

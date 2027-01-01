@@ -3007,11 +3007,12 @@ impl Tester<'_> {
     /// TASKS item 373: in a window, a processor that the loader refuses before the system starts keeps the loader's
     /// reason on the screen, and the firmware never comes back after it. [`HELD`] after the refusal, the record has
     /// the loader's two closing lines and none of the firmware's after-return lines, the terminal has none of the
-    /// start file's rows yet (the plan's answer Q5 (a)), and two pictures of the screen [`APART`] apart are the same
-    /// and of more than one colour. Closing the window, as `quit` on QEMU's monitor does, then gives the processor's
-    /// rows and the status 1, with nothing left running, and never says that nothing is wrong (TASKS item 428). The
-    /// window is QEMU's `-display none`, which a stand-in first in `PATH` gives QEMU in place of the one the start file
-    /// chose ([`stand_in`]), so the case runs where no window can be shown.
+    /// start file's rows yet (the plan's answer Q5 (a)), and two pictures of the screen [`APART`] apart are the same,
+    /// with the letters' colour and the ground's alone and every row inside its band ([`refusal_picture`], TASKS item
+    /// 386). So the firmware's own picture is gone, and no row runs on to the right. Closing the window, as `quit` on
+    /// QEMU's monitor does, then gives the processor's rows and the status 1, with nothing left running, and never says
+    /// that nothing is wrong (TASKS item 428). The window is QEMU's `-display none`, which a stand-in first in `PATH`
+    /// gives QEMU in place of the one the start file chose ([`stand_in`]), so the case runs where no window can be shown.
     #[cfg(unix)]
     fn holds_a_refusal_in_a_window(&self) -> Result {
         // The first of the processor's rows.
@@ -3044,17 +3045,14 @@ impl Tester<'_> {
                     return Err("the start file gave the processor's rows before its window was closed".into());
                 }
                 let pictures = [self.said.with_file_name("held-1.ppm"), self.said.with_file_name("held-2.ppm")];
-                let image = monitor.look(&pictures[0], |_| Ok(()))?;
+                monitor.look(&pictures[0], |_| Ok(()))?;
                 thread::sleep(APART);
                 monitor.look(&pictures[1], |_| Ok(()))?;
-                if read_file(&pictures[0])? != read_file(&pictures[1])? {
+                let picture = read_file(&pictures[0])?;
+                if picture != read_file(&pictures[1])? {
                     return Err(format!("the screen changed in the {} s after the refusal", APART.as_secs()));
                 }
-                let corner = image.pixel(0, 0);
-                if !(0..image.height).any(|y| (0..image.width).any(|x| image.pixel(x, y) != corner)) {
-                    return Err("the screen is of one colour".into());
-                }
-                Ok(())
+                refusal_picture::judged(&picture).map_err(|what| format!("the picture of the refusal: {what}"))
             })();
             let ended = held.and_then(|()| {
                 // QEMU's own way to end, as a closed window is: `quit` waits until QEMU has ended.
@@ -5030,6 +5028,10 @@ mod installer;
 
 #[cfg(test)]
 mod paths;
+
+/// The start whose picture it judges needs a stand-in that is a POSIX shell script. The judge is tested on every system.
+#[cfg(any(unix, test))]
+mod refusal_picture;
 
 /// Its starts run on Windows alone too, and its table and its judge are tested on every system.
 #[cfg(any(windows, test))]

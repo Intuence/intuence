@@ -1202,6 +1202,7 @@ The console sent a line to the 16550 byte by byte, polling the transmit-holding 
 
 - **What:** `cache` (library) decodes leaf-04h deterministic-cache sub-leaves into each cache's level, type (data/instruction/unified), size, line size, ways and how many logical processors share it. The size is the product of ways, partitions, line size and sets. Pure, no `unsafe`. The kernel reports the hierarchy in its topology step.
 - **Honest QEMU note:** QEMU's TCG `-cpu max` reports no leaf-04h caches (it is an Intel-specific deterministic-cache leaf the emulator leaves empty), so the kernel line reads "cache: 0 caches; consistent true" under emulation. The decoder is therefore validated by host tests, not a boot proof; on real 2026 hardware (CLAUDE.md §74) leaf 04h is populated and the same code reports the real caches. It is an informational line, not a gated boot marker, for that reason.
+  - **Note of 2027-01-01 (TASKS item 316, finding E-11):** on an AMD processor the leaf is empty on real hardware too, since AMD reserves it. The line no longer calls an empty list consistent, or any other. `provenance/framekernel/316-an-empty-list-of-caches-is-not-consistent.md` has the change.
 - **Test evidence:** 2 `cache` tests (a typical L1/L2/L3 hierarchy decoded to exact sizes and sharing, and `decode_all` stopping at the terminator with the size-equals-geometry invariant); 168 library tests; `cargo xtask check`.
 - **Not done:** cache-aware scheduler placement (§27), AMD's leaf 8000001Dh, and TLB/prefetch descriptors (leaf 02h).
 

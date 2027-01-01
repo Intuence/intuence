@@ -1035,7 +1035,11 @@ fn a_start_without_a_window_ends_by_itself_and_says_how() {
             &format!("{ITS_RESULT}The full record is in "),
         ]);
         // Nobody is told where to look for a window that isn't there, nor of keys that nobody can press in it.
-        for words in ["behind other windows", "Press no key", "a blue list"] {
+        for words in [
+            "behind other windows",
+            "Press no key",
+            "a list to choose from",
+        ] {
             assert!(!ended.said.contains(words), "{words}: {}", ended.said);
         }
         let given = tester.given();
@@ -1229,7 +1233,7 @@ fn a_start_with_a_window_takes_the_one_qemu_has() {
         let ended = tester.starts(&[]);
         assert_eq!(ended.status, Some(0), "{}", ended.said);
         ended.said_all(&[
-            "\nIt is running in its own window. To leave, close that window.\nIf you do not see it, it may be behind other windows or on another desktop.\nPress no key in it until the typing program comes.\nIf a blue list of boot devices comes, press Esc once, and the start goes on.\n",
+            "\nIt is running in its own window. To leave, close that window.\nIf you do not see it, it may be behind other windows or on another desktop.\nPress no key in it until the typing program comes.\nIf settings or a list to choose from appear, close that window and start again.\n",
             "checked itself and finished",
         ]);
         assert_eq!(value(&tester.given(), "-display", ""), window);
@@ -1364,7 +1368,7 @@ const LEAVE: &str = "
 In full screen, a Mac hides the window's buttons.
 To leave, press Command+Tab to come back to this window, and then Control+C.
 Once it fills your screen, press no key until the typing program comes.
-If a blue list of boot devices comes, press Esc once, and the start goes on.
+If settings or a list to choose from appear, leave as above and start again.
 Press Enter, and it fills your screen. To stop now, press Control+C.
 ";
 const NOT_STARTED: &str = "\nStopped. The System was not started.\n";

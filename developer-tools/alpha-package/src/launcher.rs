@@ -3024,7 +3024,7 @@ goto stopped
         "It is running in its own window. To leave, close that window.",
         "What it said last is at the end of its record, intuence-log.txt.",
         "Press no key in it until the typing program comes.",
-        "If a blue list of boot devices comes, press Esc once, and the start goes on.",
+        "If settings or a list to choose from appear, close that window and start again.",
     ];
 
     /// The two rows for whoever left while the program ran: `start.sh`'s, and then `start.cmd`'s. `start.sh` knows of
@@ -3094,12 +3094,37 @@ goto stopped
             "\"{}\"",
             pointer.replace("Ctrl, Alt and G", "$keys")
         )));
-        // The page for testers says the last two in the same words, broken where its lines end.
-        let page = include_str!("START-HERE.txt");
-        let page = page.split_whitespace().collect::<Vec<_>>().join(" ");
-        for row in [TYPING_ROWS[23], TYPING_ROWS[24]] {
-            let words = row.trim_end_matches('.');
-            assert_eq!(page.matches(words).count(), 1, "START-HERE.txt: {row}");
+        // The page for testers says the one on keys in the same words, broken where its lines end. What to do with a page
+        // of the firmware's it says with the cause, and for a window that fills the screen too, so in words of its own.
+        let page = in_one_line(include_str!("START-HERE.txt"));
+        for words in [
+            TYPING_ROWS[23].trim_end_matches('.'),
+            "If settings or a list to choose from appear, a key came too early. Close the window then, or leave the \
+             full screen as above, and start again: nothing is lost.",
+        ] {
+            assert_eq!(page.matches(words).count(), 1, "START-HERE.txt: {words}");
+        }
+    }
+
+    /// A text with one space for each of its line ends and indents.
+    fn in_one_line(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// TASKS items 425 and 444: no text in the package tells a person to press Esc once at a page of the firmware's. One
+    /// firmware's list goes on by that, and another one's setup page does not: the system never came (2027-01-01). What is
+    /// right on both is to close the window and to start again, and that is what each text says.
+    #[test]
+    fn no_text_tells_of_one_esc_at_a_page_of_the_firmware_s() {
+        for name in ["start.sh", "start.cmd", "START-HERE.txt"] {
+            let said = in_one_line(&text(name)).to_lowercase();
+            for words in ["press esc once", "blue list", "boot devices"] {
+                assert!(!said.contains(words), "{name}: {words}");
+            }
+            assert!(
+                said.contains("if settings or a list to choose from appear, "),
+                "{name}"
+            );
         }
     }
 

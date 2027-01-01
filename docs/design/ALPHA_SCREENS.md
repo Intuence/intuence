@@ -594,6 +594,26 @@ Where the loader cannot stay, because the firmware's watchdog could not be turne
 This start has stopped, for the reason above. The firmware's own lines follow.
 ```
 
+**What a refusal looks like in the window** (TASKS item 386). This is a processor without AVX and eight more, QEMU's `Nehalem`, on a screen of 1280 by 800, read from a picture of it on 2027-01-01:
+
+```
+Intuence Operating System 0.1.0-alpha.1.dev UEFI loader (build 0)
+intuence-boot: UEFI 2.7 system table
+intuence-boot: firmware EDK II, revision 0x00010000
+intuence-boot: this processor is below the x86-64-v3 baseline Intuence
+  Operating System requires; missing: AVX AVX2 FMA F16C BMI1 BMI2 LZCNT MOVBE
+  XSAVE; the kernel is not started
+
+This start has stopped, for the reason above. Nothing more will happen here.
+Close this window, or leave full screen. The start file then says what to do.
+```
+
+- **The letters are the firmware's own,** light grey on black, from the top left corner, and smaller than page 1's. The rest of the screen is empty.
+- **The rows** have at most 79 letters, or one less than the screen has room for. A line breaks at a space, and what follows begins two spaces in. One empty row stands above the closing lines. The record has each line whole, and no empty row.
+- **The firmware's picture is gone.** The loader has the screen cleared before its first line. At 1280 by 800, the package's own size, the firmware's picture stood there before, and nothing of it was left. At 640 by 480 and at 1920 by 1080 the rows were whole too, but no picture of the firmware's was caught there beforehand, so that it goes isn't shown for them. UEFI's specification doesn't say that it has to go, so another firmware's can stay.
+- **Where the loader can't tell the screen and the record apart,** as where the firmware's list of its consoles is missing, the screen isn't cleared, and no line is broken at a space.
+- **`cargo xtask package-test` looks at the picture of a refusal,** on Linux and on macOS, and asks two things of it: two colours alone on the whole screen, and nothing right of the 79 letters that a row may have. It doesn't read the words there, and it doesn't see a row that ends a word too early. The words are held in the record.
+
 Nothing new for 2 minutes, without a window only. Where the record has a line of the system's or its loader's own, the last of them is said whole, with its first word, two spaces in and cut to 76 characters with "...", so that a stop without rows of its own does not end bare (TASKS item 374, in the HCI Architect's words). `start.sh` says it as printable ASCII:
 
 ```
@@ -778,7 +798,13 @@ Intuence Operating System was not started.
 
 **The second row of a start with a window** (TASKS item 444): "If you do not see it, it may be behind other windows or on another desktop." It stands right under "It is running in its own window. To leave, close that window.", in `start.sh` and in `start.cmd`. On 2026-12-31 a tool started the package on a Mac, and the window opened without coming to the front. Whether a tester meets that is not known. On the same day a person's own start had its window in front. So the row says "may", and promises nothing about where the window opens. Neither start file brings the window to the front: that would need a permission on the tester's computer. A start that fills a Mac's screen does not have the row. **(A)** That somebody who uses several desktops knows how to look at the others, also where their system calls them workspaces.
 
-**The third and the fourth row of a start with a window** (TASKS item 444): "Press no key in it until the typing program comes." and "If a blue list of boot devices comes, press Esc once, and the start goes on." They stand right under the second row, in `start.sh` and in `start.cmd`, and not in a start without a window. Esc in the first moments of a start opens a list that belongs to the firmware and not to this system, with the title "Please select boot device:". It stays until a key comes, and the first window would say nothing of it. The rows name what one sees and what to do, and no cause; `START-HERE.txt` says that a key came too early. A tool pressed Esc on one Mac with QEMU 11.2.0, and after the second Esc the system came, two times. On GitHub's Windows, with QEMU 11.2.0 too, one Esc opened the list on 2027-01-01. It stood for five seconds, and one more Esc closed it. Then the system started as always (run 53149171582). On Ubuntu 26.04, with its own QEMU 10.2.1, a tool's one Esc opened the list as well, with the same title. One more Esc, or Enter, closed it, and the system started as always (run 53166302493). No person has seen it on Linux. Its words come from the firmware that QEMU brings, so another QEMU can show others. **(A)** That a person takes the box for "a blue list of boot devices".
+**The third and the fourth row of a start with a window** (TASKS items 425 and 444): "Press no key in it until the typing program comes." and "If settings or a list to choose from appear, close that window and start again." They stand right under the second row, in `start.sh` and in `start.cmd`, and not in a start without a window. Esc in the first moments of a start opens a page that belongs to the firmware and not to this system. It stays, and the first window would say nothing of it. Which page it is depends on the firmware that comes with QEMU. This is what is known, each time from keys that a tool pressed:
+
+- **A list,** in a blue box with the title "Please select boot device:". One more Esc closes it, and the system starts as always. QEMU 11.2.0 has it on one Mac, where the system came after the second Esc two times, and on GitHub's Windows, where it stood for five seconds before one more Esc closed it (run 53149171582). On Ubuntu 26.04, with its own QEMU 10.2.1, a tool's one Esc opened the list as well, with the same title. One more Esc, or Enter, closed it, and the system started as always (run 53166302493). No person has seen it on Linux.
+- **The firmware's setup page,** light grey, with "Select Language" marked first. QEMU 11.1.3 has it on one Mac, as a picture of 2027-01-01 shows. One more Esc changed nothing there, and Enter opened a small box with languages. The system had not come after 60 seconds in either start, and the next start was right each time. With Debian 13's QEMU 10.0.13 and its firmware neither key led on within 60 seconds either (run 53178215868). That firmware calls the page "UiApp", as 11.1.3's does, and nobody has seen that page.
+- **Not known:** QEMU 11.1.0 on Windows, and any that is not named here.
+
+So the row names both, settings and a list, and gives the one piece of advice that helps on either page. It names no colour, since the two have different ones. Until 2027-01-01 it said "If a blue list of boot devices comes, press Esc once, and the start goes on.", which is right for the list alone. The rows name what one sees and what to do, and no cause; `START-HERE.txt` says that a key came too early. **(A)** That a person knows either page by these words, and takes neither the first page's own list of limits nor QEMU's menu bar for one of them.
 
 **The rows behind them name keys as well, and each says when** (TASKS item 444). "To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt and the plus or the minus key together." is for GTK's window. "If not, press Ctrl, Alt and G together, at any time." is for a pointer that can't leave the window, and names Control, Option and G on a Mac. The keys can reach the system, so without this they would contradict "Press no key in it". The size can wait. A caught pointer can't, and one more start is the smaller harm then. **(A)** That a person reads "at any time" as the exception that it is.
 
@@ -1051,7 +1077,7 @@ In the owner's full screen the page stayed small in the middle, with the file be
   - `In full screen, a Mac hides the window's buttons.`
   - `To leave, press Command+Tab to come back to this window, and then Control+C.`
   - `Once it fills your screen, press no key until the typing program comes.`
-  - `If a blue list of boot devices comes, press Esc once, and the start goes on.`
+  - `If settings or a list to choose from appear, leave as above and start again.`
   - `Press Enter, and it fills your screen. To stop now, press Control+C.`
 
   The two rows on keys came with TASKS item 444. They stand here and not after the start, since the filled screen hides this window.

@@ -530,7 +530,7 @@ release	_RNvNt11framekernel6kernel12prove_timers	7b0fc27517a1122f	proof	A proof;
 release	_RNvNt11framekernel6kernel13prove_domains	1ab666079c64782d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel13prove_nmi_ist	bebe47eebac13736	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel14prove_capacity	7663c024a63b352c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
-release	_RNvNt11framekernel6kernel14prove_topology	19787d9724e31047	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+release	_RNvNt11framekernel6kernel14prove_topology	388a31e825ce8223	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel15prove_initramfs	62974949714afd2b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel17prove_speculation	5fbc63f34f91d104	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 release	_RNvNt11framekernel6kernel17prove_stack_value	a0e07490154d88cd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
@@ -1338,7 +1338,7 @@ alpha	_RNvNt11framekernel6kernel12prove_timers	7b0fc27517a1122f	proof	A proof; i
 alpha	_RNvNt11framekernel6kernel13prove_domains	1ab666079c64782d	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel13prove_nmi_ist	bebe47eebac13736	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel14prove_capacity	7663c024a63b352c	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
-alpha	_RNvNt11framekernel6kernel14prove_topology	19787d9724e31047	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
+alpha	_RNvNt11framekernel6kernel14prove_topology	388a31e825ce8223	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel15prove_initramfs	62974949714afd2b	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel17prove_speculation	5fbc63f34f91d104	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).
 alpha	_RNvNt11framekernel6kernel17prove_stack_value	a0e07490154d88cd	proof	A proof; its stops are KW: it can observe state the calls and faults reach (piece 2's TC check, 367's transitive rule).

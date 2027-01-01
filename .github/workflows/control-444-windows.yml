@@ -1,6 +1,7 @@
 # TASKS item 444, the package with its typing program on Windows, on a control branch only, never merged. The commits before
-# this one are the item's own, as they stand in its pull request. This one holds this file and two starts more in
-# `package_test.rs`, which run only here: Esc while the firmware starts, and Control, Alt and Delete at our loader's first line.
+# this one are the item's own, as they stand in its pull request. This one holds this file and the starts more in
+# `package_test.rs`, which run only here: one Esc alone while the firmware starts, and Control, Alt and Delete at our loader's
+# first line. The second run has a commit more, with what the first one showed to be wrong in the tests.
 #
 # The job has the steps of package.yml's Windows job that start the package, and one step more. It runs on a push to its own branch
 # alone, so ci.yml and package.yml do not run. It holds no secret, and it keeps nothing: the package never leaves the job.
@@ -48,7 +49,7 @@ jobs:
         id: package
         run: bash .github/ci/package-test.sh
       # Also when the step before is red, since the two have nothing to do with each other.
-      - name: Two starts with keys before the system runs
+      - name: Starts with keys before the system runs
         if: always() && steps.package.outcome != 'skipped'
         env:
           KEYS_BEFORE_THE_SYSTEM: "1"

@@ -3224,93 +3224,125 @@ impl Tester<'_> {
         })
     }
 
-    /// For a control branch alone, never merged: two starts on Windows in which keys come before the system runs. In the
-    /// first, Esc is pressed until the firmware writes its menu into the record or our loader its first line. In the
-    /// second, Control, Alt and Delete come at our loader's first line. What a tester has then is printed. Both are made,
-    /// and what isn't as on a Mac is told together.
+    /// For a control branch alone, never merged: starts on Windows in which keys come before the system runs. First one
+    /// Esc alone in each start, each time at another moment ([`ESC_AT`]), until one brings the firmware's menu, which has
+    /// to stand. Pressed again and again, one Esc opens it and a later one closes it, as on a Mac and as in this branch's
+    /// first run. Then Control, Alt and Delete at our loader's first line. What a tester has then is printed, and what
+    /// isn't as on a Mac is told together.
     #[cfg(windows)]
     fn keys_before_the_system(&self) -> Result {
         let mut other = Vec::new();
-        for (what, pipe, steps) in [
-            (
-                "Esc while the firmware starts",
-                "esc",
-                Self::esc as EarlyKeys,
-            ),
-            (
-                "Control, Alt and Delete at our loader's first line",
-                "reset",
-                Self::reset,
-            ),
-        ] {
-            println!("xtask: package-test: starting the package: {what}");
-            let pipe = format!("intuence-{pipe}-{}", std::process::id());
-            let ended = self.with_start_file(&piped(&pipe), || {
-                let mut start = self.begin(&[], true, None)?;
-                let line = control_line::open(&pipe, OPENS);
-                let status = line
-                    .and_then(|line| steps(&mut start, line))
-                    .map_err(|e| start.failed(e))?;
-                println!("xtask: package-test: {what}: the start file ended with {status}, and its last rows are:");
-                let words = start.words();
-                let rows: Vec<&str> = words.lines().collect();
-                for row in &rows[rows.len().saturating_sub(12)..] {
-                    println!("    {row}");
-                }
-                start.left_nothing("its window was closed")
-            });
-            if let Err(e) = ended {
-                println!("xtask: package-test: {what}: NOT AS ON A MAC: {e}");
-                other.push(format!("{what}: {e}"));
+        let mut menu = false;
+        for at in ESC_AT {
+            let what = format!("one Esc alone, {at} ms after QEMU began");
+            match self.early(&what, &format!("esc-{at}"), |start, line| {
+                Self::one_esc(start, line, at)
+            }) {
+                Ok(true) => menu = true,
+                Ok(false) => continue,
+                Err(e) => other.push(format!("{what}: {e}")),
             }
+            break;
+        }
+        if !menu && other.is_empty() {
+            other.push(format!(
+                "one Esc alone brought the firmware's menu at none of {ESC_AT:?} ms"
+            ));
+        }
+        let what = "Control, Alt and Delete at our loader's first line";
+        let ended = self.early(what, "reset", |start, line| {
+            Ok((Self::reset(start, line)?, true))
+        });
+        if let Err(e) = ended {
+            other.push(format!("{what}: {e}"));
         }
         if other.is_empty() {
-            println!("xtask: package-test: keys before the system: both starts as on a Mac");
+            println!("xtask: package-test: keys before the system: as on a Mac");
             return Ok(());
+        }
+        for what in &other {
+            println!("xtask: package-test: NOT AS ON A MAC: {what}");
         }
         Err(other.join("; "))
     }
 
-    /// Esc until the firmware's menu stands. Then Esc once more, which closes it, and our system starts as always.
+    /// One start with keys before the system runs, by `steps`, which say how the start file ended and one thing more. What
+    /// a tester has then is printed.
     #[cfg(windows)]
-    fn esc(start: &mut Start, mut line: control_line::ControlLine<File>) -> Result<ExitStatus> {
+    fn early(
+        &self,
+        what: &str,
+        pipe: &str,
+        steps: impl FnOnce(&mut Start, control_line::ControlLine<File>) -> Result<(ExitStatus, bool)>,
+    ) -> Result<bool> {
+        println!("xtask: package-test: starting the package: {what}");
+        let pipe = format!("intuence-{pipe}-{}", std::process::id());
+        let mut told = false;
+        self.with_start_file(&piped(&pipe), || {
+            let mut start = self.begin(&[], true, None)?;
+            let line = control_line::open(&pipe, OPENS);
+            let (status, more) = line
+                .and_then(|line| steps(&mut start, line))
+                .map_err(|e| start.failed(e))?;
+            told = more;
+            println!("xtask: package-test: {what}: the start file ended with {status}, and its last rows are:");
+            let words = start.words();
+            let rows: Vec<&str> = words.lines().collect();
+            for row in &rows[rows.len().saturating_sub(12)..] {
+                println!("    {row}");
+            }
+            start.left_nothing("its window was closed")
+        })?;
+        Ok(told)
+    }
+
+    /// One Esc, `at` milliseconds after QEMU began, and no other key. If it brings the firmware's menu, that has to stand
+    /// for five seconds. Then Esc once more closes it, and our system starts as always. `false` if our loader came with no
+    /// menu before it: the key came too early or too late for the firmware.
+    #[cfg(windows)]
+    fn one_esc(
+        start: &mut Start,
+        mut line: control_line::ControlLine<File>,
+        at: u64,
+    ) -> Result<(ExitStatus, bool)> {
         const MENU: &str = "Please select boot device";
         let began = Instant::now();
-        let mut pressed = 0;
-        while !start.log().contains(MENU) {
-            if start.log().contains(LOADER_BEGINS) {
-                return Err(format!(
-                    "our loader came after {} ms and {pressed} times Esc, with no menu before it",
-                    began.elapsed().as_millis()
-                ));
+        thread::sleep(Duration::from_millis(at));
+        line.keys(&[("esc", 0)], ANSWERED)?;
+        let pressed = began.elapsed().as_millis();
+        loop {
+            let log = start.log();
+            let since = began.elapsed();
+            if log.contains(MENU) {
+                println!(
+                    "xtask: package-test: Esc after {pressed} ms, and the firmware's menu came after {} ms",
+                    since.as_millis()
+                );
+                break;
             }
-            if began.elapsed() > PATIENCE * 12 {
-                return Err(format!(
-                    "neither a menu nor our loader after {pressed} times Esc"
-                ));
+            if log.contains(LOADER_BEGINS) {
+                println!(
+                    "xtask: package-test: Esc after {pressed} ms, and our loader came after {} ms with no menu before it",
+                    since.as_millis()
+                );
+                line.quit(ANSWERED)?;
+                return Ok((start.ends_soon("QEMU ended on \"quit\"")?, false));
             }
-            line.keys(&[("esc", 0)], ANSWERED)?;
-            pressed += 1;
-            // Long enough for the menu's first words to reach the record, since one Esc more would close it.
-            let until = Instant::now() + Duration::from_millis(250);
-            while Instant::now() < until && !start.log().contains(MENU) {
-                thread::sleep(Duration::from_millis(10));
+            if since > PATIENCE * 12 {
+                return Err("neither a menu nor our loader came".into());
             }
+            thread::sleep(Duration::from_millis(10));
         }
-        println!(
-            "xtask: package-test: the firmware's menu stands after {} ms and {pressed} times Esc",
-            began.elapsed().as_millis()
-        );
         thread::sleep(Duration::from_secs(5));
         if start.log().contains(LOADER_BEGINS) {
-            return Err("the menu didn't stay: our loader came without a key".into());
+            return Err("the menu didn't stand: our loader came within five seconds, and no key had been pressed since".into());
         }
         line.keys(&[("esc", 0)], ANSWERED)?;
         start.says(typed_start::STARTED)?;
         line.quit(ANSWERED)?;
         let status = start.ends_soon("QEMU ended on \"quit\"")?;
         ended_as_its_result(status, &start.log())?;
-        Ok(status)
+        Ok((status, true))
     }
 
     /// Control, Alt and Delete as soon as our loader has written its first line. QEMU ends then, and there is no result.
@@ -4627,13 +4659,15 @@ fn typed_picture() -> PathBuf {
 
 /// Whether `words`, all that a start in a window said, end with the row on its full record. What a start says of the typing
 /// program, of lines that are missing, or of how somebody left stands behind that row or takes its place. On Windows
-/// (`asks`) an empty row and the last question stand behind it, the question in whatever language.
+/// (`asks`) an empty row and the last question stand behind it, the question in whatever language. `cmd.exe` writes that
+/// row with one space in it: `start.cmd` has `echo( & pause`.
 fn ends_with_the_full_record(words: &str, asks: bool) -> bool {
     let rows = if asks {
         words
             .trim_end_matches('\n')
-            .rsplit_once("\n\n")
-            .and_then(|(rows, question)| (!question.contains('\n')).then_some(rows))
+            .rsplit_once('\n')
+            .and_then(|(rows, _question)| rows.rsplit_once('\n'))
+            .and_then(|(rows, empty)| matches!(empty, "" | " ").then_some(rows))
     } else {
         words.strip_suffix('\n')
     };
@@ -4688,9 +4722,10 @@ impl Monitor for SecondMonitor {
     }
 }
 
-/// The steps of a start in which keys come before the system runs. For a control branch alone.
+/// When the one Esc of a start comes, in milliseconds after QEMU began, one moment for each start. Without a key our
+/// loader's first line came after about 2,000 there. For a control branch alone.
 #[cfg(windows)]
-type EarlyKeys = fn(&mut Start, control_line::ControlLine<File>) -> Result<ExitStatus>;
+const ESC_AT: [u64; 7] = [1750, 1500, 1250, 1000, 2000, 750, 500];
 
 /// What our loader writes first.
 #[cfg(windows)]
@@ -5791,10 +5826,23 @@ mod tests {
     #[test]
     fn a_whole_record_s_row_is_the_last_one() {
         let good = "It started, checked itself and finished. Its result:\n  89 of 89 checks passed.\nThe full record is in intuence-log.txt, in this folder.\n";
-        let asked = |rows: &str| format!("{rows}\nPress any key to continue . . . ");
+        // As `cmd.exe` wrote it on Windows on 2027-01-01, and with a row that has no space in it.
+        let asked = |rows: &str| format!("{rows} \nPress any key to continue . . . \n");
         assert!(ends_with_the_full_record(good, false));
         assert!(ends_with_the_full_record(&asked(good), true));
-        assert!(ends_with_the_full_record(&(asked(good) + "\n"), true));
+        assert!(ends_with_the_full_record(
+            &format!("{good}\nPress any key to continue . . . "),
+            true
+        ));
+        // A row behind the question, and a word in the row before it.
+        assert!(!ends_with_the_full_record(
+            &(asked(good) + "Please report it.\n"),
+            true
+        ));
+        assert!(!ends_with_the_full_record(
+            &asked(good).replace(" \nPress", " x\nPress"),
+            true
+        ));
         for wrong in [
             format!("{good}START-HERE.txt says how.\n"),
             format!("{good}\nPlease report it.\n"),

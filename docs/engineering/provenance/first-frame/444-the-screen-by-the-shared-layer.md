@@ -23,7 +23,8 @@
   that it built. Three of xtask's tests fail with this change until it lands, since `package.yml`
   gets its lines for what the program is built from then. The whole second run is in the entry
   `typing-program/444-the-program-and-its-twin.md`. **Not booted with this change yet.** Its boot
-  proof "first frame" has to pass before the change lands
+  proof "first frame" has to pass before the change lands. *(2027-01-01: it has passed since, in
+  `boot-alpha` on the change that lands.)*
 - **Known external firmware/data dependencies:** none
 - **Open-source references consulted (§3):** none
 

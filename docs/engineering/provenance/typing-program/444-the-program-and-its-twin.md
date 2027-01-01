@@ -15,7 +15,9 @@
 - **Toolchain requirements:** the userspace triple only, with `.cargo/userspace.toml`. `program.rs`,
   `shape.rs` and `strip.rs` are compiled for the host too, by the tests of `intuence-typing-rules`
 - **Code review:** no person has reviewed it. The coordinating session, an AI session: read the
-  whole draft before its first build, and the test script with each of its changes, 2026-12-26
+  whole draft before its first build, and the test script with each of its changes, 2026-12-26.
+  The Chief Security Architect's session, an AI session: read the whole folder on 2026-12-31, and
+  the one comment that has changed since on 2027-01-01, by reading alone
 - **Licensing status:** MIT OR Apache-2.0
 - **Test evidence:** three runs on a Mac, 2026-12-26, the first two on the same files. The second,
   04:52:04Z to 04:54:01Z, passed. Clippy passed on the program and on the twin for the userspace

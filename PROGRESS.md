@@ -21,8 +21,8 @@ A requirement is one thing that the project has to build or to keep to. Each is 
 |---|--:|--:|
 | Done | 54 | 3.0% |
 | Built | 425 | 24.0% |
-| In progress | 322 | 18.2% |
-| Not started | 973 | 54.8% |
+| In progress | 324 | 18.3% |
+| Not started | 971 | 54.7% |
 | **Total** | **1,774** | **100.0%** |
 
 ## What the states mean
@@ -51,8 +51,8 @@ The work is split into 14 milestones, and each counts the requirements that [`do
 | M4. Processes and IPC | partial | 141 | 2 (1.4%) | 69.5% | 17.7% | 11.4% |
 | M5. Storage | partial | 125 | 0 (0.0%) | 44.8% | 16.8% | 38.4% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 18.2% | 27.3% | 54.5% |
-| M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 130 | 0 (0.0%) | 18.5% | 16.1% | 65.4% |
+| M7. Native packaging | partial | 81 | 2 (2.5%) | 3.7% | 14.8% | 79.0% |
+| M8. Native graphics | partial | 130 | 0 (0.0%) | 18.5% | 16.9% | 64.6% |
 | M9. Installable operating system | not started | 89 | 0 (0.0%) | 0.0% | 1.1% | 98.9% |
 | M10. Connectivity and laptop support | partial | 136 | 1 (0.7%) | 0.0% | 8.8% | 90.5% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -69,7 +69,7 @@ The work is split into 14 milestones, and each counts the requirements that [`do
 | 23&nbsp;December&nbsp;2026 | Alpha 1 was published for testing | 59 | 411 | 284 | 986 | 1,740 |
 | 25&nbsp;December&nbsp;2026 | Two requirements went back from done to built: changes no longer wait for a test on GitHub's Macs | 57 | 413 | 297 | 996 | 1,763 |
 | 31&nbsp;December&nbsp;2026 | New project rules took the project's first steps off the list, three of them done and six built, and brought new requirements. No work was undone | 54 | 417 | 321 | 982 | 1,774 |
-| **Now** | | 54 | 425 | 322 | 973 | 1,774 |
+| **Now** | | 54 | 425 | 324 | 971 | 1,774 |
 
 The total grows too, because new design decisions bring new requirements.
 
@@ -78,10 +78,10 @@ The total grows too, because new design decisions bring new requirements.
 | Environment | Requirements |
 |---|--:|
 | The development host | 266 |
-| An emulator (QEMU) | 213 |
+| An emulator (QEMU) | 215 |
 | A virtual machine on a real processor | 282 |
 | Physical hardware | 0 |
-| No evidence yet | 1,013 |
+| No evidence yet | 1,011 |
 
 ## By feature area
 
@@ -1777,8 +1777,8 @@ The milestone, feature-area and specification tables, with the number of require
 | M4. Processes and IPC | 141 | 2 | 98 | 25 | 16 |
 | M5. Storage | 125 | 0 | 56 | 21 | 48 |
 | M6. Native runtime | 143 | 0 | 26 | 39 | 78 |
-| M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 130 | 0 | 24 | 21 | 85 |
+| M7. Native packaging | 81 | 2 | 3 | 12 | 64 |
+| M8. Native graphics | 130 | 0 | 24 | 22 | 84 |
 | M9. Installable operating system | 89 | 0 | 0 | 1 | 88 |
 | M10. Connectivity and laptop support | 136 | 1 | 0 | 12 | 123 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |

@@ -330,6 +330,7 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 660 | none | "Yes, publish it", the owner's answer in the Founder session on 2026-12-31 to a shorter bar on the new progress page, which a phone shows whole. A page of the repository, which no row carries; TASKS item 477. |
 | 661 | none | "Yes, switch it off", the owner's answer in the Founder session on 2027-01-01 about GitHub's wiki. A setting of the repository on GitHub, which no row carries. |
 | 662 | none | "No, without them", the owner's answer in the Founder session on 2027-01-01 to "Do you know people who could try Alpha 2 before it goes public?". For Alpha 2 alone. `docs/ALPHA_PLAN.md` names it. |
+| 663 | none | "Yes, count it", the owner's answer in the Founder session on 2027-01-01 to "May the small-screen test count as passed for Alpha 2 if a specially built copy passes it: "Yes, count it" (my recommendation) or "No, keep it open"?". For Alpha 2 alone. TASKS item 425 names it. |
 
 ## Scope changes
 

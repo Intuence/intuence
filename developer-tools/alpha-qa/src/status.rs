@@ -11,15 +11,17 @@
 //! one whose status is right beside a terminal that says something else: 130 without "Stopped." is
 //! as wrong as "Stopped." with another status.
 //!
-//! A result is whole if the record has the boot's last line, and the result before it. What the
-//! kernel writes after that line is no part of it.
+//! A result is whole if the record has the checks' last line, and the result before it. What the
+//! kernel writes after that line is no part of it. From TASKS item 444 on the typing program can begin
+//! there, and how it ended can turn a good result's 0 into 1.
 //!
 //! No status is right for a start whose QEMU did not end when it was asked to, and that the start
 //! file made quit or gave up on (TASKS item 443). This is looked at in every start, whatever its
 //! test is for.
 
 use crate::empty;
-use crate::record::{self, EmptyRow, FailedRow, KERNEL, Record, Verdict};
+use crate::program_lines::{self, Ending, Memory, NOTICES, Program};
+use crate::record::{self, EmptyRow, FailedRow, KERNEL, Last, Record, Verdict};
 use crate::report::Outcome;
 use crate::start::{self, Answer, Plan, Seen};
 use crate::system::Reach;
@@ -51,6 +53,19 @@ const CLOSED: &str = "the window closed before it came";
 /// What a start file says that asks for a report or a new start, in small letters.
 const REQUESTS: [&str; 3] = ["report it", "start it again", "try again"];
 
+/// The start file's rows on the typing program, in a start with a window alone: it did not start; a fault ended it; it
+/// was still running; it had not started yet; its memory, twice; and lines that the record lost at its end
+/// (`docs/design/ALPHA_SCREENS.md`, "How the typing program ended").
+const ROWS: [&str; 7] = [
+    "The typing program FAILED: it did not start.",
+    "The typing program FAILED: an error ended it.",
+    "The typing program was still running when the window closed.",
+    "The typing program had not started yet.",
+    "The system could not show that the typing program's memory was free again.",
+    "The typing program's memory could not be counted in time.",
+    "The end of the record is missing some lines.",
+];
+
 /// What a start came to, each a case of the rule with the one status that it must end with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Case {
@@ -66,9 +81,18 @@ pub enum Case {
     OtherThenLeft,
     /// The boot's last line, and no result before it.
     NoResult,
-    /// The record goes on after the boot's last line. Nothing does today unless a fault stopped the
-    /// kernel there, so any line counts, and none is said: a person may have typed just before it.
+    /// The record goes on after the checks' last line with one that can't stand there, so a fault stopped the
+    /// kernel. What can is the typing program's own, from TASKS item 444 on ([`program_lines::behind`]). The line is
+    /// never said: a person may have typed just before it.
     WentOn,
+    /// A result that asks for nothing, and then a typing program that did not start or that a fault ended.
+    ProgramFailed,
+    /// The same, and a typing program whose memory isn't shown to be free again.
+    MemoryNotFree,
+    /// The same, and the record says behind the checks' last line that lines of it were lost.
+    LinesLost,
+    /// The same, and the window was gone before the typing program began.
+    ProgramNotYet,
     /// A result in the record, and an error of QEMU's in its place on the terminal.
     QemuError,
     /// It was told to stop before a whole result, whether or not a machine ran, and says so.
@@ -91,13 +115,17 @@ pub enum Case {
 
 impl Case {
     /// Every case, in the order of the results' rows.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 18] = [
         Self::Good,
         Self::GoodThenLeft,
         Self::Other,
         Self::OtherThenLeft,
         Self::NoResult,
         Self::WentOn,
+        Self::ProgramFailed,
+        Self::MemoryNotFree,
+        Self::LinesLost,
+        Self::ProgramNotYet,
         Self::QemuError,
         Self::Left,
         Self::KernelStopped,
@@ -118,6 +146,10 @@ impl Case {
             | Self::OtherThenLeft
             | Self::NoResult
             | Self::WentOn
+            | Self::ProgramFailed
+            | Self::MemoryNotFree
+            | Self::LinesLost
+            | Self::ProgramNotYet
             | Self::QemuError
             | Self::KernelStopped
             | Self::KernelStoppedLate
@@ -138,6 +170,10 @@ impl Case {
             Self::OtherThenLeft => "any other result, then Control and C",
             Self::NoResult => "finished checks without a result",
             Self::WentOn => "a record that goes on after the checks' last line",
+            Self::ProgramFailed => "a typing program that did not start, or that a fault ended",
+            Self::MemoryNotFree => "a typing program whose memory isn't shown to be free again",
+            Self::LinesLost => "lines lost from the record behind the checks' last one",
+            Self::ProgramNotYet => "a window that was gone before the typing program began",
             Self::QemuError => "an error of QEMU's in place of the result",
             Self::Left => "a start that was told to stop before a result",
             Self::KernelStopped => "a stop of the kernel's before a result",
@@ -303,6 +339,9 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
     };
     // Without a machine, the record in the folder is another start's: B6's second start is refused
     // while the first one writes it.
+    if let Some(why) = shown.record.wrong_end().filter(|_| shown.machine) {
+        return Err(why);
+    }
     let finished = shown.record.around_last().filter(|_| shown.machine);
     let Some((before, after)) = finished else {
         // The word and being told to stop belong together, whatever the status is. Alpha 1's
@@ -361,9 +400,13 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
             "its terminal says \"{STOPPED}\", and its record has the checks' last line"
         ));
     }
-    if after.iter().any(|line| !line.trim().is_empty()) {
-        return without(Case::WentOn);
-    }
+    // Before TASKS item 444 nothing could follow the checks' last line but a stop.
+    let empty = after.iter().all(|line| line.trim().is_empty());
+    let program = match (shown.record.last, program_lines::behind(after)) {
+        (Last::ChecksEnded, Ok(program)) => program,
+        (Last::Halting, _) if empty => Program::Nothing,
+        _ => return without(Case::WentOn),
+    };
     let Some(result) = whole_result(shown.record) else {
         // The start file then gives the verdict's count in its place.
         return Ok(Case::NoResult);
@@ -375,6 +418,9 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
         } else {
             Err("its record has a result that its terminal doesn't give".to_owned())
         };
+    }
+    if let Some(why) = wrong_row(&program, shown, before, after) {
+        return Err(why);
     }
     let Some(good) = asks_for_nothing(result) else {
         return Ok(if shown.left {
@@ -390,10 +436,31 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
     }
     let said = shown.terminal.to_ascii_lowercase();
     let from = ITS_RESULT.to_ascii_lowercase();
-    if let Some(request) = REQUESTS
-        .iter()
-        .find(|request| start::says_after(&said, &from, request))
-    {
+    if let Some(case) = of_the_program(&program, shown, before, after) {
+        // Each of them asks for a report or for a new start. Without that the status 1 would stand alone.
+        let asks = REQUESTS
+            .iter()
+            .any(|request| start::says_after(&said, &from, request));
+        return if asks {
+            Ok(case)
+        } else {
+            Err(format!(
+                "its record has {}, and its terminal asks for nothing",
+                case.words()
+            ))
+        };
+    }
+    // A program that was still running as the machine ended: the start file can't know who closed the window. So it may
+    // ask there, in a sentence with an "if" alone.
+    let running = matches!(program, Program::Started { ending: None, .. });
+    let asks = |request: &str| {
+        if running {
+            start::says_after_without_an_if(&said, &from, request)
+        } else {
+            start::says_after(&said, &from, request)
+        }
+    };
+    if let Some(request) = REQUESTS.iter().find(|request| asks(request)) {
         return Err(format!(
             "its result asks for nothing, and its terminal then says \"{request}\""
         ));
@@ -403,6 +470,79 @@ fn came_to(shown: &Shown<'_>) -> Result<Case, String> {
     } else {
         Case::Good
     })
+}
+
+/// The first of [`ROWS`] that the terminal has and mustn't, or must have and hasn't. `before` and `after` are the lines
+/// around the checks' last one. This holds under every result that the terminal gives.
+fn wrong_row(
+    program: &Program,
+    shown: &Shown<'_>,
+    before: &[String],
+    after: &[String],
+) -> Option<String> {
+    let lost = after.iter().any(|line| NOTICES.contains(&line.as_str()));
+    let (ending, memory, running) = match program {
+        Program::Started { ending, memory } => (ending.as_ref(), *memory, ending.is_none()),
+        _ => (None, None, false),
+    };
+    let fault = matches!(ending, Some(Ending::ByAFault(_) | Ending::ByAnUnknownFault));
+    let nothing = *program == Program::Nothing && program_lines::why_not(before).is_none();
+    let has_to_stand = [
+        *program == Program::DidNotStart,
+        fault,
+        running && !shown.left,
+        nothing && !lost,
+        memory == Some(Memory::NotAccountedFor),
+        memory == Some(Memory::NotCounted),
+        lost,
+    ];
+    // Without a window the start file ends the machine at the checks' last line, and has none of them. Before TASKS
+    // item 444 no start file had any.
+    let any = shown.window && shown.record.last == Last::ChecksEnded;
+    ROWS.iter().zip(has_to_stand).find_map(|(row, stands)| {
+        let (stands, there) = (any && stands, start::has_row(shown.terminal, row));
+        // Where lines were lost, the end of a program that ran may be one of them.
+        if stands == there || (running && lost && *row == ROWS[2]) {
+            return None;
+        }
+        Some(format!(
+            "its terminal {} the row \"{row}\", and its record asks for {}",
+            if there { "has" } else { "doesn't have" },
+            if stands { "it" } else { "none" }
+        ))
+    })
+}
+
+/// The case that what stands behind the checks' last line makes of a good result, if it makes one. `before` and `after`
+/// are the lines around that one.
+fn of_the_program(
+    program: &Program,
+    shown: &Shown<'_>,
+    before: &[String],
+    after: &[String],
+) -> Option<Case> {
+    if shown.record.last == Last::Halting {
+        return None;
+    }
+    let lost = after.iter().any(|line| NOTICES.contains(&line.as_str()));
+    match program {
+        Program::DidNotStart
+        | Program::Started {
+            ending: Some(Ending::ByAFault(_) | Ending::ByAnUnknownFault),
+            ..
+        } => Some(Case::ProgramFailed),
+        Program::Started {
+            memory: Some(Memory::NotAccountedFor | Memory::NotCounted),
+            ..
+        } => Some(Case::MemoryNotFree),
+        _ if lost => Some(Case::LinesLost),
+        // Without a window the start file itself ends the machine there. Somebody who left asked for nothing more, and
+        // a program that isn't started for a reason is none that is missing.
+        Program::Nothing if shown.window && !shown.left => program_lines::why_not(before)
+            .is_none()
+            .then_some(Case::ProgramNotYet),
+        _ => None,
+    }
 }
 
 /// Whether the kernel stopped on an error in its own code, by its own line ([`STOPS`]), and if it did, whether a
@@ -1324,9 +1464,295 @@ mod tests {
         whole_results().into_iter().chain(no_results()).collect()
     }
 
+    /// The record of a package from TASKS item 444 on, with a good result. `before` are more of the kernel's lines, and
+    /// `after` those behind the checks' last one: a word or more of the typing program's, or a whole line.
+    fn goes_on(before: &[&str], after: &[&str]) -> Record {
+        let result = result(EXPECTED);
+        let whole = |line: &&str| format!("{KERNEL}{line}");
+        let program = |line: &&str| match line.starts_with(KERNEL) {
+            true => (*line).to_owned(),
+            false => format!("{}{line}", program_lines::PROGRAM),
+        };
+        let lines: Vec<String> = [ONE_FAILED, &result, MARKED]
+            .iter()
+            .chain(before)
+            .map(whole)
+            .chain([record::CHECKS_ENDED.to_owned()])
+            .chain(after.iter().map(program))
+            .collect();
+        Record::of(lines.join("\r\n").as_bytes(), Last::ChecksEnded)
+    }
+
+    /// What its start file says under the good result: the row of this number in [`ROWS`], an empty row, and then
+    /// `more`. The words of `more` are those of the screens' page, "How the typing program ended".
+    fn says_then(row: Option<usize>, more: &str) -> String {
+        let row = row.map_or(String::new(), |at| format!("  {}\n\n", ROWS[at]));
+        format!("{}\n{row}{more}", gives(EXPECTED))
+    }
+
+    const PLEASE: &str =
+        "Please keep intuence-log.txt, in this folder, and report it.\nSTART-HERE.txt says how.\n";
+    /// For a program that was still running.
+    const IF_BY_ITSELF: &str = "If you closed the window to leave, nothing is wrong. If it closed by itself,\n\
+        or the program had stopped answering, please report it.\nSTART-HERE.txt says how.\n";
+    /// For one that had not started yet.
+    const AGAIN_THEN: &str = "If you left at that moment, nothing is wrong.\n\
+        Please start it again: each start is a new one.\n\
+        If this happens twice, please keep intuence-log.txt and report it.\nSTART-HERE.txt says how.\n";
+    /// For memory that could not be counted in time.
+    const BUSY: &str = "That is the simulated computer's memory, and not yours.\n\
+        Your computer may only have been busy. Please close other programs and start\n\
+        it again: each start is a new one.\n\
+        If this happens twice, please keep intuence-log.txt and report it.\nSTART-HERE.txt says how.\n";
+    const FREE: &str = "all its memory is free again";
+
+    /// The rows from TASKS item 444 on: S8, S10, S12, S14, S15, S20 and S21 of QA's list for Alpha 2. Alpha 1's start
+    /// file has none of them, and each says what the rule asks for in its place.
+    fn program_rows() -> Vec<Row> {
+        type Lines<'a> = (&'a [&'a str], &'a [&'a str]);
+        type Says = (Option<usize>, &'static str);
+        let row = |what, how, (before, after): Lines<'_>, (row, more): Says, case: Case| {
+            // From the list, and not from the code that is tested: 0 for a good result alone.
+            let wanted = i32::from(!matches!(case, Case::Good | Case::GoodThenLeft));
+            let (record, says) = (goes_on(before, after), says_then(row, more));
+            ran(what, how, record, says, case, (wanted, wanted))
+        };
+        let none: Says = (None, "");
+        let size = "alpha: typing program: not on this screen: 1920x1080";
+        let ends: &[&str] = &["started", "ended by itself", FREE];
+        let [fell_behind, stopped_taking] = NOTICES;
+        let failed = Case::ProgramFailed;
+        vec![
+            row(
+                "no window, so no program",
+                HEADLESS,
+                (&[], &[]),
+                none,
+                Case::Good,
+            ),
+            row("left with Esc", WINDOW, (&[], ends), none, Case::Good),
+            row(
+                "closed while it ran",
+                WINDOW,
+                (&[], &["started"]),
+                (Some(2), IF_BY_ITSELF),
+                Case::Good,
+            ),
+            row(
+                "it gave the screen back",
+                WINDOW,
+                (&[], &["started", "gave the screen back"]),
+                none,
+                Case::Good,
+            ),
+            row(
+                "the keys took it",
+                WINDOW,
+                (&[], &["started", "taken back"]),
+                none,
+                Case::Good,
+            ),
+            row(
+                "the keys took it before it began",
+                WINDOW,
+                (&[], &["taken back"]),
+                none,
+                Case::Good,
+            ),
+            row(
+                "a screen that it isn't made for",
+                WINDOW,
+                (&[size], &[]),
+                none,
+                Case::Good,
+            ),
+            row(
+                "Control and C while it ran",
+                WINDOW_LEFT,
+                (&[], &["started"]),
+                none,
+                Case::GoodThenLeft,
+            ),
+            row(
+                "Control and C before it began",
+                WINDOW_LEFT,
+                (&[], &[]),
+                (Some(3), ""),
+                Case::GoodThenLeft,
+            ),
+            row(
+                "closed before it began",
+                WINDOW,
+                (&[], &[]),
+                (Some(3), AGAIN_THEN),
+                Case::ProgramNotYet,
+            ),
+            row(
+                "it did not start",
+                WINDOW,
+                (&[], &["did not start"]),
+                (Some(0), PLEASE),
+                failed,
+            ),
+            row(
+                "a fault",
+                WINDOW,
+                (&[], &["started", "ended by a fault: #PF page fault", FREE]),
+                (Some(1), PLEASE),
+                failed,
+            ),
+            row(
+                "a fault of another kind",
+                WINDOW,
+                (&[], &["started", "ended by a fault: made up"]),
+                (Some(1), PLEASE),
+                failed,
+            ),
+            row(
+                "a fault, then Control and C",
+                WINDOW_LEFT,
+                (&[], &["started", "ended by a fault: #PF page fault"]),
+                (Some(1), PLEASE),
+                failed,
+            ),
+            row(
+                "memory not accounted for",
+                WINDOW,
+                (
+                    &[],
+                    &[
+                        "started",
+                        "ended by itself",
+                        "its memory could not be fully accounted for",
+                    ],
+                ),
+                (Some(4), PLEASE),
+                Case::MemoryNotFree,
+            ),
+            row(
+                "memory not counted",
+                WINDOW,
+                (
+                    &[],
+                    &[
+                        "started",
+                        "ended by itself",
+                        "its memory could not be counted in time",
+                    ],
+                ),
+                (Some(5), BUSY),
+                Case::MemoryNotFree,
+            ),
+            row(
+                "lines lost before the last one",
+                WINDOW,
+                (&[&fell_behind[KERNEL.len()..]], ends),
+                none,
+                Case::Good,
+            ),
+            row(
+                "lines lost behind it",
+                WINDOW,
+                (&[], &["started", "ended by itself", FREE, fell_behind]),
+                (Some(6), PLEASE),
+                Case::LinesLost,
+            ),
+            row(
+                "the same, while the program ran",
+                WINDOW,
+                (&[], &["started", stopped_taking]),
+                (Some(6), PLEASE),
+                Case::LinesLost,
+            ),
+            row(
+                "the same, and no line on the program",
+                WINDOW,
+                (&[], &[stopped_taking]),
+                (Some(6), PLEASE),
+                Case::LinesLost,
+            ),
+            ran(
+                "a stop behind the last line",
+                WINDOW,
+                goes_on(
+                    &[],
+                    &[
+                        "started",
+                        "intuence-kernel: panic: panicked at made-up.rs:1:1:",
+                    ],
+                ),
+                stopped_after(),
+                Case::WentOn,
+                (1, 1),
+            ),
+        ]
+    }
+
+    #[test]
+    fn what_stands_behind_the_checks_fits_its_terminal_and_its_start_file() {
+        let shown = |record: &Record, terminal: &str| {
+            let shown = Shown {
+                machine: true,
+                window: true,
+                left: false,
+                record,
+                terminal,
+            };
+            judge(&shown, End::Own(Some(0))).words
+        };
+        // A request with no "if" beside a good ending, and no request beside a bad one.
+        let ends = ["started", "ended by itself", FREE];
+        for (after, row) in [(&["started"][..], Some(2)), (&ends[..], None)] {
+            let words = shown(&goes_on(&[], after), &says_then(row, PLEASE));
+            assert!(
+                words.contains("its terminal then says \"report it\""),
+                "{words}"
+            );
+        }
+        let words = shown(&goes_on(&[], &["did not start"]), &says_then(Some(0), ""));
+        assert!(words.contains("its terminal asks for nothing"), "{words}");
+        // A row that is missing, and each that is there and belongs to another ending.
+        let words = shown(&goes_on(&[], &["did not start"]), &says_then(None, PLEASE));
+        assert!(
+            words.contains(&format!("doesn't have the row \"{}\"", ROWS[0])),
+            "{words}"
+        );
+        for (at, row) in ROWS.iter().enumerate() {
+            let words = shown(&goes_on(&[], &ends), &says_then(Some(at), ""));
+            assert!(
+                words.contains(&format!("has the row \"{row}\""))
+                    && words.contains("asks for none"),
+                "{words}"
+            );
+        }
+        // A kernel and a start file that don't fit each other.
+        let good = finished(ONE_FAILED, EXPECTED, &[MARKED]);
+        let wrong = Record {
+            last: Last::ChecksEnded,
+            ..good
+        };
+        let words = shown(&wrong, &gives(EXPECTED));
+        assert!(
+            words.contains("its record ends its checks with \"intuence-kernel: M1"),
+            "{words}"
+        );
+        // In a package from before that item each line behind the last one is a stop.
+        let before = Record {
+            lines: [
+                &finished(ONE_FAILED, EXPECTED, &[MARKED]).lines[..],
+                &[format!("{}started", program_lines::PROGRAM)],
+            ]
+            .concat(),
+            last: Last::Halting,
+        };
+        let words = shown(&before, &stopped_after());
+        assert!(words.contains(Case::WentOn.words()), "{words}");
+    }
+
     #[test]
     fn each_case_of_the_rule_has_its_one_status() {
-        for row in rows() {
+        let all = || rows().into_iter().chain(program_rows());
+        for row in all() {
             let what = row.what;
             for status in [Some(0), Some(1), Some(2), Some(130), Some(131), None] {
                 let judged = judge(&row.shown(), End::Own(status));
@@ -1342,14 +1768,14 @@ mod tests {
         }
         // No case of the rule is without a row.
         for case in Case::ALL {
-            assert!(rows().iter().any(|row| row.case == case), "{case:?}");
+            assert!(all().any(|row| row.case == case), "{case:?}");
         }
     }
 
     #[test]
     fn the_start_file_has_each_phrase_that_the_rule_looks_for() {
         // Each search that takes its words by a name, in the order of the code.
-        let by_name: [(&str, &[&str]); 8] = [
+        let by_name: [(&str, &[&str]); 13] = [
             ("ITS_RESULT", &[ITS_RESULT]),
             ("STOPPED", &[STOPPED]),
             ("ON_AN_ERROR", &[ON_AN_ERROR]),
@@ -1358,9 +1784,15 @@ mod tests {
             ("result", &[]),
             // One of the two is enough on a terminal, and the start file must have both.
             ("error", &QEMU_ERRORS),
-            // `ITS_RESULT` again, in small letters.
+            // `ITS_RESULT` again, in small letters, in each of the three searches for a request.
             ("from", &[ITS_RESULT]),
             ("request", &REQUESTS),
+            ("from", &[ITS_RESULT]),
+            ("request", &REQUESTS),
+            ("from", &[ITS_RESULT]),
+            ("request", &REQUESTS),
+            // The rows on the typing program.
+            ("row", &ROWS),
         ];
         for phrase in start_sh::looked_for(include_str!("status.rs"), &by_name).unwrap() {
             assert!(start_sh::has(phrase), "{phrase}");
@@ -2166,7 +2598,7 @@ mod tests {
         begins(3, "1 of 1: odd: status 0, and no status is right:");
         begins(4, "1 of 1: e7: this tool ended the start");
         let unseen = statuses.unseen().unwrap();
-        assert!(unseen.contains("no start of this run came to 11 of the rule's 14 cases"));
+        assert!(unseen.contains("no start of this run came to 15 of the rule's 18 cases"));
         assert!(unseen.contains("told to stop before a result"));
         assert!(!unseen.contains("nothing was started"));
     }

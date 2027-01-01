@@ -16,6 +16,7 @@ use crate::part;
 use crate::plant::{self, PLANTS};
 use crate::ppm;
 use crate::printed::Terminals;
+use crate::program_lines;
 use crate::record::{self, Record};
 use crate::renamed::{self, BEFORE, Case, Finished, Point, RECORD, Refusal, Stands};
 use crate::report::{Outcome, Report};
@@ -216,6 +217,17 @@ impl Write for Both<'_> {
     }
 }
 
+/// A row of a group in which a start's record wasn't whole, as `hole` says. A line that isn't there may be one of those
+/// that were lost. So from that start on nothing in the group passes, and a failure stays one.
+fn resting_on(hole: Option<&str>, outcome: Outcome, seen: String) -> (Outcome, String) {
+    match (hole, outcome) {
+        (Some(hole), Outcome::Passed | Outcome::ForAPerson) => {
+            (Outcome::NotRun, format!("{hole}. Without that: {seen}"))
+        }
+        _ => (outcome, seen),
+    }
+}
+
 /// What every group shares.
 struct Context<'a> {
     run: &'a Run,
@@ -234,15 +246,23 @@ struct Context<'a> {
     statuses: Statuses,
     /// What each start printed, byte by byte (H4).
     terminals: Terminals,
+    /// The first start of this group whose record isn't whole, with the reason (TASKS item 444).
+    hole: Option<String>,
 }
 
 impl Context<'_> {
     fn add(&mut self, test: &str, outcome: Outcome, seen: impl Into<String>) -> Result<()> {
+        let (outcome, seen) = resting_on(self.hole.as_deref(), outcome, seen.into());
         self.report.add(&mut self.out, test, outcome, seen)
     }
 
     fn check(&mut self, test: &str, passed: bool, seen: impl Into<String>) -> Result<()> {
-        self.report.check(&mut self.out, test, passed, seen)
+        let outcome = if passed {
+            Outcome::Passed
+        } else {
+            Outcome::Failed
+        };
+        self.add(test, outcome, seen)
     }
 
     /// [`Context::check`] for a test whose start may have been given Control+C (`interrupted`),
@@ -342,6 +362,14 @@ impl Context<'_> {
         self.statuses.add(label, judged);
         let input_ended = seen.answered.is_some() && matches!(plan.answer, Some(Answer::End));
         self.terminals.add(label, &seen.printed, input_ended);
+        if let Some(why) = program_lines::holes(&seen.record) {
+            self.add(&format!("The record, {label}"), Outcome::Failed, &*why)?;
+            self.hole
+                .get_or_insert_with(|| format!("start {label}: {why}"));
+        }
+        if let Some((outcome, words)) = program_lines::memory_row(&seen.record) {
+            self.add(&format!("K22, {label}"), outcome, words)?;
+        }
         Ok(())
     }
 
@@ -440,6 +468,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         control_c: system::control_c(),
         statuses: Statuses::default(),
         terminals: Terminals::default(),
+        hole: None,
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -476,8 +505,13 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
     cx.screens.expect_version(named);
     let words = version_words(named, cx.screens.title());
     writeln!(cx.out, "Version: {words}")?;
+    // And which line ends the checks: the one that the package's own start file looks for (TASKS item 444).
+    let start_sh = std::fs::read_to_string(at.folder.join("start.sh"))?;
+    let last = record::Last::of(&start_sh)?.line();
+    writeln!(cx.out, "The checks end, by its start.sh, with: \"{last}\"")?;
     let before = host_checks::snapshot(&host_checks::places());
     for &group in &run.groups {
+        cx.hole = None;
         writeln!(cx.out, "== group {}", group.name())?;
         match group {
             Group::File => file_group(&mut cx)?,
@@ -493,6 +527,8 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
             Group::Compare => compare_group(&mut cx)?,
         }
     }
+    // The rows from here on rest on no line that a record lacks.
+    cx.hole = None;
     for (test, outcome, seen) in cx.statuses.rows() {
         cx.add(&test, outcome, seen)?;
     }
@@ -654,7 +690,8 @@ fn start_group(
 ) -> Result<()> {
     let at = cx.unpacked("start")?;
     // A headless start ends QEMU within a second of its last page, so its pages are read only if
-    // a reading falls in that second. The three starts timed and read are in a window, as
+    // a reading falls in that second. Of a package that goes on into the typing program it has no
+    // last page at all (`has_none_to_read`). The three starts timed and read are in a window, as
     // `sh start.sh` makes them, with QEMU's window kept off the screen: their last page stays
     // until the tool ends them.
     let headless = cx.start(&at, &Plan::headless(), "headless")?;
@@ -740,7 +777,9 @@ fn start_group(
         ),
     )?;
     let before_log = at.folder.join("intuence-log-before.txt");
-    let kept = std::fs::read(&before_log).map(|b| Record::parse(&b)).ok();
+    let kept = std::fs::read(&before_log)
+        .map(|bytes| Record::of(&bytes, two.record.last))
+        .ok();
     cx.check(
         "G2",
         kept.as_ref().is_some_and(|r| r.finished()) && start_here_names(&at.folder, "intuence-log-before.txt"),
@@ -2273,6 +2312,17 @@ fn d2(rows_there: bool, last_page_seen: bool, raced: bool) -> (Outcome, &'static
     }
 }
 
+/// Why D2 to D5 have no last page in a start without a window of a package that goes on into the typing program.
+const BEHIND_THE_PROGRAM: &str = "this package shows its last page behind the typing program, and the start file ended this start before that, so there was none to read";
+
+/// Whether a start that ended by itself had no last page to read at all. The screens' page puts it behind the typing
+/// program since TASKS item 444, and until then page 1 is back on the screen. No reading is quick enough for it then.
+/// Where the program doesn't start, that page comes at once, and can be missed as before. `fell` says whether a reading
+/// fell on a last page all the same.
+fn has_none_to_read(record: &Record, fell: bool) -> bool {
+    record.last == record::Last::ChecksEnded && !fell && !program_lines::stays_away(record)
+}
+
 /// What each example program's row on the last page should read (TASKS item 375). The package
 /// as it is shows both working. A file built with `fail-seven`, `fail-isolation` or
 /// `fail-messages` shows the example that its plant makes fail as failed, and D5 holds it to that
@@ -2402,18 +2452,29 @@ fn pages(
         .all(|r| s.rows.iter().any(|row| row.trim_start().starts_with(r)))
     });
     let raced = !seen.last_settled && ends_by_itself && seen.record.finished();
-    let (outcome, why) = d2(rows_there, seen.last_page.is_some(), raced);
-    cx.add(&format!("D2{label}"), outcome, why)?;
+    let none = raced && has_none_to_read(&seen.record, seen.last_page.is_some());
+    match d2(rows_there, seen.last_page.is_some(), raced) {
+        (Outcome::NotRun, _) if none => cx.add(
+            &format!("D2{label}"),
+            Outcome::NotRun,
+            format!("page 1 had its six rows; {BEHIND_THE_PROGRAM}"),
+        )?,
+        (outcome, why) => cx.add(&format!("D2{label}"), outcome, why)?,
+    }
     if raced {
-        let why = format!(
-            "the start itself ended QEMU within a second of its last page, and no reading (at least every {:.2} s) stood still on it: none after the record's last line, and no two in a row the same{}",
-            seen.slowest.as_secs_f64(),
-            if seen.last.is_some() {
-                "; one fell on it"
-            } else {
-                ""
-            }
-        );
+        let why = if none {
+            BEHIND_THE_PROGRAM.to_owned()
+        } else {
+            format!(
+                "the start itself ended QEMU within a second of its last page, and no reading (at least every {:.2} s) stood still on it: none after the record's last line, and no two in a row the same{}",
+                seen.slowest.as_secs_f64(),
+                if seen.last.is_some() {
+                    "; one fell on it"
+                } else {
+                    ""
+                }
+            )
+        };
         for test in ["D3", "D4", "D5"] {
             cx.add(&format!("{test}{label}"), Outcome::NotRun, why.clone())?;
         }
@@ -4352,6 +4413,27 @@ mod tests {
     }
 
     #[test]
+    fn nothing_passes_that_rests_on_a_record_with_a_hole() {
+        let hole = Some("start x: the record isn't whole");
+        let on = |hole, outcome| resting_on(hole, outcome, "as it must be".to_owned());
+        for outcome in [Outcome::Passed, Outcome::ForAPerson] {
+            let (now, words) = on(hole, outcome);
+            assert_eq!(now, Outcome::NotRun);
+            assert!(
+                words.starts_with("start x:") && words.ends_with("as it must be"),
+                "{words}"
+            );
+        }
+        // A failure stays one, and so does a test that didn't run.
+        for outcome in [Outcome::Failed, Outcome::NotRun] {
+            assert_eq!(on(hole, outcome), (outcome, "as it must be".to_owned()));
+        }
+        for outcome in [Outcome::Passed, Outcome::ForAPerson, Outcome::Failed] {
+            assert_eq!(on(None, outcome).0, outcome);
+        }
+    }
+
+    #[test]
     fn control_c_rows_are_not_run_only_where_it_cannot_reach() {
         // The real run of TASKS item 302's T12 to T14: alpha-qa, started as a script's background
         // job, had SIGINT ignored, and two full-screen rows said FAILED for that cause, not the
@@ -4982,6 +5064,31 @@ mod tests {
         assert_eq!(d2(true, true, false).0, Outcome::Passed);
         assert_eq!(d2(false, false, true).0, Outcome::Failed);
         assert_eq!(d2(false, true, false).0, Outcome::Failed);
+    }
+
+    #[test]
+    fn a_page_behind_the_program_is_not_one_that_fell_between_readings() {
+        use record::Last::{ChecksEnded, Halting};
+        // (the package's last line, what stands behind it, whether a reading fell on a last page, whether there was
+        // none to read)
+        for (last, behind, fell, none) in [
+            (ChecksEnded, "started", false, true),
+            (ChecksEnded, "", false, true),
+            (ChecksEnded, "started", true, false),
+            (ChecksEnded, "did not start", false, false),
+            (Halting, "", false, false),
+        ] {
+            let mut log = format!("intuence-kernel: a\n{}\n", last.line());
+            if !behind.is_empty() {
+                log += &format!("{}{behind}\n", program_lines::PROGRAM);
+            }
+            let record = Record::of(log.as_bytes(), last);
+            assert_eq!(
+                has_none_to_read(&record, fell),
+                none,
+                "{last:?}, {behind:?}, {fell}"
+            );
+        }
     }
 
     #[test]

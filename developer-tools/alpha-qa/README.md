@@ -282,7 +282,7 @@ everything else (TASKS item 428). The tool holds every start that it makes again
 every group ([`src/status.rs`](src/status.rs)):
 
 - **What a start came to** is worked out from its record and its terminal alone. Only then is its
-  status looked at. A result counts only if the kernel wrote it before the boot's last line.
+  status looked at. A result counts only if the kernel wrote it before the checks' last line.
 - **A result that asks for nothing** is held against the record too: a verdict that reads,
   nothing not measured, not checked or not run, no part that did not work, the mark "expected
   here" for each check that failed, and one line with its reason for each that had nothing to
@@ -300,6 +300,34 @@ every group ([`src/status.rs`](src/status.rs)):
   nothing is shown for those.
 - **A start that this tool had to end** has no status of its own. It is "not run", which is no
   pass. So a start that has not ended at its limit is first ended as closing its window does.
+
+### A package that goes on into the typing program
+
+From TASKS item 444 on a start with a window goes on into a program that a person types into
+([`src/program_lines.rs`](src/program_lines.rs)):
+
+- **The checks end with another line** there. The tool takes the one that the package's own
+  `start.sh` looks for. A start file with neither of the two, or with both, ends the run. A record
+  with the other one fails its start.
+- **Behind that line only the program's own lines can stand,** whole, in their order and once. Any
+  other line is a stop of the kernel's. The tool's list is its own, so a changed word is told.
+- **How the program ended counts for the status,** and its row has to stand in the terminal, with
+  none of the others. Where it did not start, where a fault ended it, where its memory isn't shown
+  to be free again, where the record lost lines at its end, or where the window was gone before it
+  began, the status is 1.
+- **The last page comes only behind the program.** Until the program draws, page 1 is back on the
+  screen. So where nothing else is typed, the tool waits until the program's page has stood for a
+  second, and presses Esc once. The last page that comes then is read as in every other start. If the
+  program doesn't come, no key goes out.
+- **A start without a window has no last page.** The start file ends it at the checks' last line, and
+  the program has begun by then, at the most. D2 to D5 are "not run" for it, and say why.
+- **K22: behind its end the record must say that all its memory is free again.** The tool waits up
+  to 180 s for that line, longer than a tester has to.
+- **A record that says that lines of it were lost shows nothing,** wherever it says so. That start
+  fails, and nothing after it in the same group passes.
+
+**What no test of the tool's own shows:** that a real program, page and record come in that order and
+in that time. Only a start of a package does.
 
 ### The files that QEMU is given, and what a start prints
 

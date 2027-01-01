@@ -20,9 +20,10 @@ const FILLED: [(&str, &str); 3] = [
 ];
 
 /// The searches of [`crate::start`], as another file of this tool calls them.
-const SEARCHES: [&str; 4] = [
+const SEARCHES: [&str; 5] = [
     "start::says(",
     "start::says_after(",
+    "start::says_after_without_an_if(",
     "start::number_after(",
     "start::has_row(",
 ];

@@ -15,11 +15,12 @@ use crate::monitor::Monitor;
 use crate::part;
 use crate::ppm::Image;
 use crate::printed;
-use crate::record::Record;
+use crate::program_lines;
+use crate::record::{Last, Record};
 use crate::screens::{self, Kind};
 use crate::shim::{self, Change, Settings};
 use crate::system::{self, Group, Started};
-use crate::typed_start::{Gave, Moment, Typed, Typing};
+use crate::typed_start::{Gave, LINES, Moment, Typed, Typing};
 use crate::{Error, Result, error};
 
 /// How often the screen is read.
@@ -181,6 +182,14 @@ impl Plan {
             typed: None,
             part: false,
         }
+    }
+
+    /// Whether such a start goes on into the typing program with nothing of its own to type there. `last` is the
+    /// package's. Without a window the start file ends QEMU as the checks end.
+    fn goes_on_into_the_program(&self, last: Last) -> bool {
+        last == Last::ChecksEnded
+            && self.typed.is_none()
+            && !self.options.iter().any(|option| option == "--headless")
     }
 
     /// A start in QEMU's own window, as `sh start.sh` makes it.
@@ -586,6 +595,11 @@ fn watched(
     // it runs: a record older than this moment is not this start's. The moment is read by the
     // clock that dates the record, so that the two are compared by one clock (TASKS item 352).
     let wall = now_by_files(folder)?;
+    // A start file with neither line, or with both, ended the run before its first start (`groups`).
+    let last = std::fs::read_to_string(folder.join("start.sh"))
+        .ok()
+        .and_then(|text| Last::of(&text).ok())
+        .unwrap_or_default();
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
     seen.start_sh = (plan.sandbox.is_none() && plan.answer.is_none()).then_some(started.group);
@@ -628,6 +642,12 @@ fn watched(
             .typed
             .as_ref()
             .map(|typed| Typing::new(typed, since, settings.events.clone()));
+        // From TASKS item 444 on a start in a window goes on into the typing program, which has the whole screen. The
+        // last page comes only behind it. So where nothing else is typed, one Esc ends the program, so that it comes.
+        let mut leaving = None;
+        if plan.goes_on_into_the_program(last) {
+            leaving = Some(Typing::new(&Typed::left(LINES)?, since, None));
+        }
         loop {
             if started.ended()?.is_some() {
                 break;
@@ -657,11 +677,10 @@ fn watched(
             }
             // Only once QEMU runs: until then the record in the folder may be the start before's,
             // which the start file moves aside just before it starts QEMU.
-            if seen.last_page.is_none() && seen.qemu.is_some() && typing.is_none() {
+            let no_program = typing.is_none() && leaving.is_none();
+            if seen.last_page.is_none() && seen.qemu.is_some() && no_program {
                 match finished_at {
-                    None if record_has(folder, wall, crate::record::LAST) => {
-                        finished_at = Some(now)
-                    }
+                    None if record_has(folder, wall, last.line()) => finished_at = Some(now),
                     Some(at) if now - at > AFTER_LAST => {
                         seen.trouble.push(format!(
                             "the record had its last line, and no last page came within {} s: the start was ended",
@@ -692,9 +711,8 @@ fn watched(
                 continue;
             };
             // Before the picture: a record that ends first means a screen that is drawn.
-            let after_record = !seen.last_settled
-                && seen.qemu.is_some()
-                && record_has(folder, wall, crate::record::LAST);
+            let after_record =
+                !seen.last_settled && seen.qemu.is_some() && record_has(folder, wall, last.line());
             let image = match m.screen(&temp.join("screen.ppm")) {
                 Ok(image) => image,
                 Err(e) => {
@@ -715,7 +733,7 @@ fn watched(
             // Where the kernel draws on a part of the screen, nothing is read until it has said how large that is.
             let image = if plan.part {
                 let drawn = record_has(folder, wall, part::CONSOLE)
-                    .then(|| part::of(&image, &record_in(folder)))
+                    .then(|| part::of(&image, &record_in(folder, last)))
                     .flatten();
                 let Some(drawn) = drawn else {
                     std::thread::sleep(EVERY.saturating_sub(now.elapsed()));
@@ -725,19 +743,36 @@ fn watched(
             } else {
                 image
             };
-            if let Some(typing) = typing.as_mut()
+            let of_the_plan = typing.is_some();
+            if let Some(keys) = typing.as_mut().or(leaving.as_mut())
                 && seen.qemu.is_some()
-                && record_has(folder, wall, crate::record::LAST)
+                && record_has(folder, wall, last.line())
             {
+                // The test program's picture is over by now, and the time in the typing program is none of its.
+                stood(&mut seen, &mut watch, now);
+                let record = record_in(folder, last);
                 let moment = Moment {
                     now: Instant::now(),
                     own_page: screens::kind(&letters.read(&image).rows) != Kind::Other,
                     picture: &image,
-                    record: &record_in(folder),
+                    record: &record,
                 };
-                if typing.go_on(&moment, m, folder, || last_line(folder)) {
+                // A program that doesn't come has to be left by nobody, and the last page stays by itself.
+                let stays_away = !of_the_plan && program_lines::stays_away(&record);
+                let over = stays_away || keys.go_on(&moment, m, folder, || last_line(folder));
+                if over && of_the_plan {
                     ending = Some(plan.leave);
                     break;
+                }
+                if over {
+                    if let Some(stop) = leaving.take().and_then(|keys| keys.stop().cloned()) {
+                        seen.trouble
+                            .push(format!("the typing program was not left with Esc: {stop}"));
+                    }
+                    // What stood before the program is not the page that is read: this one is, from here on.
+                    finished_at = Some(Instant::now());
+                    (seen.last_page, seen.last_settled, seen.changed) = (None, false, None);
+                    (watch.last_text, watch.record_size) = (None, None);
                 }
                 std::thread::sleep(EVERY.saturating_sub(now.elapsed()));
                 continue;
@@ -839,7 +874,7 @@ fn watched(
             Ok(bytes) => seen.own_record = bytes,
             Err(older) => seen.trouble.push(older),
         }
-        seen.record = Record::parse(seen.record_bytes());
+        seen.record = Record::of(seen.record_bytes(), last);
         seen.typed = typing.take().map(|typing| {
             let all_ended = !seen.qemu_left && seen.status.is_some();
             typing.end(
@@ -1239,8 +1274,9 @@ impl EndDates {
 
 /// The record in `folder`, empty if there is none. For a start that is still running and whose record has
 /// begun ([`record_has`]). Once it has ended, its record is [`own_record`]'s.
-fn record_in(folder: &Path) -> Record {
-    Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default())
+fn record_in(folder: &Path, last: Last) -> Record {
+    let bytes = std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default();
+    Record::of(&bytes, last)
 }
 
 /// The record's last line so far, without the kernel's prefix, cut to 60 characters.
@@ -1505,6 +1541,19 @@ pub fn says_after(terminal: &str, before: &str, phrase: &str) -> bool {
         return false;
     };
     rest.contains(phrase) || all[at + 1..].iter().any(|message| message.contains(phrase))
+}
+
+/// The same, where the sentence that says `phrase` has no "if". Such a sentence asks nobody whose case it isn't. The
+/// terminal has to be given in small letters.
+pub fn says_after_without_an_if(terminal: &str, before: &str, phrase: &str) -> bool {
+    let all = messages(terminal).join(". ");
+    let Some((_, rest)) = all.split_once(before) else {
+        return false;
+    };
+    // A full stop without a space behind it is a file's name, as in "intuence-log.txt".
+    rest.replace("? ", ". ")
+        .split(". ")
+        .any(|sentence| sentence.contains(phrase) && !sentence.split(' ').any(|word| word == "if"))
 }
 
 /// The number right after `phrase` in the first message of a start's terminal that says it. The two
@@ -1776,6 +1825,49 @@ mod tests {
     #[cfg_attr(debug_assertions, should_panic(expected = "holds a line break"))]
     fn a_phrase_with_a_line_break_is_refused() {
         assert!(!says("Did it end\nby itself", "Did it end\nby itself"));
+    }
+
+    #[test]
+    fn a_request_with_an_if_is_told_from_one_without() {
+        let asks = |rows: &str| {
+            let terminal = format!("please report it.\nits result:\n  all.\n\n{rows}");
+            says_after_without_an_if(&terminal, "its result:", "report it")
+        };
+        for rows in [
+            "please keep intuence-log.txt and report it. start-here.txt says how.\n",
+            "if nothing is wrong, close it. please\nreport it.\n",
+            "was it you? please report it\n",
+        ] {
+            assert!(asks(rows), "{rows}");
+        }
+        for rows in [
+            "",
+            "if you did not close the window, please keep\nintuence-log.txt and report it. start-here.txt says how.\n",
+            "please report it if it happens again.\n",
+            "please report\n\nit.\n",
+        ] {
+            assert!(!asks(rows), "{rows}");
+        }
+        assert!(!says_after_without_an_if(
+            "report it",
+            "its result:",
+            "report it"
+        ));
+    }
+
+    #[test]
+    fn a_start_goes_on_into_the_program_in_a_window_of_a_new_package_alone() {
+        let goes = |plan: &Plan, last| plan.goes_on_into_the_program(last);
+        for plan in [Plan::in_window(), Plan::off_screen()] {
+            assert!(goes(&plan, Last::ChecksEnded));
+            assert!(!goes(&plan, Last::Halting));
+            let typed = Plan {
+                typed: Some(Typed::quiet(LINES)),
+                ..plan
+            };
+            assert!(!goes(&typed, Last::ChecksEnded));
+        }
+        assert!(!goes(&Plan::headless(), Last::ChecksEnded));
     }
 
     #[test]

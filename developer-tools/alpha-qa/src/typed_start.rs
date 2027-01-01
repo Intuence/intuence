@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use crate::keys::{self, Press, Sent, Stroke, Taken, Typist};
 use crate::monitor::Monitor;
 use crate::ppm::Image;
+use crate::program_lines;
 use crate::record::Record;
 use crate::report::Outcome;
 use crate::typed_search::{
@@ -161,6 +162,16 @@ impl Typed {
             lines,
             parts: Vec::new(),
         }
+    }
+
+    /// Esc alone, which ends the program at once where nothing was typed. Then one of the system's own pages is there
+    /// again, to be read.
+    pub fn left(lines: Lines) -> Result<Self> {
+        let esc = Part::Keys(Stroke::all(vec![Press::of("esc")?]));
+        Ok(Self {
+            lines,
+            parts: vec![esc, Part::Ended, Part::OwnPage],
+        })
     }
 
     /// `word`, and then the way out.
@@ -425,6 +436,14 @@ impl Steps {
                 Do::Wait
             };
         }
+        // The record may still owe its line on the program's memory. A start that is left before it shows nothing of
+        // that (K22), and one in which it doesn't come is judged by its record.
+        if program_lines::owes_memory(moment.record) {
+            let since = *self.since.get_or_insert(moment.now);
+            if moment.now - since <= program_lines::MEMORY_WITHIN {
+                return Do::Wait;
+            }
+        }
         self.at = At::Over;
         Do::Leave
     }
@@ -507,6 +526,12 @@ impl Typing {
             }
             Do::Leave => true,
         }
+    }
+
+    /// Why it stopped before its last part, if it did.
+    #[must_use]
+    pub fn stop(&self) -> Option<&Stop> {
+        self.steps.stop.as_ref()
     }
 
     /// Lets each key go that is still held ([`Typist::let_go`]). It comes before QEMU is asked to quit.
@@ -850,7 +875,7 @@ pub(crate) mod tests {
     use crate::events::tests::{Came, FIRST, YES, made_up_line};
     use crate::keys::tests::{made_up, repeated};
     use crate::letters::Letters;
-    use crate::record::LAST;
+    use crate::record::{CHECKS_ENDED, LAST, Last};
     use crate::shim::Settings;
     use crate::start::{self, Plan, Seen};
     use crate::system;
@@ -876,6 +901,7 @@ pub(crate) mod tests {
         let lines = before.iter().chain(after);
         Record {
             lines: lines.map(|line| (*line).to_owned()).collect(),
+            ..Record::default()
         }
     }
 
@@ -883,8 +909,11 @@ pub(crate) mod tests {
         record(&[LINES.started])
     }
 
+    /// The program's last line, on its memory.
+    const FREE: &str = "intuence-kernel: alpha: typing program: all its memory is free again";
+
     fn ended() -> Record {
-        record(&[LINES.started, LINES.ended])
+        record(&[LINES.started, LINES.ended, FREE])
     }
 
     /// A page of one colour. [`OWN`] is the system's own.
@@ -947,6 +976,7 @@ pub(crate) mod tests {
         // Before the checks' last line nothing counts, not even the program's own.
         let early = Record {
             lines: vec![LINES.started.to_owned()],
+            ..Record::default()
         };
         for _ in 0..200 {
             assert_eq!(play.read(1, &early), Do::Wait);
@@ -975,6 +1005,46 @@ pub(crate) mod tests {
         assert_eq!(play.read(OWN, &ended()), Do::Leave);
         assert_eq!(play.steps.stop, None);
         assert_eq!(play.steps.pages, [1, 2, 3, OWN].map(picture));
+    }
+
+    #[test]
+    fn one_esc_leaves_the_program_and_its_line_on_the_memory_is_waited_for() {
+        let typed = Typed::left(LINES).unwrap();
+        assert_eq!(typed.keys(), 1);
+        let owes = record(&[LINES.started, LINES.ended]);
+        let left = || {
+            let mut play = Play::new(&typed);
+            assert_eq!(play.until(1, &begun()), (STANDS, Do::Look));
+            assert_eq!(play.read(1, &begun()), keys(&["esc"]));
+            play.steps.typed(Ok(String::new()));
+            play
+        };
+        let mut play = left();
+        assert_eq!(play.until(OWN, &ended()), (STANDS, Do::Leave));
+        assert_eq!(play.steps.stop, None);
+
+        // The page is there again, and the line comes later.
+        let mut play = left();
+        for _ in 0..600 {
+            assert_eq!(play.read(OWN, &owes), Do::Wait);
+        }
+        assert_eq!(play.read(OWN, &ended()), Do::Leave);
+        assert_eq!(play.steps.stop, None);
+
+        // It never comes: 180 s from the page on, and then the record is judged.
+        let mut play = left();
+        let waits =
+            STANDS + (program_lines::MEMORY_WITHIN.as_millis() / EVERY.as_millis()) as usize;
+        assert_eq!(play.until(OWN, &owes), (waits + 1, Do::Leave));
+        assert_eq!(play.steps.stop, None);
+
+        // Esc that does nothing, and a page that doesn't come back.
+        let mut play = left();
+        assert_eq!(play.until(1, &begun()), (62, Do::Leave));
+        assert_eq!(play.steps.stop, Some(Stop::NoEnd(LINES.ended)));
+        let mut play = left();
+        assert_eq!(play.until(1, &ended()), (62, Do::Leave));
+        assert_eq!(play.steps.stop, Some(Stop::NoOwnPage));
     }
 
     #[test]
@@ -1555,6 +1625,9 @@ pub(crate) mod tests {
                     std::fs::write(log, text).unwrap();
                 }
             };
+            // The line that the package's own start file looks for.
+            let start_file = std::fs::read_to_string(folder.join("start.sh")).unwrap();
+            let checks_end = Last::of(&start_file).unwrap_or_default().line();
             let letters = Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap();
             let title = "  Intuence Operating System, Alpha 1";
             let first = draw(&letters, &[title, "", "  Running 87 checks"]);
@@ -1580,11 +1653,11 @@ pub(crate) mod tests {
                     let picture = match keys.as_slice() {
                         [] if began.elapsed() < Duration::from_secs(1) => first.clone(),
                         [] if began.elapsed() < begins => {
-                            write(LAST);
+                            write(checks_end);
                             last.clone()
                         }
                         [] => {
-                            write(LAST);
+                            write(checks_end);
                             write(LINES.started);
                             page("0")
                         }
@@ -1592,6 +1665,7 @@ pub(crate) mod tests {
                             Shown::Page(sign) => page(sign),
                             Shown::End => {
                                 write(LINES.ended);
+                                write(FREE);
                                 last.clone()
                             }
                         },
@@ -1631,14 +1705,26 @@ pub(crate) mod tests {
         begins: Duration,
         shown: fn(&[String]) -> Shown,
     ) -> Whole {
+        whole_start_of(name, START_FILE, Some(typed), limit, begins, shown)
+    }
+
+    /// The same with this start file, and with nothing typed by the plan where `typed` is `None`.
+    fn whole_start_of(
+        name: &str,
+        start_file: &str,
+        typed: Option<Typed>,
+        limit: Duration,
+        begins: Duration,
+        shown: fn(&[String]) -> Shown,
+    ) -> Whole {
         let top = system::temporary(name).unwrap();
         let folder = top.join("package");
         std::fs::create_dir(&folder).unwrap();
-        std::fs::write(folder.join("start.sh"), START_FILE).unwrap();
+        std::fs::write(folder.join("start.sh"), start_file).unwrap();
         let package = Look::at(&folder);
         let machine = machine(folder.clone(), begins, shown);
         let plan = Plan {
-            typed: Some(typed),
+            typed,
             limit,
             // There is no QEMU with lists of firmware beside it.
             firmware: false,
@@ -1665,13 +1751,47 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_start_with_nothing_to_type_leaves_the_program_and_reads_the_last_page() {
+        // A package from TASKS item 444 on: its start file looks for the other line.
+        let start_file = format!("# {CHECKS_ENDED}\n{START_FILE}");
+        let Whole {
+            top, seen, came, ..
+        } = whole_start_of(
+            "typed-left",
+            &start_file,
+            None,
+            Duration::from_secs(60),
+            Duration::from_millis(1_200),
+            |_| Shown::End,
+        );
+        assert_eq!(came, [&Press::of("esc").unwrap().command(), "quit"]);
+        assert_eq!(seen.record.last, Last::ChecksEnded);
+        assert!(seen.record.finished() && !seen.timed_out);
+        assert_eq!(
+            program_lines::memory_row(&seen.record).map(|row| row.0),
+            Some(Outcome::Passed)
+        );
+        // The last page is the one behind the program, it stood its two seconds, and nothing changed on it.
+        assert!(seen.last_settled && seen.watched >= Duration::from_secs(2));
+        assert_eq!(seen.changed, None);
+        assert!(
+            seen.last
+                .unwrap()
+                .text()
+                .contains("RESULT: all 87 checks passed.")
+        );
+        assert!(seen.typed.is_none());
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    #[test]
     fn a_typed_start_goes_its_whole_way_through_the_watch() {
         let word = word();
         let typed = Typed::word(LINES, &word, WayOut::Esc).unwrap();
         assert!(!typed.holds_a_key(), "it needs no second line");
-        // The last page stands for 10.5 s before the program begins. So both limits of an ordinary start would
-        // end this one: 2 s on the last page, and 10 s after the checks' last line in which no last page was
-        // read.
+        // In this made-up start a last page stands for 10.5 s before the program begins. A real one has page 1 there
+        // and its last page behind the program. But so both limits of an ordinary start would end this one: 2 s on
+        // the last page, and 10 s after the checks' last line in which no last page was read.
         let Whole {
             top,
             package,

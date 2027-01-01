@@ -40,6 +40,7 @@ pub mod part;
 pub mod plant;
 pub mod ppm;
 pub mod printed;
+pub mod program_lines;
 pub mod record;
 pub mod report;
 pub mod screens;

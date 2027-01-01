@@ -359,6 +359,8 @@ pub struct Seen {
     /// For [`Ending::StartFileOnly`]: start.sh's own process number, to which SIGINT went alone,
     /// or why no signal went. `None` if that ending never came (TASKS item 340).
     pub start_file: Option<std::result::Result<u32, crate::start_file::Unsure>>,
+    /// Whether the start was still running when the tool was done with it, so that it was asked to end (K8).
+    pub asked_to_end: bool,
     /// Whether the start did not end when asked, so the tool ended its group (TASKS item 340).
     pub ended_by_tool: bool,
     /// What a start gave in which this tool typed.
@@ -813,6 +815,7 @@ fn watched(
         }
         // Ending from outside, as asked, or else at the limit.
         if started.ended()?.is_none() {
+            seen.asked_to_end = ending.is_some();
             match ending {
                 Some(Ending::Quit) => {
                     if let Some(m) = monitor.as_mut() {

@@ -11,6 +11,7 @@ use crate::keys::Sent;
 use crate::leftover;
 use crate::letters::{Letters, Screen};
 use crate::memory::{self, Place};
+use crate::no_window;
 use crate::options::{Group, Options, Run, SCREEN, USAGE};
 use crate::part;
 use crate::plant::{self, PLANTS};
@@ -160,6 +161,7 @@ fn list(out: &mut dyn Write) -> Result<()> {
             Group::Start => {
                 "B1 and B4 without a window, C1 to C3, D1 to D5, E8, E9, F3, G1, G2, H1 to H3"
             }
+            Group::NoWindow => "K8: five starts without a window",
             Group::Window => "B1 in a window, D7's first size, F1 ended from outside, F2, G3, G4",
             Group::Machine => {
                 "B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5"
@@ -522,6 +524,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         match group {
             Group::File => file_group(&mut cx)?,
             Group::Start => start_group(&mut cx, &before)?,
+            Group::NoWindow => no_window_group(&mut cx)?,
             Group::Window => window_group(&mut cx)?,
             Group::Machine => machine_group(&mut cx)?,
             Group::Record => record_group(&mut cx)?,
@@ -1843,6 +1846,38 @@ fn e5_row(
             last_words(&seen.terminal)
         ),
     )
+}
+
+/// K8 (TASKS item 444). This tool ends none of the five before its limit, so that each shows whether it ends by itself.
+fn no_window_group(cx: &mut Context<'_>) -> Result<()> {
+    let at = cx.unpacked("no-window")?;
+    let mut plan = Plan::headless();
+    plan.stay = plan.limit;
+    let mut starts = Vec::new();
+    for number in 1..=no_window::STARTS {
+        let seen = cx.start(&at, &plan, &format!("k8-{number}"))?;
+        starts.push(no_window::One {
+            by_itself: !(seen.timed_out || seen.asked_to_end || seen.ended_by_tool),
+            status: seen.status.and_then(|status| status.code()),
+            record: seen.record,
+            terminal: seen.terminal,
+        });
+    }
+    let (outcome, words) = no_window::judge(&starts);
+    cx.add("K8, five starts without a window", outcome, words)?;
+    for (part, why) in [
+        (
+            "written records",
+            "no start of this tool gives the start file a written record yet",
+        ),
+        (
+            "without the program's file",
+            "it needs a package built without that file",
+        ),
+    ] {
+        cx.add(&format!("K8, {part}"), Outcome::NotRun, why)?;
+    }
+    Ok(())
 }
 
 fn long_group(cx: &mut Context<'_>) -> Result<()> {

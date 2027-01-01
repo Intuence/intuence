@@ -18,6 +18,8 @@ use crate::report::Outcome;
 
 /// How each line on the program begins.
 pub const PROGRAM: &str = "intuence-kernel: alpha: typing program: ";
+/// The whole line that says that it started.
+pub const STARTED_LINE: &str = "intuence-kernel: alpha: typing program: started";
 
 const STARTED: &str = "started";
 const DID_NOT_START: &str = "did not start";
@@ -326,6 +328,7 @@ mod tests {
     #[test]
     fn each_line_that_can_stand_behind_the_checks_is_read() {
         use Ending::{ByAFault, ByAnUnknownFault, ByItself, GaveBack, TakenBack};
+        assert_eq!(STARTED_LINE, format!("{PROGRAM}{STARTED}"));
         assert_eq!(behind(&[]), Ok(Program::Nothing));
         assert_eq!(behind(&[String::new()]), Ok(Program::Nothing));
         assert_eq!(read(&["did not start"]), Ok(Program::DidNotStart));

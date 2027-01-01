@@ -44,6 +44,8 @@ pub enum Group {
     File,
     /// B1, B4, C1 to C3, D1 to D5, E8, E9, F3, G1, G2, H1 to H3: a start without a window.
     Start,
+    /// K8: five starts without a window, in which nobody can press a key (TASKS item 444).
+    NoWindow,
     /// B1 in a window, D7's first size, F1's end from outside, F2.
     Window,
     /// B2, B3, B5, B6, B7, D9, E1 to E5: starts on another machine, or with a file changed.
@@ -67,9 +69,10 @@ pub enum Group {
 
 impl Group {
     /// Every group, with its name.
-    pub const ALL: [(Group, &'static str); 11] = [
+    pub const ALL: [(Group, &'static str); 12] = [
         (Group::File, "file"),
         (Group::Start, "start"),
+        (Group::NoWindow, "nowindow"),
         (Group::Window, "window"),
         (Group::Machine, "machine"),
         (Group::Record, "record"),

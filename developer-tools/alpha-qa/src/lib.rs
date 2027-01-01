@@ -35,6 +35,7 @@ use std::fmt;
 
 pub mod empty;
 pub mod letters;
+pub mod no_window;
 pub mod options;
 pub mod part;
 pub mod plant;

@@ -121,7 +121,7 @@ struct Target {
 }
 
 /// Every target but the smoke targets, in the order CI lists them.
-const TARGETS: [Target; 29] = [
+const TARGETS: [Target; 31] = [
     target("vnbf_image", 128 * 1024),
     target("vnbf_image_built", 64 * 1024),
     target("loader_place", 128 * 1024),
@@ -197,6 +197,21 @@ const TARGETS: [Target; 29] = [
         max_len: 4 * 1024,
         dict: None,
         control: Some("ps2_finds"),
+    },
+    // Intuence UI's text engine and the first controls above it (TASKS item 482; ADR-0024 X4): the
+    // choices for a text and its page, and any bytes as the text; and the same before any keys,
+    // with their layout. The largest seeds are 148 and 93 bytes.
+    Target {
+        name: "text_lines",
+        max_len: 4 * 1024,
+        dict: None,
+        control: Some("text_lines_finds"),
+    },
+    Target {
+        name: "keys_layout",
+        max_len: 4 * 1024,
+        dict: None,
+        control: Some("keys_layout_finds"),
     },
 ];
 

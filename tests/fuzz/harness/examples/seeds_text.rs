@@ -1,13 +1,15 @@
-//! Writes the committed seeds of the target `text_engine` (TASKS item 441), from fixed texts, into
-//! `<seeds>/text_engine/seed-NN`. Run by hand, from the repository's root:
+//! Writes the committed seeds of the targets `text_engine` (TASKS item 441), `text_lines` and
+//! `keys_layout` (TASKS item 482), from fixed texts and keys, into `<seeds>/<target>/seed-NN`. Run
+//! by hand, from the repository's root:
 //!
 //! ```text
 //! cargo run --locked --manifest-path tests/fuzz/Cargo.toml -p intuence-fuzz-harness --example seeds_text -- tests/fuzz/seeds
 //! ```
 //!
-//! The harness's test `the_committed_seeds_are_current` (in `text.rs`) checks that what is
-//! committed is what this writes.
+//! The harness's tests `the_committed_seeds_are_current` (in `text.rs`, `lines.rs` and `keys.rs`)
+//! check that what is committed is what this writes.
 
+use intuence_fuzz_harness::{keys, lines, text};
 use std::path::PathBuf;
 
 fn main() -> std::io::Result<()> {
@@ -15,15 +17,20 @@ fn main() -> std::io::Result<()> {
         eprintln!("usage: seeds_text <seeds directory>");
         std::process::exit(2);
     };
-    let dir = root.join("text_engine");
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
+    for (target, seeds) in [
+        ("text_engine", text::seeds()),
+        ("text_lines", lines::seeds()),
+        ("keys_layout", keys::seeds()),
+    ] {
+        let dir = root.join(target);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        std::fs::create_dir_all(&dir)?;
+        for (n, seed) in seeds.iter().enumerate() {
+            std::fs::write(dir.join(format!("seed-{n:02}")), seed)?;
+        }
+        println!("{target}: {} seeds", seeds.len());
     }
-    std::fs::create_dir_all(&dir)?;
-    let seeds = intuence_fuzz_harness::text::seeds();
-    for (n, seed) in seeds.iter().enumerate() {
-        std::fs::write(dir.join(format!("seed-{n:02}")), seed)?;
-    }
-    println!("text_engine: {} seeds", seeds.len());
     Ok(())
 }

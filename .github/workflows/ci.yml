@@ -425,8 +425,9 @@ jobs:
   # tests instead. Each job first runs the harness's own tests and the control `smoke_finds`,
   # which must find its planted crash, or the build's coverage guidance is not working. A
   # target with a control of its own (`mldsa65`'s `mldsa65_finds`, TASKS item 153; `font`'s
-  # `font_finds`, TASKS item 442; `ps2`'s `ps2_finds`, TASKS item 307) runs that next, from its
-  # seeds, and must find its planted failure too.
+  # `font_finds`, TASKS item 442; `ps2`'s `ps2_finds`, TASKS item 307; `text_lines`'s
+  # `text_lines_finds` and `keys_layout`'s `keys_layout_finds`, TASKS item 482) runs that next,
+  # from its seeds, and must find its planted failure too.
   #
   # A crash or a timeout fails the job. It is a finding for the coordinating session, and the
   # pull request does not merge until that session has read it. Fuzzing finds bugs and proves
@@ -491,6 +492,8 @@ jobs:
           - text_engine
           - loader_plan
           - ps2
+          - text_lines
+          - keys_layout
     env:
       TARGET: ${{ matrix.target }}
     steps:

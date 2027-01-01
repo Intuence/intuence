@@ -149,7 +149,7 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - **Built since 2027-01-01, so that it shows text:** the font itself, and the code that draws its letters into a program's picture (items 442 and 445). **To build:** the program that you type into (item 444). The font, Noto Sans, and the Unicode data are chosen, with their licences ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). Unicode's rules for words come with Alpha 3.
 - **When it runs:** after the checks. It has the screen to itself, and it names the key that ends it. Then the result page comes back. It never asks for a password or any other secret.
 - **Who tries it before it is published:** one person from the project, on one Mac. No person has tried it on Linux or Windows. GitHub's machines start the package on both and read its result, which is not the same. Nobody from outside tries it first (owner item 662).
-- **Still owed:** a fuzz test of the keyboard's decoder (item 307), and the guide's words on how to send Control, Alt and Delete into QEMU's window.
+- **Still owed:** the guide's words on how to send Control, Alt and Delete into QEMU's window.
 
 ## Alpha 3: the first controls
 

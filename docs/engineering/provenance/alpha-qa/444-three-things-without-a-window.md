@@ -11,7 +11,7 @@
   assertions, 2027-01-01, by reading alone. It found one forecast that was wrong, before anything ran. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** all on 2027-01-01 on one Mac (macOS 27.3.1, Apple M1 Max, Rust 1.100.1, QEMU 11.2.0), inside `cargo xtask exclusive`,
-  on drafts of all seven commits of this pull request, with the same code. What ran on the commits themselves stands in it
+  on drafts of the first seven commits of this pull request, with the same code. What ran on the commits themselves stands in it
   - **16:48Z to 16:53Z, each of the seven by itself:** format and Clippy with `-D warnings` clean; 350, 355, 356, 370, 374, 379 and 381
     tests of the library, and 9 in `tests/` each time
   - **16:53Z to 16:58Z, 104 planted faults on the last one,** one at a time: 80 older ones of the first five commits, 3 in the kept hashes
@@ -19,7 +19,8 @@
     tests passed before and after them
   - **The script ended with 1 all the same.** The words of one older fault fit a second one's log too: the keyboard's device that stays, and
     another device that goes in its place. Sharper words, which ask for the disk's device as well, were held against all kept logs and fit
-    the right one alone. They were not run again. The same two had overlapped on 2026-12-31
+    the right one alone. The same two had overlapped on 2026-12-31. From 17:31Z to 17:33Z both ran once more with the sharper
+    words, behind the commit of `425-how-long-page-one-stood.md`: each was caught by words of its own, and the script ended with 0
   - **17:00Z to 17:03Z:** row K12 on the package of pull request 716's head (`425-the-file-of-row-k12.md`)
   - **17:03Z to 17:10Z, nine real starts** of that package, the group `start` and the five of row K8: 48 rows passed, none failed, 2 were
     not run (K8's two other parts), and 9 are for a person, as forecast for every row. In each of the six starts without a window page 1

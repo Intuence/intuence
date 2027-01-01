@@ -2198,7 +2198,13 @@ fn faults_group(cx: &mut Context<'_>) -> Result<()> {
     for (name, mark) in [("last-mark-fails", 'X'), ("last-mark-open", '?')] {
         if has(name) {
             let rows = seen.first.as_ref().map(|s| s.rows.as_slice());
-            let (outcome, words) = last_mark(rows, seen.full, seen.slowest, &seen.record, mark);
+            let (outcome, mut words) = last_mark(rows, seen.full, seen.slowest, &seen.record, mark);
+            if seen.full.is_some() {
+                let times = seen.page_one_went;
+                words += &format!(
+                    "; page 1 was seen to go {times} time(s), and the time is the last one's"
+                );
+            }
             return cx.add(&format!("D4, page 1's last mark, {name}"), outcome, words);
         }
     }

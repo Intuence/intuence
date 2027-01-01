@@ -309,8 +309,11 @@ pub struct Seen {
     pub last_page: Option<Duration>,
     /// The longest stretch on page 1 without a new mark (C2).
     pub stretch: Option<Duration>,
-    /// How long page 1 stood after its last new mark, until the first reading without it (D4).
+    /// How long page 1 stood after its last new mark, until the first reading without it (D4). Where it goes for a
+    /// moment in the middle of the checks and comes back, the last time that it goes counts.
     pub full: Option<Duration>,
+    /// How often page 1 was seen to go until then, the last time among them.
+    pub page_one_went: usize,
     /// The longest that one picture stood unchanged between page 1 and the last page, from its
     /// first reading to the first that differed (C2). Before the test program's picture, the
     /// screen can stand in one colour for a time while that program holds the display.
@@ -529,6 +532,8 @@ fn beside_in(
 struct Watch {
     marks_at: Option<(usize, Instant)>,
     page_one_left: Option<Instant>,
+    /// Whether another screen was read since page 1 was, until the picture.
+    off_page_one: bool,
     /// The screen since page 1 left, as last read: its picture, whether it is a picture
     /// with hardly a letter, and since when it has stood unchanged.
     standing: Option<(Image, bool, Instant)>,
@@ -1033,6 +1038,9 @@ fn look(
         // picture, so this one only ends the picture's time.
         Kind::First if after_picture => stood(seen, watch, now),
         Kind::First => {
+            // What stood in its place for a moment is over.
+            stood(seen, watch, now);
+            watch.off_page_one = false;
             seen.first_page.get_or_insert(at);
             let marks = count_marks(&screen);
             let mut stalled = None;
@@ -1137,9 +1145,12 @@ fn look(
                     }
                 }
             } else if seen.last_page.is_none() {
-                if watch.page_one_left.is_none() {
-                    watch.page_one_left = Some(now);
-                    // The stretch on page 1 ends where page 1 leaves.
+                watch.page_one_left.get_or_insert(now);
+                // The stretch on page 1 ends where page 1 leaves. It can go for a moment in the middle of the checks,
+                // for the display's own, and comes back. So each leaving is taken, and the last one counts.
+                if !watch.off_page_one {
+                    watch.off_page_one = true;
+                    seen.page_one_went += 1;
                     if let Some((_, when)) = watch.marks_at {
                         longer(seen, now - when);
                         seen.full = Some(now - when);
@@ -1718,6 +1729,22 @@ mod tests {
         assert!(seen.first.unwrap().text().contains("2 Clocks"));
         // The record says so in every package that QA has a record of.
         assert!(include_str!("../tests/fixtures/record.txt").contains(PICTURE_UP));
+    }
+
+    #[test]
+    fn page_one_stood_from_its_last_mark_until_it_went_for_good() {
+        // The display's check takes the screen for a moment in the middle, and page 1 comes back. Its last marks come
+        // after that, and it stands with them for a second and a quarter.
+        let mut readings = vec![(HALF, false), (PICTURE, false), (HALF, false)];
+        readings.extend([(WHOLE, false); 5]);
+        // The picture, the second drawing of page 1 behind it, and a program's page.
+        readings.extend([(PICTURE, true), (HALF, true), (PICTURE, true)]);
+        let seen = read(&readings);
+        assert_eq!(seen.full, Some(EVERY * 5));
+        // Each picture stood for one reading. The first was over when page 1 came back.
+        assert_eq!(seen.picture, Some(EVERY));
+        // It went twice, and the second drawing isn't one of them.
+        assert_eq!(seen.page_one_went, 2);
     }
 
     #[test]

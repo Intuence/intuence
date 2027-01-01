@@ -4169,7 +4169,10 @@ mod tests {
 
     #[test]
     fn whoever_leaves_page_1_is_told_all_of_it() {
-        let started = "It is running in its own window. To leave, close that window.";
+        let started = [
+            "It is running in its own window. To leave, close that window.",
+            "If you do not see it, it may be behind other windows or on another desktop.",
+        ];
         let all = [
             "",
             "Stopped.",
@@ -4181,7 +4184,7 @@ mod tests {
             "If that happens again, please report it. START-HERE.txt says how.",
         ];
         let of = |rows: &[&str]| {
-            let all = [&[started][..], rows].concat();
+            let all = [&started[..], rows].concat();
             told_of_leaving(&start_sh::rows(&all, &[]))
         };
         assert!(of(&all));

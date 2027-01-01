@@ -25,9 +25,12 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   [`docs/design/ALPHA_SCREENS.md`](../../docs/design/ALPHA_SCREENS.md) letter by letter. Only the
   numbers and the words the page gives as cases may differ. The first row of both pages must be the
   one of the package's own version, which the tool reads in the package's `MANIFEST.txt` (TASKS
-  item 403): the page's own for the alpha it shows, or the row of a build that is not an alpha. For
-  another alpha, or a release, no first row is right until the page shows that build. The results
-  name the version and the row expected.
+  item 403): the page's own for the alpha it shows, that row with a 2 in place of the 1 for Alpha 2
+  (TASKS item 425), or the row of a build that is not an alpha. The page's own table gives the last
+  two rows as well. The tool knows each by its words, wherever it stands there, and refuses a page
+  where Alpha 2's differs by one letter from the tool's. For any other alpha, or a release, no
+  first row is right until somebody gives that build one. The results name the version and the row
+  expected.
 - It reads `intuence-log.txt`, and holds the pages against it.
 - **A record that an older start left counts as none** (TASKS item 474). A start that is refused
   before any machine runs leaves the older one's record in the folder. The tool goes by the date: a
@@ -494,9 +497,10 @@ development build's at 1280 by 800.
 the screens' page of its own day.** Those of Alpha 1's day are held against
 [`tests/fixtures/alpha-1-screens.txt`](tests/fixtures/alpha-1-screens.txt), which is
 `docs/design/ALPHA_SCREENS.md` at Alpha 1's commit, byte for byte. Those of a development build of
-2026-12-30 with TASKS item 430 in it are held against the repository's own, and get a copy of it as
-it was once it changes in a row that they show. No saved page is changed when the screens' page
-changes.
+2026-12-30 with TASKS item 430 in it are held against
+[`tests/fixtures/item-430-screens.txt`](tests/fixtures/item-430-screens.txt), the same page as it
+was until TASKS item 444 changed three rows of page 1. No saved page is changed when the screens'
+page changes.
 
 ## For a person
 

@@ -119,5 +119,5 @@ Windows yet.
 
 **What this does not show.** The host's test holds the machine's list and its order, and not what QEMU makes of them. That was looked at
 in QEMU itself, on the three systems that the package names, with one version of QEMU on each. The package's test asks for it in a real
-start. Of the early keys, Esc and the three keys together were tried on that one Mac and on GitHub's Windows. Everything else about them
-was tried on the Mac alone, and nothing on Linux. No person has clicked in the window on Linux or Windows yet.
+start. Of the early keys, Esc and the three keys together were tried on that one Mac and on GitHub's Windows. No person has clicked in the
+window on Linux or Windows yet.

@@ -10,16 +10,23 @@
 //!   object whole and under its own name, with every [`Refused`] that it can give.
 //!
 //! The check asks for these names as well. So a change that drops one of the calls fails, and does
-//! not pass unseen. Nothing else calls this module but one test.
+//! not pass unseen. Nothing else calls this module but its tests.
+//!
+//! [`FontEngine`] is generic too, over how many places it has. So it has a probe of its own, with
+//! the same two ways of keeping its code ([`font_engine_probe`]).
 
 use core::fmt;
 use core::hint::black_box;
 
+use intuence_typography::Line;
+
 use crate::canvas::Canvas;
-use crate::engine::{Caret, Engine, Position, Text};
+use crate::engine::{Caret, Engine, Position, Side, Text};
 use crate::events::Event;
 use crate::field::FieldMemory;
+use crate::font_engine::FontEngine;
 use crate::layer::MemoryLayer;
+use crate::look;
 use crate::node::Action;
 use crate::units::{Direction, Length, Place};
 use crate::window::{FieldKind, LabelKind, Refused, Window};
@@ -30,6 +37,7 @@ struct Opaque;
 impl Engine for Opaque {
     type Line = usize;
     const MOST_BYTES: usize = 65_536;
+    const MOST_PIXELS: u32 = 64;
 
     fn line_height(&self, size: Length) -> Length {
         black_box(size)
@@ -145,4 +153,56 @@ pub fn no_panic_probe<'a>(
     let changes = black_box::<fn(_) -> _>(Shown::changes);
     black_box(changes(&mut window));
     Ok(done)
+}
+
+type WithFont<'a> = FontEngine<'a, 64>;
+
+/// Calls every entry point of an engine with a font, for the no-panic check only. Gives how many
+/// lines `words` have in it.
+#[doc(hidden)]
+pub fn font_engine_probe(
+    engine: &mut FontEngine<'_, 64>,
+    words: &str,
+    place: Place,
+    canvas: &mut Canvas<'_, '_>,
+) -> usize {
+    let text = Text::typed_in_lines(words);
+    let size = black_box(look::TEXT);
+    black_box(&*engine as &dyn fmt::Debug);
+    let line_height = black_box::<fn(_, _) -> _>(WithFont::line_height);
+    black_box(line_height(engine, size));
+
+    let mut lines = [Line::default(); 8];
+    let mut count = 0_usize;
+    let mut each = |line| {
+        if let Some(room) = lines.get_mut(count) {
+            *room = line;
+            count = count.saturating_add(1);
+        }
+    };
+    let lay_out = black_box::<fn(_, _, _, _, _, _)>(WithFont::lay_out);
+    lay_out(engine, text, 0, size, place.length, &mut each);
+    let lines = lines.get(..count).unwrap_or(&[]);
+
+    let starts_at = black_box::<fn(_) -> _>(WithFont::starts_at);
+    for line in lines {
+        black_box(starts_at(line));
+        let draw = black_box::<fn(_, _, _, _, _, _, _)>(WithFont::draw);
+        draw(engine, text, size, line, place, look::INK, canvas);
+    }
+    let position = black_box(Position {
+        at: words.len(),
+        side: Side::Before,
+    });
+    let find = black_box::<fn(_, _, _, _, _) -> _>(WithFont::find);
+    black_box(find(engine, text, size, lines, position));
+    let letter_start = black_box::<fn(_, _, _) -> _>(WithFont::letter_start);
+    black_box(letter_start(engine, text, position.at));
+    let before = black_box::<fn(_, _, _) -> _>(WithFont::before);
+    black_box(before(engine, text, position.at));
+    let can_treat = black_box::<fn(_, _) -> _>(WithFont::can_treat);
+    black_box(can_treat(engine, words));
+    let steps_since = black_box::<fn(_) -> _>(WithFont::steps_since);
+    black_box(steps_since(engine));
+    count
 }

@@ -16,6 +16,8 @@ pub trait Layer {
     fn picture(&mut self) -> Option<Picture<'_>>;
 
     /// Shows the pixels of `changed`, and no others. The screen is never read back.
+    ///
+    /// Whoever keeps `changed` doesn't print it: it can be the box of one letter.
     fn show(&mut self, changed: Rect);
 
     /// The next event. `None` when no more will come.

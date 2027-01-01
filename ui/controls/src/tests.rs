@@ -1,6 +1,9 @@
-//! The controls' tests. Each one of the label and the field runs on both false engines
-//! ([`engines`]), so that what holds for English alone is found out (ADR-0024, test X7).
+//! The controls' tests. Each one of the label and the field runs on three engines ([`engines`]).
+//! Two are false, so that what holds for English alone is found out (ADR-0024, test X7). The third
+//! is the real one, with a font that is made up. What only it can show has tests of its own
+//! ([`drawn`]).
 
+mod drawn;
 pub(crate) mod engines;
 #[path = "../../typography/src/tests/public_types.rs"]
 mod public_types;
@@ -13,7 +16,7 @@ use intuence_keys::{
 use crate::look::{GROUND, INK, QUIET_LINE};
 use crate::own;
 use crate::*;
-use engines::{Line, Script, Toy};
+use engines::{Line, Script, Toy, engine_of, font_with};
 use public_types::public_types;
 
 /// What the tests' program is made of: a heading that names the field, words, a row for one line of
@@ -26,6 +29,7 @@ struct Desk {
     above: Handle,
     field: Handle,
     status: Handle,
+    size: What,
     answers: Vec<Result<Answer, Refused>>,
 }
 
@@ -79,8 +83,12 @@ impl Desk {
         Self::with(script, (640, 400), Scale::PLAIN, 4_096)
     }
 
-    fn with(script: Script, (width, height): (i32, i32), scale: Scale, bytes: usize) -> Self {
-        let mut window = empty_window(script);
+    fn with(script: Script, size: (i32, i32), scale: Scale, bytes: usize) -> Self {
+        Self::with_engine(Toy::new(script), size, scale, bytes)
+    }
+
+    fn with_engine(engine: Toy, (width, height): (i32, i32), scale: Scale, bytes: usize) -> Self {
+        let mut window = empty_window(engine.script);
         let heading = window.add_label(own!("Type here"), LabelKind::Heading);
         let heading = heading.unwrap();
         let read = own!("These are words to read.");
@@ -97,21 +105,23 @@ impl Desk {
         ]);
         let pixels = (width * height) as usize;
         let (drawn, shown) = (kept(vec![0; pixels]), kept(vec![0; pixels]));
+        let size = What::Size {
+            width,
+            height,
+            scale,
+        };
         let mut desk = Self {
             window,
-            engine: Toy::new(script),
+            engine,
             layer: MemoryLayer::new(drawn, shown, (width, height), &US).unwrap(),
             width: width as usize,
             above: above.unwrap(),
             field,
             status: status.unwrap(),
+            size,
             answers: Vec::new(),
         };
-        desk.other(What::Size {
-            width,
-            height,
-            scale,
-        });
+        desk.other(size);
         desk.other(What::KeyboardGained);
         desk
     }
@@ -169,6 +179,13 @@ impl Desk {
 
     fn picture(&self) -> Vec<u32> {
         self.layer.shown().to_vec()
+    }
+
+    /// Draws all of it anew. Whether that gives the picture that was there.
+    fn same_drawn_anew(&mut self) -> bool {
+        let before = self.picture();
+        self.other(self.size);
+        before == self.picture()
     }
 
     fn pixel(&self, x: usize, y: usize) -> u32 {
@@ -269,12 +286,13 @@ impl Dice {
 
 #[test]
 fn the_tree_says_what_there_is() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut desk = Desk::new(script);
         let before = concat!(
             "1 Window \"Typing\" [0, 0, 640, 400]\n",
-            "  2 Label \"Type here\" [24, 24, 592, 42]\n",
-            "  3 Label \"These are words to read.\" [24, 74, 592, 24]\n",
+            // A label's box begins 8 units before its words, and ends 8 behind them.
+            "  2 Label \"Type here\" [16, 24, 608, 42]\n",
+            "  3 Label \"These are words to read.\" [16, 74, 608, 24]\n",
             "  4 TextField \"Type here\" [24, 138, 592, 206] named by 2",
             " help \"Enter begins a new line.\" words \"\" cursor 0 Before",
             "; can have the keyboard; has the keyboard; many lines",
@@ -288,14 +306,14 @@ fn the_tree_says_what_there_is() {
         desk.other(What::KeyboardLost);
         let after = concat!(
             "1 Window \"Typing\" [0, 0, 640, 400]\n",
-            "  2 Label \"Type here\" [24, 24, 592, 42]\n",
-            "  3 Label \"These are words to read.\" [24, 74, 592, 24]\n",
-            "  5 Label \"There is more above.\" [24, 106, 592, 24]; say changes aloud\n",
+            "  2 Label \"Type here\" [16, 24, 608, 42]\n",
+            "  3 Label \"These are words to read.\" [16, 74, 608, 24]\n",
+            "  5 Label \"There is more above.\" [16, 106, 608, 24]; say changes aloud\n",
             "  4 TextField \"Type here\" [24, 138, 592, 206] named by 2",
             " help \"Enter begins a new line.\" words \"sun\\n\" cursor 4 After",
             "; can have the keyboard; many lines",
             "; to take the keyboard; to replace words\n",
-            "  6 Label \"The field is full.\" [24, 352, 592, 24]; say changes aloud\n",
+            "  6 Label \"The field is full.\" [16, 352, 608, 24]; say changes aloud\n",
         );
         assert_eq!(desk.tree(), after, "{script:?}");
     }
@@ -303,7 +321,7 @@ fn the_tree_says_what_there_is() {
 
 #[test]
 fn a_key_and_an_action_do_the_same() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut keys = Desk::new(script);
         let mut actions = Desk::new(script);
         for (typed, removed, left) in [("sun tan\nson", 1, "sun tan\nso"), ("s ", 2, "sun tan\nso")]
@@ -474,7 +492,7 @@ fn changes_are_told_once_a_turn_in_numbered_lists() {
 
 #[test]
 fn a_status_label_shows_the_first_text_that_holds() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut desk = Desk::new(script);
         let empty = desk.picture();
         let said = |desk: &Desk| {
@@ -524,11 +542,13 @@ fn backspace_removes_one_whole_letter() {
         (Script::Pretend, "ske\u{301}", 1, "s"),
         (Script::Plain, "", 3, ""),
     ] {
-        let mut desk = Desk::new(script);
-        desk.put(0, typed).unwrap();
-        desk.backspace(times);
-        assert_eq!(desk.words(), left, "{script:?} {typed:?}");
-        assert_eq!(*desk.answers.last().unwrap(), Ok(Answer::Used));
+        for script in script.alike() {
+            let mut desk = Desk::new(*script);
+            desk.put(0, typed).unwrap();
+            desk.backspace(times);
+            assert_eq!(desk.words(), left, "{script:?} {typed:?}");
+            assert_eq!(*desk.answers.last().unwrap(), Ok(Answer::Used));
+        }
     }
 }
 
@@ -649,28 +669,33 @@ fn the_cursor_stands_at_the_end_of_the_words() {
         (Script::Plain, "sun\n\nm", 2, 40),
         (Script::Pretend, "sun\n\nm", 2, 598),
     ] {
-        let mut desk = Desk::new(script);
-        desk.keys(words);
-        let expected = Some((row, first, first + 1));
-        assert_eq!(desk.cursor(), expected, "{script:?} {words:?}");
-        desk.other(What::KeyboardLost);
-        assert_eq!(desk.cursor(), None);
+        for script in script.alike() {
+            let mut desk = Desk::new(*script);
+            desk.keys(words);
+            let expected = Some((row, first, first + 1));
+            assert_eq!(desk.cursor(), expected, "{script:?} {words:?}");
+            desk.other(What::KeyboardLost);
+            assert_eq!(desk.cursor(), None);
+        }
     }
     // Behind the spaces at a line's end it stays at the edge: 72 letters fill a line.
-    for (script, first) in [(Script::Plain, 606), (Script::Pretend, 32)] {
+    for (script, first, next) in [
+        (Script::Plain, 606, 40),
+        (Script::Font, 606, 40),
+        (Script::Pretend, 32, 598),
+    ] {
         let mut desk = Desk::new(script);
         desk.put(0, &("m".to_owned() + &" ".repeat(90))).unwrap();
         assert_eq!(desk.cursor(), Some((0, first, first + 1)));
         // And the next word begins a new line.
         desk.keys("m");
-        let next = if script == Script::Plain { 40 } else { 598 };
         assert_eq!(desk.cursor(), Some((1, next, next + 1)));
     }
 }
 
 #[test]
 fn the_line_with_the_cursor_is_in_view_and_no_row_is_wasted() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut desk = Desk::new(script);
         let first = desk.picture();
         // Eleven lines in a field of seven: the words, line by line, and all the way back.
@@ -714,7 +739,7 @@ fn drawing_what_changed_gives_the_whole_picture() {
     for all in [100, 110, 150] {
         let (width, height) = (360 * i32::from(all) / 100, 340 * i32::from(all) / 100);
         let scale = Scale::new(all, 100).unwrap();
-        for script in Script::BOTH {
+        for script in Script::ALL {
             let desk = || Desk::with(script, (width, height), scale, 256);
             let (mut changed, mut whole) = (desk(), desk());
             let above = |desk: &Desk| desk.window.lines_above(desk.field).unwrap() as isize;
@@ -749,7 +774,7 @@ fn drawing_what_changed_gives_the_whole_picture() {
 
 #[test]
 fn nothing_leaves_its_row() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut desk = Desk::new(script);
         desk.keys("m\n");
         let before = desk.picture();
@@ -769,7 +794,7 @@ fn nothing_leaves_its_row() {
 
 #[test]
 fn a_word_that_is_too_long_goes_on_in_the_next_line() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut desk = Desk::new(script);
         desk.engine.drawn.clear();
         let word = "m".repeat(200);
@@ -786,7 +811,11 @@ fn a_word_that_is_too_long_goes_on_in_the_next_line() {
 fn a_word_that_fits_again_goes_back() {
     // Both scripts are tried to the end, so that a failure names each.
     let mut wrong = Vec::new();
-    for (script, first) in [(Script::Plain, 600), (Script::Pretend, 38)] {
+    for (script, first) in [
+        (Script::Plain, 600),
+        (Script::Font, 600),
+        (Script::Pretend, 38),
+    ] {
         let mut desk = Desk::new(script);
         let words = "m".repeat(60) + " " + &"m".repeat(12);
         desk.put(0, &words).unwrap();
@@ -810,14 +839,47 @@ fn a_word_that_fits_again_goes_back() {
     assert!(wrong.is_empty(), "not drawn again: {wrong:?}");
 }
 
+/// A line that comes back at the top is drawn, and so is the one that changed. The others move
+/// down.
+#[test]
+fn a_line_that_comes_back_moves_the_others_down() {
+    for script in Script::ALL {
+        for (all, expected) in [
+            (100, &["a\n", "g"][..]),
+            // A line is 26.4 pixels high, so nothing can move, and all seven are drawn.
+            (110, &["a\n", "b\n", "c\n", "d\n", "e\n", "f\n", "g"]),
+        ] {
+            let size = (640 * i32::from(all) / 100, 400 * i32::from(all) / 100);
+            let scale = Scale::new(all, 100).unwrap();
+            let mut desk = Desk::with(script, size, scale, 64);
+            desk.put(0, "a\nb\nc\nd\ne\nf\ng\n").unwrap();
+            assert_eq!(desk.window.lines_above(desk.field), Ok(1));
+            desk.engine.drawn.clear();
+            desk.backspace(1);
+            let drawn = desk.engine.drawn.iter().map(|line| line.0.as_str());
+            assert_eq!(drawn.collect::<Vec<_>>(), expected, "{script:?} {all}");
+            assert!(desk.same_drawn_anew(), "{script:?} {all}");
+        }
+    }
+}
+
 #[test]
 fn every_word_is_whole_at_each_scale() {
     let (width, height) = (1_280, 800);
-    for script in Script::BOTH {
+    for script in Script::ALL {
+        let mut refused = Vec::new();
         for all in [100, 125, 150, 200] {
             for words in [100, 150, 200] {
                 let scale = Scale::new(all, words).unwrap();
                 let mut desk = Desk::with(script, (width, height), scale, 64);
+                // The heading has 28 units, and letters are 64 pixels large at most. Both scales
+                // can be too much where neither is alone.
+                if 28 * u32::from(all) * u32::from(words) > 64 * 10_000 {
+                    assert_eq!(desk.answers[0], Err(Refused::TooLarge), "{all} {words}");
+                    assert!(desk.picture().iter().all(|pixel| *pixel == 0));
+                    refused.push((all, words));
+                    continue;
+                }
                 desk.window.status(desk.above, 0, true).unwrap();
                 desk.window.status(desk.status, 1, true).unwrap();
                 desk.engine.drawn.clear();
@@ -844,11 +906,13 @@ fn every_word_is_whole_at_each_scale() {
                     let lines: Vec<_> = drawn.iter().filter(inside).collect();
                     let shown: String = lines.iter().map(|line| line.0.as_str()).collect();
                     assert_eq!(shown, node.name, "{script:?} {all} {words}");
-                    assert!(lines.iter().all(|line| line.2 <= place.length));
+                    // The place of its words, which is shorter than the label's.
+                    assert!(lines.iter().all(|line| line.2 <= line.1.length));
                 }
                 assert_eq!(nodes.len(), 5);
             }
         }
+        assert_eq!(refused, [(125, 200), (150, 200), (200, 150), (200, 200)]);
     }
 }
 
@@ -913,7 +977,7 @@ fn which_scales_there_are() {
 
 #[test]
 fn the_keyboard_is_shown_by_a_thicker_line_and_moves_no_word() {
-    for script in Script::BOTH {
+    for script in Script::ALL {
         let mut desk = Desk::new(script);
         desk.keys("sun");
         // Down from the field's upper edge, in the middle of it.
@@ -925,7 +989,7 @@ fn the_keyboard_is_shown_by_a_thicker_line_and_moves_no_word() {
         assert_eq!(edge(&desk), [QUIET_LINE, GROUND, GROUND, GROUND]);
         let without = desk.picture();
         for y in 146..146 + 168 {
-            for x in 32..608 {
+            for x in 27..613 {
                 let cursor = y < 146 + 24 && (first..=last).contains(&x);
                 let at = y * 640 + x;
                 assert!(cursor || with[at] == without[at], "{x} {y}");
@@ -1089,7 +1153,7 @@ fn what_becomes_of_an_accent_that_waits() {
 /// is what a type can tell: letters, their numbers, their keys, pixels, or a width.
 #[test]
 fn nothing_typed_can_be_printed() {
-    let mut desk = Desk::new(Script::Plain);
+    let mut desk = Desk::new(Script::Font);
     desk.keys("sun");
     let node = desk.node();
     let words = "sun";
@@ -1126,6 +1190,7 @@ fn nothing_typed_can_be_printed() {
         format!("{key:?}"),
         format!("{typing:?}"),
         format!("{caret:?}"),
+        format!("{:?}", desk.engine.real.as_ref().unwrap()),
         format!("{:?}", desk.layer),
         format!("{:?}", memory(1)),
     ];
@@ -1148,6 +1213,7 @@ fn every_public_type_was_judged_by_what_it_tells() {
         "Caret",
         "Event",
         "FieldMemory",
+        "FontEngine",
         "Input",
         "MemoryLayer",
         "Node",
@@ -1204,6 +1270,20 @@ fn the_probe_goes_through_every_entry_point() {
     let mut layer = MemoryLayer::new(drawn, shown, (640, 400), &US).unwrap();
     let done = no_panic_probe(&events, memory, kept(vec![0; 64]), &mut layer);
     assert_eq!(done, Ok(9));
+}
+
+/// The probe of the engine with a font lays out two lines, draws them, and asks for the steps last.
+#[test]
+fn the_font_engines_probe_goes_through_every_call() {
+    let mut engine = engine_of::<64>(&font_with(&[]));
+    let view = View::new(80, 30, Scale::PLAIN, Direction::LeftToRight);
+    let mut pixels = vec![GROUND; 80 * 30];
+    let mut picture = Picture::new(&mut pixels, 80, 30).unwrap();
+    let mut canvas = Canvas::new(&mut picture, view, view.whole());
+    let lines = font_engine_probe(&mut engine, "sun\ntan", view.whole(), &mut canvas);
+    assert_eq!(lines, 2);
+    assert_eq!(engine.steps_since(), 0);
+    assert!(pixels.contains(&INK));
 }
 
 /// The words of one key of the US layout.

@@ -5,14 +5,20 @@
 //! and its drawings are filled at 16 pixels, as the text engine will do it. Each run is judged:
 //!
 //! - **T1:** nothing panics, and no run takes more steps than [`STEPS`], by the counter that goes
-//!   through every call. T4's second drawing and T5's lines have counters of their own. libFuzzer's
-//!   time limit catches a loop that does not count.
+//!   through every call. T4's second drawing and what T5, T6 and T7 ask have counters of their own.
+//!   libFuzzer's time limit catches a loop that does not count.
 //! - **T2:** each drawing keeps half of its own width, so the line never moves back, and only an
 //!   accent is drawn away from its place in the line.
 //! - **T3:** what a drawing's lines and curves reach lies in its box, and each contour is closed.
 //! - **T4:** nothing is written past a mask, and the same drawing gives the same mask again.
 //! - **T5:** the steps for setting a line grow no faster than the line. One twice as long may take
 //!   two and a half times as many: twice, and the rest for how a line begins and ends.
+//! - **T6:** no call goes past its limit. With just the steps that it took, a call does the same
+//!   again and leaves none. With one fewer it refuses and leaves none, and the drawings of a line
+//!   then stand side by side by their own widths.
+//! - **T7:** a drawing of which the font says that it draws nothing has an empty outline, for one
+//!   step and without any room. Drawing 0 is the exception: it counts as nothing, and its outline is
+//!   refused.
 //!
 //! **The filler target.** Any lines and curves, on any mask, with any room and any count of steps:
 //!
@@ -22,7 +28,7 @@
 //! - **O3:** the same outline drawn backwards gives the same mask.
 
 use arbitrary::Unstructured;
-use intuence_font::{Flaw, Font, MAX_POINTS, Outline, Piece, Placed, Spot, UNIT};
+use intuence_font::{Flaw, Font, Glyph, MAX_POINTS, Outline, Piece, Placed, Spot, UNIT};
 use intuence_outline::{Crossing, Filler, PIXEL, Point, Scale, Stop};
 use made_fonts::{self as made, Made, Part};
 
@@ -85,10 +91,15 @@ fn exercise(data: &[u8]) -> Option<Vec<Placed>> {
         );
     }
     placed.ok()?;
+    judge_limit_of_a_line(&font, &line, STEPS - steps);
+    judge_nothing(&font, &line);
     let mut room = vec![Spot::default(); MAX_POINTS];
+    let mut other_room = room.clone();
     for one in &line {
+        let before = steps;
         match font.outline(one.glyph, &mut room, &mut steps) {
             Ok(outline) => {
+                judge_limit_of_an_outline(&font, one.glyph, &mut other_room, before - steps);
                 judge_outline(&outline);
                 let mask = draw(&font, &outline, &mut steps);
                 let mut again = STEPS;
@@ -105,6 +116,63 @@ fn exercise(data: &[u8]) -> Option<Vec<Placed>> {
         }
     }
     Some(line)
+}
+
+/// T6, for a line that took `taken` steps to place. Each call takes at least one.
+fn judge_limit_of_a_line(font: &Font<'_>, line: &[Placed], taken: u32) {
+    let mut again = line.to_vec();
+    let mut steps = taken;
+    let done = font.place(&mut again, &mut steps);
+    assert!(
+        done.is_ok() && steps == 0 && again == line,
+        "T6: with just its steps a line comes out otherwise"
+    );
+    let mut steps = taken - 1;
+    let done = font.place(&mut again, &mut steps);
+    assert!(
+        done.is_err() && steps == 0,
+        "T6: a line is placed with one step fewer than it takes"
+    );
+    let plain = |one: &Placed| (one.advance, one.x, one.y) == (i32::from(one.width), 0, 0);
+    assert!(
+        again.iter().all(plain),
+        "T6: past its steps a line does not stand by its plain widths"
+    );
+}
+
+/// T6, for an outline that took `taken` steps to read. A drawing takes at least one.
+fn judge_limit_of_an_outline(font: &Font<'_>, glyph: Glyph, room: &mut [Spot], taken: u32) {
+    let mut steps = taken;
+    let done = font.outline(glyph, room, &mut steps);
+    assert!(
+        done.is_ok() && steps == 0,
+        "T6: with just its steps an outline is not read"
+    );
+    let mut steps = taken - 1;
+    let done = font.outline(glyph, room, &mut steps);
+    assert!(
+        matches!(done, Err(Flaw::TooMuchWork)) && steps == 0,
+        "T6: an outline is read with one step fewer than it takes"
+    );
+}
+
+/// T7, for the drawings of a line and for drawing 0.
+fn judge_nothing(font: &Font<'_>, line: &[Placed]) {
+    for one in line.iter().filter(|one| font.draws_nothing(one.glyph)) {
+        let empty = font
+            .outline(one.glyph, &mut [], &mut 1)
+            .is_ok_and(|outline| outline.extent().is_none());
+        assert!(empty, "T7: a drawing of nothing has an outline");
+    }
+    let unfilled = Placed::EMPTY.glyph;
+    assert!(
+        font.draws_nothing(unfilled),
+        "T7: drawing 0 does not count as nothing"
+    );
+    assert!(
+        matches!(font.outline(unfilled, &mut [], &mut 1), Err(Flaw::Unfilled)),
+        "T7: drawing 0 has an outline"
+    );
 }
 
 /// The drawings that the font has for `text`, not placed yet.

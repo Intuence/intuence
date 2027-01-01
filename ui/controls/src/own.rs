@@ -5,8 +5,8 @@
 ///
 /// A control's name is of this type. So a control without a name can't be written: words that are
 /// empty or blank do not build. For now neither do characters outside visible ASCII and the space,
-/// since telling the invisible ones among them needs tables that aren't built yet. They come with
-/// the first other language.
+/// since telling the invisible ones among them needs the text engine's table, and that can't be
+/// asked while a program is built. This comes with the first other language.
 ///
 /// ```
 /// let name = intuence_controls::own!("Type something");

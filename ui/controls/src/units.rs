@@ -88,6 +88,15 @@ impl Place {
             height: self.height.minus(edge).minus(edge),
         }
     }
+
+    /// The box that is longer by `by` at each of its two ends, and as high as this one.
+    pub(crate) const fn longer(self, by: Length) -> Self {
+        Self {
+            start: self.start.minus(by),
+            length: self.length.plus(by).plus(by),
+            ..self
+        }
+    }
 }
 
 /// The two scales, in whole percent: one for everything, and one for words only (T8 (b)).
@@ -197,6 +206,19 @@ impl View {
 
     pub(crate) const fn every_pixel(&self) -> Rect {
         Rect::new(0, 0, self.width, self.height)
+    }
+
+    /// How tall letters of `size` are in pixels, as a fraction, so that nothing is rounded here.
+    /// The scale for words is in `size` already.
+    pub(crate) fn letters(&self, size: Length) -> (i64, i64) {
+        let grown = i64::from(size.0).saturating_mul(i64::from(self.scale.all));
+        (grown, PARTS_OF_A_PIXEL)
+    }
+
+    /// How many pixels thick a `line` is, wherever it lies. One of a whole unit has one at least
+    /// ([`Scale::new`]).
+    pub(crate) fn thickness(&self, line: Length) -> i32 {
+        self.scale.pixel(line)
     }
 
     /// `length` in pixels, if it is a whole number of them. Boxes that are apart by such a length

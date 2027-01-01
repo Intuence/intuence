@@ -9,7 +9,8 @@
 //!   [`Event`]s in order (T10). Where both come from is the [`Layer`]'s affair. [`MemoryLayer`] is
 //!   the one for tests: it draws into memory and shows nothing.
 //! - **A control knows the text engine by its calls alone** ([`Engine`], T5). It adds up no letter
-//!   widths, and says "start" and "end" where others say left and right.
+//!   widths, and says "start" and "end" where others say left and right. The engine with a font is
+//!   [`FontEngine`], which the program makes. The tests have two false ones beside it.
 //!
 //! **What a person typed can't be printed for debugging** (ADR-0024, its threats), and what was
 //! removed from a field is wiped from its memory at once.
@@ -41,11 +42,13 @@ mod canvas;
 mod engine;
 mod events;
 mod field;
+mod font_engine;
 mod layer;
 pub mod look;
 mod node;
 mod own;
 mod probe;
+mod reach;
 #[cfg(test)]
 mod tests;
 mod units;
@@ -55,9 +58,10 @@ pub use canvas::{Canvas, Picture};
 pub use engine::{Caret, Engine, Position, Side, Text};
 pub use events::{Event, Typing, What};
 pub use field::FieldMemory;
+pub use font_engine::FontEngine;
 pub use layer::{Input, Layer, MemoryLayer};
 pub use node::{Action, Actions, Change, Node, Part, Role, States, Turn, Value};
 pub use own::{Own, Written};
-pub use probe::no_panic_probe;
+pub use probe::{font_engine_probe, no_panic_probe};
 pub use units::{Direction, Length, Place, Scale, View};
 pub use window::{Answer, FieldKind, Handle, LabelKind, Refused, Window};

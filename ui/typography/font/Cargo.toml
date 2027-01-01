@@ -2,13 +2,19 @@
 name = "intuence-font"
 description = "Reads one font file with TrueType outlines: its characters, widths, outlines, kerning and accents (no_std, no alloc, safe; ADR-0024 T2)"
 edition.workspace = true
-license.workspace = true
+# Two short lists from Unicode's data stand in `tests/release.rs`, under Unicode's own licence. The
+# library holds none of it.
+license = "(MIT OR Apache-2.0) AND Unicode-3.0"
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
 
 [dev-dependencies]
+# For `tests/release.rs`: the hashes of the release's font and its licence, and the filler that
+# draws each of its characters.
+intuence-crypto.workspace = true
+intuence-outline = { path = "../../rendering/outline" }
 made-fonts = { path = "../../../tests/made-fonts" }
 
 [lints]

@@ -8,7 +8,8 @@ use intuence_font::Font;
 use made_fonts::Made;
 
 use crate::chars::characters;
-use crate::{Layout, Room, Side, Words, letters, line_places};
+use crate::{DrawingRoom, Drawn, Layout, LinePlace, Pen, PixelSize, Room, Side, Words};
+use crate::{letters, line_places};
 use public_types::public_types;
 
 /// ADR-0024, its threats: no type that holds typed words can be printed for debugging. What counts
@@ -47,9 +48,7 @@ fn nothing_of_a_layout_can_be_printed() {
     let mut printed = Vec::new();
     let mut print = |name: &str, thing: &dyn Debug| {
         printed.push(name.to_owned());
-        assert_eq!(format!("{thing:?}"), format!("{name} {{ .. }}"));
-        // Nor does the long form say more.
-        assert_eq!(format!("{thing:#?}"), format!("{name} {{ .. }}"));
+        prints_its_name_alone(name, thing);
     };
     let mut layout = Layout::new(font, &mut room);
     let mut lines = Vec::new();
@@ -76,23 +75,79 @@ fn nothing_of_a_layout_can_be_printed() {
     assert_eq!(printed.len(), 1 + 2 * pieces.len() + 3, "{printed:?}");
 }
 
+/// The same for what drawing keeps and hands out. A letter's shades are the letter itself.
+#[test]
+fn nothing_of_a_drawn_line_can_be_printed() {
+    let file = Made::good().write();
+    let font = Font::open(&file).expect("a good font");
+    // Two drawings, a sign and a box.
+    let text = Words::new("Ve\u{200B}z".as_bytes());
+    let mut places = Room::<16>::EMPTY;
+    let mut layout = Layout::new(font, &mut places);
+    let mut lines = Vec::new();
+    layout
+        .lay_out(text, 0, 1_000, 10_000, &mut |line| lines.push(line))
+        .expect("room");
+    let size = PixelSize::new(10, 1).expect("a size");
+    let place = LinePlace {
+        left: 0,
+        top: 0,
+        rows: 12,
+    };
+    let mut room = Box::new(DrawingRoom::EMPTY);
+    let mut pen = Pen::new(&mut room);
+    let mut kinds = Vec::new();
+    pen.draw(&mut layout, text, &lines[0], size, place, &mut |drawn| {
+        prints_its_name_alone("Drawn", &drawn);
+        let (kind, pixels) = match drawn {
+            Drawn::Shades(pixels, _) => ("shades", pixels),
+            Drawn::Sign(pixels) => ("sign", pixels),
+            Drawn::Frame(pixels) => ("frame", pixels),
+        };
+        prints_its_name_alone("PixelBox", &pixels);
+        kinds.push(kind);
+    })
+    .expect("room");
+    assert_eq!(kinds, ["shades", "shades", "sign", "frame"]);
+    prints_its_name_alone("Pen", &pen);
+    prints_its_name_alone("DrawingRoom", &*room);
+}
+
+/// In the long form as well as in the short one.
+fn prints_its_name_alone(name: &str, thing: &dyn Debug) {
+    assert_eq!(format!("{thing:?}"), format!("{name} {{ .. }}"));
+    assert_eq!(format!("{thing:#?}"), format!("{name} {{ .. }}"));
+}
+
 /// Every public type of the crate, by its source files. Whoever adds one has to decide what it can
-/// tell of a text. If it is anything, one of the two tests above gets it as well.
+/// tell of a text. If it is anything, one of the three tests above gets it as well.
 #[test]
 fn every_public_type_was_judged_by_what_it_tells() {
     let print_their_name_alone = vec![
         "CursorPlace",
+        "DrawingRoom",
+        "Drawn",
         "Layout",
         "Letters",
         "Line",
         "LinePlaces",
+        "Pen",
         "Piece",
+        "PixelBox",
         "Room",
         "Shape",
         "Words",
     ];
-    // That a line may or must end, why a text wasn't laid out, and which side of a place is meant.
-    let tell_nothing = vec!["LineEnd", "NotLaidOut", "Side", "TooLong"];
+    // That a line may or must end, where a whole line lies in the picture, why a text wasn't laid
+    // out, how large all letters are, and which side of a place is meant.
+    let tell_nothing = vec![
+        "LineEnd",
+        "LinePlace",
+        "NotLaidOut",
+        "PixelSize",
+        "Side",
+        "TooLong",
+    ];
     let mut judged = [print_their_name_alone, tell_nothing].concat();
     judged.sort_unstable();
     assert_eq!(public_types(), judged);

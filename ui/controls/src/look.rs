@@ -19,7 +19,8 @@ pub const TEXT: Length = Length::units(16);
 /// The size of a heading.
 pub const HEADING: Length = Length::units(28);
 
-/// Between the picture's edge and the controls.
+/// Between the picture's edge and the controls. The box of a label reaches into it
+/// ([`LABEL_ROOM`]).
 pub const MARGIN: Length = Length::units(24);
 /// Between one control and the next.
 pub const GAP: Length = Length::units(8);
@@ -29,7 +30,11 @@ pub const GAP: Length = Length::units(8);
 pub const LINE: Length = Length::units(1);
 pub const KEYBOARD_LINE: Length = Length::units(3);
 /// Between a field's outer edge and its words. It holds the thicker line too, so no word moves when
-/// the keyboard comes.
+/// the keyboard comes. What is left beside that line is for letters that reach past their place.
 pub const PADDING: Length = Length::units(8);
+/// By how much a label's box is longer than its words, at each end. It is for such letters as well.
+pub const LABEL_ROOM: Length = Length::units(8);
 /// How thick the cursor is. It is steady (T7).
 pub const CURSOR: Length = Length::units(2);
+/// How thick the line is around the empty box that stands for a letter which can't be drawn.
+pub const BOX_LINE: Length = Length::units(1);

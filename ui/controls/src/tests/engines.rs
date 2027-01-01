@@ -1,33 +1,52 @@
-//! Two false text engines behind the calls of T5 (ADR-0024, test X7). They need neither Unicode's
-//! data nor a font, and their widths can be worked out by hand.
+//! Three text engines behind the calls of T5 (ADR-0024, test X7). Two of them are false: they need
+//! neither Unicode's data nor a font, and their widths can be worked out by hand.
 //!
 //! - **Plain:** from left to right. Each character is a letter, and each is as wide as the next.
 //! - **Pretend:** a script that nobody writes, with the traits that English lacks. It runs from
 //!   right to left. A consonant and the vowels behind it are one letter. A letter that begins with
 //!   s, t or n is joined to the one behind it, in one drawing that is narrower than the two.
+//! - **Font:** the real one, with a small font that is made up here ([`plain_font`]). Its letters
+//!   and its lines have the plain engine's sizes, so the same figures hold for both.
 //!
-//! In both, a loose accent belongs to the letter before it.
+//! In all three a loose accent belongs to the letter before it.
 
 use core::ops::Range;
 
-use crate::{Canvas, Caret, Direction, Engine, Length, Place, Position, Side, Text};
+use intuence_font::Font;
+use intuence_typography as typography;
+use made_fonts::{Drawing, Made, contours, segments, square};
+
+use super::kept;
+use crate::{Canvas, Caret, Direction, Engine, FontEngine, Length, Place, Position, Side, Text};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Script {
     Plain,
     Pretend,
+    Font,
 }
 
 impl Script {
-    pub(crate) const BOTH: [Self; 2] = [Self::Plain, Self::Pretend];
+    pub(crate) const ALL: [Self; 3] = [Self::Plain, Self::Pretend, Self::Font];
 
     pub(crate) fn direction(self) -> Direction {
         match self {
-            Self::Plain => Direction::LeftToRight,
+            Self::Plain | Self::Font => Direction::LeftToRight,
             Self::Pretend => Direction::RightToLeft,
         }
     }
+
+    /// The engines for which the figures of this one hold.
+    pub(crate) fn alike(self) -> &'static [Self] {
+        match self {
+            Self::Plain => &[Self::Plain, Self::Font],
+            Self::Pretend => &[Self::Pretend],
+            Self::Font => &[Self::Font],
+        }
+    }
 }
+
+type Real = FontEngine<'static, 4_096>;
 
 pub(crate) struct Toy {
     pub(crate) script: Script,
@@ -35,6 +54,8 @@ pub(crate) struct Toy {
     pub(crate) treats_all: bool,
     /// Every line that was drawn: its words, where, and how long it is.
     pub(crate) drawn: Vec<(String, Place, Length)>,
+    /// The engine with a font, behind [`Script::Font`].
+    pub(crate) real: Option<Real>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,9 +64,20 @@ pub(crate) struct Line {
     end: usize,
     /// Without the spaces at its end.
     length: Length,
+    kind: Kind,
+    /// The same line in the engine with a font.
+    real: typography::Line,
 }
 
-const ACCENT: char = '\u{301}';
+/// Which words a line was laid out for: whether they are from outside, and whether a line feed ends
+/// a line in them. Nobody may draw it or search in it as another kind.
+type Kind = (bool, bool);
+
+fn kind_of(text: Text<'_>) -> Kind {
+    (text.is_from_outside(), text.line_feed_ends_a_line())
+}
+
+pub(crate) const ACCENT: char = '\u{301}';
 
 fn is_vowel(character: char) -> bool {
     "aeiou".contains(character)
@@ -56,12 +88,90 @@ fn width(size: Length) -> Length {
     Length::parts(size.in_parts() / 2)
 }
 
+/// A font in which a letter of 16 units is 8 wide, and its line 24 high, 18 of them above the
+/// baseline. `changed` are the drawings and widths that differ from those of [`plain_font`].
+pub(crate) fn font_with(changed: &[(char, Vec<u8>, u16)]) -> Made {
+    let mut letters = vec![(' ', Vec::new(), 512)];
+    // One, two or more of eight boxes, two by four, and never the same ones twice.
+    for (pattern, character) in (1_i16..).zip(('!'..='~').chain(['é'])) {
+        let boxes = (0_i16..8).filter(|bit| pattern & (1 << *bit) != 0);
+        let boxes: Vec<_> = boxes
+            .map(|bit| corners([64 + 224 * (bit % 2), 176 * (bit / 2)], [160, 144]))
+            .collect();
+        let boxes: Vec<&[made_fonts::Dot]> = boxes.iter().map(|one| one.as_slice()).collect();
+        letters.push((character, contours(&boxes), 512));
+    }
+    letters.push((ACCENT, rectangle([-400, 760], [300, 100]), 0));
+    for letter in changed {
+        let old = letters.iter_mut().find(|old| old.0 == letter.0);
+        *old.expect("a letter of the font") = letter.clone();
+    }
+
+    let drawing = |bytes: Vec<u8>, width| Drawing {
+        // The reader moves a drawing until its left side stands at this edge. A drawing says in its
+        // second number where that side is, so here each one stays where its points are.
+        edge: bytes
+            .get(2..4)
+            .map_or(0, |left| i16::from_be_bytes([left[0], left[1]])),
+        bytes,
+        width,
+    };
+    let characters: Vec<(char, u16)> = letters.iter().map(|letter| letter.0).zip(1..).collect();
+    let missing = drawing(square(50, 0, 400), 512);
+    let drawings = letters.into_iter().map(|one| drawing(one.1, one.2));
+    let drawings: Vec<Drawing> = [missing].into_iter().chain(drawings).collect();
+    Made::new(&drawings, segments(&characters), false)
+        .set16(b"head", 18, 1_024)
+        .set16(b"hhea", 4, 1_152)
+        .set16(b"hhea", 6, (-384_i16).cast_unsigned())
+        .set16(b"hhea", 8, 0)
+}
+
+/// Every character of visible ASCII, the space, é and a loose accent. Each has a drawing of its
+/// own, seven tenths of the letters' size tall at most. It lacks €.
+fn plain_font() -> Made {
+    font_with(&[])
+}
+
+/// A box from its lower left corner. 64 are a pixel, in letters of 16.
+pub(crate) fn rectangle(corner: [i16; 2], sides: [i16; 2]) -> Vec<u8> {
+    contours(&[&corners(corner, sides)])
+}
+
+fn corners([left, low]: [i16; 2], [width, height]: [i16; 2]) -> [made_fonts::Dot; 4] {
+    let (right, high) = (left + width, low + height);
+    [
+        (left, low, true),
+        (left, high, true),
+        (right, high, true),
+        (right, low, true),
+    ]
+}
+
+/// The real engine, with a font that is made up. Its memory lives until the test's process ends.
+pub(crate) fn engine_of<const PLACES: usize>(font: &Made) -> FontEngine<'static, PLACES> {
+    let font = Font::open(kept(font.write())).expect("a good font");
+    let places = Box::leak(Box::new(typography::Room::EMPTY));
+    let drawing = Box::leak(Box::new(typography::DrawingRoom::EMPTY));
+    FontEngine::new(font, places, drawing)
+}
+
 impl Toy {
     pub(crate) fn new(script: Script) -> Self {
+        let real = (script == Script::Font).then(|| engine_of(&plain_font()));
         Self {
             script,
             treats_all: true,
             drawn: Vec::new(),
+            real,
+        }
+    }
+
+    /// The engine with this font.
+    pub(crate) fn with_font(font: &Made) -> Self {
+        Self {
+            real: Some(engine_of(font)),
+            ..Self::new(Script::Font)
         }
     }
 
@@ -129,24 +239,68 @@ impl Toy {
             .fold(Length::ZERO, |sum, (_, width)| sum.plus(*width))
     }
 
-    fn line(&self, words: &str, range: Range<usize>, size: Length) -> Line {
-        let seen = words[range.clone()].trim_end_matches([' ', '\n']).len();
+    fn line(&self, text: Text<'_>, range: Range<usize>, size: Length) -> Line {
+        let words = text.words();
         Line {
             start: range.start,
             end: range.end,
-            length: self.length_of(words, range.start..range.start + seen, size),
+            length: self.length_of(words, range.start..seen_end(words, range.clone()), size),
+            kind: kind_of(text),
+            real: typography::Line::default(),
         }
     }
+}
+
+/// Where the spaces at a line's end begin, and its line feed.
+fn seen_end(words: &str, line: Range<usize>) -> usize {
+    let seen = words[line.clone()].trim_end_matches([' ', '\n']);
+    line.start + seen.len()
+}
+
+/// The lines of the engine with a font. How long each is, the engine itself is asked.
+fn real_lines(
+    real: &mut Real,
+    text: Text<'_>,
+    from: usize,
+    size: Length,
+    length: Length,
+) -> Vec<Line> {
+    let mut lines = Vec::new();
+    real.lay_out(text, from, size, length, &mut |line| lines.push(line));
+    let starts = lines.iter().map(|line| line.starts_at());
+    let ends = starts.skip(1).chain([text.words().len()]);
+    let ranges: Vec<_> = lines.iter().zip(ends).collect();
+    let line = |(line, end): (&typography::Line, usize)| {
+        let start = line.starts_at();
+        let position = Position {
+            at: seen_end(text.words(), start..end),
+            side: Side::Before,
+        };
+        let one = core::slice::from_ref(line);
+        Line {
+            start,
+            end,
+            length: real.find(text, size, one, position).along,
+            kind: kind_of(text),
+            real: *line,
+        }
+    };
+    ranges.into_iter().map(line).collect()
 }
 
 impl Engine for Toy {
     type Line = Line;
 
-    const MOST_BYTES: usize = 4_096;
+    const MOST_BYTES: usize = Real::MOST_BYTES;
+
+    const MOST_PIXELS: u32 = Real::MOST_PIXELS;
 
     /// One and a half times the size.
     fn line_height(&self, size: Length) -> Length {
-        Length::parts(size.in_parts() * 3 / 2)
+        match &self.real {
+            Some(real) => real.line_height(size),
+            None => Length::parts(size.in_parts() * 3 / 2),
+        }
     }
 
     /// A line ends after a space, or inside a word that is longer than the line.
@@ -158,13 +312,17 @@ impl Engine for Toy {
         length: Length,
         each: &mut dyn FnMut(Line),
     ) {
+        if let Some(real) = &mut self.real {
+            let lines = real_lines(real, text, from, size, length);
+            return lines.into_iter().for_each(each);
+        }
         let words = text.words();
         let mut start = from;
         let mut after_a_space = from;
         for letter in self.letters(words, from..words.len()) {
             match &words[letter.clone()] {
                 "\n" if text.line_feed_ends_a_line() => {
-                    each(self.line(words, start..letter.end, size));
+                    each(self.line(text, start..letter.end, size));
                     start = letter.end;
                     after_a_space = start;
                     continue;
@@ -184,11 +342,11 @@ impl Engine for Toy {
                 if end == start {
                     break; // One letter that is longer than the line.
                 }
-                each(self.line(words, start..end, size));
+                each(self.line(text, start..end, size));
                 start = end;
             }
         }
-        each(self.line(words, start..words.len(), size));
+        each(self.line(text, start..words.len(), size));
     }
 
     fn starts_at(line: &Line) -> usize {
@@ -206,9 +364,13 @@ impl Engine for Toy {
         colour: u32,
         canvas: &mut Canvas<'_, '_>,
     ) {
+        assert_eq!(line.kind, kind_of(text), "laid out as other words");
         let words = text.words();
         let shown = words[line.start..line.end].to_owned();
         self.drawn.push((shown, place, line.length));
+        if let Some(real) = &mut self.real {
+            return real.draw(text, size, &line.real, place, colour, canvas);
+        }
         let quarter = Length::parts(place.height.in_parts() / 4);
         let mut start = place.start;
         for (range, width) in self.drawings(words, line.start..line.end, size) {
@@ -246,6 +408,12 @@ impl Engine for Toy {
     }
 
     fn find(&mut self, text: Text<'_>, size: Length, lines: &[Line], position: Position) -> Caret {
+        let alike = lines.iter().all(|line| line.kind == kind_of(text));
+        assert!(alike, "laid out as other words");
+        if let Some(real) = &mut self.real {
+            let lines: Vec<_> = lines.iter().map(|line| line.real).collect();
+            return real.find(text, size, &lines, position);
+        }
         let after = lines.partition_point(|line| line.start <= position.at);
         let mut line = after.saturating_sub(1);
         if position.side == Side::Before && line > 0 && lines[line].start == position.at {
@@ -259,6 +427,9 @@ impl Engine for Toy {
     }
 
     fn letter_start(&self, text: Text<'_>, at: usize) -> usize {
+        if let Some(real) = &self.real {
+            return real.letter_start(text, at);
+        }
         let words = text.words();
         let letters = self.letters(words, 0..words.len());
         let holds_it = letters.iter().find(|letter| letter.contains(&at));
@@ -266,12 +437,18 @@ impl Engine for Toy {
     }
 
     fn before(&self, text: Text<'_>, at: usize) -> usize {
+        if let Some(real) = &self.real {
+            return real.before(text, at);
+        }
         let letters = self.letters(text.words(), 0..text.words().len());
         let before = letters.iter().rfind(|letter| letter.start < at);
         before.map_or(0, |letter| letter.start)
     }
 
     fn can_treat(&self, words: &str) -> bool {
+        if let Some(real) = &self.real {
+            return real.can_treat(words);
+        }
         self.treats_all
             || words
                 .bytes()

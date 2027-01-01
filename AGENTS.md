@@ -128,6 +128,6 @@ A task is not finished until these are true in the same pull request:
 | `ui/` | Renderer, text engine, font reader, controls | Fonts and text are untrusted input; no type prints typed words |
 | `developer-tools/` | `xtask`, the packer and signer, the interface compiler | Host tools are libraries first |
 | `tests/` | Fuzzing, second parsers, test programs | A planted fault must be caught |
-| `docs/`, `supply-chain/`, `assets/` | Records, crate audits, logos | Dated notes stay as written |
+| `docs/`, `supply-chain/`, `assets/` | Records, crate audits, logos and the release's font | Dated notes stay as written; no byte of the font is changed |
 
 A folder may hold an `AGENTS.md` of its own. The nearest one applies in addition to this file, and may only add to it.

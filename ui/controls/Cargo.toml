@@ -7,8 +7,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+intuence-font = { path = "../typography/font" }
 intuence-keys = { path = "../../runtime/keys" }
 intuence-rendering = { path = "../rendering" }
+intuence-typography = { path = "../typography" }
+
+[dev-dependencies]
+made-fonts = { path = "../../tests/made-fonts" }
 
 [lints]
 workspace = true

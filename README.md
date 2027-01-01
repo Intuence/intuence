@@ -182,7 +182,7 @@ Intuence Operating System is licensed under either of
 - the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
 - the MIT License ([LICENSE-MIT](LICENSE-MIT)),
 
-at your option. Files from others keep their own licences, stated in them or beside them: some test data, and Unicode's data files with the three tables written from them (Unicode License v3).
+at your option. Files from others keep their own licences, stated in them or beside them: some test data; Unicode's data files, with the three tables and the two short lists in a test that were written from them (Unicode License v3); and the font Noto Sans in [`assets/fonts/noto-sans/`](assets/fonts/noto-sans) (SIL Open Font License 1.1).
 
 ## Credits
 

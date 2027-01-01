@@ -216,6 +216,7 @@ name = "intuence-typography"
 version = "0.0.0"
 dependencies = [
  "intuence-font",
+ "intuence-outline",
 ]
 
 [[package]]

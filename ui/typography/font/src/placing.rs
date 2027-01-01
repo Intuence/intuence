@@ -15,6 +15,8 @@ use crate::bytes::{Bytes, entry, first};
 use crate::{Font, GDEF, GPOS, Glyph, Refusal, Tag, TooMuchWork, pay};
 
 #[cfg(test)]
+mod release;
+#[cfg(test)]
 pub(crate) mod slowly;
 
 /// The most rules that are used.

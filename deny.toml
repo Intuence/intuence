@@ -25,6 +25,9 @@ exceptions = [
     # Our own text engine, whose tables are written from Unicode's data files:
     # "(MIT OR Apache-2.0) AND Unicode-3.0". The owner accepted that licence (owner item 625).
     { crate = "intuence-typography", allow = ["Unicode-3.0"] },
+    # The font's reader, for two short lists from the same data: "(MIT OR Apache-2.0) AND
+    # Unicode-3.0". Only its tests hold them; its library holds none of that data.
+    { crate = "intuence-font", allow = ["Unicode-3.0"] },
 ]
 
 [bans]

@@ -121,7 +121,7 @@ struct Target {
 }
 
 /// Every target but the smoke targets, in the order CI lists them.
-const TARGETS: [Target; 28] = [
+const TARGETS: [Target; 29] = [
     target("vnbf_image", 128 * 1024),
     target("vnbf_image_built", 64 * 1024),
     target("loader_place", 128 * 1024),
@@ -190,6 +190,14 @@ const TARGETS: [Target; 28] = [
     // The Loader Service's planner (TASKS item 247): the choices that write a program, or import
     // slots with any bytes as the file. A seed has at most 40 KiB of file and 193 bytes before it.
     target("loader_plan", 64 * 1024),
+    // The keyboard's bytes (TASKS item 307; ADR-0022 KB11): how many come between two reads of the
+    // program, and then what an i8042 controller gives. The largest seed is 87 bytes.
+    Target {
+        name: "ps2",
+        max_len: 4 * 1024,
+        dict: None,
+        control: Some("ps2_finds"),
+    },
 ];
 
 const fn target(name: &'static str, max_len: usize) -> Target {

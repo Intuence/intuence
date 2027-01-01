@@ -35,6 +35,8 @@
 //! - **The planner of the service that starts programs** (TASKS item 247): [`vnbf::program::exercise`]
 //!   asks it where each page of a program goes, for programs written from the fuzzer's choices and for
 //!   any bytes, and works out every page a second way.
+//! - **The keyboard's bytes** (TASKS item 307; ADR-0022 KB11): [`ps2`] runs what an i8042 controller gives
+//!   through the kernel's decoder, and through the interrupt's step into the keyboard's core.
 //!
 //! Written for Intuence Operating System from `docs/spec/VNBF.md`, ACPI 6.6 chapter 20 and the crates' public
 //! interfaces. No other project's harnesses or grammars were read (CLAUDE.md §3). The device
@@ -57,6 +59,7 @@ pub mod mldsa;
 pub mod network;
 pub mod nvme;
 pub mod pci;
+pub mod ps2;
 pub mod signature;
 pub mod spcr;
 pub mod text;

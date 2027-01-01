@@ -169,6 +169,7 @@ pub(super) const SHAPES: &[Shape] = &[
             "      - outline",
             "      - text_engine",
             "      - loader_plan",
+            "      - ps2",
             "env:",
             "  TARGET: ${{ matrix.target }}",
         ],

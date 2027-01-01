@@ -1,5 +1,5 @@
 //! Writes the committed seeds of TASKS item 153's device targets, `nvme`, `virtio`, `virtqueue`
-//! and `pci`, from fixed bytes, into `<seeds>/<target>/seed-NN`. Run by hand, from the
+//! and `pci`, and `ps2` of TASKS item 307, from fixed bytes, into `<seeds>/<target>/seed-NN`. Run by hand, from the
 //! repository's root:
 //!
 //! ```text
@@ -7,9 +7,9 @@
 //! ```
 //!
 //! The harness's tests `the_committed_seeds_are_current` (in `nvme.rs`, `virtio.rs`,
-//! `virtqueue.rs` and `pci.rs`) check that what is committed is what this writes.
+//! `virtqueue.rs`, `pci.rs` and `ps2.rs`) check that what is committed is what this writes.
 
-use intuence_fuzz_harness::{nvme, pci, virtio, virtqueue};
+use intuence_fuzz_harness::{nvme, pci, ps2, virtio, virtqueue};
 use std::path::PathBuf;
 
 fn main() -> std::io::Result<()> {
@@ -22,6 +22,7 @@ fn main() -> std::io::Result<()> {
         ("virtio", virtio::seeds()),
         ("virtqueue", virtqueue::seeds()),
         ("pci", pci::seeds()),
+        ("ps2", ps2::seeds()),
     ] {
         let dir = root.join(target);
         if dir.exists() {

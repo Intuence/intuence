@@ -255,6 +255,8 @@ struct Context<'a> {
     hole: Option<String>,
     /// Page 1's marks in every start (D4).
     marks: Asked,
+    /// What each start without a window is asked in place of its last page.
+    without_a_window: WithoutAWindow,
 }
 
 impl Context<'_> {
@@ -374,6 +376,7 @@ impl Context<'_> {
         let input_ended = seen.answered.is_some() && matches!(plan.answer, Some(Answer::End));
         self.terminals.add(label, &seen.printed, input_ended);
         ask_for_marks(&mut self.marks, &self.screens, label, seen);
+        self.without_a_window.ask(label, plan, seen);
         if let Some(why) = program_lines::holes(&seen.record) {
             self.add(&format!("The record, {label}"), Outcome::Failed, &*why)?;
             self.hole
@@ -482,6 +485,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         terminals: Terminals::default(),
         hole: None,
         marks: Asked::default(),
+        without_a_window: WithoutAWindow::default(),
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -554,6 +558,9 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         .row("page 1 had all its marks, as the record has them")
     {
         cx.add(&format!("{MARKS}, every start"), outcome, seen)?;
+    }
+    for (test, outcome, seen) in cx.without_a_window.rows() {
+        cx.add(test, outcome, seen)?;
     }
     if let Some((outcome, seen)) = cx.terminals.row() {
         cx.add("H4", outcome, seen)?;
@@ -711,9 +718,9 @@ fn start_group(
     let at = cx.unpacked("start")?;
     // A headless start ends QEMU within a second of its last page, so its pages are read only if
     // a reading falls in that second. Of a package that goes on into the typing program it has no
-    // last page at all (`has_none_to_read`). The three starts timed and read are in a window, as
-    // `sh start.sh` makes them, with QEMU's window kept off the screen: their last page stays
-    // until the tool ends them.
+    // last page at all, and is asked three things in its place (`comes_behind_the_program`). The
+    // three starts timed and read are in a window, as `sh start.sh` makes them, with QEMU's window
+    // kept off the screen: their last page stays until the tool ends them.
     let headless = cx.start(&at, &Plan::headless(), "headless")?;
     let mut seens = Vec::new();
     for n in 1..=3 {
@@ -2488,15 +2495,75 @@ fn d2(rows_there: bool, last_page_seen: bool, raced: bool) -> (Outcome, &'static
     }
 }
 
-/// Why D2 to D5 have no last page in a start without a window of a package that goes on into the typing program.
-const BEHIND_THE_PROGRAM: &str = "this package shows its last page behind the typing program, and the start file ended this start before that, so there was none to read";
+/// Whether the last page of this start comes only behind the typing program: the screens' page puts it there since TASKS
+/// item 444, and until the program draws, page 1 is back on the screen. The start file ends a start without a window
+/// before that, so such a one has no last page. The record's own last line tells which package it is, and never its
+/// version. Where the program doesn't start, that page comes at once.
+fn comes_behind_the_program(record: &Record) -> bool {
+    record.last == record::Last::ChecksEnded && !program_lines::stays_away(record)
+}
 
-/// Whether a start that ended by itself had no last page to read at all. The screens' page puts it behind the typing
-/// program since TASKS item 444, and until then page 1 is back on the screen. No reading is quick enough for it then.
-/// Where the program doesn't start, that page comes at once, and can be missed as before. `fell` says whether a reading
-/// fell on a last page all the same.
-fn has_none_to_read(record: &Record, fell: bool) -> bool {
-    record.last == record::Last::ChecksEnded && !fell && !program_lines::stays_away(record)
+/// What a start without a window is asked in place of D2, where its last page comes behind the typing program.
+const UNTIL_THE_PICTURE: &str = "Page 1 until the picture, in place of D2";
+/// And in place of D3, D4's first half and D5.
+const NO_LAST_PAGE: &str = "No last page, in place of D3 to D5";
+/// How long at most may lie between the last reading of page 1 and the first one of the picture. In the starts that were
+/// looked at, with a reading every quarter of a second, no other screen was read between the two.
+const AT_ONCE: Duration = Duration::from_secs(2);
+
+/// The first of the two: page 1 stood with its six rows until the picture.
+fn until_the_picture(seen: &Seen) -> (Outcome, String) {
+    let (Some(page), Some(picture)) = (seen.first_read, seen.picture_read) else {
+        let words = match (seen.first_read, seen.behind_the_picture) {
+            (None, _) => "no reading had page 1 on it".to_owned(),
+            (_, 0) => "no reading was taken once the record spoke of the picture".to_owned(),
+            (_, n) => {
+                format!("page 1 was there, and none of {n} readings behind it had the picture")
+            }
+        };
+        return (Outcome::Failed, words);
+    };
+    let apart = picture.saturating_sub(page);
+    let words = format!(
+        "page 1 was last read {:.2} s before the picture",
+        apart.as_secs_f64()
+    );
+    if !has_its_six_rows(seen) {
+        (
+            Outcome::Failed,
+            format!("{words}, and lacked a row of its six"),
+        )
+    } else if apart > AT_ONCE {
+        let limit = AT_ONCE.as_secs();
+        (
+            Outcome::Failed,
+            format!("{words}, and {limit} s are the most: it did not stand until then"),
+        )
+    } else {
+        (Outcome::Passed, format!("{words}, with its six rows"))
+    }
+}
+
+/// The second: no reading had the last page on it. Without a reading behind the picture that says nothing, and fails.
+fn no_last_page(seen: &Seen) -> (Outcome, String) {
+    let readings = seen.behind_the_picture;
+    match seen.last_page {
+        _ if readings == 0 => (
+            Outcome::Failed,
+            "no reading was taken once the record spoke of the picture, so nothing shows that no last page came".to_owned(),
+        ),
+        Some(at) => (
+            Outcome::Failed,
+            format!(
+                "a reading had the last page on it, {:.1} s after the start began, and this package shows it only behind the typing program",
+                at.as_secs_f64()
+            ),
+        ),
+        None => (
+            Outcome::Passed,
+            format!("{readings} readings from the picture on, and none had the last page on it"),
+        ),
+    }
 }
 
 /// What each example program's row on the last page should read (TASKS item 375). The package
@@ -2630,35 +2697,34 @@ fn page_rows(screens: &Screens, seen: &Seen, ends_by_itself: bool, want: Example
         Some(Err(p)) => ("D1", Outcome::Failed, p.join("; ")),
         None => ("D1", Outcome::Failed, "page 1 was never read".to_owned()),
     });
-    let rows_there = has_its_six_rows(seen);
-    let raced = !seen.last_settled && ends_by_itself && seen.record.finished();
-    let none = raced && has_none_to_read(&seen.record, seen.last_page.is_some());
-    rows.push(match d2(rows_there, seen.last_page.is_some(), raced) {
-        (Outcome::NotRun, _) if none => (
-            "D2",
-            Outcome::NotRun,
-            format!("page 1 had its six rows; {BEHIND_THE_PROGRAM}"),
-        ),
-        (outcome, why) => ("D2", outcome, why.to_owned()),
-    });
     // By page 1 and the record alone, so for every start that came to the end of its checks (the Founder session's word
     // of 2027-01-01).
     let (outcome, words) = marks_of(screens, seen);
-    rows.push((MARKS, outcome, words));
+    let marks = (MARKS, outcome, words);
+    if ends_by_itself && seen.record.finished() && comes_behind_the_program(&seen.record) {
+        // Such a start has no last page. What it is asked in place of D2 to D5 is the Founder session's decision of the
+        // same day, and the marks are the third thing of it.
+        let (outcome, words) = until_the_picture(seen);
+        rows.push((UNTIL_THE_PICTURE, outcome, words));
+        rows.push(marks);
+        let (outcome, words) = no_last_page(seen);
+        rows.push((NO_LAST_PAGE, outcome, words));
+        return rows;
+    }
+    let raced = !seen.last_settled && ends_by_itself && seen.record.finished();
+    let (outcome, why) = d2(has_its_six_rows(seen), seen.last_page.is_some(), raced);
+    rows.push(("D2", outcome, why.to_owned()));
+    rows.push(marks);
     if raced {
-        let why = if none {
-            BEHIND_THE_PROGRAM.to_owned()
-        } else {
-            format!(
-                "the start itself ended QEMU within a second of its last page, and no reading (at least every {:.2} s) stood still on it: none after the record's last line, and no two in a row the same{}",
-                seen.slowest.as_secs_f64(),
-                if seen.last.is_some() {
-                    "; one fell on it"
-                } else {
-                    ""
-                }
-            )
-        };
+        let why = format!(
+            "the start itself ended QEMU within a second of its last page, and no reading (at least every {:.2} s) stood still on it: none after the record's last line, and no two in a row the same{}",
+            seen.slowest.as_secs_f64(),
+            if seen.last.is_some() {
+                "; one fell on it"
+            } else {
+                ""
+            }
+        );
         rows.extend(["D3", "D4", "D5"].map(|test| (test, Outcome::NotRun, why.clone())));
         return rows;
     }
@@ -2767,6 +2833,57 @@ fn ask_for_marks(marks: &mut Asked, screens: &Screens, label: &str, seen: &Seen)
         marks.leave_out(label, each_start::NO_PAGES);
     } else {
         marks.add(label, marks_of(screens, seen));
+    }
+}
+
+/// What every start without a window is asked in place of its last page, for two rows at the run's end.
+#[derive(Debug, Default)]
+struct WithoutAWindow {
+    until: Asked,
+    no_page: Asked,
+}
+
+impl WithoutAWindow {
+    /// Asks the start `label`, or keeps why it isn't asked. A start with a window has D2 to D5, and so has one of a
+    /// package from before the typing program.
+    fn ask(&mut self, label: &str, plan: &Plan, seen: &Seen) {
+        if plan.has_a_window() {
+            return;
+        }
+        let left_out = if !seen.record.finished() {
+            each_start::EARLY
+        } else if seen.record.last != record::Last::ChecksEnded {
+            return;
+        } else if !shows_pages(seen.screen_size) {
+            each_start::NO_PAGES
+        } else if !comes_behind_the_program(&seen.record) {
+            each_start::NO_PROGRAM
+        } else {
+            self.until.add(label, until_the_picture(seen));
+            self.no_page.add(label, no_last_page(seen));
+            return;
+        };
+        self.until.leave_out(label, left_out);
+        self.no_page.leave_out(label, left_out);
+    }
+
+    /// The two rows, or none in a run without such a start.
+    fn rows(&self) -> Vec<PageRow> {
+        [
+            (
+                "Without a window, page 1 until the picture",
+                self.until
+                    .row("page 1 stood with its six rows until the picture"),
+            ),
+            (
+                "Without a window, no last page",
+                self.no_page
+                    .row("no reading from the picture on had the last page on it"),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(test, row)| row.map(|(outcome, words)| (test, outcome, words)))
+        .collect()
     }
 }
 
@@ -5397,27 +5514,22 @@ mod tests {
     }
 
     #[test]
-    fn a_page_behind_the_program_is_not_one_that_fell_between_readings() {
+    fn the_last_page_comes_behind_the_program_only_where_one_starts() {
         use record::Last::{ChecksEnded, Halting};
-        // (the package's last line, what stands behind it, whether a reading fell on a last page, whether there was
-        // none to read)
-        for (last, behind, fell, none) in [
-            (ChecksEnded, "started", false, true),
-            (ChecksEnded, "", false, true),
-            (ChecksEnded, "started", true, false),
-            (ChecksEnded, "did not start", false, false),
-            (Halting, "", false, false),
+        // (the package's last line, what stands behind it, whether the last page comes behind the program)
+        for (last, behind, comes) in [
+            (ChecksEnded, "started", true),
+            (ChecksEnded, "", true),
+            (ChecksEnded, "did not start", false),
+            (Halting, "", false),
         ] {
             let mut log = format!("intuence-kernel: a\n{}\n", last.line());
             if !behind.is_empty() {
                 log += &format!("{}{behind}\n", program_lines::PROGRAM);
             }
             let record = Record::of(log.as_bytes(), last);
-            assert_eq!(
-                has_none_to_read(&record, fell),
-                none,
-                "{last:?}, {behind:?}, {fell}"
-            );
+            let said = comes_behind_the_program(&record);
+            assert_eq!(said, comes, "{last:?}, {behind:?}");
         }
     }
 
@@ -5912,8 +6024,156 @@ mod tests {
             first,
             slowest: Duration::from_millis(260),
             screen_size: Some((1280, 800)),
+            first_read: Some(Duration::from_millis(30_000)),
+            picture_read: Some(Duration::from_millis(30_260)),
+            behind_the_picture: 33,
             ..Seen::default()
         }
+    }
+
+    /// The Founder session's decision of 2027-01-01: a start without a window has no last page where the typing program
+    /// comes first. In place of D2 to D5 it is asked three things, and each of them can fail.
+    #[test]
+    fn a_start_without_a_window_is_asked_three_things_in_place_of_its_last_page() {
+        let (_, screens) = today();
+        let whole = || a_start(Some(page_one(87, 1)));
+        let rows = |seen: &Seen, ends_by_itself| {
+            page_rows(&screens, seen, ends_by_itself, Examples::AS_BUILT)
+        };
+        let names = |rows: &[PageRow]| rows.iter().map(|(test, ..)| *test).collect::<Vec<_>>();
+        let three = [UNTIL_THE_PICTURE, MARKS, NO_LAST_PAGE];
+        let all = rows(&whole(), true);
+        assert_eq!(names(&all)[..2], ["D4, nothing to test", "D1"]);
+        assert_eq!(names(&all)[2..], three);
+        for (test, outcome, words) in &all {
+            assert_eq!(*outcome, Outcome::Passed, "{test}: {words}");
+        }
+
+        let mut a_row_less = page_one(87, 1);
+        a_row_less.rows.retain(|row| row != "  3 Processors");
+        let of = |change: &dyn Fn(&mut Seen)| {
+            let mut seen = whole();
+            change(&mut seen);
+            seen
+        };
+        let seconds = |n| Some(Duration::from_secs(n));
+        for (what, seen, fails, says) in [
+            (
+                "a row less",
+                of(&|seen| seen.first = Some(a_row_less.clone())),
+                UNTIL_THE_PICTURE,
+                "lacked a row of its six",
+            ),
+            (
+                "no picture",
+                of(&|seen| seen.picture_read = None),
+                UNTIL_THE_PICTURE,
+                "none of 33 readings behind it had the picture",
+            ),
+            (
+                "gone too early",
+                of(&|seen| seen.picture_read = seconds(33)),
+                UNTIL_THE_PICTURE,
+                "it did not stand until then",
+            ),
+            (
+                "a mark less",
+                of(&|seen| seen.first = Some(page_one(86, 1))),
+                MARKS,
+                "its other 1 marks were never seen",
+            ),
+            (
+                "a last page",
+                of(&|seen| seen.last_page = seconds(42)),
+                NO_LAST_PAGE,
+                "a reading had the last page on it, 42.0 s after",
+            ),
+        ] {
+            let of_three = rows(&seen, true).split_off(2);
+            for (test, outcome, words) in &of_three {
+                // A page without one of its rows doesn't read, so its marks can't be told.
+                let wanted = match (*test == fails, what, *test) {
+                    (true, ..) => Outcome::Failed,
+                    (_, "a row less", MARKS) => Outcome::NotRun,
+                    _ => Outcome::Passed,
+                };
+                assert_eq!(*outcome, wanted, "{what}, {test}: {words}");
+                assert!(*test != fails || words.contains(says), "{what}: {words}");
+            }
+        }
+        // A start in which no reading was taken at all shows nothing, and that is a failure.
+        let blind = of(&|seen| {
+            (seen.first, seen.first_read) = (None, None);
+            (seen.picture_read, seen.behind_the_picture) = (None, 0);
+        });
+        let of_three = rows(&blind, true).split_off(2);
+        let outcomes: Vec<Outcome> = of_three.iter().map(|(_, outcome, _)| *outcome).collect();
+        assert_eq!(
+            outcomes,
+            [Outcome::Failed, Outcome::NotRun, Outcome::Failed]
+        );
+
+        // With a window, and in a package from before the program, D2 to D5 stay as they were.
+        let before = of(&|seen| {
+            let old = record::Last::Halting;
+            seen.record.lines.truncate(seen.record.lines.len() - 2);
+            seen.record.lines.push(old.line().to_owned());
+            seen.record.last = old;
+        });
+        for (seen, ends_by_itself) in [(&whole(), false), (&before, true)] {
+            let as_before = ["D2", MARKS, "D3", "D4", "D5"];
+            assert_eq!(names(&rows(seen, ends_by_itself))[2..], as_before);
+        }
+    }
+
+    #[test]
+    fn every_start_without_a_window_is_asked_or_named() {
+        let (headless, window) = (Plan::headless(), Plan::off_screen());
+        let asked = |starts: &[(&str, &Plan, &Seen)]| {
+            let mut asked = WithoutAWindow::default();
+            for (label, plan, seen) in starts {
+                asked.ask(label, plan, seen);
+            }
+            asked.rows()
+        };
+        let whole = || a_start(Some(page_one(87, 1)));
+        let (right, mut page, mut early, mut stays) = (whole(), whole(), whole(), whole());
+        page.last_page = Some(Duration::from_secs(42));
+        early.record.lines.clear();
+        let started = stays.record.lines.pop().unwrap();
+        stays
+            .record
+            .lines
+            .push(started.replace("started", "did not start"));
+        let rows = asked(&[
+            ("headless", &headless, &right),
+            ("start-1", &window, &page),
+            ("closed", &headless, &early),
+            ("stays", &headless, &stays),
+            ("k8-1", &headless, &right),
+        ]);
+        assert_eq!(rows.len(), 2);
+        for (test, outcome, words) in &rows {
+            assert!(test.starts_with("Without a window, "), "{test}");
+            assert_eq!(*outcome, Outcome::Passed, "{words}");
+            assert!(words.contains("in each of 2 start(s)"), "{words}");
+            assert!(words.contains("not asked of closed, since"), "{words}");
+            assert!(words.contains("not asked of stays, since"), "{words}");
+            assert!(!words.contains("start-1"), "{words}");
+        }
+        // One of K8's five with a last page, and no row of its own.
+        let rows = asked(&[("k8-1", &headless, &right), ("k8-2", &headless, &page)]);
+        assert_eq!(rows[0].1, Outcome::Passed, "{}", rows[0].2);
+        assert_eq!(rows[1].1, Outcome::Failed, "{}", rows[1].2);
+        assert!(
+            rows[1]
+                .2
+                .contains("k8-2: a reading had the last page on it"),
+            "{}",
+            rows[1].2
+        );
+        // A run without such a start has no row on them.
+        assert!(asked(&[("start-1", &window, &right)]).is_empty());
     }
 
     /// The Founder session's word of 2027-01-01: page 1's marks are asked for in every start, by page 1 and the record

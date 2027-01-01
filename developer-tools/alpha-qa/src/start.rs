@@ -190,9 +190,13 @@ impl Plan {
     /// Whether such a start goes on into the typing program with nothing of its own to type there. `last` is the
     /// package's. Without a window the start file ends QEMU as the checks end.
     fn goes_on_into_the_program(&self, last: Last) -> bool {
-        last == Last::ChecksEnded
-            && self.typed.is_none()
-            && !self.options.iter().any(|option| option == "--headless")
+        last == Last::ChecksEnded && self.typed.is_none() && self.has_a_window()
+    }
+
+    /// Whether the start file is to give it a window, or the whole screen.
+    #[must_use]
+    pub fn has_a_window(&self) -> bool {
+        !self.options.iter().any(|option| option == "--headless")
     }
 
     /// A start in QEMU's own window, as `sh start.sh` makes it.
@@ -318,6 +322,12 @@ pub struct Seen {
     pub between_images: Vec<Image>,
     /// Page 1 as last read before the picture or the last page (D1, D2).
     pub first: Option<Screen>,
+    /// From the start until that page 1 was read.
+    pub first_read: Option<Duration>,
+    /// From the start until the test program's picture was first read behind it, by the record's own line on it.
+    pub picture_read: Option<Duration>,
+    /// How many readings were taken once the record had that line.
+    pub behind_the_picture: usize,
     /// The last page as read once it stood still (D3): the same text in two readings in a row,
     /// or one reading taken after the record had its last line. QEMU's picture can be taken
     /// while the page is being drawn, with rows half there; until it stands still, this is
@@ -1006,6 +1016,12 @@ fn look(
     seen.screen_size = Some((image.width, image.height));
     seen.final_screen = Some(screen.clone());
     seen.final_image = Some(image.clone());
+    if after_picture {
+        seen.behind_the_picture += 1;
+        if is_picture(&screen) {
+            seen.picture_read.get_or_insert(at);
+        }
+    }
     let longer = |seen: &mut Seen, stretch: Duration| {
         if seen.stretch.is_none_or(|s| stretch > s) {
             seen.stretch = Some(stretch);
@@ -1050,6 +1066,7 @@ fn look(
             }
             seen.first = Some(screen);
             seen.first_image = Some(image);
+            seen.first_read = Some(at);
             if stalled.is_some() {
                 return stalled;
             }
@@ -1692,6 +1709,10 @@ mod tests {
         assert!(first.contains("2 Clocks"), "the second drawing: {first}");
         // And the picture's time ends there.
         assert_eq!(seen.picture, Some(EVERY * 2));
+        // What is asked of a start without a window: when each of the two was read, and how often from then on.
+        assert_eq!(seen.first_read, Some(Duration::ZERO));
+        assert_eq!(seen.picture_read, Some(EVERY));
+        assert_eq!(seen.behind_the_picture, 3);
         // Until the picture each newer reading counts, as the marks come.
         let seen = read(&[(HALF, false), (WHOLE, false), (PICTURE, true)]);
         assert!(seen.first.unwrap().text().contains("2 Clocks"));

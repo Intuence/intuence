@@ -48,7 +48,8 @@ the seven rows against `start.sh`.
 - **Each ending has its own row in the terminal,** and the tool asks for that one and none of the others.
 - **One Esc in each start with a window** where nothing else is typed. The last page comes only behind the program, and until the program
   draws, page 1 is back on the screen.
-- **A start without a window has no last page,** since the start file ends it before. The rows on it are "not run" there, and say why.
+- **A start without a window has no last page,** since the start file ends it before. The rows on it were "not run" there at first.
+  `444-three-things-without-a-window.md` has what such a start is asked in their place.
 - **The line on the memory is waited for,** 180 s at most. The kernel's own waits can take about 150 s together, by its constants.
 - **A record with a hole shows nothing.** The console has two notices that lines were lost. With either of them the start fails, and nothing
   after it in its group passes, since a line that isn't there may be a lost one.

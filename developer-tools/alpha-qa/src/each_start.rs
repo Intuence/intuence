@@ -10,6 +10,8 @@ use crate::report::Outcome;
 pub const EARLY: &str = "it did not come to the end of its checks";
 /// Why a start isn't asked: its screen is too small or too large for the pages (D9).
 pub const NO_PAGES: &str = "its screen shows no pages";
+/// Why a start isn't asked what stands in place of its last page: the program that comes before that page did not start.
+pub const NO_PROGRAM: &str = "its typing program did not start";
 
 /// One question, and what each start of the run gave for it.
 #[derive(Debug, Default)]
@@ -66,7 +68,7 @@ impl Asked {
                 )
             }
         };
-        for why in [EARLY, NO_PAGES] {
+        for why in [EARLY, NO_PAGES, NO_PROGRAM] {
             let labels: Vec<&str> = self
                 .others
                 .iter()

@@ -169,8 +169,10 @@ target/release/alpha-qa run --package <file>.zip --out <folder outside the repos
 ```
 
 Build it optimised: unoptimised, a reading of the screen takes longer than the quarter of a
-second between readings, and a headless start's last page, which stands less than a second,
-can fall between two. Each result of C1 says how often the screen was read at least.
+second between readings. Each result of C1 says how often the screen was read at least. In a package
+from before TASKS item 444 a headless start's last page stands less than a second and can fall
+between two readings. Then D2 to D5 are "not run" for that start. In a newer one such a start has no
+last page at all ("A package that goes on into the typing program", below).
 
 **Page 1's marks are asked for in every start that came to the end of its checks** (D4), with a
 window or without, by page 1 and the record alone. Page 1 stands for a second with its last marks
@@ -335,7 +337,10 @@ From TASKS item 444 on a start with a window goes on into a program that a perso
   second, and presses Esc once. The last page that comes then is read as in every other start. If the
   program doesn't come, no key goes out.
 - **A start without a window has no last page.** The start file ends it at the checks' last line, and
-  the program has begun by then, at the most. D2 to D5 are "not run" for it, and say why.
+  the program has begun by then, at the most. In place of D2 to D5 it is asked three things: page 1
+  stood with its six rows until the picture, page 1 had all its marks, and no reading had the last
+  page on it. Each of them can fail. A start of which no reading was taken fails too. Every start
+  without a window is asked, in two rows at the run's end and the one on the marks.
 - **K22: behind its end the record must say that all its memory is free again.** The tool waits up
   to 180 s for that line, longer than a tester has to.
 - **A record that says that lines of it were lost shows nothing,** wherever it says so. That start
@@ -421,7 +426,7 @@ either.
 | Group | Tests |
 |---|---|
 | `file` | A1 (against the `.lines.txt` file beside the package, if there is one), A3, A5 |
-| `start` | One headless start: B1 and B4 without a window, E8, E9, H1 to H3, and its pages where a reading falls on them. Three starts in a window kept off the screen: C1 to C3, D1 to D5 each, G1. Then G2 and F3 |
+| `start` | One headless start: B1 and B4 without a window, E8, E9, H1 to H3, and its pages where a reading falls on them, or what it is asked in place of its last page. Three starts in a window kept off the screen: C1 to C3, D1 to D5 each, G1. Then G2 and F3 |
 | `nowindow` | K8 (TASKS item 444): five starts without a window. Each ends by itself with status 0, and all five say the same. Behind the checks' last line stands either nothing or the one line that the typing program started ([`src/no_window.rs`](src/no_window.rs)). K8's two other parts are "not run" so far |
 | `window` | B1 in a window, D7 at the window's first size, F1 ended from outside, F2 both ways, G3, G4 |
 | `machine` | B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5. B6's second start from one folder may be refused in either of `start.sh`'s two rows, which name its own process or QEMU's. The row says which one came, and the number in it must be the one that this tool knows from the first start (TASKS items 424 and 425). E3, and E5 with `--headless`, end by themselves since TASKS items 22 and 338, and are judged as they come. A start that has not ended at its limit is ended as a person ends it, and its terminal is read: E3 and E5 with `--headless` by Control+C's signal, E5 in a window through QEMU's monitor. E5 gives less memory in six sizes, each behind the start file's back and with the number changed in the start file, 64 and 96 MiB in a window too. Its record alone says at which of four places a start ended, and the terminal must have that place's own words ([`src/memory.rs`](src/memory.rs)). No row expects a place of a size. Each place has a row of its own, "not run" if no start ended there, so a package whose loader never starts shows in those rows alone. With `--headless` a start of E5's that is still running at its limit is FAILED. The last picture of each is kept as `e5-...-end.ppm`, with its text (TASKS item 476). E4 ends by itself about 3 s after the kernel's SMAP stop line, which comes first (TASKS item 374). Its 180 s stay as the upper bound, longer than the start file's own 2 minutes without a new line in the record; its terminal's last words are quoted and not judged (TASKS item 375) |

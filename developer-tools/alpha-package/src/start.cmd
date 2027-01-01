@@ -221,7 +221,7 @@ if "%window%"=="no" goto without_a_window
 echo It is running in its own window. To leave, close that window.
 echo If you do not see it, it may be behind other windows or on another desktop.
 echo Press no key in it until the typing program comes.
-echo If a blue list of boot devices comes, press Esc once, and the start goes on.
+echo If settings or a list to choose from appear, close that window and start again.
 rem It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on it would open so
 rem small that nobody can read it, so the way to another size is the person's. SDL's window has none
 rem that we have seen work.

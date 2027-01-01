@@ -48,7 +48,7 @@ leads on if a blue list of boot devices comes. An early Esc opens that list ([th
 and while it stands, nothing else is said. The row on how to make the window larger waits for the typing program too, since its keys would
 come early otherwise. The row on how to free the pointer holds at any time. The HCI Architect wrote these rows. One test holds the words in
 both start files, and the tests that run `start.sh` ask for them in what it says. No test had held `start.cmd`'s rows on the size and on the
-pointer before.
+pointer before. *(2027-01-02: the row on that list has other words, [for either page that can come](425-one-row-for-either-page-of-the-firmware.md).)*
 
 **`START-HERE.txt` tells of pictures too.** A picture of the window shows what somebody typed, so the rows on what to take out of a report
 name it. They are the Chief Security Architect's words (an AI session).

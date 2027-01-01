@@ -308,7 +308,7 @@ if [ $filled = yes ]; then
     say "" "In full screen, a Mac hides the window's buttons." \
         "To leave, press Command+Tab to come back to this window, and then Control+C." \
         "Once it fills your screen, press no key until the typing program comes." \
-        "If a blue list of boot devices comes, press Esc once, and the start goes on." \
+        "If settings or a list to choose from appear, leave as above and start again." \
         "Press Enter, and it fills your screen. To stop now, press Control+C."
     # An input that ends without Enter is no Enter, and neither is a "no".
     read -r answer && [ -z "$answer" ] || not_started
@@ -784,7 +784,7 @@ if [ $window = yes ]; then
         say "It is running in its own window. To leave, close that window." \
             "If you do not see it, it may be behind other windows or on another desktop." \
             "Press no key in it until the typing program comes." \
-            "If a blue list of boot devices comes, press Esc once, and the start goes on."
+            "If settings or a list to choose from appear, close that window and start again."
         # It opens with the machine's screen of 1280 by 800 as it is. With zoom-to-fit=on alone it would open so
         # small that nobody can read it. On a Mac another start fills the screen. In GTK's window another size is
         # the person's to choose. SDL's has no way that we have seen work.

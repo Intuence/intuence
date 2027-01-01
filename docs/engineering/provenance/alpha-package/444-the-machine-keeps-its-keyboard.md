@@ -85,6 +85,8 @@ its firmware (2026-12-31 and 2027-01-01), each in a start of its own:
 
 - **Esc, once, in about 0.3 s** after the firmware has set the keyboard up, opens the firmware's own list, "Please select boot device:". It
   stays until a key comes. Esc or Enter closes it, and the start goes on as always. Both start files and `START-HERE.txt` say so.
+  *(Since 2027-01-02 they say to close the window and to start again, since another firmware has a page on which Esc leads nowhere:
+  [the entry on that row](425-one-row-for-either-page-of-the-firmware.md).)*
 - **The list's entries** lead to the firmware's settings, to its shell, to the test disk and to four starts by network. Each was chosen
   once. With `restrict=on` nothing left QEMU: two requests that were sent to this computer on purpose, one by UDP and one by TCP, came out
   with the network open, and not with the package's own words. The network starts gave up by themselves after about a minute, and the list

@@ -331,6 +331,8 @@ Every answered item of `docs/engineering/OWNER_DECISIONS.md` is named in the "De
 | 661 | none | "Yes, switch it off", the owner's answer in the Founder session on 2027-01-01 about GitHub's wiki. A setting of the repository on GitHub, which no row carries. |
 | 662 | none | "No, without them", the owner's answer in the Founder session on 2027-01-01 to "Do you know people who could try Alpha 2 before it goes public?". For Alpha 2 alone. `docs/ALPHA_PLAN.md` names it. |
 | 663 | none | "Yes, count it", the owner's answer in the Founder session on 2027-01-01 to "May the small-screen test count as passed for Alpha 2 if a specially built copy passes it: "Yes, count it" (my recommendation) or "No, keep it open"?". For Alpha 2 alone. TASKS item 425 names it. |
+| 664 | none | "Yes, keep it", the owner's answer in the Founder session on 2027-01-01 to "May Alpha 2 keep the test key for its signature, as Alpha 1 did?". For Alpha 2 alone, and no word to publish. `docs/ALPHA_PLAN.md` names it. |
+| 665 | none | "Yes, merge it", the owner's answer in the Founder session on 2027-01-01 to "May I merge pull request 719, the test tool for Alpha 2, into the main version of the project on GitHub?", and then "I've merged it". The app had refused the Founder session's command. How the sessions work, which no row carries. |
 
 ## Scope changes
 

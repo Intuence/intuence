@@ -5293,3 +5293,30 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction.
 - **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 622 and 627. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; TASKS item 425; the list of items without rows in `docs/requirements/README.md`.
+
+### Alpha 2 keeps the test key for its signature (item 664): your answer, 2027-01-01
+
+| # | Question | Answer |
+|---|---|---|
+| 664, answered | May Alpha 2 keep the test key for its signature, as Alpha 1 did? | **"Yes, keep it"** |
+
+- **What you were told first:** the system checks a signature as it starts. In Alpha 1 that signature was made with a test key that everybody can find in our public project. So it shows that the check works, and not that the file comes from us. The first page and the instructions say so, and testers compare the file's SHA-256 instead. The real key comes with the first public release and needs careful preparation. With "No, a real key" Alpha 2 would come later, since that key and a safe way to keep it don't exist yet. It had to be settled before the file is built, because another key makes another file. The Founder session recommended keeping the test key.
+- **What it decides:** Alpha 2's file is signed with the test key, for Alpha 2 alone.
+- **What it is not:** your word to publish Alpha 2. That is asked on the finished file.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions"), §59 and §60; items 440, 615 and 619. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; row DS1 of `docs/engineering/THREAT_MODEL_SYSTEM.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### Pull request 719, the test tool for Alpha 2, goes into the project's main version (item 665): your answer, 2027-01-01
+
+| # | Question | Answer |
+|---|---|---|
+| 665, answered | May I merge pull request 719, the test tool for Alpha 2, into the main version of the project on GitHub? | **"Yes, merge it"**, and then "I've merged it" |
+
+- **Why you were asked:** the Founder session merges on its own word (items 440 and 615). At about 19:59Z the app refused its merge command, with "Deception or Mistreatment of Humans" as its reason. So it asked you, and until your answer nobody merged anything.
+- **What you were told first:** what the command would do, what had been tested, and that the app had refused it.
+- **What happened then:** on your yes the Founder session sent the command once more, at about 20:19Z, and the app refused it again with the same reason. Nobody tried it another way. You merged it yourself on GitHub's page, as `7b6bbadb`.
+- **What it decides:** this one merge. Your yes was for the Founder session, and passes to no other session and no other pull request.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions") and §80; items 440, 441 and 615. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS items 354 and 425; the list of items without rows in `docs/requirements/README.md`.

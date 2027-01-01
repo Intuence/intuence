@@ -1331,6 +1331,7 @@ mod tests {
     /// more than words of this file and numbers: the text is all `Q`, which stands in none of them.
     #[test]
     fn each_broken_promise_is_named() {
+        let _alone = alone();
         let text = b"QQ QQ\nQQ";
         let judged = Judged::new(Kind::ManyLines, text);
         let good = [0, 3, 6];

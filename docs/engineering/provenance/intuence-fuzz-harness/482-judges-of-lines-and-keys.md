@@ -24,7 +24,8 @@
   the forecast had named a neighbour of the right rule. And one planted fault read characters, so
   the rule on reading caught it; made anew, it was caught by the rule that it was made for.
   All tests of the harness passed on that Mac on the last commit of this pull request, before it was
-  pushed, and so did `cargo xtask check`, which builds the harness and doesn't run its tests
+  pushed. `cargo xtask check`, which builds the harness and doesn't run its tests, passed there on
+  the commit before that one. The last commit changes one test and this entry (see the end)
 - **Known external firmware/data dependencies:** the release's font in `assets/fonts/noto-sans/`,
   which is in the tree
 - **Open-source references consulted (§3):** none
@@ -83,3 +84,19 @@ fuzzer itself prints a failing input, as for every target.
 
 **The five tests of `text.rs` are unchanged.** Its lock alone is a function now, since the engine
 counts for the whole process and three modules ask it.
+
+**One test didn't take that lock, and GitHub's first run found it (2027-01-01).** Each fuzz job there
+runs all tests of the harness before its target. In 2 of the 31 jobs the test
+`a_page_is_filled_and_one_byte_more_is_refused` was red: laying out 4,096 characters had read 24,717
+of them in one job and 24,707 in the other, and 24,576 are allowed. The fault was in
+`each_broken_promise_is_named`. It asks the engine for the letters of six short texts, 141
+characters together, and it held no lock. In those jobs both tests ran at the same moment, and 141 or
+131 of its characters were counted with the page's. It takes the lock now. No limit was raised, and
+the engine, the judges and the targets are the same. Reading showed no other test that asks the
+engine without the lock.
+
+- **The runs on the development Mac hadn't shown it.** The two tests had never met there.
+- **The control:** in two copies that test asked for its texts for five seconds without a pause.
+  Without the lock the page's test was red in each of three runs, by the same rule. With the lock
+  both were green in each of three.
+- All 178 tests of the harness then passed 20 times in a row there, with four threads.

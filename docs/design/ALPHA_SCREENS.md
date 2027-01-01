@@ -594,6 +594,26 @@ Where the loader cannot stay, because the firmware's watchdog could not be turne
 This start has stopped, for the reason above. The firmware's own lines follow.
 ```
 
+**What a refusal looks like in the window** (TASKS item 386). This is a processor without AVX and eight more, QEMU's `Nehalem`, on a screen of 1280 by 800, read from a picture of it on 2027-01-01:
+
+```
+Intuence Operating System 0.1.0-alpha.1.dev UEFI loader (build 0)
+intuence-boot: UEFI 2.7 system table
+intuence-boot: firmware EDK II, revision 0x00010000
+intuence-boot: this processor is below the x86-64-v3 baseline Intuence
+  Operating System requires; missing: AVX AVX2 FMA F16C BMI1 BMI2 LZCNT MOVBE
+  XSAVE; the kernel is not started
+
+This start has stopped, for the reason above. Nothing more will happen here.
+Close this window, or leave full screen. The start file then says what to do.
+```
+
+- **The letters are the firmware's own,** light grey on black, from the top left corner, and smaller than page 1's. The rest of the screen is empty.
+- **The rows** have at most 79 letters, or one less than the screen has room for. A line breaks at a space, and what follows begins two spaces in. One empty row stands above the closing lines. The record has each line whole, and no empty row.
+- **The firmware's picture is gone.** The loader has the screen cleared before its first line. At 1280 by 800, the package's own size, the firmware's picture stood there before, and nothing of it was left. At 640 by 480 and at 1920 by 1080 the rows were whole too, but no picture of the firmware's was caught there beforehand, so that it goes isn't shown for them. UEFI's specification doesn't say that it has to go, so another firmware's can stay.
+- **Where the loader can't tell the screen and the record apart,** as where the firmware's list of its consoles is missing, the screen isn't cleared, and no line is broken at a space.
+- **`cargo xtask package-test` looks at the picture of a refusal,** on Linux and on macOS, and asks two things of it: two colours alone on the whole screen, and nothing right of the 79 letters that a row may have. It doesn't read the words there, and it doesn't see a row that ends a word too early. The words are held in the record.
+
 Nothing new for 2 minutes, without a window only. Where the record has a line of the system's or its loader's own, the last of them is said whole, with its first word, two spaces in and cut to 76 characters with "...", so that a stop without rows of its own does not end bare (TASKS item 374, in the HCI Architect's words). `start.sh` says it as printable ASCII:
 
 ```

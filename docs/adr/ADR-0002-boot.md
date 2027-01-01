@@ -765,3 +765,11 @@ unwrapped, with no empty row.
 **Stated limits.**
 - The time of `ClearScreen` and of the split's firmware calls on each start is unmeasured (cost ledger row CL84).
 - The firmware's picture under the text, and package-test's case for the screen, come in a later piece of lane A's.
+
+**Note, 2027-01-01, to both limits (TASKS item 386).**
+- **The time is measured** on QEMU's software processor: the split shows no cost in the loader's whole time (cost ledger
+  row CL84). No physical computer has been measured.
+- **The later piece is there.** `ClearScreen` took the picture of QEMU's firmware off a screen of 1280 by 800. The
+  specification does not say that it has to, so another firmware's picture can stay under the text. `package-test` asks
+  for it on that screen, where it can stand in for a window: two colours alone, and no letter right of the 79 that a
+  row may have.

@@ -34,4 +34,4 @@
 - A panic's words are not wrapped on a screen: the panic handler gets no device's pointers.
 - `HandleProtocol` gives the loader no hold on a device it finds (UEFI 2.11 §7.3.7, §7.3.9), so it relies on none being removed during its own run, before any wait; after a wait it writes through the system table's `ConOut` alone (review (d), I-1).
 - A firmware whose `ConOut` variable is missing or unreadable gets today's screen.
-- Whether `ClearScreen` removes the firmware's picture is unmeasured. The specification does not say, and `package-test`'s screen case, which measures it, comes in a later piece of TASKS item 386, after lane C's second pull request (the Founder session's choice, owner item 440).
+- Whether `ClearScreen` removes the firmware's picture is unmeasured. The specification does not say, and `package-test`'s screen case, which measures it, comes in a later piece of TASKS item 386, after lane C's second pull request (the Founder session's choice, owner item 440). *(Seen on 2027-01-01: it took QEMU's firmware's picture off a screen of 1280 by 800. `provenance/xtask/386-the-picture-of-a-refusal.md` has the rest.)*

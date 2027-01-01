@@ -130,12 +130,13 @@ The numbers in brackets, here and below, are tasks in [`TASKS.md`](engineering/T
 - With only 64 MiB of memory, a start on QEMU 11.2.0 stops early, and its message doesn't say that memory was the reason. The start file gives 512 MiB, and says so if somebody has changed that (item 424).
 - Without a window, Ctrl and `\` ends the start file and leaves QEMU running unseen. That was seen on a Mac, and Linux should do the same (item 424).
 
-**Mended since, for Alpha 2** (on `main` since 23 to 26 December 2026; Alpha 1's file stays as it is):
+**Mended since, for Alpha 2** (on `main` since 23 December 2026 and later; Alpha 1's file stays as it is):
 
 - The start files' lines fit 79 columns, and none breaks in the middle of a word (item 391).
 - Ctrl and `\` no longer leaves QEMU running unseen (item 424).
 - If somebody has changed the start file's memory and the start ends without a result, the start file says that number (item 424). The kernel now names too little memory in plain words as well, also when it stops before its first check.
 - The first page stays for one second after its last mark, so that all of its marks can be seen (item 426).
+- An automatic test now looks at the screen on which the boot loader refuses to start the system. No line may be cut there, and nothing of the firmware's picture may be left. It doesn't read the words on that screen (item 386).
 
 ## Alpha 2: you type, and a program shows it
 

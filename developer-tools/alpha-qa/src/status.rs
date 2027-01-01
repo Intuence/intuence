@@ -668,10 +668,10 @@ fn against(before: &[String], good: Good) -> Option<String> {
         ));
     }
     // Each check that had nothing to test must be on this tool's own list, with the list's reason
-    // in its line (TASKS item 430). Whether the package is for testers isn't asked here: `groups`
-    // holds each record against the list for its package ([`empty::problems`]).
+    // in its line (TASKS item 430). Which package it is isn't asked here: `groups` holds each
+    // record against the list for its package ([`empty::problems`]).
     for name in &verdict.empty {
-        let entry = match empty::allowed(name, false) {
+        let entry = match empty::allowed(name, empty::Package::BEFORE_444) {
             Ok(entry) => entry,
             Err(why) => return Some(format!("a check that no list expects: {why}")),
         };

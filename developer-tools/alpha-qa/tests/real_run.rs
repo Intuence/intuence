@@ -44,10 +44,12 @@ fn document() -> String {
     std::fs::read_to_string(root.join(screens::DOCUMENT)).unwrap()
 }
 
-/// The screens' page of the development build's day, for the version of its package.
+/// The screens' page of the development build's day, for the version of its package, whose machine had no
+/// controller for a keyboard.
 fn of_the_dev_build() -> Screens {
     let mut screens = Screens::parse(DEV_SCREENS).unwrap();
     screens.expect_version("0.1.0-alpha.1.dev");
+    screens.expect_machine(&["-machine", "q35,i8042=off"].map(str::to_owned));
     screens
 }
 
@@ -123,7 +125,22 @@ fn alpha_1_s_pages_and_record_are_none_of_today() {
     assert_eq!(problems.len(), 5, "{words}: {problems:?}");
     let record = Record::parse(include_bytes!("fixtures/record.txt"));
     assert_eq!(record.verdict().unwrap().empty, Vec::<String>::new());
-    let problems = empty::problems(&record, true, true);
+    // Alpha 1's machine had no controller for a keyboard, by its own start file.
+    let machine = include_str!("fixtures/start-alpha-1.sh")
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("-machine "))
+        .map(|line| line.trim_end_matches(" \\").split(' ').map(str::to_owned));
+    let machines: Vec<Vec<String>> = machine.map(Iterator::collect).collect();
+    assert_eq!(machines.len(), 2, "{machines:?}");
+    for machine in &machines {
+        assert_eq!(empty::Keyboard::of(machine), empty::Keyboard::Off);
+    }
+    let alpha_1 = empty::Package {
+        testers: true,
+        keyboard: empty::Keyboard::Off,
+    };
+    let problems = empty::problems(&record, alpha_1, true);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("\"IBPB at each change of process\" isn't named"));
     today.expect_version("0.1.0-alpha.1.dev");

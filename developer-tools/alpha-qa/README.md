@@ -52,9 +52,13 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   can go some milliseconds before QEMU does, so the second is usual at the end of a start. The words
   name no cause, and every row judges what it judged before.
 - **A check that had nothing to test is no pass** (TASKS item 430). The tool has its own list of
-  those that may, [`src/empty.rs`](src/empty.rs): one for good, and two for a time, which no
-  package for testers may have. Two more were on it until TASKS item 275 gave the package its first
-  program's file, and either of those with nothing to test is a fault since then. The list is
+  those that may, [`src/empty.rs`](src/empty.rs): one for good, and two for a time, "i8042" and
+  "keyboard". No package for testers may have those two, and since TASKS item 444 none whose machine
+  has the keyboard's controller. **The words that `start.sh` gave QEMU say which it is,** in each
+  start: the machine makes the controller itself, or `i8042=off` leaves it out and a device may bring
+  one. Where the words don't say it, or say it twice, "D4, nothing to test" fails and says so. Two
+  more were on the list until TASKS item 275 gave the package its first program's file, and either of
+  those with nothing to test is a fault since then. The list is
   written from the change's plan, the package's machine and the screens' page, and never copied
   from the kernel's list or from xtask's, so that a wrong name on one of them shows. In every start
   whose pages are read, "D4, nothing to test" holds the record against it: exactly the list's

@@ -1,0 +1,109 @@
+# What a key costs in the typing program, on GitHub's Mac and on one of its Linux machines (TASKS item 445; budget row B28).
+#
+# ON A CONTROL BRANCH ALONE, never merged. A push to that branch starts it, for the system of `main` at the commit below.
+#
+# WHAT IT MEASURES: from a key's interrupt until its picture is on the screen, by the kernel's own clock, in QEMU's software
+# processor. The program is the typing program's twin for tests, which no package for testers holds. Three starts of each
+# text: ordinary words, and the same page without a space (.github/ci/key-cost.py, which says how).
+#
+# WHY HERE: TASKS item 445 asks for the slowest host that we have, and that is GitHub's Mac. The Linux machine stands beside
+# it, since GitHub often has no Mac. Each job goes on whatever comes of the other.
+#
+# IT JUDGES NOTHING. They are figures, and no limit turns anything red. A stop of the script is said by its number alone.
+#
+# WHAT IT DOESN'T SHOW: a real computer, KVM, the way from QEMU's window to a person's eye, and a computer that is slower
+# than these two.
+#
+# It publishes nothing: no artifact, no cache and no picture. It has no secret and only reads the repository. It fetches the
+# pinned Rust toolchain and QEMU, as package.yml's jobs do, and nothing else.
+name: What a key costs in the typing program
+
+on:
+  push:
+    branches: [ci-control/t445-key-cost-1]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: key-cost
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # pipefail, so that a step's own failure is not hidden by what reads its output.
+    shell: bash
+
+env:
+  # The system that is measured: its commit, and the SHA-256 of the twin's package that the development Mac built from it.
+  COMMIT: c2263a95b74d38ef42a395db0ad4e762dd40c10d
+  PACKAGE_SHA256: a89e5b66aaf287ee969758295c69f188a74ca7ac5d3b6c7a295a39d084cddc8f
+
+jobs:
+  measure:
+    name: On ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    # Two steps of 60 minutes that measure, and an hour for Rust, QEMU and the package.
+    timeout-minutes: 180
+    steps:
+      # Two checkouts, since the package's name and folder hold its commit: a package that is built from this branch's commit
+      # is another file. `tested` makes the package. `tools` has the script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          path: tested
+          persist-credentials: false
+      - name: The script's own controls
+        run: python3 -I tools/.github/ci/key-cost.py check
+      - name: Install the pinned Rust toolchain
+        working-directory: tested
+        run: bash .github/ci/install-rust.sh
+      - name: Install Homebrew's QEMU
+        if: runner.os == 'macOS'
+        run: |
+          brew --version
+          brew install qemu
+          brew list --versions qemu
+      - name: Build the QEMU that the boot tests are pinned to
+        if: runner.os == 'Linux'
+        working-directory: tested
+        run: bash .github/ci/install-qemu.sh
+      # Before anything is started: a package with other bytes ends the job here.
+      - name: Build the twin's package, and compare it with the development Mac's
+        id: package
+        working-directory: tested
+        run: |
+          cargo --locked xtask package --typing-twin 2>&1 | tee "$RUNNER_TEMP/package.log"
+          file=$(sed -n 's/^xtask: package: \(\/.*\.zip\) ([0-9]* bytes)$/\1/p' "$RUNNER_TEMP/package.log")
+          [[ -f $file ]] || { echo "::error::the package isn't where the build says"; exit 1; }
+          sum=$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$file")
+          [[ $sum == "$PACKAGE_SHA256" ]] || { echo "::error::the package built here has the SHA-256 $sum, and not the development Mac's"; exit 1; }
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - name: Three starts, ordinary words
+        timeout-minutes: 60
+        env:
+          FILE: ${{ steps.package.outputs.file }}
+        run: python3 -I tools/.github/ci/key-cost.py keys 3 words "$FILE" "$PACKAGE_SHA256"
+      # Whatever came of the first, as long as the package is there.
+      - name: Three starts, the same page without a space
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        timeout-minutes: 60
+        env:
+          FILE: ${{ steps.package.outputs.file }}
+        run: python3 -I tools/.github/ci/key-cost.py keys 3 one-word "$FILE" "$PACKAGE_SHA256"
+      - name: The job left the package's checkout as committed
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        working-directory: tested
+        run: bash .github/ci/checkout-unchanged.sh
+      - name: The job left the script's checkout as committed
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        working-directory: tools
+        run: bash .github/ci/checkout-unchanged.sh

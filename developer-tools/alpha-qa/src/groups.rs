@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::each_start::{self, Asked};
 use crate::empty;
 use crate::host_checks::{self, Personal};
 use crate::keys::Sent;
@@ -252,6 +253,8 @@ struct Context<'a> {
     terminals: Terminals,
     /// The first start of this group whose record isn't whole, with the reason (TASKS item 444).
     hole: Option<String>,
+    /// Page 1's marks in every start (D4).
+    marks: Asked,
 }
 
 impl Context<'_> {
@@ -370,6 +373,7 @@ impl Context<'_> {
         self.statuses.add(label, judged);
         let input_ended = seen.answered.is_some() && matches!(plan.answer, Some(Answer::End));
         self.terminals.add(label, &seen.printed, input_ended);
+        ask_for_marks(&mut self.marks, &self.screens, label, seen);
         if let Some(why) = program_lines::holes(&seen.record) {
             self.add(&format!("The record, {label}"), Outcome::Failed, &*why)?;
             self.hole
@@ -477,6 +481,7 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
         statuses: Statuses::default(),
         terminals: Terminals::default(),
         hole: None,
+        marks: Asked::default(),
     };
     let version = system::run(
         std::process::Command::new(&cx.real).arg("--version"),
@@ -543,6 +548,12 @@ fn run_groups(run: &Run, terminal: &mut dyn Write) -> Result<u8> {
     }
     if let Some(words) = cx.statuses.unseen() {
         cx.note(&words)?;
+    }
+    if let Some((outcome, seen)) = cx
+        .marks
+        .row("page 1 had all its marks, as the record has them")
+    {
+        cx.add(&format!("{MARKS}, every start"), outcome, seen)?;
     }
     if let Some((outcome, seen)) = cx.terminals.row() {
         cx.add("H4", outcome, seen)?;
@@ -2572,9 +2583,10 @@ fn d5(log: &Record, rows: &[(String, String)], want: Examples) -> (bool, String)
     (passed, words)
 }
 
-/// D1 to D5 for one start. `ends_by_itself` says it is a headless start, whose last page
-/// stands less than a second before the start file ends QEMU. `want` says what the examples'
-/// rows should read (D5).
+/// A row on a start's pages: the test's name without the start's, how it came out, and what was seen.
+type PageRow = (&'static str, Outcome, String);
+
+/// D1 to D5 for one start, each with the start's name behind it.
 fn pages(
     cx: &mut Context<'_>,
     seen: &Seen,
@@ -2582,50 +2594,57 @@ fn pages(
     ends_by_itself: bool,
     want: Examples,
 ) -> Result<()> {
-    let first = seen.first.as_ref().map(|s| cx.screens.check_first(&s.rows));
-    let last = seen.last.as_ref().map(|s| cx.screens.check_last(&s.rows));
+    for (test, outcome, words) in page_rows(&cx.screens, seen, ends_by_itself, want) {
+        cx.add(&format!("{test}{label}"), outcome, words)?;
+    }
+    Ok(())
+}
+
+/// The rows of D1 to D5 for one start. `ends_by_itself` says it is a headless start, whose last page
+/// stands less than a second before the start file ends QEMU. `want` says what the examples'
+/// rows should read (D5).
+fn page_rows(screens: &Screens, seen: &Seen, ends_by_itself: bool, want: Examples) -> Vec<PageRow> {
+    let passed = |yes: bool| {
+        if yes {
+            Outcome::Passed
+        } else {
+            Outcome::Failed
+        }
+    };
+    let first = seen.first.as_ref().map(|s| screens.check_first(&s.rows));
+    let last = seen.last.as_ref().map(|s| screens.check_last(&s.rows));
+    let mut rows: Vec<PageRow> = Vec::new();
     // The record alone, so also for a start whose last page no reading fell on.
     let software = !seen.command_line.iter().any(|a| a.contains("accel=kvm"));
-    let (passed, words) = nothing_to_test(&cx.screens, &seen.record, software);
-    cx.check(&format!("D4, nothing to test{label}"), passed, words)?;
-    match &first {
-        Some(Ok(marks)) => cx.add(
-            &format!("D1{label}"),
+    let (good, words) = nothing_to_test(screens, &seen.record, software);
+    rows.push(("D4, nothing to test", passed(good), words));
+    rows.push(match &first {
+        Some(Ok(marks)) => (
+            "D1",
             Outcome::Passed,
             format!(
                 "page 1, letter by letter: the same words; {} dots, {} X, {} ?, {} -",
                 marks.dots, marks.xs, marks.queries, marks.dashes
             ),
-        )?,
-        Some(Err(p)) => cx.add(&format!("D1{label}"), Outcome::Failed, p.join("; "))?,
-        None => cx.add(
-            &format!("D1{label}"),
-            Outcome::Failed,
-            "page 1 was never read",
-        )?,
-    }
-    let rows_there = seen.first.as_ref().is_some_and(|s| {
-        [
-            "1 Memory",
-            "2 Clocks",
-            "3 Processors",
-            "4 Programs",
-            "5 Disk and network",
-            "6 Other parts",
-        ]
-        .iter()
-        .all(|r| s.rows.iter().any(|row| row.trim_start().starts_with(r)))
+        ),
+        Some(Err(p)) => ("D1", Outcome::Failed, p.join("; ")),
+        None => ("D1", Outcome::Failed, "page 1 was never read".to_owned()),
     });
+    let rows_there = has_its_six_rows(seen);
     let raced = !seen.last_settled && ends_by_itself && seen.record.finished();
     let none = raced && has_none_to_read(&seen.record, seen.last_page.is_some());
-    match d2(rows_there, seen.last_page.is_some(), raced) {
-        (Outcome::NotRun, _) if none => cx.add(
-            &format!("D2{label}"),
+    rows.push(match d2(rows_there, seen.last_page.is_some(), raced) {
+        (Outcome::NotRun, _) if none => (
+            "D2",
             Outcome::NotRun,
             format!("page 1 had its six rows; {BEHIND_THE_PROGRAM}"),
-        )?,
-        (outcome, why) => cx.add(&format!("D2{label}"), outcome, why)?,
-    }
+        ),
+        (outcome, why) => ("D2", outcome, why.to_owned()),
+    });
+    // By page 1 and the record alone, so for every start that came to the end of its checks (the Founder session's word
+    // of 2027-01-01).
+    let (outcome, words) = marks_of(screens, seen);
+    rows.push((MARKS, outcome, words));
     if raced {
         let why = if none {
             BEHIND_THE_PROGRAM.to_owned()
@@ -2640,33 +2659,30 @@ fn pages(
                 }
             )
         };
-        for test in ["D3", "D4", "D5"] {
-            cx.add(&format!("{test}{label}"), Outcome::NotRun, why.clone())?;
-        }
-        return Ok(());
+        rows.extend(["D3", "D4", "D5"].map(|test| (test, Outcome::NotRun, why.clone())));
+        return rows;
     }
-    match &last {
-        Some(Ok(page)) => cx.add(
-            &format!("D3{label}"),
+    rows.push(match &last {
+        Some(Ok(page)) => (
+            "D3",
             Outcome::Passed,
             format!(
                 "the last page, letter by letter: the same words; RESULT: {}",
                 page.result
             ),
-        )?,
-        Some(Err(p)) => cx.add(&format!("D3{label}"), Outcome::Failed, p.join("; "))?,
-        None => cx.add(
-            &format!("D3{label}"),
+        ),
+        Some(Err(p)) => ("D3", Outcome::Failed, p.join("; ")),
+        None => (
+            "D3",
             Outcome::Failed,
-            "the last page was never read",
-        )?,
-    }
-    if let (Some(Ok(marks)), Some(Ok(page))) = (&first, &last) {
-        let package = cx.screens.package();
-        let problems = against_record(&seen.record, page, package);
-        cx.check(
-            &format!("D4{label}"),
-            problems.is_empty(),
+            "the last page was never read".to_owned(),
+        ),
+    });
+    if let (Some(Ok(_)), Some(Ok(page))) = (&first, &last) {
+        let problems = against_record(&seen.record, page, screens.package());
+        rows.push((
+            "D4",
+            passed(problems.is_empty()),
             if problems.is_empty() {
                 format!(
                     "each statement of the last page has its line in the record, RESULT {:?} among them",
@@ -2675,27 +2691,89 @@ fn pages(
             } else {
                 problems.join("; ")
             },
-        )?;
-        let rows = seen.first.as_ref().map_or(&[][..], |s| &s.rows[..]);
-        let (outcome, words) = page_one_marks(&seen.record, rows, marks, package);
-        cx.add(&format!("D4, page 1's marks{label}"), outcome, words)?;
-        let (passed, words) = d5(&seen.record, &page.rows, want);
-        cx.check(&format!("D5{label}"), passed, words)?;
+        ));
+        let (good, words) = d5(&seen.record, &page.rows, want);
+        rows.push(("D5", passed(good), words));
     } else {
-        for test in ["D4", "D4, page 1's marks"] {
-            cx.add(
-                &format!("{test}{label}"),
-                Outcome::NotRun,
-                "a page did not read, so it was not held against the record",
-            )?;
-        }
-        cx.add(
-            &format!("D5{label}"),
+        rows.push((
+            "D4",
             Outcome::NotRun,
-            "a page did not read",
-        )?;
+            "a page did not read, so it was not held against the record".to_owned(),
+        ));
+        rows.push(("D5", Outcome::NotRun, "a page did not read".to_owned()));
     }
-    Ok(())
+    rows
+}
+
+/// Whether page 1, as it was read last before the picture, has each of its six rows.
+fn has_its_six_rows(seen: &Seen) -> bool {
+    seen.first.as_ref().is_some_and(|s| {
+        [
+            "1 Memory",
+            "2 Clocks",
+            "3 Processors",
+            "4 Programs",
+            "5 Disk and network",
+            "6 Other parts",
+        ]
+        .iter()
+        .all(|r| s.rows.iter().any(|row| row.trim_start().starts_with(r)))
+    })
+}
+
+/// D4's other half, by its name in the results.
+const MARKS: &str = "D4, page 1's marks";
+/// How long page 1 stands with its last marks (TASKS item 426).
+const PAGE_ONE_STANDS: Duration = Duration::from_secs(1);
+
+/// D4's other half for one start: page 1's marks against its record ([`page_one_marks`]). It needs no last page.
+fn marks_of(screens: &Screens, seen: &Seen) -> (Outcome, String) {
+    let held = "so its marks were not held against the record";
+    let Some(first) = &seen.first else {
+        return (
+            Outcome::NotRun,
+            format!("no reading of this start had page 1 on it, {held}"),
+        );
+    };
+    let Ok(marks) = screens.check_first(&first.rows) else {
+        return (Outcome::NotRun, format!("page 1 did not read, {held}"));
+    };
+    // Why a mark could have come and gone unseen, where it could.
+    let unseen = if !screens.page_one_stands() {
+        Some("since the next reading no longer had page 1".to_owned())
+    } else if seen.slowest >= PAGE_ONE_STANDS {
+        Some(format!(
+            "since two readings of this start lay {:.1} s apart, and page 1 stands with all its marks for {} s",
+            seen.slowest.as_secs_f64(),
+            PAGE_ONE_STANDS.as_secs()
+        ))
+    } else {
+        None
+    };
+    page_one_marks(
+        &seen.record,
+        &first.rows,
+        &marks,
+        screens.package(),
+        unseen.as_deref(),
+    )
+}
+
+/// Asks the start `label` for page 1's marks, or keeps why it isn't asked. Every start comes here, in whatever group.
+fn ask_for_marks(marks: &mut Asked, screens: &Screens, label: &str, seen: &Seen) {
+    if !seen.record.finished() {
+        marks.leave_out(label, each_start::EARLY);
+    } else if !shows_pages(seen.screen_size) {
+        marks.leave_out(label, each_start::NO_PAGES);
+    } else {
+        marks.add(label, marks_of(screens, seen));
+    }
+}
+
+/// Whether a screen of this size shows the pages: from 640 by 400 to 1280 by 800 (D9). One whose size no reading gave
+/// counts as one that does, so that somebody is told of it.
+fn shows_pages(size: Option<(usize, usize)>) -> bool {
+    size.is_none_or(|(w, h)| (640..=1280).contains(&w) && (400..=800).contains(&h))
 }
 
 /// D4 for the checks that had nothing to test (TASKS item 430): the record of an ordinary start
@@ -2934,15 +3012,17 @@ fn against_record(record: &Record, page: &Last, package: empty::Package) -> Vec<
 /// D4's other half: page 1's marks against the record. Page 1 gives the number of checks; its
 /// dots are those that passed, its Xs those that failed, its ? those not measured or not checked,
 /// and with those that did not run they make that number. A check that had nothing to test is a
-/// dash if that is expected in `package`, and a ? if not (TASKS item 430). Page 1 is read last a
-/// moment before the picture takes the screen, so its last marks can come between two readings:
-/// then what was read is held against the record as far as it goes, and the clause that they add up
-/// is "not run", never passed.
+/// dash if that is expected in `package`, and a ? if not (TASKS item 430).
+///
+/// A mark that no reading had is a failure, since page 1 stands for a second with all of them (TASKS item 426).
+/// `unseen` says why one could have been missed all the same, where it could: then what was read is held against the
+/// record as far as it goes, and the clause that they add up is "not run", never passed.
 fn page_one_marks(
     record: &Record,
     rows: &[String],
     marks: &screens::Marks,
     package: empty::Package,
+    unseen: Option<&str>,
 ) -> (Outcome, String) {
     let Some(verdict) = record.verdict() else {
         return (
@@ -2996,12 +3076,18 @@ fn page_one_marks(
         (Outcome::Passed, read)
     } else if within && marks.total() <= verdict.ran as usize {
         let missing = verdict.ran as usize - marks.total();
-        (
-            Outcome::NotRun,
-            format!(
-                "{read}: its other {missing} marks were not seen, since the next reading no longer had page 1"
+        match unseen {
+            Some(why) => (
+                Outcome::NotRun,
+                format!("{read}: its other {missing} marks were not seen, {why}"),
             ),
-        )
+            None => (
+                Outcome::Failed,
+                format!(
+                    "{read}: its other {missing} marks were never seen, though page 1 stands for a second with all of them"
+                ),
+            ),
+        }
     } else {
         (Outcome::Failed, read)
     }
@@ -5398,8 +5484,11 @@ mod tests {
         marks: &screens::Marks,
         testers: bool,
     ) -> (Outcome, String) {
-        super::page_one_marks(record, rows, marks, before_444(testers))
+        super::page_one_marks(record, rows, marks, before_444(testers), Some(MISSED))
     }
+
+    /// Why a mark could come and go unseen in the package of these tests, as in one from before TASKS item 426.
+    const MISSED: &str = "since the next reading no longer had page 1";
 
     const GUARD: (&str, &str) = ("IBPB at each change of process", "no such guard here");
     const KEYBOARD: (&str, &str) = ("keyboard", "not in this package yet");
@@ -5778,6 +5867,168 @@ mod tests {
         assert_eq!(of(85, 3, 1, false), Outcome::Failed);
     }
 
+    /// Today's screens' page, for the version that the tests of these rows have.
+    fn today() -> (String, Screens) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let page = std::fs::read_to_string(root.join(screens::DOCUMENT)).unwrap();
+        let mut screens = Screens::parse(&page).unwrap();
+        screens.expect_version("0.1.0-alpha.1");
+        (page, screens)
+    }
+
+    /// That page's own page 1 with 88 checks: so many dots and dashes in its first row of marks, and none in the others.
+    fn page_one(dots: usize, dashes: usize) -> Screen {
+        let (page, screens) = today();
+        let (_, block) = page.split_once("## Page 1:").unwrap();
+        let (_, block) = block.split_once("```text\n").unwrap();
+        let (block, _) = block.split_once("\n```").unwrap();
+        let marks = format!("{}{}", ".".repeat(dots), "-".repeat(dashes));
+        let rows = block.lines().enumerate().map(|(n, row)| {
+            let name = row.trim_start().split("  ").next().unwrap_or("");
+            match name.split(' ').next() {
+                _ if n == 0 => screens.title().unwrap().to_owned(),
+                Some("Running") => row.replace("Running 84", "Running 88"),
+                Some("1") => format!("{:23}{marks}", format!("  {name}")),
+                Some("2" | "3" | "4" | "5" | "6") => format!("  {name}"),
+                _ => row.to_owned(),
+            }
+        });
+        Screen {
+            scale: 1,
+            rows: rows.collect(),
+            unknown: Vec::new(),
+        }
+    }
+
+    /// A start of a package that goes on into the typing program, which came to the end of its checks and has page 1
+    /// so. 87 of 88 checks passed, and one had nothing to test, as expected.
+    fn a_start(first: Option<Screen>) -> Seen {
+        let mut record = nothing_for(&[GUARD]);
+        record.last = record::Last::ChecksEnded;
+        record.lines.push(record.last.line().to_owned());
+        record.lines.push(program_lines::STARTED_LINE.to_owned());
+        Seen {
+            record,
+            first,
+            slowest: Duration::from_millis(260),
+            screen_size: Some((1280, 800)),
+            ..Seen::default()
+        }
+    }
+
+    /// The Founder session's word of 2027-01-01: page 1's marks are asked for in every start, by page 1 and the record
+    /// alone, and a mark that was never seen is a failure.
+    #[test]
+    fn d4_asks_a_start_without_a_last_page_for_its_marks() {
+        let (_, screens) = today();
+        let mut torn = page_one(87, 1);
+        torn.rows[1] = "  x".to_owned();
+        let slow = Duration::from_millis(1200);
+        let quick = Duration::from_millis(260);
+        for (what, first, slowest, wanted, says) in [
+            (
+                "all seen",
+                Some(page_one(87, 1)),
+                quick,
+                Outcome::Passed,
+                "87 dots, 0 X, 0 ? and 1 -",
+            ),
+            (
+                "one never seen",
+                Some(page_one(86, 1)),
+                quick,
+                Outcome::Failed,
+                "its other 1 marks were never seen",
+            ),
+            (
+                "the dash never seen",
+                Some(page_one(87, 0)),
+                quick,
+                Outcome::Failed,
+                "its other 1 marks were never seen",
+            ),
+            (
+                "one never seen, and slow readings",
+                Some(page_one(86, 1)),
+                slow,
+                Outcome::NotRun,
+                "lay 1.2 s apart",
+            ),
+            (
+                "a page that does not read",
+                Some(torn),
+                quick,
+                Outcome::NotRun,
+                "page 1 did not read, so",
+            ),
+            (
+                "no page 1",
+                None,
+                quick,
+                Outcome::NotRun,
+                "no reading of this start had page 1 on it",
+            ),
+        ] {
+            let mut seen = a_start(first);
+            seen.slowest = slowest;
+            let rows = page_rows(&screens, &seen, true, Examples::AS_BUILT);
+            let marks: Vec<&PageRow> = rows.iter().filter(|(test, ..)| *test == MARKS).collect();
+            assert_eq!(marks.len(), 1, "{what}: its row is there once");
+            assert_eq!(marks[0].1, wanted, "{what}: {}", marks[0].2);
+            assert!(marks[0].2.contains(says), "{what}: {}", marks[0].2);
+        }
+    }
+
+    #[test]
+    fn every_start_is_asked_for_its_marks_or_named() {
+        let (_, screens) = today();
+        let row = |starts: &[(&str, &Seen)]| {
+            let mut marks = Asked::default();
+            for (label, seen) in starts {
+                ask_for_marks(&mut marks, &screens, label, seen);
+            }
+            marks.row("all there").unwrap()
+        };
+        let (whole, short) = (
+            a_start(Some(page_one(87, 1))),
+            a_start(Some(page_one(86, 1))),
+        );
+        let (mut early, mut small) = (a_start(None), a_start(None));
+        early.record.lines.clear();
+        small.screen_size = Some((640, 360));
+        let starts = [
+            ("k8-1", &whole),
+            ("closed", &early),
+            ("d9", &small),
+            ("k8-2", &whole),
+        ];
+        let (outcome, words) = row(&starts);
+        assert_eq!(outcome, Outcome::Passed, "{words}");
+        assert!(
+            words.starts_with("all there, in each of 2 start(s); not asked of closed,"),
+            "{words}"
+        );
+        assert!(
+            words.contains("not asked of d9, since its screen shows no pages"),
+            "{words}"
+        );
+        // One of K8's five with a mark too few, and no row of its own.
+        let (outcome, words) = row(&[("k8-1", &whole), ("k8-2", &short), ("k8-3", &whole)]);
+        assert_eq!(outcome, Outcome::Failed, "{words}");
+        assert!(
+            words.starts_with("not so in 1 of 3 start(s): k8-2: page 1 read last with 86 dots"),
+            "{words}"
+        );
+        for (size, pages) in [
+            ((640, 400), true),
+            ((1280, 800), true),
+            ((1920, 1080), false),
+        ] {
+            assert_eq!(shows_pages(Some(size)), pages, "{size:?}");
+        }
+        assert!(shows_pages(None));
+    }
+
     /// TASKS item 430: the record of each ordinary start is held against this tool's own list. A
     /// record without any list is refused where the screens' page has a word for such checks, and
     /// one with a list where it has none, as the page of Alpha 1's day.
@@ -5998,7 +6249,7 @@ mod tests {
             let rows = super::against_record(&both, &page_of(&both, &shown), package);
             assert_eq!(rows.len(), if named { 0 } else { 2 }, "{given}: {rows:?}");
             let running = ["  Running 88 checks.".to_owned()];
-            let (outcome, words) = super::page_one_marks(&both, &running, &marks, package);
+            let (outcome, words) = super::page_one_marks(&both, &running, &marks, package, None);
             assert_eq!(outcome == Outcome::Passed, named, "{given}: {words}");
         }
     }

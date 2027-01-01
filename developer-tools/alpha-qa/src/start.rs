@@ -33,6 +33,9 @@ const LARGE: Duration = Duration::from_secs(1);
 /// How long a start that stays is watched once its record has its last line, if no last page
 /// comes: the last page is up within a moment of that line.
 const AFTER_LAST: Duration = Duration::from_secs(10);
+/// How each of the record's lines on the test program's picture begins. The first says that it is on the screen. Page 1
+/// has stood for its second with all its marks before that (TASKS item 426).
+const PICTURE_UP: &str = "intuence-kernel: alpha: the picture";
 /// The last of the three lines that a start filling a Mac's screen shows before it waits for
 /// Enter (`docs/design/ALPHA_SCREENS.md`, "A start that fills a Mac's screen").
 pub const QUESTION: &str = "Press Enter, and it fills your screen. To stop now, press Control+C.";
@@ -715,6 +718,7 @@ fn watched(
             // Before the picture: a record that ends first means a screen that is drawn.
             let after_record =
                 !seen.last_settled && seen.qemu.is_some() && record_has(folder, wall, last.line());
+            let after_picture = seen.qemu.is_some() && record_has(folder, wall, PICTURE_UP);
             let image = match m.screen(&temp.join("screen.ppm")) {
                 Ok(image) => image,
                 Err(e) => {
@@ -784,6 +788,7 @@ fn watched(
                 now,
                 at: now - since,
                 after_record,
+                after_picture,
             };
             if let Some(how) = look(&mut seen, &mut watch, plan, folder, letters, reading) {
                 ending = Some(how);
@@ -969,11 +974,15 @@ struct Reading {
     image: Image,
     now: Instant,
     at: Duration,
-    /// Whether the record had its last line before the picture was taken. The kernel writes
-    /// that line only after it has drawn the last page, and draws nothing after it
-    /// (`framekernel/src/kernel.rs`, after `alpha::finished`), so such a picture is the
-    /// screen as it stays.
+    /// Whether the record had its last line before the picture was taken. In a package from before
+    /// TASKS item 444 the kernel writes that line only after it has drawn the last page, and draws
+    /// nothing after it (`framekernel/src/kernel.rs`, after `alpha::finished`), so such a picture is
+    /// the screen as it stays. In a newer one that page comes behind the typing program, and this
+    /// line long before it.
     after_record: bool,
+    /// Whether the record said before the picture was taken that the test program's picture is, or was, on the
+    /// screen ([`PICTURE_UP`]).
+    after_picture: bool,
 }
 
 /// Reads one picture of the screen into `seen`. Gives how to end the start, if `plan` says that
@@ -991,6 +1000,7 @@ fn look(
         now,
         at,
         after_record,
+        after_picture,
     } = reading;
     let screen = letters.read(&image);
     seen.screen_size = Some((image.width, image.height));
@@ -1002,6 +1012,10 @@ fn look(
         }
     };
     match screens::kind(&screen.rows) {
+        // Page 1 is drawn once more behind the picture, until the typing program draws (TASKS item 444). A reading in
+        // the middle of that has a part of it. What is asked of page 1 is asked of the one that stood until the
+        // picture, so this one only ends the picture's time.
+        Kind::First if after_picture => stood(seen, watch, now),
         Kind::First => {
             seen.first_page.get_or_insert(at);
             let marks = count_marks(&screen);
@@ -1624,6 +1638,66 @@ fn describe(screen: &Screen) -> String {
 mod tests {
     use super::*;
     use crate::start_sh;
+
+    /// Takes in these readings, one every 250 ms: the rows of a made-up screen, and whether the record already spoke of
+    /// the picture. Gives what the start has then.
+    fn read(readings: &[(&[&str], bool)]) -> Seen {
+        let letters = Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap();
+        let folder = system::temporary("readings").unwrap();
+        let (mut seen, mut watch) = (Seen::default(), Watch::default());
+        let since = Instant::now();
+        for (n, (rows, after_picture)) in (0..).zip(readings) {
+            let reading = Reading {
+                image: letters.draw(rows, 80, 1, [255; 3], [0; 3]).unwrap(),
+                now: since + EVERY * n,
+                at: EVERY * n,
+                after_record: false,
+                after_picture: *after_picture,
+            };
+            let plan = Plan::headless();
+            let ends = look(&mut seen, &mut watch, &plan, &folder, &letters, reading);
+            assert!(ends.is_none(), "reading {n}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+        seen
+    }
+
+    /// Page 1 with these marks, from a row of them to all.
+    const WHOLE: &[&str] = &[
+        "  Intuence Operating System, Alpha 1",
+        "",
+        "  Running 87 checks",
+        "  1 Memory             ......",
+        "  2 Clocks             ....",
+    ];
+    const HALF: &[&str] = &[
+        "  Intuence Operating System, Alpha 1",
+        "",
+        "  Running 87 checks",
+        "  1 Memory             ...",
+    ];
+    /// What the test program's picture reads as: hardly a letter.
+    const PICTURE: &[&str] = &["", "", "  x"];
+
+    #[test]
+    fn page_one_is_the_one_that_stood_until_the_picture() {
+        // TASKS item 444: page 1 is drawn again behind the picture, and a reading falls in the middle of that.
+        let seen = read(&[
+            (WHOLE, false),
+            (PICTURE, true),
+            (PICTURE, true),
+            (HALF, true),
+        ]);
+        let first = seen.first.unwrap().text();
+        assert!(first.contains("2 Clocks"), "the second drawing: {first}");
+        // And the picture's time ends there.
+        assert_eq!(seen.picture, Some(EVERY * 2));
+        // Until the picture each newer reading counts, as the marks come.
+        let seen = read(&[(HALF, false), (WHOLE, false), (PICTURE, true)]);
+        assert!(seen.first.unwrap().text().contains("2 Clocks"));
+        // The record says so in every package that QA has a record of.
+        assert!(include_str!("../tests/fixtures/record.txt").contains(PICTURE_UP));
+    }
 
     #[test]
     fn a_start_ended_at_its_limit_without_being_asked_says_so() {

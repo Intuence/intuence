@@ -170,9 +170,18 @@ target/release/alpha-qa run --package <file>.zip --out <folder outside the repos
 
 Build it optimised: unoptimised, a reading of the screen takes longer than the quarter of a
 second between readings, and a headless start's last page, which stands less than a second,
-can fall between two. Each result of C1 says how often the screen was read at least. Even
-optimised, page 1's last marks come less than a reading apart before the picture, so the
-marks page 1 shows are held against the record only as far as they were seen.
+can fall between two. Each result of C1 says how often the screen was read at least.
+
+**Page 1's marks are asked for in every start that came to the end of its checks** (D4), with a
+window or without, by page 1 and the record alone. Page 1 stands for a second with its last marks
+(TASKS item 426), so a mark that no reading had is a failure. One row at the run's end speaks for
+all starts ([`src/each_start.rs`](src/each_start.rs)): it fails if one start lacks a mark, and names
+each start that wasn't asked, with the reason. A start is "not run" there if page 1 didn't read, if
+two readings lay a second apart, or if the package is from before that item.
+
+**Page 1 is drawn once more behind the picture** since TASKS item 444, until the typing program
+draws. A reading in the middle of that has a part of the page. So what is asked of page 1 is asked of
+the last reading before the picture, which the record's own line on the picture tells apart.
 
 Run it from the repository's root. It reads `docs/design/ALPHA_SCREENS.md` there when it runs,
 or the file `--screens` gives. **A package from another commit than this tool's needs

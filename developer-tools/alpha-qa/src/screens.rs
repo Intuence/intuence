@@ -416,6 +416,15 @@ impl Screens {
         self.first.iter().any(|row| row.contains(DASH))
     }
 
+    /// Whether this screens' page says that page 1 stands for a second with its last marks (TASKS item 426). Then a
+    /// mark that no reading had is a failure. The page of Alpha 1's day has no such sentence, and there the last marks
+    /// could come between two readings.
+    #[must_use]
+    pub fn page_one_stands(&self) -> bool {
+        self.text
+            .contains("left there until one second after the last has ended")
+    }
+
     /// What is wrong with the first row `seen` of either page, if anything is.
     fn title_problem(&self, seen: &str) -> Option<String> {
         match &self.title {
@@ -1030,6 +1039,7 @@ mod tests {
         let today = Screens::parse(&document()).unwrap();
         let before = Screens::parse(include_str!("../tests/fixtures/alpha-1-screens.txt")).unwrap();
         assert!(today.tells_nothing_apart() && !before.tells_nothing_apart());
+        assert!(today.page_one_stands() && !before.page_one_stands());
         for screens in [&today, &before] {
             let mut first = screens.first.clone();
             let programs = place(&first, "  4 Programs");

@@ -33,6 +33,7 @@
 
 use std::fmt;
 
+pub mod each_start;
 pub mod empty;
 pub mod letters;
 pub mod no_window;

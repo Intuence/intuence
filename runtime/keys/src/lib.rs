@@ -67,9 +67,9 @@ pub const CTRL: u8 = LEFT_CTRL | RIGHT_CTRL;
 /// Either Shift key.
 pub const SHIFT: u8 = LEFT_SHIFT | RIGHT_SHIFT;
 
-/// The usage of Esc.
+/// The usage of Esc, which types nothing in any layout (T7).
 pub const ESCAPE: u16 = 0x29;
-/// The usage of Backspace.
+/// The usage of Backspace, which types nothing in any layout (T7).
 pub const BACKSPACE: u16 = 0x2A;
 /// The usage of Tab, which types nothing in any layout: it goes from control to control (T7).
 pub const TAB: u16 = 0x2B;
@@ -298,6 +298,7 @@ impl Keyboard {
                 self.forget();
                 return Typed::UsedUp;
             }
+            ESCAPE | BACKSPACE => return Typed::Nothing,
             usage if usage == TAB || ARROWS.contains(&usage) => {
                 self.forget();
                 return Typed::Nothing;

@@ -334,6 +334,47 @@ fn what_clears_a_waiting_key() {
     assert_eq!(type_on(&mut keyboard, &[E], 0), "e");
 }
 
+const fn with_words(usage: u16) -> Row {
+    Row {
+        usage,
+        letter: false,
+        layers: [Types::Words("x"); 4],
+    }
+}
+
+/// A layout that has words where it can't have any: for Esc, Backspace, Tab, the arrows and the two
+/// locks. The last row is an ordinary key's.
+static WORDS_EVERYWHERE: Layout = Layout {
+    rows: &[
+        with_words(ESCAPE),
+        with_words(BACKSPACE),
+        with_words(TAB),
+        with_words(0x4F),
+        with_words(0x50),
+        with_words(0x51),
+        with_words(0x52),
+        with_words(CAPS_LOCK),
+        with_words(NUM_LOCK),
+        with_words(E),
+    ],
+    fits: &[],
+};
+
+/// What these keys do is the same in every layout (ADR-0024 T7), so no layout can have them type.
+#[test]
+fn keys_that_act_type_nothing_in_any_layout() {
+    let Some((letter, others)) = WORDS_EVERYWHERE.rows.split_last() else {
+        panic!("rows");
+    };
+    for modifiers in [0, LEFT_SHIFT, RIGHT_ALT] {
+        let typed = |usage: u16| Keyboard::new(&WORDS_EVERYWHERE).key(press(usage, modifiers));
+        for row in others {
+            assert_eq!(typed(row.usage), Typed::Nothing, "{:#x}", row.usage);
+        }
+        assert_eq!(words(typed(letter.usage)), "x");
+    }
+}
+
 #[test]
 fn nothing_typed_can_be_printed() {
     let mut keyboard = Keyboard::new(&MADE_UP);

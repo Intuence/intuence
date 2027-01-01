@@ -22,7 +22,7 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 **Decided on 7 December 2026:** [ADR-0022](adr/ADR-0022-typed-input.md), accepted by the Founder session under item 440 (decision items 501 to 509), with ADR-0005 Amendment 14. Task 1 is TASKS item 289. The owner answered item 510, how the Usage Tables' notice is read, the same day: yes.
 
-**Task 1, keys to a program** (1 to 2 batches, estimate, not a promise). The keyboard's interrupt is connected, its codes are decoded, and the key events go through the new interface to the one program that holds the right. A boot test has QEMU type a fixed sequence of keys, and the program must receive exactly that sequence. A control runs a program without the right, which must receive nothing. **Landed on 10 December 2026** (TASKS item 289, pull request 323), except the fuzz target of the keyboard's decoder, which is TASKS item 307.
+**Task 1, keys to a program** (1 to 2 batches, estimate, not a promise). The keyboard's interrupt is connected, its codes are decoded, and the key events go through the new interface to the one program that holds the right. A boot test has QEMU type a fixed sequence of keys, and the program must receive exactly that sequence. A control runs a program without the right, which must receive nothing. **Landed on 10 December 2026** (TASKS item 289, pull request 323). The fuzz target of the keyboard's decoder followed on 1 January 2027 (TASKS item 307, pull request 715).
 
 ## 2. Text and simple controls
 

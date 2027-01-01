@@ -778,7 +778,7 @@ Intuence Operating System was not started.
 
 **The second row of a start with a window** (TASKS item 444): "If you do not see it, it may be behind other windows or on another desktop." It stands right under "It is running in its own window. To leave, close that window.", in `start.sh` and in `start.cmd`. On 2026-12-31 a tool started the package on a Mac, and the window opened without coming to the front. Whether a tester meets that is not known. On the same day a person's own start had its window in front. So the row says "may", and promises nothing about where the window opens. Neither start file brings the window to the front: that would need a permission on the tester's computer. A start that fills a Mac's screen does not have the row. **(A)** That somebody who uses several desktops knows how to look at the others, also where their system calls them workspaces.
 
-**The third and the fourth row of a start with a window** (TASKS item 444): "Press no key in it until the typing program comes." and "If a blue list of boot devices comes, press Esc once, and the start goes on." They stand right under the second row, in `start.sh` and in `start.cmd`, and not in a start without a window. Esc in the first moments of a start opens a list that belongs to the firmware and not to this system, with the title "Please select boot device:". It stays until a key comes, and the first window would say nothing of it. The rows name what one sees and what to do, and no cause; `START-HERE.txt` says that a key came too early. A tool pressed Esc on one Mac with QEMU 11.2.0, and after the second Esc the system came, two times. Nobody has seen the list on Linux or Windows. Its words come from the firmware that QEMU brings, so another QEMU can show others. **(A)** That a person takes the box for "a blue list of boot devices".
+**The third and the fourth row of a start with a window** (TASKS item 444): "Press no key in it until the typing program comes." and "If a blue list of boot devices comes, press Esc once, and the start goes on." They stand right under the second row, in `start.sh` and in `start.cmd`, and not in a start without a window. Esc in the first moments of a start opens a list that belongs to the firmware and not to this system, with the title "Please select boot device:". It stays until a key comes, and the first window would say nothing of it. The rows name what one sees and what to do, and no cause; `START-HERE.txt` says that a key came too early. A tool pressed Esc on one Mac with QEMU 11.2.0, and after the second Esc the system came, two times. On GitHub's Windows, with QEMU 11.2.0 too, one Esc opened the list on 2027-01-01. It stood for five seconds, and one more Esc closed it. Then the system started as always (run 53149171582). Its words come from the firmware that QEMU brings, so another QEMU can show others. **(A)** That a person takes the box for "a blue list of boot devices".
 
 **The rows behind them name keys as well, and each says when** (TASKS item 444). "To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt and the plus or the minus key together." is for GTK's window. "If not, press Ctrl, Alt and G together, at any time." is for a pointer that can't leave the window, and names Control, Option and G on a Mac. The keys can reach the system, so without this they would contradict "Press no key in it". The size can wait. A caught pointer can't, and one more start is the smaller harm then. **(A)** That a person reads "at any time" as the exception that it is.
 
@@ -801,7 +801,7 @@ All three are written on top of PR 396's change to that file.
 
 ### How the typing program ended (TASKS item 444)
 
-*Written down on 2027-01-01. The words are the HCI Architect's. The Founder session accepted those on the program on 2026-12-31, under owner items 440 and 615. No usability test has been run with them.*
+*Written down on 2027-01-01. The words are the HCI Architect's. The Founder session accepted those on the program on 2026-12-31, and those on lost lines on 2027-01-01, both under owner items 440 and 615. No usability test has been run with them.*
 
 The typing program starts after the checks, so the result says nothing of it. If something went wrong with it, the last page and the terminal each say so in a row of their own.
 
@@ -846,7 +846,7 @@ The same page with a row that came late, in the place of the empty row:
   FAILED: speculation controls (expected here)
 ```
 
-**The start files have seven rows,** only in a start with a window, under the result and its rows. Without a window the start file ends the machine at the checks' last line, and has none of them. They are the start files' own words, and nothing in them is from the record:
+**The start files have seven rows,** only in a start with a window, under the result and its rows. Without a window the start file ends the machine at the checks' last line, and has none of them. The typing program can begin there for a moment, since the system doesn't know whether there is a window. Then the record has the line that it started, and nothing on its end *(2027-01-01)*. They are the start files' own words, and nothing in them is from the record:
 
 | The row | When it comes | What the start asks for | Status |
 |---|---|---|---|
@@ -911,7 +911,7 @@ START-HERE.txt says how.
 - **Under a result that asks for something itself,** its own request stands. "Was still running", "had not started yet" and "could not be counted in time" are rows alone there, and what follows is where the record is.
 - **After Ctrl+C in `start.sh`,** "was still running" does not come, since the person knows it. "Had not started yet" stands alone, and the status is the result's. Every other row asks as always. `start.cmd` cannot tell Ctrl+C from a window that was closed, so its rows name both.
 - **If the system stopped after its checks,** none of these rows comes but the last one. It stands right above "Please keep that file and report it. START-HERE.txt says how."
-- **If lines were lost before the checks ended,** two rows take the place of "The full record is in intuence-log.txt, in this folder.": "The record is in intuence-log.txt, in this folder." and "Some of its lines were lost, but the result above is still right." Nothing asks for a report because of it.
+- **If lines were lost before the checks ended,** two rows take the place of "The full record is in intuence-log.txt, in this folder.": "The record is in intuence-log.txt, in this folder." and "Some of its lines were lost, but the result above is still right." Without a result the second one is "Some of its lines were lost." Nothing asks for a report because of it.
 
 **(A)** That a person who reads "FAILED" under a good result takes it for the typing program alone. **(A)** That "the simulated computer's memory, and not yours" takes away the fear for one's own computer. **(A)** That people tell apart when to report and when to start again.
 

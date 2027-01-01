@@ -5279,3 +5279,17 @@ The other eight are the Founder session's, under item 440. You were told that th
 - **Performance cost** (ADR-0018 V3): none to the system, by construction.
 - **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 573 and 613. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
 - **Where it is written:** this sheet; `docs/ALPHA_PLAN.md`; the list of items without rows in `docs/requirements/README.md`.
+
+### The typing program on a very small screen, in a file built for it (item 663): your answer, 2027-01-01
+
+| # | Question | Answer |
+|---|---|---|
+| 663, answered | May the small-screen test count as passed for Alpha 2 if a specially built copy passes it: "Yes, count it" (my recommendation) or "No, keep it open"? | **"Yes, count it"** |
+
+- **What you were told first:** the test shows the typing program on a screen of 640 by 400 pixels. Every word has to be whole, and at least three lines must fit. The real file can't be tested that way, since QEMU doesn't offer a screen that small here. A second copy comes from exactly the same code, with only the screen's width and height changed. That morning such a copy of the trial version had passed. It shows that the program handles the small screen, and not how the real file behaves on a screen that really is so small. The report says both things side by side.
+- **What it decides:** test X12 (b) of ADR-0024 counts as passed for Alpha 2, and for Alpha 2 alone, if the copy built from Alpha 2's own source passes it. That morning's start on the trial version doesn't count.
+- **The conditions are those of item 627,** in TASKS item 425: only the two values of the screen differ, and hashes show it. The report names the copy and says that the real file wasn't run so, with the reason.
+- **It is no pattern for other tests,** as item 627 wasn't: the next part that can't be run on the tested file is a new question for you.
+- **Performance cost** (ADR-0018 V3): none to the system, by construction.
+- **Checked against:** `CLAUDE.md` 7.14 §1 ("Reserve the owner's decisions", "Require evidence for accuracy") and §76; items 440, 622 and 627. Given in the Founder session's chat and relayed by it to the coordinating session, which did not see it typed. No person has reviewed this entry.
+- **Where it is written:** this sheet; TASKS item 425; the list of items without rows in `docs/requirements/README.md`.

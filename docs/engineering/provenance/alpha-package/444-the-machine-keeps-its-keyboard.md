@@ -9,7 +9,9 @@
 - **Architecture decision:** ADR-0013 N4, with its note of 2026-12-31; ADR-0024 T12; TASKS item 444
 - **Source dependencies:** unchanged
 - **Toolchain requirements:** unchanged
-- **Code review:** the coordinating session's (an AI session), on 2026-12-31. No person has reviewed it
+- **Code review:** the coordinating session's (an AI session), on 2026-12-31. The Chief Security Architect's session, an AI session: read
+  `machine.rs`, this entry and the records of the first starts on 2026-12-31, and what was added to this entry by 2027-01-01, by
+  reading alone. No person has reviewed it
 - **Licensing status:** unchanged
 - **Test evidence:** what QEMU itself names as its current pointing device, asked again and again in a start of the package's machine:
   - **macOS** (an Apple M1 Max, QEMU 11.2.0 with its firmware, 2026-12-31): the USB tablet at every look, 1,333 to 1,339 in each of five
@@ -117,4 +119,5 @@ Windows yet.
 
 **What this does not show.** The host's test holds the machine's list and its order, and not what QEMU makes of them. That was looked at
 in QEMU itself, on the three systems that the package names, with one version of QEMU on each. The package's test asks for it in a real
-start. The early keys were tried on that one Mac alone. No person has clicked in the window on Linux or Windows yet.
+start. Of the early keys, Esc and the three keys together were tried on that one Mac and on GitHub's Windows. No person has clicked in the
+window on Linux or Windows yet.

@@ -118,7 +118,7 @@ Note, 2026-12-06 (TASKS item 274, review finding R274-R3-5; owner item 480). The
 
 ## Amendment 2 (Accepted, 2026-12-23, by the Founder session under owner items 440 and 615; built by TASKS item 444): the screen and the keyboard for one signed program after the checks
 
-*(2027-01-01, TASKS item 444: P1 to P7 are built, and starts of the package's kernel, or of the same kernel with its record open, show each of them. The second comparison's refusals and the keys between the loans ran with the open one alone. For most of these starts the kernel, the program or the medium was changed for that one start, and no test repeats those. For a Loader Service that keeps its handle to the program (P3) a stand-in counts. The kernel's entry on that item says what was shown, and what wasn't.)*
+*(2027-01-01, TASKS item 444: P1 to P7 are built, and starts of the package's kernel, or of the same kernel with its record open, show each of them. The second comparison's refusals and the keys between the loans ran with the open one alone. For most of these starts the kernel, the program or the medium was changed for that one start, and no test repeats those. For a Loader Service that keeps its handle to the program (P3) a stand-in counts. The kernel's entry on that item says what was shown, and what wasn't. For the lines of this amendment's table of tests it names the run, or the stand-in.)*
 
 **Performance cost** (ADR-0018 V3): Unmeasured, owed (cost ledger row CL85), once a start, before the verdict, the program's process made and its file's entry checked; after the last line of the checks, two loans, one comparison and the start. Nothing on a path that runs often. A key costs nothing more than ADR-0022 says.
 

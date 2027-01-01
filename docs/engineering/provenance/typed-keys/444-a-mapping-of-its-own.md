@@ -20,7 +20,8 @@
   end a program are in the file that it built. They belong to one sum of the program that is
   checked for running over, and the program had that sum before this change. The whole second run is
   in the entry `typing-program/444-the-program-and-its-twin.md`. **Not booted with this change
-  yet.** Its boot proof has to pass before the change lands. `cargo xtask unsafe-gate` gets its row
+  yet.** Its boot proof has to pass before the change lands. *(2027-01-01: it has passed since, in
+  `boot-alpha` on the change that lands.)* `cargo xtask unsafe-gate` gets its row
   for `src/mapped.rs` when the change lands. Until then the gate and one of xtask's tests name that
   file
 - **Known external firmware/data dependencies:** none

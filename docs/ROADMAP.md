@@ -429,7 +429,7 @@ Given elsewhere by item 262: networking in the runtime (S44-08) to M10, with the
 
 ## M7. Native packaging
 
-**Proposed, by the rule of item 256; `VNBF.md` §13 by item 267.** **State, 2026-11-12: not started; groundwork only, below.**
+**Proposed, by the rule of item 256; `VNBF.md` §13 by item 267.** **State, 2027-01-01: partial.** In short: the build tool packs and signs the image of a program with the project's test keys, and the boot loader checks both signatures before the kernel starts the program from it (TASKS items 245 to 247, 275 and 444). Nothing parses, builds or installs a `.sealedapp`, an `.installer` or a `.drvpkg`.
 
 §82: "Implement `.installer`, `.sealedapp`, `.drvpkg`, signing, installation and rollback." Scope: both editions, on hardware. Matrix row S82-08.
 
@@ -442,7 +442,7 @@ Given elsewhere by item 262: networking in the runtime (S44-08) to M10, with the
 | M7-5 | M7-1 to M7-4 and M7-6 on a physical machine in scope, with a record | the rows above |
 | M7-6 | `VNBF.md` §13's obligations whose subject is packages and installation, taken by reference (item 267): 3, structure-aware fuzzing of IMAGE_FS; 4, the malicious corpus's decompression bomb and its expired or out-of-namespace certificates; 7, under QEMU, a tampered byte on disk giving an integrity fault and a repair, and the CPUID-mismatch dialog; 8, a power cut injected at every install, upgrade and uninstall step, with the database consistent and no blob leaked; 9, install throughput and the frame-pacing cost of a background install. With §8.2's rules for the Package Service: the Code Integrity Table extended only by it, after signature verification, and repair on an integrity fault | `VNBF.md` §8.2, §13 |
 
-Not started. The tree holds groundwork only: the VNBF container parser knows each profile's allowed sections, and signing and verification exist for the kernel's image (`vnbf-format`, `vnbf-sign`, `vnbf-verify`, `vnbf-pack`, which writes KRN only). Nothing parses a `.sealedapp`, `.installer` or `.drvpkg` manifest, builds one or installs one. `THREAT_MODEL_SYSTEM.md`: before a program that is not first-party runs in ring 3, ADR-0017's controls are read back as written on a processor in the declared scope (row I2 of the system-call model). M7-5 needs the prerequisites in "Before a first boot on a machine in scope".
+The VNBF container parser knows each profile's allowed sections, and signing and verification exist for the kernel's image and for a program's (`vnbf-format`, `vnbf-sign`, `vnbf-verify`, `vnbf-pack`, which writes both). Nothing parses a `.sealedapp`, `.installer` or `.drvpkg` manifest, builds one or installs one. `THREAT_MODEL_SYSTEM.md`: before a program that is not first-party runs in ring 3, ADR-0017's controls are read back as written on a processor in the declared scope (row I2 of the system-call model). M7-5 needs the prerequisites in "Before a first boot on a machine in scope".
 
 **Further rows placed here: proposed (item 264).**
 
@@ -476,7 +476,7 @@ Not started. The tree holds groundwork only: the VNBF container parser knows eac
 
 ## M8. Native graphics
 
-**Proposed, by the rule of item 256.** **State, 2026-11-12: not started; groundwork only: a software rasterizer, an in-memory file tree and text codecs (matrix row S82-09).**
+**Proposed, by the rule of item 256.** **State, 2027-01-01: partial.** In short: a text engine for Latin letters, a label, a status label and a text field, and one program that draws them on a screen and reads the keys that the kernel lends it, run under QEMU (TASKS items 441, 442, 444 and 445). There is no compositor, no windows and no pointer, and nothing has run on a physical machine (matrix row S82-09).
 
 §82: "Implement Intuence UI, software renderer, compositor and first graphical applications." Scope: both editions, on hardware. Matrix row S82-09.
 

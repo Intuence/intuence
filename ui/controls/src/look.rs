@@ -19,11 +19,33 @@ pub const TEXT: Length = Length::units(16);
 /// The size of a heading.
 pub const HEADING: Length = Length::units(28);
 
-/// Between the picture's edge and the controls. The box of a label reaches into it
-/// ([`LABEL_ROOM`]).
-pub const MARGIN: Length = Length::units(24);
-/// Between one control and the next.
-pub const GAP: Length = Length::units(8);
+/// The space around the controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Space {
+    /// Between the picture's edge and the controls. The box of a label reaches into it
+    /// ([`LABEL_ROOM`]).
+    pub margin: Length,
+    /// Between one control and the next.
+    pub gap: Length,
+}
+
+/// The space in most pictures.
+pub const SPACE: Space = Space {
+    margin: Length::units(24),
+    gap: Length::units(8),
+};
+/// Half of it, for a low picture, where the lines of a field need the room more.
+pub const LITTLE_SPACE: Space = Space {
+    margin: Length::units(12),
+    gap: Length::units(4),
+};
+/// A picture that is lower than this counts as low.
+pub const LOW: Length = Length::units(480);
+
+/// The space for a picture of this height.
+pub fn space(height: Length) -> Space {
+    if height < LOW { LITTLE_SPACE } else { SPACE }
+}
 
 /// How thick the line around a field is without the keyboard, and with it. The keyboard is so shown
 /// by more than a colour (ADR-0024 T7).

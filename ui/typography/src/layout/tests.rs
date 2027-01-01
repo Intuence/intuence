@@ -39,6 +39,22 @@ fn many_lines(text: &str) -> Words<'_> {
     Words::in_many_lines(text.as_bytes())
 }
 
+/// A static that holds empty lines takes no room in a program's file only if they are all zeros.
+#[test]
+fn an_empty_line_is_the_default_and_all_zeros() {
+    assert!(Line::EMPTY == Line::default());
+    let Line {
+        start,
+        end,
+        shown_end,
+        plain,
+        width,
+        whole,
+    } = Line::EMPTY;
+    assert_eq!((start, end, shown_end, plain), (0, 0, 0, false));
+    assert_eq!((width, whole), (0, 0));
+}
+
 /// A layout in a room with a place for each byte, and no more.
 fn with_room<F: Face, T>(
     face: F,

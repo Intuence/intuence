@@ -17,7 +17,7 @@ use crate::reach::Reach;
 use crate::units::{Direction, Length, Place, View};
 
 /// How many texts one status label chooses from.
-const RANKS: usize = 4;
+const RANKS: usize = 5;
 /// The window's own number in the tree.
 const WINDOW: u64 = 1;
 
@@ -404,6 +404,11 @@ impl<'a, E: Engine, const CONTROLS: usize> Window<'a, E, CONTROLS> {
         }
     }
 
+    /// How many bytes the words of a field have.
+    pub fn bytes(&self, handle: Handle) -> Result<usize, Refused> {
+        Ok(self.field(handle.0)?.bytes())
+    }
+
     /// How many lines of a field are out of view above it.
     pub fn lines_above(&self, handle: Handle) -> Result<usize, Refused> {
         Ok(self.field(handle.0)?.lines_above())
@@ -414,7 +419,8 @@ impl<'a, E: Engine, const CONTROLS: usize> Window<'a, E, CONTROLS> {
     fn arrange(&mut self, engine: &mut E, view: View) -> Result<(), Refused> {
         self.view = None;
         self.all = true;
-        let area = view.whole().inside(look::MARGIN);
+        let look::Space { margin, gap } = look::space(view.whole().height);
+        let area = view.whole().inside(margin);
         // Its words begin and end where a field's box does.
         let label = Reach::of_a_label(area.longer(look::LABEL_ROOM));
         let mut used = Length::ZERO;
@@ -450,9 +456,9 @@ impl<'a, E: Engine, const CONTROLS: usize> Window<'a, E, CONTROLS> {
                 height: line_height.times(lines),
                 ..place
             };
-            used = used.plus(control.place.height).plus(look::GAP);
+            used = used.plus(control.place.height).plus(gap);
         }
-        let rest = area.height.minus(used.minus(look::GAP));
+        let rest = area.height.minus(used.minus(gap));
         if rest < Length::ZERO {
             return Err(Refused::NoRoom);
         }
@@ -466,7 +472,7 @@ impl<'a, E: Engine, const CONTROLS: usize> Window<'a, E, CONTROLS> {
                     return Err(Refused::NoRoom);
                 }
             }
-            top = control.place.bottom().plus(look::GAP);
+            top = control.place.bottom().plus(gap);
             if let Some(number) = control.number {
                 self.changes.add(Change::Changed(number, Part::Place));
             }

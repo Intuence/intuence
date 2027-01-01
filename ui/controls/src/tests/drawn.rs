@@ -16,7 +16,7 @@ use super::*;
 /// It is shown as a sign, since nobody would see it.
 const HIDDEN: &str = "\u{200B}";
 
-/// A window that a test fills by itself, 640 by 400 pixels large.
+/// A window that a test fills by itself, 640 by 480 pixels large.
 struct Page<E: Engine + 'static> {
     window: Window<'static, E, 4>,
     engine: E,
@@ -26,11 +26,11 @@ struct Page<E: Engine + 'static> {
 impl<E: Engine + 'static> Page<E> {
     fn new(engine: E) -> Self {
         let lines = kept(vec![E::Line::default(); 128]);
-        let (drawn, shown) = (kept(vec![0; 256_000]), kept(vec![0; 256_000]));
+        let (drawn, shown) = (kept(vec![0; 307_200]), kept(vec![0; 307_200]));
         Self {
             window: Window::new(own!("Page"), Direction::LeftToRight, lines),
             engine,
-            layer: MemoryLayer::new(drawn, shown, (640, 400), &US).unwrap(),
+            layer: MemoryLayer::new(drawn, shown, (640, 480), &US).unwrap(),
         }
     }
 
@@ -38,7 +38,7 @@ impl<E: Engine + 'static> Page<E> {
     fn open(&mut self) {
         let what = What::Size {
             width: 640,
-            height: 400,
+            height: 480,
             scale: Scale::PLAIN,
         };
         let event = Event { time: 0, what };
@@ -74,7 +74,7 @@ fn difference(one: &[u32], other: &[u32]) -> [usize; 4] {
 }
 
 fn desk_with(font: &Made) -> Desk {
-    Desk::with_engine(Toy::with_font(font), (640, 400), Scale::PLAIN, 4_096)
+    Desk::with_engine(Toy::with_font(font), (640, 480), Scale::PLAIN, 4_096)
 }
 
 /// A line that is drawn by itself has the same pixels as in the whole page. The canvas ends inside
@@ -157,7 +157,7 @@ fn what_reaches_out_of_a_fields_words_leaves_nothing_behind() {
 
     // Lines with such letters and lines without, until four are out of view, and all the way back.
     let mut ends = Vec::new();
-    for line in [long.as_str(), "m"].into_iter().cycle().take(10) {
+    for line in [long.as_str(), "m"].into_iter().cycle().take(14) {
         for words in [line, "\n"] {
             let end = desk.words().len();
             desk.put(end, words).unwrap();
@@ -243,7 +243,7 @@ fn a_sign_is_filled_and_a_box_is_empty() {
         (200, [12, 22, 2, 2]),
     ] {
         let pixels = |units: usize| (units * all + 50) / 100;
-        let size = (640 * all as i32 / 100, 400 * all as i32 / 100);
+        let size = (640 * all as i32 / 100, 480 * all as i32 / 100);
         let scale = Scale::new(all as u16, 100).unwrap();
         let mut desk = Desk::with(Script::Font, size, scale, 64);
         desk.other(What::KeyboardLost);
@@ -299,7 +299,7 @@ fn the_box_of_a_narrow_letter_stays_in_its_place() {
     broken.truncate(broken.len() - 3);
     let engine = Toy::with_font(&font_with(&[('i', broken, 16)]));
     let scale = Scale::new(200, 100).unwrap();
-    let mut desk = Desk::with_engine(engine, (1_280, 800), scale, 64);
+    let mut desk = Desk::with_engine(engine, (1_280, 960), scale, 64);
     desk.other(What::KeyboardLost);
     desk.put(0, "i").unwrap();
     let inked = |x: &usize| (292..340).any(|y| desk.pixel(*x, y) != GROUND);

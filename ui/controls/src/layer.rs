@@ -22,6 +22,14 @@ pub trait Layer {
 
     /// The next event. `None` when no more will come.
     fn next(&mut self) -> Option<Event>;
+
+    /// Whether [`next`](Self::next) has an event at once, among those that came together with the
+    /// last one. A program draws once this is false. So it draws one picture for all of them, and
+    /// a person who types faster than it draws doesn't wait longer and longer.
+    fn more(&mut self) -> bool;
+
+    /// The time now, on the clock that an [`Event`]'s time comes from.
+    fn now(&mut self) -> u64;
 }
 
 /// What a test gives to a [`MemoryLayer`].
@@ -45,8 +53,9 @@ pub struct MemoryLayer<'m> {
     height: i32,
     input: &'m [Input],
     typing: Typing,
-    /// The words of the key that came last.
-    waiting: Option<Event>,
+    /// What came of the input that was taken last, and wasn't asked for yet.
+    waiting: [Option<Event>; 2],
+    now: u64,
     gone: bool,
 }
 
@@ -67,15 +76,42 @@ impl<'m> MemoryLayer<'m> {
             height,
             input: &[],
             typing: Typing::new(layout),
-            waiting: None,
+            waiting: [None; 2],
+            now: 0,
             gone: false,
         })
     }
 
-    /// What happens next. Anything that is left of an earlier input is dropped.
+    /// What happens next, all of it at once. Anything that is left of an earlier input is dropped.
     pub fn give(&mut self, input: &'m [Input]) {
         self.input = input;
-        self.waiting = None;
+        self.waiting = [None; 2];
+    }
+
+    /// Sets the clock.
+    pub const fn set_clock(&mut self, now: u64) {
+        self.now = now;
+    }
+
+    /// Takes input until an event waits, if there is one.
+    fn take(&mut self) {
+        while let [None, _] = self.waiting {
+            let Some((input, rest)) = self.input.split_first() else {
+                return;
+            };
+            self.input = rest;
+            self.waiting = match *input {
+                Input::Key {
+                    time,
+                    key,
+                    keys_lost,
+                } => self.typing.key(time, key, keys_lost),
+                Input::Other(event) => {
+                    self.typing.other(&event.what);
+                    [Some(event), None]
+                }
+            };
+        }
     }
 
     /// The program's own picture.
@@ -121,30 +157,21 @@ impl Layer for MemoryLayer<'_> {
     }
 
     fn next(&mut self) -> Option<Event> {
-        if let Some(event) = self.waiting.take() {
-            return Some(event);
-        }
-        loop {
-            let (input, rest) = self.input.split_first()?;
-            self.input = rest;
-            match *input {
-                Input::Key {
-                    time,
-                    key,
-                    keys_lost,
-                } => {
-                    let [first, second] = self.typing.key(time, key, keys_lost);
-                    self.waiting = second;
-                    if first.is_some() {
-                        return first;
-                    }
-                }
-                Input::Other(event) => {
-                    self.typing.other(&event.what);
-                    self.gone |= matches!(event.what, What::ScreenGone);
-                    return Some(event);
-                }
-            }
-        }
+        self.take();
+        let [first, second] = self.waiting;
+        self.waiting = [second, None];
+        let gone = first.is_some_and(|event| matches!(event.what, What::ScreenGone));
+        self.gone |= gone;
+        first
+    }
+
+    fn more(&mut self) -> bool {
+        self.take();
+        let [first, _] = self.waiting;
+        first.is_some()
+    }
+
+    fn now(&mut self) -> u64 {
+        self.now
     }
 }

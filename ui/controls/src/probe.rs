@@ -10,7 +10,8 @@
 //!   object whole and under its own name, with every [`Refused`] that it can give.
 //!
 //! The check asks for these names as well. So a change that drops one of the calls fails, and does
-//! not pass unseen. Nothing else calls this module but its tests.
+//! not pass unseen. Nothing else calls this module but its tests, and the probe of a library that
+//! is generic over an engine too, which borrows [`Opaque`].
 //!
 //! [`FontEngine`] is generic too, over how many places it has. So it has a probe of its own, with
 //! the same two ways of keeping its code ([`font_engine_probe`]).
@@ -31,8 +32,10 @@ use crate::node::Action;
 use crate::units::{Direction, Length, Place};
 use crate::window::{FieldKind, LabelKind, Refused, Window};
 
-/// The engine. A line of it is the byte that it starts at.
-struct Opaque;
+/// The engine, for the no-panic check only. A line of it is the byte that it starts at.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct Opaque;
 
 impl Engine for Opaque {
     type Line = usize;
@@ -142,6 +145,8 @@ pub fn no_panic_probe<'a>(
 
     let lines_above = black_box::<fn(_, _) -> _>(Shown::lines_above);
     done = done.saturating_add(usize::from(lines_above(&window, field).is_ok()));
+    let bytes = black_box::<fn(_, _) -> _>(Shown::bytes);
+    done = done.saturating_add(usize::from(bytes(&window, field).is_ok()));
     let root = black_box::<fn(_) -> _>(Shown::root);
     black_box(root(&window));
     let children = black_box::<fn(_) -> _>(Shown::children);

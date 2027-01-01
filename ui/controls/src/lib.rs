@@ -62,6 +62,6 @@ pub use font_engine::FontEngine;
 pub use layer::{Input, Layer, MemoryLayer};
 pub use node::{Action, Actions, Change, Node, Part, Role, States, Turn, Value};
 pub use own::{Own, Written};
-pub use probe::{font_engine_probe, no_panic_probe};
+pub use probe::{Opaque, font_engine_probe, no_panic_probe};
 pub use units::{Direction, Length, Place, Scale, View};
 pub use window::{Answer, FieldKind, Handle, LabelKind, Refused, Window};

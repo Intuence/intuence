@@ -93,6 +93,16 @@ impl fmt::Debug for Line {
 }
 
 impl Line {
+    /// The same as the default, for a program that keeps its lines in a static.
+    pub const EMPTY: Self = Self {
+        start: 0,
+        end: 0,
+        shown_end: 0,
+        plain: false,
+        width: 0,
+        whole: 0,
+    };
+
     /// The byte of the text that it starts at.
     #[must_use]
     pub const fn starts_at(&self) -> usize {

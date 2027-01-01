@@ -188,6 +188,15 @@ name = "intuence-keys"
 version = "0.0.0"
 
 [[package]]
+name = "intuence-lent-screen"
+version = "0.0.0"
+dependencies = [
+ "intuence-controls",
+ "intuence-keys",
+ "intuence-rendering",
+]
+
+[[package]]
 name = "intuence-loader-outcome"
 version = "0.0.0"
 

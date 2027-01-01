@@ -52,9 +52,13 @@ on Linux. Elsewhere it compiles, says so, and exits non-zero.
   can go some milliseconds before QEMU does, so the second is usual at the end of a start. The words
   name no cause, and every row judges what it judged before.
 - **A check that had nothing to test is no pass** (TASKS item 430). The tool has its own list of
-  those that may, [`src/empty.rs`](src/empty.rs): one for good, and two for a time, which no
-  package for testers may have. Two more were on it until TASKS item 275 gave the package its first
-  program's file, and either of those with nothing to test is a fault since then. The list is
+  those that may, [`src/empty.rs`](src/empty.rs): one for good, and two for a time, "i8042" and
+  "keyboard". No package for testers may have those two, and since TASKS item 444 none whose machine
+  has the keyboard's controller. **The words that `start.sh` gave QEMU say which it is,** in each
+  start: the machine makes the controller itself, or `i8042=off` leaves it out and a device may bring
+  one. Where the words don't say it, or say it twice, "D4, nothing to test" fails and says so. Two
+  more were on the list until TASKS item 275 gave the package its first program's file, and either of
+  those with nothing to test is a fault since then. The list is
   written from the change's plan, the package's machine and the screens' page, and never copied
   from the kernel's list or from xtask's, so that a wrong name on one of them shows. In every start
   whose pages are read, "D4, nothing to test" holds the record against it: exactly the list's
@@ -165,15 +169,28 @@ target/release/alpha-qa run --package <file>.zip --out <folder outside the repos
 ```
 
 Build it optimised: unoptimised, a reading of the screen takes longer than the quarter of a
-second between readings, and a headless start's last page, which stands less than a second,
-can fall between two. Each result of C1 says how often the screen was read at least. Even
-optimised, page 1's last marks come less than a reading apart before the picture, so the
-marks page 1 shows are held against the record only as far as they were seen.
+second between readings. Each result of C1 says how often the screen was read at least. In a package
+from before TASKS item 444 a headless start's last page stands less than a second and can fall
+between two readings. Then D2 to D5 are "not run" for that start. In a newer one such a start has no
+last page at all ("A package that goes on into the typing program", below).
+
+**Page 1's marks are asked for in every start that came to the end of its checks** (D4), with a
+window or without, by page 1 and the record alone. Page 1 stands for a second with its last marks
+(TASKS item 426), so a mark that no reading had is a failure. One row at the run's end speaks for
+all starts ([`src/each_start.rs`](src/each_start.rs)): it fails if one start lacks a mark, and names
+each start that wasn't asked, with the reason. A start is "not run" there if page 1 didn't read, if
+two readings lay a second apart, or if the package is from before that item.
+
+**Page 1 is drawn once more behind the picture** since TASKS item 444, until the typing program
+draws. A reading in the middle of that has a part of the page. So what is asked of page 1 is asked of
+the last reading before the picture, which the record's own line on the picture tells apart.
 
 Run it from the repository's root. It reads `docs/design/ALPHA_SCREENS.md` there when it runs,
-or the file `--screens` gives. Nothing compiles the document in: the merge rule (TASKS item 229)
-keeps documents out of programs, since a change to a document alone runs only `check`. This
-crate's tests read the document too, and `check` runs them.
+or the file `--screens` gives. **A package from another commit than this tool's needs
+`--screens` with its own commit's document.** Otherwise page 1 is held against another version's
+words, and D1 fails though nothing is wrong. Nothing compiles the document in: the merge rule
+(TASKS item 229) keeps documents out of programs, since a change to a document alone runs only
+`check`. This crate's tests read the document too, and `check` runs them.
 
 `alpha-qa help` gives every option, and `alpha-qa list` every group, its tests and the plants.
 A real run belongs inside `cargo xtask exclusive`, with each step given a time limit.
@@ -282,7 +299,7 @@ everything else (TASKS item 428). The tool holds every start that it makes again
 every group ([`src/status.rs`](src/status.rs)):
 
 - **What a start came to** is worked out from its record and its terminal alone. Only then is its
-  status looked at. A result counts only if the kernel wrote it before the boot's last line.
+  status looked at. A result counts only if the kernel wrote it before the checks' last line.
 - **A result that asks for nothing** is held against the record too: a verdict that reads,
   nothing not measured, not checked or not run, no part that did not work, the mark "expected
   here" for each check that failed, and one line with its reason for each that had nothing to
@@ -300,6 +317,37 @@ every group ([`src/status.rs`](src/status.rs)):
   nothing is shown for those.
 - **A start that this tool had to end** has no status of its own. It is "not run", which is no
   pass. So a start that has not ended at its limit is first ended as closing its window does.
+
+### A package that goes on into the typing program
+
+From TASKS item 444 on a start with a window goes on into a program that a person types into
+([`src/program_lines.rs`](src/program_lines.rs)):
+
+- **The checks end with another line** there. The tool takes the one that the package's own
+  `start.sh` looks for. A start file with neither of the two, or with both, ends the run. A record
+  with the other one fails its start.
+- **Behind that line only the program's own lines can stand,** whole, in their order and once. Any
+  other line is a stop of the kernel's. The tool's list is its own, so a changed word is told.
+- **How the program ended counts for the status,** and its row has to stand in the terminal, with
+  none of the others. Where it did not start, where a fault ended it, where its memory isn't shown
+  to be free again, where the record lost lines at its end, or where the window was gone before it
+  began, the status is 1.
+- **The last page comes only behind the program.** Until the program draws, page 1 is back on the
+  screen. So where nothing else is typed, the tool waits until the program's page has stood for a
+  second, and presses Esc once. The last page that comes then is read as in every other start. If the
+  program doesn't come, no key goes out.
+- **A start without a window has no last page.** The start file ends it at the checks' last line, and
+  the program has begun by then, at the most. In place of D2 to D5 it is asked three things: page 1
+  stood with its six rows until the picture, page 1 had all its marks, and no reading had the last
+  page on it. Each of them can fail. A start of which no reading was taken fails too. Every start
+  without a window is asked, in two rows at the run's end and the one on the marks.
+- **K22: behind its end the record must say that all its memory is free again.** The tool waits up
+  to 180 s for that line, longer than a tester has to.
+- **A record that says that lines of it were lost shows nothing,** wherever it says so. That start
+  fails, and nothing after it in the same group passes.
+
+**What no test of the tool's own shows:** that a real program, page and record come in that order and
+in that time. Only a start of a package does.
 
 ### The files that QEMU is given, and what a start prints
 
@@ -378,7 +426,8 @@ either.
 | Group | Tests |
 |---|---|
 | `file` | A1 (against the `.lines.txt` file beside the package, if there is one), A3, A5 |
-| `start` | One headless start: B1 and B4 without a window, E8, E9, H1 to H3, and its pages where a reading falls on them. Three starts in a window kept off the screen: C1 to C3, D1 to D5 each, G1. Then G2 and F3 |
+| `start` | One headless start: B1 and B4 without a window, E8, E9, H1 to H3, and its pages where a reading falls on them, or what it is asked in place of its last page. Three starts in a window kept off the screen: C1 to C3, D1 to D5 each, G1. Then G2 and F3 |
+| `nowindow` | K8 (TASKS item 444): five starts without a window. Each ends by itself with status 0, and all five say the same. Behind the checks' last line stands either nothing or the one line that the typing program started ([`src/no_window.rs`](src/no_window.rs)). K8's two other parts are "not run" so far |
 | `window` | B1 in a window, D7 at the window's first size, F1 ended from outside, F2 both ways, G3, G4 |
 | `machine` | B2, B3 with made-up versions, B4 as user 0, B5, B6, B7, D9, E1 to E5. B6's second start from one folder may be refused in either of `start.sh`'s two rows, which name its own process or QEMU's. The row says which one came, and the number in it must be the one that this tool knows from the first start (TASKS items 424 and 425). E3, and E5 with `--headless`, end by themselves since TASKS items 22 and 338, and are judged as they come. A start that has not ended at its limit is ended as a person ends it, and its terminal is read: E3 and E5 with `--headless` by Control+C's signal, E5 in a window through QEMU's monitor. E5 gives less memory in six sizes, each behind the start file's back and with the number changed in the start file, 64 and 96 MiB in a window too. Its record alone says at which of four places a start ended, and the terminal must have that place's own words ([`src/memory.rs`](src/memory.rs)). No row expects a place of a size. Each place has a row of its own, "not run" if no start ended there, so a package whose loader never starts shows in those rows alone. With `--headless` a start of E5's that is still running at its limit is FAILED. The last picture of each is kept as `e5-...-end.ppm`, with its text (TASKS item 476). E4 ends by itself about 3 s after the kernel's SMAP stop line, which comes first (TASKS item 374). Its 180 s stay as the upper bound, longer than the start file's own 2 minutes without a new line in the record; its terminal's last words are quoted and not judged (TASKS item 375) |
 | `record` | S19: the last start's record can't be renamed (TASKS item 454). After one start that finishes, the tool locks the record, then the one before it, and then puts a folder in the way. Each time `start.sh` must refuse, in its own words and with status 1, start no machine, and tell nothing of the last result. Once each is out of the way, the package must start again. The control is Alpha 1's own start file, [`tests/fixtures/start-alpha-1.sh`](tests/fixtures/start-alpha-1.sh), byte for byte the published one: beside the locked record it goes on. The locks are for macOS alone. On Linux, where they need an administrator, the folder stands for them, and the row says so. No file outside the folder that was unpacked for this row can be locked, and each lock comes off in every way out: by itself, by a helper if the tool is killed, or by the next run ([`src/locked.rs`](src/locked.rs), [`src/renamed.rs`](src/renamed.rs)) |
@@ -386,7 +435,7 @@ either.
 | `timer` | The timer (TASKS item 267), report 5's rows. QEMU is held back 15 ms of every 20 from the kernel's measured rate (three starts) and from QEMU's first moment (five starts), the last of each without the test disk. Each must reach a last page that reads right. Two starts held back 55 ms of every 60 are written as notes and not counted: that is far slower than anything the texts promise. A check that couldn't be measured then is named, and is no failure of the row. One row more: where the timer came late and nothing else is wrong, the terminal says that the computer was probably busy or slow, and nowhere else (TASKS item 425). The words for "late" are the kernel's own constant, and a test holds the two together |
 | `fullscreen` | A start that fills a Mac's screen (owner item 473), with QEMU's window replaced by none. Refused with `--headless` and without a terminal. Stopped before Enter by a "no", by the input's end and by Control+C. After Enter, Control+C on page 1 and on the last page, which shows QEMU's ending and the result line, not start.sh's own trap. Then SIGINT to start.sh's own process alone at the last page, which shows that trap (TASKS item 340). On macOS only |
 | `typing` | J9 and J10, on a package whose start goes on into the typing program. First a start in which nobody types. If the program's line isn't in its record, no key goes out in this run, and every row is not run. Then one start for each way out that the package has itself (Esc, and the window closed), and one with a second Esc right after the first. J10 makes a second start where the first one left an open find |
-| `faults` | D9's two built files, page 1's last mark, E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
+| `faults` | D9's two built files and K12's, page 1's last mark, E6, E7, E11 and the last page's other cases, on a package built from a planted copy |
 | `compare` | A4: the SHA-256 of two files built from one commit |
 
 A test that looks for a sentence in a start's terminal finds it also where the start file breaks it
@@ -464,6 +513,8 @@ is for QA alone, and is never published.
 | `last-mark-fails`, `last-mark-open` | D4 | the check with page 1's last mark fails, or can't be measured |
 | `small-screen` | D9 | the kernel gets 640 by 360 pixels of the screen, too few for the pages |
 | `page-screen` | D9 | its control: 640 by 400, just enough for the pages |
+| `loader-screen` | K12 | the loader tells the kernel of 640 by 400 pixels, and the kernel is the tested one |
+| `unchanged` | K12 | nothing: its control, which must give the tested package's own loader |
 
 **D9's two built files** (owner item 627). QEMU's picture stays at 1280 by 800, and outside the part
 stands what the firmware left there. The tool reads the part alone, as large as the kernel's own line
@@ -471,6 +522,35 @@ in the record says ([`src/part.rs`](src/part.rs)). `small-screen` must show no p
 the record's last lines, each row whole. `page-screen` must show both pages at the font's own size.
 Both rows are "not run" unless the record also names a loan of that size to another program. They say
 what they don't show: the loader and the firmware with a really small screen.
+
+**K12's built file** (owner item 663) has 640 by 400 too, but there the loader cuts the screen. So the
+kernel and the typing program in it have to be the tested ones, byte for byte. The tool takes three
+packages for it: `--package` is the one with the plant `loader-screen`, `--tested` the tested one, and
+`--unchanged` one from a copy that was made the same way with the plant `unchanged`. It holds them
+against each other file by file ([`src/same_files.rs`](src/same_files.rs)):
+
+- the planted one differs from the tested one in the loader and in `MANIFEST.txt` alone, and there in
+  the lines on the commit and on the loader;
+- the unchanged one differs in the commit's line alone, so the way of building brings nothing of its
+  own.
+
+Otherwise nothing is started, and both rows of K12 are "not run". **What the comparison can't show** is
+that the two loaders differ in two values alone, since a compiler may place other code anew for them.
+The planted lines show that for the source.
+
+It makes two starts. The first is read as every other start is. In the second the tool types the lines
+"1" to "9" into the typing program, with a look at the page after each
+([`src/typed_field.rs`](src/typed_field.rs)):
+
+- **It counts the lines that stand in the field before the words on more above come.** It knows no
+  letter of that page. But a typed line changes nothing above the first one, and those words have
+  their own row over the field. At least three lines have to stand.
+- **Whether the page's words are right and whole only a kept picture says,** one that somebody has read
+  once. There are three: before any key, the last page without the words on more above, and the first
+  one with them. Two AI sessions read them on 2027-01-01, each alone, and no person has. If the page or
+  its font changes, nothing is kept until somebody has read the new ones. Then the row is for a person,
+  and it names the three files.
+- **A program that refuses this size fails the row.** A start that came no further is "not run".
 
 **Page 1's last mark** is no dot in the two copies for D4, so they show that the page stands for its
 second after any mark (TASKS item 426). The row is "not run" if the check that they change isn't the

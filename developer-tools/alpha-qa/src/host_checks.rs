@@ -473,9 +473,9 @@ mod tests {
     const ALPHA_1_FIRMWARE: &str =
         "if=pflash,format=raw,readonly=on,file=/opt/homebrew/share/qemu/edk2-x86_64-code.fd";
 
-    /// Every argument that `start.sh` gives QEMU since TASKS item 390, word for word, for a start
+    /// Every argument that `start.sh` gives QEMU since TASKS item 444, word for word, for a start
     /// without a window on QEMU's software processor.
-    const GIVEN: [&str; 51] = [
+    const GIVEN: [&str; 55] = [
         "-machine",
         "q35,i8042=off",
         "-cpu",
@@ -520,7 +520,11 @@ mod tests {
         "-vga",
         "std",
         "-device",
-        "virtio-tablet-pci,disable-legacy=on",
+        "qemu-xhci,id=usb",
+        "-device",
+        "usb-tablet,bus=usb.0",
+        "-device",
+        "i8042",
         "-display",
         "none",
         "-monitor",

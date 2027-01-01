@@ -110,9 +110,10 @@ pub struct Screens {
     /// The row under the checks that should have had something to test, as the page's own block has
     /// it, or none where the page has no such block.
     needs: Option<String>,
-    /// Whether the package is for testers, which may leave fewer checks without a test
-    /// ([`empty::allowed`]). Until a version is given, it counts as one.
-    testers: bool,
+    /// What decides which checks the package may leave without a test ([`empty::allowed`]). Until
+    /// its version is given, it counts as one for testers, and until a start of it has come to QEMU,
+    /// as one whose machine has the keyboard's controller. Those may leave the fewest.
+    package: empty::Package,
 }
 
 /// The marks of page 1's progress rows.
@@ -338,7 +339,10 @@ impl Screens {
                 .nth(1)
                 .and_then(|row| row.strip_prefix("    "))
                 .map(str::to_owned),
-            testers: true,
+            package: empty::Package {
+                testers: true,
+                keyboard: empty::Keyboard::There,
+            },
         };
         if screens.first.len() != FIRST_FIXED + 6 {
             return error(format!(
@@ -364,7 +368,7 @@ impl Screens {
     /// page of such a package fails until somebody gives that build its row. The version also says
     /// whether the package is for testers ([`empty::for_testers`]).
     pub fn expect_version(&mut self, version: &str) {
-        self.testers = empty::for_testers(version);
+        self.package.testers = empty::for_testers(version);
         let pre = version.split_once('-').map(|(_, pre)| pre);
         let another_alpha = pre
             .and_then(|pre| pre.strip_prefix("alpha."))
@@ -389,10 +393,19 @@ impl Screens {
         self.title.as_deref()
     }
 
-    /// Whether the package is for testers.
+    /// Takes the words that a start's file gave QEMU, as the stand-in wrote them down before any
+    /// change of its own: whether the machine has the keyboard's controller (TASKS item 444). A
+    /// start that ended before QEMU has none, and changes nothing here.
+    pub fn expect_machine(&mut self, given: &[String]) {
+        if !given.is_empty() {
+            self.package.keyboard = empty::Keyboard::of(given);
+        }
+    }
+
+    /// Which package it is, as far as the list of checks with nothing to test asks.
     #[must_use]
-    pub fn for_testers(&self) -> bool {
-        self.testers
+    pub fn package(&self) -> empty::Package {
+        self.package
     }
 
     /// Whether this screens' page gives checks with nothing to test a mark of their own, so that
@@ -401,6 +414,15 @@ impl Screens {
     #[must_use]
     pub fn tells_nothing_apart(&self) -> bool {
         self.first.iter().any(|row| row.contains(DASH))
+    }
+
+    /// Whether this screens' page says that page 1 stands for a second with its last marks (TASKS item 426). Then a
+    /// mark that no reading had is a failure. The page of Alpha 1's day has no such sentence, and there the last marks
+    /// could come between two readings.
+    #[must_use]
+    pub fn page_one_stands(&self) -> bool {
+        self.text
+            .contains("left there until one second after the last has ended")
     }
 
     /// What is wrong with the first row `seen` of either page, if anything is.
@@ -685,7 +707,7 @@ impl Screens {
         }
         if let Some(why) = &row.why {
             for name in &row.names {
-                match empty::allowed(name, self.testers) {
+                match empty::allowed(name, self.package) {
                     Ok(entry) if entry.words != why => problems.push(format!(
                         "{name:?} has the reason {why:?}, and on QA's list {:?}",
                         entry.words
@@ -1017,6 +1039,7 @@ mod tests {
         let today = Screens::parse(&document()).unwrap();
         let before = Screens::parse(include_str!("../tests/fixtures/alpha-1-screens.txt")).unwrap();
         assert!(today.tells_nothing_apart() && !before.tells_nothing_apart());
+        assert!(today.page_one_stands() && !before.page_one_stands());
         for screens in [&today, &before] {
             let mut first = screens.first.clone();
             let programs = place(&first, "  4 Programs");
@@ -1044,14 +1067,25 @@ mod tests {
     }
 
     /// Case (a)'s page of `text` with `rows` in the place of its row about IBPB, as a package of
-    /// `version` would show it, held against that screens' page.
+    /// `version` from before TASKS item 444 would show it, held against that screens' page.
     fn held(
         text: &str,
         version: &str,
         rows: &[&str],
     ) -> std::result::Result<Vec<Nothing>, Vec<String>> {
+        held_with(text, version, "q35,i8042=off", rows)
+    }
+
+    /// The same for a start whose file gave QEMU this `machine`.
+    fn held_with(
+        text: &str,
+        version: &str,
+        machine: &str,
+        rows: &[&str],
+    ) -> std::result::Result<Vec<Nothing>, Vec<String>> {
         let mut screens = Screens::parse(text).unwrap();
         screens.expect_version(version);
+        screens.expect_machine(&["-machine", machine].map(str::to_owned));
         let mut last = screens.cases[0].clone();
         last[0] = screens.title().unwrap().to_owned();
         let at = place(&last, "  Nothing to test: IBPB");
@@ -1099,6 +1133,45 @@ mod tests {
         ] {
             let problems = held(&page, ALPHA, &[row]).unwrap_err();
             assert!(problems[0].contains("not a failure's row"), "{problems:?}");
+        }
+    }
+
+    /// TASKS item 444: the last page may not call the two expected once the start file gives QEMU a
+    /// machine with the keyboard's controller, whatever the version.
+    #[test]
+    fn the_two_for_a_time_are_refused_where_the_machine_has_a_keyboard() {
+        let page = document();
+        let rows = [IBPB, TIME_FIRST, TIME_SECOND];
+        for version in [DEV, ALPHA] {
+            let problems = held_with(&page, version, "q35", &rows).unwrap_err();
+            // Behind the number of the page's row that each is about.
+            let said: Vec<&str> = problems
+                .iter()
+                .map(|problem| problem.split_once(": ").unwrap().1)
+                .collect();
+            assert_eq!(
+                said,
+                ["i8042", "keyboard"].map(|name| format!(
+                    "{name:?} had nothing to test, and the start file gave QEMU a machine with the keyboard's controller"
+                )),
+                "{version}"
+            );
+        }
+        assert!(held(&page, DEV, &rows).is_ok());
+        // Until a start has come to QEMU, a package counts as one that has it. A start that ends
+        // before QEMU changes nothing.
+        let mut screens = Screens::parse(&page).unwrap();
+        screens.expect_version(DEV);
+        assert_eq!(screens.package().keyboard, empty::Keyboard::There);
+        for (given, its) in [
+            (&["-machine", "q35,i8042=off"][..], empty::Keyboard::Off),
+            (&[], empty::Keyboard::Off),
+            (&["-machine", "q35"], empty::Keyboard::There),
+            (&[], empty::Keyboard::There),
+        ] {
+            let given: Vec<String> = given.iter().map(|word| (*word).to_owned()).collect();
+            screens.expect_machine(&given);
+            assert_eq!(screens.package().keyboard, its, "after {given:?}");
         }
     }
 

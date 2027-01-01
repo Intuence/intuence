@@ -15,11 +15,12 @@ use crate::monitor::Monitor;
 use crate::part;
 use crate::ppm::Image;
 use crate::printed;
-use crate::record::Record;
+use crate::program_lines;
+use crate::record::{Last, Record};
 use crate::screens::{self, Kind};
 use crate::shim::{self, Change, Settings};
 use crate::system::{self, Group, Started};
-use crate::typed_start::{Gave, Moment, Typed, Typing};
+use crate::typed_start::{Gave, LINES, Moment, Typed, Typing};
 use crate::{Error, Result, error};
 
 /// How often the screen is read.
@@ -32,6 +33,9 @@ const LARGE: Duration = Duration::from_secs(1);
 /// How long a start that stays is watched once its record has its last line, if no last page
 /// comes: the last page is up within a moment of that line.
 const AFTER_LAST: Duration = Duration::from_secs(10);
+/// How each of the record's lines on the test program's picture begins. The first says that it is on the screen. Page 1
+/// has stood for its second with all its marks before that (TASKS item 426).
+const PICTURE_UP: &str = "intuence-kernel: alpha: the picture";
 /// The last of the three lines that a start filling a Mac's screen shows before it waits for
 /// Enter (`docs/design/ALPHA_SCREENS.md`, "A start that fills a Mac's screen").
 pub const QUESTION: &str = "Press Enter, and it fills your screen. To stop now, press Control+C.";
@@ -183,6 +187,18 @@ impl Plan {
         }
     }
 
+    /// Whether such a start goes on into the typing program with nothing of its own to type there. `last` is the
+    /// package's. Without a window the start file ends QEMU as the checks end.
+    fn goes_on_into_the_program(&self, last: Last) -> bool {
+        last == Last::ChecksEnded && self.typed.is_none() && self.has_a_window()
+    }
+
+    /// Whether the start file is to give it a window, or the whole screen.
+    #[must_use]
+    pub fn has_a_window(&self) -> bool {
+        !self.options.iter().any(|option| option == "--headless")
+    }
+
     /// A start in QEMU's own window, as `sh start.sh` makes it.
     #[must_use]
     pub fn in_window() -> Self {
@@ -293,8 +309,11 @@ pub struct Seen {
     pub last_page: Option<Duration>,
     /// The longest stretch on page 1 without a new mark (C2).
     pub stretch: Option<Duration>,
-    /// How long page 1 stood after its last new mark, until the first reading without it (D4).
+    /// How long page 1 stood after its last new mark, until the first reading without it (D4). Where it goes for a
+    /// moment in the middle of the checks and comes back, the last time that it goes counts.
     pub full: Option<Duration>,
+    /// How often page 1 was seen to go until then, the last time among them.
+    pub page_one_went: usize,
     /// The longest that one picture stood unchanged between page 1 and the last page, from its
     /// first reading to the first that differed (C2). Before the test program's picture, the
     /// screen can stand in one colour for a time while that program holds the display.
@@ -306,6 +325,12 @@ pub struct Seen {
     pub between_images: Vec<Image>,
     /// Page 1 as last read before the picture or the last page (D1, D2).
     pub first: Option<Screen>,
+    /// From the start until that page 1 was read.
+    pub first_read: Option<Duration>,
+    /// From the start until the test program's picture was first read behind it, by the record's own line on it.
+    pub picture_read: Option<Duration>,
+    /// How many readings were taken once the record had that line.
+    pub behind_the_picture: usize,
     /// The last page as read once it stood still (D3): the same text in two readings in a row,
     /// or one reading taken after the record had its last line. QEMU's picture can be taken
     /// while the page is being drawn, with rows half there; until it stands still, this is
@@ -350,6 +375,8 @@ pub struct Seen {
     /// For [`Ending::StartFileOnly`]: start.sh's own process number, to which SIGINT went alone,
     /// or why no signal went. `None` if that ending never came (TASKS item 340).
     pub start_file: Option<std::result::Result<u32, crate::start_file::Unsure>>,
+    /// Whether the start was still running when the tool was done with it, so that it was asked to end (K8).
+    pub asked_to_end: bool,
     /// Whether the start did not end when asked, so the tool ended its group (TASKS item 340).
     pub ended_by_tool: bool,
     /// What a start gave in which this tool typed.
@@ -505,6 +532,8 @@ fn beside_in(
 struct Watch {
     marks_at: Option<(usize, Instant)>,
     page_one_left: Option<Instant>,
+    /// Whether another screen was read since page 1 was, until the picture.
+    off_page_one: bool,
     /// The screen since page 1 left, as last read: its picture, whether it is a picture
     /// with hardly a letter, and since when it has stood unchanged.
     standing: Option<(Image, bool, Instant)>,
@@ -586,6 +615,11 @@ fn watched(
     // it runs: a record older than this moment is not this start's. The moment is read by the
     // clock that dates the record, so that the two are compared by one clock (TASKS item 352).
     let wall = now_by_files(folder)?;
+    // A start file with neither line, or with both, ended the run before its first start (`groups`).
+    let last = std::fs::read_to_string(folder.join("start.sh"))
+        .ok()
+        .and_then(|text| Last::of(&text).ok())
+        .unwrap_or_default();
     let mut started = Started::spawn(&mut command)?;
     let since = started.since;
     seen.start_sh = (plan.sandbox.is_none() && plan.answer.is_none()).then_some(started.group);
@@ -628,6 +662,12 @@ fn watched(
             .typed
             .as_ref()
             .map(|typed| Typing::new(typed, since, settings.events.clone()));
+        // From TASKS item 444 on a start in a window goes on into the typing program, which has the whole screen. The
+        // last page comes only behind it. So where nothing else is typed, one Esc ends the program, so that it comes.
+        let mut leaving = None;
+        if plan.goes_on_into_the_program(last) {
+            leaving = Some(Typing::new(&Typed::left(LINES)?, since, None));
+        }
         loop {
             if started.ended()?.is_some() {
                 break;
@@ -657,11 +697,10 @@ fn watched(
             }
             // Only once QEMU runs: until then the record in the folder may be the start before's,
             // which the start file moves aside just before it starts QEMU.
-            if seen.last_page.is_none() && seen.qemu.is_some() && typing.is_none() {
+            let no_program = typing.is_none() && leaving.is_none();
+            if seen.last_page.is_none() && seen.qemu.is_some() && no_program {
                 match finished_at {
-                    None if record_has(folder, wall, crate::record::LAST) => {
-                        finished_at = Some(now)
-                    }
+                    None if record_has(folder, wall, last.line()) => finished_at = Some(now),
                     Some(at) if now - at > AFTER_LAST => {
                         seen.trouble.push(format!(
                             "the record had its last line, and no last page came within {} s: the start was ended",
@@ -692,9 +731,9 @@ fn watched(
                 continue;
             };
             // Before the picture: a record that ends first means a screen that is drawn.
-            let after_record = !seen.last_settled
-                && seen.qemu.is_some()
-                && record_has(folder, wall, crate::record::LAST);
+            let after_record =
+                !seen.last_settled && seen.qemu.is_some() && record_has(folder, wall, last.line());
+            let after_picture = seen.qemu.is_some() && record_has(folder, wall, PICTURE_UP);
             let image = match m.screen(&temp.join("screen.ppm")) {
                 Ok(image) => image,
                 Err(e) => {
@@ -715,7 +754,7 @@ fn watched(
             // Where the kernel draws on a part of the screen, nothing is read until it has said how large that is.
             let image = if plan.part {
                 let drawn = record_has(folder, wall, part::CONSOLE)
-                    .then(|| part::of(&image, &record_in(folder)))
+                    .then(|| part::of(&image, &record_in(folder, last)))
                     .flatten();
                 let Some(drawn) = drawn else {
                     std::thread::sleep(EVERY.saturating_sub(now.elapsed()));
@@ -725,19 +764,36 @@ fn watched(
             } else {
                 image
             };
-            if let Some(typing) = typing.as_mut()
+            let of_the_plan = typing.is_some();
+            if let Some(keys) = typing.as_mut().or(leaving.as_mut())
                 && seen.qemu.is_some()
-                && record_has(folder, wall, crate::record::LAST)
+                && record_has(folder, wall, last.line())
             {
+                // The test program's picture is over by now, and the time in the typing program is none of its.
+                stood(&mut seen, &mut watch, now);
+                let record = record_in(folder, last);
                 let moment = Moment {
                     now: Instant::now(),
                     own_page: screens::kind(&letters.read(&image).rows) != Kind::Other,
                     picture: &image,
-                    record: &record_in(folder),
+                    record: &record,
                 };
-                if typing.go_on(&moment, m, folder, || last_line(folder)) {
+                // A program that doesn't come has to be left by nobody, and the last page stays by itself.
+                let stays_away = !of_the_plan && program_lines::stays_away(&record);
+                let over = stays_away || keys.go_on(&moment, m, folder, || last_line(folder));
+                if over && of_the_plan {
                     ending = Some(plan.leave);
                     break;
+                }
+                if over {
+                    if let Some(stop) = leaving.take().and_then(|keys| keys.stop().cloned()) {
+                        seen.trouble
+                            .push(format!("the typing program was not left with Esc: {stop}"));
+                    }
+                    // What stood before the program is not the page that is read: this one is, from here on.
+                    finished_at = Some(Instant::now());
+                    (seen.last_page, seen.last_settled, seen.changed) = (None, false, None);
+                    (watch.last_text, watch.record_size) = (None, None);
                 }
                 std::thread::sleep(EVERY.saturating_sub(now.elapsed()));
                 continue;
@@ -747,6 +803,7 @@ fn watched(
                 now,
                 at: now - since,
                 after_record,
+                after_picture,
             };
             if let Some(how) = look(&mut seen, &mut watch, plan, folder, letters, reading) {
                 ending = Some(how);
@@ -778,6 +835,7 @@ fn watched(
         }
         // Ending from outside, as asked, or else at the limit.
         if started.ended()?.is_none() {
+            seen.asked_to_end = ending.is_some();
             match ending {
                 Some(Ending::Quit) => {
                     if let Some(m) = monitor.as_mut() {
@@ -839,7 +897,7 @@ fn watched(
             Ok(bytes) => seen.own_record = bytes,
             Err(older) => seen.trouble.push(older),
         }
-        seen.record = Record::parse(seen.record_bytes());
+        seen.record = Record::of(seen.record_bytes(), last);
         seen.typed = typing.take().map(|typing| {
             let all_ended = !seen.qemu_left && seen.status.is_some();
             typing.end(
@@ -931,11 +989,15 @@ struct Reading {
     image: Image,
     now: Instant,
     at: Duration,
-    /// Whether the record had its last line before the picture was taken. The kernel writes
-    /// that line only after it has drawn the last page, and draws nothing after it
-    /// (`framekernel/src/kernel.rs`, after `alpha::finished`), so such a picture is the
-    /// screen as it stays.
+    /// Whether the record had its last line before the picture was taken. In a package from before
+    /// TASKS item 444 the kernel writes that line only after it has drawn the last page, and draws
+    /// nothing after it (`framekernel/src/kernel.rs`, after `alpha::finished`), so such a picture is
+    /// the screen as it stays. In a newer one that page comes behind the typing program, and this
+    /// line long before it.
     after_record: bool,
+    /// Whether the record said before the picture was taken that the test program's picture is, or was, on the
+    /// screen ([`PICTURE_UP`]).
+    after_picture: bool,
 }
 
 /// Reads one picture of the screen into `seen`. Gives how to end the start, if `plan` says that
@@ -953,18 +1015,32 @@ fn look(
         now,
         at,
         after_record,
+        after_picture,
     } = reading;
     let screen = letters.read(&image);
     seen.screen_size = Some((image.width, image.height));
     seen.final_screen = Some(screen.clone());
     seen.final_image = Some(image.clone());
+    if after_picture {
+        seen.behind_the_picture += 1;
+        if is_picture(&screen) {
+            seen.picture_read.get_or_insert(at);
+        }
+    }
     let longer = |seen: &mut Seen, stretch: Duration| {
         if seen.stretch.is_none_or(|s| stretch > s) {
             seen.stretch = Some(stretch);
         }
     };
     match screens::kind(&screen.rows) {
+        // Page 1 is drawn once more behind the picture, until the typing program draws (TASKS item 444). A reading in
+        // the middle of that has a part of it. What is asked of page 1 is asked of the one that stood until the
+        // picture, so this one only ends the picture's time.
+        Kind::First if after_picture => stood(seen, watch, now),
         Kind::First => {
+            // What stood in its place for a moment is over.
+            stood(seen, watch, now);
+            watch.off_page_one = false;
             seen.first_page.get_or_insert(at);
             let marks = count_marks(&screen);
             let mut stalled = None;
@@ -998,6 +1074,7 @@ fn look(
             }
             seen.first = Some(screen);
             seen.first_image = Some(image);
+            seen.first_read = Some(at);
             if stalled.is_some() {
                 return stalled;
             }
@@ -1068,9 +1145,12 @@ fn look(
                     }
                 }
             } else if seen.last_page.is_none() {
-                if watch.page_one_left.is_none() {
-                    watch.page_one_left = Some(now);
-                    // The stretch on page 1 ends where page 1 leaves.
+                watch.page_one_left.get_or_insert(now);
+                // The stretch on page 1 ends where page 1 leaves. It can go for a moment in the middle of the checks,
+                // for the display's own, and comes back. So each leaving is taken, and the last one counts.
+                if !watch.off_page_one {
+                    watch.off_page_one = true;
+                    seen.page_one_went += 1;
                     if let Some((_, when)) = watch.marks_at {
                         longer(seen, now - when);
                         seen.full = Some(now - when);
@@ -1239,8 +1319,9 @@ impl EndDates {
 
 /// The record in `folder`, empty if there is none. For a start that is still running and whose record has
 /// begun ([`record_has`]). Once it has ended, its record is [`own_record`]'s.
-fn record_in(folder: &Path) -> Record {
-    Record::parse(&std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default())
+fn record_in(folder: &Path, last: Last) -> Record {
+    let bytes = std::fs::read(folder.join("intuence-log.txt")).unwrap_or_default();
+    Record::of(&bytes, last)
 }
 
 /// The record's last line so far, without the kernel's prefix, cut to 60 characters.
@@ -1507,6 +1588,19 @@ pub fn says_after(terminal: &str, before: &str, phrase: &str) -> bool {
     rest.contains(phrase) || all[at + 1..].iter().any(|message| message.contains(phrase))
 }
 
+/// The same, where the sentence that says `phrase` has no "if". Such a sentence asks nobody whose case it isn't. The
+/// terminal has to be given in small letters.
+pub fn says_after_without_an_if(terminal: &str, before: &str, phrase: &str) -> bool {
+    let all = messages(terminal).join(". ");
+    let Some((_, rest)) = all.split_once(before) else {
+        return false;
+    };
+    // A full stop without a space behind it is a file's name, as in "intuence-log.txt".
+    rest.replace("? ", ". ")
+        .split(". ")
+        .any(|sentence| sentence.contains(phrase) && !sentence.split(' ').any(|word| word == "if"))
+}
+
 /// The number right after `phrase` in the first message of a start's terminal that says it. The two
 /// may stand in two rows, as a phrase's own words may. `None` where no message says the phrase, or
 /// where something else than a space and a number comes after it.
@@ -1572,6 +1666,86 @@ fn describe(screen: &Screen) -> String {
 mod tests {
     use super::*;
     use crate::start_sh;
+
+    /// Takes in these readings, one every 250 ms: the rows of a made-up screen, and whether the record already spoke of
+    /// the picture. Gives what the start has then.
+    fn read(readings: &[(&[&str], bool)]) -> Seen {
+        let letters = Letters::parse(include_str!("../tests/fixtures/letters.txt")).unwrap();
+        let folder = system::temporary("readings").unwrap();
+        let (mut seen, mut watch) = (Seen::default(), Watch::default());
+        let since = Instant::now();
+        for (n, (rows, after_picture)) in (0..).zip(readings) {
+            let reading = Reading {
+                image: letters.draw(rows, 80, 1, [255; 3], [0; 3]).unwrap(),
+                now: since + EVERY * n,
+                at: EVERY * n,
+                after_record: false,
+                after_picture: *after_picture,
+            };
+            let plan = Plan::headless();
+            let ends = look(&mut seen, &mut watch, &plan, &folder, &letters, reading);
+            assert!(ends.is_none(), "reading {n}");
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+        seen
+    }
+
+    /// Page 1 with these marks, from a row of them to all.
+    const WHOLE: &[&str] = &[
+        "  Intuence Operating System, Alpha 1",
+        "",
+        "  Running 87 checks",
+        "  1 Memory             ......",
+        "  2 Clocks             ....",
+    ];
+    const HALF: &[&str] = &[
+        "  Intuence Operating System, Alpha 1",
+        "",
+        "  Running 87 checks",
+        "  1 Memory             ...",
+    ];
+    /// What the test program's picture reads as: hardly a letter.
+    const PICTURE: &[&str] = &["", "", "  x"];
+
+    #[test]
+    fn page_one_is_the_one_that_stood_until_the_picture() {
+        // TASKS item 444: page 1 is drawn again behind the picture, and a reading falls in the middle of that.
+        let seen = read(&[
+            (WHOLE, false),
+            (PICTURE, true),
+            (PICTURE, true),
+            (HALF, true),
+        ]);
+        let first = seen.first.unwrap().text();
+        assert!(first.contains("2 Clocks"), "the second drawing: {first}");
+        // And the picture's time ends there.
+        assert_eq!(seen.picture, Some(EVERY * 2));
+        // What is asked of a start without a window: when each of the two was read, and how often from then on.
+        assert_eq!(seen.first_read, Some(Duration::ZERO));
+        assert_eq!(seen.picture_read, Some(EVERY));
+        assert_eq!(seen.behind_the_picture, 3);
+        // Until the picture each newer reading counts, as the marks come.
+        let seen = read(&[(HALF, false), (WHOLE, false), (PICTURE, true)]);
+        assert!(seen.first.unwrap().text().contains("2 Clocks"));
+        // The record says so in every package that QA has a record of.
+        assert!(include_str!("../tests/fixtures/record.txt").contains(PICTURE_UP));
+    }
+
+    #[test]
+    fn page_one_stood_from_its_last_mark_until_it_went_for_good() {
+        // The display's check takes the screen for a moment in the middle, and page 1 comes back. Its last marks come
+        // after that, and it stands with them for a second and a quarter.
+        let mut readings = vec![(HALF, false), (PICTURE, false), (HALF, false)];
+        readings.extend([(WHOLE, false); 5]);
+        // The picture, the second drawing of page 1 behind it, and a program's page.
+        readings.extend([(PICTURE, true), (HALF, true), (PICTURE, true)]);
+        let seen = read(&readings);
+        assert_eq!(seen.full, Some(EVERY * 5));
+        // Each picture stood for one reading. The first was over when page 1 came back.
+        assert_eq!(seen.picture, Some(EVERY));
+        // It went twice, and the second drawing isn't one of them.
+        assert_eq!(seen.page_one_went, 2);
+    }
 
     #[test]
     fn a_start_ended_at_its_limit_without_being_asked_says_so() {
@@ -1776,6 +1950,49 @@ mod tests {
     #[cfg_attr(debug_assertions, should_panic(expected = "holds a line break"))]
     fn a_phrase_with_a_line_break_is_refused() {
         assert!(!says("Did it end\nby itself", "Did it end\nby itself"));
+    }
+
+    #[test]
+    fn a_request_with_an_if_is_told_from_one_without() {
+        let asks = |rows: &str| {
+            let terminal = format!("please report it.\nits result:\n  all.\n\n{rows}");
+            says_after_without_an_if(&terminal, "its result:", "report it")
+        };
+        for rows in [
+            "please keep intuence-log.txt and report it. start-here.txt says how.\n",
+            "if nothing is wrong, close it. please\nreport it.\n",
+            "was it you? please report it\n",
+        ] {
+            assert!(asks(rows), "{rows}");
+        }
+        for rows in [
+            "",
+            "if you did not close the window, please keep\nintuence-log.txt and report it. start-here.txt says how.\n",
+            "please report it if it happens again.\n",
+            "please report\n\nit.\n",
+        ] {
+            assert!(!asks(rows), "{rows}");
+        }
+        assert!(!says_after_without_an_if(
+            "report it",
+            "its result:",
+            "report it"
+        ));
+    }
+
+    #[test]
+    fn a_start_goes_on_into_the_program_in_a_window_of_a_new_package_alone() {
+        let goes = |plan: &Plan, last| plan.goes_on_into_the_program(last);
+        for plan in [Plan::in_window(), Plan::off_screen()] {
+            assert!(goes(&plan, Last::ChecksEnded));
+            assert!(!goes(&plan, Last::Halting));
+            let typed = Plan {
+                typed: Some(Typed::quiet(LINES)),
+                ..plan
+            };
+            assert!(!goes(&typed, Last::ChecksEnded));
+        }
+        assert!(!goes(&Plan::headless(), Last::ChecksEnded));
     }
 
     #[test]

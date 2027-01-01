@@ -6,6 +6,8 @@
 //! result, its picture, the two example programs' results, the last line, a panic, and the last
 //! check that began.
 
+use crate::{Result, error};
+
 /// The kernel's lines begin so.
 pub const KERNEL: &str = "intuence-kernel: ";
 /// The boot loader's lines begin so.
@@ -18,8 +20,10 @@ pub const VERDICT: &str = "boot verdict: ";
 pub const RESULT: &str = "alpha: RESULT: ";
 /// The picture's line, after [`KERNEL`].
 pub const PICTURE: &str = "alpha: the picture: ";
-/// The last line of a boot that finished.
+/// The last line of a boot that finished, in every package from before TASKS item 444.
 pub const LAST: &str = "intuence-kernel: M1 entry complete; halting";
+/// The line with which the checks end in every package from that item on. The typing program can begin behind it.
+pub const CHECKS_ENDED: &str = "intuence-kernel: the checks have ended";
 /// The parts of the computer that did not work, or were not tested, after [`KERNEL`]. The line is
 /// there only if there is such a part.
 pub const PARTS: &str = "alpha: did not work, or was not tested: ";
@@ -194,24 +198,73 @@ impl<'a> EmptyRow<'a> {
     }
 }
 
+/// Which line ends the checks. A package's kernel writes it and its start file looks for it, so the start file says
+/// which one it is (TASKS item 444). If the two don't fit each other, the record has no end for this tool either.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Last {
+    /// [`LAST`].
+    #[default]
+    Halting,
+    /// [`CHECKS_ENDED`].
+    ChecksEnded,
+}
+
+impl Last {
+    /// The line, whole.
+    #[must_use]
+    pub fn line(self) -> &'static str {
+        match self {
+            Self::Halting => LAST,
+            Self::ChecksEnded => CHECKS_ENDED,
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Halting => Self::ChecksEnded,
+            Self::ChecksEnded => Self::Halting,
+        }
+    }
+
+    /// The one that `start_sh` looks for, the text of a package's own `start.sh`: one of the two, and not both.
+    pub fn of(start_sh: &str) -> Result<Self> {
+        match (start_sh.contains(LAST), start_sh.contains(CHECKS_ENDED)) {
+            (true, false) => Ok(Self::Halting),
+            (false, true) => Ok(Self::ChecksEnded),
+            (both, _) => error(format!(
+                "the package's start.sh looks for {} of the two lines that can end the checks, \"{LAST}\" and \"{CHECKS_ENDED}\"",
+                if both { "both" } else { "neither" }
+            )),
+        }
+    }
+}
+
 /// What QA reads in a record.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Record {
     /// Every line, without terminal codes and carriage returns.
     pub lines: Vec<String>,
+    /// Which line ends its checks.
+    pub last: Last,
 }
 
 impl Record {
-    /// Reads the record's bytes. Bytes that are not UTF-8 are replaced, so a damaged record still
-    /// reads up to its damage.
+    /// [`Record::of`] a package from before TASKS item 444.
     #[must_use]
     pub fn parse(bytes: &[u8]) -> Self {
+        Self::of(bytes, Last::Halting)
+    }
+
+    /// Reads the record's bytes. `last` is the package's. Bytes that are not UTF-8 are replaced, so a damaged record
+    /// still reads up to its damage.
+    #[must_use]
+    pub fn of(bytes: &[u8], last: Last) -> Self {
         let text = String::from_utf8_lossy(bytes);
         let lines = text
             .split('\n')
             .map(|line| without_codes(line).trim_end_matches('\r').to_owned())
             .collect::<Vec<_>>();
-        let mut record = Self { lines };
+        let mut record = Self { lines, last };
         while record.lines.last().is_some_and(String::is_empty) {
             record.lines.pop();
         }
@@ -232,12 +285,26 @@ impl Record {
         self.kernel().filter_map(|line| after(line, prefix)).last()
     }
 
-    /// The lines before the first [`LAST`], and those after it, or `None` if the boot did not write
+    /// The lines before the first one that ends the checks, and those after it, or `None` if the boot did not write
     /// it.
     #[must_use]
     pub fn around_last(&self) -> Option<(&[String], &[String])> {
-        let at = self.lines.iter().position(|line| line == LAST)?;
+        let last = self.last.line();
+        let at = self.lines.iter().position(|line| line == last)?;
         Some((&self.lines[..at], &self.lines[at + 1..]))
+    }
+
+    /// Why its end is the wrong one: it has the other line that can end the checks, which its package's start file
+    /// doesn't look for.
+    #[must_use]
+    pub fn wrong_end(&self) -> Option<String> {
+        let other = self.last.other().line();
+        self.lines.iter().any(|line| line == other).then(|| {
+            format!(
+                "its record ends its checks with \"{other}\", and its start file looks for \"{}\"",
+                self.last.line()
+            )
+        })
     }
 
     /// How many kernel lines begin with `prefix`, or have a program's line that does.
@@ -272,10 +339,10 @@ impl Record {
         self.last_after(PICTURE)
     }
 
-    /// Whether the boot wrote its last line.
+    /// Whether the boot wrote the line that ends its checks.
     #[must_use]
     pub fn finished(&self) -> bool {
-        self.lines.iter().any(|line| line == LAST)
+        self.around_last().is_some()
     }
 
     /// The names on the last begin line (TASKS item 264): the run of checks that began last, one
@@ -484,6 +551,53 @@ mod tests {
         // A line that only holds the words is not that line.
         assert_eq!(of(&format!("a\n{LAST} no\n")), None);
         assert_eq!(of(""), None);
+    }
+
+    #[test]
+    fn the_start_file_says_which_line_ends_the_checks() {
+        assert_eq!(
+            Last::of(include_str!("../tests/fixtures/start-alpha-1.sh")).unwrap(),
+            Last::Halting
+        );
+        let of = |lines: &[&str]| {
+            let text: String = lines
+                .iter()
+                .map(|line| format!("recorded '{line}'\n"))
+                .collect();
+            Last::of(&text).map_err(|why| why.0)
+        };
+        assert_eq!(of(&[CHECKS_ENDED]), Ok(Last::ChecksEnded));
+        assert!(of(&[]).unwrap_err().contains("neither of the two"));
+        assert!(
+            of(&[LAST, CHECKS_ENDED])
+                .unwrap_err()
+                .contains("both of the two")
+        );
+    }
+
+    #[test]
+    fn a_kernel_and_a_start_file_that_do_not_fit_each_other_have_no_end() {
+        for (last, line, other) in [
+            (Last::Halting, LAST, CHECKS_ENDED),
+            (Last::ChecksEnded, CHECKS_ENDED, LAST),
+        ] {
+            let of = |text: &str| Record::of(text.as_bytes(), last);
+            let right = of(&format!("a\n{line}\nb\n"));
+            assert!(right.finished());
+            assert_eq!(right.wrong_end(), None);
+            let wrong = of(&format!("a\n{other}\n"));
+            assert!(!wrong.finished());
+            let words = wrong.wrong_end().unwrap();
+            assert!(
+                words.contains(&format!("ends its checks with \"{other}\""))
+                    && words.contains(&format!("looks for \"{line}\"")),
+                "{words}"
+            );
+            // Both of them are wrong too, whichever comes first.
+            for both in [format!("{line}\n{other}\n"), format!("{other}\n{line}\n")] {
+                assert!(of(&both).wrong_end().is_some(), "{both}");
+            }
+        }
     }
 
     #[test]

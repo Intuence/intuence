@@ -2772,15 +2772,23 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
         ..step_4
     };
     let steps = [GiveWay::NOTHING, step_1, step_2, step_3, step_4, step_5];
-    // Each machine on a thread of its own: there are some millions of pages, each drawn twice.
+    // Each machine on a thread of its own: there are some millions of pages, each drawn twice. Where the compiler's
+    // counters are on, one thread takes them all. The counters are shared, so threads get in each other's way there,
+    // and take several times as long as one alone (TASKS item 456). `cargo xtask coverage` names the counters' file in
+    // this variable. The pages are the same either way, and so is what is asked of each.
+    let counted = std::env::var_os("LLVM_PROFILE_FILE").is_some();
+    let for_a_thread = if counted { knowns.len() } else { 1 };
     let counts: Vec<[usize; 7]> = std::thread::scope(|scope| {
         let each: Vec<_> = knowns
-            .iter()
-            .map(|&known| {
+            .chunks(for_a_thread)
+            .map(|machines| {
                 let (tallies, founds) = (&tallies, &founds);
                 scope.spawn(move || {
                     let mut counts = [0; 7];
-                    for &found in founds {
+                    for (&known, &found) in machines
+                        .iter()
+                        .flat_map(|known| founds.iter().map(move |found| (known, found)))
+                    {
                         for &tally in tallies {
                             let (whole, drawn, give) = as_drawn(tally, found, known, LAST_ROWS);
                             assert!(
@@ -2804,6 +2812,7 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
             .collect();
         each.into_iter().map(|one| one.join().unwrap()).collect()
     });
+    let threads = counts.len();
     let counts = counts.iter().fold([0; 7], |mut sum, each| {
         for (sum, each) in sum.iter_mut().zip(each) {
             *sum += each;
@@ -2812,7 +2821,7 @@ fn a_last_page_that_fits_stays_as_it_is_and_one_that_does_not_gives_way() {
     });
     let pages: usize = counts.iter().sum();
     println!(
-        "{pages} pages: {counts:?} fit as they are, gave way at steps 1 to 5, and folded names"
+        "{pages} pages in {threads} thread(s): {counts:?} fit as they are, gave way at steps 1 to 5, and folded names"
     );
     assert_eq!(pages, knowns.len() * founds.len() * tallies.len());
     assert_eq!(pages, 3_400_056);

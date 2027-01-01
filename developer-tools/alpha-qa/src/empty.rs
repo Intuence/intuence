@@ -28,7 +28,8 @@ pub struct Empty {
 }
 
 /// The list. The first name stays on it for good. The other two are there for a time: no package
-/// for testers may have one of them ([`allowed`]).
+/// for testers may have one of them, and none whose machine has the keyboard's controller
+/// ([`allowed`]).
 ///
 /// "sealed image" and "program from its file" were on it too, until TASKS item 275 gave the package
 /// its first program's file. Since then either of them with nothing to test is a fault, in every
@@ -65,29 +66,115 @@ pub fn for_testers(version: &str) -> bool {
     version.rsplit(['.', '-']).next() != Some("dev")
 }
 
-/// The list's entry for the check `name`, or why a package may not leave it without a test:
-/// `testers` says that the package is for testers.
-pub fn allowed(name: &str, testers: bool) -> Result<&'static Empty, String> {
+/// Whether the machine of a start has the keyboard's controller, by the words that the package's own
+/// start file gave QEMU. That is the list's reason for the two that are on it for a time, so it is
+/// what tells a package from before TASKS item 444 from one after it. Its version doesn't, and the
+/// kernel's own word is what is judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keyboard {
+    /// The machine makes one itself, or has one as a device of its own.
+    There,
+    /// It has none: `i8042=off`, as every start file had it until TASKS item 444, and no such
+    /// device.
+    Off,
+    /// The words don't say it, or say it twice. Nothing is guessed then: the two may not lack a
+    /// test, and the start's row says that this doesn't read.
+    Unread,
+}
+
+impl Keyboard {
+    /// Reads `given`, the words behind QEMU's name as the start file wrote them.
+    ///
+    /// QEMU's machine `q35` makes the controller unless it is told not to, and QEMU takes one as a
+    /// device too (`-device i8042`). The one place or the other must give it, and never both.
+    #[must_use]
+    pub fn of(given: &[String]) -> Self {
+        let behind = |name: &str| -> Vec<&str> {
+            given
+                .windows(2)
+                .filter(|two| two[0] == name)
+                .map(|two| two[1].as_str())
+                .collect()
+        };
+        let [machine] = behind("-machine")[..] else {
+            return Self::Unread;
+        };
+        let own: Vec<&str> = machine
+            .split(',')
+            .filter(|option| option.starts_with("i8042"))
+            .collect();
+        let made = match own[..] {
+            [] | ["i8042=on"] => true,
+            ["i8042=off"] => false,
+            _ => return Self::Unread,
+        };
+        let devices: Vec<&str> = behind("-device")
+            .into_iter()
+            .filter(|device| device.contains("i8042"))
+            .collect();
+        match (made, &devices[..]) {
+            (false, []) => Self::Off,
+            (true, []) => Self::There,
+            (false, [device]) if device.split(',').next() == Some("i8042") => Self::There,
+            _ => Self::Unread,
+        }
+    }
+
+    /// What a row says of it.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::There => "the start file gave QEMU a machine with the keyboard's controller",
+            Self::Off => "the start file gave QEMU a machine without the keyboard's controller",
+            Self::Unread => {
+                "the words that the start file gave QEMU don't say whether the machine has the keyboard's controller"
+            }
+        }
+    }
+}
+
+/// What the list asks of a package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Package {
+    /// Whether it is for testers ([`for_testers`]).
+    pub testers: bool,
+    /// Whether its machine has the keyboard's controller.
+    pub keyboard: Keyboard,
+}
+
+impl Package {
+    /// A development package from before TASKS item 444. No other may leave more checks without a
+    /// test, so a rule that doesn't ask which package it is takes this one.
+    pub const BEFORE_444: Self = Self {
+        testers: false,
+        keyboard: Keyboard::Off,
+    };
+}
+
+/// The list's entry for the check `name`, or why `package` may not leave it without a test.
+pub fn allowed(name: &str, package: Package) -> Result<&'static Empty, String> {
     let Some(entry) = LIST.iter().find(|entry| entry.name == name) else {
         return Err(format!(
             "{name:?} had nothing to test, and it isn't on QA's list"
         ));
     };
-    match entry.until {
-        Some(item) if testers => Err(format!(
-            "{name:?} had nothing to test, and no package for testers may leave it so: TASKS item {item} gives it something"
-        )),
-        _ => Ok(entry),
-    }
+    let why = match (entry.until, package.keyboard) {
+        (Some(item), Keyboard::Off) if package.testers => {
+            format!("no package for testers may leave it so: TASKS item {item} gives it something")
+        }
+        (None, _) | (Some(_), Keyboard::Off) => return Ok(entry),
+        (Some(_), other) => other.words().to_owned(),
+    };
+    Err(format!("{name:?} had nothing to test, and {why}"))
 }
 
 /// Whether the record gives `name` as a check that had nothing to test, with the one reason that
 /// the list has for it, in a package that may have it.
 #[must_use]
-pub fn expected(record: &Record, name: &str, testers: bool) -> bool {
+pub fn expected(record: &Record, name: &str, package: Package) -> bool {
     let rows = record.empty_rows();
     let mut its = rows.iter().filter(|row| row.name == name);
-    allowed(name, testers).is_ok_and(|entry| {
+    allowed(name, package).is_ok_and(|entry| {
         its.next().is_some_and(|row| row.why == Some(entry.words)) && its.next().is_none()
     })
 }
@@ -134,8 +221,8 @@ pub fn unfit(record: &Record) -> Vec<String> {
             ));
             continue;
         };
-        // For testers or not: whether the list may have it there is `allowed`'s to say.
-        if expected(record, name, false) {
+        // Whichever package it is: whether the list may have it there is `allowed`'s to say.
+        if expected(record, name, Package::BEFORE_444) {
             continue;
         }
         unexpected.push(name.as_str());
@@ -179,17 +266,20 @@ pub fn unfit(record: &Record) -> Vec<String> {
 
 /// What is wrong with the checks that had nothing to test in one start of the package's ordinary
 /// machine, or nothing. Besides what every record must hold to ([`unfit`]), it must name exactly
-/// the list's, each with the list's reason. `testers` says that the package is for testers, and
-/// `software` that the start had QEMU's software processor.
+/// the list's for `package`, each with the list's reason. `software` says that the start had QEMU's
+/// software processor.
 #[must_use]
-pub fn problems(record: &Record, testers: bool, software: bool) -> Vec<String> {
+pub fn problems(record: &Record, package: Package, software: bool) -> Vec<String> {
     let mut problems = unfit(record);
     let Some(verdict) = record.verdict() else {
         return problems;
     };
+    if package.keyboard == Keyboard::Unread {
+        problems.push(package.keyboard.words().to_owned());
+    }
     for name in &verdict.empty {
-        match allowed(name, testers) {
-            Ok(entry) if !expected(record, name, testers) => problems.push(format!(
+        match allowed(name, package) {
+            Ok(entry) if !expected(record, name, package) => problems.push(format!(
                 "{name:?} must have one line with the reason {:?}",
                 entry.words
             )),
@@ -198,7 +288,7 @@ pub fn problems(record: &Record, testers: bool, software: bool) -> Vec<String> {
         }
     }
     for entry in LIST {
-        let must = !(testers && entry.until.is_some()) && (software || !entry.by_processor);
+        let must = allowed(entry.name, package).is_ok() && (software || !entry.by_processor);
         if must && !verdict.empty.iter().any(|name| name == entry.name) {
             problems.push(format!(
                 "{:?} isn't named among the checks that had nothing to test, and it can have had nothing: {}",
@@ -258,6 +348,23 @@ mod tests {
     /// All three, as today's package has them.
     fn three() -> Vec<(&'static str, &'static str)> {
         vec![(IBPB, GUARD), ("i8042", YET), ("keyboard", YET)]
+    }
+
+    /// A package from before TASKS item 444, for testers or not. The three functions below ask for
+    /// such a one. The tests of a machine that has the controller call the module's own.
+    fn before_444(testers: bool) -> Package {
+        Package {
+            testers,
+            ..Package::BEFORE_444
+        }
+    }
+
+    fn problems(record: &Record, testers: bool, software: bool) -> Vec<String> {
+        super::problems(record, before_444(testers), software)
+    }
+
+    fn expected(record: &Record, name: &str, testers: bool) -> bool {
+        super::expected(record, name, before_444(testers))
     }
 
     fn whys(record: &Record, testers: bool, software: bool) -> String {
@@ -556,5 +663,131 @@ mod tests {
             "keyboard (something it needs did not work)",
         );
         assert!(!expected(&other, "keyboard", false));
+    }
+
+    /// TASKS item 444: the words that the start file gave QEMU say whether the machine has the
+    /// keyboard's controller, whichever of the two ways gives it one. Where they don't say it, or
+    /// say it twice, nothing is guessed.
+    #[test]
+    fn the_start_files_words_say_whether_there_is_a_keyboard() {
+        const OFF: &str = "-machine q35,i8042=off";
+        const REST: &str = "-cpu max -m 512M -device virtio-tablet-pci,disable-legacy=on";
+        for (what, machine, device, its) in [
+            ("before the item", OFF, "", Keyboard::Off),
+            (
+                "before it, under KVM",
+                "-machine q35,i8042=off,accel=kvm,kernel-irqchip=split",
+                "",
+                Keyboard::Off,
+            ),
+            ("the machine's own", "-machine q35", "", Keyboard::There),
+            ("on by name", "-machine q35,i8042=on", "", Keyboard::There),
+            ("a device", OFF, "-device i8042", Keyboard::There),
+            (
+                "a device's option",
+                OFF,
+                "-device i8042,id=keys",
+                Keyboard::There,
+            ),
+            ("both", "-machine q35", "-device i8042", Keyboard::Unread),
+            (
+                "two devices",
+                OFF,
+                "-device i8042 -device i8042",
+                Keyboard::Unread,
+            ),
+            (
+                "in another device",
+                OFF,
+                "-device loader,file=i8042",
+                Keyboard::Unread,
+            ),
+            ("no machine", "", "", Keyboard::Unread),
+            (
+                "no machine, a device",
+                "",
+                "-device i8042",
+                Keyboard::Unread,
+            ),
+            (
+                "two machines",
+                "-machine q35 -machine q35,i8042=off",
+                "",
+                Keyboard::Unread,
+            ),
+            (
+                "neither value",
+                "-machine q35,i8042=auto",
+                "",
+                Keyboard::Unread,
+            ),
+            (
+                "named twice",
+                "-machine q35,i8042=off,i8042=on",
+                "",
+                Keyboard::Unread,
+            ),
+        ] {
+            let given: Vec<String> = [machine, REST, device]
+                .iter()
+                .flat_map(|part| part.split_whitespace())
+                .map(str::to_owned)
+                .collect();
+            assert_eq!(Keyboard::of(&given), its, "{what}: {given:?}");
+        }
+    }
+
+    /// TASKS item 444: once a start's machine has the controller, neither of the two may have
+    /// nothing to test, in a package for testers or in another. The refusal says why.
+    #[test]
+    fn a_machine_with_a_keyboard_leaves_neither_of_the_two_without_a_test() {
+        for testers in [false, true] {
+            let package = Package {
+                testers,
+                keyboard: Keyboard::There,
+            };
+            let one = record(&[(IBPB, GUARD)]);
+            assert_eq!(super::problems(&one, package, true), Vec::<String>::new());
+            for name in ["i8042", "keyboard"] {
+                let its = record(&[(IBPB, GUARD), (name, YET)]);
+                assert_eq!(
+                    super::problems(&its, package, true),
+                    [format!(
+                        "{name:?} had nothing to test, and the start file gave QEMU a machine with the keyboard's controller"
+                    )],
+                    "for testers {testers}"
+                );
+                assert!(!super::expected(&its, name, package));
+            }
+        }
+        // Before the item, a development package's machine had none, and its record is right.
+        assert_eq!(
+            super::problems(&record(&three()), Package::BEFORE_444, true),
+            Vec::<String>::new()
+        );
+    }
+
+    /// Where the start file doesn't say it, the row fails with that, whatever the record names.
+    #[test]
+    fn a_start_file_that_does_not_read_is_told_and_nothing_is_guessed() {
+        for testers in [false, true] {
+            let package = Package {
+                testers,
+                keyboard: Keyboard::Unread,
+            };
+            let told = "the words that the start file gave QEMU don't say whether the machine has the keyboard's controller";
+            assert_eq!(
+                super::problems(&record(&[(IBPB, GUARD)]), package, true),
+                [told]
+            );
+            assert_eq!(
+                super::problems(&record(&three()), package, true),
+                [
+                    told.to_owned(),
+                    format!("\"i8042\" had nothing to test, and {told}"),
+                    format!("\"keyboard\" had nothing to test, and {told}"),
+                ]
+            );
+        }
     }
 }

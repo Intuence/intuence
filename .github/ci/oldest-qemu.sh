@@ -15,14 +15,15 @@
 #   bash tools/.github/ci/oldest-qemu.sh window software|kvm   the keys of QEMU's own window (window-keys.py)
 set -euo pipefail
 
-# The version that Ubuntu 26.04 should have. Nobody has seen it on the machine yet. If another one comes, the job stops
-# before the first start and says which, and somebody decides what this test then is. Debian's step,
-# oldest-qemu-debian.sh, reads this file for all that the two share, and gives these two its own values.
+# The version that Ubuntu 26.04 had on GitHub's machine on 2027-01-01. If another one comes, the job stops before the
+# first start and says which, and somebody decides what this test then is. Debian's step, oldest-qemu-debian.sh, reads
+# this file for all that the two share, and gives these two its own values.
 VERSION=10.2.1
 WHOSE="Ubuntu's"
 readonly SYSTEM='ubuntu 26.04'
 
-# What START-HERE.txt tells a person on Ubuntu to install, and its words for it.
+# What START-HERE.txt tells a person on Ubuntu to install, and its words for it. `ovmf` holds no firmware itself there:
+# it brings `ovmf-generic` and two others. So nothing below asks for the firmware by a package's name.
 readonly PAGE=(qemu-system-x86 qemu-system-gui ovmf)
 readonly PAGE_WORDS='Ubuntu: the packages qemu-system-x86, qemu-system-gui and ovmf'
 # What the test needs besides: a screen in memory for QEMU's window (B1), the list of a program's sockets (H1), this
@@ -31,14 +32,24 @@ readonly PAGE_WORDS='Ubuntu: the packages qemu-system-x86, qemu-system-gui and o
 readonly OURS=(xvfb xauth lsof net-tools unzip xdotool qemu-utils)
 
 readonly PROGRAM=/usr/bin/qemu-system-x86_64
+# Where the distribution's QEMU has its lists of firmware.
+LISTS=/usr/share/qemu/firmware
 
 say() {
   echo "oldest QEMU: $*"
 }
 
+STOPPED=
 stop() {
+  STOPPED=yes
   echo "::error::oldest QEMU: $*" >&2
   exit 1
+}
+
+# ended STATUS COMMAND: the last words of a step that a failed command ended, and not `stop`. So none ends in silence:
+# the first run did, at a `grep` that found nothing. COMMAND stands here as it is written in the script.
+ended() {
+  [[ $1 == 0 || -n $STOPPED ]] || echo "::error::oldest QEMU: this step ended with $1, at the command: $2" >&2
 }
 
 # told WORDS: a line that the run's summary has too.
@@ -109,6 +120,59 @@ owner() {
   dpkg-query -S "$1" 2> "$WORK/dpkg-query.txt" | cut -d: -f1 || stop "no package of the distribution has $1"
 }
 
+# The firmware. It must be the distribution's own.
+
+# within PROGRAM ARGUMENTS: runs it where the tested QEMU is installed, which is this machine. Debian's step has its own.
+within() {
+  "$@" < /dev/null
+}
+
+# owned FILE: the package that FILE is from there. It fails if there is none.
+owned() {
+  local said
+  said=$(within dpkg-query -S "$1" 2> /dev/null) || return 1
+  echo "${said%%:*}"
+}
+
+# named: the files that one of QEMU's lists names, one to a line. The list, a .json file, is the standard input.
+named() {
+  python3 -I -c '
+import json, sys
+names = []
+json.load(sys.stdin, object_hook=lambda part: names.extend(v for k, v in part.items() if k == "filename"))
+print(*names, sep="\n")' 2> /dev/null
+}
+
+# firmware: tells each of QEMU's lists and each file that one names, with its size, its SHA-256 and the package that it is
+# from. It stops if there is no list, if none of the files is there, and at a list or a file that is from no package. A
+# name without a file is told and no more: the start file chooses for itself, and the next step shows what came of it.
+firmware() {
+  local lists list names name real size sum from there=0
+  lists=$(within find "$LISTS" -name '*.json') || stop "$WHOSE QEMU has no folder $LISTS, so the start file would find no firmware"
+  [[ -n $lists ]] || stop "$WHOSE QEMU has no list of firmware in $LISTS, so the start file would find none"
+  say "the firmware that QEMU's own lists name, of which the start file picks two files:"
+  while IFS= read -r list; do
+    from=$(owned "$list") || stop "$list is from none of $WHOSE packages"
+    names=$(within cat "$list" | named) || stop "$list can't be read as one of QEMU's lists"
+    [[ -n $names ]] || stop "$list names no file"
+    say "  $list, from $from:"
+    while IFS= read -r name; do
+      if ! within test -f "$name"; then
+        say "    $name: not there"
+        continue
+      fi
+      # By the file itself, since a package's own installation can make a link to it.
+      real=$(within readlink -f "$name") || stop "$name leads nowhere"
+      from=$(owned "$real") || stop "$name is a file from none of $WHOSE packages"
+      size=$(within stat -c %s "$real") || stop "$name can't be read"
+      sum=$(within sha256sum "$real" | cut -d' ' -f1) || stop "$name can't be read"
+      say "    $name: $size bytes, $sum, from $from"
+      there=$((there + 1))
+    done <<< "$names"
+  done <<< "$(LC_ALL=C sort <<< "$lists")"
+  [[ $there != 0 ]] || stop "none of the files that QEMU's lists name is there"
+}
+
 # fetched PACKAGE...: fetches them and what they need from Ubuntu's archive, tells each file's name, version, size and
 # SHA-256, and installs them from there. Each file is fetched into a folder that was empty of packages before.
 fetched() {
@@ -142,7 +206,7 @@ install() {
     stop "the package's START-HERE.txt does not say \"$PAGE_WORDS\", so this job would install something else than a person"
 
   local banner other real folder list
-  banner=$("$PROGRAM" --version | sed -n 1p)
+  banner=$("$PROGRAM" --version | sed -n 1p) || stop "Ubuntu's packages gave no $PROGRAM that says its version"
   is_ours "$banner" || stop "Ubuntu's QEMU says: $banner. This job expects $VERSION, and nothing was started"
   # The control: the same question refuses other versions, two of them very like it.
   for other in 'QEMU emulator version 10.2.10' 'QEMU emulator version 10.2.0 (Debian 1:10.2.1)' 'QEMU emulator version 11.2.0'; do
@@ -152,23 +216,17 @@ install() {
   real=$(readlink -f "$PROGRAM")
   [[ $(owner "$real") == qemu-system-x86 ]] || stop "$real is not from Ubuntu's package qemu-system-x86"
   told "$banner"
-  dpkg-query -W -f='${Package} ${Version}\n' "${PAGE[@]}" | while IFS= read -r list; do told "installed: $list"; done
+  dpkg-query -W -f='${Package} ${Version}\n' "${PAGE[@]}" | while IFS= read -r list; do told "installed: $list"; done ||
+    stop "not every package that the page names is installed"
   # Counted, since a `grep -q` can leave before QEMU has written it all, and pipefail would then call that a failure.
   [[ $("$PROGRAM" -display help | grep -c -x -E 'gtk|sdl' || true) != 0 ]] ||
     stop "this QEMU has no window that the start file knows"
 
-  # The firmware must be the distribution's too. The start file looks in these two folders after it, and one file there
-  # would go before Ubuntu's.
+  # The start file looks for lists of firmware in these two folders too, and one file there would go before Ubuntu's.
   for folder in /etc/qemu/firmware "${XDG_CONFIG_HOME:-$HOME/.config}/qemu/firmware"; do
     [[ -z $(find "$folder" -name '*.json' 2> /dev/null) ]] || stop "$folder names a firmware that is not from Ubuntu's packages"
   done
-  for list in /usr/share/qemu/firmware/*.json; do
-    [[ -n $(owner "$list") ]] || stop "$list is from no package of Ubuntu's"
-  done
-  say "the firmware files of Ubuntu's package ovmf, of which the start file picks two by QEMU's own lists:"
-  dpkg-query -L ovmf | grep -E '/OVMF_(CODE|VARS)[^/]*[.]fd$' | while IFS= read -r list; do
-    say "  $list: $(stat -L -c %s "$list") bytes, $(sha256sum "$list" | cut -d' ' -f1)"
-  done
+  firmware
 }
 
 # The processor.
@@ -198,7 +256,7 @@ kvm() {
   fi
   # What the start file asks of the processor, from the package itself. Without all of it, it takes the software one.
   file=$(package_file)
-  wanted=$(unzip -p "$file" '*/start.sh' | sed -n 's/^ *for flag in \(lm .*\); do$/\1/p')
+  wanted=$(unzip -p "$file" '*/start.sh' | sed -n 's/^ *for flag in \(lm .*\); do$/\1/p') || stop "the package has no start.sh that can be read"
   [[ $(grep -c . <<< "$wanted") == 1 ]] || stop "the package's start.sh does not name what it needs of a processor in one line"
   has=" $(sed -n 's/^flags[^:]*: //p' /proc/cpuinfo | sed -n 1p) "
   for flag in $wanted; do
@@ -528,5 +586,6 @@ main() {
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  trap 'ended $? "$BASH_COMMAND"' EXIT
   main "$@"
 fi

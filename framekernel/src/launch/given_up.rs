@@ -1,8 +1,8 @@
 //! A kernel thread that gives a ready child up, with interrupts on (TASKS item 444; that no program is given up with them
 //! off outside of a boot check is TASKS item 471's rule).
 //!
-//! **Only a boot check uses it so far.** The first other caller will be the place that starts the program a person types
-//! into (TASKS item 444).
+//! **Who uses it:** the boot proof of it, and in the package's kernel the place that starts the program a person types into
+//! (`first_file::run::typing`), for a program that it doesn't start.
 //!
 //! **Why not the boot flow.** It runs with interrupts off. A kernel thread gives the child up with them on, so the
 //! timer, the devices and the other processors can be answered meanwhile, between the steps that need interrupts off. A
@@ -71,7 +71,10 @@ extern "sysv64" fn thread(_: u64) -> ! {
     let found = child.is_some();
     if let Some(child) = child {
         ON_AS_IT_BEGAN.store(cpu::interrupts_enabled(), Ordering::Relaxed);
+        #[cfg(not(intuence_open_record))]
         child.give_up();
+        #[cfg(intuence_open_record)]
+        measured(child);
         ON_AT_ITS_LAST_STEP.store(process::given_up_with_interrupts(), Ordering::Relaxed);
     }
     sched::finish(|| {
@@ -102,4 +105,32 @@ pub(crate) fn so_far() -> SoFar {
         on_as_it_began: ON_AS_IT_BEGAN.load(Ordering::Relaxed),
         on_at_its_last_step: ON_AT_ITS_LAST_STEP.load(Ordering::Relaxed),
     }
+}
+
+/// Gives `child` up on a stack that is measured, as large as this thread's own, and says how deep that went. In the build
+/// for tests alone, since a second stack costs what the published kernel has no use for.
+#[cfg(intuence_open_record)]
+fn measured(child: ReadyChild) {
+    use core::fmt::Write as _;
+
+    // Pinned while it runs on the other stack (ADR-0020 S2).
+    let pin = sched::pin();
+    let run = || child.give_up();
+    let measured =
+        intuence_frame::stack::with_measured_stack(pin.pinned(), sched::THREAD_STACK, run);
+    drop(pin);
+    let mut line = crate::console::Console::new();
+    let _ = match measured {
+        Some(measured) => writeln!(
+            line,
+            "intuence-kernel: alpha: open record build: giving a program up took {} of {} bytes of stack, below the thread's own frame",
+            measured.depth,
+            sched::THREAD_STACK
+        ),
+        // Then the call hasn't run, and the child went by its net.
+        None => writeln!(
+            line,
+            "intuence-kernel: alpha: open record build: there was no stack to measure on, so the program was given up by its net"
+        ),
+    };
 }

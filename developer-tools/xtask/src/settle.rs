@@ -74,6 +74,16 @@ const EXEMPT: &[(&str, &str, &str)] = &[
         "prove",
         "runs on the loader's stack before the first thread exists, the other processors started and idle: nothing reaps, retires a stack or allocates while it runs, so the heap moves with the proof alone; it compares the heap's bytes only, not the free frames (TASKS item 63, step B3, and the coordinating session's ruling on its heap check)",
     ),
+    (
+        "framekernel/src/first_file/run/typing.rs",
+        "after_the_checks",
+        "takes the first of two counts, right behind a `sched::settle` whose answer goes with it; the second is `count`'s, once the program has ended (TASKS item 444)",
+    ),
+    (
+        "framekernel/src/first_file/run/typing.rs",
+        "count",
+        "takes the second of the two, behind a `sched::settle` of its own, and compares it with the first and with what the ready program held (TASKS item 444)",
+    ),
 ];
 
 /// Runs the gate on the checkout.

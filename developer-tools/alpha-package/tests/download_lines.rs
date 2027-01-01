@@ -178,6 +178,15 @@ fn files() -> Vec<Entry> {
             again: "Start again.".into(),
             report: "Report it.".into(),
             again_text: vec!["If it's you, start again.".into()],
+            program: alpha_package::launcher::Program {
+                begins: "program: ",
+                started: "started",
+                did_not_start: "did not start",
+                by_a_fault: "ended by a fault: ",
+                not_accounted_for: "not accounted for",
+                not_in_time: "not counted in time",
+            },
+            lost: &["lost"],
             stops: alpha_package::launcher::Stops {
                 refused: "kernel: refused",
                 baseline: ": baseline failed",
@@ -200,6 +209,7 @@ fn files() -> Vec<Entry> {
         test_disk: b"disk".into(),
         network: vec![file("initramfs.tar", b"tar")],
         licences: vec![file("LICENSE-MIT", b"mit")],
+        lock: String::new(),
     })
 }
 

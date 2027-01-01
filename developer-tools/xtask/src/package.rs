@@ -18,21 +18,24 @@ use std::path::{Path, PathBuf};
 
 use alpha_package::contents::{self, Label, Parts, RUN_FOLDER};
 use alpha_package::download::{self, Published};
-use alpha_package::launcher::{Stops, Texts};
+use alpha_package::launcher::{Program, Stops, Texts};
 use alpha_package::manifest::{self, Identity};
 use alpha_package::notices::{NOTICES, Notice};
 use alpha_package::zip::Entry;
+use framekernel::alpha_page::{self, Became, Memory};
 use framekernel::bootproof::{EXPECTED_EMPTY, EXPECTED_EMPTY_IN_THE_ALPHA, ExpectedEmpty};
+use framekernel::report;
 use intuence_version::Stage;
 
-use crate::reproducible::{SpecialBuild, not_for_testers_in};
+use crate::reproducible::{SpecialBuild, TYPING_TWIN, not_for_testers_in};
+use crate::ring3::Medium;
 use crate::settings::Settings;
 use crate::{
-    BOOT_VERDICT, EXCEPTION_NAMED, HALT_LINE, LATE_TIMER, LOADER_PREFIX, Loader, Result,
-    STOP_BASELINE, STOP_EXCEPTION, STOP_LOADER_BASELINE, STOP_LOADER_PANIC, STOP_PANIC,
-    STOP_REFUSED, STOP_REJECTED, STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, bench, disk,
-    documents, first_program, lay_out_boot_partition, read_file, repo_root, sign_kernel, system,
-    target_dir, test_keys, toolchain, write_atomically,
+    BOOT_VERDICT, EXCEPTION_NAMED, LATE_TIMER, LOADER_PREFIX, Loader, Result, STOP_BASELINE,
+    STOP_EXCEPTION, STOP_LOADER_BASELINE, STOP_LOADER_PANIC, STOP_PANIC, STOP_REFUSED,
+    STOP_REJECTED, STOP_UNUSABLE, TEST_KEY_TRUSTED, TIMER_WRONG, alpha, bench, disk, documents,
+    first_program, lay_out_boot_partition, read_file, repo_root, sign_kernel, system, target_dir,
+    test_keys, toolchain, write_atomically,
 };
 
 /// The name of the system in the package's file name and manifest.
@@ -57,26 +60,58 @@ const SEEN_IN: [(&str, &[u8]); 2] = [
     ("boot/EFI/BOOT/BOOTX64.EFI", alpha::LOADER_BANNER.as_bytes()),
 ];
 
+/// The program's file in the package, by its name from the package's folder.
+const PROGRAM_FILE: &str = "boot/EFI/INTUENCE/FIRST.PROGRAM";
+
+/// What the program of the package for our own typing tests holds, and no file of another package may (TASKS item 444).
+const TWIN_IN: (&str, &[u8]) = (PROGRAM_FILE, TYPING_TWIN.text);
+
+/// The two packages that can be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    /// The one that testers get. A development build's is this one too.
+    Testers,
+    /// The one around the typing program's twin, for our own typing tests. Nobody else gets it (TASKS item 444).
+    TypingTests,
+}
+
+impl Which {
+    /// The boot medium in it.
+    const fn medium(self) -> Medium {
+        match self {
+            Self::Testers => Medium::Package,
+            Self::TypingTests => Medium::Twin,
+        }
+    }
+}
+
 /// `cargo xtask package`: [`build`].
 pub(crate) fn run() -> Result {
     build().map(|_| ())
 }
 
+/// `cargo xtask package --typing-twin`: the package for our own typing tests.
+pub(crate) fn run_typing_tests() -> Result {
+    build_which(Which::TypingTests).map(|_| ())
+}
+
 /// What the package of a build that is `stage` says of its publication: that it is not for publication, but for an
-/// alpha's, which says nothing. This is decided here alone (TASKS item 403).
-fn label(stage: Stage) -> Label {
-    match stage {
-        Stage::Alpha(_) => Label::Unmarked,
-        Stage::NotAnAlpha | Stage::Release => Label::NotForPublication,
+/// alpha's, which says nothing. The one for our own typing tests says that, whatever the build is. This is decided here
+/// alone (TASKS item 403).
+fn label(which: Which, stage: Stage) -> Label {
+    match (which, stage) {
+        (Which::TypingTests, _) => Label::TypingTests,
+        (Which::Testers, Stage::Alpha(_)) => Label::Unmarked,
+        (Which::Testers, Stage::NotAnAlpha | Stage::Release) => Label::NotForPublication,
     }
 }
 
 /// What the first line of the package's list says, for a build that is `stage`, of the version `version`.
-fn release_of(stage: Stage, version: &str) -> String {
+fn release_of(which: Which, stage: Stage, version: &str) -> String {
     format!(
         "{PRODUCT} {version}, build {}, {}",
         intuence_version::BUILD,
-        label(stage).listed()
+        label(which, stage).listed()
     )
 }
 
@@ -92,14 +127,14 @@ struct Names {
 
 impl Names {
     /// The names of the package of `commit`, whose version is `version` and whose build is `stage`.
-    fn of(stage: Stage, version: &str, commit: &str) -> Result<Self> {
+    fn of(which: Which, stage: Stage, version: &str, commit: &str) -> Result<Self> {
         let word = stage.folder().ok_or_else(|| {
             format!(
                 "package: version {version} has no pre-release text, so it is a release, and the folder in a release's \
                  package has no name yet: the owner decides it first (TASKS item 393)"
             )
         })?;
-        let label = label(stage);
+        let label = label(which, stage);
         Ok(Self {
             zip: contents::name(PRODUCT, version, commit, label),
             folder: contents::folder(PRODUCT, &word.to_string(), commit, label),
@@ -166,13 +201,17 @@ impl Package {
 
 /// What the package's start files say of this build.
 pub(crate) fn texts() -> Texts {
-    texts_of(intuence_version::STAGE, intuence_version::VERSION)
+    texts_of(
+        Which::Testers,
+        intuence_version::STAGE,
+        intuence_version::VERSION,
+    )
 }
 
 /// What the package's start files say of a build that is `stage`, of the version `version`: which alpha it is, or that
 /// it is none, with the version behind it. Only an alpha's calls itself a development snapshot in a start's first row,
 /// as only an alpha's page does (TASKS item 403).
-fn texts_of(stage: Stage, version: &str) -> Texts {
+fn texts_of(which: Which, stage: Stage, version: &str) -> Texts {
     Texts {
         name: PRODUCT.into(),
         version: match stage.title() {
@@ -183,7 +222,7 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
             Stage::Alpha(_) => ", a development snapshot".into(),
             Stage::NotAnAlpha | Stage::Release => String::new(),
         },
-        label: label(stage),
+        label: label(which, stage),
         // The ones the first page has, so that the two cannot differ.
         limits: framekernel::alpha_page::limits()
             .map(String::from)
@@ -196,7 +235,8 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
         expected: framekernel::alpha_page::EXPECTED.into(),
         parts: framekernel::alpha_page::RECORDED_PARTS.into(),
         verdict: BOOT_VERDICT.into(),
-        last_line: HALT_LINE.into(),
+        // The package's kernel goes on after its checks, so its last line about them is not our other kernels'.
+        last_line: report::CHECKS_ENDED_LINE.into(),
         late: LATE_TIMER.into(),
         timer_wrong: TIMER_WRONG.into(),
         too_little: framekernel::bootproof::TOO_LITTLE_MEMORY.into(),
@@ -222,9 +262,25 @@ fn texts_of(stage: Stage, version: &str) -> Texts {
             .lines()
             .map(String::from)
             .collect(),
+        program: Program {
+            begins: alpha_page::TYPING_PROGRAM,
+            started: Became::STARTED,
+            did_not_start: Became::DID_NOT_START,
+            by_a_fault: Became::BY_A_FAULT,
+            not_accounted_for: Memory::NOT_ACCOUNTED_FOR,
+            not_in_time: Memory::NOT_IN_TIME,
+        },
+        lost: &LOST,
         stops: STOPS,
     }
 }
+
+/// The console's two notices that lines of the record were lost, without their LF: the start files look for a line that
+/// begins so (TASKS item 444).
+const LOST: [&str; 2] = [
+    report::LINES_LOST.trim_ascii_end(),
+    report::LOADER_UART_STOPPED.trim_ascii_end(),
+];
 
 /// The kernel's line after which it stops, as it cannot keep itself from user pages, up to the colon before what
 /// failed (TASKS item 374). It is here and not beside the other stop lines, since no boot scenario compares with it.
@@ -274,23 +330,30 @@ pub(crate) const STOPS: Stops = Stops {
 
 /// Builds the package of the commit that is checked out, and prints its SHA-256 last.
 pub(crate) fn build() -> Result<Package> {
+    build_which(Which::Testers)
+}
+
+/// [`build`], for either package. The two have everything alike but the program, the kernel that knows it, and the words
+/// that say which one it is.
+fn build_which(which: Which) -> Result<Package> {
+    let (stage, version) = (intuence_version::STAGE, intuence_version::VERSION);
     let root = repo_root();
     let commit = commit(&root)?;
     // Before anything is built, since a release has no names yet.
-    let names = Names::of(intuence_version::STAGE, intuence_version::VERSION, &commit)?;
-    lacks_nothing_for_a_time(intuence_version::STAGE, EXPECTED_EMPTY_IN_THE_ALPHA)?;
+    let names = Names::of(which, stage, version, &commit)?;
+    lacks_nothing_for_a_time(stage, EXPECTED_EMPTY_IN_THE_ALPHA)?;
     let toolchain = toolchain::toolchain()?;
     for notice in NOTICES {
         check_notice(notice, &toolchain.sysroot)?;
     }
     let parts = Parts {
         identity: Identity {
-            release: release_of(intuence_version::STAGE, intuence_version::VERSION),
+            release: release_of(which, stage, version),
             commit: commit.clone(),
             compiler: format!("rustc {}, commit {}", toolchain.krn.rustc, toolchain.commit),
         },
-        texts: texts(),
-        boot: boot_partition()?,
+        texts: texts_of(which, stage, version),
+        boot: boot_partition(which.medium())?,
         test_disk: disk::image_with(disk::Variant::Marked),
         // The one file the kernel asks for, and not the folder: nothing uncommitted comes along.
         network: NETWORK_FILES
@@ -301,18 +364,28 @@ pub(crate) fn build() -> Result<Package> {
             .iter()
             .map(|name| file(name, &root.join(name)))
             .collect::<Result<_>>()?,
+        // By which the package's program is asked what notices it owes (TASKS item 444). It isn't a file of the package.
+        lock: String::from_utf8(read_file(&root.join("Cargo.lock"))?)
+            .map_err(|e| format!("Cargo.lock: {e}"))?,
     };
     let (package, zip) = packed(&parts, names)?;
-    check_no_special_build(&package.files, &zip)?;
+    check_no_special_build(which, &package.files, &zip)?;
     write_atomically(&package.path, &zip)?;
     // For the page that publishes it, which is the owner's word alone: it has no address yet.
     let published = package.published(download::NO_ADDRESS.into())?;
-    let lines = package.path.with_extension("lines.txt");
-    write_atomically(&lines, published.text().as_bytes())?;
-    println!(
-        "xtask: package: the lines for its page: {}",
-        lines.display()
-    );
+    match which {
+        Which::Testers => {
+            let lines = package.path.with_extension("lines.txt");
+            write_atomically(&lines, published.text().as_bytes())?;
+            println!(
+                "xtask: package: the lines for its page: {}",
+                lines.display()
+            );
+        }
+        Which::TypingTests => println!(
+            "xtask: package: for our own typing tests alone, so it has no lines for a page: nobody else gets it"
+        ),
+    }
     println!(
         "xtask: package: {}'s SHA-256 {}",
         manifest::NAME,
@@ -328,9 +401,9 @@ pub(crate) fn build() -> Result<Package> {
 }
 
 /// Fails for a build that is `stage`, where that is an alpha or a release, unless `list` names exactly what every build
-/// expects to have nothing to test (ADR-0013 Amendment 6, N4's dated note; TASKS item 430). `list` is the alpha's
-/// kernel's own. A name that stands there for a time says of the package that it lacks something, and no tester is given
-/// such a package. A development build's is made, so that `package-test` can start it.
+/// expects to have nothing to test (ADR-0013 Amendment 6, N4's dated notes; TASKS items 430 and 444). `list` is the
+/// alpha's kernel's own. One name more says of the package that it lacks something, and no tester is given such a
+/// package. A development build's is made, so that `package-test` can start it.
 fn lacks_nothing_for_a_time(stage: Stage, list: &[ExpectedEmpty]) -> Result {
     match stage {
         Stage::NotAnAlpha => return Ok(()),
@@ -339,13 +412,10 @@ fn lacks_nothing_for_a_time(stage: Stage, list: &[ExpectedEmpty]) -> Result {
     if list == EXPECTED_EMPTY {
         return Ok(());
     }
-    let more: Vec<String> = list
+    let more: Vec<&str> = list
         .iter()
         .filter(|row| !EXPECTED_EMPTY.contains(row))
-        .map(|row| match row.until {
-            Some(item) => format!("{} (until TASKS item {item})", row.proof.name()),
-            None => row.proof.name().into(),
-        })
+        .map(|row| row.proof.name())
         .collect();
     Err(format!(
         "no package for testers is built while the alpha's kernel expects other checks to have nothing to test than every build does (TASKS item 430): {}",
@@ -403,29 +473,52 @@ fn check_notice(notice: &Notice, sysroot: &Path) -> Result {
 }
 
 /// The boot partition's files: the loader that starts signed kernels alone, the kernel that shows its
-/// pages to a person (`alpha`), and the program that this kernel starts once from its file, the one that
-/// every boot test's medium has (`first_program`; TASKS item 275).
-fn boot_partition() -> Result<Vec<Entry>> {
+/// pages to a person (`alpha`), and the program that this kernel starts behind its checks, the one of `medium`
+/// (`first_program`; TASKS item 444). Each package has a folder and a kernel's file of its own, so that neither is ever
+/// made from what the other one left.
+fn boot_partition(medium: Medium) -> Result<Vec<Entry>> {
     // The check that the loader trusts the test key, as every boot test makes it.
     test_keys()?;
     let key = vnbf_pack::HostKey::from_test_seed_with_fixed_bytes(TEST_KEY_TRUSTED);
-    let kernel = sign_kernel(&alpha::build_unsigned()?, &key, "KERNEL.package.VNBF")?;
-    let esp = target_dir().join("package").join("boot");
+    let (file, folder) = match medium {
+        Medium::Twin => ("KERNEL.typing-twin.VNBF", "boot-typing-twin"),
+        Medium::Ours | Medium::Package => ("KERNEL.package.VNBF", "boot"),
+    };
+    let kernel = sign_kernel(&alpha::build_unsigned_for(medium)?, &key, file)?;
+    let esp = target_dir().join("package").join(folder);
     // The machine's shape does not matter here: only the boot tests' planted tables do.
     lay_out_boot_partition(&esp, &kernel, Loader::Verifying, &Settings::default())?;
-    first_program::put(&esp.join("EFI").join("INTUENCE"))?;
+    first_program::put(medium, &esp.join("EFI").join("INTUENCE"))?;
     files_below(&esp)
 }
 
 /// Fails unless a package of `files`, whose ZIP file is `zip`, is free of the code of every build that no tester may get
-/// (TASKS item 479): the ones for tests, the loader for a real computer, and the loader in developer mode, which starts
-/// unsigned kernels. The kernel is the one exception, since it has to be the alpha's.
+/// (TASKS item 479): the ones for tests, the loader for a real computer, the loader in developer mode, which starts unsigned
+/// kernels, and the typing program's twin (TASKS item 444). The kernel is the one exception, since it has to be the alpha's.
 ///
 /// The kernel and the loader each hold a text of their own ([`SEEN_IN`]). So a search that finds nothing in one of them
 /// means that nothing is there, and not that no text can be seen in such a file.
 ///
+/// For the package of our own typing tests it is the other way round with the twin: its program has to be the twin
+/// ([`TWIN_IN`]), or every test of a key would run on the program that shows none. In its other files the twin is refused
+/// as in every package's.
+///
 /// The reproducible gate asks the same of the images of a normal build. It never sees a package.
-fn check_no_special_build(files: &[Entry], zip: &[u8]) -> Result {
+fn check_no_special_build(which: Which, files: &[Entry], zip: &[u8]) -> Result {
+    let twin: &[(&str, &[u8])] = match which {
+        Which::Testers => &[],
+        Which::TypingTests => &[TWIN_IN],
+    };
+    let kernel = [(KERNEL_FILE, alpha::MARKER)];
+    // The texts that are right in a file, or somewhere in the package.
+    let own = |name: Option<&str>| -> Vec<&[u8]> {
+        kernel
+            .iter()
+            .chain(twin)
+            .filter(|(file, _)| name.is_none_or(|name| name == *file))
+            .map(|&(_, text)| text)
+            .collect()
+    };
     let refuse = |what: &str, build: &SpecialBuild| {
         Err(format!(
             "package: {what} {build} would reach a tester (TASKS item {}, F2)",
@@ -442,17 +535,16 @@ fn check_no_special_build(files: &[Entry], zip: &[u8]) -> Result {
         ))
     };
     for file in files {
-        let own = (file.name == KERNEL_FILE).then_some(alpha::MARKER);
-        if let Some(build) = not_for_testers_in(&file.bytes, own) {
+        if let Some(build) = not_for_testers_in(&file.bytes, &own(Some(&file.name))) {
             return refuse(&file.name, build);
         }
     }
     // It holds each file as it is, not compressed (`alpha_package::zip`). So the bytes that a tester gets are asked
     // themselves, whatever was done between the list of the files and them.
-    if let Some(build) = not_for_testers_in(zip, Some(alpha::MARKER)) {
+    if let Some(build) = not_for_testers_in(zip, &own(None)) {
         return refuse("its ZIP file", build);
     }
-    for (name, text) in SEEN_IN {
+    for &(name, text) in SEEN_IN.iter().chain(twin) {
         let named: Vec<&Entry> = files.iter().filter(|file| file.name == name).collect();
         let [file] = named[..] else {
             return Err(format!(
@@ -508,7 +600,7 @@ pub(crate) fn files_below(folder: &Path) -> Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reproducible::{DEVELOPER_LOADER, SPECIAL_BUILDS};
+    use crate::reproducible::{NOT_FOR_TESTERS, SPECIAL_BUILDS};
 
     /// The kernel's image may hold these crates beside first-party ones (`image`), so these are
     /// the ones whose notices the package must have.
@@ -598,12 +690,12 @@ mod tests {
 
     /// Every build that no tester may get.
     fn refused() -> impl Iterator<Item = &'static SpecialBuild> {
-        SPECIAL_BUILDS.iter().chain([&DEVELOPER_LOADER])
+        SPECIAL_BUILDS.iter().chain(NOT_FOR_TESTERS)
     }
 
     /// What is said of a package of `files`, whose ZIP file holds exactly these.
     fn checked(files: &[Entry]) -> Result {
-        check_no_special_build(files, &zip_of(files))
+        check_no_special_build(Which::Testers, files, &zip_of(files))
     }
 
     /// The text of each build that no tester may get is refused in every file of the package, by the file's name. The
@@ -641,9 +733,10 @@ mod tests {
     fn a_text_is_seen_in_the_kernel_and_in_the_loader() {
         let right = files_with("", b"");
         let zip = zip_of(&right);
-        assert_eq!(check_no_special_build(&right, &zip), Ok(()));
+        assert_eq!(check_no_special_build(Which::Testers, &right, &zip), Ok(()));
         for (name, text) in SEEN_IN {
-            let said = check_no_special_build(&files_but(name, "", b""), &zip).unwrap_err();
+            let said = check_no_special_build(Which::Testers, &files_but(name, "", b""), &zip)
+                .unwrap_err();
             let words = format!(
                 "package: {name} doesn't hold the text \"{}\"",
                 String::from_utf8_lossy(text)
@@ -653,7 +746,10 @@ mod tests {
                 right.iter().cloned().partition(|file| file.name == name);
             for (files, count) in [(others, 0), ([right.clone(), it].concat(), 2)] {
                 let words = format!("package: {count} of its files are {name}, not one");
-                assert_eq!(check_no_special_build(&files, &zip), Err(words));
+                assert_eq!(
+                    check_no_special_build(Which::Testers, &files, &zip),
+                    Err(words)
+                );
             }
         }
     }
@@ -669,11 +765,14 @@ mod tests {
                 "package: its ZIP file {build} would reach a tester (TASKS item {}, F2)",
                 build.item
             );
-            assert_eq!(check_no_special_build(&right, &other), Err(words));
+            assert_eq!(
+                check_no_special_build(Which::Testers, &right, &other),
+                Err(words)
+            );
         }
         for (name, text) in SEEN_IN {
             let other = zip_of(&files_but(name, "", b""));
-            let said = check_no_special_build(&right, &other).unwrap_err();
+            let said = check_no_special_build(Which::Testers, &right, &other).unwrap_err();
             let words = format!(
                 "package: its ZIP file doesn't hold the text \"{}\"",
                 String::from_utf8_lossy(text)
@@ -1097,11 +1196,13 @@ mod tests {
 
     /// The rows that ask a tester to take their own details out before a report is posted, in the HCI Architect's
     /// words (`t391-report-privacy-words.md`, bab8fb1f..., placed in the second pull request by its plan's section 4;
-    /// the last two rows are of TASKS item 390, `t390-start-here-paths-sentence.md`, 9f514087...).
-    const REPORT_ROWS: [&str; 5] = [
-        "  A report there is public. Before you add a file, or anything you copied",
-        "  from the terminal, please look in it for your user name and anything else",
-        "  about you, and take them out. Your user name can be part of a folder's name.",
+    /// the last two rows are of TASKS item 390, `t390-start-here-paths-sentence.md`, 9f514087...; the two on a picture are
+    /// the Chief Security Architect session's, of TASKS item 444).
+    const REPORT_ROWS: [&str; 6] = [
+        "  A report there is public. Before you add a file or a picture, or anything you",
+        "  copied from the start file's window, please look in it for your user name and",
+        "  anything else about you, and take them out. A picture of the window shows what",
+        "  you typed. Your user name can be part of a folder's name.",
         "  In qemu-said.txt, look for paths such as C:\\Users\\yourname\\Downloads\\file,",
         "  and write X in place of the folders.",
     ];
@@ -1325,7 +1426,8 @@ mod tests {
         let title = lines.next().expect("a title");
         assert_eq!(title, format!("{PRODUCT}, {}", texts().version));
         let snapshot = lines.next().expect("a second line");
-        assert_eq!(snapshot, label(intuence_version::STAGE).heading());
+        let ours = label(Which::Testers, intuence_version::STAGE);
+        assert_eq!(snapshot, ours.heading());
         let width = title.chars().count().max(snapshot.chars().count());
         assert_eq!(lines.next(), Some("=".repeat(width).as_str()));
         // The control: 80 characters pass and 81 do not, and a character of two bytes counts once.
@@ -1618,7 +1720,8 @@ mod tests {
             ),
         ] {
             let (_, pre) = version.split_once('-').expect("a pre-release text");
-            let files = alpha_package::launcher::write(&texts_of(Stage::of(pre), version));
+            let texts = texts_of(Which::Testers, Stage::of(pre), version);
+            let files = alpha_package::launcher::write(&texts);
             let text = |name: &str| {
                 let file = files.iter().find(|file| file.name == name).expect(name);
                 String::from_utf8(file.bytes.clone()).expect("UTF-8")
@@ -1709,7 +1812,8 @@ mod tests {
     /// The package's two names as [`build`] makes them for a build that is `stage`, of the version `version`. For a
     /// release it fails in [`Names::of`]'s words.
     fn names_of(stage: Stage, version: &str) -> Names {
-        Names::of(stage, version, COMMIT).unwrap_or_else(|refused| panic!("{refused}"))
+        Names::of(Which::Testers, stage, version, COMMIT)
+            .unwrap_or_else(|refused| panic!("{refused}"))
     }
 
     /// The package's folder as [`build`] names it for a build that is `stage`: the real product name, the stage's word,
@@ -1777,6 +1881,9 @@ mod tests {
                 .map(|name| empty((*name).into()))
                 .collect(),
             licences: LICENCES.iter().map(|name| empty((*name).into())).collect(),
+            // A program that links nothing, as the empty file above is one: it owes no notice. What a real one owes is
+            // for `alpha-package`'s tests.
+            lock: "[[package]]\nname = \"typing-program\"\nversion = \"0.0.0\"\n".into(),
         }
     }
 
@@ -1867,8 +1974,8 @@ mod tests {
             let (_, pre) = version.split_once('-').expect("a pre-release text");
             let stage = Stage::of(pre);
             let mut parts = parts();
-            parts.identity.release = release_of(stage, version);
-            parts.texts = texts_of(stage, version);
+            parts.identity.release = release_of(Which::Testers, stage, version);
+            parts.texts = texts_of(Which::Testers, stage, version);
             let (package, zip) = packed(&parts, names_of(stage, version))
                 .unwrap_or_else(|refused| panic!("{refused}"));
             let text = |name: &str| {
@@ -1916,24 +2023,103 @@ mod tests {
     /// has decided what its folder is called. The refusal says both. A version with one is not refused.
     #[test]
     fn a_release_has_no_package_yet() {
-        let refused = Names::of(Stage::of(""), "0.1.0", COMMIT).expect_err("a release");
-        for words in ["0.1.0 has no pre-release text", "has no name yet"] {
-            assert!(refused.contains(words), "{refused}");
+        for which in [Which::Testers, Which::TypingTests] {
+            let refused = Names::of(which, Stage::of(""), "0.1.0", COMMIT).expect_err("a release");
+            for words in ["0.1.0 has no pre-release text", "has no name yet"] {
+                assert!(refused.contains(words), "{refused}");
+            }
+            for (pre, version) in [("dev", "0.1.0-dev"), ("alpha.1", "0.1.0-alpha.1")] {
+                assert!(
+                    Names::of(which, Stage::of(pre), version, COMMIT).is_ok(),
+                    "{version}"
+                );
+            }
         }
-        for (pre, version) in [("dev", "0.1.0-dev"), ("alpha.1", "0.1.0-alpha.1")] {
-            assert!(
-                Names::of(Stage::of(pre), version, COMMIT).is_ok(),
-                "{version}"
-            );
+    }
+
+    /// The package for our own typing tests says so in its two names, on the first page and in its list, whatever the
+    /// build is, and an alpha's too. The one for testers of the same build has none of these words (TASKS item 444).
+    #[test]
+    fn the_package_for_typing_tests_says_so_in_every_place() {
+        let label = Label::TypingTests;
+        for (pre, version) in [("dev", "0.1.0-dev"), ("alpha.2", "0.1.0-alpha.2")] {
+            let stage = Stage::of(pre);
+            let said = |which: Which| {
+                let names = Names::of(which, stage, version, COMMIT).expect("two names");
+                let release = release_of(which, stage, version);
+                let files = alpha_package::launcher::write(&texts_of(which, stage, version));
+                let first = files.iter().find(|file| file.name == "START-HERE.txt");
+                let first = String::from_utf8(first.expect("a first page").bytes.clone());
+                let first = first.expect("UTF-8");
+                [
+                    names.zip.ends_with("-typing-tests"),
+                    names.folder.ends_with("-typing-tests"),
+                    release.ends_with(label.listed()),
+                    first.lines().nth(1) == Some(label.heading()),
+                ]
+            };
+            assert_eq!(said(Which::TypingTests), [true; 4], "{version}");
+            assert_eq!(said(Which::Testers), [false; 4], "{version}");
+        }
+    }
+
+    /// The program in the package for our own typing tests has to be the twin, and no other file there may hold it. The
+    /// package for testers may hold it nowhere: [`no_file_of_the_package_has_a_special_build_s_code`].
+    #[test]
+    fn the_package_for_typing_tests_has_the_twin_as_its_program() {
+        assert_eq!(
+            PROGRAM_FILE,
+            format!("{}/{}", contents::BOOT_FOLDER, contents::PROGRAM)
+        );
+        let with = |name: &str, also: &[u8]| {
+            let mut files = files_with(PROGRAM_FILE, TYPING_TWIN.text);
+            for file in files.iter_mut().filter(|file| file.name == name) {
+                file.bytes.extend(also);
+            }
+            files
+        };
+        let checked =
+            |files: &[Entry], zip: &[u8]| check_no_special_build(Which::TypingTests, files, zip);
+        let right = with("", b"");
+        let zip = zip_of(&right);
+        assert_eq!(checked(&right, &zip), Ok(()));
+        // The program that shows no key is in its place: in the list's file, and in the ZIP file alone.
+        let ordinary = files_with("", b"");
+        let lacks = |what: &str| {
+            format!(
+                "package: {what} doesn't hold the text \"{}\"",
+                String::from_utf8_lossy(TYPING_TWIN.text)
+            )
+        };
+        for (files, zip, what) in [
+            (&ordinary, &zip, PROGRAM_FILE),
+            (&right, &zip_of(&ordinary), "its ZIP file"),
+        ] {
+            let said = checked(files, zip).unwrap_err();
+            assert!(said.starts_with(&lacks(what)), "{said}");
+        }
+        // Every other build's text is refused here as well, and the twin's in every file but the program.
+        for file in &right {
+            for build in refused() {
+                let own = [(KERNEL_FILE, alpha::MARKER), TWIN_IN];
+                let files = with(&file.name, build.text);
+                let said = checked(&files, &zip_of(&files));
+                if own.contains(&(file.name.as_str(), build.text)) {
+                    assert_eq!(said, Ok(()));
+                } else {
+                    let words = format!("package: {} {build} would reach a tester", file.name);
+                    assert!(said.unwrap_err().starts_with(&words), "{words}");
+                }
+            }
         }
     }
 
     /// TASKS item 430: no package is built for testers, an alpha's or a release's, whose kernel's list names more than
-    /// IBPB, or less. The refusal names each check that is there for a time, and its item. A development build's package
+    /// IBPB, or less. The refusal names each check that is there and not on every build's. A development build's package
     /// is built with any list.
     #[test]
     fn no_package_for_testers_lacks_something_for_a_time() {
-        use framekernel::bootproof::{NOT_YET, Proof, Why};
+        use framekernel::bootproof::{Proof, Why};
 
         assert_eq!(
             EXPECTED_EMPTY
@@ -1942,22 +2128,22 @@ mod tests {
                 .collect::<Vec<_>>(),
             [Proof::Ibpb]
         );
-        let for_a_time = ExpectedEmpty {
-            proof: Proof::Keyboard,
+        let missing = |proof| ExpectedEmpty {
+            proof,
             why: Why::Missing,
-            words: NOT_YET,
-            until: Some(444),
+            words: "not in this package",
         };
-        let more = [EXPECTED_EMPTY, &[for_a_time]].concat();
+        let two = [missing(Proof::I8042), missing(Proof::Keyboard)];
+        let more = [EXPECTED_EMPTY, &two].concat();
         for stage in [Stage::Alpha(2), Stage::Release] {
             assert_eq!(lacks_nothing_for_a_time(stage, EXPECTED_EMPTY), Ok(()));
             let refused = lacks_nothing_for_a_time(stage, &more).unwrap_err();
             assert!(
-                refused.ends_with(": keyboard (until TASKS item 444)"),
+                refused.ends_with("(TASKS item 430): i8042, keyboard"),
                 "{refused}"
             );
             // One name for another, and none at all.
-            for list in [&more[1..], &[]] {
+            for list in [&more[1..2], &[]] {
                 assert!(lacks_nothing_for_a_time(stage, list).is_err());
             }
         }

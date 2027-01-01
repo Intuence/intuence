@@ -11,7 +11,7 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 ## 1. Typed input
 
-**Built today:** a program receives typed keys. The kernel decodes the PC keyboard's PS/2 codes and hands each key to the one program that holds the keyboard's right, through the interface that [ADR-0022](adr/ADR-0022-typed-input.md) decided (TASKS item 289, landed on 10 December 2026). A US layout, a library above the kernel, turns keys into characters. No program shows them yet.
+**Built today:** a program receives typed keys. The kernel decodes the PC keyboard's PS/2 codes and hands each key to the one program that holds the keyboard's right, through the interface that [ADR-0022](adr/ADR-0022-typed-input.md) decided (TASKS item 289, landed on 10 December 2026). A US layout, a library above the kernel, turns keys into characters. One program shows them, Alpha 2's typing program (TASKS item 444).
 
 **To decide first:**
 
@@ -26,7 +26,7 @@ The developer alpha ([the plan](ALPHA_PLAN.md)) starts in QEMU, checks itself an
 
 ## 2. Text and simple controls
 
-**Built today:** the kernel draws its own pages with one font, 8 by 16 pixels, of the printable ASCII characters, drawn by hand for this project. Programs have a software renderer, a library that fills and blends rectangles, and one program uses it to draw a frame on a screen the kernel lends it. The first parts of the text engine, a reader for font files, and a first label and text field are libraries that no program uses yet (TASKS items 441, 442 and 445). No program can show text yet. The program that shows text will be a signed one, loaded from a file (item 593); TASKS items 246 to 248, which are not on this page, build that for Alpha 2.
+**Built today:** the kernel draws its own pages with one font, 8 by 16 pixels, of the printable ASCII characters, drawn by hand for this project. Programs have a software renderer, a library that fills and blends rectangles, and one program uses it to draw a frame on a screen the kernel lends it. The first parts of the text engine, a reader for font files, and a first label and text field are libraries (TASKS items 441, 442 and 445). One program shows text with them, Alpha 2's typing program, in English alone (TASKS item 444). It is loaded from a file of its own, signed with a test key (item 593), which TASKS items 246 to 248, not on this page, made possible.
 
 **Decided first, in one ADR: [ADR-0024](adr/ADR-0024-text-and-first-controls.md), accepted on 2026-12-22 and 2026-12-23.** What it had to answer:
 

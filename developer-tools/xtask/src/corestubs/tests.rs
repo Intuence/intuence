@@ -770,21 +770,29 @@ fn every_excepted_proof_program_is_one_the_kernel_carries() {
     );
 }
 
-/// The gate reads the program on the boot medium too, once and beside every carried one. It isn't excepted.
+/// The gate reads the program on the boot medium too, once and beside every carried one. It isn't excepted. That holds for
+/// each of the two builds that it reads, whose media have a program each: the one of our own boots, and the one that a
+/// person types into (TASKS item 444).
 #[test]
 fn the_mediums_program_is_read_with_those_that_the_kernel_carries() {
-    let read = programs_read();
-    let medium = ring3::medium_image(None);
-    assert_eq!(read.iter().filter(|program| **program == medium).count(), 1);
-    let carried = ring3::program_images(None);
-    assert!(!carried.contains(&medium));
-    assert_eq!(read.len(), carried.len() + 1);
-    assert!(carried.iter().all(|program| read.contains(program)));
-    assert!(
-        PROOF_PROGRAMS
-            .iter()
-            .all(|(package, ..)| *package != medium.0)
-    );
+    let mut media = Vec::new();
+    for target in builds_read() {
+        let target = target.as_deref();
+        let read = programs_read(target);
+        let medium = ring3::medium_image(target);
+        assert_eq!(read.iter().filter(|program| **program == medium).count(), 1);
+        let carried = ring3::program_images(target);
+        assert!(!carried.contains(&medium));
+        assert_eq!(read.len(), carried.len() + 1);
+        assert!(carried.iter().all(|program| read.contains(program)));
+        assert!(
+            PROOF_PROGRAMS
+                .iter()
+                .all(|(package, ..)| *package != medium.0)
+        );
+        media.push(medium.0);
+    }
+    assert_eq!(media, ring3::MEDIUM_PACKAGES);
 }
 
 // ------------------------------------------------------------------ a really linked image

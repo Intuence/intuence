@@ -11,7 +11,8 @@
 //!    on: a program never guesses at a format it does not know (ADR-0021 G3);
 //! 4. draws the frame into a memory object of its own. Blending reads what it draws on, and the display's
 //!    memory is not cached (write-combining: ADR-0021 Amendment 1), so reading it is slow. Nobody sees a frame that is half drawn, either;
-//! 5. maps the display, and copies the frame to it line by line, in the display's order of the colours;
+//! 5. maps the display, and copies the frame to it line by line, in the display's order of the colours, as
+//!    the programs do that a person sees (`intuence-lent-screen`);
 //! 6. says on BOOTSTRAP how long each took, and waits until its launcher answers;
 //! 7. ends with [`DRAWN`]. It unmaps nothing: the kernel takes the display back from a process that ends.
 //!
@@ -23,15 +24,20 @@
 
 #[allow(unsafe_code)]
 mod mapped;
+// The typing program's own file: how it reads what the kernel says of the screen. Its tests are in
+// `desktop/typing/tests/program.rs`.
+#[path = "../../../../desktop/typing-program/src/shape.rs"]
+mod shape;
 
 use intuence_abi::start::role;
 use intuence_kernel_client::system_kernel::kernel::client;
-use intuence_kernel_client::system_kernel::types::{DisplayInfo, PixelFormat, Signals};
-use intuence_kernel_client::vidl_rt::{Handle, Reported};
-use intuence_rendering::{Surface, first_frame};
+use intuence_kernel_client::system_kernel::types::Signals;
+use intuence_kernel_client::vidl_rt::Handle;
+use intuence_lent_screen::{CallFailed, Form};
+use intuence_rendering::{Rect, Surface, first_frame};
 use intuence_rt::Start;
 
-use crate::mapped::{Screen, canvas};
+use crate::mapped::{canvas, screen};
 
 intuence_rt::main!(main);
 
@@ -57,9 +63,6 @@ pub(crate) enum Step {
     Say = 6,
     Wait = 7,
 }
-
-/// Bytes of a pixel.
-const PIXEL: u32 = 4;
 
 fn main(start: &Start) -> u64 {
     for entry in start.record.entries() {
@@ -90,64 +93,27 @@ fn report(value: u64) {
     let _ = client::debug_report(value);
 }
 
-/// A screen this program can draw on.
-struct Known {
-    /// Pixels in a line.
-    width: i32,
-    /// Lines.
-    height: i32,
-    /// 32-bit words from the start of one line to the start of the next.
-    line: usize,
-    /// Whether red lies where the frame's own pixels have blue.
-    swapped: bool,
-    /// Bytes to map.
-    length: u64,
-}
-
-/// What `info` says, if it is a screen this program knows how to draw on.
-fn known(info: &DisplayInfo) -> Option<Known> {
-    let (width, height) = (info.width?, info.height?);
-    let (stride, length) = (info.stride?, info.length?);
-    let swapped = match info.format? {
-        Reported::Known(PixelFormat::Bgrx) => false,
-        Reported::Known(PixelFormat::Rgbx) => true,
-        _ => return None,
-    };
-    let whole_words = stride.is_multiple_of(PIXEL) && stride / PIXEL >= width;
-    let all_there = u64::from(stride) * u64::from(height) <= length;
-    (whole_words && all_there).then_some(Known {
-        width: i32::try_from(width).ok()?,
-        height: i32::try_from(height).ok()?,
-        line: usize::try_from(stride / PIXEL).ok()?,
-        swapped,
-        length,
-    })
-}
-
 /// Draws the frame, says so to `launcher` and waits for its answer. The exit code of whatever went wrong.
 fn draw(display: Handle, own: Handle, launcher: Handle) -> Result<(), u64> {
     let failed = |step: Step| FAILED | step as u64;
     let clock = || client::clock_read().map_err(|_| failed(Step::Clock));
     let info = client::display_info(display).map_err(|_| failed(Step::Info))?;
-    let screen = known(&info).ok_or(UNKNOWN_SCREEN)?;
-    let width = usize::try_from(screen.width).map_err(|_| UNKNOWN_SCREEN)?;
-    let lines = usize::try_from(screen.height).map_err(|_| UNKNOWN_SCREEN)?;
+    let form = Form::of(&shape::reported(&info)).ok_or(UNKNOWN_SCREEN)?;
+    let (width, height) = (form.width(), form.height());
+    let side = |pixels| usize::try_from(pixels).map_err(|_| UNKNOWN_SCREEN);
+    let pixels = side(width)? * side(height)?;
 
     // The frame, in memory of this program's own.
-    let frame = canvas(own, width * lines).map_err(failed)?;
+    let frame = canvas(own, pixels).map_err(failed)?;
     let began = clock()?;
-    let mut surface =
-        Surface::new(frame, screen.width, screen.height, screen.width).ok_or(UNKNOWN_SCREEN)?;
+    let mut surface = Surface::new(frame, width, height, width).ok_or(UNKNOWN_SCREEN)?;
     first_frame(&mut surface);
     let drawn = clock()?.saturating_sub(began);
 
     // The screen.
-    let mut shown = Screen::map(own, display, screen.length).map_err(failed)?;
+    let mut shown = screen(own, display, &form).map_err(|CallFailed| failed(Step::MapDisplay))?;
     let began = clock()?;
-    for (line, y) in frame.chunks_exact(width).zip(0..lines) {
-        shown.write(y * screen.line, line, screen.swapped);
-    }
-    shown.fence();
+    shown.show(&form, frame, Rect::new(0, 0, width, height));
     let copied = clock()?.saturating_sub(began);
 
     let said = u128::from(drawn) | u128::from(copied) << 64;

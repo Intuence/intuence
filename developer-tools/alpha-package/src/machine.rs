@@ -8,12 +8,24 @@
 //!   only, and its virtio disks can.
 //! - **Nothing it was not told of:** no default devices, and none of the person's own QEMU
 //!   configuration.
-//! - **No keyboard, and a tablet that the system never reads.** A tablet says where on the screen it
-//!   is, so QEMU need not take the mouse pointer to know how far it moved (QEMU's manual, "USB
-//!   emulation", on `usb-tablet`). Without any pointing device a click in the window takes the
-//!   pointer, as the owner met on 2026-12-04. This one is a single PCI function; a USB tablet would
-//!   bring a USB controller too. QEMU uses it without any driver of the system's: it was QEMU's
-//!   current mouse, and an absolute one, from the firmware to the last page.
+//! - **A tablet that the system never reads.** A tablet says where on the screen it is, so QEMU need
+//!   not take the mouse pointer to know how far it moved (QEMU's manual, "USB emulation", on
+//!   `usb-tablet`). Without any pointing device a click in the window takes the pointer, as the owner
+//!   met on 2026-12-04.
+//! - **Behind it a keyboard's controller.** The system checks it, and then hands a person's keys to
+//!   the one program that starts behind the checks (TASKS item 444).
+//! - **That controller brings a mouse,** and QEMU has one current pointing device, which must never be
+//!   that one. So the tablet is a USB one, on a controller of its own, and it stands first. The
+//!   machine's own keyboard controller, which would come before every device, is off. Seen with QEMU
+//!   11.2.0 and its firmware on 2026-12-31: the USB tablet was the current one at every look, from
+//!   the first to the last. A virtio tablet in its place, which is what this machine had before, lost
+//!   to the mouse as the loader left the firmware. QEMU's manual promises neither, so `package-test`
+//!   asks QEMU for its current device in a real start.
+//! - **A USB tablet brings a USB controller too.** That once spoke against it. It is one PCI function,
+//!   as the virtio tablet was, so the bus has no more of them than before. The firmware may drive it.
+//!   The system stops it at its first step on the bus, gives it no memory, and has no driver for it.
+//!   On that controller QEMU could also hand a device of the person's own computer to the machine
+//!   (`usb-host`), so a test holds the whole list of what hangs there.
 //! - **No way out.** The network card is on QEMU's own network, which answers it and passes
 //!   nothing on, and no port of the host's is open.
 
@@ -85,7 +97,11 @@ pub fn rest(title: &str) -> Vec<Argument> {
     let boot = "virtio-blk-pci,drive=boot,disable-legacy=on,bootindex=0";
     option("-device", boot.into());
     option("-vga", "std".into());
-    option("-device", "virtio-tablet-pci,disable-legacy=on".into());
+    // In this order, and of this kind: QEMU's current pointing device has to be the tablet, and never the mouse that comes
+    // with the keyboard's controller.
+    option("-device", "qemu-xhci,id=usb".into());
+    option("-device", "usb-tablet,bus=usb.0".into());
+    option("-device", "i8042".into());
     arguments
 }
 
@@ -191,6 +207,43 @@ mod tests {
             let mut arguments = arguments("The System", Processor::Software);
             arguments.push(argument);
             assert!(!unsafe_for_the_host(&arguments).is_empty(), "{what}");
+        }
+    }
+
+    /// QEMU's current pointing device has to be the tablet, on either processor (TASKS item 444). So it is a USB one, on a
+    /// controller that stands before it, and it stands before the keyboard's controller, which brings a mouse. There is
+    /// one of each, no other device that points, and the machine makes no keyboard controller of its own.
+    #[test]
+    fn a_usb_tablet_stands_before_the_keyboard_s_controller() {
+        for which in [Processor::Software, Processor::Kvm] {
+            let arguments = arguments("The System", which);
+            let after = |option: &str| -> Vec<&str> {
+                let pairs = arguments.iter().zip(arguments.iter().skip(1));
+                pairs
+                    .filter(|(name, _)| **name == Argument::from(option))
+                    .filter_map(|(_, value)| match value {
+                        Argument::Text(value) => Some(value.as_str()),
+                        Argument::Path { .. } => None,
+                    })
+                    .collect()
+            };
+            let machine = after("-machine");
+            assert_eq!(machine.len(), 1, "{which:?}");
+            let own = machine[0]
+                .split(',')
+                .filter(|part| part.starts_with("i8042="));
+            assert_eq!(own.collect::<Vec<_>>(), ["i8042=off"], "{which:?}");
+            // Whatever points, in any of QEMU's names for such devices, and what a USB device hangs on.
+            let kinds = ["mouse", "tablet", "touch", "i8042", "usb", "hci"];
+            let of_these: Vec<&str> = after("-device")
+                .into_iter()
+                .filter(|device| kinds.iter().any(|kind| device.contains(kind)))
+                .collect();
+            assert_eq!(
+                of_these,
+                ["qemu-xhci,id=usb", "usb-tablet,bus=usb.0", "i8042"],
+                "{which:?}"
+            );
         }
     }
 

@@ -13,6 +13,19 @@ use crate::boot::{InvalidBootInfo, MemorySummary};
 pub const PREFIX: &str = "intuence-kernel: ";
 /// The last line of a successful M1 boot.
 pub const HALT_LINE: &str = "intuence-kernel: M1 entry complete; halting";
+/// What the package's kernel says in its place, since it goes on after its checks: it starts the program that a person
+/// types into (ADR-0021 Amendment 2, P1; TASKS item 444). Behind this line stand the lines about that program alone, and
+/// a stop's report. The start files, the package's own tests and `cargo xtask` take it from here, from a build that
+/// isn't the package's.
+pub const CHECKS_ENDED_LINE: &str = "intuence-kernel: the checks have ended";
+/// The two notices of the console that lines of the record were lost, each a whole line with its LF. The start files look
+/// for them, and take them from here (TASKS item 444). This one stands in place of lines that the UART's queue had no
+/// room for.
+pub const LINES_LOST: &str =
+    "intuence-kernel: console: some lines were lost here: the UART fell behind\n";
+/// What the screen and the console's own UART are told when the UART goes that the loader named.
+pub const LOADER_UART_STOPPED: &str =
+    "intuence-kernel: console: the loader's UART stopped taking bytes; serial output there off\n";
 /// Start of the line printed when the boot info is rejected.
 pub const INVALID_BOOT_INFO: &str = "intuence-kernel: invalid boot info: ";
 /// Start of the line the panic handler prints.

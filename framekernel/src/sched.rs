@@ -4291,6 +4291,48 @@ pub(crate) fn start_boot_processor(flow: Pinned<'_>) -> bool {
     ticking
 }
 
+/// One round of a wait of the boot flow's that can last for minutes, since it waits for a person (TASKS item 444): lets
+/// this processor's threads run, or halts it until its next interrupt if none is ready. [`yield_until`] would keep the
+/// processor busy for all that time.
+///
+/// The boot processor's timer runs ([`start_boot_processor`]), so the next interrupt is a tick at the latest. Should the
+/// ticks have stopped, only another interrupt ends the halt, such as a key's or another processor's request, and nothing
+/// says when one comes: a wait with a deadline is [`yield_until`]'s.
+#[cfg(intuence_alpha)]
+pub(crate) fn rest(flow: Pinned<'_>) {
+    let me = cpu::this_cpu(flow.here());
+    // The boot flow is one of the contexts counted. It has interrupts off from here to the halt, so a thread that is
+    // woken in between brings an interrupt that ends the halt at once.
+    let alone = QUEUES
+        .this(me)
+        .is_none_or(|queue| queue.lock().census().runnable <= 1);
+    if alone {
+        cpu::idle_disabling();
+    } else {
+        yield_now();
+        cpu::interrupt_window();
+    }
+    reap();
+}
+
+/// A processor whose scheduler runs and whose queue has room for a thread, `last` only if no other is one. Waits for
+/// one, [`OTHERS_PATIENCE`] seconds at the most.
+#[cfg(intuence_alpha)]
+pub(crate) fn a_processor_with_room(last: CpuIndex, tsc_hz: u64) -> Option<CpuIndex> {
+    let find = || {
+        (0..cpu::count())
+            .filter_map(CpuIndex::new)
+            .filter(|&cpu| cpu != last)
+            .chain([last])
+            .find(|&cpu| {
+                let active = ACTIVE.get(cpu.get());
+                active.is_some_and(|active| active.load(Ordering::Acquire)) && has_room(cpu)
+            })
+    };
+    yield_until(|| find().is_some(), tsc_hz, OTHERS_PATIENCE);
+    find()
+}
+
 /// Stops the boot processor's scheduler and timer once the boot proofs are done, so the
 /// boot flow can halt.
 pub(crate) fn stop_boot_processor(flow: Pinned<'_>) {

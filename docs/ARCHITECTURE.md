@@ -32,8 +32,8 @@ A thick arrow crosses a trust boundary. The threat models that cover them: [syst
 - **Devices.** PCIe, and device memory protection through the IOMMU ([ADR-0007](adr/ADR-0007-iommu.md)). The first device code (virtio, NVMe and a network path held to QEMU's own network) is in the kernel for now. Device standards reach programs through the SDK ([ADR-0015](adr/ADR-0015-device-standards-sdk.md)).
 - **Storage.** The native filesystem's on-disk format ([ADR-0006](adr/ADR-0006-intuencefs.md)).
 - **Security.** One random-number generator for the whole kernel ([ADR-0016](adr/ADR-0016-kernel-random-numbers.md)), and speculation and processor hardening ([ADR-0017](adr/ADR-0017-speculation-processor-hardening.md)). The threat model is in [`engineering/THREAT_MODEL_SYSTEM.md`](engineering/THREAT_MODEL_SYSTEM.md).
-- **Input.** The kernel reads the PC keyboard and hands each key to the one program that has the right to it ([ADR-0022](adr/ADR-0022-typed-input.md)). Only test programs use it so far.
-- **Text and controls.** A text engine that is a library inside each program, the system's own font, and controls that are named nodes first ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). The first libraries are in [`ui/`](../ui), and no program uses them yet.
+- **Input.** The kernel reads the PC keyboard and hands each key to the one program that has the right to it ([ADR-0022](adr/ADR-0022-typed-input.md)). Test programs use it, and the one program that a person types into, which the package for testers starts behind its checks.
+- **Text and controls.** A text engine that is a library inside each program, the system's own font, and controls that are named nodes first ([ADR-0024](adr/ADR-0024-text-and-first-controls.md)). The first libraries are in [`ui/`](../ui), and that same program is the first that uses them.
 - **Console.** An early console that does not need the classic serial port ([ADR-0010](adr/ADR-0010-early-console.md)).
 
 ## Files and trust

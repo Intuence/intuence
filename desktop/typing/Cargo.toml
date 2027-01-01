@@ -1,0 +1,31 @@
+[package]
+name = "intuence-typing-rules"
+description = "What the first typing program says and does with each key, apart from the kernel (no_std, no alloc, safe; ADR-0024 T12)"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+intuence-controls = { path = "../../ui/controls" }
+intuence-keys = { path = "../../runtime/keys" }
+
+[dev-dependencies]
+# Its layer, with a stand-in for the kernel, in `src/tests/lent.rs`.
+intuence-lent-screen = { path = "../../ui/lent-screen" }
+# The tests' own layer names the rectangle that it shows.
+intuence-rendering = { path = "../../ui/rendering" }
+# One of the controls' test engines is the real one, with a font that is made up. The tests with the
+# release's font read it, and draw with it, beside the controls as well.
+intuence-font = { path = "../../ui/typography/font" }
+intuence-outline = { path = "../../ui/rendering/outline" }
+intuence-typography = { path = "../../ui/typography" }
+made-fonts = { path = "../../tests/made-fonts" }
+# They know the release's font by its SHA-256.
+intuence-crypto.workspace = true
+# The types of the kernel's interface, for the program's `shape.rs`. The program itself has them from
+# a client that is built for Intuence Operating System alone.
+intuence-directory = { path = "../../sdk/directory" }
+
+[lints]
+workspace = true

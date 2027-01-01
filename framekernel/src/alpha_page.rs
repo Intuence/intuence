@@ -15,13 +15,17 @@ use core::fmt::{self, Write};
 use intuence_version::{PUBLIC_NAME, STAGE, Stage, VERSION};
 
 use crate::bootproof::{
-    Consequence, EXPECTED_EMPTY_IN_THE_ALPHA, ExpectedEmpty, NOT_CHECKED, NOT_MEASURED, NOT_YET,
+    Consequence, EXPECTED_EMPTY_IN_THE_ALPHA, ExpectedEmpty, NOT_CHECKED, NOT_MEASURED,
     NOTHING_TO_TEST, Proof, Tally, Why,
 };
 use crate::quota::Shortfall;
 
 mod known;
 pub use known::{Controls, Filter, Host, Known, Stopped};
+mod typing_program;
+pub use typing_program::{
+    BEGINS as TYPING_PROGRAM, Became, End, Exception, Kind, Memory, PAGE_WAITS_MS, Row, page_is_due,
+};
 
 /// A page's columns.
 pub const COLUMNS: usize = 80;
@@ -362,9 +366,9 @@ pub fn write_first(page: &mut Page, tally: Tally, known: Known) -> fmt::Result {
     writeln!(
         page,
         "
-  It will start, check itself, show the result and stop. Nothing you type or
-  click does anything yet. Its network check runs only on QEMU's own network.
-  Before the result, a test program draws a picture for about {PICTURE_SECONDS} seconds.
+  It will start, check itself and draw a picture for about {PICTURE_SECONDS} seconds. Then a
+  small test program lets you type: click in this window first. Esc ends it,
+  and then the result comes. Its network check runs only on QEMU's own network.
   The full record is in {LOG_FILE}, in the folder you unpacked.
   To leave at any time, close this window.
 {FULL_SCREEN}
@@ -533,20 +537,17 @@ struct GiveWay {
     gap: bool,
     /// 2. The rows under NOT MEASURED and the one under NOTHING TO TEST, which the start files say anyway.
     unmeasured_text: bool,
-    /// 3. The rows of the checks that are expected to have nothing to test for a time (TASKS item 430). No tester's
-    ///    package has them, and the start files name them.
-    not_yet: bool,
-    /// 4. The row of the check that is expected to have nothing to test for good, which the start files name too.
+    /// 3. The row of the check that is expected to have nothing to test, which the start files name too.
     expected_empty: bool,
-    /// 5. The text under a failure marked "(expected here)". The mark stays.
+    /// 4. The text under a failure marked "(expected here)". The mark stays.
     expected_texts: bool,
-    /// 6. The text under a failure that is not expected.
+    /// 5. The text under a failure that is not expected.
     other_texts: bool,
-    /// 7. The most checks named under NOTHING TO TEST, the others folded into "and N more". Only a machine that lacks
+    /// 6. The most checks named under NOTHING TO TEST, the others folded into "and N more". Only a machine that lacks
     ///    many things comes to this, and there the rows on leaving and "NEVER" would be lost without it. It comes
     ///    before the failures' names, since a failure says more than the tenth thing that such a machine lacks.
     empty_names: usize,
-    /// 8. The most failures named, the others folded into "And N more FAILED".
+    /// 7. The most failures named, the others folded into "And N more FAILED".
     names: usize,
 }
 
@@ -555,7 +556,6 @@ impl GiveWay {
     const NOTHING: Self = Self {
         gap: false,
         unmeasured_text: false,
-        not_yet: false,
         expected_empty: false,
         expected_texts: false,
         other_texts: false,
@@ -570,8 +570,6 @@ impl GiveWay {
             next.gap = true;
         } else if !self.unmeasured_text {
             next.unmeasured_text = true;
-        } else if !self.not_yet {
-            next.not_yet = true;
         } else if !self.expected_empty {
             next.expected_empty = true;
         } else if !self.expected_texts {
@@ -818,8 +816,7 @@ fn failures(
 }
 
 /// The checks that had nothing to test, in the HCI Architect's words (TASKS item 430): first those that should have had
-/// something, in capitals, since they need attention, then the expected ones with their reason. The reason of the ones
-/// that are expected for a time stands in front, since it is true of each of them.
+/// something, in capitals, since they need attention, then the expected ones, a row each with its reason.
 fn nothing_to_test(page: &mut Page, tally: Tally, give: GiveWay) -> fmt::Result {
     let unexpected = unexpected_empty_names(tally).count();
     if unexpected != 0 {
@@ -836,25 +833,17 @@ fn nothing_to_test(page: &mut Page, tally: Tally, give: GiveWay) -> fmt::Result 
             write_rows(page, "    ", "    ", MISSING_TEXT)?;
         }
     }
-    let expected = |for_a_time: bool| {
-        LISTED.iter().filter(move |row| {
-            row.until.is_some() == for_a_time && tally.expected_empty(row.proof, LISTED).is_some()
-        })
-    };
     if !give.expected_empty {
-        for row in expected(false) {
-            writeln!(
-                page,
-                "  Nothing to test: {} ({})",
-                row.proof.name(),
-                row.words
-            )?;
+        for row in LISTED {
+            if tally.expected_empty(row.proof, LISTED).is_some() {
+                writeln!(
+                    page,
+                    "  Nothing to test: {} ({})",
+                    row.proof.name(),
+                    row.words
+                )?;
+            }
         }
-    }
-    if !give.not_yet && expected(true).next().is_some() {
-        page.write_str("  Nothing to test (")?;
-        page.write_str(NOT_YET)?;
-        write_names(page, "):", expected(true).map(|row| row.proof.name()))?;
     }
     Ok(())
 }
@@ -917,13 +906,14 @@ pub fn why_empty(proof: Proof, why: Why) -> &'static str {
 /// The record's line for a person who may have pressed a key, where the result ends with [`AGAIN`] (TASKS item 429, in
 /// the HCI Architect's words). It begins with "if" because the kernel does not know who sent the keys, nor whether this
 /// start has a window.
-pub const RECORDED_AGAIN: &str = "intuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the picture comes";
+pub const RECORDED_AGAIN: &str = "intuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the typing program comes";
 
 /// What the last page and the start files say under the keyboard's check where the result ends with [`AGAIN`] (TASKS
-/// item 429, in the HCI Architect's words).
+/// items 429 and 444, in the HCI Architect's words). The program that a person types into rests on that check, so it
+/// did not start then ([`Became::kept_from_starting`]).
 pub const AGAIN_TEXT: &str = "\
-If you pressed keys, that is no fault. Please start it again, and
-press no key until the picture comes.";
+If you pressed keys, that is no fault. The typing program did not start.
+Please start again, and press no key until that program comes.";
 
 /// What the last page and the start files say under the checks that could not be measured (TASKS item 278). Only
 /// what is true (the Founder session's amendment A, owner item 478): why it was not measured, that it is not
@@ -1198,6 +1188,9 @@ fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt
     })
 }
 
+/// How the last page's row on the picture begins. The program that a person types into has its row right under it.
+const PICTURE_ROW: &str = "  Picture    ";
+
 /// The last page: what the checks came to, what worked, what failed and whether that is expected on the machine
 /// that is `known`, and how to leave.
 ///
@@ -1207,21 +1200,67 @@ fn result(out: &mut impl Write, tally: Tally, found: Found, known: Known) -> fmt
 ///
 /// None, as for [`write_first`].
 pub fn write_last(page: &mut Page, tally: Tally, found: Found, known: Known) -> fmt::Result {
-    write_last_within(page, tally, found, known, LAST_ROWS).map(|_| ())
+    write_last_with(page, tally, found, known, None)
 }
 
-/// [`write_last`] in `rows` rows at most, as far as giving way can make it fit; with what gave way.
+/// [`write_last`] of a start in which the program that a person types into has a row (TASKS item 444): `row` stands
+/// right under the one on the picture.
+///
+/// # Errors
+///
+/// None, as for [`write_first`].
+pub fn write_last_with(
+    page: &mut Page,
+    tally: Tally,
+    found: Found,
+    known: Known,
+    row: Option<Row>,
+) -> fmt::Result {
+    write_last_within(page, tally, found, known, row, LAST_ROWS).map(|_| ())
+}
+
+/// Writes `row` on a last page that stands already: into the empty row right under the rows of what worked, and no
+/// other row moves for it (TASKS item 444; the HCI Architect's condition). Whether it did: a page that has a row on the
+/// program keeps that one, since the first that comes stays.
+///
+/// The kernel can need longer for its count of the program's memory than the page may wait.
+pub fn write_late(page: &mut Page, row: Row) -> bool {
+    let below = (0..ROWS)
+        .zip(&page.cells)
+        .skip_while(|(_, cells)| !cells.starts_with(PICTURE_ROW.as_bytes()));
+    let mut empty = None;
+    for (at, cells) in below {
+        if cells.starts_with(Row::NAME.as_bytes()) {
+            return false;
+        }
+        if cells.iter().all(|&cell| cell == b' ') {
+            empty = Some(at);
+            break;
+        }
+    }
+    let Some(empty) = empty else {
+        return false;
+    };
+    let end = (page.row, page.column);
+    (page.row, page.column) = (empty, 0);
+    let written = write_rows(page, Row::NAME, "", row.text());
+    (page.row, page.column) = end;
+    written.is_ok()
+}
+
+/// [`write_last_with`] in `rows` rows at most, as far as giving way can make it fit; with what gave way.
 fn write_last_within(
     page: &mut Page,
     tally: Tally,
     found: Found,
     known: Known,
+    row: Option<Row>,
     rows: usize,
 ) -> Result<GiveWay, fmt::Error> {
     let mut give = GiveWay::NOTHING;
     loop {
         page.clear();
-        write_last_as(page, tally, found, known, give)?;
+        write_last_as(page, tally, found, known, row, give)?;
         if page.rows() <= rows && !page.lost() {
             return Ok(give);
         }
@@ -1238,6 +1277,7 @@ fn write_last_as(
     tally: Tally,
     found: Found,
     known: Known,
+    row: Option<Row>,
     give: GiveWay,
 ) -> fmt::Result {
     title(page, STAGE, VERSION)?;
@@ -1303,12 +1343,16 @@ fn write_last_as(
         ("  Messages   ", messages),
         ("  Disk       ", disk),
         ("  Network    ", network),
-        ("  Picture    ", picture),
+        (PICTURE_ROW, picture),
     ] {
         write_rows(page, name, "             ", text)?;
     }
+    // The program that a person types into has a row only where something went wrong (TASKS item 444).
+    if let Some(row) = row {
+        write_rows(page, Row::NAME, "             ", row.text())?;
+    }
     // Too little memory for the checks, where a check failed that this machine does not expect (TASKS item 264): the
-    // boot's last word on memory, as the record's last line has it (`bootproof::write_short_memory`).
+    // boot's last word on memory, as the record's own line on it has it (`bootproof::write_short_memory`).
     if let Some(short) = found.memory
         && fails_unexpectedly(tally, found, known)
     {

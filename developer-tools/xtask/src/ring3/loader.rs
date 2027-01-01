@@ -13,7 +13,8 @@
 //! 6. The finished kernel is held to it ([`check_kernel`]), and a boot's line on what the program has mapped
 //!    to the plan ([`mapped`]).
 //!
-//! So a service knows one image, and each target directory has a pair of its own.
+//! So a service knows one image, and each target directory has a pair of its own. Which program that is follows from
+//! the directory: the one of the medium that its kernel starts from ([`Medium::of`]; TASKS item 444).
 
 use std::path::{Path, PathBuf};
 
@@ -23,7 +24,7 @@ use vnbf_pack::exe::{self, ExeOptions, PackedExe, Stack};
 use vnbf_pack::loader::{self, Abi, Known, LoaderError, Plan, PlanError};
 
 use super::{
-    CarriedFile, CarriedKind, Program, USERSPACE_CONFIG, core_linked, linked, read_listing,
+    CarriedFile, CarriedKind, Medium, Program, USERSPACE_CONFIG, core_linked, linked, read_listing,
     ring3_dir, write_carried, write_if_changed,
 };
 use crate::{Result, read_file, repo_root};
@@ -31,23 +32,71 @@ use crate::{Result, read_file, repo_root};
 /// The service: a program that the kernel carries.
 pub(super) const SERVICE: Program = Program {
     package: "intuence-loader-service",
+    bin: "intuence-loader-service",
     name: "loader_service",
     entry: None,
 };
 
-/// The program that it starts. The kernel doesn't carry this one.
+/// The program that it starts from a medium of our own boots. The kernel carries neither this one nor the next two.
 pub(super) const FILE_PROGRAM: Program = Program {
     package: "file-program",
+    bin: "file-program",
     name: "file_program",
     entry: None,
 };
 
-/// The program's stack: 32 pages, the most that the service maps. `tests/kernel/file-program` uses it down
+/// The program that a person types into, which it starts from the package's medium (ADR-0024 T12; TASKS item 444).
+pub(super) const TYPING_PROGRAM: Program = Program {
+    package: "typing-program",
+    bin: "typing-program",
+    name: "typing_program",
+    entry: None,
+};
+
+/// That program's twin, which shows each key as it arrives: for our typing tests alone, in a package of its own that says
+/// so ([`Medium::Twin`]).
+const TYPING_TWIN: Program = Program {
+    package: "typing-program",
+    bin: "typing-twin",
+    name: "typing_twin",
+    entry: None,
+};
+
+/// [`FILE_PROGRAM`]'s stack: 32 pages, the most that the service maps. `tests/kernel/file-program` uses it down
 /// to nearly its end.
 const STACK: Stack = Stack {
     reserve: 0x2_0000,
     commit: 0x1_0000,
 };
+
+/// [`TYPING_PROGRAM`]'s stack, and its twin's: 16 pages. The program's deepest calls were counted to need 7, before it had
+/// its font.
+const TYPING_STACK: Stack = Stack {
+    reserve: 0x1_0000,
+    commit: 0x1_0000,
+};
+
+/// The program that `medium` has.
+pub(super) const fn program_of(medium: Medium) -> &'static Program {
+    match medium {
+        Medium::Ours => &FILE_PROGRAM,
+        Medium::Package => &TYPING_PROGRAM,
+        Medium::Twin => &TYPING_TWIN,
+    }
+}
+
+/// That program's stack.
+const fn stack_of(medium: Medium) -> Stack {
+    match medium {
+        Medium::Ours => STACK,
+        Medium::Package | Medium::Twin => TYPING_STACK,
+    }
+}
+
+/// The program that the build in `target` makes for its Loader Service.
+pub(super) fn on_the_medium(target: Option<&Path>) -> &'static Program {
+    program_of(Medium::of(target))
+}
 
 /// What the release serves a program. The kernel says the same in each start record, and there the service
 /// has it from: at major 0 a program runs with its own minor alone (`intuence_abi::start::ABI_MIN_MINOR`).
@@ -57,16 +106,20 @@ const ABI: Abi = Abi {
     newest_minor: intuence_version::USER_ABI_MINOR,
 };
 
-/// The file name of the program's image.
-const IMAGE: &str = "file-program.program";
+/// The file name of the image of `medium`'s program.
+fn image_name(medium: Medium) -> String {
+    format!("{}.program", program_of(medium).bin)
+}
 
 /// Where [`build`] puts the program's image, which has no signature yet.
 pub(super) fn image_path(target: Option<&Path>) -> PathBuf {
-    ring3_dir(target).join(IMAGE)
+    ring3_dir(target).join(image_name(Medium::of(target)))
 }
 
 /// The program as one build made it, and what its service is told of it.
 struct Made {
+    /// The program's binary, for what is said of it.
+    bin: &'static str,
     /// The image, with no signature yet.
     image: Vec<u8>,
     known: Known,
@@ -79,9 +132,10 @@ fn failed(what: &str, error: &dyn core::fmt::Display) -> String {
     format!("vnbf-pack: {what}: {error}")
 }
 
-/// Packs the program with `stack` and the declared `cpu_features`, of which a real one has none. It has been
-/// linked, and so has `system.core`, whose exports are listed in `exports`.
+/// Packs `medium`'s program with `stack` and the declared `cpu_features`, of which a real one has none. It has been
+/// linked in `target`, and so has `system.core`, whose exports are listed in `exports`.
 fn packed(
+    medium: Medium,
     target: Option<&Path>,
     exports: &Path,
     stack: Stack,
@@ -96,20 +150,23 @@ fn packed(
         stack,
         core: Some(&listing),
     };
-    let elf = read_file(&linked(target, &FILE_PROGRAM))?;
-    let image = exe::pack(&elf, &options).map_err(|e| failed(FILE_PROGRAM.package, &e))?;
+    let program = program_of(medium);
+    let elf = read_file(&linked(target, program))?;
+    let image = exe::pack(&elf, &options).map_err(|e| failed(program.bin, &e))?;
     Ok((image, listing))
 }
 
 /// Packs the program and works out what its service is told. The same input gives the same bytes, so this
 /// can be asked again after the build.
 fn made(target: Option<&Path>, exports: &Path) -> Result<Made> {
-    let (image, listing) = packed(target, exports, STACK, 0)?;
+    let medium = Medium::of(target);
+    let bin = program_of(medium).bin;
+    let (image, listing) = packed(medium, target, exports, stack_of(medium), 0)?;
     let core = corelib::describe(&read_file(&core_linked(target))?, &listing)
         .map_err(|e| failed("system.core", &e))?;
-    let known = loader::known(&image.bytes, &image.imports, &core)
-        .map_err(|e| failed(FILE_PROGRAM.package, &e))?;
+    let known = loader::known(&image.bytes, &image.imports, &core).map_err(|e| failed(bin, &e))?;
     Ok(Made {
+        bin,
         image: image.bytes,
         known,
         core,
@@ -121,21 +178,19 @@ fn made(target: Option<&Path>, exports: &Path) -> Result<Made> {
 fn planned(made: &Made, signed: &[u8], words: fn(&Plan<'_>) -> String) -> Result<String> {
     loader::plan(signed, &made.known, &made.core, ABI)
         .map(|plan| words(&plan))
-        .map_err(|e| failed(FILE_PROGRAM.package, &e))
+        .map_err(|e| failed(made.bin, &e))
 }
 
-/// The build's line on the program: the figures that `look` gives for the file that `sign` made. If the program
+/// The build's line on the program `bin`: the figures that `look` gives for the file that `sign` made. If the program
 /// can't be signed, or `look` refuses the file, that is the build's end.
 fn line(
+    bin: &str,
     sign: impl FnOnce() -> Result<Vec<u8>>,
     look: impl FnOnce(&[u8]) -> Result<String>,
 ) -> Result<String> {
     let signed = sign()?;
     let figures = look(&signed)?;
-    Ok(format!(
-        "the Loader Service takes {}: {figures}",
-        FILE_PROGRAM.package
-    ))
+    Ok(format!("the Loader Service takes {bin}: {figures}"))
 }
 
 /// Packs the program, and describes a service that knows it into `out`. Both have been linked, and so has
@@ -144,6 +199,7 @@ pub(super) fn build(target: Option<&Path>, exports: &Path, out: &Path) -> Result
     let made = made(target, exports)?;
     write_if_changed(&image_path(target), &made.image)?;
     let line = line(
+        made.bin,
         || crate::first_program::sign(&made.image),
         |file| planned(&made, file, loader::figures),
     )?;
@@ -153,6 +209,41 @@ pub(super) fn build(target: Option<&Path>, exports: &Path, out: &Path) -> Result
         .map_err(|e| failed(SERVICE.package, &e))?;
     loader::write_into(&mut service, &made.known).map_err(|e| failed(SERVICE.package, &e))?;
     write_carried(&service, SERVICE.name, out)
+}
+
+/// The program's image, with no signature yet, packed once more from what the linker left. [`build`] wrote the file at
+/// [`image_path`] from the same.
+pub(super) fn again(target: Option<&Path>, exports: &Path) -> Result<Vec<u8>> {
+    let medium = Medium::of(target);
+    let (image, _) = packed(medium, target, exports, stack_of(medium), 0)?;
+    Ok(image.bytes)
+}
+
+/// The two files of `medium`'s program as it was linked in `target`, whatever medium that folder goes with: what the
+/// linker wrote, and the image packed from it, with no signature yet, which this puts beside the build's own.
+pub(super) fn files_of(
+    medium: Medium,
+    target: Option<&Path>,
+    exports: &Path,
+) -> Result<Vec<CarriedFile>> {
+    let program = program_of(medium);
+    let (image, _) = packed(medium, target, exports, stack_of(medium), 0)?;
+    let file = |kind, file: String, path| CarriedFile {
+        program: program.name,
+        kind,
+        file,
+        path,
+    };
+    let packed_to = ring3_dir(target).join(image_name(medium));
+    write_if_changed(&packed_to, &image.bytes)?;
+    Ok(vec![
+        file(
+            CarriedKind::Linked,
+            program.bin.to_owned(),
+            linked(target, program),
+        ),
+        file(CarriedKind::Image, image_name(medium), packed_to),
+    ])
 }
 
 /// Holds the finished `kernel` image, named `what`, to the program that [`build`] made: see
@@ -179,11 +270,14 @@ pub(super) fn mapped(target: Option<&Path>, exports: &Path) -> Result<String> {
 /// This build's service doesn't know it. All else is the same, so every other check of the boot has the file
 /// that it needs, and only the digest tells the two apart.
 pub(super) fn another(target: Option<&Path>, exports: &Path) -> Result<Vec<u8>> {
-    let stack = Stack {
-        reserve: STACK.reserve - 0x1000,
-        ..STACK
+    let medium = Medium::of(target);
+    let right = stack_of(medium);
+    let less = Stack {
+        reserve: right.reserve - 0x1000,
+        ..right
     };
-    Ok(packed(target, exports, stack, 0)?.0.bytes)
+    let (image, _) = packed(medium, target, exports, less, 0)?;
+    Ok(image.bytes)
 }
 
 /// The processor feature that [`with_a_feature`]'s program declares: the first of VNBF's registry. No program
@@ -206,9 +300,10 @@ pub(super) fn with_a_feature(
     kernel: &[u8],
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let made = made(target, exports)?;
-    let (image, _) = packed(target, exports, STACK, FEATURE)?;
+    let medium = Medium::of(target);
+    let (image, _) = packed(medium, target, exports, stack_of(medium), FEATURE)?;
     let known = loader::known(&image.bytes, &image.imports, &made.core)
-        .map_err(|e| failed(FILE_PROGRAM.package, &e))?;
+        .map_err(|e| failed(made.bin, &e))?;
     let signed = crate::first_program::sign(&image.bytes)?;
     match loader::plan(&signed, &known, &made.core, ABI) {
         Err(LoaderError::Plan(PlanError::CpuFeatures(FEATURE))) => {}
@@ -243,9 +338,9 @@ fn told_of(kernel: &[u8], old: &Known, new: &Known) -> Result<Vec<u8>> {
 /// The program's image, as a file that one build wrote.
 pub(super) fn image_file(target: Option<&Path>) -> CarriedFile {
     CarriedFile {
-        program: FILE_PROGRAM.name,
+        program: on_the_medium(target).name,
         kind: CarriedKind::Image,
-        file: IMAGE.to_string(),
+        file: image_name(Medium::of(target)),
         path: image_path(target),
     }
 }
@@ -293,12 +388,13 @@ mod tests {
         let signs = || Ok(vec![7]);
         let figures = |file: &[u8]| Ok(format!("{file:?}"));
         assert_eq!(
-            line(signs, figures).as_deref(),
+            line("file-program", signs, figures).as_deref(),
             Ok("the Loader Service takes file-program: [7]")
         );
 
         let mut looked = false;
         let unsigned = line(
+            "file-program",
             || Err("no signature".into()),
             |file| {
                 looked = true;
@@ -308,7 +404,55 @@ mod tests {
         assert_eq!(unsigned, Err("no signature".into()));
         assert!(!looked, "there is no file to look at");
 
-        let refused = line(signs, |_| Err("another program".into()));
+        let refused = line("file-program", signs, |_| Err("another program".into()));
         assert_eq!(refused, Err("another program".into()));
+    }
+
+    /// Each build packs the program of its own medium, with that program's stack, into a file with its name. So a kernel
+    /// of ours never gets the program that a person types into, and the package's never gets the one for our boots. The
+    /// twin is in the build of its own package alone, and its file has its own name there.
+    #[test]
+    fn a_build_packs_the_program_of_its_medium() {
+        let packages = [
+            crate::alpha::target(),
+            crate::target_dir().join("open-record"),
+        ];
+        let others = [
+            crate::target_dir(),
+            crate::target_dir().join("alpha-panic"),
+            crate::target_dir().join("typed-keys"),
+            crate::target_dir().join("alpha").join("alpha-twin"),
+        ];
+        let of = |target: Option<&Path>| {
+            let file = image_path(target);
+            let file = file.file_name().and_then(|name| name.to_str());
+            let program = on_the_medium(target);
+            (
+                (program.package, program.bin),
+                image_file(target).program,
+                stack_of(Medium::of(target)).reserve,
+                file.map(str::to_owned),
+            )
+        };
+        for target in &packages {
+            let file = Some("typing-program.program".to_owned());
+            let binary = ("typing-program", "typing-program");
+            let meant = (binary, "typing_program", 16 * 4096, file);
+            assert_eq!(of(Some(target)), meant, "{target:?}");
+        }
+        let twin = crate::target_dir().join("alpha-twin");
+        let file = Some("typing-twin.program".to_owned());
+        let binary = ("typing-program", "typing-twin");
+        let meant = (binary, "typing_twin", 16 * 4096, file);
+        assert_eq!(of(Some(&twin)), meant);
+        for target in others.iter().map(|path| Some(path.as_path())).chain([None]) {
+            let file = Some("file-program.program".to_owned());
+            let binary = ("file-program", "file-program");
+            let meant = (binary, "file_program", 32 * 4096, file);
+            assert_eq!(of(target), meant, "{target:?}");
+        }
+        for stack in [STACK, TYPING_STACK] {
+            assert!(stack.commit <= stack.reserve);
+        }
     }
 }

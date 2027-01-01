@@ -4,6 +4,8 @@
 //! one thing beside it. The names are fixed here, because the launcher, the first page and the
 //! tests all say them.
 
+use std::fmt;
+
 use crate::launcher::{self, Texts};
 use crate::manifest::{self, Identity};
 use crate::notices;
@@ -11,6 +13,13 @@ use crate::zip::{self, Entry};
 
 /// The folder that holds the boot partition's files.
 pub const BOOT_FOLDER: &str = "boot";
+/// The program that a person types into, named from the boot partition's root (ADR-0002 Amendment 8, F1).
+pub const PROGRAM: &str = "EFI/INTUENCE/FIRST.PROGRAM";
+/// What [`BOOT_FOLDER`] holds, named from the boot partition's root: the loader, the kernel and the one program, each
+/// once and spelled like this, and nothing else (ADR-0021 Amendment 2, P1).
+const BOOT_FILES: [&str; 3] = ["EFI/BOOT/BOOTX64.EFI", "EFI/INTUENCE/KERNEL.VNBF", PROGRAM];
+/// The first bytes of every native image, whatever its name (`docs/spec/VNBF.md` §4.2, `magic`).
+const NATIVE_IMAGE: [u8; 8] = *b"\x89VNBF\r\n\x1a";
 /// The disk the storage proofs read and write.
 pub const TEST_DISK: &str = "test-disk.img";
 /// The folder QEMU's own network serves files from.
@@ -81,6 +90,9 @@ pub enum Label {
     NotForPublication,
     /// Nothing.
     Unmarked,
+    /// That it is for our own typing tests: the package around the typing program's twin, which nobody else gets (TASKS
+    /// item 444).
+    TypingTests,
 }
 
 impl Label {
@@ -89,6 +101,7 @@ impl Label {
         match self {
             Self::NotForPublication => "-not-for-publication",
             Self::Unmarked => "",
+            Self::TypingTests => "-typing-tests",
         }
     }
 
@@ -98,6 +111,9 @@ impl Label {
         match self {
             Self::NotForPublication => "A development snapshot, not for publication",
             Self::Unmarked => "A development snapshot",
+            Self::TypingTests => {
+                "A test build for our own typing tests. It is not for anybody else."
+            }
         }
     }
 
@@ -107,6 +123,7 @@ impl Label {
         match self {
             Self::NotForPublication => "a development snapshot that is not for publication",
             Self::Unmarked => "a development snapshot",
+            Self::TypingTests => "a test build for our own typing tests, not for anybody else",
         }
     }
 }
@@ -126,6 +143,9 @@ pub struct Parts {
     pub network: Vec<Entry>,
     /// This project's licences, by the names they have in the repository.
     pub licences: Vec<Entry>,
+    /// The text of the `Cargo.lock` that the package was built with, by which its program is asked what notices it owes
+    /// ([`notices::check`]; TASKS item 444). It isn't a file of the package.
+    pub lock: String,
 }
 
 /// The name of the package's ZIP file, without the ending. It says which version and commit it is,
@@ -193,13 +213,93 @@ pub fn files(parts: &Parts) -> Vec<Entry> {
     entries
 }
 
+/// Why there is no package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The ZIP file could not be made.
+    Zip(zip::Error),
+    /// Its boot folder doesn't hold the loader, the kernel and the one program, each once, or another native image is in
+    /// the package.
+    Boot(String),
+    /// Its notices lack one that its program owes, or nobody can say which ones it owes.
+    Notice(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Zip(error) => write!(f, "{error}"),
+            Self::Boot(what) => write!(f, "{what} (ADR-0021 Amendment 2, P1; TASKS item 444)"),
+            Self::Notice(what) => write!(f, "{what} (ADR-0024 T2 and T4; TASKS item 444)"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
 /// The package's ZIP file, whose folder is `folder`.
+///
+/// Its files are held to the one program first, and its notices to that program, in the bytes that go into the ZIP file.
+/// So no package can leave this library that has a second program, or that owes a notice and lacks it.
 ///
 /// # Errors
 ///
-/// [`zip::Error`], for a file's name that some system would not unpack where another does.
-pub fn write(parts: &Parts, folder: &str) -> Result<Vec<u8>, zip::Error> {
-    zip::write(&below(folder, &files(parts)))
+/// [`Error`]: a boot folder that holds too much or too little, a native image in another place, a notice that is missing,
+/// or a file's name that some system would not unpack where another does.
+pub fn write(parts: &Parts, folder: &str) -> Result<Vec<u8>, Error> {
+    let files = files(parts);
+    holds_one_program(&files)?;
+    owes_nothing(&files, &parts.lock)?;
+    zip::write(&below(folder, &files)).map_err(Error::Zip)
+}
+
+/// Fails if `files`, a package's, don't have each of [`BOOT_FILES`] once, have another file in the boot folder, or have a
+/// native image anywhere else.
+///
+/// The loader reads the kernel and [`PROGRAM`] by their names, so no other program would ever start. But it would be in a
+/// tester's hands, and nobody would have asked it what notices it owes.
+fn holds_one_program(files: &[Entry]) -> Result<(), Error> {
+    let of_boot = |name: &str| {
+        let below = name.strip_prefix(BOOT_FOLDER)?.strip_prefix('/')?;
+        Some(BOOT_FILES.contains(&below))
+    };
+    for file in files {
+        match of_boot(&file.name) {
+            Some(true) => {}
+            Some(false) => {
+                return Err(Error::Boot(format!(
+                    "the package has {}, which is none of its three boot files",
+                    file.name
+                )));
+            }
+            None if file.bytes.starts_with(&NATIVE_IMAGE) => {
+                return Err(Error::Boot(format!(
+                    "the package has a native image outside its boot folder: {}",
+                    file.name
+                )));
+            }
+            None => {}
+        }
+    }
+    for name in BOOT_FILES.map(|name| format!("{BOOT_FOLDER}/{name}")) {
+        let count = files.iter().filter(|file| file.name == name).count();
+        if count != 1 {
+            return Err(Error::Boot(format!(
+                "the package has {name} {count} times, and not once"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Fails if `files`, a package's, have a program and the notices among them lack one that it owes.
+fn owes_nothing(files: &[Entry], lock: &str) -> Result<(), Error> {
+    let of = |name: &str| files.iter().find(|file| file.name == name);
+    let Some(program) = of(&format!("{BOOT_FOLDER}/{PROGRAM}")) else {
+        return Ok(());
+    };
+    let text = of(notices::NAME).map_or(&[][..], |file| file.bytes.as_slice());
+    notices::check(&String::from_utf8_lossy(text), &program.bytes, lock).map_err(Error::Notice)
 }
 
 #[cfg(test)]
@@ -246,13 +346,128 @@ mod tests {
                 again: "Start again.".into(),
                 report: "Report it.".into(),
                 again_text: vec!["If it's you, start again.".into()],
+                program: crate::launcher::EXAMPLE_PROGRAM,
+                lost: crate::launcher::EXAMPLE_LOST,
                 stops: crate::launcher::EXAMPLE_STOPS,
             },
-            boot: vec![file("EFI/BOOT/BOOTX64.EFI", b"loader")],
+            boot: vec![
+                file("EFI/BOOT/BOOTX64.EFI", b"loader"),
+                file("EFI/INTUENCE/KERNEL.VNBF", b"kernel"),
+                // The font is in it, so that the notices can be held to it.
+                file(PROGRAM, &[b"code".as_slice(), &read(FONT)].concat()),
+            ],
             test_disk: b"disk".into(),
             network: vec![file("initramfs.tar", b"tar")],
             licences: vec![file("LICENSE-MIT", b"mit")],
+            lock: String::from_utf8(read("Cargo.lock")).unwrap(),
         }
+    }
+
+    const FONT: &str = "assets/fonts/noto-sans/NotoSans-Regular.ttf";
+
+    /// A file of the repository, by its name there.
+    fn read(name: &str) -> Vec<u8> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        std::fs::read(root.join(name)).expect(name)
+    }
+
+    /// Alpha 2's package holds one program and no other. Each way to break that has its own words, and leaves no ZIP file:
+    /// one of the three boot files missing or there twice, another file beside them, under whatever name, and a native
+    /// image in another place of the package.
+    #[test]
+    fn a_package_has_the_loader_the_kernel_one_program_and_no_other() {
+        // `with` says what the made-up package has or lacks.
+        let refused = |with: &str, change: &dyn Fn(&mut Parts)| {
+            let mut parts = parts();
+            change(&mut parts);
+            match write(&parts, "p") {
+                Err(Error::Boot(what)) => what,
+                Err(other) => panic!("{with}: refused for something else: {other}"),
+                Ok(_) => panic!("{with}: a package is made"),
+            }
+        };
+        for (at, name) in BOOT_FILES.iter().enumerate() {
+            let count = |times| format!("the package has boot/{name} {times} times, and not once");
+            let missing = refused(&format!("no {name}"), &|parts| drop(parts.boot.remove(at)));
+            assert_eq!(missing, count(0));
+            let twice = refused(&format!("{name} twice"), &|parts| {
+                parts.boot.push(parts.boot[at].clone());
+            });
+            assert_eq!(twice, count(2));
+        }
+        for name in [
+            "EFI/INTUENCE/SECOND.PROGRAM",
+            "EFI/INTUENCE/first.program",
+            "EFI/BOOT/FIRST.PROGRAM",
+            "FIRST.PROGRAM",
+            "readme.txt",
+        ] {
+            let another = refused(name, &|parts| parts.boot.push(file(name, b"another")));
+            let words = "which is none of its three boot files";
+            assert_eq!(another, format!("the package has boot/{name}, {words}"));
+        }
+        let image = [&NATIVE_IMAGE[..], b"a program"].concat();
+        let served = refused("an image that is served", &|parts| {
+            parts.network.push(file("notes.txt", &image));
+        });
+        let beside = refused("an image beside the licences", &|parts| {
+            parts.licences.push(file("SECOND.PROGRAM", &image));
+        });
+        let words = "the package has a native image outside its boot folder:";
+        assert_eq!(served, format!("{words} net/notes.txt"));
+        assert_eq!(beside, format!("{words} SECOND.PROGRAM"));
+        // In its own place the program is a native image, and taken.
+        let mut real = parts();
+        real.boot[2].bytes = [&image[..], &read(FONT)].concat();
+        assert!(write(&real, "p").is_ok());
+    }
+
+    /// [`PROGRAM`] is where the loader looks for it. A program under another name would never start, and nobody would
+    /// ask it what notices it owes.
+    #[test]
+    fn the_program_s_name_is_the_one_that_the_loader_reads() {
+        let loader =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boot/uefi/src/program.rs");
+        let loader = std::fs::read_to_string(loader).expect("the loader's file");
+        let path = format!("\\{}", PROGRAM.replace('/', "\\"));
+        let line = format!("pub const PATH: &str = {path:?};");
+        assert_eq!(loader.lines().filter(|&said| said == line).count(), 1);
+    }
+
+    /// No ZIP file is made whose program owes a notice that isn't in it (TASKS item 444). With a real lock file and the
+    /// font in the program it is made, and the notices in it have both entries. Without the font the program links the
+    /// reader of fonts and nobody can say whose notice it owes, and with the notices cut short one is named.
+    #[test]
+    fn a_package_that_owes_a_notice_is_not_made() {
+        let good = parts();
+        assert!(write(&good, "p").is_ok());
+
+        let mut without = good.clone();
+        assert_eq!(without.boot[2].name, PROGRAM);
+        without.boot[2].bytes = b"code".into();
+        let Err(Error::Notice(what)) = write(&without, "p") else {
+            panic!("a program without a font is taken");
+        };
+        assert!(what.contains("Noto Sans isn't found"), "{what}");
+        let no_lock = Parts {
+            lock: String::new(),
+            ..good.clone()
+        };
+        let Err(Error::Notice(what)) = write(&no_lock, "p") else {
+            panic!("a program that nobody can ask about is taken");
+        };
+        assert_eq!(what, "Cargo.lock doesn't have typing-program");
+
+        let mut files = files(&good);
+        assert_eq!(owes_nothing(&files, &good.lock), Ok(()));
+        let notices = files.iter_mut().find(|file| file.name == notices::NAME);
+        let notices = &mut notices.expect("the notices").bytes;
+        notices.truncate(notices.len() / 2);
+        let refused = owes_nothing(&files, &good.lock);
+        assert!(
+            matches!(&refused, Err(Error::Notice(what)) if what.starts_with("THIRD-PARTY.txt lacks the notice for ")),
+            "{refused:?}"
+        );
     }
 
     #[test]
@@ -264,6 +479,8 @@ mod tests {
         );
         let unmarked = labelled(Label::Unmarked);
         assert_eq!(unmarked, "the-system-1.2.3-dev-0123456789ab");
+        let tests = labelled(Label::TypingTests);
+        assert_eq!(tests, "the-system-1.2.3-dev-0123456789ab-typing-tests");
     }
 
     #[test]
@@ -275,6 +492,35 @@ mod tests {
         );
         let unmarked = labelled(Label::Unmarked);
         assert_eq!(unmarked, "the-system-alpha-1-0123456789ab");
+        let tests = labelled(Label::TypingTests);
+        assert_eq!(tests, "the-system-alpha-1-0123456789ab-typing-tests");
+    }
+
+    /// The three kinds of package are told apart by each of the three places that say what one is. The words of the first
+    /// two are what they were before there was a third (TASKS item 444).
+    #[test]
+    fn each_label_has_words_of_its_own_in_every_place() {
+        let labels = [
+            Label::NotForPublication,
+            Label::Unmarked,
+            Label::TypingTests,
+        ];
+        assert_eq!(
+            labels.map(|label| (label.ending(), label.heading(), label.listed())),
+            [
+                (
+                    "-not-for-publication",
+                    "A development snapshot, not for publication",
+                    "a development snapshot that is not for publication",
+                ),
+                ("", "A development snapshot", "a development snapshot"),
+                (
+                    "-typing-tests",
+                    "A test build for our own typing tests. It is not for anybody else.",
+                    "a test build for our own typing tests, not for anybody else",
+                ),
+            ]
+        );
     }
 
     /// The names in the central directory, in order, read by their place in each record.
@@ -304,6 +550,8 @@ mod tests {
                 "p/start.cmd",
                 "p/start.sh",
                 "p/boot/EFI/BOOT/BOOTX64.EFI",
+                "p/boot/EFI/INTUENCE/KERNEL.VNBF",
+                "p/boot/EFI/INTUENCE/FIRST.PROGRAM",
                 "p/test-disk.img",
                 "p/net/initramfs.tar",
                 "p/firmware-variables/528k.fd",
@@ -377,13 +625,15 @@ mod tests {
     #[test]
     fn a_changed_byte_in_any_part_changes_the_package() {
         let zip = write(&parts(), "p").unwrap();
-        let mut changed = [(); 6].map(|()| parts());
+        let mut changed = [(); 8].map(|()| parts());
         changed[0].boot[0].bytes[0] ^= 1;
-        changed[1].test_disk[0] ^= 1;
-        changed[2].network[0].bytes[0] ^= 1;
-        changed[3].licences[0].bytes[0] ^= 1;
-        changed[4].identity.commit.push('0');
-        changed[5].texts.version.push('0');
+        changed[1].boot[1].bytes[0] ^= 1;
+        changed[2].boot[2].bytes[0] ^= 1;
+        changed[3].test_disk[0] ^= 1;
+        changed[4].network[0].bytes[0] ^= 1;
+        changed[5].licences[0].bytes[0] ^= 1;
+        changed[6].identity.commit.push('0');
+        changed[7].texts.version.push('0');
         for parts in &changed {
             assert_ne!(write(parts, "p").unwrap(), zip);
         }

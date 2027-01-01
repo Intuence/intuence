@@ -98,6 +98,28 @@ impl core::fmt::Display for Unsettled {
     }
 }
 
+impl Unsettled {
+    /// Whether it has something that no waiting mends: a stack lost, a wake-up that followed a thread
+    /// which may not move, or a thread record out of place. All else is on its way, and more time
+    /// could settle it (TASKS item 444).
+    ///
+    /// Each field is named here, so that a new one has to be put on one side or the other.
+    #[must_use]
+    pub const fn is_beyond_waiting(&self) -> bool {
+        let Self {
+            ending: _,
+            zombies: _,
+            retired: _,
+            waiting_for: _,
+            closed: _,
+            lost,
+            followed,
+            records,
+        } = *self;
+        lost != 0 || followed != 0 || records != 0
+    }
+}
+
 /// The most passes a settle makes before it judges (the review of TASKS items 75, 77 and 81,
 /// R81-2; the coordinating session's ruling).
 pub const MAX_PASSES: u32 = 3;
@@ -399,6 +421,20 @@ mod tests {
             3
         );
         assert_eq!(passes_made(&[(true, true); 4]), 3);
+    }
+
+    /// What a slow computer can leave behind is told from what is wrong in the kernel (TASKS item
+    /// 444).
+    #[test]
+    fn what_no_waiting_mends_is_told_from_what_is_on_its_way() {
+        let on_its_way = judge(1, 1, 1, Some(3), 1, 0, 0, 0, 0).unwrap_err();
+        assert!(!on_its_way.is_beyond_waiting(), "{on_its_way}");
+        for (lost, followed, records) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+            for pending in [0, 1] {
+                let left = judge(pending, 0, 0, None, 0, 0, lost, followed, records).unwrap_err();
+                assert!(left.is_beyond_waiting(), "{left}");
+            }
+        }
     }
 
     #[test]

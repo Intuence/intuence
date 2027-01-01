@@ -47,7 +47,7 @@
 use alpha_package::emulator::Argument;
 use alpha_package::machine::{Processor, arguments};
 use framekernel::alpha_page::{
-    self, Controls, Disk, Filter, Found, Host, Known, Others, Page, Picture,
+    self, Became, Controls, Disk, Filter, Found, Host, Known, Others, Page, Picture,
 };
 use framekernel::bootproof::{
     Answer, EXPECTED_EMPTY_IN_THE_ALPHA, NOTHING_TO_TEST, Proof, Tally, Why,
@@ -55,13 +55,15 @@ use framekernel::bootproof::{
 use framekernel::raster::{
     FIRST_FRAME_CRC, FIRST_FRAME_HEIGHT, FIRST_FRAME_WIDTH, Surface, first_frame,
 };
+use framekernel::report::CHECKS_ENDED_LINE;
 
 use crate::empty_checks::{self, Accepted, Machine};
+use crate::ring3::Medium;
 use crate::settings::Settings;
 use crate::{
     Accel, BOOT_VERDICT, Completed, HALT_LINE, Look, Looks, NOT_CHECKED, NOT_MEASURED, Result,
     STOP_LOADER_BASELINE, Scenario, boot_scenario, check_kernel_log, disk, first_program,
-    read_file, run_scenario, screen, stack_overflow, toolchain, verdict_failed_beyond,
+    read_file, run_scenario, screen, stack_overflow, toolchain, typed_start, verdict_failed_beyond,
 };
 
 /// The text of every line about the picture, which this build alone has: no other image may hold it (F2).
@@ -106,8 +108,16 @@ pub(crate) const FILES: &[(&str, &str)] = &[
         "the boot processor's scheduler, started once more",
     ),
     (
+        "framekernel/src/first_file.rs",
+        "that the program from its file waits until the checks have ended",
+    ),
+    (
         "framekernel/src/first_file/run.rs",
         "that it runs the program from its file once",
+    ),
+    (
+        "framekernel/src/typed_text.rs",
+        "the mark that a person may have typed into a program",
     ),
     (
         "framekernel/src/ipc_proof.rs",
@@ -160,18 +170,30 @@ pub(crate) fn target() -> std::path::PathBuf {
     crate::target_dir().join("alpha")
 }
 
+/// Where the kernel goes that the package around the typing program's twin has ([`Medium::Twin`]; TASKS item 444).
+pub(crate) fn twin_target() -> std::path::PathBuf {
+    crate::target_dir().join("alpha-twin")
+}
+
 /// `cargo xtask boot-alpha`: Clippy on the build, the build, its first boot on the package's machine, and the
 /// others on the one the settings give.
 pub(crate) fn boot(base: &Settings) -> Result {
     stack_overflow::clippy_with(&target(), toolchain::alpha_config()?)?;
     let kernel = build()?;
     let package = base.of_the_package();
-    run_scenario(&scenario(&package), &kernel, &package, None)
+    run_scenario(
+        &with_its_program(scenario(&package), typed_start::By::PACKAGE),
+        &kernel,
+        &package,
+        None,
+    )
+    .map_err(|e| format!("boot-alpha: {e}"))?;
+    run_scenario(&taken_back(&package), &kernel, &package, None)
         .map_err(|e| format!("boot-alpha: {e}"))?;
     let nameless = unnamed(&package);
     let another = Scenario {
         label: "the alpha's kernel under a hypervisor that does not say who it is",
-        ..scenario(&nameless)
+        ..with_its_program(scenario(&nameless), typed_start::By::PACKAGE)
     };
     run_scenario(&another, &kernel, &nameless, None).map_err(|e| format!("boot-alpha: {e}"))?;
     let large = Settings {
@@ -179,6 +201,9 @@ pub(crate) fn boot(base: &Settings) -> Result {
         ..package.clone()
     };
     run_scenario(&on_a_large_screen(&large), &kernel, &large, None)
+        .map_err(|e| format!("boot-alpha: {e}"))?;
+    let silent = without_a_keyboard(&package);
+    run_scenario(&kept_from_starting(&silent), &kernel, &silent, None)
         .map_err(|e| format!("boot-alpha: {e}"))?;
     // TASKS item 22: the loader refuses a processor below the baseline, one without a SIMD feature
     // and one without an integer feature the kernel is built with.
@@ -192,21 +217,33 @@ pub(crate) fn boot(base: &Settings) -> Result {
     }
     crate::panic_boot::boot_alpha(base).map_err(|e| format!("boot-alpha: {e}"))?;
     println!(
-        "xtask: boot-alpha passed: the first page was on the screen with the checks that had ended; after the verdict a program's picture stayed for 8 s, with every pixel of the frame; then the last page said what the verdict says, and asked for a report under a hypervisor that does not say who it is; on a screen of 1920 by 1080 the record said that result and why each check failed; a processor without AVX2 and one without BMI2 were refused by the loader before it read the kernel, and it stayed, with its two closing lines under the reason and nothing after them for 15 s; and a panic and a report that failed in its turn left the log on the screen"
+        "xtask: boot-alpha passed: the first page was on the screen with the checks that had ended; after the verdict a program's picture stayed for 8 s, with every pixel of the frame; then the last page said what the verdict says, also behind a program that was left with the secure attention key, and asked for a report under a hypervisor that does not say who it is; on a screen of 1920 by 1080 the record said that result and why each check failed; without a keyboard's controller the program that a person types into was not started, which the record said, and the result asked for a report; a processor without AVX2 and one without BMI2 were refused by the loader before it read the kernel, and it stayed, with its two closing lines under the reason and nothing after them for 15 s; and a panic and a report that failed in its turn left the log on the screen"
     );
     Ok(())
 }
 
-/// Builds and packs the kernel with the flag, and returns where the unsigned image is. Fails
-/// unless it holds [`MARKER`] (F2's control), its Loader Service knows the program that every medium has, and
-/// it has no code for the runs that only our own boots make (TASKS item 275). The package signs it itself
-/// (`package`).
+/// [`build_unsigned_for`] the package.
 pub(crate) fn build_unsigned() -> Result<std::path::PathBuf> {
+    build_unsigned_for(Medium::Package)
+}
+
+/// Builds and packs the kernel with the flag, and returns where the unsigned image is. Fails
+/// unless it holds [`MARKER`] (F2's control), its Loader Service knows the program that `medium` has, and
+/// it has no code for the runs that only our own boots make (TASKS item 275). The package signs it itself
+/// (`package`). Two media have such a kernel, the package's and the twin's. The two kernels differ in what their Loader
+/// Service knows, and in nothing else.
+pub(crate) fn build_unsigned_for(medium: Medium) -> Result<std::path::PathBuf> {
+    let target = medium
+        .target()
+        .ok_or("a medium of our own boots doesn't have the alpha's kernel")?;
     let unsigned =
-        stack_overflow::build_unsigned_with(&target(), &toolchain::alpha_config()?, MARKER)?;
+        stack_overflow::build_unsigned_with(&target, &toolchain::alpha_config()?, MARKER)?;
     let image = read_file(&unsigned)?;
-    let what = "the alpha's kernel";
-    first_program::check_known(what, &image)?;
+    let what = match medium {
+        Medium::Twin => "the alpha's kernel for the typing program's twin",
+        Medium::Ours | Medium::Package => "the alpha's kernel",
+    };
+    first_program::check_known(medium, what, &image)?;
     first_program::check_runs(what, &image, false)?;
     Ok(unsigned)
 }
@@ -217,15 +254,17 @@ fn build() -> Result<Vec<u8>> {
     crate::sign_kernel(&build_unsigned()?, &trusted, "KERNEL.alpha.VNBF")
 }
 
-/// The kernel's boot, with what this build adds between the verdict and the last line. It starts the program from
-/// its file once, where our other boots go on to more runs (TASKS item 275).
+/// The kernel's boot up to its last line about the checks, with what this build adds behind the verdict. It starts the
+/// program from its file once, where our other boots go on to more runs (TASKS item 275), and its last line about the
+/// checks is one of its own, since it goes on behind that ([`with_its_program`]; TASKS item 444).
 pub(crate) fn scenario(settings: &Settings) -> Scenario {
     let mut scenario = boot_scenario(settings);
     first_program::of_one_run(&mut scenario);
     let halt = scenario.markers.iter().rposition(|m| m == HALT_LINE);
     let at = halt.unwrap_or(scenario.markers.len());
+    let behind = halt.map_or(at, |at| at + 1);
     scenario.markers.splice(
-        at..at,
+        at..behind,
         [
             format!(
                 "{STAYS}{} pixels of {FIRST_FRAME_WIDTH} by {FIRST_FRAME_HEIGHT} read back, 0 of them not the frame's, and 0 words beside them not zero",
@@ -234,6 +273,7 @@ pub(crate) fn scenario(settings: &Settings) -> Scenario {
             format!(" ended; {}", crate::SCREEN_AGAIN),
             "intuence-kernel: alpha: the picture: worked".into(),
             alpha_page::RECORDED.into(),
+            CHECKS_ENDED_LINE.into(),
         ],
     );
     Scenario {
@@ -242,6 +282,7 @@ pub(crate) fn scenario(settings: &Settings) -> Scenario {
             during: &DURING,
             end: shows_last,
             typed: &[],
+            typed_start: None,
         }),
         check: Some(check),
         built: Some(target()),
@@ -249,12 +290,29 @@ pub(crate) fn scenario(settings: &Settings) -> Scenario {
     }
 }
 
+/// `scenario`, one of [`scenario`]'s, to the end of the program that the kernel starts behind its checks, since the last
+/// page comes only then. Somebody types into it and leaves it as `by` says, by the steps of [`typed_start`] (TASKS item
+/// 444). Nothing may follow the last of its lines, which [`typed_start::check`] sees only if it is waited for.
+pub(crate) fn with_its_program(mut scenario: Scenario, by: typed_start::By) -> Scenario {
+    let ends = by.leaving.ends().iter().copied();
+    scenario.markers.extend(ends.map(String::from));
+    scenario.quiet = Some(NOTHING_FOLLOWS);
+    if let Some(looks) = &mut scenario.picture {
+        looks.typed_start = Some(by);
+    }
+    scenario
+}
+
 /// The screen of QA's test D9, above the largest that shows the pages (TASKS item 264).
 const LARGE: (u32, u32) = (1920, 1080);
 
+/// How long that start is read on behind its last line. A program that is started there says so within milliseconds.
+const NOTHING_FOLLOWS: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// The package's machine on a screen of [`LARGE`], where the kernel's lines are the screen (TASKS item 264; QA's test
 /// D9). The picture is drawn at that size, and the record says the result that this machine has and why each check
-/// failed: as there are no pages, it is read from the record.
+/// failed: as there are no pages, it is read from the record. The program is not started on such a screen, which the
+/// record says before its last line, and nothing follows that one (TASKS item 444).
 fn on_a_large_screen(settings: &Settings) -> Scenario {
     let (width, height) = LARGE;
     Scenario {
@@ -269,8 +327,15 @@ fn on_a_large_screen(settings: &Settings) -> Scenario {
             ),
             "intuence-kernel: alpha: the picture: worked".into(),
             alpha_page::RECORDED.into(),
-            HALT_LINE.into(),
+            format!(
+                "{}{}",
+                alpha_page::TYPING_PROGRAM,
+                Became::NotOnThisScreen(width, height)
+            ),
+            CHECKS_ENDED_LINE.into(),
         ],
+        // Nothing may follow that line, which [`the_record_says_why`] sees only if it is waited for.
+        quiet: Some(NOTHING_FOLLOWS),
         check: Some(the_record_says_why),
         built: Some(target()),
         ..boot_scenario(settings)
@@ -280,7 +345,7 @@ fn on_a_large_screen(settings: &Settings) -> Scenario {
 /// Fails unless `done`'s record has, line for line, what the kernel writes after the verdict on the machine of
 /// `settings`, and that is a good result: on QEMU's software processor, the one failure it expects, with its row.
 fn the_record_says_why(done: &Completed, settings: &Settings) -> Result {
-    check_kernel_log(done, settings)?;
+    check_kernel_log(Medium::Package, done, settings)?;
     let empty = empty_checks::check(&done.serial, &has(settings))?;
     let record = record(&done.serial, settings.accel, WORKED, &empty)?;
     if let Some(line) = record
@@ -297,10 +362,55 @@ fn the_record_says_why(done: &Completed, settings: &Settings) -> Result {
             "on a screen of 1920 by 1080 the result is {result:?}"
         ));
     }
+    typed_start::check_never_started(&done.serial)?;
     println!(
         "xtask: on a screen of 1920 by 1080 the record says: {}",
         record.trim_end().replace('\n', " / ")
     );
+    Ok(())
+}
+
+/// The package's kernel on a machine [`without_a_keyboard`] (TASKS item 444). The keyboard's check has nothing to test
+/// there, and the program that a person types into rests on it. So the kernel keeps it from starting, says that before its
+/// last line, and has a thread give it up behind that one. In no other start of ours does that line come out of a kernel.
+/// The pages are there as in every start.
+pub(crate) fn kept_from_starting(settings: &Settings) -> Scenario {
+    let mut scenario = scenario(settings);
+    let said = format!(
+        "{}{}",
+        alpha_page::TYPING_PROGRAM,
+        Became::RestsOnOneNotPassed
+    );
+    let last = scenario.markers.len().saturating_sub(1);
+    scenario.markers.insert(last, said);
+    Scenario {
+        label: "the alpha's kernel without a keyboard's controller, which keeps the program from starting",
+        // Nothing may follow the last line, which [`kept_and_told`] sees only if it is waited for.
+        quiet: Some(NOTHING_FOLLOWS),
+        check: Some(kept_and_told),
+        ..scenario
+    }
+}
+
+/// The whole boot of [`kept_from_starting`], up to the package's kernel's last line, behind which it has nothing to say.
+fn kept_and_told(done: &Completed, settings: &Settings) -> Result {
+    pages_of_a_kept_start(done, settings)?;
+    typed_start::check_never_started(&done.serial)
+}
+
+/// What the screen and the record of a start of [`kept_from_starting`] have to say of it before the last line: all that
+/// the package's own start is held to, which leaves no place on the last page for a row about the program, and a result that
+/// asks for a report, since the package's machine has a keyboard.
+pub(crate) fn pages_of_a_kept_start(done: &Completed, settings: &Settings) -> Result {
+    let shown = check_pages(done, settings)?;
+    same_result(&done.serial, &shown)?;
+    let result = recorded(&done.serial)?;
+    if alpha_page::is_good(result) || !result.ends_with(alpha_page::REPORT) {
+        return Err(format!(
+            "without a keyboard's controller the result is {result:?}, which doesn't ask for a report"
+        ));
+    }
+    println!("xtask: without a keyboard's controller the record says: {result}");
     Ok(())
 }
 
@@ -471,7 +581,37 @@ fn refused_before_the_kernel(log: &str) -> Result {
 
 /// The whole boot: the kernel's own checks, and what was on the screen each time it was looked at.
 fn check(done: &Completed, settings: &Settings) -> Result {
-    check_kernel_log(done, settings)?;
+    check_with(done, settings, typed_start::By::PACKAGE)
+}
+
+/// [`check`], for a kernel whose record may have lines of its own behind the checks' last line ([`typed_start::By::own`]).
+pub(crate) fn check_with(done: &Completed, settings: &Settings, by: typed_start::By) -> Result {
+    let shown = check_pages(done, settings)?;
+    typed_start::check(&done.serial, by)?;
+    same_result(&done.serial, &shown)
+}
+
+/// How the start goes whose program a person leaves with the secure attention key ([`taken_back`]).
+const TAKEN_BACK: typed_start::By = typed_start::By {
+    leaving: typed_start::Leaving::Attention,
+    ..typed_start::By::PACKAGE
+};
+
+/// The package's own start, whose program is left with the secure attention key (TASKS item 444). The kernel takes the
+/// screen and the keyboard back, says so in one line, and says nothing of the program after that. The last page comes as
+/// in every start, and the result is the same: leaving a program so is no fault of its.
+fn taken_back(settings: &Settings) -> Scenario {
+    Scenario {
+        label: "the alpha's kernel, whose program is left with the secure attention key",
+        check: Some(|done, settings| check_with(done, settings, TAKEN_BACK)),
+        ..with_its_program(scenario(settings), TAKEN_BACK)
+    }
+}
+
+/// The kernel's own checks in `done`, and its screen at each look: the first page twice, the program's picture, and the
+/// last page, whose rows it returns.
+fn check_pages(done: &Completed, settings: &Settings) -> Result<Vec<String>> {
+    check_kernel_log(Medium::Package, done, settings)?;
     let [early, late, picture] = done.pictures.as_slice() else {
         return Err(format!(
             "the screen was looked at {} times while the boot went on, and not {}",
@@ -506,7 +646,7 @@ fn check(done: &Completed, settings: &Settings) -> Result {
     if is_unnamed(settings) {
         asks_for_a_report(&shown)?;
     }
-    same_result(&done.serial, &shown)
+    Ok(shown)
 }
 
 /// The record's line with the result has what stands in the last page's row: `shown`, read from the screen. Of the
@@ -584,7 +724,7 @@ pub(crate) fn record(serial: &str, accel: Accel, found: Found, empty: &Accepted)
 }
 
 /// The package's own machine ([`Settings::of_the_package`]), as its start files start it, with what `settings` add to
-/// its processor or take away from it.
+/// its processor or take away from it, and without what [`without_a_keyboard`] leaves out.
 pub(crate) fn machine(settings: &Settings) -> Result<Vec<Argument>> {
     let mut machine = arguments(
         intuence_version::PUBLIC_NAME,
@@ -611,6 +751,12 @@ pub(crate) fn machine(settings: &Settings) -> Result<Vec<Argument>> {
             ],
         );
     }
+    if settings.machine_lacks("i8042") {
+        let device = ["-device", "i8042"].map(Argument::from);
+        let at = machine.windows(2).position(|pair| pair == device);
+        let at = at.ok_or("the package's machine has no \"-device i8042\" to leave out")?;
+        machine.drain(at..at + 2);
+    }
     let option = machine.iter().position(|a| *a == Argument::from("-cpu"));
     match option.and_then(|at| machine.get_mut(at + 1)) {
         Some(Argument::Text(cpu)) if settings.cpu.split(',').next() == Some(cpu) => {
@@ -624,6 +770,15 @@ pub(crate) fn machine(settings: &Settings) -> Result<Vec<Argument>> {
         }
     }
     Ok(machine)
+}
+
+/// `machine`, the package's, without its keyboard's controller, which is a device of its own there. The setting is the one
+/// that takes the controller out of our other machines, so what a boot says without one is asked for here too.
+pub(crate) fn without_a_keyboard(machine: &Settings) -> Settings {
+    Settings {
+        machine: "i8042=off".into(),
+        ..machine.clone()
+    }
 }
 
 /// `machine` whose hypervisor keeps its name to itself, as KVM and QEMU's software processor both can. Everything
@@ -730,9 +885,10 @@ fn tally(serial: &str, empty: Option<&Accepted>) -> Result<Tally> {
 }
 
 /// What the machine of [`scenario`] and [`on_a_large_screen`] has, under the settings `settings`: the package's machine
-/// with a program on its medium (TASKS item 430).
+/// with a program on its medium (TASKS item 430), and a keyboard unless [`without_a_keyboard`] took it.
 pub(crate) fn has(settings: &Settings) -> Machine {
     Machine {
+        i8042: !settings.machine_lacks("i8042"),
         guard: empty_checks::guard(settings.accel, &settings.cpu, true),
         ..Machine::ALPHA
     }
@@ -785,10 +941,13 @@ fn same_rows(shown: &[String], expected: &[String]) -> Result {
 }
 
 /// The marks of the first page that is on the screen, one for each check that has ended: a dot, an X, the mark of one
-/// that was not measured (TASKS item 278), or that of one that is expected to have nothing to test (TASKS item 430). Fails unless the whole page is what the kernel writes for exactly those
-/// checks, the first of their table, on a machine that is `known`, so a page that is half drawn, or lacks a mark
-/// between two others, is none.
-fn marks(shown: &[String], known: Known) -> Result<Vec<char>> {
+/// that was not measured (TASKS item 278), or that of one that is expected to have nothing to test (TASKS item 430).
+/// Fails unless the whole page is what the kernel writes for exactly those checks, the first of their table, on a
+/// machine that is `known`, so a page that is half drawn, or lacks a mark between two others, is none.
+///
+/// One mark has three meanings: a check was not measured, was not checked, or had nothing to test where it should have
+/// had something. With the last two the page has its notes in no row. `open` records which one it was.
+fn marks(shown: &[String], known: Known, open: impl Fn(&mut Tally, Proof)) -> Result<Vec<char>> {
     /// Where a row's marks begin.
     const MARKS: usize = 23;
     let empty = rows(|page| alpha_page::write_first(page, Tally::new(), known))?;
@@ -801,11 +960,10 @@ fn marks(shown: &[String], known: Known) -> Result<Vec<char>> {
         .collect();
     let mut tally = Tally::new();
     for (&proof, &mark) in Proof::ALL.iter().zip(&marks) {
-        // A check not measured has a mark of its own (TASKS item 278), and one not checked the same (TASKS item 288):
-        // the first page is drawn alike for both. One that is expected to have nothing to test has another, for the one
-        // reason that the alpha's list has (TASKS item 430). A check without a reason there can't have that mark.
+        // One that is expected to have nothing to test has a mark of its own, for the one reason that the alpha's list
+        // has (TASKS item 430). A check without a reason there can't have that mark.
         if alpha_page::UNMEASURED_MARK.starts_with(mark) {
-            tally.record_unmeasured(proof);
+            open(&mut tally, proof);
         } else if alpha_page::EMPTY_MARK.starts_with(mark) {
             let why = expected_why(proof).ok_or_else(|| {
                 format!(
@@ -844,8 +1002,10 @@ fn shows_first<const ENDED: usize>(image: &screen::Image) -> Result {
         known(Accel::Kvm, Tally::new()),
         known(Accel::Kvm, offers),
     ];
-    let [software, kvm, kvm_with_all] = machines.map(|known| marks(&shown, known));
-    let others = kvm.or(kvm_with_all).or(marks(&shown, Known::NOTHING));
+    // A page that has its notes in no row, for whatever reason, is the same as that of a machine of which nothing is known.
+    let read = |known| marks(&shown, known, Tally::record_unmeasured);
+    let [software, kvm, kvm_with_all] = machines.map(read);
+    let others = kvm.or(kvm_with_all).or(read(Known::NOTHING));
     let marks = software.or_else(|e| others.map_err(|_| e))?;
     if marks.len() < ENDED {
         return Err(format!("{} checks, and {ENDED} had ended", marks.len()));
@@ -854,9 +1014,19 @@ fn shows_first<const ENDED: usize>(image: &screen::Image) -> Result {
 }
 
 /// The first page of a boot whose checks came to `tally` in the end, on a machine that is `known`: how many of them
-/// it had, each with the mark of what it came to.
+/// it had, each with the mark of what it came to, and the page with its notes or without them by those same answers.
 fn check_first(image: &screen::Image, tally: Tally, known: Known) -> Result<usize> {
-    let marks = marks(&screen::page_rows(image)?, known)?;
+    let open = |read: &mut Tally, proof: Proof| {
+        let unexpected = tally
+            .empty(proof)
+            .filter(|&why| expected_why(proof) != Some(why));
+        match unexpected {
+            Some(why) => read.record(proof, Answer::NothingToTest(why)),
+            None if tally.unchecked(proof) => read.record_unchecked(proof),
+            None => read.record_unmeasured(proof),
+        }
+    };
+    let marks = marks(&screen::page_rows(image)?, known, open)?;
     for (&proof, &mark) in Proof::ALL.iter().zip(&marks) {
         let said = match mark {
             '.' => "passed",
@@ -887,7 +1057,8 @@ fn check_first(image: &screen::Image, tally: Tally, known: Known) -> Result<usiz
 /// The last page, for the boot's verdict, as one of the machines has it that there are: which one it is, is for
 /// [`check_last`]. This look has no settings, so it cannot know the machine's list, and takes the reason of each check
 /// with nothing to test from the record. [`check`] draws the page again with the list's reasons (TASKS item 430).
-fn shows_last(image: &screen::Image, serial: &str) -> Result {
+/// `package-test` asks it of the screen that a typed start comes back to (TASKS item 444).
+pub(crate) fn shows_last(image: &screen::Image, serial: &str) -> Result {
     let tally = tally(serial, None)?;
     check_last(image, tally, known(Accel::Tcg, tally)).or_else(|e| {
         check_last(image, tally, known(Accel::Kvm, tally))
@@ -1078,14 +1249,14 @@ mod tests {
     }
 
     #[test]
-    fn the_boot_is_the_kernels_with_the_picture_before_its_last_line() {
+    fn the_boot_is_the_kernels_with_the_picture_and_a_last_line_of_its_own() {
         let settings = Settings::default();
         let (alpha, mut kernel) = (scenario(&settings), boot_scenario(&settings));
-        // Its check on the program's file has the lines of the one run, the first of ours, and one that says that all of
-        // it is gone, in the place of all of ours.
+        // Its check on the program's file has the first four lines of ours, until a program lies ready, and one that says
+        // that it waits, in the place of all of ours.
         let started = first_program::started_markers();
         assert!(kernel.markers.windows(started.len()).any(|m| m == started));
-        let (first, more) = started.split_at(5);
+        let (first, more) = started.split_at(4);
         assert!(alpha.markers.windows(first.len()).any(|m| m == first));
         assert!(more.iter().all(|line| !alpha.markers.contains(line)));
         let all = kernel.markers.len();
@@ -1095,9 +1266,33 @@ mod tests {
         assert_eq!(n, all - more.len() + 1);
         assert_eq!(alpha.markers.len(), n + 4);
         assert_eq!(alpha.markers[..n - 1], kernel.markers[..n - 1]);
-        assert_eq!(alpha.markers.last(), kernel.markers.last());
+        // Our other kernels end with their checks, and this one goes on. Neither says the other's last line.
+        assert_eq!(kernel.markers.last().unwrap(), HALT_LINE);
+        assert_eq!(alpha.markers.last().unwrap(), CHECKS_ENDED_LINE);
+        assert!(!alpha.markers.iter().any(|m| m == HALT_LINE));
+        assert!(!kernel.markers.iter().any(|m| m == CHECKS_ENDED_LINE));
         assert!(alpha.markers[n - 1].starts_with(STAYS));
         assert_eq!(alpha.markers[n + 2], alpha_page::RECORDED);
+        // The start that waits for the last page has the program's lines behind that, and somebody types into it. Nothing
+        // else changes.
+        let whole = with_its_program(scenario(&settings), typed_start::By::PACKAGE);
+        assert_eq!(whole.markers[..n + 4], alpha.markers);
+        assert_eq!(whole.markers[n + 4..], typed_start::ENDS);
+        assert_eq!(whole.failures, alpha.failures);
+        let typed = |one: &Scenario| one.picture.is_some_and(|looks| looks.typed_start.is_some());
+        assert_eq!((typed(&whole), typed(&alpha)), (true, false));
+        // The one that is left with the secure attention key has that way's two lines there, and is read on behind them.
+        let left = taken_back(&settings);
+        assert_eq!(left.markers[..n + 4], alpha.markers);
+        assert_eq!(left.markers[n + 4..], typed_start::TAKEN_BACK);
+        assert_eq!(left.failures, alpha.failures);
+        let way = left.picture.and_then(|looks| looks.typed_start);
+        assert_eq!(
+            way.map(|by| by.leaving),
+            Some(typed_start::Leaving::Attention)
+        );
+        assert_eq!([left.quiet, whole.quiet], [Some(NOTHING_FOLLOWS); 2]);
+        assert_eq!(alpha.quiet, None);
         let looks = alpha
             .picture
             .expect("the alpha's screen is not the console's");
@@ -1107,6 +1302,44 @@ mod tests {
         for (line, _) in looks.during {
             assert!(markers.any(|m| m.starts_with(line)), "{line}");
         }
+    }
+
+    /// TASKS item 444: the start without a keyboard's controller has the package's machine but for that one device, waits
+    /// for the line that the program isn't started right before the checks' last one, and types nothing.
+    #[test]
+    fn a_start_without_a_keyboard_lacks_that_device_and_waits_for_one_line_more() {
+        let package = Settings::default().of_the_package();
+        let silent = without_a_keyboard(&package);
+        let device = ["-device", "i8042"].map(Argument::from);
+        let (whole, less) = (machine(&package).unwrap(), machine(&silent).unwrap());
+        let at = whole.windows(2).position(|pair| pair == device).unwrap();
+        assert_eq!([&whole[..at], &whole[at + 2..]].concat(), less);
+        assert!(!less.windows(2).any(|pair| pair == device));
+        assert_eq!((has(&package).i8042, has(&silent).i8042), (true, false));
+
+        let kept = kept_from_starting(&silent);
+        let ordinary = scenario(&silent);
+        let line = "intuence-kernel: alpha: typing program: not started, because a check that it rests on did not pass";
+        let (last, before) = ordinary.markers.split_last().unwrap();
+        assert_eq!(kept.markers[..before.len()], *before);
+        assert_eq!(kept.markers[before.len()..], [line, last.as_str()]);
+        // No line of the kernel's that any boot fails on is in it.
+        assert!(!kept.failures.iter().any(|failure| line.contains(failure)));
+        assert_eq!(kept.failures, ordinary.failures);
+        assert!(
+            kept.picture
+                .is_some_and(|looks| looks.typed_start.is_none())
+        );
+        assert_eq!((kept.quiet, ordinary.quiet), (Some(NOTHING_FOLLOWS), None));
+        // Its own lines are those of a machine without the controller, as our other boots have them.
+        let none = "intuence-kernel: keyboard: not supported: no i8042 controller answered";
+        assert!(kept.markers.iter().any(|marker| marker == none));
+        assert!(
+            !scenario(&package)
+                .markers
+                .iter()
+                .any(|marker| marker == none)
+        );
     }
 
     /// The screen with what `write` writes, drawn by the kernel's own code at QEMU's size.
@@ -1166,6 +1399,45 @@ mod tests {
             }));
             assert_eq!(check_first(&image, whole, software), Ok(ended));
             assert_eq!(shows_first::<20>(&image).is_ok(), ended >= 20, "{ended}");
+        }
+    }
+
+    /// TASKS item 444: a check that had nothing to test where it should have had something, as the keyboard's on a machine
+    /// without its controller, takes the notes from every row, and so does one that was not checked. One that was only
+    /// not measured doesn't. The mark is the same for the three, so the page is held to what the verdict says of it: with
+    /// notes where there may be none it is refused, and without them where they belong too.
+    #[test]
+    fn a_first_page_keeps_or_loses_its_notes_by_the_verdict() {
+        let software = known(Accel::Tcg, until(Proof::ALL.len()));
+        let with = |change: fn(&mut Tally)| {
+            let mut tally = until(Proof::ALL.len());
+            change(&mut tally);
+            tally
+        };
+        let measured = with(|tally| tally.record_unmeasured(Proof::Keyboard));
+        let checked = with(|tally| tally.record_unchecked(Proof::Keyboard));
+        let empty = with(|tally| {
+            for proof in [Proof::I8042, Proof::Keyboard] {
+                tally.record(proof, Answer::NothingToTest(Why::Missing));
+            }
+        });
+        let drawn = |tally| image(&page(|p| alpha_page::write_first(p, tally, software)));
+        let noted = |tally| {
+            let shown = rows(|p| alpha_page::write_first(p, tally, software)).unwrap();
+            shown
+                .iter()
+                .any(|row| row.contains("is expected in this row"))
+        };
+        assert_eq!([measured, checked, empty].map(noted), [true, false, false]);
+        let all = Proof::ALL.len();
+        for tally in [measured, checked, empty] {
+            assert_eq!(check_first(&drawn(tally), tally, software), Ok(all));
+            assert_eq!(shows_first::<20>(&drawn(tally)), Ok(()));
+        }
+        // The same marks and the other answer: the page's notes are wrong then.
+        for (shown, verdict) in [(measured, checked), (checked, measured)] {
+            let problem = check_first(&drawn(shown), verdict, software).unwrap_err();
+            assert!(problem.contains("is not what it must be"), "{problem}");
         }
     }
 
@@ -1353,15 +1625,13 @@ mod tests {
     }
 
     /// The whole boot of `boot-alpha` on QEMU's software processor as the kernel's own writers have it (TASKS item 430):
-    /// its tally, its log and the image of its last page. `why` is the keyboard's reason, whose true one is that it is
-    /// missing.
+    /// its tally, its log and the image of its last page. `why` is IBPB's reason, whose true one is that it is missing.
     fn whole_boot(why: Why, known: Known) -> (Tally, String, screen::Image) {
         let mut tally = Tally::new();
         for &proof in Proof::ALL {
             let answer = match proof {
                 Proof::SpeculationControls => Answer::Failed,
-                Proof::Ibpb | Proof::I8042 => Answer::NothingToTest(Why::Missing),
-                Proof::Keyboard => Answer::NothingToTest(why),
+                Proof::Ibpb => Answer::NothingToTest(why),
                 _ => Answer::Passed,
             };
             tally.record(proof, answer);
@@ -1409,7 +1679,7 @@ mod tests {
         );
         assert!(check_first(&first(until(total)), whole, software).is_err());
 
-        // The control: the keyboard's reason is another, in the record and on the page. The verdict is the same but for
+        // The control: IBPB's reason is another, in the record and on the page. The verdict is the same but for
         // its "degraded", so the machine's list accepts the names, and only the list's reason finds it.
         let (other, log, last) = whole_boot(Why::DidNotWork, software);
         assert_ne!(other, whole);
@@ -1458,7 +1728,7 @@ mod tests {
         let shown = screen::page_rows(&page).unwrap();
         let (_, result) = shown_result(&shown).unwrap();
         assert!(
-            result.ends_with(" 1 FAILED, 3 had nothing to test (expected here). Please report it."),
+            result.ends_with(" 1 FAILED, 1 had nothing to test (expected here). Please report it."),
             "{result}"
         );
         assert_eq!(asks_for_a_report(&shown), Ok(()));

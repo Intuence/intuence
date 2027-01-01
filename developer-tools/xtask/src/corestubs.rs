@@ -811,24 +811,36 @@ fn programs_gate(
     Ok(())
 }
 
-/// The programs that the second gate reads: each one that the kernel carries, and the one on the boot medium
-/// (TASKS item 247).
-fn programs_read() -> Vec<(&'static str, &'static str, std::path::PathBuf)> {
-    let mut programs = ring3::program_images(None);
-    programs.push(ring3::medium_image(None));
+/// The target folders whose programs both gates read: Cargo's own, for our own boots, and that of the package's kernel,
+/// whose medium has another program (TASKS item 444).
+fn builds_read() -> [Option<std::path::PathBuf>; 2] {
+    [None, Some(crate::alpha::target())]
+}
+
+/// The programs of one of those builds that the second gate reads: each one that the kernel carries, and the one on the
+/// boot medium (TASKS item 247).
+fn programs_read(
+    target: Option<&std::path::Path>,
+) -> Vec<(&'static str, &'static str, std::path::PathBuf)> {
+    let mut programs = ring3::program_images(target);
+    programs.push(ring3::medium_image(target));
     programs
 }
 
 /// `cargo xtask core-gate`, and a step of `check`: builds `system.core` and the
 /// programs as every build does and holds what was linked to the rules.
 pub(crate) fn gate() -> Result {
-    let carried = ring3::programs(None)?;
-    gate_files(
-        &ring3::core_linked(None),
-        &carried.join(format!("{}.rs", ring3::CORE_NAME)),
-        &carried.join(format!("{}.0.bin", ring3::CORE_NAME)),
-    )?;
-    programs_gate(&programs_read(), &carried)
+    for target in builds_read() {
+        let target = target.as_deref();
+        let carried = ring3::programs(target)?;
+        gate_files(
+            &ring3::core_linked(target),
+            &carried.join(format!("{}.rs", ring3::CORE_NAME)),
+            &carried.join(format!("{}.0.bin", ring3::CORE_NAME)),
+        )?;
+        programs_gate(&programs_read(target), &carried)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

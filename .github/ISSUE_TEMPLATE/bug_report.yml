@@ -14,7 +14,11 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What you saw, and what you expected instead.
+      description: >-
+        What you saw, and what you expected instead.
+        If a letter is missing from what you typed, please say whether your keyboard has a cable, is wireless, or is part of the computer.
+        Did a line appear just above "Esc ends this program.", even for a short time? If so, what did it say?
+        With a test version: please drag the file intuence-log.txt from its folder into this field too.
     validations:
       required: true
   - type: textarea
@@ -43,6 +47,7 @@ body:
     id: environment
     attributes:
       label: Where it ran
+      description: With a test version, the line "Processor:" in the first window says which.
       options:
         - Host tests (cargo xtask check)
         - QEMU, software processor (TCG)
@@ -55,13 +60,18 @@ body:
     attributes:
       label: Environment details
       description: |
-        - the host's operating system;
+        - your system and its version, for example macOS 27.3 or Windows 11;
+        - the QEMU version: with a test version, the first window shows it;
         - with the source, `rustc -vV`;
-        - the QEMU version;
         - on a physical machine, its processor and firmware version.
+    validations:
+      required: true
   - type: textarea
     id: output
     attributes:
       label: Output
-      description: The serial log or the command's output.
+      description: >-
+        With the source: the serial log or the command's output.
+        With a test version: only if it did not start, the text in the first window.
+        It can name your folders, so take your own name out first.
       render: text

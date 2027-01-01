@@ -938,13 +938,13 @@ impl Process {
     ///
     /// Each is compared with what the kernel really holds the process to: the count, the table, the budget or
     /// the purse. `limits` is taken apart field by field, so a new limit doesn't compile here until somebody
-    /// has said where it is held. The right to be lent the keyboard is no limit, so no caller can ask for it
-    /// here: whoever has it holds more than any `limits` say.
+    /// has said where it is held. The right to be lent the keyboard is no limit, so each caller says whether
+    /// the process is to have it: only one that the kernel has just lent it to is.
     ///
     /// # Errors
     ///
     /// The name of the first one that differs.
-    pub(crate) fn is_held_to(&self, limits: &Limits) -> Result<(), &'static str> {
+    pub(crate) fn is_held_to(&self, limits: &Limits, keyboard: bool) -> Result<(), &'static str> {
         let Limits {
             handles,
             channels,
@@ -983,7 +983,7 @@ impl Process {
                 account.max_queued_bytes == message_bytes,
             ),
             ("developer's calls", self.debug_calls == debug_calls),
-            ("the keyboard", !self.may_hold_keyboard()),
+            ("the keyboard", self.may_hold_keyboard() == keyboard),
             ("memory", account.max_committed == committed),
             ("mappings", maps == mappings),
             ("changes to mappings", budget == Budget::new(changes)),

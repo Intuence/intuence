@@ -1,8 +1,8 @@
 # Intuence Operating System progress
 
-**54 of 1,774 requirements are done (3.0%), and 417 more are built and tested.** Only done counts as complete.
+**54 of 1,774 requirements are done (3.0%), and 425 more are built and tested.** Only done counts as complete.
 
-Of those 417, 328 have to be shown on a real computer before they can count as done, and some may need more than that. No requirement has been shown on one yet.
+Of those 425, 328 have to be shown on a real computer before they can count as done, and some may need more than that. No requirement has been shown on one yet.
 
 A requirement is one thing that the project has to build or to keep to. Each is a statement of [`CLAUDE.md`](CLAUDE.md), the project's directive, or a decision of an accepted design record (ADR).
 
@@ -20,9 +20,9 @@ A requirement is one thing that the project has to build or to keep to. Each is 
 | State | Requirements | Share |
 |---|--:|--:|
 | Done | 54 | 3.0% |
-| Built | 417 | 23.5% |
+| Built | 425 | 24.0% |
 | In progress | 322 | 18.2% |
-| Not started | 981 | 55.3% |
+| Not started | 973 | 54.8% |
 | **Total** | **1,774** | **100.0%** |
 
 ## What the states mean
@@ -52,7 +52,7 @@ The work is split into 14 milestones, and each counts the requirements that [`do
 | M5. Storage | partial | 125 | 0 (0.0%) | 44.8% | 16.8% | 38.4% |
 | M6. Native runtime | partial | 143 | 0 (0.0%) | 18.2% | 27.3% | 54.5% |
 | M7. Native packaging | not started | 81 | 2 (2.5%) | 3.7% | 13.6% | 80.2% |
-| M8. Native graphics | not started | 130 | 0 (0.0%) | 12.3% | 16.2% | 71.5% |
+| M8. Native graphics | not started | 130 | 0 (0.0%) | 18.5% | 16.1% | 65.4% |
 | M9. Installable operating system | not started | 89 | 0 (0.0%) | 0.0% | 1.1% | 98.9% |
 | M10. Connectivity and laptop support | partial | 136 | 1 (0.7%) | 0.0% | 8.8% | 90.5% |
 | M11. Graphics acceleration and compute | not started | 28 | 0 (0.0%) | 0.0% | 0.0% | 100.0% |
@@ -69,7 +69,7 @@ The work is split into 14 milestones, and each counts the requirements that [`do
 | 23&nbsp;December&nbsp;2026 | Alpha 1 was published for testing | 59 | 411 | 284 | 986 | 1,740 |
 | 25&nbsp;December&nbsp;2026 | Two requirements went back from done to built: changes no longer wait for a test on GitHub's Macs | 57 | 413 | 297 | 996 | 1,763 |
 | 31&nbsp;December&nbsp;2026 | New project rules took the project's first steps off the list, three of them done and six built, and brought new requirements. No work was undone | 54 | 417 | 321 | 982 | 1,774 |
-| **Now** | | 54 | 417 | 322 | 981 | 1,774 |
+| **Now** | | 54 | 425 | 322 | 973 | 1,774 |
 
 The total grows too, because new design decisions bring new requirements.
 
@@ -77,11 +77,11 @@ The total grows too, because new design decisions bring new requirements.
 
 | Environment | Requirements |
 |---|--:|
-| The development host | 267 |
-| An emulator (QEMU) | 204 |
+| The development host | 266 |
+| An emulator (QEMU) | 213 |
 | A virtual machine on a real processor | 282 |
 | Physical hardware | 0 |
-| No evidence yet | 1,021 |
+| No evidence yet | 1,013 |
 
 ## By feature area
 
@@ -349,9 +349,9 @@ The requirements of each accepted ADR, one for each of its decisions.
 | ADR-0018: Performance cost policy | 9 | 4 (44.4%) | 0.0% | 11.1% | 44.5% |
 | ADR-0019: ACPI 6.6, everything it asks of the operating system on x86-64 | 9 | 0 (0.0%) | 44.4% | 11.1% | 44.5% |
 | ADR-0020: Scheduling across processors: moving threads, balancing, placement, classes, accounting and quotas (M3) | 24 | 0 (0.0%) | 16.7% | 58.3% | 25.0% |
-| ADR-0021: The graphics path to the first pixels | 14 | 0 (0.0%) | 42.9% | 7.1% | 50.0% |
+| ADR-0021: The graphics path to the first pixels | 14 | 0 (0.0%) | 92.9% | 0.0% | 7.1% |
 | ADR-0022: Typed input from the keyboard | 9 | 0 (0.0%) | 100.0% | 0.0% | 0.0% |
-| ADR-0024: Text and the first controls | 13 | 0 (0.0%) | 0.0% | 76.9% | 23.1% |
+| ADR-0024: Text and the first controls | 13 | 0 (0.0%) | 7.7% | 84.6% | 7.7% |
 
 </details>
 
@@ -1778,7 +1778,7 @@ The milestone, feature-area and specification tables, with the number of require
 | M5. Storage | 125 | 0 | 56 | 21 | 48 |
 | M6. Native runtime | 143 | 0 | 26 | 39 | 78 |
 | M7. Native packaging | 81 | 2 | 3 | 11 | 65 |
-| M8. Native graphics | 130 | 0 | 16 | 21 | 93 |
+| M8. Native graphics | 130 | 0 | 24 | 21 | 85 |
 | M9. Installable operating system | 89 | 0 | 0 | 1 | 88 |
 | M10. Connectivity and laptop support | 136 | 1 | 0 | 12 | 123 |
 | M11. Graphics acceleration and compute | 28 | 0 | 0 | 0 | 28 |

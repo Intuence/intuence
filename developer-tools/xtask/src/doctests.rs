@@ -99,6 +99,7 @@ const CONTEXTS: &str = "framekernel/frame/sync/src/contexts.rs";
 const SYNC: &str = "framekernel/frame/sync/src/lib.rs";
 const ENDING: &str = "boot/uefi/src/ending.rs";
 const OWN: &str = "ui/controls/src/own.rs";
+const GIVEN: &str = "ui/lent-screen/src/memory.rs";
 
 /// `Slot` public. The attribute on the same line keeps Clippy's `-D warnings` quiet about a
 /// public type with no `Debug`.
@@ -430,6 +431,31 @@ const CONTROLS: &[Control] = &[
         doctests: &[Doctest {
             file: OWN,
             line: "/// let name = intuence_controls::own!(\"Type\\nsomething\");",
+        }],
+    },
+    // The memory that a program gives out once (TASKS item 444): what it asks of its content, and of itself.
+    Control {
+        name: "given-once-of-what-stays-on-its-thread",
+        edits: &[Edit {
+            file: GIVEN,
+            from: "unsafe impl<T: Send> Sync for GivenOnce<T> {}\n",
+            to: "unsafe impl<T> Sync for GivenOnce<T> {}\n",
+        }],
+        doctests: &[Doctest {
+            file: GIVEN,
+            line: "/// static SHARED: GivenOnce<Option<std::rc::Rc<u32>>> = GivenOnce::new(None);",
+        }],
+    },
+    Control {
+        name: "given-once-of-what-does-not-stay",
+        edits: &[Edit {
+            file: GIVEN,
+            from: "    pub fn take(&'static self) -> Option<&'static mut T> {\n",
+            to: "    pub fn take(&self) -> Option<&mut T> {\n",
+        }],
+        doctests: &[Doctest {
+            file: GIVEN,
+            line: "/// let once = GivenOnce::new([0; 4]);",
         }],
     },
 ];

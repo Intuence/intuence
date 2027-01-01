@@ -187,8 +187,10 @@ const UNSAFE_FILES: &[(&str, &str)] = &[
 
 /// The crates that run in ring 3 (CLAUDE.md §11; tasks S4-1 and S4-2): `system.core`, the
 /// runtime and the bodies of its `mem*` functions, the generated client, the Loader Service (TASKS
-/// item 247), the SDK's examples (TASKS item 256), and the kernel's Rust proof programs.
+/// item 247), the SDK's examples (TASKS item 256), the kernel's Rust proof programs, and the program that a person types
+/// into, with its twin for tests and the library through which it gets at its lent screen (TASKS item 444).
 pub(crate) const RING3_CRATES: &[&str] = &[
+    "desktop/typing-program",
     "runtime/core",
     "runtime/kernel-client",
     "runtime/program/loader",
@@ -201,11 +203,17 @@ pub(crate) const RING3_CRATES: &[&str] = &[
     "tests/kernel/first-program",
     "tests/kernel/pin-program",
     "tests/kernel/typed-keys",
+    // A library with host tests, like `runtime/rt-mem`: what the programs that get a screen have in common.
+    "ui/lent-screen",
 ];
 
 /// The ring-3 files that may hold `unsafe`, and what each needs it for. A file comes onto this list
 /// with a reason a reviewer accepts, and leaves it when its last `unsafe` goes.
 const RING3_UNSAFE_FILES: &[(&str, &str)] = &[
+    (
+        "desktop/typing-program/src/mapped.rs",
+        "the typing program's one mapping, of the lent screen, made into the `Screen` that it copies its picture to",
+    ),
     (
         "runtime/program/loader/src/window.rs",
         "the Loader Service's own mappings as slices: its program's file, to read, and new memory, to fill before the program runs; and the volatile read of the block that the build writes into it, which the compiler may not answer by itself",
@@ -232,7 +240,15 @@ const RING3_UNSAFE_FILES: &[(&str, &str)] = &[
     ),
     (
         "tests/kernel/first-frame/src/mapped.rs",
-        "the mappings of the two programs that compile it: first-frame's frame, in an object of its own, as a slice; and the display's memory, which first-frame writes word by word, and which typed-keys writes and reads back",
+        "first-frame's two mappings: its frame, in an object of its own, as a slice; and the lent screen, made into the `Screen` that it copies the frame to",
+    ),
+    (
+        "tests/kernel/typed-keys/src/mapped.rs",
+        "typed-keys' mapping of the display's memory, which it writes word by word and reads back for its proof",
+    ),
+    (
+        "ui/lent-screen/src/memory.rs",
+        "the lent screen's memory, which a program writes word by word and fences, and a program's own large memory that lies in its data and is given out once",
     ),
     (
         "tests/kernel/first-program/src/faults.rs",
@@ -253,6 +269,8 @@ const RING3_UNSAFE_FILES: &[(&str, &str)] = &[
 /// stubs and the client's imports, which are not committed and so are not read here. Their own
 /// committed files hold no `unsafe`, which this gate checks like any other file's.)
 const RING3_ROOTS: &[&str] = &[
+    "desktop/typing-program/src/main.rs",
+    "desktop/typing-program/src/twin.rs",
     "runtime/program/loader/src/main.rs",
     "runtime/rt/src/lib.rs",
     "sdk/examples/isolation/src/main.rs",
@@ -262,6 +280,7 @@ const RING3_ROOTS: &[&str] = &[
     "tests/kernel/first-program/src/main.rs",
     "tests/kernel/pin-program/src/main.rs",
     "tests/kernel/typed-keys/src/main.rs",
+    "ui/lent-screen/src/lib.rs",
 ];
 /// What each of [`RING3_ROOTS`] carries.
 const DENY: &str = "#![deny(unsafe_code)]";

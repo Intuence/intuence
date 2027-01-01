@@ -69,11 +69,19 @@
 //! before the timer starts and before any other processor does, when no interrupt can arrive
 //! and nobody can be waiting. Production logging will go to a memory ring drained by a thread;
 //! this serial console is for development (CLAUDE.md §69).
+//!
+//! **The end of the record** (ADR-0021 Amendment 2, P5; TASKS item 444). The package's kernel starts a program after
+//! its checks. From its last line about them on ([`Console::end_the_record`]) only the lines about that program go out,
+//! and a report. Every other line is left out on both sinks, and its writer goes on as if it had gone out
+//! ([`crate::after_the_checks`]). [`Sinks::record_over`] says whether it is so. It is asked in the very section in which
+//! a piece would be handed over, so nothing comes in between. **It is a net, and no rule rests on it:** what may never
+//! stand in the record stays forbidden without it. In every other build nothing ends the record.
 #![forbid(unsafe_code)]
 
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::after_the_checks;
 use crate::fbconsole::{Backlog, Cursor, PixelSink, Screen, ScreenError};
 use crate::lending::{Lending, State};
 use crate::paging::layout;
@@ -333,12 +341,20 @@ pub(crate) struct Queued {
     screen: Option<u64>,
 }
 
+impl Queued {
+    /// A line that is left out ([`Sinks::record_over`]): it goes to no sink, so nobody waits for it.
+    const NOWHERE: Self = Self {
+        uart: None,
+        loader: None,
+        screen: None,
+    };
+}
+
 /// What the screen is told when the UART goes.
 const UART_STOPPED: &[u8] =
     b"intuence-kernel: console: the UART stopped taking bytes; serial output off\n";
 /// What the screen and the console's UART are told when the loader's UART goes.
-const LOADER_UART_STOPPED: &[u8] =
-    b"intuence-kernel: console: the loader's UART stopped taking bytes; serial output there off\n";
+const LOADER_UART_STOPPED: &[u8] = crate::report::LOADER_UART_STOPPED.as_bytes();
 
 /// The UART the loader named from the SPCR, while the console writes to it beside its own
 /// (ADR-0010 Amendment 3): its own queue, sent a section at a time like the console's UART, and
@@ -386,6 +402,9 @@ struct Sinks {
     /// The last bytes handed over end in the middle of a line: a longer one goes out in pieces, and a
     /// processor can be stopped between two of them.
     mid_line: bool,
+    /// The record's last line about the checks has been handed over: from here on only the lines about the program
+    /// that a person types into go out, and a report ([`Console::end_the_record`], which the package's kernel alone has).
+    record_over: bool,
 }
 
 impl Sinks {
@@ -411,6 +430,7 @@ impl Sinks {
             held: Held,
             stop_notice: 0,
             mid_line: false,
+            record_over: false,
         }
     }
 
@@ -488,16 +508,32 @@ impl Sinks {
         })
     }
 
+    /// As [`send`](Self::send), for every writer but a report's. `bytes` are the next piece of a line of that writer's,
+    /// of which `line` knows whose it is. Once the record is over ([`Self::record_over`]), a piece of any line but the
+    /// program's counts as handed over and goes nowhere, whether there is room for it or not.
+    fn hand_over(&mut self, bytes: &[u8], may_wait: bool, line: after_the_checks::Line) -> Sent {
+        if line.goes_out(bytes, self.record_over) {
+            self.send(bytes, may_wait)
+        } else {
+            Sent::Queued(Queued::NOWHERE)
+        }
+    }
+
     /// The console has the screen again, from the process it was lent to, and keeps it if `kept`:
     /// starts it again from its top-left cell, and hands `bytes`, the line that says so, over, in one
     /// section. So that line is the first on the new screen, whoever else prints. If a report that
     /// ends the kernel took the screen meanwhile, the line alone goes out.
+    ///
+    /// Once the record is over, the line is left out, and the screen comes back without waiting for room.
     fn take_screen(&mut self, bytes: &[u8], kept: bool) -> Sent {
-        if !self.every_uart_has_room(bytes.len()) {
+        if !self.record_over && !self.every_uart_has_room(bytes.len()) {
             return Sent::NoRoom;
         }
         if LENDING.back(kept) {
             self.restart_screen();
+        }
+        if self.record_over {
+            return Sent::Queued(Queued::NOWHERE);
         }
         self.send(bytes, true)
     }
@@ -712,6 +748,7 @@ pub(crate) fn init(uart: Uart16550<KernelUart>, firmware_line: LineSettings) {
             held: Held,
             stop_notice: 0,
             mid_line: false,
+            record_over: false,
         });
     });
 }
@@ -849,11 +886,16 @@ fn pause(flow: Flow) {
 /// What a [`Console`] does with a line that is not urgent: hands it over and, if the writer
 /// can wait, sends it and then draws it, a section at a time. See the module documentation.
 /// `between` runs after each section but the last, with interrupts as the caller has them:
-/// for [`prove`].
-fn send_and_draw(bytes: &[u8], flow: Flow, between: &mut dyn FnMut(Sink, u32)) {
+/// for [`prove`]. `line` knows whose line the bytes are of ([`Sinks::hand_over`], which is asked at each try).
+fn send_and_draw(
+    bytes: &[u8],
+    line: after_the_checks::Line,
+    flow: Flow,
+    between: &mut dyn FnMut(Sink, u32),
+) {
     let line = loop {
         let sent = with_sinks(flow, |sinks| {
-            let sent = sinks.send(bytes, flow != Flow::NoWaiting);
+            let sent = sinks.hand_over(bytes, flow != Flow::NoWaiting, line);
             match sent {
                 Sent::NoRoom => sinks.make_room(bytes.len()),
                 // What it can do for its line without waiting: it has interrupts off anyway.
@@ -1622,6 +1664,8 @@ pub(crate) struct Console {
     len: usize,
     urgent: bool,
     boot_flow: bool,
+    /// Whose line the next bytes are of. A report doesn't ask it.
+    whose: after_the_checks::Line,
 }
 
 impl Console {
@@ -1631,6 +1675,7 @@ impl Console {
             len: 0,
             urgent: false,
             boot_flow: false,
+            whose: after_the_checks::Line::new(),
         }
     }
 
@@ -1641,6 +1686,7 @@ impl Console {
             len: 0,
             urgent: true,
             boot_flow: false,
+            whose: after_the_checks::Line::new(),
         }
     }
 
@@ -1655,6 +1701,7 @@ impl Console {
             len: 0,
             urgent: false,
             boot_flow: true,
+            whose: after_the_checks::Line::new(),
         }
     }
 
@@ -1733,6 +1780,51 @@ impl Console {
         }
     }
 
+    /// Ends the record with its last line about the checks ([`CHECKS_ENDED_LINE`]). That line is handed over and the
+    /// record is over ([`Sinks::record_over`]) in one section, so no other line can come between the two, whichever
+    /// processor writes it. A line of another's that is half written then is ended first, and its rest is left out
+    /// ([`after_the_checks`]). This writer waits for room, as for any line of its own, so the notice that lines were
+    /// lost, if one is owed, stands before that last line.
+    ///
+    /// The kernel that is built for tests alone (`--cfg intuence_open_record`) writes the line, and its record stays
+    /// open.
+    ///
+    /// [`CHECKS_ENDED_LINE`]: crate::report::CHECKS_ENDED_LINE
+    #[cfg(intuence_alpha)]
+    pub(crate) fn end_the_record(&mut self) {
+        const LAST: &str = crate::report::CHECKS_ENDED_LINE;
+        // A line without room would leave the record open and say so nowhere. So the compiler holds that it has room.
+        const { assert!(LAST.len() + 2 <= LINE, "the last line is too long") }
+
+        self.flush();
+        let mut line = [b'\n'; LINE];
+        let end = LAST.len().saturating_add(1);
+        let Some(room) = line.get_mut(1..end) else {
+            return;
+        };
+        room.copy_from_slice(LAST.as_bytes());
+        let flow = self.flow();
+        let queued = loop {
+            let sent = with_sinks(flow, |sinks| {
+                let first = usize::from(!sinks.mid_line);
+                let bytes = line.get(first..=end).unwrap_or(&[]);
+                let sent = sinks.send(bytes, true);
+                match sent {
+                    Sent::NoRoom => sinks.make_room(bytes.len()),
+                    Sent::Queued(_) => sinks.record_over = cfg!(not(intuence_open_record)),
+                }
+                sent
+            });
+            match sent {
+                Sent::Queued(line) => break line,
+                Sent::NoRoom => pause(flow),
+            }
+        };
+        // What this writer says next begins a line, whatever it had said before the last one.
+        self.whose = after_the_checks::Line::new();
+        self.finish(queued);
+    }
+
     /// Sends the buffered bytes, if any.
     fn flush(&mut self) {
         self.flush_with(&mut |_, _| {});
@@ -1750,7 +1842,8 @@ impl Console {
         if self.urgent {
             send_urgent(bytes);
         } else {
-            send_and_draw(bytes, self.flow(), between);
+            send_and_draw(bytes, self.whose, self.flow(), between);
+            self.whose.is_past(bytes);
         }
         self.len = 0;
     }

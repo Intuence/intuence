@@ -20,7 +20,7 @@ The leaf chooses words and nothing else. The verdict, the counts and the record 
 
 ## Page 1: the limits, with the progress under them
 
-Drawn before the first check, and left there until one second after the last has ended (TASKS item 426), so that its last marks can be seen. So it can be read in peace, and a person whose start hangs still sees how to leave. Here in case (a), while it runs:
+Drawn before the first check, and left there until one second after the last has ended (TASKS item 426), so that its last marks can be seen. So it can be read in peace, and a person whose start hangs still sees how to leave. *(Since TASKS item 444, 2026-12-31, it also comes back after the picture, until the typing program draws, if that is to start.)* Here in case (a), while it runs:
 
 ```text
   Intuence Operating System, Alpha 1                  A development snapshot
@@ -32,9 +32,9 @@ Drawn before the first check, and left there until one second after the last has
   * Its signature uses a test key that anyone can use. To check your copy,
     compare the file's SHA-256 with the published one.
 
-  It will start, check itself, show the result and stop. Nothing you type or
-  click does anything yet. Its network check runs only on QEMU's own network.
-  Before the result, a test program draws a picture for about 8 seconds.
+  It will start, check itself and draw a picture for about 8 seconds. Then a
+  small test program lets you type: click in this window first. Esc ends it,
+  and then the result comes. Its network check runs only on QEMU's own network.
   The full record is in intuence-log.txt, in the folder you unpacked.
   To leave at any time, close this window.
   In a Mac's full screen: press Command+Tab, then Control+C in the terminal.
@@ -94,6 +94,8 @@ Drawn before the first check, and left there until one second after the last has
   In a Mac's full screen: press Command+Tab, then Control+C in the terminal.
   NEVER use this version for real data.
 ```
+
+*(Since TASKS item 444, 2026-12-31, the last page comes after the typing program. If something went wrong with that, it has one row more, "Typing", right under "Picture": "How the typing program ended", below.)*
 
 ### In case (b), with both failures
 
@@ -197,6 +199,8 @@ TASKS item 288 holds the network card's check to QEMU's own network. On any othe
   Before the result, a test program draws a picture for about 8 seconds.
 ```
 
+*(Since TASKS item 444 these three rows are others in the kernel that begins the typing program: see page 1.)*
+
 - **The sentence that goes was the weakest one on the page.** The dots show how far the start has come, and START-HERE.txt gives the times. The row about the picture stays word for word.
 - **"QEMU's own network"** is the same phrase on both pages and in the kernel's line. START-HERE.txt says it as "no network but the one QEMU makes for it".
 - **The legend under "Running":** `  A ? means not measured or not checked: see the result.` A check that was not checked has the same mark as one not measured, since the page has no row for a new mark's legend. TASKS item 430 found room for one more mark, the dash, by saying "See the result." once for both (below).
@@ -238,8 +242,8 @@ The keyboard's check lends the keyboard to programs of its own, one after anothe
 
 ```
   NOT CHECKED: keyboard (keys kept coming)
-    If you pressed keys, that is no fault. Please start it again, and
-    press no key until the picture comes.
+    If you pressed keys, that is no fault. The typing program did not start.
+    Please start again, and press no key until that program comes.
 ```
 
 - **"If",** because the kernel cannot know who sent the keys. A keyboard can send some by itself, and that would be a fault.
@@ -259,7 +263,7 @@ Under the result's own lines, one line for each check that was not checked, the 
 ```
 intuence-kernel: alpha: not checked: keyboard (keys kept coming)
 intuence-kernel: alpha: not checked: network card (not QEMU's own network)
-intuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the picture comes
+intuence-kernel: alpha: if a key was pressed, that is no fault: please start it again, and press no key until the typing program comes
 ```
 
 No line names a key.
@@ -268,8 +272,8 @@ No line names a key.
 
 ```
   Not checked: keyboard (keys kept coming)
-    If you pressed keys, that is no fault. Please start it again, and
-    press no key until the picture comes.
+    If you pressed keys, that is no fault. The typing program did not start.
+    Please start again, and press no key until that program comes.
 ```
 
 **The start files, without a window.** They alone know that there is none, and nobody can have pressed a key there. So they say "Please report it." in place of "Please start it again." at the end of the result, and these rows under every such line, also where the result asks for a report anyway:
@@ -298,6 +302,8 @@ A machine can lack what a check would test. Until this item such a check counted
 | **Not expected** | Every other one, whatever the reason. Also one of the three, where its reason is another than the list's | `?` | Yes |
 
 Until TASKS item 275 the second row named "sealed image" and "program from its file" too. The package has a program's file since then, so a start in which one of these two has nothing to test asks for a report.
+
+**The second row held until TASKS item 444 (2026-12-31), and is empty since then** (decided by the Founder session, owner items 440 and 615). The package's machine has its keyboard controller now, so no check is expected to have nothing to test for a time. A start in which "i8042" or "keyboard" has nothing to test asks for a report. In the last row, "one of the three" is "IBPB at each change of process" alone. The kernel no longer says of any check that the package lacks what it tests. The rows below that say so stay as they are: they are examples, and the record of an earlier start can have them.
 
 **The result.** It counts all kinds together, and "expected here" means the first two. With 84 checks, as on the pages above:
 
@@ -370,7 +376,7 @@ The verdict's line names them all after `; nothing to test: `, which stands befo
   Nothing to test: IOMMU proofs through NVMe (something it needs did not work)
 ```
 
-**On a page that is too long,** three of its steps are for these rows: "What gives way on a full last page", below.
+**On a page that is too long,** three of its steps are for these rows *(two since TASKS item 444, 2026-12-31)*: "What gives way on a full last page", below.
 
 **(A)** That a person tells the dash from a dot at a glance. **(A)** That "nothing to test" reads as no fault where the result says "as expected here", and as a fault where it says "Please report it." **(A)** That people see the difference between the row in capitals and the others.
 
@@ -472,10 +478,10 @@ In a window, closing it gave the right rows. The record's last line had the reas
   - **CI's macOS arm64 package job** is the slowest host, and its figure is read from the pull request's own run. It must be 30 seconds or less, by the Founder session's condition.
   - No one has measured it on every computer the package is for, and a slower one may be ended early.
 - **A window is never ended by the start file.** In a window, the system shows its record when it stops, and the person reads why there. Where its loader refuses, its reason and its two closing lines stay on the screen until the window is closed (TASKS item 373). After an invalid boot info, the system stops before it can draw, so the window shows no page and only the record says why. So it does after TASKS item 378's two halts, an image whose relocations were not applied and a kernel off its boot flow: both come before the system has a screen. Either way the person closes the window, and the rows below then come in the terminal, as they do without a window.
-- **The status** (TASKS item 428, the Founder session's rule) is 0 only where there is a whole result that asks for no report and no new start. It is 130 exactly where the start file says "Stopped." and there is no result: after Ctrl+C or Ctrl+\, when its terminal closes or another program ends it, and for any answer but Enter alone at the full screen's question. It is 1 for everything else: any other result, a window that closed before one, and every stop. Where Windows itself ends start.cmd, after Y at its own question, the status is Windows' choice.
+- **The status** (TASKS item 428, the Founder session's rule) is 0 only where there is a whole result that asks for no report and no new start. It is 130 exactly where the start file says "Stopped." and there is no result: after Ctrl+C or Ctrl+\, when its terminal closes or another program ends it, and for any answer but Enter alone at the full screen's question. It is 1 for everything else: any other result, a window that closed before one, and every stop. Where Windows itself ends start.cmd, after Y at its own question, the status is Windows' choice. *(Since TASKS item 444, 2026-12-31, a row on the typing program can make it 1 under a good result too: "How the typing program ended", below.)*
   - The start files know the two good results, `all N checks passed.`, whole, and one that ends with `as expected here.` They know no bad one, so a result that a later version brings gives 1 from its first day.
   - The result is the first one before the checks' last line. What comes after that line can be a program's in the machine.
-- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with the status that it has without Ctrl+C, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, without a window, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
+- **Ctrl+C,** in start.sh, in a window, in a full screen and without a window: the result, if the start had one, with the result's own status *(2026-12-31, TASKS item 444, in place of "with the status that it has without Ctrl+C": if the typing program had not started yet, that start asks for nothing after Ctrl+C. Any other row on that program that asks for something still gives 1)*, or else "Stopped." and the rows below, with status 130. The start file ends QEMU too, and a second Ctrl+C does not take the rows away. Ctrl+\ does the same (TASKS item 424). On Windows, without a window, `cmd.exe` may first ask a question of its own, "Terminate batch job (Y/N)?" in English. After Y, start.cmd prints no row of its own. After N, it prints "Stopped." and "It had not finished. Its record, intuence-log.txt, says how far it came.", and its status is 130. Two CI jobs on Windows Server 2025 showed this without a window, and nothing of a start still ran 5 seconds after it ended (TASKS item 400).
 
 **The terminal.** Where the record has the timer's or the memory's line, their rows come, and not these. After Ctrl+C, "Stopped." comes first. The names, the words of a fault and QEMU's version are the record's and the person's own.
 
@@ -770,11 +776,19 @@ Intuence Operating System was not started.
 
 **How wide a row is** (TASKS item 391). No row of a start file's own has more than 79 characters, with the longest value that it can have, so a window of 80 columns breaks none of them. Where this page quotes a sentence inside a paragraph, the start files may print it on two rows. A value without a limit, such as a path or the names of failed checks, has a row of its own or ends one. The test `every_row_of_the_start_files_fits_a_window_of_80_columns` in `developer-tools/xtask/src/package.rs` finds the rows of both files, as the package fills them, by itself.
 
-**The first two rows of a start without a window:** "It is running without a window, and ends when it has finished or has stopped." and "To leave before, press Ctrl+C." On Windows two rows follow them (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
+**The second row of a start with a window** (TASKS item 444): "If you do not see it, it may be behind other windows or on another desktop." It stands right under "It is running in its own window. To leave, close that window.", in `start.sh` and in `start.cmd`. On 2026-12-31 a tool started the package on a Mac, and the window opened without coming to the front. Whether a tester meets that is not known. On the same day a person's own start had its window in front. So the row says "may", and promises nothing about where the window opens. Neither start file brings the window to the front: that would need a permission on the tester's computer. A start that fills a Mac's screen does not have the row. **(A)** That somebody who uses several desktops knows how to look at the others, also where their system calls them workspaces.
+
+**The third and the fourth row of a start with a window** (TASKS item 444): "Press no key in it until the typing program comes." and "If a blue list of boot devices comes, press Esc once, and the start goes on." They stand right under the second row, in `start.sh` and in `start.cmd`, and not in a start without a window. Esc in the first moments of a start opens a list that belongs to the firmware and not to this system, with the title "Please select boot device:". It stays until a key comes, and the first window would say nothing of it. The rows name what one sees and what to do, and no cause; `START-HERE.txt` says that a key came too early. A tool pressed Esc on one Mac with QEMU 11.2.0, and after the second Esc the system came, two times. Nobody has seen the list on Linux or Windows. Its words come from the firmware that QEMU brings, so another QEMU can show others. **(A)** That a person takes the box for "a blue list of boot devices".
+
+**The rows behind them name keys as well, and each says when** (TASKS item 444). "To make it larger or smaller, wait for the typing program. Then press Ctrl, Alt and the plus or the minus key together." is for GTK's window. "If not, press Ctrl, Alt and G together, at any time." is for a pointer that can't leave the window, and names Control, Option and G on a Mac. The keys can reach the system, so without this they would contradict "Press no key in it". The size can wait. A caught pointer can't, and one more start is the smaller harm then. **(A)** That a person reads "at any time" as the exception that it is.
+
+**The first two rows of a start without a window:** "It is running without a window, and ends when it has finished or has stopped." and "To leave before, press Ctrl+C. If nothing happens, press it again." The second sentence is `start.sh`'s alone (TASKS items 475 and 444). On Windows two rows follow them (TASKS item 400): "Windows may then ask you to confirm, for example "Terminate batch job (Y/N)?"." and "It may ask more than once. Each time, type the letter for Yes and press Enter." **(A)** That a person sees that these rows speak of the question in front of them, also where Windows asks it in another language. No person has tried it.
+
+**What somebody types into the terminal during a start** is thrown away, so that the shell doesn't take it for commands (TASKS item 444). `start.sh` does it before the result, until no key has come for a second, and once more at its end, whatever way it ends. So a start from a terminal takes a second longer. The question of a start that fills the screen is answered only by what is typed after it. No row says any of this. **Accepted by name** (the Founder session, 2026-12-31, owner items 440 and 615): what is typed behind the prompt is the shell's, the second half of a long line among it; lines that were pasted below `sh start.sh` are lost; and where the start file is ended by `kill -9` in that one second, the shell dash ends too.
 
 **START-HERE.txt:**
 - in the row for `--headless`: "without a window. It ends by itself, with its result or with why it stopped.";
-- in "If something goes wrong": "Close the window, or leave the full screen as in 3. Without a window, it ends by itself after 2 minutes with nothing new in its record. Then start again: the next start is a new try.";
+- in "If something goes wrong": "Close the window then, or leave the full screen as in 3. Without a window, it ends by itself after 2 minutes with nothing new in its record. Then start again: the next start is a new try.";
 - **at most 80 characters wide as testers read it** (QA's seventh report, at the Founder session's word under item 440). The name, which alpha it is (or that it is none) and the version have the title's line to themselves, and "A development snapshot" is the next line, with ", not for publication" at its end in every build that is not an alpha (TASKS item 403). The rule under them is as long as the longer of the two. The paragraph on QEMU's version is wrapped again, with no word changed.
 
 All three are written on top of PR 396's change to that file.
@@ -784,6 +798,122 @@ All three are written on top of PR 396's change to that file.
 - **(A)** That a person whose start was ended after 2 minutes tries again before reporting it.
 - **(A)** That "and nothing else" takes the fear out of typing `kill`.
 - **(A)** That a person who reads "locked" knows where their system unlocks a file. Whoever does not has the new folder.
+
+### How the typing program ended (TASKS item 444)
+
+*Written down on 2027-01-01. The words are the HCI Architect's. The Founder session accepted those on the program on 2026-12-31, under owner items 440 and 615. No usability test has been run with them.*
+
+The typing program starts after the checks, so the result says nothing of it. If something went wrong with it, the last page and the terminal each say so in a row of their own.
+
+**A good end has no row,** on the page or in the terminal: the program ended by itself, it gave the screen back, or a person took the screen back with the secure attention key. Nor is there one where a check that the program rests on did not pass, or where its own check did not run. Then it is not started, and the result itself asks for a report or for a new start.
+
+**The last page has the row "Typing",** with one of four texts:
+
+```
+  Typing     FAILED. Intuence Operating System went on without it.
+  Typing     FAILED. It did not start. START-HERE.txt says how to report it.
+  Typing     FAILED. An error ended it. START-HERE.txt says how to report it.
+  Typing     Memory not shown to be free. START-HERE.txt says how to report it.
+```
+
+| The text | When it comes |
+|---|---|
+| "went on without it" | The check "program from its file" ran and failed, so the program is not started. The result asks for a report there, and the row about the record says how. So this text does not |
+| "It did not start" | Every check that it needs had passed, and then it could not be started. The secure attention key was not the reason |
+| "An error ended it" | It ended in any way but the good ones above. Also where the kernel lost sight of it, and it may still run. The kind of error is in the record alone |
+| "Memory not shown to be free" | It had ended, and the kernel's count of its memory did not come out. "Free" means that the system can use the memory again, and not that what was typed is gone from it. If the count was only not finished in time, the page has no row, and the terminal says what to do |
+
+- **A page has one such row at the most, and the first that comes stays.** Only the last two can come in the same start. The error's is the first then, since the memory is counted after the end. The terminal has a row for each.
+- **It stands right under "Picture".** If the page has the row on too little memory, that one comes under it.
+- **On a full page** the other rows give way as on every page that is too long ("What gives way on a full last page", below), and the empty row above the one about the record goes first. On the everyday page, with its 24 rows, that is enough. The row "Typing" never gives way.
+- **A row can come after the page is drawn.** The page waits one second at the most to hear how the program ended, and it never waits for the count of the memory. A late row goes into the empty row under the rows of what worked, and no other row moves. That is right under "Picture", or under the row on too little memory.
+- **The result stays as it is,** also "as expected here": it is about the checks, and they had ended before. So "FAILED" can stand here under a good result. That is why three of the texts say how to report.
+
+The everyday page with a row that was known in time. The empty row above "The full record is in..." has given way:
+
+```
+  Picture    Worked. A test program drew the picture you saw.
+  Typing     FAILED. An error ended it. START-HERE.txt says how to report it.
+
+  FAILED: speculation controls (expected here)
+```
+
+The same page with a row that came late, in the place of the empty row:
+
+```
+  Picture    Worked. A test program drew the picture you saw.
+  Typing     Memory not shown to be free. START-HERE.txt says how to report it.
+  FAILED: speculation controls (expected here)
+```
+
+**The start files have seven rows,** only in a start with a window, under the result and its rows. Without a window the start file ends the machine at the checks' last line, and has none of them. They are the start files' own words, and nothing in them is from the record:
+
+| The row | When it comes | What the start asks for | Status |
+|---|---|---|---|
+| `The typing program FAILED: it did not start.` | As on the page | A report | 1 |
+| `The typing program FAILED: an error ended it.` | As on the page | A report | 1 |
+| `The typing program was still running when the window closed.` | The record says that it started, and nothing of its end | A report, if the person did not leave by themselves | The result's |
+| `The typing program had not started yet.` | The record has no line on it, and the system does not say that lines were lost at its end | A new start, and a report if it happens twice | 1 |
+| `The system could not show that the typing program's memory was free again.` | As on the page | A report | 1 |
+| `The typing program's memory could not be counted in time.` | Something was still on its way back when the kernel had waited as long as it waits | A new start, and a report if it happens twice | 1 |
+| `The end of the record is missing some lines.` | The system says in the record that lines behind the checks' last one were lost | A report | 1 |
+
+The check "program from its file" has its row among the failed checks, as every check has. So the terminal has no row for "went on without it".
+
+Each row begins with two spaces, and an empty row follows. Then comes what to do. For a report:
+
+```
+Please keep intuence-log.txt, in this folder, and report it.
+START-HERE.txt says how.
+```
+
+One sentence stands above these two where no other row asks for something ("was still running" does not count for that). For memory that was not shown to be free it is the first of these. For missing lines it is the second, and there only under a good result:
+
+```
+That is the simulated computer's memory, and not yours.
+One of them may have said that the typing program failed.
+```
+
+For a program that was still running, behind the row that says where the record is. First `start.sh`, then `start.cmd`:
+
+```
+If you closed the window to leave, nothing is wrong. If it closed by itself,
+or the program had stopped answering, please report it.
+START-HERE.txt says how.
+```
+
+```
+If you closed the window or pressed Ctrl+C to leave, nothing is wrong.
+If it closed by itself, or the program had stopped answering, please report it.
+START-HERE.txt says how.
+```
+
+For one that had not started yet:
+
+```
+If you left at that moment, nothing is wrong.
+Please start it again: each start is a new one.
+If this happens twice, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
+```
+
+For memory that could not be counted in time:
+
+```
+That is the simulated computer's memory, and not yours.
+Your computer may only have been busy. Please close other programs and start
+it again: each start is a new one.
+If this happens twice, please keep intuence-log.txt and report it.
+START-HERE.txt says how.
+```
+
+- **If two rows ask for something,** every row stays, and the start asks once, for a report.
+- **Under a result that asks for something itself,** its own request stands. "Was still running", "had not started yet" and "could not be counted in time" are rows alone there, and what follows is where the record is.
+- **After Ctrl+C in `start.sh`,** "was still running" does not come, since the person knows it. "Had not started yet" stands alone, and the status is the result's. Every other row asks as always. `start.cmd` cannot tell Ctrl+C from a window that was closed, so its rows name both.
+- **If the system stopped after its checks,** none of these rows comes but the last one. It stands right above "Please keep that file and report it. START-HERE.txt says how."
+- **If lines were lost before the checks ended,** two rows take the place of "The full record is in intuence-log.txt, in this folder.": "The record is in intuence-log.txt, in this folder." and "Some of its lines were lost, but the result above is still right." Nothing asks for a report because of it.
+
+**(A)** That a person who reads "FAILED" under a good result takes it for the typing program alone. **(A)** That "the simulated computer's memory, and not yours" takes away the fear for one's own computer. **(A)** That people tell apart when to report and when to start again.
 
 ### A QEMU with no template for the firmware's variables (TASKS item 389)
 
@@ -815,6 +945,7 @@ Intuence Operating System was not started.
 |---|---|
 | `Intuence Operating System` | One constant, written once and used everywhere on both pages. Not `intuence_version::PRODUCT`: the files still carry the earlier names, and the name's last word is the owner's |
 | `Alpha 1` | `intuence_version::STAGE`, which reads the version: `0.1.0-alpha.1` in these blocks. An alpha's first row ends with `A development snapshot`, and its version is not on the page (TASKS item 403) |
+| `  Intuence Operating System, Alpha 2                  A development snapshot` | The first row of both pages in Alpha 2, whose version is `0.1.0-alpha.2`. It is Alpha 1's row with another number, and as long: 76 characters. The blocks above keep Alpha 1's |
 | `  Intuence Operating System, not an alpha                  0.1.0-alpha.1.dev` | The first row of both pages in every build that is not an alpha, such as those after Alpha 1. It ends with the build's own version, in the column where an alpha's row ends |
 | `84` and the counts | `Proof::ALL.len()`, and the tally: passed, failed and, if any, `, 6 did not run`. They add up to the total |
 | "expected", and the notes on page 1 | `alpha_page::known`: who runs the processor, what each processor recorded of the speculation controls, and what the filter's check saw (TASKS item 253, the sixth part). Never the name of the machine, and never a person's word |
@@ -829,6 +960,7 @@ Intuence Operating System was not started.
 | Disk | `Worked.` with its text: `Nvme` passed, and `storage::on_pattern_disk` and `storage::writable` both say yes. If only `Nvme` passed: `Read only. It is not a prepared test disk, so nothing was written.`, or, with no `storage::geometry`, `Not tested. No disk of a kind it knows was found.` |
 | Network | `Worked.` with its text: item 255's new result says so, and the launcher gives the card QEMU's own network alone. With no card, which is not a failure: `Not tested. No network card of a kind it knows was found.` So that result needs three answers, not two |
 | Picture | `Worked.` with its text: item 240's check read the picture back from the screen. Ended from the keyboard, and nothing else wrong: `Ended early from the keyboard. That is no fault.` No picture in the build: no line |
+| Typing | Only if something went wrong with the typing program: one of four texts (TASKS item 444, "How the typing program ended", above) |
 | Any of them | It did not run: `Not run, because an earlier check failed.` Disk, Network or Picture failed: `FAILED. Intuence Operating System went on without it.` |
 
 **When it cannot go on:** a panic, a refused boot and an unrecoverable exception clear the page and show today's lines, with nothing added, and at today's size only if that puts no report at risk. Before page 1, the loader asks the firmware to clear the screen once, and then shows its lines, except a panic's words, in rows of at most 79 columns, broken at spaces (TASKS item 386). The record keeps each line whole. Where the loader cannot write to the screen and the record apart, the screen shows its lines as before (ADR-0002, its section on TASKS item 386).
@@ -845,7 +977,7 @@ By the AI sessions that built the pages. The words are the ones above: the kerne
 - **When a row appears:** all six names and the notes stand there before the first mark. A mark comes when its check ends.
 - **The kernel's own lines are never seen,** not even for a moment: from its first line the log is drawn into memory. The loader's lines stay on the screen until the kernel draws page 1 over them.
 - **A check that draws on the screen** (question 2): the console's checks draw into the hidden log. After a program had the display, the page is drawn whole again with the next check that ends.
-- **The last page comes after the picture,** and waits for the screen if a processor is late in giving it back.
+- **The last page comes after the picture,** and waits for the screen if a processor is late in giving it back. *Since TASKS item 444 (2026-12-31)* it comes after the typing program, if that was started, once the screen is back.
 - **The last page's result is in the record too,** in the same sentence from the same function, on a line of its own before the record's last one: `intuence-kernel: alpha: RESULT: 83 of 84 checks passed. 1 FAILED, as expected here.` The start files print it in the terminal at the end, with the names of the checks that failed under it, and of those that had nothing to test (TASKS item 430), and judge nothing themselves. So a person whose window is closed, or who started without one, reads the same as on the page. The verdict in the record comes before the picture, and cannot say that the picture failed.
 - **The parts that did not work are in the record too,** on a line of their own under the result's, only if there is one: `intuence-kernel: alpha: did not work, or was not tested: disk, second processor`. First come the rows Disk, Network and Picture that do not begin with "Worked", as `disk`, `network` and `picture`. A picture that was ended from the keyboard is not one of them, though its row begins otherwise. After them come those without a row: `device protection`, `second processor`, `device interrupts`, `disk interrupts`, `firmware tables`, `random value from the loader` and `full record`. The start files print it under the failed checks: `Did not work, or was not tested: disk, second processor`.
 - **A late timer in the terminal.** `Your computer was probably busy or slow, so some checks took longer. That is no fault.` stands under the two results that say that nothing is wrong, and under no other: `all 84 checks passed.`, whole, and one that ends with `as expected here.` A result that asks for a report has nothing beside it that calms, and neither has one that is cut or mixed with another line.
@@ -897,12 +1029,14 @@ The accepted words had a row on both pages, `Mouse pointer gone? Press Control+O
 
 **What was seen,** in QEMU's own windows on GitHub's runners, with the firmware alone in them (runs 47323334485, 47325823565 and 47327712674). On each, the same clicks and movements came from a program:
 
-| System and window | The machine as it was | With the tablet that the package's machine has now |
+| System and window | The machine as it was | With the virtio tablet that the package's machine had then |
 |---|---|---|
 | macOS 26, QEMU 11.1.3's own window | The second click took the pointer: it was hidden and stayed where it was. Control, Option and G gave it back | It left the window freely. It was hidden inside, and `show-cursor=on`, which the start file now gives, showed it there too |
 | Ubuntu, QEMU 8.2.2, GTK's window | The first click took it and hid it. Ctrl, Alt and G gave it back | Free and visible |
 | Windows Server, QEMU 11.1.0, GTK's window | The same | Free and visible |
 | Ubuntu, QEMU 8.2.2, SDL's window, which a start file takes where QEMU has no GTK | The first click took it and hid it. Ctrl, Alt and G gave it back in one run, and not in the one before | Free. Hidden inside, and visible with `show-cursor=on`, which the start files give SDL too |
+
+*A dated note (2026-12-31, TASKS item 444).* The package's machine has a USB tablet now, in place of the virtio one, and a keyboard's controller again, which brings a mouse. The table was seen in a machine without that controller. While that mouse is the device that QEMU uses, a click in the window takes the person's pointer. With QEMU 11.2.0 on one Mac, QEMU used the USB tablet at every look, from the machine's first moment to the last page. It did so on GitHub's Windows with QEMU 11.2.0 and on its Ubuntu with QEMU 8.2.2 too, where `main`'s package was started with this machine. No person has clicked in the window of this machine yet.
 
 - **On a Mac the window's title still speaks of releasing the pointer** while it is inside, and so does SDL's, which a start file takes where QEMU has no GTK. So the start file says in its own window that the pointer can leave, whatever the title says, and names the keys for a QEMU that takes it all the same.
 - **Larger, and back.** GTK's window changes by a quarter with each Ctrl, Alt and plus or minus. On a Mac, Zoom To Fit and then the green button fill the screen, the pointer stays free and visible, and a second press of the green button leaves the full screen. In that run (47327712674) a program pressed it through macOS's accessibility interface, as a screen reader does, with the pointer in the middle of the screen. No mouse was on it, and nobody looked whether it could be seen. So it does not say that the buttons come back for a mouse. Two later runs tried that, and they did not (item 473, below). The window is small then (640 by 432 on that runner's screen), and a drag at its corner sizes it. SDL's window did not change with those keys. Ctrl, Alt and F filled the screen with it, in one run at the first press and in the other only after the second, and no run showed it come back. So the start files name no way for SDL. *(Since item 473 a Mac's start file names another start in place of the View menu, below.)*
@@ -916,7 +1050,11 @@ In the owner's full screen the page stayed small in the middle, with the file be
 
   - `In full screen, a Mac hides the window's buttons.`
   - `To leave, press Command+Tab to come back to this window, and then Control+C.`
+  - `Once it fills your screen, press no key until the typing program comes.`
+  - `If a blue list of boot devices comes, press Esc once, and the start goes on.`
   - `Press Enter, and it fills your screen. To stop now, press Control+C.`
+
+  The two rows on keys came with TASKS item 444. They stand here and not after the start, since the filled screen hides this window.
 
 - **Stopped before Enter:** `Stopped. Intuence Operating System was not started.` Every refusal ends in the same words. start.sh says this row wherever it is stopped before its machine runs, with status 130 (TASKS item 428).
 - **Control+C once the screen is filled:** the result, as after closing the window. If the system had not finished: `Stopped.`, and under it the rows for somebody who left before the result came (TASKS item 428). `Stopped.` and `Stopped. Intuence Operating System was not started.` must stay different, because only the second one says that nothing was started.
@@ -956,10 +1094,12 @@ Both pages said only "close this window", where a Mac hides the window's buttons
 
 Steps 3, 4 and 7, and the second half of step 2, are TASKS item 430's. Until then the steps 5, 6 and 8 were 3, 4 and 5, and the counts of 2026-12-07 below use those older numbers.
 
+**Since TASKS item 444 (2026-12-31) step 3 is gone from the kernel,** since no check is on the list for a time any more. What follows it moves up by one: step 4 is step 3 now, and so on up to step 8, which is step 7. `GiveWay` counts that way. The list above and the counts below keep the numbers of their own day.
+
 - **Why step 3 comes before step 4:** the row of step 3 is gone before any tester gets a package. The other row stands on every tester's page on a Mac, and it is the only one that says what the dash on page 1 was. So where the project's own page has to lose one of the two, it is the row that a tester's page never has.
 - **Why the names under NOTHING TO TEST fold at all:** only a machine that lacks many things comes to step 7, and never the package's own. Without it the page's last rows would be lost there, on how to leave and on real data. A person needs those two on the page, and the record has every name. They fold before the failures' names, since a failure says more than the tenth thing that such a machine lacks.
 
-These never give way: the result, the six rows of what worked, the marks, the row NOT CHECKED with what to do under it, one name at least under NOTHING TO TEST, the row about the record, the row that says how to report, the rows on leaving, and "NEVER use this version for real data."
+These never give way: the result, the six rows of what worked, the marks, the row NOT CHECKED with what to do under it, one name at least under NOTHING TO TEST, the row about the record, the row that says how to report, the rows on leaving, and "NEVER use this version for real data." *Since TASKS item 444 (2026-12-31)* the row "Typing" is one of them.
 
 - **A page that fits stays exactly as it is.** A test draws each variant as it would be with nothing given way and as the kernel draws it, and finds the two the same wherever the first fits.
 - **With TASKS item 269 alone, step 1 was enough** for every one of the 1,639,440 variants that the tests then drew: 7,128 had 25 rows and lost only the empty row above the record's line.
@@ -967,7 +1107,7 @@ These never give way: the result, the six rows of what worked, the marks, the ro
 - **Step 2** is reached by a result in two rows beside a failure and a check not measured, as on the likeliest page above. The person still reads the failure's text; the terminal has the rows under NOT MEASURED.
 - **Step 3's eight** are one page: KVM whose processors offer every control, or a wrong mix of them, with the filter's check failed as expected beside "speculation controls" not expected. Its result takes two rows: `2 FAILED (1 of them expected here). Please report it.` The filter's two rows of text give way, and its mark stays. The text under "speculation controls", which is to be reported, stays.
 - **After keys kept coming** (TASKS item 429), step 3 is reached beside each failure that the machine expects: on QEMU's software processor 26 rows become 22, and under KVM with both failures 28 become 23. The marks and what to do stay. *Since TASKS item 430* it is step 5, and the everyday start has one row more to lose: 27 become 22.
-- **With a check that had nothing to test** (TASKS item 430): the everyday page has 24 rows, and nothing gives way. With the two that are there for a time it would have 25, and has 24 after step 1, so their row stays. On a tester's page with a check not measured, 27 become 24 at step 2, and with the disk missing 26 become 24 at step 2. Under KVM with both failures, on a processor without the guard, 26 become 24 at step 4. The start files name that check all the same.
+- **With a check that had nothing to test** (TASKS item 430): the everyday page has 24 rows, and nothing gives way. With the two that are there for a time it would have 25, and has 24 after step 1, so their row stays. On a tester's page with a check not measured, 27 become 24 at step 2, and with the disk missing 26 become 24 at step 2. Under KVM with both failures, on a processor without the guard, 26 become 24 at step 4. The start files name that check all the same. *Since TASKS item 444 (2026-12-31)* no check is on the list for a time, so no page has the row of those two.
 
 ### What lane B had to know or measure, and the answers
 

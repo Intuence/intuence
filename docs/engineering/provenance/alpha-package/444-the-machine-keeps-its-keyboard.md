@@ -91,13 +91,13 @@ its firmware (2026-12-31 and 2027-01-01), each in a start of its own:
   was back. Each next start in the same folder was as always. **No start asked for another computer than this one.** That none can be
   reached rests on what QEMU's manual says of `restrict=on`.
 - **A setting that was changed in the firmware's shell was gone at the next start,** because the start file gives each start a new store.
-  It was there again only when the old store was put back by hand. That was shown for one setting. For the test disk, and on Linux and
-  Windows, it rests on reading the two start files.
+  It was there again only when the old store was put back by hand. That was shown for one setting. For the test disk, and on Windows,
+  it rests on reading the two start files.
 - **Control, Alt and Delete in the first half second of our loader** end the machine, since QEMU is told not to start it again. The start
   file then says that there is no result, with status 1. So a log that ends before the kernel's first line can come from these three keys,
   and whoever reads such a report asks for them.
-- **A key that is held down** makes our loader come up to 8 s later, in six starts, since the firmware reads about 257 repeats of it first.
-  Nothing else changes.
+- **A key that is held down** made our loader come up to 8 s later on the Mac, in six starts, since the firmware reads about 257 repeats of
+  it first. Nothing else changes.
 
 **On Windows a tool pressed Esc and those three keys too:** on GitHub's Windows with QEMU 11.2.0 and its software processor, on a branch that
 is never merged (2027-01-01).
@@ -110,6 +110,25 @@ is never merged (2027-01-01).
 - **Control, Alt and Delete** right behind our loader's first line ended the machine in each of the three runs. The start file said that
   there is no result, with status 1.
 
+**On Ubuntu 26.04 a tool tried the list, the network and the three keys too,** with Ubuntu's own QEMU 10.2.1 and its firmware, on a branch
+that is never merged (2027-01-01, run 53166302493). The package was the one of `main` before this change (`7cc6f439`), and the tool gave it
+the three new devices of this machine.
+
+- **One Esc** opened the list. One more Esc, or Enter, closed it, and our system started as always. Control, Alt and Delete ended the
+  machine, and the start file said that there is no result, with status 1.
+- **Each of the four network entries** was chosen once. Each asked four times for an address and gave up after about a minute, and the list
+  was back.
+- **With the package's own words nothing left QEMU:** neither the requests to this computer, one by UDP and one by TCP, nor one by TCP to
+  192.0.2.1, an address that is kept for documents and is nobody's. With the network open the two requests to this computer came out, so the
+  looks can see such a thing. A request to another computer by IPv6 wasn't tried, and none by a computer's name.
+- **A setting that was changed in the firmware's shell** was gone at the next start, and there again only with the old store.
+- **A key that was held down, or pressed again and again,** made our loader come 8 s later in six starts. In two starts a held key was
+  repeated more slowly, as a Mac's own keyboard repeats it, and our loader came 22.5 s later. Nothing else changed.
+
+**With Debian 13's QEMU 10.0.13 and its firmware this couldn't be tried:** an early Esc brings the firmware's setup page there, and not the
+menu (run 53178215868). One more Esc, or Enter, didn't lead on, and the next start was right again each time. In what did run there, nothing
+left QEMU.
+
 **On one Mac with QEMU 11.2.0 a person clicked in the window** on 2027-01-01. The pointer wasn't taken, and the person saw the arrow all
 the time.
 
@@ -119,5 +138,5 @@ Windows yet.
 
 **What this does not show.** The host's test holds the machine's list and its order, and not what QEMU makes of them. That was looked at
 in QEMU itself, on the three systems that the package names, with one version of QEMU on each. The package's test asks for it in a real
-start. Of the early keys, Esc and the three keys together were tried on that one Mac and on GitHub's Windows. No person has clicked in the
-window on Linux or Windows yet.
+start. Of the early keys, Esc and the three keys together were tried on that one Mac and on GitHub's Windows. On Ubuntu a tool tried
+Esc, Enter, a letter, F2 and the three keys together. No person has clicked in the window on Linux or Windows yet.

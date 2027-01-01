@@ -135,6 +135,8 @@ The faults below need no changed file. Each is made with the command's own optio
 | H3 | Watch what the computer sends to the network while it runs | Nothing on account of the package. If there is something, the page names it | Something the page does not name |
 | H4 | Read what every start printed | Printable ASCII and line ends, and what the terminal itself adds for a key that the test typed | Any other byte |
 
+**What a person can set off from the firmware's own menu is in none of these rows.** A tool tried it beside this list, on one Mac with QEMU 11.2.0 and on Ubuntu 26.04 with its own QEMU 10.2.1: the menu's four network entries, and requests typed in the firmware's shell. With the package's own network words nothing left QEMU. With Debian 13's QEMU 10.0.13 and its firmware this couldn't be tried: an early Esc brings the firmware's setup page there, and not the menu (run 53178215868). Two things weren't tried: a request to another computer by IPv6, and one by a computer's name (TASKS item 425; `provenance/alpha-package/444-the-machine-keeps-its-keyboard.md`).
+
 ### S. The start file's status
 
 The status is 0 only where there is a whole result, and it asks for no report and no new start (TASKS item 428). The rows on the terminal are read first, and the status beside them. A right status beside a wrong row is a failure, and so is the other way round.

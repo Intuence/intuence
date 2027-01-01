@@ -15,13 +15,13 @@
 //!
 //! `item-430-page1.txt` and `item-430-page2.txt` are such a later day's: both pages of a
 //! development build of 2026-12-30 with TASKS item 430 in it, as this tool read them, with no row
-//! made or changed by hand. They are held against the repository's screens' page. Once that page
-//! changes in a row that they show, a copy of it as it was goes beside them.
+//! made or changed by hand. They are held against `fixtures/item-430-screens.txt`, the screens'
+//! page as it was until TASKS item 444 changed three rows of page 1, byte for byte (its Git blob is
+//! `655cb904`).
 //!
 //! **Their numbers are that day's kernel's.** It had five checks with nothing to test, as expected.
 //! Since TASKS item 275 it may have three, and a start of today whose record has five is refused
-//! (`empty.rs` has the test, on a made-up record). The rows that the two pages show are still those
-//! of the screens' page, so they stay as pages of their day.
+//! (`empty.rs` has the test, on a made-up record).
 
 use alpha_qa::empty;
 use alpha_qa::letters::Letters;
@@ -35,6 +35,8 @@ const ALPHA_1: &str = include_str!("fixtures/alpha-1-screens.txt");
 /// Page 1 and the last page of the development build with TASKS item 430 in it.
 const DEV_FIRST: &str = include_str!("fixtures/item-430-page1.txt");
 const DEV_LAST: &str = include_str!("fixtures/item-430-page2.txt");
+/// The screens' page of their day.
+const DEV_SCREENS: &str = include_str!("fixtures/item-430-screens.txt");
 
 /// The repository's screens' page, read as the tool reads it.
 fn document() -> String {
@@ -42,9 +44,9 @@ fn document() -> String {
     std::fs::read_to_string(root.join(screens::DOCUMENT)).unwrap()
 }
 
-/// The repository's screens' page, for the version of the development build's package.
+/// The screens' page of the development build's day, for the version of its package.
 fn of_the_dev_build() -> Screens {
-    let mut screens = Screens::parse(&document()).unwrap();
+    let mut screens = Screens::parse(DEV_SCREENS).unwrap();
     screens.expect_version("0.1.0-alpha.1.dev");
     screens
 }
@@ -110,18 +112,27 @@ fn both_real_pages_read_as_the_screens_page_has_them() {
 }
 
 /// TASKS item 430: Alpha 1 counted a check with nothing to test as passed, and said so nowhere on
-/// its pages. So its page 1 and its record don't pass for a system of today's screens' page.
+/// its pages. So its page 1 and its record don't pass for a system of today's screens' page. Since
+/// TASKS item 444 the page also says that somebody can type, which neither page of those days does.
 #[test]
 fn alpha_1_s_pages_and_record_are_none_of_today() {
-    let today = Screens::parse(&document()).unwrap();
+    let mut today = Screens::parse(&document()).unwrap();
     let first = rows(include_str!("fixtures/page1.txt"));
     let problems = today.check_first(&first).unwrap_err();
-    assert_eq!(problems.len(), 2, "the legend's two rows: {problems:?}");
+    let words = "the three rows on what it does, and the legend's two";
+    assert_eq!(problems.len(), 5, "{words}: {problems:?}");
     let record = Record::parse(include_bytes!("fixtures/record.txt"));
     assert_eq!(record.verdict().unwrap().empty, Vec::<String>::new());
     let problems = empty::problems(&record, true, true);
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].starts_with("\"IBPB at each change of process\" isn't named"));
+    today.expect_version("0.1.0-alpha.1.dev");
+    let problems = today.check_first(&rows(DEV_FIRST)).unwrap_err();
+    assert_eq!(
+        problems.len(),
+        3,
+        "the three rows on what it does: {problems:?}"
+    );
 }
 
 #[test]
